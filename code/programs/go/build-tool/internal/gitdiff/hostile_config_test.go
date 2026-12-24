@@ -40,6 +40,7 @@ var gitRedirects = []string{
 	"GIT_ALTERNATE_OBJECT_DIRECTORIES",
 	"GIT_INDEX_FILE",
 	"GIT_WORK_TREE",
+	"GIT_SHALLOW_FILE",
 }
 
 // probeEnv is the environment of the fixtures and negative controls: the
@@ -713,6 +714,15 @@ func assertPlainGitFooled(t *testing.T, h hostileRepo) {
 // see what X and HEAD changed.
 func assertBuildToolSeesBothCommits(t *testing.T, h hostileRepo) {
 	t.Helper()
+	// The build tool starts without gitRedirects, like the negative
+	// controls: an inherited one must not do the hardened environment's job
+	// for it. t.Setenv records the old value, so the framework restores it.
+	for _, name := range gitRedirects {
+		t.Setenv(name, "")
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatal(err)
+		}
+	}
 	files, err := changedFiles(t, h.dir, "base")
 	if err != nil || len(files) != 2 || files[0] != CIWorkflowPath || files[1] != "code/packages/go/other/x.txt" {
 		t.Fatalf("changed files = %q, %v; want ci.yml and x.txt", files, err)

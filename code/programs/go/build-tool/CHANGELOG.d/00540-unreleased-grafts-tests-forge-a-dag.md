@@ -14,6 +14,7 @@
   `git replace --graft`. Its negative control always runs.
 - The fixtures and negative controls remove the variables that redirect git
   (`GIT_GRAFT_FILE`, `GIT_NO_REPLACE_OBJECTS`, `GIT_DIR` and the rest)
-  from the environment they inherit.
+  from the environment they inherit, `GIT_SHALLOW_FILE` included. The
+  build tool's own entry points run without them too.
 - With `GIT_GRAFT_FILE` or `GIT_NO_REPLACE_OBJECTS` removed from both
   hardened environments, the matching test fails (checked by hand).

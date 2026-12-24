@@ -267,7 +267,7 @@ class TestGitExec < Minitest::Test
   # a test that wants one passes it explicitly.
   GIT_REDIRECTS = %w[GIT_GRAFT_FILE GIT_NO_REPLACE_OBJECTS GIT_REPLACE_REF_BASE
     GIT_DIR GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
-    GIT_INDEX_FILE GIT_WORK_TREE].freeze
+    GIT_INDEX_FILE GIT_WORK_TREE GIT_SHALLOW_FILE].freeze
   PROBE_ENV = GIT_REDIRECTS.to_h { |name| [name, nil] }
     .merge("GIT_CONFIG_NOSYSTEM" => "1", "GIT_CONFIG_GLOBAL" => File::NULL).freeze
   # Set to 1 to run the grafts test on a git that cannot apply
@@ -673,9 +673,13 @@ class TestGitExec < Minitest::Test
   end
 
   # The build tool's own entry points still see what X and HEAD changed.
+  # It runs without GIT_REDIRECTS, like the negative controls: an inherited
+  # one must not do the hardened environment's job for it.
   def assert_build_tool_sees_both_commits(f)
-    assert_equal [CI, f.other], BuildTool::GitDiff.get_changed_files(f.h.dir.to_s, "base")
-    assert CIWorkflow.analyze_changes(f.h.dir, "base").requires_full_rebuild
+    with_env(GIT_REDIRECTS.to_h { |name| [name, nil] }) do
+      assert_equal [CI, f.other], BuildTool::GitDiff.get_changed_files(f.h.dir.to_s, "base")
+      assert CIWorkflow.analyze_changes(f.h.dir, "base").requires_full_rebuild
+    end
   end
 
   def test_grafts_cannot_hide_committed_changes

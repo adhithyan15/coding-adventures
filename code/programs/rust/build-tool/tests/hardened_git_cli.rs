@@ -34,6 +34,7 @@ const GIT_REDIRECTS: &[&str] = &[
     "GIT_ALTERNATE_OBJECT_DIRECTORIES",
     "GIT_INDEX_FILE",
     "GIT_WORK_TREE",
+    "GIT_SHALLOW_FILE",
 ];
 
 /// Set to `1` to run the grafts tests on a git that cannot apply
@@ -114,10 +115,17 @@ impl Repo {
         self.plan_with_env(&[])
     }
 
-    /// `plan`, with extra variables in the environment the CLI inherits.
+    /// `plan`, with extra variables in the environment the CLI inherits. The
+    /// CLI, like the negative controls, starts without `GIT_REDIRECTS`: an
+    /// inherited `GIT_NO_REPLACE_OBJECTS` would otherwise do the hardened
+    /// environment's job for it, and removing that entry would go unnoticed.
     fn plan_with_env(&self, env: &[(&str, &str)]) -> Vec<(String, String)> {
         let plan_file = self.root.join("plan.json");
-        let output = Command::new(env!("CARGO_BIN_EXE_build-tool"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_build-tool"));
+        for key in GIT_REDIRECTS {
+            command.env_remove(key);
+        }
+        let output = command
             .envs(env.iter().copied())
             .args(["--root", self.dir.to_str().unwrap()])
             .args(["--diff-base", "base", "--dry-run", "--emit-plan"])
@@ -260,6 +268,12 @@ fn grafts_cannot_hide_a_changed_package() {
         repo.plan(),
         pairs(&[("python/a", "changed"), ("python/b", "changed")])
     );
+    if !trap_set {
+        eprintln!(
+            "warning: this git ignores .git/info/grafts; the plan was checked, \
+             but no grafts attack could be shown"
+        );
+    }
 }
 
 #[test]

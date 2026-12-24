@@ -8,7 +8,8 @@
   line, `base X`, where X's real parent is base, made the two each other's
   ancestors, and git's date-ordered merge-base walk then answered by which
   second each commit landed in. X now also gets base's own parent. The
-  entry below, which blamed the macOS runner's git, read that cycle wrongly.
+  entry below blamed the macOS runner's git. The cycle explains what it
+  saw, so that conclusion was unsupported; no macOS binary has been retested.
 - The graft is checked with `rev-list --parents`. If it did not take, the
   test fails unless `BUILD_TOOL_TEST_GIT_WITHOUT_GRAFTS=1`, which turns it
   into a SKIP. It used to SKIP by itself.

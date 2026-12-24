@@ -16,7 +16,8 @@ All notable changes to the Ruby build tool are documented in this file.
 - New `test_replace_refs_cannot_hide_committed_changes`: the same forgery
   with `git replace --graft`. Its negative control always runs.
 - The fixtures and negative controls unset the variables that redirect git
-  (`GIT_GRAFT_FILE`, `GIT_NO_REPLACE_OBJECTS`, `GIT_DIR` and the rest).
+  (`GIT_GRAFT_FILE`, `GIT_NO_REPLACE_OBJECTS`, `GIT_DIR`, `GIT_SHALLOW_FILE`
+  and the rest). The build tool's own entry points run without them too.
 
 ## Unreleased - bounded reads after git exits (#22422)
 

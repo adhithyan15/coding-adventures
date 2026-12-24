@@ -573,6 +573,7 @@ const GIT_REDIRECTS: &[&str] = &[
     "GIT_ALTERNATE_OBJECT_DIRECTORIES",
     "GIT_INDEX_FILE",
     "GIT_WORK_TREE",
+    "GIT_SHALLOW_FILE",
 ];
 
 /// Set to `1` to run the grafts tests on a git that cannot apply
@@ -1378,6 +1379,16 @@ struct Forgery {
 
 impl Forgery {
     fn new() -> Self {
+        // The build tool's helpers run in this process, so their git
+        // inherits these two. Inherited, either one would stand in for the
+        // hardened environment's own entry, and removing that entry would go
+        // unnoticed. A test cannot unset them safely while other tests run.
+        for name in ["GIT_GRAFT_FILE", "GIT_NO_REPLACE_OBJECTS"] {
+            assert!(
+                std::env::var_os(name).is_none(),
+                "unset {name} before running this test: inherited, it hides a missing defence"
+            );
+        }
         let h = Hostile::new().ci_edit();
         let other = "code/packages/rust/other/x.txt";
         h.write(other, "x\n");
@@ -1452,6 +1463,12 @@ fn grafts_cannot_hide_committed_changes() {
         f.assert_plain_git_is_fooled();
     }
     f.assert_build_tool_sees_both_commits();
+    if !took {
+        eprintln!(
+            "warning: this git ignores .git/info/grafts; the answers were checked, \
+             but no grafts attack could be shown"
+        );
+    }
 }
 
 #[test]
