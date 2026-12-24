@@ -175,6 +175,29 @@ fn the_bound_check_counts_a_violation_and_real_runs_stay_within_it() {
 }
 
 #[test]
+fn a_safex_error_on_a_slow_pattern_is_not_linear_growth() {
+    // Every search "hits the limit", so the pattern counts as slow at once;
+    // the sixteenfold text then passes SafeX's input budget.
+    struct Slow;
+    impl Backtracker for Slow {
+        fn search(&mut self, _: &str) -> Outcome {
+            Outcome::Limit
+        }
+    }
+    let config = h2::Config {
+        families: 1,
+        short: (1 << 20) + 1,
+        floor_ns: 1,
+    };
+    let corpus = vec![(Ecosystem::Pypi, "a*b".to_owned())];
+    let factory = |_: &str| Some(Box::new(Slow) as Box<dyn Backtracker>);
+    let result = h2::run(&mut Fake::new(1), config, &corpus, Some(&factory));
+    let b = &result["backtracker"];
+    assert_eq!(b["super_linear_compiled_by_safex"], 1);
+    assert_eq!(b["safex_growth_unknown"], 1);
+}
+
+#[test]
 fn hand_written_validators_are_judged() {
     let loose = ("ipv4".to_owned(), r"^(\d{1,3}\.){3}\d{1,3}$".to_owned());
     let other = ("ipv4".to_owned(), "^nothing$".to_owned());

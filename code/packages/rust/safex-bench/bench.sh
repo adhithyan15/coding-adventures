@@ -53,9 +53,14 @@ mkdir -p -- "$2"
 outside_git "$2" || refuse "OUT_DIR must be outside any git repository"
 out=$(CDPATH= cd -P -- "$2" && pwd -P)
 [ "$out" -ef "$2" ] || refuse "OUT_DIR cannot be resolved"
-# A link left in OUT_DIR would send the write somewhere unchecked.
+# A link left in OUT_DIR would send the write somewhere unchecked: a result
+# file that exists must be a regular file with no second name. If find fails it
+# prints nothing, which refuses too.
 for name in candidates.jsonl results.json report.md; do
-    [ ! -L "$out/$name" ] || refuse "OUT_DIR/$name is a symbolic link"
+    file=$out/$name
+    [ -e "$file" ] || [ -L "$file" ] || continue
+    [ -n "$(find "$file" -prune -type f -links 1)" ] ||
+        refuse "OUT_DIR/$name is a link or not a plain file"
 done
 here=$(CDPATH= cd -P -- "$(dirname -- "$0")" && pwd -P)
 

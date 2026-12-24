@@ -10,7 +10,8 @@
 // are not exception-safe: an exception out of one of their one-time
 // initialisations leaves it locked, and the next call on the same object
 // waits for ever. So the Rust side never calls a failed object again, and
-// does not delete it either.
+// does not delete it either. A lock shared by the whole process could still
+// make another object wait; that is a hang, never a wrong answer.
 
 #include <re2/re2.h>
 

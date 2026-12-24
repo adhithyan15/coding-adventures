@@ -51,6 +51,8 @@ otherwise.
   slow on one pattern. A limit hit counts as a finding, but it is not a
   measured growth; `of_those_at_its_limit` says how many there were. A pattern
   on which PCRE2 failed and showed no growth is counted apart, not as linear.
+  Likewise `safex_growth_unknown` counts slow patterns on which a SafeX run
+  ended in an error: they are not shown to be linear.
 - The FSE'18 artifact ships patterns and **no attack strings**. H2 generates
   them from common characters and the pattern's literals, so a slow pattern can
   be missed.

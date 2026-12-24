@@ -224,6 +224,7 @@ pub fn run(
     let mut slow_compiled = 0_u64;
     let mut safex_super_linear = 0_u64;
     let mut safex_errors_on_slow = 0_u64;
+    let mut safex_growth_unknown = 0_u64;
     let mut slowest_safex_ns = 0_u64;
     let mut slowest_backtracker_ns = 0_u64;
     let mut exponents = Vec::new();
@@ -280,6 +281,8 @@ pub fn run(
                         Err(_) => safex_errors_on_slow += 1,
                     }
                 }
+                // With a scale missing, not showing growth is not being linear.
+                safex_growth_unknown += u64::from(points.len() < 3);
                 if let Some(k) = growth_exponent(&points) {
                     exponents.push(k);
                     safex_super_linear += u64::from(k > 1.2);
@@ -314,6 +317,7 @@ pub fn run(
             "safex_step_growth_above_1_2": safex_super_linear,
             "safex_largest_step_growth_exponent": exponents.last(),
             "safex_typed_errors_on_them": safex_errors_on_slow,
+            "safex_growth_unknown": safex_growth_unknown,
             "safex_slowest_ns": slowest_safex_ns,
         })),
     })

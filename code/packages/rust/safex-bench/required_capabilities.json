@@ -18,7 +18,7 @@
     {
       "category": "proc",
       "action": "exec",
-      "target": "sysctl, uname, rustc and uptime; build.rs runs c++ and ar; bench.sh runs basename, dirname, mkdir, python3 and cargo",
+      "target": "sysctl, uname, rustc and uptime; build.rs runs c++ and ar; bench.sh runs basename, dirname, find, mkdir, python3 and cargo",
       "justification": "The machine description, and building the RE2 shim."
     },
     {

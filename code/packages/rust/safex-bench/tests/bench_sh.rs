@@ -35,7 +35,7 @@ impl Scratch {
     /// The restricted `PATH`.
     fn tools(&self) -> PathBuf {
         let bin = self.dir("bin");
-        for tool in ["basename", "dirname", "mkdir"] {
+        for tool in ["basename", "dirname", "find", "mkdir"] {
             let real = ["/bin", "/usr/bin"]
                 .iter()
                 .map(|d| Path::new(d).join(tool))
@@ -124,6 +124,16 @@ fn awkward_output_arguments_are_refused() {
     let planted = scratch.dir("planted");
     symlink(repo.join("stolen"), planted.join("candidates.jsonl")).unwrap();
     assert_eq!(bench(&bin, &scratch.0, planted.to_str().unwrap()), REFUSED);
+
+    // And a second name for a file in the repository.
+    let hard = scratch.dir("hard");
+    fs::write(repo.join("victim"), "kept").unwrap();
+    fs::hard_link(repo.join("victim"), hard.join("report.md")).unwrap();
+    assert_eq!(bench(&bin, &scratch.0, hard.to_str().unwrap()), REFUSED);
+    // An earlier run's plain result file is no reason to refuse.
+    fs::remove_file(hard.join("report.md")).unwrap();
+    fs::write(hard.join("report.md"), "old").unwrap();
+    assert_eq!(bench(&bin, &scratch.0, hard.to_str().unwrap()), ACCEPTED);
 }
 
 /// The control: a script that refused everything would pass the tests above.

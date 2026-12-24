@@ -189,7 +189,8 @@ fn h2(out: &mut String, h: &Value) {
         "\n`super_linear` counts patterns whose time grew more than 8 times over a four times \
          longer text, or on which PCRE2 reached one of its limits (`of_those_at_its_limit`). A \
          limit is not a measured growth. The match limit applies to each start position, not to \
-         a whole search, so it does not bound a search's time."
+         a whole search, so it does not bound a search's time. A pattern in \
+         `safex_growth_unknown` had a SafeX run end in an error: it is not shown to be linear."
     );
 }
 
