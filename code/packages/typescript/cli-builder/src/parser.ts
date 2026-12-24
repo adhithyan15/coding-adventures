@@ -371,7 +371,6 @@ export class Parser {
     const activeFlags = this._buildActiveFlagSet(spec, commandPath, commandNode);
 
     // --- Phase 3: Validation ---
-    const errors: ParseError[] = [];
 
     // 6.4.1: Positional argument resolution
     const argDefs = commandNode ? commandNode.arguments : spec.arguments;
@@ -381,7 +380,6 @@ export class Parser {
       Object.fromEntries(parsedFlags),
       fullCommandPath,
     );
-    errors.push(...argErrors);
 
     // 6.4.2: Flag constraint validation
     const exclusiveGroups = commandNode
@@ -391,7 +389,10 @@ export class Parser {
     // The other two classes take a plain object. Object.fromEntries defines
     // own properties, so even an id like "__proto__" is just a key.
     const flagErrors = validator.validate(Object.fromEntries(parsedFlags), fullCommandPath);
-    errors.push(...flagErrors);
+    // Joined with `concat`, not `errors.push(...list)`: a spread passes each
+    // element as a function argument, and a caller who raised `maxArgs` can
+    // have more bad values than the call stack holds.
+    const errors: ParseError[] = argErrors.concat(flagErrors);
 
     if (errors.length > 0) {
       const max = this._limits.maxDiagnostics;

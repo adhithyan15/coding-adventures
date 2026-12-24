@@ -12,6 +12,7 @@
 - Spec strings with control, text-direction or zero-width characters are
   refused at load, and help and version output are escaped (CWE-150).
 - The built-in help and version flag definitions are frozen.
+- A raised `maxArgs` with very many bad values no longer overflows the stack.
 
 ### Changed
 

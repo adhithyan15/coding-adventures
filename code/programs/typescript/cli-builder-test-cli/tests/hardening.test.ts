@@ -542,6 +542,20 @@ describe("a long or bad command line costs bounded work (CWE-400)", () => {
     expect(error.truncated).toBe(true);
   });
 
+  it("survives 200000 bad values when the caller admits that many", () => {
+    // Spreading a list that long into `push(...list)` overflows the stack.
+    const spec = specText({
+      arguments: [{ id: "n", name: "N", description: "d", type: "integer", variadic: true }],
+    });
+    const error = parseErrors(() =>
+      new CoreParser(new CoreSpecLoader(spec), ["t", ...many(200000, () => "x")], {
+        limits: { maxArgs: 200000 },
+      }).parse(),
+    );
+    expect(error.errors.length).toBe(16);
+    expect(error.truncated).toBe(true);
+  });
+
   it("is linear on one long stack of flags", () => {
     const spec = specText({ flags: [flag("v", { short: "v" })] });
     const error = parseErrors(() =>
