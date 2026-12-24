@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- The `npm-cli` pin is 11.13.0, the version CI installs over the one Node
+  22.23.5 bundles (10.9.9, the first pin, which failed every pilot test on
+  Linux CI). On Windows CI now also installs it beside `node.exe`.
 - The build tool now admits this unit as the Go package `go/kiln-plugins/npm`,
   with `go.mod` dependency edges, so the BUILD no longer runs Kiln's pilot
   tests itself: a change here selects `go/programs/kiln`, whose BUILD runs

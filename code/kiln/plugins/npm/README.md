@@ -14,6 +14,10 @@ bytes and returns values.
 | `ts-build` | exec | `tsc -p tsconfig.json` |
 | `ts-node-test` | exec | `tsc -p tsconfig.<action>.json`, then `node --test` |
 
+The tool pins are Node 22.23.5 and npm 11.13.0, the pair CI installs (not the
+npm that Node release bundles). npm is found from `node`'s own directory, so
+the pinned version must be the copy there.
+
 Actions named `install:<dep>` and `dep:<dep>` run in the sibling directory the
 manifest names as `file:../<dep>`. A `dep:` action declares its dependency's
 `tsconfig.json`, not its sources: the pack adds exactly the paths in `files`.

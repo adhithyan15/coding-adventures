@@ -59,11 +59,13 @@ import (
 	kp "github.com/adhithyan15/coding-adventures/code/packages/go/kiln-plugin"
 )
 
-// Pins.  The repository's toolchain file pins the runtime; the package
-// manager is the one that release bundles.
+// Pins.  The repository's toolchain file pins the runtime.  The package
+// manager is the one CI installs over the bundled one (.github/workflows/
+// ci.yml, "Set up npm"), not the one that release ships with: the two pins
+// move together, and a host with any other version is refused.
 const (
 	runtimeVersion = "v22.23.5"
-	managerVersion = "10.9.9"
+	managerVersion = "11.13.0"
 	ruleVersion    = "1"
 
 	ruleInstall = "npm-ci"

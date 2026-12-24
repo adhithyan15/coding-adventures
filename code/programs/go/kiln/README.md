@@ -283,7 +283,10 @@ that differs from the bytes that were staged (`judged-bytes-differ`).
 | `pilotpacks.go` | the only core file that imports a language pack |
 | `code/packages/go/kiln-plugin` | the pack interface |
 
-The tests need the pinned Node toolchain and reach the package registry.
+The tests need the pinned Node toolchain and reach the package registry. That
+is Node 22.23.5 with npm 11.13.0, not the npm that release bundles; with mise's
+Node, run `npm install --global npm@11.13.0` once. On Windows the copy beside
+`node.exe` is the one used, so add `--prefix` with Node's directory.
 
 Not done yet: tracing on Linux, records and skipping, the sabotage run, judging
 with the base branch's build. Code under test runs with this process's
