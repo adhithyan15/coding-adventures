@@ -32,5 +32,12 @@ export { PositionalResolver, coerceValue } from "./positional-resolver.js";
 export { FlagValidator } from "./flag-validator.js";
 export { HelpGenerator } from "./help-generator.js";
 export { validateSpecText, validateSpecObject } from "./validate.js";
-export { CliBuilderError, SpecError, SpecLimitError, ParseErrors } from "./errors.js";
+export {
+  CliBuilderError,
+  SpecError,
+  SpecLimitError,
+  SpecUnsafeTextError,
+  ParseErrors,
+} from "./errors.js";
+export { escapeText } from "./text-safety.js";
 export { DEFAULT_LIMITS } from "./limits.js";

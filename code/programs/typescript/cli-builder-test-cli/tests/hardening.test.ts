@@ -37,6 +37,8 @@ import {
   findUnsafe,
   quoteTyped,
 } from "@coding-adventures/cli-builder/src/text-safety.js";
+import { SpecUnsafeTextError } from "@coding-adventures/cli-builder/src/errors.js";
+import { HelpGenerator } from "@coding-adventures/cli-builder/src/help-generator.js";
 import type { PathKind } from "@coding-adventures/cli-builder/src/types.js";
 import {
   BUILTIN_HELP,
@@ -646,5 +648,83 @@ describe("errors do not echo typed values (CWE-209)", () => {
     const safe = "plain \u00e9 \u2013 \u{1F600}";
     expect(escapeText(safe)).toBe(safe);
     expect(quoteTyped("--x", 66)).toBe("'--x'");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// CWE-150: spec strings cannot drive a terminal
+// ---------------------------------------------------------------------------
+
+/** One of each family: C0, DEL, C1, bidi, zero-width. */
+const UNSAFE_SAMPLES: Array<[string, string]> = [
+  ["ESC", "\u001b"],
+  ["a newline", "\n"],
+  ["DEL", "\u007f"],
+  ["a C1 control", "\u009b"],
+  ["a right-to-left override", "\u202e"],
+  ["a zero-width space", "\u200b"],
+];
+
+describe("spec strings with terminal controls are refused at load (CWE-150)", () => {
+  const places: Array<[string, (bad: string) => Record<string, unknown>]> = [
+    ["the name", (bad) => ({ name: bad })],
+    ["the version", (bad) => ({ version: `1${bad}` })],
+    ["a description", (bad) => ({ description: bad })],
+    ["a flag id", (bad) => ({ flags: [flag(`a${bad}`)] })],
+    ["a value_name", (bad) => ({ flags: [flag("f", { type: "string", value_name: bad })] })],
+    ["a command name", (bad) => ({ commands: [command(`c${bad}`)] })],
+    ["an enum value", (bad) => ({ flags: [flag("e", { type: "enum", enum_values: [bad] })] })],
+    ["a key nothing reads", (bad) => ({ [`k${bad}`]: 1 })],
+  ];
+  for (const [place, make] of places) {
+    it(`refuses one in ${place}, without repeating it`, () => {
+      for (const [, bad] of UNSAFE_SAMPLES) {
+        const result = validateSpecObject({ ...specObject({}), ...make(bad) });
+        expect(result.valid).toBe(false);
+        expect(findUnsafe(result.errors[0])).toBe(undefined);
+        expect(result.errors[0]).toContain("U+");
+      }
+    });
+  }
+
+  it("throws a SpecUnsafeTextError naming the place", () => {
+    const loader = new CoreSpecLoader(specText({ flags: [flag("f", { description: "\u001b]0;x\u0007" })] }));
+    expect(() => loader.load()).toThrow(SpecUnsafeTextError);
+    expect(specMessage(() => loader.load())).toContain("flags.0.description");
+  });
+
+  it("allows TAB, LF and CR in a default, and help writes them out", () => {
+    const spec = new CoreSpecLoader(
+      specText({ flags: [flag("sep", { type: "string", default: "\t\r\n" })] }),
+    ).load();
+    expect(new HelpGenerator(spec, []).generate()).toContain("[default: \\t\\r\\n]");
+    const listed = specObject({ flags: [flag("s", { type: "string", default: ["a\tb"] })] });
+    expect(validateSpecObject(listed).valid).toBe(true);
+  });
+
+  it("still refuses ESC in a default", () => {
+    const spec = specObject({ flags: [flag("s", { type: "string", default: "\u001b" })] });
+    expect(validateSpecObject(spec).valid).toBe(false);
+  });
+
+  it("escapes help and version from a spec built by hand", () => {
+    const loaded = new CoreSpecLoader(specText({ version: "1" })).load();
+    const spec = { ...loaded, description: "d\u001b[2J\u202e", version: "1\u001b" };
+    const help = new CoreParser(spec, ["t", "--help"]).parse() as { text: string };
+    expect(findUnsafe(help.text.replaceAll("\n", ""))).toBe(undefined);
+    expect(help.text).toContain("d\\u001b[2J\\u202e");
+    const version = new CoreParser(spec, ["t", "--version"]).parse();
+    expect(version).toEqual({ version: "1\\u001b" });
+  });
+
+  it("escapes a command path given to the help generator", () => {
+    const spec = new CoreSpecLoader(specText()).load();
+    const text = new HelpGenerator(spec, ["x\u001b"]).generate();
+    expect(findUnsafe(text.replaceAll("\n", ""))).toBe(undefined);
+  });
+
+  it("escapes a spec file path in the load error", () => {
+    const message = specMessage(() => new SpecLoader("/no/\u001b").load());
+    expect(findUnsafe(message)).toBe(undefined);
   });
 });

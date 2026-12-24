@@ -60,7 +60,7 @@ import { BUILTIN_HELP, BUILTIN_VERSION, HelpGenerator } from "./help-generator.j
 import { ParseErrors } from "./errors.js";
 import { resolveLimits, utf8Length } from "./limits.js";
 import type { Limits } from "./limits.js";
-import { quoteTyped } from "./text-safety.js";
+import { escapeText, quoteTyped } from "./text-safety.js";
 import type { ParseError } from "./errors.js";
 import type {
   CliSpec,
@@ -671,7 +671,10 @@ export class Parser {
               }
               if (classified.name === "version" && spec.builtinFlags.version && spec.version) {
                 if (helpRequested) break; // help was asked for first
-                const versionResult: VersionResult = { version: spec.version };
+                // A loaded spec's version is already safe; a hand-built one is escaped.
+                const versionResult: VersionResult = {
+                  version: escapeText(spec.version),
+                };
                 return {
                   parsedFlags,
                   positionalTokens,

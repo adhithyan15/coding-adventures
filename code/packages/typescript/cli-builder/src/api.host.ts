@@ -19,6 +19,7 @@ import { SpecError } from "./errors.js";
 import type { ParseError } from "./errors.js";
 import { Parser as CoreParser } from "./parser.js";
 import type { ParserOptions } from "./parser.js";
+import { escapeText } from "./text-safety.js";
 import {
   PositionalResolver as CoreResolver,
   coerceValue as coreCoerceValue,
@@ -49,7 +50,7 @@ export class SpecLoader extends CoreSpecLoader {
   }
 
   protected override describeSource(): string {
-    return `spec file '${this._filePath}'`;
+    return `spec file '${escapeText(this._filePath)}'`;
   }
 }
 

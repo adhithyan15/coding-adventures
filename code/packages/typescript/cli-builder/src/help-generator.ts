@@ -45,6 +45,9 @@
  *   [ARG...]   Description. Optional, repeatable.
  * ```
  *
+ * Every line is passed through `escapeText` (text-safety.ts) before it is
+ * returned.
+ *
  * === Formatting Rules ===
  *
  * - Required positional arguments: `<NAME>`
@@ -60,6 +63,7 @@
  * @module help-generator
  */
 
+import { escapeText } from "./text-safety.js";
 import type { ArgDef, CliSpec, CommandDef, FlagDef } from "./types.js";
 
 // ---------------------------------------------------------------------------
@@ -228,7 +232,11 @@ export class HelpGenerator {
       lines.pop();
     }
 
-    return lines.join("\n");
+    // A loaded spec has no unsafe character except TAB, LF and CR in a
+    // default, which appear here as \t \n \r. A spec built by hand and the
+    // caller's command path were never checked, so every line is escaped: the
+    // only control character in help is the newline between lines (CWE-150).
+    return lines.map(escapeText).join("\n");
   }
 
   // ---------------------------------------------------------------------------

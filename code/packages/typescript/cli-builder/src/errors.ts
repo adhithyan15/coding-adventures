@@ -113,6 +113,20 @@ export class SpecLimitError extends SpecError {
   }
 }
 
+/**
+ * A spec string holding a character a terminal would obey (text-safety.ts).
+ * The message names the place and the code point, never the string.
+ */
+export class SpecUnsafeTextError extends SpecError {
+  public readonly code = "SPEC_UNSAFE_TEXT";
+
+  constructor(message: string) {
+    super(message);
+    this.name = "SpecUnsafeTextError";
+    Object.setPrototypeOf(this, new.target.prototype);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // ParseError — one entry in the error list
 // ---------------------------------------------------------------------------
