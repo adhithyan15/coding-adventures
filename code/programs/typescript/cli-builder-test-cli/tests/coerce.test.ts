@@ -115,12 +115,11 @@ describe("coerceValue — integer type", () => {
     }
   });
 
-  it("returns 0 for empty string (Number('') === 0, which is a valid integer)", () => {
-    // Number("") === 0, and Number.isInteger(0) === true, so this coerces to 0.
-    const result = coerceValue("", "integer", "count", ["tool"]);
-    expect("value" in result).toBe(true);
-    if ("value" in result) {
-      expect(result.value).toBe(0);
+  it("returns error for the empty string, although Number('') is 0", () => {
+    const result = coerceValue("", "integer", "x", ["tool"]);
+    expect("error" in result).toBe(true);
+    if ("error" in result) {
+      expect(result.error.errorType).toBe("invalid_value");
     }
   });
 
@@ -176,13 +175,11 @@ describe("coerceValue — float type", () => {
     }
   });
 
-  it("returns 0 for empty string (Number('') === 0, not NaN)", () => {
-    // Number("") === 0, which is a valid finite number, not NaN.
-    // So coerceValue returns { value: 0 } rather than an error.
-    const result = coerceValue("", "float", "ratio", ["tool"]);
-    expect("value" in result).toBe(true);
-    if ("value" in result) {
-      expect(result.value).toBe(0);
+  it("returns error for the empty string, although Number('') is 0", () => {
+    const result = coerceValue("", "float", "x", ["tool"]);
+    expect("error" in result).toBe(true);
+    if ("error" in result) {
+      expect(result.error.errorType).toBe("invalid_value");
     }
   });
 });

@@ -1165,7 +1165,7 @@ jobs:
 
       - name: Set up Dart for build-tool conformance
         if: needs.detect.outputs.run_contracts_build_tool_conformance == 'true'
-        uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
         with:
           sdk: '3.12.2'
 
@@ -1347,7 +1347,7 @@ jobs:
 
       - name: Set up Dart for native build-tool contract consumers
         if: needs.detect.outputs.run_contracts_build_tool_conformance == 'true'
-        uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
         with:
           sdk: '3.12.2'
 
@@ -1851,7 +1851,7 @@ jobs:
           filter: blob:none
 
       - name: Set up Dart
-        uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
 
       - name: Verify generated fixtures and Dart consumers
         shell: bash
@@ -2580,7 +2580,7 @@ jobs:
           filter: blob:none
 
       - name: Set up pinned Dart toolchain
-        uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
         with:
           sdk: '3.12.2'
 
@@ -2631,7 +2631,7 @@ jobs:
           filter: blob:none
 
       - name: Set up pinned Dart toolchain
-        uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
         with:
           sdk: '3.12.2'
 
@@ -3183,13 +3183,13 @@ jobs:
 
       - name: Set up Dart
         if: needs.detect.outputs.needs_mosaic_flutter_runtime == 'true'
-        uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
         with:
           sdk: '3.12.2'
 
       - name: Set up Flutter
         if: needs.detect.outputs.needs_mosaic_flutter_runtime == 'true'
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: '3.44.0'
           channel: stable
@@ -5501,7 +5501,7 @@ jobs:
 
       - name: Set up Dart
         if: needs.detect.outputs.needs_dart == 'true' || needs.detect.outputs.needs_mosaic_flutter_runtime == 'true'
-        uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
         with:
           sdk: '3.12.2'
 
@@ -5509,7 +5509,7 @@ jobs:
         # macOS too when the SwiftUI lane runs: Flutter on iOS (UI89 §7.7 step 3)
         # builds there, beside the SwiftUI iOS gates.
         if: needs.detect.outputs.needs_mosaic_flutter_runtime == 'true' && (runner.os == 'Linux' || (runner.os == 'macOS' && needs.detect.outputs.needs_mosaic_swift_runtime == 'true'))
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: '3.44.0'
           channel: stable
