@@ -99,17 +99,34 @@ type repositoryInputConsumer struct {
 	globs []string
 }
 
-// D21e's pure generator tests consume exactly these two shared data files.
+// D21e/D21l tests consume the exact shared catalog and actual registry source.
 // Return fresh slices so cache/export callers cannot rewrite shared state.
 const snapshotCatalogSchemaPath = "code/specs/schemas/capability_operations.schema.json"
 const snapshotCatalogDataPath = "code/specs/schemas/capability_operations.v1.json"
 
 func snapshotCatalogRepositoryInputs() []string {
-	return []string{snapshotCatalogSchemaPath, snapshotCatalogDataPath}
+	return []string{
+		"code/packages/typescript/capability-registry/package-lock.json",
+		"code/packages/typescript/capability-registry/package.json",
+		"code/packages/typescript/capability-registry/required_capabilities.json",
+		"code/packages/typescript/capability-registry/src/bytes.ts",
+		"code/packages/typescript/capability-registry/src/errors.ts",
+		"code/packages/typescript/capability-registry/src/host.ts",
+		"code/packages/typescript/capability-registry/src/index.ts",
+		"code/packages/typescript/capability-registry/src/internal.ts",
+		"code/packages/typescript/capability-registry/tsconfig.json",
+		snapshotCatalogSchemaPath,
+		snapshotCatalogDataPath,
+	}
 }
 
 func isSnapshotCatalogInput(changed string) bool {
-	return changed == snapshotCatalogSchemaPath || changed == snapshotCatalogDataPath
+	for _, path := range snapshotCatalogRepositoryInputs() {
+		if changed == path {
+			return true
+		}
+	}
+	return false
 }
 
 // mosaicRepositoryGlobs is exactly isMosaicRepositorySource as globs.
@@ -2224,7 +2241,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "typescript/capability-ts-generator",
 		language: "typescript",
-		inputs:   "the exact D21 shared snapshot operation catalog and schema",
+		inputs:   "the exact D21 shared snapshot catalog/schema and nine registry fixture source/config/metadata inputs",
 		matches:  isSnapshotCatalogInput,
 		paths:    snapshotCatalogRepositoryInputs(),
 	},

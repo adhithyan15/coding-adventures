@@ -1222,13 +1222,21 @@ for most package code.
 
 The package has no production caller and no filesystem, carrier/sidecar, CLI, SDK, cache, plan, Warrant, or activation authority. Local validation recorded seven top-level tests and 49 named nodes passing, zero skips, 95.4% package statement coverage, vet success, and Windows/amd64 plus Darwin/arm64 compile-only success. These results do not establish native execution, SDK qualification, or whole-repository coverage.
 
-### Shared snapshot catalog inputs (D21e)
+### Shared snapshot catalog and registry fixture inputs (D21e/D21l)
 
-The `typescript/capability-ts-generator` tests consume exactly
-`code/specs/schemas/capability_operations.schema.json` and
-`code/specs/schemas/capability_operations.v1.json`. A raw Git change to either
-selects that existing consumer in its language lane, adds prerequisites without
-dependents, and keeps the exact files in fallback-cache and Kiln graph/plan
-metadata. Missing consumer discovery refuses. These are build-source inputs,
-not runtime capability grants or source-origin authentication. See
-[D21e](../../../specs/D21e-shared-catalog-build-inputs.md) and #22037.
+The `typescript/capability-ts-generator` tests retain the exact D21e catalog
+inputs, `code/specs/schemas/capability_operations.schema.json` and
+`code/specs/schemas/capability_operations.v1.json`. D21l adds the registry's
+five runtime TypeScript sources, package manifest and lock, compiler config,
+and required-capability declaration: nine exact files beside those two inputs.
+The complete eleven-path union is ordered by UTF-8 path bytes and returned as
+fresh owned lists.
+
+A raw Git change to any exact path selects the existing consumer in its language
+lane, including a deleted input, and adds prerequisites without dependents.
+The same files participate in fallback-cache hashing and Kiln graph/plan metadata;
+missing inputs or missing consumer discovery refuse. Lookalike suffixes, siblings
+and nested paths do not acquire this relation. Build-source metadata grants no
+runtime permission and authenticates no source origin. See
+[D21e](../../../specs/D21e-shared-catalog-build-inputs.md),
+[D21l](../../../specs/D21l-registry-fixture-build-inputs.md) and #22037/#22050.
