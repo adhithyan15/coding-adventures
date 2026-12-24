@@ -506,12 +506,11 @@ console.log(prose, nested);
         # +1: forme-style-lattice (FM04 9.7) is another such package.
         # +1: daw-studio-web is a standalone DAW07 studio session & browser host package.
         # +1: capability-ts-generator owns a standalone, isolated compiler config.
-        # +1: dom-port (BR04) is a compiled package extending the shared config
-        # with its own rootDir/outDir, so the inherited counts hold.
-        # +1: disjoint-set is a compiled shared-config package used by graph.
         # +1: monotonic-time-source-contracts is a standalone compiled emitter
         # with its own compiler lock; its production source adds no Node API.
-        self.assertEqual(summary.total_projects, 551)
+        # +3: audio-edit-core, audio-time-pitch, and audio-restoration (PAR-W20-C)
+        # are standalone TypeScript audio packages.
+        self.assertEqual(summary.total_projects, 554)
         self.assertEqual(summary.shared_projects, 313)
         self.assertEqual(summary.inherited_root_dir, 139)
         self.assertEqual(summary.inherited_out_dir, 142)
@@ -564,8 +563,10 @@ console.log(prose, nested);
         # +1: aes-modes is an isolated standalone emitter (`outDir: ./dist`).
         # +1: daw-studio-web is an isolated standalone emitter (`outDir: dist`).
         # +1: capability-ts-generator keeps all emitted source under dist/.
-        self.assertEqual(summary.standalone_emit_projects, 205)
-        self.assertEqual(summary.isolated_standalone_projects, 205)
+        # +3: audio-edit-core, audio-time-pitch, and audio-restoration are
+        # isolated standalone emitters (`outDir: dist`, PAR-W20-C).
+        self.assertEqual(summary.standalone_emit_projects, 208)
+        self.assertEqual(summary.isolated_standalone_projects, 208)
         self.assertEqual(summary.unbounded_root_projects, 0)
         self.assertEqual(summary.outside_root_inputs, 0)
         # 94: +1 for script-ductus. Nothing the package SHIPS touches a Node
@@ -771,7 +772,9 @@ console.log(prose, nested);
         # +1: dom-port (BR04) locks its shared TypeScript compiler.
         # +1: disjoint-set locks its shared TypeScript compiler.
         # +1: monotonic-time-source-contracts locks its standalone compiler.
-        self.assertEqual(summary.locked_compilers, 566)
+        # +3: audio-edit-core, audio-time-pitch, and audio-restoration pin their
+        # standalone compilers and test-bootstrap graphs (PAR-W20-C).
+        self.assertEqual(summary.locked_compilers, 569)
 
 
 if __name__ == "__main__":
