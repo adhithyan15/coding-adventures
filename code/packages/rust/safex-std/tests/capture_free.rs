@@ -21,7 +21,7 @@ use safex_lang::safex_vm::ir::{NodeId, NodeKind, Pattern};
 use safex_lang::{compile_with, lower_ir, Modules, Options, Parameters};
 use safex_std::{lock, BuiltIn, CompiledPattern, StdLoader, BUILT_INS};
 use support::{
-    accepts, exhaustive, explains_clean, explains_with_unchecked_warnings, generate, linear,
+    accepts, exhaustive, explains_clean, generate, linear,
     oracles, whole, Rng,
 };
 
@@ -285,12 +285,7 @@ fn every_short_string() {
 #[test]
 fn they_explain_as_unambiguous_and_linear() {
     for &(name, ..) in PAIRS {
-        let text = format!("{name}_text");
-        if name == "http_url" {
-            explains_with_unchecked_warnings(&text);
-        } else {
-            explains_clean(&text);
-        }
+        explains_clean(&format!("{name}_text"));
     }
 }
 

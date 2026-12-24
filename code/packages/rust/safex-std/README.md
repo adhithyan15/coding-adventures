@@ -168,9 +168,9 @@ URL can still point at a private host (CWE-918 is **not** addressed).
 
 Captures `scheme`, `host`, `port`, `path`, `query`, `fragment`.
 
-`explain` reports one issue, `SFX-LIM-007-W`: `safex-lang` cannot look for
-*harmless* splits in a repetition that holds a look-ahead (the domain labels).
-The check for splits that would change a result did run, and passed.
+`explain` reports no issue. `safex-lang` looks for *harmless* splits in the
+domain labels with their look-ahead set aside, which can only find more splits,
+and finds none.
 
 ### `mime_type` (`safex-std/mime`)
 
@@ -290,7 +290,7 @@ been shown. Nothing here is proved.
 | `host_name` | 20, 185, 1286, 918 | RFC 1123 labels, both length limits, and no IP-address form is a name (not a claim about where a name resolves) | Label lengths 1 to 130; name lengths 1 to 600; address forms as negative vectors; all strings to 9 characters over `a1-._` and over `07xf.`; differential with two controls | Modelled |
 | `host_name` | 1333, 400 | Work is linear in the input, about 1,274 steps a byte in a search of a long run | Metered steps, the per-byte figure pinned; budget errors are typed; `explain` finds no issue | Modelled |
 | `http_url` | 20, 185, 186 | Every accepted text has the form of the stated subset | Vectors; every port to 99,999; every scalar value in a path and a query; differential with a control | Modelled |
-| `http_url` | 1333, 400 | Work is linear in the input, with a large factor in a search | Metered steps; budget errors are typed; harmless-split warnings are not analysed | Modelled |
+| `http_url` | 1333, 400 | Work is linear in the input, with a large factor in a search | Metered steps; budget errors are typed | Modelled |
 | `http_url` | 601, 918 | **Not addressed**: a well-formed URL may lead anywhere | none | `not-live` |
 | `mime_type` | 20, 185, 186 | Accepts exactly RFC 9110 `media-type` over characters: quoted strings accept U+0080 to U+00FF (`obs-text`), C1 controls included, and nothing above | Vectors; all strings to 8 characters over `a/;= "`; differential with a control | Modelled |
 | `mime_type` | 1333, 400 | Work is linear in the input | Metered steps to 512 KiB, long blank and quoted runs included; `explain` finds no issue | Modelled |

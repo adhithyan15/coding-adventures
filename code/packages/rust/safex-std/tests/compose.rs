@@ -48,12 +48,13 @@ fn all_of_them_at_once() {
 }
 
 /// A built-in with captures cannot be repeated (`SFX-CAP-002`, SAFEX23 §4);
-/// one without can, each `NAME_text` variant included.
+/// one without can, each `NAME_text` variant included. The list is split at a
+/// line break, which no built-in's item can hold.
 #[test]
 fn only_built_ins_without_captures_repeat() {
     let mut refused = Vec::new();
     for b in BUILT_INS {
-        let steps = format!("    {}, repeated, separated by \" \"\n", b.name());
+        let steps = format!("    {}, repeated, separated by \"\\n\"\n", b.name());
         if let Err(e) = compile(&[b.name()], &steps) {
             assert!(
                 e.0.iter().all(|d| d.code.as_str() == "SFX-CAP-002"),

@@ -12,7 +12,7 @@
     {
       "category": "fs",
       "action": "write",
-      "target": "the output directory named on the command line, outside the repository",
+      "target": "the output directory named on the command line (bench.sh refuses one inside a git repository; the binary does not check), and Cargo's OUT_DIR for the RE2 shim",
       "justification": "results.json, report.md and candidates.jsonl."
     },
     {
@@ -20,6 +20,12 @@
       "action": "exec",
       "target": "sysctl, uname, rustc and uptime; build.rs runs c++ and ar; bench.sh runs git, python3 and cargo",
       "justification": "The machine description, and building the RE2 shim."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "PCRE2_PREFIX and RE2_PREFIX in build.rs; CORPORA, FEATURES and HOME in bench.sh",
+      "justification": "Where the libraries and the corpora are, and which baselines to build."
     },
     {
       "category": "time",

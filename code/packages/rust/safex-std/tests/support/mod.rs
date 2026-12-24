@@ -192,12 +192,6 @@ pub fn explains_clean(name: &str) {
     explains(name, &[]);
 }
 
-/// As [`explains_clean`], but the harmless-split warnings are reported as not
-/// analysed, and that is the only issue.
-pub fn explains_with_unchecked_warnings(name: &str) {
-    explains(name, &["SFX-LIM-007-W"]);
-}
-
 fn explains(name: &str, expected: &[&str]) {
     let built_in = built_in(name);
     let library = StdLoader::new();

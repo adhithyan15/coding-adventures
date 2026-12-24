@@ -249,9 +249,9 @@ from that point, **including any after the name**. In a whole text pattern
   than the writing grammar. Validate the string this built-in accepted, and
   give the parser that same string.
 - **Captures:** `scheme`, `host`, `port`, `path`, `query`, `fragment`.
-- `explain` reports `SFX-LIM-007-W`: the check for **harmless** splits cannot
-  be run on a repetition holding a look-ahead. The check for splits that would
-  change a result runs and passes.
+- `explain` reports no issue. The check for **harmless** splits runs on a
+  repetition holding a look-ahead with the look-ahead set aside, which can only
+  find more splits, and finds none.
 
 ### 4.11 `mime_type` (`safex-std/mime`)
 

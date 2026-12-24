@@ -152,10 +152,10 @@ fn the_parts_are_captured() {
 
 #[test]
 fn explains_as_unambiguous_and_linear() {
-    // Unambiguous, with one thing not looked at: `safex-lang` cannot check a
-    // repetition with a look-ahead in it for *harmless* splits, and says so.
-    // Ambiguity that would change a result is checked in full.
-    explains_with_unchecked_warnings("http_url");
+    // Unambiguous, and no harmless split either: `safex-lang` probes the
+    // domain labels with their look-ahead set aside, which can only find more
+    // splits, and finds none.
+    explains_clean("http_url");
 }
 
 #[test]

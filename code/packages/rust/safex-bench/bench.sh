@@ -5,7 +5,7 @@
 #   sh bench.sh smoke OUT_DIR    a few minutes; checks the harness only
 #
 # CORPORA defaults to ~/src/safex-corpora. FEATURES defaults to pcre2,re2
-# (both installed with Homebrew). OUT_DIR must be outside the repository: it
+# (both installed with Homebrew). OUT_DIR must be outside every git repository: it
 # holds corpus patterns (candidates.jsonl) beside the results.
 set -eu
 
@@ -15,12 +15,12 @@ mode=$1
 mkdir -p "$2"
 out=$(cd "$2" && pwd -P)
 here=$(cd "$(dirname "$0")" && pwd -P)
-case "$out/" in
-"$(git -C "$here" rev-parse --show-toplevel)"/*)
-    echo "OUT_DIR must be outside the repository" >&2
+# Any work tree, not just this one: another worktree of the same repository
+# would let `git add` pick up raw third-party patterns.
+if git -C "$out" rev-parse --git-dir >/dev/null 2>&1; then
+    echo "OUT_DIR must be outside any git repository" >&2
     exit 2
-    ;;
-esac
+fi
 
 python3 -I "$here/tools/extract.py" "${CORPORA:-$HOME/src/safex-corpora}" "$out/candidates.jsonl"
 cd "$here"
