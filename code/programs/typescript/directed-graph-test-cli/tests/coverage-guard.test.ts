@@ -101,3 +101,28 @@ describe("coverage guard", () => {
     expect(await failure(coverage([]))).toContain("not measured: graph.ts");
   });
 });
+
+// Node drops what a `node:coverage` comment marks from the figures the guard
+// reads, so the directive itself has to be refused.
+const directives: string = "../hooks/refuse-coverage-directives.mjs";
+const { refuseCoverageDirectives } = (await import(directives)) as {
+  refuseCoverageDirectives(url: string, source: string | Uint8Array): void;
+};
+
+describe("coverage directives", () => {
+  const src = "file:///repo/code/packages/typescript/directed-graph/src/graph.ts";
+  const planted = "/* node:coverage disable */\nexport const x = 1;\n";
+
+  it("are refused in a package source, given as text or bytes", () => {
+    for (const source of [planted, new TextEncoder().encode(planted)]) {
+      expect(() => refuseCoverageDirectives(src, source)).toThrow(
+        "graph.ts holds a node:coverage directive",
+      );
+    }
+  });
+
+  it("are not looked for outside the package, and clean sources pass", () => {
+    refuseCoverageDirectives("file:///repo/tests/x.test.ts", planted);
+    refuseCoverageDirectives(src, "export const x = 1;\n");
+  });
+});
