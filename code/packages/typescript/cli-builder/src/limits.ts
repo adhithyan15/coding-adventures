@@ -123,12 +123,21 @@ export function resolveLimits(overrides: Partial<Limits> = {}): Readonly<Limits>
   return Object.freeze(limits);
 }
 
+/** Is there a high surrogate at `i` with its low half after it? */
+function isPairAt(text: string, i: number): boolean {
+  const high = text.charCodeAt(i);
+  const low = text.charCodeAt(i + 1); // NaN at the end, which fails both tests
+  return high >= 0xd800 && high <= 0xdbff && low >= 0xdc00 && low <= 0xdfff;
+}
+
 /**
  * The number of bytes `text` takes in UTF-8, counted no further than needed:
  * the result is exact up to `stopAfter`, and otherwise just says "more".
  *
  *     U+0000..U+007F    1 byte        U+0800..U+FFFF     3 bytes
  *     U+0080..U+07FF    2 bytes       above U+FFFF       4 bytes (two units)
+ *
+ * A surrogate with no partner is written as U+FFFD, which takes 3 bytes.
  */
 export function utf8Length(text: string, stopAfter: number): number {
   // Every code unit takes at least one byte, so a long string needs no walk.
@@ -138,9 +147,10 @@ export function utf8Length(text: string, stopAfter: number): number {
     const unit = text.charCodeAt(i);
     if (unit < 0x80) bytes += 1;
     else if (unit < 0x800) bytes += 2;
-    // Each half of a surrogate pair counts 2, for 4 in all.
-    else if (unit >= 0xd800 && unit <= 0xdfff) bytes += 2;
-    else bytes += 3;
+    else if (isPairAt(text, i)) {
+      bytes += 4;
+      i++; // the low half is counted
+    } else bytes += 3;
   }
   return bytes;
 }

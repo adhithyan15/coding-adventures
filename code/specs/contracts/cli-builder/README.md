@@ -57,8 +57,9 @@ What the fixes do not yet match:
   unknown flag came before it (it may be that flag's value). Otherwise the message gives only
   the argument's position and length. `ParseError.value` carries the whole raw argument for the
   caller (the contract's diagnostics hold ids and positions only).
-- **Stricter than the contract:** zero-width and other invisible format characters, U+061C,
-  U+2028 and U+2029 are refused in spec strings as well. Recommended for the contract.
+- **Stricter than the contract:** every `Default_Ignorable_Code_Point` (zero-width characters,
+  soft hyphen, fillers, variation selectors, tags), U+061C, U+2028, U+2029, U+FFF9 to U+FFFB and
+  lone surrogates are refused in spec strings as well. Recommended for the contract.
 - Limits are defaults a caller may override; the contract fixes them. Every spec string is held
   to 1024 bytes, and `value_name` and `display_name` to the 64-byte name limit.
 - An oversized command line is a `ParseErrors` of type `argv_limit_exceeded`, and a path value

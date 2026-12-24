@@ -20,14 +20,23 @@
  * | U+200B-U+200D, U+2060-U+2065  | zero-width characters and joiners      |
  * | U+206A-U+206F, U+FEFF         | other invisible format characters      |
  * | U+2028, U+2029                | line and paragraph separators          |
- * | U+E0000-U+E007F               | invisible "tag" characters             |
+ * | U+FFF9-U+FFFB                 | interlinear annotation marks           |
+ * | Default_Ignorable_Code_Point  | everything Unicode says is drawn as    |
+ * |                               | nothing: soft hyphen, fillers such as  |
+ * |                               | U+3164, variation selectors, tags      |
+ * | U+D800-U+DFFF, unpaired       | lone surrogates: not text at all       |
+ *
+ * A variation selector picks how an emoji is drawn, so a spec cannot use one;
+ * the plain emoji is fine.
  *
  * @module text-safety
  */
 
 /** One unsafe character. No `g` flag, so `test` keeps no state. */
 const UNSAFE =
-  /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\u{e0000}-\u{e007f}]/u;
+  // With the `u` flag a surrogate PAIR is one code point, so the surrogate
+  // range matches only a half that has lost its partner.
+  /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb\ud800-\udfff\p{Default_Ignorable_Code_Point}]/u;
 const EVERY_UNSAFE = new RegExp(UNSAFE.source, "gu");
 
 const SHORT_ESCAPES: Readonly<Record<string, string>> = Object.freeze({

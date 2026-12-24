@@ -998,3 +998,38 @@ describe('a {"toString": 1} in a spec is refused as a SpecError', () => {
     expect(help("y".repeat(100000)).length < 2000).toBe(true);
   });
 });
+
+// ---------------------------------------------------------------------------
+// CWE-150: invisible characters and lone surrogates
+// ---------------------------------------------------------------------------
+
+describe("invisible characters are refused and escaped (CWE-150)", () => {
+  // One of each family a terminal or a reader cannot see.
+  const invisible = [
+    0x00ad, 0x034f, 0x115f, 0x1160, 0x17b4, 0x180e, 0x3164, 0xfe00, 0xfe0f,
+    0xffa0, 0xfff0, 0xfff9, 0xfffb, 0x1d173, 0xe0100, 0xd800, 0xdfff,
+  ];
+  for (const code of invisible) {
+    const hex = `U+${code.toString(16).toUpperCase().padStart(4, "0")}`;
+    it(`refuses and escapes ${hex}`, () => {
+      const bad = `a${String.fromCodePoint(code)}b`;
+      expect(findUnsafe(bad)).toBe(hex);
+      expect(escapeText(bad)).toBe(`a\\u${code.toString(16).padStart(4, "0")}b`);
+      expect(validateSpecObject(specObject({ description: bad })).valid).toBe(false);
+    });
+  }
+
+  it("leaves a surrogate pair and combining accents alone", () => {
+    const fine = "\u{1F600} e\u0301 \u{10000}";
+    expect(findUnsafe(fine)).toBe(undefined);
+    expect(escapeText(fine)).toBe(fine);
+  });
+
+  it("counts a lone surrogate as the 3 bytes its replacement takes", () => {
+    expect(utf8Length("\ud800", 100)).toBe(3);
+    expect(utf8Length("\udc00", 100)).toBe(3);
+    expect(utf8Length("\udc00\ud800", 100)).toBe(6);
+    expect(utf8Length("\ud800x", 100)).toBe(4);
+    expect(utf8Length("\ud83d\ude00", 100)).toBe(4);
+  });
+});

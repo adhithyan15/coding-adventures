@@ -14,7 +14,9 @@
   character only; a long one is quoted only with an `=value` (which is cut) or
   a suggestion; a command after an unknown flag is not quoted.
 - Spec strings with control, text-direction or zero-width characters are
-  refused at load, and help and version output are escaped (CWE-150).
+  refused at load, and help and version output are escaped (CWE-150). So are
+  all default-ignorable characters (variation selectors among them) and lone
+  surrogates, which also count 3 bytes toward a limit.
 - Loading no longer searches the global flags' `requires` graph once per
   command.
 - The built-in help and version flag definitions are frozen.
