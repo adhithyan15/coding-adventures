@@ -1,0 +1,127 @@
+-- ITEM-40 -- Pure-Integer Deterministic 2D HUD & Panel Layout (`ui2d-hud-layout`).
+--
+-- Warrant document for ui2d-hud-layout (VER04j and VER04m: state=explicit).
+-- Formal verification contract for bounded viewport dimensions, widget count,
+-- menu item count, ASCII text length, and meter segment count
+-- (CWE-20 / CWE-117 / CWE-190 / CWE-400 / CWE-835).
+
+warrant ui2d_hud_layout v1
+  error HudError = InvalidViewport | EmptyLayout | TooManyWidgets | TooManyMenuItems | TextTooLong | InvalidText | InvalidGlyphDimensions | InvalidVisibleRows | TooManyMeterSegments | ArithmeticOverflow | RenderListError
+
+  model Unit = Bool
+
+  -- Viewport width/height bounded to [1, MAX_VIEWPORT_DIM = 16_384] px (CWE-20 / CWE-400).
+  model valid_viewport_dim(d: Nat) -> Bool = d >= 1 and d <= 16384
+  -- Widget count bounded to [1, MAX_WIDGETS = 256] (CWE-400).
+  model valid_widget_count(wc: Nat) -> Bool = wc >= 1 and wc <= 256
+  -- Menu item count bounded to [0, MAX_MENU_ITEMS = 64] (CWE-400).
+  model valid_menu_item_count(mc: Nat) -> Bool = mc <= 64
+  -- ASCII bitmap text length bounded to [0, MAX_TEXT_LEN = 128] (CWE-400).
+  model valid_text_len(tl: Nat) -> Bool = tl <= 128
+  -- Meter segment count bounded to [0, MAX_METER_SEGMENTS = 64] (CWE-400).
+  model valid_meter_segments(ms: Nat) -> Bool = ms <= 64
+
+  op validate_viewport_dim(dim: Nat) -> Result<Unit, HudError>
+  op validate_widget_count(widget_count: Nat) -> Result<Unit, HudError>
+  op validate_menu_item_count(menu_count: Nat) -> Result<Unit, HudError>
+  op validate_text_len(text_len: Nat) -> Result<Unit, HudError>
+  op validate_meter_segments(segments: Nat) -> Result<Unit, HudError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_viewport_dim:
+    dim public
+  labels validate_widget_count:
+    widget_count public
+  labels validate_menu_item_count:
+    menu_count public
+  labels validate_text_len:
+    text_len public
+  labels validate_meter_segments:
+    segments public
+
+  input validate_viewport_dim.dim:
+    hostile
+    ensures no_panic, terminates
+  input validate_widget_count.widget_count:
+    hostile
+    ensures no_panic, terminates
+  input validate_menu_item_count.menu_count:
+    hostile
+    ensures no_panic, terminates
+  input validate_text_len.text_len:
+    hostile
+    ensures no_panic, terminates
+  input validate_meter_segments.segments:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_viewport_dim:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_widget_count:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_menu_item_count:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_text_len:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_meter_segments:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+
+  example viewport_min:
+    validate_viewport_dim(1) == Ok(true)
+  example viewport_max:
+    validate_viewport_dim(16384) == Ok(true)
+  example viewport_zero:
+    validate_viewport_dim(0) == Err(HudError.InvalidViewport)
+  example viewport_over:
+    validate_viewport_dim(16385) == Err(HudError.InvalidViewport)
+  example widget_min:
+    validate_widget_count(1) == Ok(true)
+  example widget_max:
+    validate_widget_count(256) == Ok(true)
+  example widget_zero:
+    validate_widget_count(0) == Err(HudError.EmptyLayout)
+  example widget_over:
+    validate_widget_count(257) == Err(HudError.TooManyWidgets)
+  example menu_zero:
+    validate_menu_item_count(0) == Ok(true)
+  example menu_max:
+    validate_menu_item_count(64) == Ok(true)
+  example menu_over:
+    validate_menu_item_count(65) == Err(HudError.TooManyMenuItems)
+  example text_zero:
+    validate_text_len(0) == Ok(true)
+  example text_max:
+    validate_text_len(128) == Ok(true)
+  example text_over:
+    validate_text_len(129) == Err(HudError.TextTooLong)
+  example segments_zero:
+    validate_meter_segments(0) == Ok(true)
+  example segments_max:
+    validate_meter_segments(64) == Ok(true)
+  example segments_over:
+    validate_meter_segments(65) == Err(HudError.TooManyMeterSegments)
+
+  claim validate_viewport_dim_agrees:
+    forall d_q: Nat. validate_viewport_dim(d_q) == (if valid_viewport_dim(d_q) then Ok(true) else Err(HudError.InvalidViewport))
+  claim validate_widget_count_agrees:
+    forall wc_q: Nat. validate_widget_count(wc_q) == (if wc_q == 0 then Err(HudError.EmptyLayout) else if wc_q > 256 then Err(HudError.TooManyWidgets) else Ok(true))
+  claim validate_menu_item_count_agrees:
+    forall mc_q: Nat. validate_menu_item_count(mc_q) == (if valid_menu_item_count(mc_q) then Ok(true) else Err(HudError.TooManyMenuItems))
+  claim validate_text_len_agrees:
+    forall tl_q: Nat. validate_text_len(tl_q) == (if valid_text_len(tl_q) then Ok(true) else Err(HudError.TextTooLong))
+  claim validate_meter_segments_agrees:
+    forall ms_q: Nat. validate_meter_segments(ms_q) == (if valid_meter_segments(ms_q) then Ok(true) else Err(HudError.TooManyMeterSegments))
