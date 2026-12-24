@@ -24,6 +24,20 @@ assert!(verify(b"hello, world", &signature, &public_key));
 Trust-boundary code can additionally require canonical non-identity keys in the
 prime-order subgroup with `is_valid_public_key` before retaining an external key.
 
+## Timing side channels
+
+`generate_keypair` and `sign` handle secrets and are written to take the same
+steps whatever the secret is. `verify` and `is_valid_public_key` handle only
+public data and may take data-dependent time.
+
+| Weakness | Where it applied | Defence | Evidence | What is not covered |
+|----------|------------------|---------|----------|---------------------|
+| CWE-208 observable timing discrepancy; CWE-385 covert timing channel | scalar multiplication, reduction and `r + k*a` mod L, field reduction | fixed 4-bit window with a full table scan, fixed-round mod L, mask selects behind `black_box`, fixed inversion chain, `#![forbid(unsafe_code)]` | equivalence tests against the old code; operation-trace test (field operations identical across secrets, with a negative control) | `black_box` is best effort, so a new compiler or target needs re-inspection; the trace test does not see the mod L loop; assumes constant-time integer multiply; no power or speculative-execution defence; secrets are not wiped; message length is public |
+
+`sign` uses the public-key half of the 64-byte secret key as given. Keep the
+two halves together as `generate_keypair` returned them: signing with a
+substituted public key can expose the private scalar.
+
 ## Dependencies
 
 - `coding_adventures_sha512` — our from-scratch SHA-512 implementation
@@ -40,5 +54,6 @@ Curve25519 family.
 cargo test -v
 ```
 
-All four RFC 8032 Section 7.1 test vectors are included, plus field arithmetic,
-point operation, encoding/decoding, and rejection tests.
+All five Ed25519 test vectors of RFC 8032 Section 7.1 are included, plus field
+arithmetic, point operation, encoding/decoding, rejection, and constant-time
+equivalence and operation-trace tests.
