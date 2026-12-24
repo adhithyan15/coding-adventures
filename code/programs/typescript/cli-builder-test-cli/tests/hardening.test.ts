@@ -757,16 +757,16 @@ describe("attached values are not echoed (CWE-209)", () => {
     parseErrors(() => new CoreParser(new CoreSpecLoader(spec), ["t", ...args]).parse());
 
   const singles: Array<[string, string]> = [
-    ["-Phunter2", "-P"],
+    ["-Phunter2", "'-P'"],
     // A suggestion comes from the spec, so it may follow.
-    ["-Xpassword=hunter2", "-X'. Did you mean '--password"],
-    ["-token=abc123", "-t"],
-    ["-\u{1F600}hunter2", "-\u{1F600}"],
+    ["-Xpassword=hunter2", "'-X'. Did you mean '--password'?"],
+    ["-token=abc123", "'-t'"],
+    ["-\u{1F600}hunter2", "'-\u{1F600}'"],
   ];
   for (const [typed, shown] of singles) {
     it(`names only the first character of ${JSON.stringify(typed)}`, () => {
       const error = reject(typed);
-      expect(error.message).toBe(`Unknown flag '${shown}'`);
+      expect(error.message).toBe(`Unknown flag ${shown}`);
       expect(error.errors[0].value).toBe(typed);
     });
   }
