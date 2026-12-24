@@ -129,6 +129,9 @@
 -- href), written in ascending order of the DOT name.  The start marker is
 -- the node "", which no name can equal.
 --
+-- One arrow is drawn per (src, dst) pair.  A labeled pair's labels, in canonical order, are
+-- joined with ", " into that arrow's one label, which is then escaped as below.
+--
 -- Mermaid: nodes are named n0, n1, .. in canonical order and the real name is only ever a quoted
 -- label.  Inside a label every code point outside [A-Za-z0-9 _.-] is written `#<decimal>;`.
 -- Every node is declared, isolated ones too.  The start marker is `start(( ))`.

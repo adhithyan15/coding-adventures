@@ -91,16 +91,56 @@ console.log(g.affectedNodes(new Set(["parse"])));
 |--------|-------------|
 | `topologicalSort()` | Kahn's algorithm; throws `CycleError` |
 | `hasCycle()` | DFS three-color cycle detection |
-| `transitiveClosure(node)` | All nodes reachable downstream (returns `Set`) |
-| `transitiveDependents(node)` | All nodes that depend on node, reverse (returns `Set`) |
+| `transitiveClosure(node)` | All nodes reachable downstream, never `node` itself (returns `Set`) |
+| `transitiveDependents(node)` | All nodes that depend on node, never `node` itself (returns `Set`) |
 | `independentGroups()` | Partition into parallel execution levels |
 | `affectedNodes(changed)` | Changed nodes + all transitive dependents (returns `Set`) |
 
 ### Error Classes
 
-- `CycleError` -- includes `.cycle` property with the cycle path
+- `CycleError` -- includes `.cycle` property with the cycle path: each node once,
+  then the first again (`["A", "B", "C", "A"]`; a self-loop is `["A", "A"]`)
 - `NodeNotFoundError` -- includes `.node` property
 - `EdgeNotFoundError` -- includes `.fromNode` and `.toNode` properties
+- `InvalidOptionError` -- a render option outside its set
+- `OutputLimitExceededError` -- an ASCII table larger than `maxOutputBytes`
+
+No algorithm recurses on the graph, so depth is limited by memory, not by the
+call stack.
+
+## Rendering
+
+`toDot`, `toMermaid` and `toAsciiTable` accept a `Graph` or a
+`LabeledDirectedGraph`. Names and labels are treated as data: none of them can
+add a node, an edge, a link or a table row (CWE-74).
+
+```typescript
+const g = new Graph();
+g.addEdge('say "hi"', "B");
+
+toDot(g);
+// digraph "G" {
+//     rankdir=LR;
+//     "B";
+//     "say \"hi\"";
+//     "say \"hi\"" -> "B";
+// }
+
+toMermaid(g);
+// graph LR
+//     n0["B"]
+//     n1["say #34;hi#34;"]
+//     n1 --> n0
+```
+
+| Function | Escaping and limits |
+|---|---|
+| `toDot` | every identifier is a quoted string; `nodeAttrs` keys are limited to `shape`, `color`, `fillcolor`, `fontcolor`, `style`, `label`, `penwidth`, `peripheries` |
+| `toMermaid` | ids are `n0`, `n1`, ...; names appear only as entity-coded labels; `initial` must name a node |
+| `toAsciiTable` | `\`, `\|`, `,`, a lone `-` and control characters are escaped; `maxOutputBytes` defaults to 16 MiB |
+
+Escaping makes text safe as DOT, Mermaid or a table only. HTML-encode it before
+putting it in a page, and run Mermaid with `securityLevel: "strict"`.
 
 ## Internal Design
 
@@ -111,7 +151,7 @@ The graph uses two weighted adjacency maps (`Map<string, Map<string, number>>`):
 
 This dual-map design makes both forward and reverse traversals O(1) per edge, which is essential for algorithms like `transitiveDependents` that walk edges backwards.
 
-Property bags use JSON-like scalar values (`string | number | boolean | null`). Edge properties are keyed by ordered edge identity, so `A -> B` and `B -> A` can carry different weights and metadata.
+Property bags use JSON-like scalar values (`string | number | boolean | null`) and are stored in Maps, so any key, `__proto__` included, is an ordinary key. Edge properties are found by the ordered pair (from, to), so `A -> B` and `B -> A` can carry different weights and metadata.
 
 ## Source files
 
