@@ -82,6 +82,12 @@ export interface FlagDef {
   short?: string;
   /** Long flag name (without `--`). */
   long?: string;
+  /**
+   * Other `--` spellings of `long` (without the dashes), e.g. "colour" for
+   * "color". Optional so that hand-built FlagDefs need not name it; a loaded
+   * spec always has a list.
+   */
+  longAliases?: string[];
   /** Single-dash multi-character name (without `-`), e.g., "classpath". */
   singleDashLong?: string;
   /** Human-readable description for help output. */
