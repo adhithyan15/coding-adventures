@@ -615,6 +615,8 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
       ["code/packages/rust/chief-of-staff-vault-runtime/CHANGELOG.md", true],
       ["code/packages/rust/chief-of-staff-vault-secret-store/CHANGELOG.md", true],
       ["code/packages/rust/chief-of-staff-windows-sandbox/CHANGELOG.md", true],
+      ["code/packages/rust/embeddable-tcp-server/CHANGELOG.md", true],
+      ["code/packages/rust/tls-platform/CHANGELOG.md", true],
       ["code/packages/rust/vault-leases/CHANGELOG.md", true],
       ["code/packages/rust/vault-sealed-store/CHANGELOG.md", true],
       ["code/packages/typescript/chief-of-staff-channel-crypto/CHANGELOG.md", true],

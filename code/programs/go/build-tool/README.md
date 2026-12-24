@@ -920,8 +920,13 @@ internal/gitdiff ──▶ sourcecontrol.ChangesOrEverything ──▶ ChangePro
   output, null stdin, killed when the deadline passes (5 minutes). When git
   fails, the first 512 bytes of its standard error go to the build tool's
   standard error, so a log still says why.
-- `main` resolves `git` once, on `PATH`, to an absolute path, and refuses a
-  `git` that lives inside the repository being built.
+- `main` resolves `git` once, on `PATH`, to an absolute path with every
+  symlink resolved, and refuses a `git` that lives inside the repository
+  being built. It compares places, not spellings: the resolved paths, and
+  then the identity (`os.SameFile`) of the program's directories against
+  the repository root, so a symlink, a symlinked parent, letter case, a
+  bind mount or a Windows 8.3 name cannot hide a planted git. A path that
+  cannot be resolved refuses.
 
 Every failure (no git, a shallow clone, an unknown base, a timeout, output
 the port refuses) is "no answer": the run falls back to the hash cache, and
@@ -932,7 +937,13 @@ answer: nothing to build.
 Two follow-up passes still run git through `internal/gitexec`, because the
 port has no neutral question for them yet: the BUILD-front `-G` marker pass
 and the CI-workflow patch. So do the `ls-files` validators. Each only adds
-work, and each fails closed. The `-G` pass asks only about `base...HEAD`;
+work, and each fails closed. They run the same git as the adapter, which
+`main` passes in as a `gitexec.Git{Program, Env}` value: the resolved
+absolute program, and the adapter's environment built from nothing
+(`gitadapter.Environment`). Nothing in `gitexec` searches `PATH` or reads
+the build tool's environment, so an inherited `GIT_DIR`, `GIT_INDEX_FILE`,
+`GIT_OBJECT_DIRECTORY` or `GIT_CONFIG_*` cannot redirect them, and the
+operator's global and system git config is not read (#22197). The `-G` pass asks only about `base...HEAD`;
 if git cannot answer that, every changed BUILD front counts as ordinary.
 It never falls back to comparing the two tips, which could miss a marker
 the branch removed.

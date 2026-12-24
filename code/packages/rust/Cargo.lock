@@ -7989,6 +7989,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hnl-flat-check"
+version = "0.1.0"
+dependencies = [
+ "gate-netlist-format",
+ "hnl-flat",
+]
+
+[[package]]
 name = "hnl-verilog"
 version = "0.1.0"
 dependencies = [
@@ -11910,6 +11918,15 @@ version = "0.4.5"
 dependencies = [
  "grammar-tools",
  "lexer",
+]
+
+[[package]]
+name = "particles2d-pool"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
 ]
 
 [[package]]
