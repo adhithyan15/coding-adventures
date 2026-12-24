@@ -156,8 +156,8 @@ export class PushdownAutomaton {
   private readonly _accepting: ReadonlySet<string>;
 
   /**
-   * Index transitions for fast lookup: key is "state\0event\0stackTop"
-   * where event is "null" for epsilon transitions.
+   * Index transitions for fast lookup by (state, event, stackTop), where the
+   * event is null for epsilon transitions. See pdaTransitionKey.
    */
   private readonly _transitionIndex: Map<string, PDATransition>;
 
@@ -213,14 +213,46 @@ export class PushdownAutomaton {
     this._states = new Set(states);
     this._inputAlphabet = new Set(inputAlphabet);
     this._stackAlphabet = new Set(stackAlphabet);
-    this._transitions = [...transitions];
+    // --- Validate the rules ---
+    //
+    // A rule that names something undeclared would take the machine out of its
+    // own definition: currentState could leave `states`. The messages name the
+    // rule by its position, not by the text it holds.
+    transitions.forEach((t, index) => {
+      const refuse = (what: string): never => {
+        throw new Error(`PDA rule ${index} ${what}`);
+      };
+      if (!states.has(t.source)) {
+        refuse("has a source state that is not in the states set");
+      }
+      if (!states.has(t.target)) {
+        refuse("has a target state that is not in the states set");
+      }
+      if (t.event !== null && !inputAlphabet.has(t.event)) {
+        refuse("reads an input symbol that is not in the input alphabet");
+      }
+      if (!stackAlphabet.has(t.stackRead)) {
+        refuse("reads a stack symbol that is not in the stack alphabet");
+      }
+      for (const symbol of t.stackPush) {
+        if (!stackAlphabet.has(symbol)) {
+          refuse("pushes a stack symbol that is not in the stack alphabet");
+        }
+      }
+    });
+
+    // Keep private copies, so a caller cannot edit a rule after it was checked.
+    this._transitions = transitions.map((t) => ({
+      ...t,
+      stackPush: [...t.stackPush],
+    }));
     this._initial = initial;
     this._initialStackSymbol = initialStackSymbol;
     this._accepting = new Set(accepting);
 
     // Index transitions for fast lookup: (state, event_or_null, stack_top)
     this._transitionIndex = new Map();
-    for (const t of transitions) {
+    for (const t of this._transitions) {
       const key = pdaTransitionKey(t.source, t.event, t.stackRead);
       if (this._transitionIndex.has(key)) {
         throw new Error(
@@ -494,9 +526,12 @@ export class PushdownAutomaton {
 /**
  * Create a lookup key for the PDA transition index.
  *
- * Encodes (state, event, stackTop) as a single string using null byte
- * separators. The event is encoded as the string "null" for epsilon
- * transitions to distinguish from events that happen to be empty strings.
+ * The three parts are written as a JSON array. That keeps them apart whatever
+ * characters they hold, and writes "no event" as `null` without quotes, which
+ * no input string can produce (a string is always written with quotes):
+ *
+ *     ["q",null,"$"]      the end-of-input rule
+ *     ["q","null","$"]    a rule reading the four letters n-u-l-l
  *
  * @param state - The current state
  * @param event - The input event (null for epsilon)
@@ -508,6 +543,5 @@ function pdaTransitionKey(
   event: string | null,
   stackTop: string,
 ): string {
-  const eventStr = event === null ? "\0null" : event;
-  return `${state}\0${eventStr}\0${stackTop}`;
+  return JSON.stringify([state, event, stackTop]);
 }
