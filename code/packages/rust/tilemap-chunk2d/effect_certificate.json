@@ -1,0 +1,197 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/tilemap-chunk2d",
+  "source_digest": "6bf852513b25e145a1866825dea2051e46a364382109af197ad81410db1a7c06",
+  "manifest_digest": "f923d8ec615735683c0f1908db93d6e89f7ded7760b43c059adce9441d6f4639",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "validate_chunk_capacity",
+      "signature": "pub const fn validate_chunk_capacity(max_chunks: usize) -> Result<bool, TilemapError>",
+      "effects": []
+    },
+    {
+      "name": "validate_local_coord",
+      "signature": "pub const fn validate_local_coord(lx: usize, ly: usize) -> Result<bool, TilemapError>",
+      "effects": []
+    },
+    {
+      "name": "validate_tile_size",
+      "signature": "pub const fn validate_tile_size(tile_size: u16) -> Result<bool, TilemapError>",
+      "effects": []
+    },
+    {
+      "name": "validate_viewport_dim",
+      "signature": "pub const fn validate_viewport_dim(dim: u16) -> Result<bool, TilemapError>",
+      "effects": []
+    },
+    {
+      "name": "validate_wire_version",
+      "signature": "pub const fn validate_wire_version(version: u16) -> Result<bool, TilemapError>",
+      "effects": []
+    },
+    {
+      "name": "validate_wire_len",
+      "signature": "pub const fn validate_wire_len(wire_len: usize) -> Result<bool, TilemapError>",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub const fn new(tile_id: u16, flags: u8, variant: u8) -> Self",
+      "effects": []
+    },
+    {
+      "name": "is_empty",
+      "signature": "pub const fn is_empty(self) -> bool",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub const fn new(chunk_x: i32, chunk_y: i32) -> Self",
+      "effects": []
+    },
+    {
+      "name": "get_cell",
+      "signature": "pub const fn get_cell(&self, lx: usize, ly: usize) -> Result<TileCell, TilemapError>",
+      "effects": []
+    },
+    {
+      "name": "set_cell",
+      "signature": "pub fn set_cell(&mut self, lx: usize, ly: usize, cell: TileCell) -> Result<(), TilemapError>",
+      "effects": []
+    },
+    {
+      "name": "world_to_chunk_local",
+      "signature": "pub const fn world_to_chunk_local(wx: i32, wy: i32) -> ((i32, i32), (usize, usize))",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub fn new(max_chunks: usize) -> Result<Self, TilemapError>",
+      "effects": []
+    },
+    {
+      "name": "max_chunks",
+      "signature": "pub const fn max_chunks(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "occupied_count",
+      "signature": "pub const fn occupied_count(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "dirty_mask",
+      "signature": "pub const fn dirty_mask(&self) -> u64",
+      "effects": []
+    },
+    {
+      "name": "find_slot",
+      "signature": "pub fn find_slot(&self, chunk_x: i32, chunk_y: i32) -> Option<usize>",
+      "effects": []
+    },
+    {
+      "name": "get_chunk",
+      "signature": "pub fn get_chunk(&self, chunk_x: i32, chunk_y: i32) -> Result<&Chunk, TilemapError>",
+      "effects": []
+    },
+    {
+      "name": "get_chunk_mut",
+      "signature": "pub fn get_chunk_mut( &mut self, chunk_x: i32, chunk_y: i32, ) -> Result<&mut Chunk, TilemapError>",
+      "effects": []
+    },
+    {
+      "name": "load_chunk",
+      "signature": "pub fn load_chunk(&mut self, chunk_x: i32, chunk_y: i32) -> Result<usize, TilemapError>",
+      "effects": []
+    },
+    {
+      "name": "insert_chunk",
+      "signature": "pub fn insert_chunk(&mut self, chunk: Chunk) -> Result<usize, TilemapError>",
+      "effects": []
+    },
+    {
+      "name": "unload_chunk",
+      "signature": "pub fn unload_chunk(&mut self, chunk_x: i32, chunk_y: i32) -> Result<Chunk, TilemapError>",
+      "effects": []
+    },
+    {
+      "name": "get_cell",
+      "signature": "pub fn get_cell( &self, chunk_x: i32, chunk_y: i32, lx: usize, ly: usize, ) -> Result<TileCell, TilemapError>",
+      "effects": []
+    },
+    {
+      "name": "set_cell",
+      "signature": "pub fn set_cell( &mut self, chunk_x: i32, chunk_y: i32, lx: usize, ly: usize, cell: TileCell, ) -> Result<(), TilemapError>",
+      "effects": []
+    },
+    {
+      "name": "get_world_cell",
+      "signature": "pub fn get_world_cell(&self, wx: i32, wy: i32) -> Option<TileCell>",
+      "effects": []
+    },
+    {
+      "name": "set_world_cell",
+      "signature": "pub fn set_world_cell(&mut self, wx: i32, wy: i32, cell: TileCell) -> Result<(), TilemapError>",
+      "effects": []
+    },
+    {
+      "name": "is_dirty",
+      "signature": "pub fn is_dirty(&self, chunk_x: i32, chunk_y: i32) -> bool",
+      "effects": []
+    },
+    {
+      "name": "mark_dirty",
+      "signature": "pub fn mark_dirty(&mut self, chunk_x: i32, chunk_y: i32) -> Result<(), TilemapError>",
+      "effects": []
+    },
+    {
+      "name": "mark_clean",
+      "signature": "pub fn mark_clean(&mut self, chunk_x: i32, chunk_y: i32) -> Result<(), TilemapError>",
+      "effects": []
+    },
+    {
+      "name": "clear_dirty",
+      "signature": "pub fn clear_dirty(&mut self)",
+      "effects": []
+    },
+    {
+      "name": "dirty_chunks",
+      "signature": "pub fn dirty_chunks(&self, out: &mut [(i32, i32)]) -> usize",
+      "effects": []
+    },
+    {
+      "name": "autotile_mask4",
+      "signature": "pub fn autotile_mask4(&self, wx: i32, wy: i32, match_tile_id: u16) -> u8",
+      "effects": []
+    },
+    {
+      "name": "autotile_mask8",
+      "signature": "pub fn autotile_mask8(&self, wx: i32, wy: i32, match_tile_id: u16) -> u8",
+      "effects": []
+    },
+    {
+      "name": "emit_visible_tiles",
+      "signature": "pub fn emit_visible_tiles( &self, render_list: &mut RenderList, params: &EmitParams, ) -> Result<EmitReport, TilemapError>",
+      "effects": []
+    },
+    {
+      "name": "map_digest",
+      "signature": "pub fn map_digest(&self) -> [u8; 32]",
+      "effects": []
+    },
+    {
+      "name": "encode_chunk",
+      "signature": "pub fn encode_chunk(chunk: &Chunk, out: &mut [u8]) -> Result<usize, TilemapError>",
+      "effects": []
+    },
+    {
+      "name": "decode_chunk",
+      "signature": "pub fn decode_chunk(wire: &[u8], out: &mut Chunk) -> Result<(), TilemapError>",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

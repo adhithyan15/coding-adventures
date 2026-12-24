@@ -1,0 +1,33 @@
+[package]
+name = "tilemap-chunk2d"
+version = "0.1.0"
+edition = "2021"
+description = "ITEM-44: Pure Tier 0 deterministic 2D chunked tilemap, autotiling, viewport DrawCommand emission, and GTM1 binary codec"
+license = "MIT"
+readme = "README.md"
+
+[dependencies]
+coding_adventures_sha256 = { path = "../sha256" }
+game-render-list = { path = "../game-render-list" }
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+capability-runtime-conformance = { path = "../capability-runtime-conformance" }
+
+[[test]]
+name = "conformance"
+path = "tests/conformance.rs"
+
+[[test]]
+name = "hostile_inputs"
+path = "tests/hostile_inputs.rs"
+
+[[test]]
+name = "microbenchmarks"
+path = "tests/microbenchmarks.rs"
+harness = false
+
+[[test]]
+name = "runtime_capability"
+path = "tests/runtime_capability.rs"
+harness = false

@@ -1,0 +1,140 @@
+-- ITEM-44 -- Deterministic 2D Chunked Tilemap, Autotiling, Viewport Render Emission & GTM1 Codec (`tilemap-chunk2d`).
+--
+-- Warrant document for tilemap-chunk2d (VER04j and VER04m: state=explicit).
+-- Formal verification contract for bounded chunk arena capacity, chunk-local
+-- coordinates, tile pixel size, viewport dimensions, and GTM1 wire codec bounds
+-- (CWE-20 / CWE-125 / CWE-190 / CWE-345 / CWE-400 / CWE-835).
+
+warrant tilemap_chunk2d v1
+  error TilemapError = InvalidChunkCapacity | ChunkCapacityExceeded | ChunkNotLoaded | ChunkAlreadyLoaded | LocalOutOfBounds | InvalidTileSize | InvalidViewport | ArithmeticOverflow | BufferTooSmall | InvalidMagic | UnsupportedVersion | InvalidWireHeader | TruncatedWire | TrailingBytes | IntegrityCheckFailed | InvalidPayload | RenderSubmitFailed
+
+  model Unit = Bool
+
+  -- Chunk arena capacity bounded to [1, MAX_CHUNKS = 64] (CWE-400 / CWE-20).
+  model valid_chunk_capacity(max_chunks: Nat) -> Bool = max_chunks >= 1 and max_chunks <= 64
+  -- Chunk-local coordinates bounded to [0, CHUNK_DIM - 1 = 15] (CWE-20 / CWE-125).
+  model valid_local_coord(lx: Nat, ly: Nat) -> Bool = lx < 16 and ly < 16
+  -- Tile pixel size bounded to [1, MAX_TILE_SIZE = 256] (CWE-20 / CWE-369).
+  model valid_tile_size(tile_size: Nat) -> Bool = tile_size >= 1 and tile_size <= 256
+  -- Viewport width/height bounded to [1, MAX_VIEWPORT_DIM = 16_384] (CWE-20 / CWE-400).
+  model valid_viewport_dim(dim: Nat) -> Bool = dim >= 1 and dim <= 16384
+  -- GTM1 wire codec version pinned strictly to 1 (CWE-20).
+  model valid_wire_version(version: Nat) -> Bool = version == 1
+  -- GTM1 wire byte length bounded to [56, MAX_WIRE_BYTES = 1074] (CWE-400 / CWE-20).
+  model valid_wire_len(wire_len: Nat) -> Bool = wire_len >= 56 and wire_len <= 1074
+
+  op validate_chunk_capacity(max_chunks: Nat) -> Result<Unit, TilemapError>
+  op validate_local_coord(lx: Nat, ly: Nat) -> Result<Unit, TilemapError>
+  op validate_tile_size(tile_size: Nat) -> Result<Unit, TilemapError>
+  op validate_viewport_dim(dim: Nat) -> Result<Unit, TilemapError>
+  op validate_wire_version(version: Nat) -> Result<Unit, TilemapError>
+  op validate_wire_len(wire_len: Nat) -> Result<Unit, TilemapError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_chunk_capacity:
+    max_chunks public
+  labels validate_local_coord:
+    lx public
+    ly public
+  labels validate_tile_size:
+    tile_size public
+  labels validate_viewport_dim:
+    dim public
+  labels validate_wire_version:
+    version public
+  labels validate_wire_len:
+    wire_len public
+
+  input validate_chunk_capacity.max_chunks:
+    hostile
+    ensures no_panic, terminates
+  input validate_local_coord.lx:
+    hostile
+    ensures no_panic, terminates
+  input validate_local_coord.ly:
+    hostile
+    ensures no_panic, terminates
+  input validate_tile_size.tile_size:
+    hostile
+    ensures no_panic, terminates
+  input validate_viewport_dim.dim:
+    hostile
+    ensures no_panic, terminates
+  input validate_wire_version.version:
+    hostile
+    ensures no_panic, terminates
+  input validate_wire_len.wire_len:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_chunk_capacity:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_local_coord:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_tile_size:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_viewport_dim:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_wire_version:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_wire_len:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+
+  example cap_min:
+    validate_chunk_capacity(1) == Ok(true)
+  example cap_max:
+    validate_chunk_capacity(64) == Ok(true)
+  example cap_zero:
+    validate_chunk_capacity(0) == Err(TilemapError.InvalidChunkCapacity)
+  example cap_over:
+    validate_chunk_capacity(65) == Err(TilemapError.InvalidChunkCapacity)
+  example coord_ok:
+    validate_local_coord(15, 15) == Ok(true)
+  example coord_x_over:
+    validate_local_coord(16, 0) == Err(TilemapError.LocalOutOfBounds)
+  example coord_y_over:
+    validate_local_coord(0, 16) == Err(TilemapError.LocalOutOfBounds)
+  example tile_min:
+    validate_tile_size(1) == Ok(true)
+  example tile_max:
+    validate_tile_size(256) == Ok(true)
+  example tile_zero:
+    validate_tile_size(0) == Err(TilemapError.InvalidTileSize)
+  example tile_over:
+    validate_tile_size(257) == Err(TilemapError.InvalidTileSize)
+  example vp_min:
+    validate_viewport_dim(1) == Ok(true)
+  example vp_max:
+    validate_viewport_dim(16384) == Ok(true)
+  example vp_zero:
+    validate_viewport_dim(0) == Err(TilemapError.InvalidViewport)
+  example vp_over:
+    validate_viewport_dim(16385) == Err(TilemapError.InvalidViewport)
+  example ver_ok:
+    validate_wire_version(1) == Ok(true)
+  example ver_bad:
+    validate_wire_version(2) == Err(TilemapError.UnsupportedVersion)
+  example wire_min:
+    validate_wire_len(56) == Ok(true)
+  example wire_max:
+    validate_wire_len(1074) == Ok(true)
+  example wire_short:
+    validate_wire_len(55) == Err(TilemapError.TruncatedWire)
+  example wire_long:
+    validate_wire_len(1075) == Err(TilemapError.InvalidWireHeader)

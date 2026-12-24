@@ -1,0 +1,19 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "tilemap-chunk2d",
+  "kind": "transform",
+  "rows": {
+    "326": {
+      "applicability": "excluded",
+      "reason": "no keys: the package takes and generates no key material; operands are bounded 16x16 tilemap chunks, integer autotile masks, viewport-clipped DrawCommand::TileSpan commands, GTM1 LE chunk frames, and unkeyed FIPS 180-4 SHA-256 integrity/map digests"
+    },
+    "327": {
+      "applicability": "excluded",
+      "reason": "pure deterministic 2D chunked tilemap transform with SHA-256 integrity and map digests: package implements integer chunk addressing, autotiling, viewport clipping, GTM1 RLE/raw framing, and FIPS 180-4 SHA-256 via coding_adventures_sha256, with no legacy hash, cipher, or MAC"
+    },
+    "407": {
+      "applicability": "excluded",
+      "reason": "bounded work per call: chunk arena is capped at MAX_CHUNKS (64), chunk area at CHUNK_AREA (256), tile size at MAX_TILE_SIZE (256), viewport at MAX_VIEWPORT_DIM (16384), and GTM1 wire frames at MAX_WIRE_BYTES (1074)"
+    }
+  }
+}
