@@ -540,3 +540,23 @@ fn no_state_leaks_between_frames() {
         assert_eq!(good.decode(), expected);
     }
 }
+
+/// Agreement must come from independent evidence. A scanline averages up to
+/// five rows, so in a picture a few rows high every "scanline" averages the
+/// same rows: one measurement repeated is not two that agree (CWE-20).
+#[test]
+fn thin_pictures_cannot_agree_with_themselves() {
+    for label in labels() {
+        let full = clean(&label);
+        let row = full.height / 2;
+        for height in 1..=5 {
+            let mut thin = Picture::blank(full.width, height, 255);
+            for y in 0..height {
+                for x in 0..full.width {
+                    thin.data[y * full.width + x] = full.at(x, row);
+                }
+            }
+            rejects(&thin, "thin picture");
+        }
+    }
+}

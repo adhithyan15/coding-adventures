@@ -159,7 +159,7 @@ pub struct Decoded {
     pub gs1: bool,
     /// Covers the parts of the confirming scanlines that the symbol occupied.
     pub bounds: Rect,
-    /// Distinct scanlines that agreed.
+    /// Scanlines that agreed, counting only those that share no pixels.
     pub confirmations: u32,
 }
 
@@ -374,9 +374,23 @@ fn read_line(line: &[u8], options: &DecodeOptions, budget: &mut Budget) -> Vec<S
 /// Sightings of one symbol collected over several scanlines.
 struct Group {
     decoded: Decoded,
-    /// One bit per scanline index.
-    lines: u64,
+    /// Sightings that count towards agreement.
+    confirmations: u32,
+    /// Position of the last scanline that counted.
+    counted_at: usize,
 }
+
+/// Two scanlines are independent evidence only if the bands of rows (or
+/// columns) they average have nothing in common. In a picture a few rows high
+/// every scanline averages the same rows, and would "agree" with itself:
+///
+/// ```text
+///   position:   0 1 2 3 4 5 6 7
+///   band of 0:  # # #
+///   band of 1:  # # # #          shares rows with 0: the same measurement
+///   band of 5:        # # # # #  disjoint from 0: a second opinion
+/// ```
+const INDEPENDENT: usize = 2 * image::BAND_RADIUS + 1;
 
 fn rect(orientation: Orientation, from: usize, to: usize, position: usize) -> Rect {
     match orientation {
@@ -405,13 +419,7 @@ fn union(a: Rect, b: Rect) -> Rect {
     }
 }
 
-fn record(
-    groups: &mut Vec<Group>,
-    sighting: Sighting,
-    orientation: Orientation,
-    line: u8,
-    position: usize,
-) {
+fn record(groups: &mut Vec<Group>, sighting: Sighting, orientation: Orientation, position: usize) {
     let bounds = rect(orientation, sighting.from, sighting.to, position);
     let Sighting { hit, reversed, .. } = sighting;
     // Same symbol: same content, and overlapping along the scan direction.
@@ -430,11 +438,16 @@ fn record(
             }
     };
     if let Some(group) = groups.iter_mut().find(same) {
-        group.lines |= 1 << line;
+        // Scanlines of one direction arrive in increasing position.
+        if position >= group.counted_at + INDEPENDENT {
+            group.confirmations += 1;
+            group.counted_at = position;
+        }
         group.decoded.bounds = union(group.decoded.bounds, bounds);
     } else if groups.len() < MAX_RESULTS * 8 {
         groups.push(Group {
-            lines: 1 << line,
+            confirmations: 1,
+            counted_at: position,
             decoded: Decoded {
                 symbology: hit.symbology,
                 text: hit.text,
@@ -483,7 +496,7 @@ fn conclude(groups: Vec<Group>, options: &DecodeOptions, min_confirmations: u8) 
     let all: Vec<Decoded> = groups
         .into_iter()
         .map(|g| Decoded {
-            confirmations: g.lines.count_ones(),
+            confirmations: g.confirmations,
             ..g.decoded
         })
         .collect();
@@ -555,7 +568,7 @@ pub fn decode_image(
             let position = (2 * index + 1) * across / (2 * count);
             image.sample_line(orientation, position, &mut line);
             for sighting in read_line(&line, options, &mut budget) {
-                record(&mut groups, sighting, orientation, index as u8, position);
+                record(&mut groups, sighting, orientation, position);
             }
         }
     }
@@ -587,7 +600,7 @@ pub fn decode_scanline(line: &[u8], options: &DecodeOptions) -> Result<Vec<Decod
     };
     let mut groups = Vec::new();
     for sighting in read_line(line, options, &mut budget) {
-        record(&mut groups, sighting, Orientation::Horizontal, 0, 0);
+        record(&mut groups, sighting, Orientation::Horizontal, 0);
     }
     finish(conclude(groups, options, 1), &budget)
 }

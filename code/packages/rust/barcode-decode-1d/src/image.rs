@@ -47,7 +47,7 @@ pub enum Orientation {
 /// Averaging five parallel samples cuts random noise by more than half. The
 /// bars are long compared with five pixels, so it does not blur them unless the
 /// code is badly tilted.
-const BAND_RADIUS: usize = 2;
+pub(crate) const BAND_RADIUS: usize = 2;
 
 impl GrayImage<'_> {
     /// Copy the scanline at row or column `position` into `out`.

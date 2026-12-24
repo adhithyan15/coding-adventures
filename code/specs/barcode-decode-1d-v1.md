@@ -40,7 +40,7 @@ A list of decoded symbols, at most 16 per call. Each has:
 | `reversed` | read right-to-left or bottom-to-top |
 | `gs1` | Code 128 with FNC1 in first position |
 | `bounds` | pixel rectangle covering the confirming scanline segments |
-| `confirmations` | number of distinct scanlines that agreed |
+| `confirmations` | number of agreeing scanlines that share no pixels |
 
 Text normalisation:
 
@@ -86,8 +86,10 @@ carries a check digit. Otherwise `Unchecked`.
    narrow elements (ITF). These are deliberately more forgiving than the print
    requirement (about 10), which encoders must still honour.
 7. **Agreement.** A symbol is reported only if at least `min_confirmations`
-   (default 2) distinct scanlines decode the same symbology and text in
-   overlapping positions. Where reported symbols overlap, the one with more
+   (default 2) independent scanlines decode the same symbology and text in
+   overlapping positions. Two scanlines are independent only if the bands of
+   pixels they average (step 1) are disjoint, so a picture fewer than six
+   pixels across the bars cannot confirm anything. Where reported symbols overlap, the one with more
    confirmations wins.
 
 The single-scanline entry point cannot apply step 7; it reports
