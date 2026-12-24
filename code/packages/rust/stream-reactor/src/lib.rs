@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use transport_platform::{
     AdoptableFd, BindAddress, CloseKind, ListenerId, ListenerOptions, PlatformError, PlatformEvent,
     ReadOutcome, StreamId, StreamInterest, StreamOptions, TransportPlatform, WakeHandle,
@@ -26,6 +26,9 @@ pub struct ConnectionId(pub u64);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StreamConnectionInfo {
+    /// The address the peer connected to (the listener's address where the
+    /// platform cannot say).
+    pub local_addr: SocketAddr,
     pub id: ConnectionId,
     pub peer_addr: SocketAddr,
 }
@@ -128,6 +131,38 @@ impl PartialEq for StreamReactorOptions {
 }
 
 impl Eq for StreamReactorOptions {}
+
+/// Limits a server facing an untrusted network needs, all off by default.
+///
+/// ```text
+///  accept ──► too many in all?      ──► server_full_reply, close
+///         └─► too many from this IP? ─► peer_full_reply, close
+///  open   ──► not answered within request_deadline ─► timeout_reply, close
+///  output ──► not drained within write_deadline    ─► drop
+/// ```
+///
+/// `request_deadline` counts from accept until the handler asks for the
+/// connection to close, so it suits one-request-per-connection protocols: it
+/// defeats a client that sends its request a byte at a time, which no
+/// idle timeout does. Leave it `None` for long-lived connections.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ConnectionPolicy {
+    /// Open connections one peer IP address may hold.
+    pub max_connections_per_peer: Option<usize>,
+    pub request_deadline: Option<Duration>,
+    /// Longest queued output may wait for the peer to take all of it.
+    pub write_deadline: Option<Duration>,
+    /// Sent (best effort) when `request_deadline` passes.
+    pub timeout_reply: Vec<u8>,
+    /// Sent (best effort) instead of silently closing at `max_connections`.
+    pub server_full_reply: Vec<u8>,
+    /// Likewise at `max_connections_per_peer`.
+    pub peer_full_reply: Vec<u8>,
+}
+
+/// Pause after a failed `accept`. The listener stays readable while the cause
+/// lasts (no file descriptors, say), so without it the loop would spin.
+const ACCEPT_RETRY_PAUSE: Duration = Duration::from_millis(10);
 
 #[derive(Clone)]
 pub struct StopHandle(Arc<AtomicBool>);
@@ -259,6 +294,10 @@ struct ConnectionState<S> {
     peer_closed: bool,
     read_paused: bool,
     close_when_flushed: bool,
+    /// When the connection was accepted, for `request_deadline`.
+    opened: Instant,
+    /// Since when output has been waiting, for `write_deadline`.
+    write_since: Option<Instant>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -288,6 +327,7 @@ pub struct StreamReactor<P, S = ()> {
     /// `false` for a fan-out worker: its own listener must never be served.
     accept_connections: bool,
     stream_options: StreamOptions,
+    policy: ConnectionPolicy,
     state_init: StateInit<S>,
     handler: StatefulHandler<S>,
     on_close: CloseHandler<S>,
@@ -382,10 +422,16 @@ impl<P: TransportPlatform, S: Send + 'static> StreamReactor<P, S> {
             poll_timeout: options.poll_timeout,
             accept_connections: options.accept_connections,
             stream_options: options.stream,
+            policy: ConnectionPolicy::default(),
             state_init: Arc::new(init),
             handler: Arc::new(handler),
             on_close: Arc::new(on_close),
         })
+    }
+
+    /// Set the limits for connections accepted from now on.
+    pub fn set_connection_policy(&mut self, policy: ConnectionPolicy) {
+        self.policy = policy;
     }
 
     pub fn set_max_connections(&mut self, max_connections: usize) {
@@ -459,30 +505,107 @@ impl<P: TransportPlatform, S: Send + 'static> StreamReactor<P, S> {
                 }
             }
             self.drain_mailbox()?;
+            self.enforce_deadlines()?;
         }
         self.shutdown_all()
     }
 
     fn accept_ready(&mut self) -> Result<(), PlatformError> {
         loop {
-            match self.platform.accept(self.listener)? {
-                Some(accepted) => {
-                    if self.connections.len() >= self.max_connections {
-                        self.close_stream_raw(accepted.stream)?;
-                        continue;
-                    }
-                    self.register_connection(accepted.stream, accepted.peer_addr)?;
+            // A failed accept (the peer already reset, no descriptors left) is
+            // about one connection, not about the server: keep serving.
+            let accepted = match self.platform.accept(self.listener) {
+                Ok(Some(accepted)) => accepted,
+                Ok(None) => return Ok(()),
+                Err(_) => {
+                    std::thread::sleep(ACCEPT_RETRY_PAUSE);
+                    return Ok(());
                 }
-                None => return Ok(()),
+            };
+            if let Some(reply) = self.refusal(accepted.peer_addr) {
+                self.refuse(accepted.stream, &reply)?;
+            } else if self
+                .register_connection(accepted.stream, accepted.peer_addr)
+                .is_err()
+            {
+                self.close_stream_raw(accepted.stream)?;
             }
         }
     }
 
-    /// Register an already-accepted stream into this reactor: configure it, mark
-    /// it readable, mint a shard-encoded `ConnectionId`, and build its
-    /// per-connection state.  Shared by [`accept_ready`](Self::accept_ready) (a
-    /// stream this reactor accepted) and [`adopt_connection`](Self::adopt_connection)
-    /// (a stream handed in by a fan-out acceptor) so both produce identical state.
+    /// `Some(reply)` if a new connection from `peer` must be turned away.
+    fn refusal(&self, peer: SocketAddr) -> Option<Vec<u8>> {
+        if self.connections.len() >= self.max_connections {
+            return Some(self.policy.server_full_reply.clone());
+        }
+        let limit = self.policy.max_connections_per_peer?;
+        let held = self
+            .connections
+            .values()
+            .filter(|state| state.info.peer_addr.ip() == peer.ip())
+            .count();
+        (held >= limit).then(|| self.policy.peer_full_reply.clone())
+    }
+
+    /// One non-blocking write of a short reply, then close. A peer that
+    /// cannot take it is not waited for.
+    fn refuse(&mut self, stream: StreamId, reply: &[u8]) -> Result<(), PlatformError> {
+        if !reply.is_empty() {
+            let _ = self.platform.write(stream, reply);
+        }
+        self.close_stream_raw(stream)
+    }
+
+    /// Close connections that have run out of time (see [`ConnectionPolicy`]).
+    /// Runs every turn of the loop, so deadlines are kept to within
+    /// `poll_timeout`.
+    fn enforce_deadlines(&mut self) -> Result<(), PlatformError> {
+        let request = self.policy.request_deadline;
+        let write = self.policy.write_deadline;
+        if request.is_none() && write.is_none() {
+            return Ok(());
+        }
+        let now = Instant::now();
+        let (mut drop_now, mut late) = (Vec::new(), Vec::new());
+        for (stream, state) in &mut self.connections {
+            if state.pending_write.is_empty() {
+                state.write_since = None;
+            } else {
+                let since = *state.write_since.get_or_insert(now);
+                if write.is_some_and(|d| now.duration_since(since) >= d) {
+                    drop_now.push(*stream);
+                    continue;
+                }
+            }
+            if !state.close_when_flushed
+                && !state.peer_closed
+                && request.is_some_and(|d| now.duration_since(state.opened) >= d)
+            {
+                late.push(*stream);
+            }
+        }
+        for stream in drop_now {
+            self.close_connection(stream)?;
+        }
+        for stream in late {
+            let Some(mut state) = self.connections.remove(&stream) else {
+                continue;
+            };
+            state
+                .pending_write
+                .extend_from_slice(&self.policy.timeout_reply);
+            state.close_when_flushed = true;
+            if self.should_close_after_io(&state) {
+                self.close_connection_with_state(stream, state)?;
+            } else {
+                self.platform
+                    .set_stream_interest(stream, self.interest_for(&state))?;
+                self.connections.insert(stream, state);
+            }
+        }
+        Ok(())
+    }
+
     fn register_connection(
         &mut self,
         stream: StreamId,
@@ -508,6 +631,10 @@ impl<P: TransportPlatform, S: Send + 'static> StreamReactor<P, S> {
         self.next_connection_id += 1;
         let connection_id = ConnectionId((sequence << self.shard_bits) | self.shard_index);
         let info = StreamConnectionInfo {
+            local_addr: self
+                .platform
+                .stream_local_addr(stream)
+                .unwrap_or(self.listener_addr),
             id: connection_id,
             peer_addr,
         };
@@ -522,6 +649,8 @@ impl<P: TransportPlatform, S: Send + 'static> StreamReactor<P, S> {
                 peer_closed: false,
                 read_paused: false,
                 close_when_flushed: false,
+                opened: Instant::now(),
+                write_since: None,
             },
         );
         Ok(())
@@ -538,12 +667,11 @@ impl<P: TransportPlatform, S: Send + 'static> StreamReactor<P, S> {
         fd: AdoptableFd,
         peer_addr: SocketAddr,
     ) -> Result<(), PlatformError> {
-        if self.connections.len() >= self.max_connections {
-            drop(fd);
-            return Ok(());
-        }
         match self.platform.adopt_stream(fd) {
-            Ok(stream) => self.register_connection(stream, peer_addr),
+            Ok(stream) => match self.refusal(peer_addr) {
+                Some(reply) => self.refuse(stream, &reply),
+                None => self.register_connection(stream, peer_addr),
+            },
             Err(_) => Ok(()),
         }
     }
@@ -1754,5 +1882,158 @@ mod worker_listener_tests {
         let result = server.join().expect("server thread");
         assert!(result.is_ok(), "server should exit cleanly: {result:?}");
         assert_eq!(served.load(Ordering::SeqCst), 0, "the handler ran");
+    }
+}
+
+#[cfg(all(test, unix))]
+mod policy_tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+
+    #[cfg(target_os = "linux")]
+    fn platform() -> transport_platform::linux::EpollTransportPlatform {
+        transport_platform::linux::EpollTransportPlatform::new().expect("epoll")
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn platform() -> transport_platform::bsd::KqueueTransportPlatform {
+        transport_platform::bsd::KqueueTransportPlatform::new().expect("kqueue")
+    }
+
+    /// Answers "ok" once a newline has arrived; `big` asks for 4 MiB.
+    fn serve(address: &str, policy: ConnectionPolicy) -> (SocketAddr, StopHandle, std::thread::JoinHandle<()>, Arc<Mutex<Vec<SocketAddr>>>) {
+        let locals = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&locals);
+        let options = StreamReactorOptions {
+            max_connections: 3,
+            max_pending_write_bytes: 8 * 1024 * 1024,
+            ..StreamReactorOptions::default()
+        };
+        let mut reactor = StreamReactor::bind_with_state(
+            platform(),
+            BindAddress::Ip(address.parse().expect("address")),
+            options,
+            |_| (),
+            move |info: StreamConnectionInfo, _: &mut (), bytes: &[u8]| {
+                seen.lock().expect("locals").push(info.local_addr);
+                if bytes.starts_with(b"big") {
+                    StreamHandlerResult::write_and_close(vec![b'x'; 4 * 1024 * 1024])
+                } else if bytes.ends_with(b"\n") {
+                    StreamHandlerResult::write_and_close(b"ok".to_vec())
+                } else {
+                    StreamHandlerResult::default()
+                }
+            },
+            |_, _| {},
+        )
+        .expect("bind");
+        reactor.set_connection_policy(policy);
+        let address = reactor.local_addr();
+        let stop = reactor.stop_handle();
+        let thread = std::thread::spawn(move || reactor.serve().expect("serve"));
+        (address, stop, thread, locals)
+    }
+
+    fn connect(address: SocketAddr) -> TcpStream {
+        let stream = TcpStream::connect(address).expect("connect");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .expect("timeout");
+        stream
+    }
+
+    fn all(mut stream: TcpStream) -> Vec<u8> {
+        let mut out = Vec::new();
+        let _ = stream.read_to_end(&mut out);
+        out
+    }
+
+    #[test]
+    fn a_trickling_client_is_answered_and_closed_at_the_request_deadline() {
+        let policy = ConnectionPolicy {
+            request_deadline: Some(Duration::from_millis(300)),
+            timeout_reply: b"late".to_vec(),
+            ..ConnectionPolicy::default()
+        };
+        let (address, stop, thread, _) = serve("127.0.0.1:0", policy);
+        let started = Instant::now();
+        let mut slow = connect(address);
+        let mut writer = slow.try_clone().expect("clone");
+        let trickle = std::thread::spawn(move || {
+            while writer.write_all(b"a").is_ok() && started.elapsed() < Duration::from_secs(3) {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+        let mut reply = [0u8; 4];
+        slow.read_exact(&mut reply).expect("timeout reply");
+        assert_eq!(&reply, b"late");
+        assert!(started.elapsed() < Duration::from_secs(2));
+        trickle.join().expect("trickle");
+        // A prompt client is unaffected.
+        let mut quick = connect(address);
+        quick.write_all(b"hi\n").expect("write");
+        assert_eq!(all(quick), b"ok");
+        stop.stop();
+        thread.join().expect("server");
+    }
+
+    #[test]
+    fn a_reader_that_takes_nothing_is_dropped_at_the_write_deadline() {
+        let policy = ConnectionPolicy {
+            write_deadline: Some(Duration::from_millis(300)),
+            ..ConnectionPolicy::default()
+        };
+        let (address, stop, thread, _) = serve("127.0.0.1:0", policy);
+        let mut stuck = connect(address);
+        stuck.write_all(b"big").expect("write");
+        std::thread::sleep(Duration::from_millis(1000));
+        assert!(all(stuck).len() < 4 * 1024 * 1024, "kept for a silent reader");
+        stop.stop();
+        thread.join().expect("server");
+    }
+
+    #[test]
+    fn one_peer_and_all_peers_are_capped_with_a_reply() {
+        let policy = ConnectionPolicy {
+            max_connections_per_peer: Some(2),
+            peer_full_reply: b"yours".to_vec(),
+            server_full_reply: b"full".to_vec(),
+            ..ConnectionPolicy::default()
+        };
+        let (address, stop, thread, _) = serve("127.0.0.1:0", policy.clone());
+        let held = [connect(address), connect(address)];
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(all(connect(address)), b"yours");
+        drop(held);
+        std::thread::sleep(Duration::from_millis(100));
+        let mut again = connect(address);
+        again.write_all(b"x\n").expect("write");
+        assert_eq!(all(again), b"ok", "places are free again");
+        stop.stop();
+        thread.join().expect("server");
+
+        let policy = ConnectionPolicy {
+            max_connections_per_peer: None,
+            ..policy
+        };
+        let (address, stop, thread, _) = serve("127.0.0.1:0", policy);
+        let _held = [connect(address), connect(address), connect(address)];
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(all(connect(address)), b"full");
+        stop.stop();
+        thread.join().expect("server");
+    }
+
+    #[test]
+    fn a_wildcard_listener_reports_the_address_connected_to() {
+        let (address, stop, thread, locals) = serve("0.0.0.0:0", ConnectionPolicy::default());
+        let to = SocketAddr::from(([127, 0, 0, 1], address.port()));
+        let mut client = connect(to);
+        client.write_all(b"x\n").expect("write");
+        assert_eq!(all(client), b"ok");
+        assert_eq!(locals.lock().expect("locals")[0], to);
+        stop.stop();
+        thread.join().expect("server");
     }
 }

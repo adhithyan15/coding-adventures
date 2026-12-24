@@ -318,6 +318,17 @@ pub trait TransportPlatform {
 
     fn accept(&mut self, listener: ListenerId) -> Result<Option<AcceptedStream>, PlatformError>;
 
+    /// The address this stream's peer connected **to**. A listener bound to
+    /// `0.0.0.0` only knows the wildcard; the accepted socket knows which of the
+    /// host's addresses was used.
+    ///
+    /// The default is [`PlatformError::Unsupported`]; callers then fall back
+    /// to the listener's address.
+    fn stream_local_addr(&self, stream: StreamId) -> Result<SocketAddr, PlatformError> {
+        let _ = stream;
+        Err(PlatformError::Unsupported("stream local address"))
+    }
+
     /// Adopt an already-connected socket as a managed stream, returning its
     /// `StreamId`.  This is the receiving half of an **accept fan-out**: a single
     /// acceptor accepts connections on one listener (e.g. where `SO_REUSEPORT`
@@ -657,6 +668,15 @@ pub mod bsd {
                 },
             );
             Ok(id)
+        }
+
+        fn stream_local_addr(&self, stream: StreamId) -> Result<SocketAddr, PlatformError> {
+            self.streams
+                .get(&stream)
+                .ok_or(PlatformError::InvalidResource)?
+                .socket
+                .local_addr()
+                .map_err(PlatformError::from)
         }
 
         fn local_addr(&self, listener: ListenerId) -> Result<SocketAddr, PlatformError> {
@@ -1359,6 +1379,15 @@ pub mod linux {
                 },
             );
             Ok(id)
+        }
+
+        fn stream_local_addr(&self, stream: StreamId) -> Result<SocketAddr, PlatformError> {
+            self.streams
+                .get(&stream)
+                .ok_or(PlatformError::InvalidResource)?
+                .socket
+                .local_addr()
+                .map_err(PlatformError::from)
         }
 
         fn local_addr(&self, listener: ListenerId) -> Result<SocketAddr, PlatformError> {
