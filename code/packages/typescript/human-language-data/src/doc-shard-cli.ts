@@ -123,6 +123,14 @@ export function defaultRepoRoot(): string {
  */
 export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
   {
+    // This Go package changelog is a compact Unreleased bullet list. Register
+    // it for package format policy, not as a contention-ranking claim.
+    path: "code/packages/go/storage-leveldb-read-write/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+    entryShape: "bullet",
+  },
+  {
     // 107 `##` sections, newest at the top. One of them is not an `HL-` entry
     // (`## Three rules this work keeps re-deriving`), which is why the shard
     // name is derived from the heading text rather than from an id pattern —
@@ -569,6 +577,7 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
       ["code/packages/ruby/chief-of-staff-channel-crypto/CHANGELOG.md", true],
       ["code/packages/ruby/chief-of-staff-channel-epoch-activation/CHANGELOG.md", true],
       ["code/packages/ruby/chief-of-staff-channel-store/CHANGELOG.md", false],
+      ["code/packages/rust/capability-os-sandbox/CHANGELOG.md", true],
       ["code/packages/rust/chief-of-staff-agent-broker/CHANGELOG.md", true],
       ["code/packages/rust/chief-of-staff-agent-discovery/CHANGELOG.md", true],
       ["code/packages/rust/chief-of-staff-agent-manifest/CHANGELOG.md", true],
@@ -625,6 +634,8 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
       ["code/packages/rust/chief-of-staff-vault-runtime/CHANGELOG.md", true],
       ["code/packages/rust/chief-of-staff-vault-secret-store/CHANGELOG.md", true],
       ["code/packages/rust/chief-of-staff-windows-sandbox/CHANGELOG.md", true],
+      ["code/packages/rust/embeddable-tcp-server/CHANGELOG.md", true],
+      ["code/packages/rust/tls-platform/CHANGELOG.md", true],
       ["code/packages/rust/vault-leases/CHANGELOG.md", true],
       ["code/packages/rust/vault-sealed-store/CHANGELOG.md", true],
       ["code/packages/typescript/chief-of-staff-channel-crypto/CHANGELOG.md", true],

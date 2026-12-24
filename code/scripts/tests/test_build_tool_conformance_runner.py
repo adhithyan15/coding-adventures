@@ -655,13 +655,13 @@ class CorpusTests(unittest.TestCase):
             {
                 "boundary_count": 49,
                 "input_count": 73,
-                "scope_count": 513,
-                "authorization_count": 543,
+                "scope_count": 516,
+                "authorization_count": 546,
             },
         )
         self.assertEqual(
             runner.repository_source_input_boundary_digest(boundary),
-            "595bce97894fbb5190e110950d566ef062c7be96e1ad7ce6e7e3c608961c6c97",
+            "678ed7d060e599804b98941046b6b0a07c383b6f0ee52df4d923752157fa4984",
         )
         by_id = {entry["id"]: entry for entry in boundary["boundaries"]}
         dart_hash_map = by_id["dart-hash-map-v1-corpus-input"]

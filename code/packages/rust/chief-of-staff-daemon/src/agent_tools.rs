@@ -193,9 +193,10 @@ impl AgentModelTools {
         }
         let manifest = parse_manifest(std::str::from_utf8(package.manifest_bytes()).ok()?).ok()?;
         let profile = HostProfile::from_manifest("chief-daemon-agent-tools", &manifest).ok()?;
-        // The signing key caps the tier a package may claim. The host runtime
-        // refuses a profile above that ceiling at spawn; a tool check against
-        // the manifest's own claim would quietly skip it.
+        // The signing key caps the tier a package may claim. The supervisor
+        // refuses such a package at spawn (D18V V-D2a), so this only trips if
+        // the package changed since; a tool check against the manifest's own
+        // claim would quietly skip the ceiling.
         if profile.max_tier > package.maximum_tier() {
             return None;
         }
@@ -490,10 +491,14 @@ mod tests {
     use super::*;
     use crate::SystemUnixTimeClock;
     use chief_of_staff_channel_endpoints::AgentId as ChannelAgentId;
-    use chief_of_staff_host_control_protocol::{LaunchBindings, LevelOneModelBinding};
+    use chief_of_staff_host_control_protocol::{
+        validate_data_plane_response, DataPlaneResponse, LaunchBindings, LevelOneModelBinding,
+        RequestId,
+    };
     use chief_of_staff_host_runtime::{sign_agent_package, PackageKeyType, TrustedPackageKey};
-    use chief_of_staff_net_fetch::{read_limited, Limits, NetFetch, Resolver, Transport};
+    use chief_of_staff_net_fetch::{read_limited, Deadline, Limits, NetFetch, Resolver, Transport};
     use chief_of_staff_pipeline_bindings::PipelineId;
+    use chief_of_staff_process_supervisor::SystemMonotonicClock;
     use chief_of_staff_service_registry::{HostName, HostRegistration, PackagePath, RestartPolicy};
     use chief_of_staff_tool_api::PrivilegeTier;
     use chief_of_staff_vault_runtime::{AllowedAgents, SecretPolicy, VaultDeliveryMode};
@@ -678,6 +683,20 @@ mod tests {
             }
         }
 
+        /// Answers every request with a 200 whose body is exactly `body`.
+        fn with_body(body: &str) -> Self {
+            let mut response = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\ncontent-length: {}\r\n\r\n",
+                body.len()
+            )
+            .into_bytes();
+            response.extend_from_slice(body.as_bytes());
+            Self {
+                response: Arc::new(response),
+                sent: Arc::new(Mutex::new(Vec::new())),
+            }
+        }
+
         fn requests(&self) -> Vec<String> {
             self.sent
                 .lock()
@@ -695,6 +714,7 @@ mod tests {
             _address: SocketAddr,
             request: &[u8],
             limits: &Limits,
+            _deadline: &Deadline,
         ) -> Result<Zeroizing<Vec<u8>>, FetchError> {
             self.sent.lock().unwrap().push(request.to_vec());
             read_limited(&mut self.response.as_slice(), limits.max_wire_bytes)
@@ -724,7 +744,11 @@ mod tests {
         AgentModelTools::new(
             keyring(),
             vault,
-            Arc::new(NetFetch::new(PublicResolver, recorder.clone())),
+            Arc::new(NetFetch::new(
+                PublicResolver,
+                recorder.clone(),
+                crate::fetch_clock(Arc::new(SystemMonotonicClock::new())),
+            )),
             Arc::new(SystemUnixTimeClock),
         )
     }
@@ -791,6 +815,34 @@ mod tests {
             offered(&tools, &binding("weather", &package)),
             [NET_FETCH_TOOL_ID]
         );
+    }
+
+    /// The data plane's codec refuses a tool result over 64 KiB, after the
+    /// fetch has already been made and any lease redeemed. `net.fetch` must
+    /// therefore return something the codec accepts, whatever the server sent
+    /// (D18V V-R5a, issue #22146).
+    #[test]
+    fn a_large_fetched_body_is_truncated_to_a_result_the_data_plane_can_carry() {
+        let package = fetch_only();
+        let binding = binding("weather", &package);
+        for (label, body) in [
+            ("plain", "a".repeat(100 * 1024)),
+            ("control characters", "\u{1}".repeat(100 * 1024)),
+            ("quotes", "\"".repeat(100 * 1024)),
+        ] {
+            let recorder = Recorder::with_body(&body);
+            let tools = tools(None, &recorder);
+            let result = tools.execute(&binding, &fetch(None)).unwrap();
+            assert!(!result.is_error, "{label}: {:?}", result.output);
+            assert_eq!(result.output["truncated"], true, "{label}");
+            // The exact check the production service applies.
+            let response = DataPlaneResponse::ToolExecuted {
+                id: RequestId::new(1).unwrap(),
+                result: Box::new(result),
+            };
+            validate_data_plane_response(&response)
+                .unwrap_or_else(|error| panic!("{label}: {error:?}"));
+        }
     }
 
     #[test]
@@ -1033,6 +1085,41 @@ mod tests {
     }
 
     // ── V-D6: refusals are tool results ──────────────────────────────────
+
+    /// A spent deadline (V-R5) is an ordinary failed tool result: `execute`
+    /// still returns `Ok`, so the data plane answers the host and carries on.
+    #[test]
+    fn a_fetch_past_its_deadline_is_a_tool_error_not_a_host_failure() {
+        struct TooSlow;
+        impl Transport for TooSlow {
+            fn exchange(
+                &self,
+                _server_name: &str,
+                _address: SocketAddr,
+                _request: &[u8],
+                _limits: &Limits,
+                _deadline: &Deadline,
+            ) -> Result<Zeroizing<Vec<u8>>, FetchError> {
+                Err(FetchError::Timeout)
+            }
+        }
+        let package = fetch_only();
+        let tools = AgentModelTools::new(
+            keyring(),
+            None,
+            Arc::new(NetFetch::new(
+                PublicResolver,
+                TooSlow,
+                crate::fetch_clock(Arc::new(SystemMonotonicClock::new())),
+            )),
+            Arc::new(SystemUnixTimeClock),
+        );
+        let result = tools
+            .execute(&binding("weather", &package), &fetch(None))
+            .unwrap();
+        assert_eq!(reason(&result), "timeout");
+        assert_eq!(result.output["kind"], "ToolTimeout");
+    }
 
     #[test]
     fn a_url_outside_the_manifest_is_a_tool_error_and_sends_nothing() {

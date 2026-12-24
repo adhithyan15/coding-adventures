@@ -251,7 +251,9 @@ specified. The host performs receive, completion, publish, then acknowledge,
 sleeps between empty or read-service-unavailable polls, emits authenticated
 heartbeats, and treats an authenticated termination received during any exchange
 as a successful shutdown. Failures after input delivery remain terminal rather
-than risking duplicate model or publication effects.
+than risking duplicate model or publication effects, except that a failed tool
+execution is returned to the model as a bounded `is_error` tool result and the
+bounded tool loop continues (see `level-one-host.md`).
 Pipeline wiring persists this authority as a bounded versioned record tied to
 the exact durable host registration and package hash. Every channel UUID receives
 an immutable create-if-absent pipeline claim. Wiring and each later launch both
@@ -2407,12 +2409,18 @@ activation/expiry checks, authorization audit, durable persistence, freshness,
 and every response projection produced by that request.
 
 The operator credential path is a fail-closed local trust boundary. Composition
-MUST load an existing canonical 64-byte lowercase-hex credential or claim an absent
-file name without truncating or replacing any existing object. Reads are bounded,
-links and non-regular files are rejected, and returned secret storage is wiped on
-drop. On Unix, every path component is opened relative to a trusted directory handle
-without following links; new bytes are durably written at mode `000` before the file
-is published as owner-readable/writable mode `0600`. Existing files must be owned by
+MUST load an existing canonical 64-byte lowercase-hex credential or create one under
+an absent file name without truncating or replacing any existing object. Reads are
+bounded, links and non-regular files are rejected, and returned secret storage is
+wiped on drop. On Unix, every path component is opened relative to a trusted
+directory handle without following links. The final name MUST never hold an
+unfinished credential: the bytes are written and synchronized to a new mode-`0600`
+temporary file in the same directory, which is then hard-linked to the final name
+(never replacing it) before the temporary name is removed and the directory is
+synchronized. The temporary name is removed on every failure, there is no non-atomic
+fallback for filesystems without hard links, and a temporary file left by a crash is
+neither read nor deleted by the adapter. An existing mode-`000` file is reported as
+an incomplete publication for the operator to remove. Existing files must be owned by
 the effective user and grant no group/world access. On Windows, ancestor directory
 handles prevent replacement during validation, reparse points are rejected, and
 creation supplies a protected DACL with exactly one allow ACE for the current token
@@ -2426,6 +2434,15 @@ storage; the adapter never creates, repairs, rewrites, or logs secret content.
 Unix non-regular opens MUST be non-blocking so a FIFO or device cannot stall daemon
 startup. Windows reads retain ancestor handles and reject reparse points before
 requiring a protected current-user-only DACL.
+
+Trusted package-key files and the daemon config file are public material: they
+decide what the daemon trusts, so they MAY be readable by others but MUST NOT be
+changeable by them. On Unix the file and every directory from `/` to it MUST be
+owned by the effective user or root, MUST NOT be writable by group or other, and
+MUST be reached without following a link; the one exception is a sticky directory
+above the file's immediate parent. The checks are made on the opened descriptors,
+and a failure stops startup. Windows ACL enforcement for these files is not yet
+implemented.
 
 The concrete `chief-of-staff-daemon` executable is the composition root for these
 contracts. With no arguments it resolves `~/.chief-of-staff/config.toml` from the

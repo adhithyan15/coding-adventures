@@ -911,8 +911,13 @@ internal/gitdiff ──▶ sourcecontrol.ChangesOrEverything ──▶ ChangePro
   output, null stdin, killed when the deadline passes (5 minutes). When git
   fails, the first 512 bytes of its standard error go to the build tool's
   standard error, so a log still says why.
-- `main` resolves `git` once, on `PATH`, to an absolute path, and refuses a
-  `git` that lives inside the repository being built.
+- `main` resolves `git` once, on `PATH`, to an absolute path with every
+  symlink resolved, and refuses a `git` that lives inside the repository
+  being built. It compares places, not spellings: the resolved paths, and
+  then the identity (`os.SameFile`) of the program's directories against
+  the repository root, so a symlink, a symlinked parent, letter case, a
+  bind mount or a Windows 8.3 name cannot hide a planted git. A path that
+  cannot be resolved refuses.
 
 Every failure (no git, a shallow clone, an unknown base, a timeout, output
 the port refuses) is "no answer": the run falls back to the hash cache, and
@@ -923,10 +928,60 @@ answer: nothing to build.
 Two follow-up passes still run git through `internal/gitexec`, because the
 port has no neutral question for them yet: the BUILD-front `-G` marker pass
 and the CI-workflow patch. So do the `ls-files` validators. Each only adds
-work, and each fails closed. The `-G` pass asks only about `base...HEAD`;
+work, and each fails closed. They run the same git as the adapter, which
+`main` passes in as a `gitexec.Git{Program, Env}` value: the resolved
+absolute program, and the adapter's environment built from nothing
+(`gitadapter.Environment`). Nothing in `gitexec` searches `PATH` or reads
+the build tool's environment, so an inherited `GIT_DIR`, `GIT_INDEX_FILE`,
+`GIT_OBJECT_DIRECTORY` or `GIT_CONFIG_*` cannot redirect them, and the
+operator's global and system git config is not read (#22197). The `-G` pass asks only about `base...HEAD`;
 if git cannot answer that, every changed BUILD front counts as ordinary.
 It never falls back to comparing the two tips, which could miss a marker
 the branch removed.
+
+## Moving off fmt
+
+The build tool's shipped code is moving off `fmt` (KILN18 §3.5.1, issue
+#21842): some hosts, such as WebAssembly, may not offer it, and where
+diagnostics go is the composer's choice. New code returns errors as values (a
+closed `Problem` enum and an `*Error`), hands diagnostics to an injected
+`Recorder`, and keeps every sentence in the package's `messages.go` catalog,
+using the shared shape of
+[`code/packages/go/diagnostics`](../../../packages/go/diagnostics/README.md)
+(KILN20). `internal/gitdiff` already has no `fmt`.
+
+`TestFmtRatchet` (`fmt_ratchet_test.go`) holds the rest. It is the same gate
+Kiln runs, on the same counter (`guard.CountImportRefs` from
+`diagnostics/guard`). Per directory, it counts the references to `fmt`
+(`fmt.Errorf`, `fmt.Sprintf`, ...) in non-test files, `testdata` included,
+and compares them with `fmtBaseline` (`fmt_ratchet_baseline_test.go`). The
+baseline was 587 references in 11 directories, from 30 of the 53 non-test
+files:
+
+| Directory | References |
+|---|---:|
+| `.` (`main` and the root files) | 232 |
+| `internal/validator` | 116 |
+| `internal/hasher` | 105 |
+| `internal/plan` | 34 |
+| `internal/resolver` | 31 |
+| `internal/cigates` | 29 |
+| `internal/reporter` | 20 |
+| `internal/starlark` | 7 |
+| `internal/cmdrender` | 6 |
+| `internal/executor` | 6 |
+| `internal/discovery` | 1 |
+
+The test fails if a count rises above its entry or a directory with no
+entry uses `fmt`. It also fails if a count falls below its entry, so a
+change that removes uses lowers the baseline in the same commit, and a
+directory that reaches zero leaves the map. It refuses dot imports of `fmt`,
+any `//go:linkname`, and any symlink, junction or other entry in the tree
+that is neither a regular file nor a directory. It fails if it sees fewer
+than 45 files or misses a landmark file. It sees direct uses only: a wrapper
+exported by a file that already uses `fmt` is not counted, a function value
+or type alias of an `fmt` name counts once, and `fmt` still reaches the
+binary through the standard library and in-repo dependencies.
 
 ## Architecture
 

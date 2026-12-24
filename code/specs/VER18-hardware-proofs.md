@@ -207,6 +207,7 @@ consequences are normative:
    HNLF section 5.3 lock-step tests, and the converted design MUST at least read back through the
    HNLF reader, which enforces rules R8, R9, R10 and R13 by construction. A claim about the HNLF file
    alone does not depend on it.
+   Slice A4 (#22227) narrows the exposure without discharging it: section 14.8.
 
 Hierarchy preserved as data (#20798) is what makes compositional proofs possible later
 (section 10); it changes nothing in the flat semantics here.
@@ -956,6 +957,153 @@ not a lie, but it is not independent evidence. As in VOS31 section 7.5, the row 
 `certificate_kind: "trivial-miter"` in the report (VER01), not `"miter"`. The control (section 7) is
 still mandatory and still must be SAT.
 
+### 6.7 The encoding, gate by gate, and why it composes (amendment, assurance epic #22223, slice A3 #22226)
+
+Everything above trusts `tcb.bitblast.encoding-correct`: that the CNF which `cdcl-sat` refutes says
+what the AIG says. The DRAT checker (`tcb.drat.checker-correct`) shows the *CNF* is unsatisfiable; it
+cannot show that the CNF is the right CNF. This amendment makes the second half checkable. It does not
+discharge the assumption; it narrows it to the statements at the end of this section.
+
+**The one encoder.** Every obligation of this crate reaches a clause through exactly one function,
+`bit_blaster::tseitin::Tseitin::lit` (called by `Tseitin::assert_true`, which `Miter::encode`, the
+induction builder, the refine builder, the vacuity witness and the adequacy audit all use). There is
+no second encoder to compare it with, so the checks below test *that* function, not a copy.
+
+**The clause set of one node** (`Tseitin::lit`, the `match` on `Aig::node`). Let `v(n)` be the SAT
+variable of AIG node `n`, and let the literal of an edge `e` be `v(e.node)` negated when `e` carries an
+inverter. Then:
+
+```text
+  node n                   clauses emitted                 models over (v(n); v(a), v(b))
+  -----------------------  ------------------------------  -----------------------------------
+  False (constant, once)   [ -v(n) ]                       v(n) = 0
+  Input k                  (none)                          v(n) free
+  And(a, b)                [ -v(n),  la ]                  v(n) = la AND lb, whatever la, lb are
+                           [ -v(n),  lb ]
+                           [  v(n), -la, -lb ]             la, lb in {0,1}: 4 rows, one v(n) each
+  where la, lb are the literals of the two operand EDGES (each may be inverted: 4 forms, and the
+  root edge handed to assert_true may be inverted too: 2 more).
+```
+
+**Per-cell statement (exhaustive).** For every one of the 19 combinational cell kinds that `hnl-aig`
+imports (`CellKind::ALL`, arity 1 to 4, so every width 1 to 4 that a pin list can take), and every
+flip-flop kind (`DFF`, `DFF_R`, `DFF_S`, `DFF_RS`, section 3.5), the test `hw-proof/tests/cnf_encoding.rs`
+builds the one-cell (or one-flop) netlist, imports it, encodes the cone of **every port edge** through
+`Tseitin::lit`, and enumerates **every** assignment to **every** CNF variable, auxiliary ones included
+(the solver is not used). It then requires, for the satisfying assignments projected onto the ports:
+
+1. every row of the cell's truth table (written in the test from section 3.3, not from `cells.rs`) is
+   the projection of some satisfying assignment (completeness);
+2. no other port assignment is the projection of a satisfying assignment (soundness);
+3. each row has exactly **one** extension to the auxiliary variables (the clauses define the gate
+   variables, they do not merely allow them; this is what lets a miter assert `Bad` as a unit).
+
+For a flip-flop the ports are the state variable `q` (a bit of `s`, an AIG input), `R`, `S`, `D`, the
+effective output `q_eff` and the next state `d_f`, and the table is the one of section 3.5. Reset is
+therefore not a clause of the CNF at all: it is the AIG function `!R & (S | x)` of section 3.5, and
+what is checked is that its encoding is the table row by row. The same enumeration is repeated through
+the real claim path (`hw_proof::obligation_aigs`, replayed through `Tseitin`, equal to `obligation_cnf`,
+on a comb claim whose specification is the cell's table as a sum of minterms), by unit propagation from every
+input row (a routine the test first checks against the enumeration on every row of every cell): the CNF
+has no model at all, and the CNF of the complemented table has exactly one model per row. The bit-vector
+operations `and or xor add sub eq ult ite` of `bit_blaster::bv` that the specification side uses are checked the
+same way at widths 1 to 4 against their integer meaning.
+
+Also enumerated: the four operand-inversion forms of `And`, the inverted root edge, the constant node,
+and an input node, which are the only node forms `Aig` has (`Node::{False, Input, And}`).
+
+**Composition (why the whole CNF is the conjunction of the node clause sets).** Let `R` be the list of
+root edges a miter asserts (`Env`, `Inv`, `Bad`, in that order, those that exist), and `N` the set of
+nodes in their cones. The claim is
+
+```text
+  CNF(R)  =  U over n in N of clauses(n)   U   { [ lit(r) ] : r in R }          (as a multiset)
+```
+
+with one variable per node of `N` and no other variable. The reasons, each of which the code makes
+visible and `ingot4-proofs/tests/cnf_composition.rs` checks on the real Ingot-4 netlists:
+
+* **Shared variables.** `Tseitin` keeps one `var_of[n]` per node and encodes a node only when it is
+  `None`, so two gates that read the same node read the same variable, and a node reached by two roots
+  (or by `Env` and again by `Bad`) is encoded once. `v` is injective by construction (each is a
+  `fresh_var`), and its domain is exactly `N`.
+* **No clause spans two gates except through shared net variables.** A clause emitted for node `n`
+  mentions `v(n)` and the variables of `n`'s two operand nodes, nothing else. Two different gates meet
+  only in a variable that both name, which is a net.
+* **Constants.** Node 0 is encoded once, as its own variable pinned false by a unit clause. The edge
+  `Edge::TRUE` is that variable's negative literal, `Edge::FALSE` its positive literal; neither costs a
+  gate. A cone that never reaches the constant never creates it.
+* **Outputs.** `assert_true(e)` adds the unit clause `[lit(e)]` after the cone, nothing more; an
+  inverted edge adds the negative literal. A property with several roots is the conjunction of the
+  units.
+* **Semantics.** By induction in node order (operands before gates, which `Aig` guarantees): given any
+  assignment to the input variables there is exactly one extension that satisfies every `clauses(n)`,
+  it gives `v(n)` the value `Aig::eval` gives node `n`, and the units then select exactly the inputs on
+  which every root is 1. That is the equisatisfiability the miter needs, and the model read back from
+  the solver (`Tseitin::input_value`) is the input the AIG evaluates to a counterexample.
+
+**What the composition test checks, and what it does not.** On each of the 28 SAT obligations of the committed
+Ingot-4 block receipt (`comb-equiv` and `step-equiv` miters, reset claims, invariant base and step rows, and the
+step claims stated under an invariant, so that `Inv` or reset-constraint roots exist), it (a) re-encodes the obligation's AIG
+(`hw_proof::obligation_aigs`) through `Tseitin` and requires the SHA-256 of the DIMACS of that CNF to equal the
+`cnf` field of the committed row of the same id (and `hw-proof/tests/obligation_aigs.rs` requires the same of the row
+`prove` writes), so the CNF analysed is the CNF that was solved; (b) derives `N` by its own depth-first walk and
+requires `v` to be a bijection from `N` onto the variables `1..=num_vars`; (c) rebuilds the clause multiset gate by
+gate from the node table above, in the test, and requires it to equal the encoder's multiset, modulo the renaming
+`v`; (d) requires every clause to have exactly one owner gate (its topologically last node), to mention that
+gate's variable and no variable outside the gate's two operands, and the unit clauses to be exactly the constant pin
+and the roots; and (e) checks, on 256 random input vectors per obligation, that the circuit's own node values
+(`Aig::simulate`) satisfy every gate clause. It also refuses a missing, a duplicate, a cross-gate and a
+polarity-flipped clause (a manual one-clause mutation of the real encoder failed it when it was written; no committed test does that). It is a structural check on the
+obligations listed, rung `tested`; it is not a statement about every AIG, and it does not look at the solver, the
+DIMACS writer or the DRAT checker.
+
+**What stays open.** `tcb.bitblast.encoding-correct` still covers: that `Aig::and` (structural
+hashing and the simplifications) builds the function it is asked for (`bit-blaster` tests, and the
+differential of section 4 for the netlist side); that the AIG lowering of each cell is its table
+(`hnl-aig/tests/cell_conformance.rs`, section 4.3: that is the AIG-level twin of the per-cell statement
+above, and the per-cell statement here is the CNF-level one); the DIMACS writer; the proof-carrying
+solver path. Neither the composition test nor the ABC vote touches the whole-CPU `refine` obligations
+(`receipts/cpu.txt`, `cpu-frame.txt`): `obligation_aigs` refuses them, so their encoding is covered by the per-cell
+statement alone. The word for the per-cell statement is `exhaustive`, for the composition test `tested`;
+neither raises a row's rung.
+
+### 6.8 An independent vote on the miters: ABC (amendment, slice A3 #22226)
+
+`yosys-abc` (ABC from the Yosys distribution) shares no code with `bit-blaster`, `cdcl-sat` or `drat-check`. The
+program `code/programs/rust/ingot4-abc-votes` writes each SAT obligation that `ingot4-proofs` checks (the 28 of
+section 6.7: miters, reset claims, invariant base and step rows; the `refine` receipts are out of scope because
+`obligation_aigs` refuses them) as a **binary** AIGER file (ABC reads no other spelling) whose single output is the
+AND of the edges the CNF asserts (`Env`, `Inv`, `Bad`; `hw_proof::obligation_aigs` gives them, before Tseitin), and
+has ABC decide it:
+
+```text
+  yosys-abc -c "read_aiger <file>.aig; strash; iprove"      combinational: every one of these is a
+  yosys-abc -c "read_aiger <file>.aig; strash; dsat"        one-clock transition obligation, so the
+                                                            state is part of the input vector and no
+                                                            sequential engine (pdr, dprove) is needed
+```
+
+`iprove` (combinational equivalence of the output with constant 0) and `dsat` (a SAT call on the output) are two
+separate ABC engines; the vote needs both to say the same thing as our solver. Every obligation also has a
+**control**: the first sabotage (section 7.1 mutants; for an obligation that starts from the reset image, the
+flip-flop edits first and then the whole reset network at once, as the prover offers it) that our own pipeline
+reports SAT, exported the same way, which ABC must also report SAT. A vote that cannot say "no" is not a vote.
+
+The file is decoded again and compared with the AIG it was written from before it is hashed (the exporter is
+new code): every decoded gate must be the operand pair of the AIG node it was written from, and its value must equal
+that node's value on 64 x 6 input vectors. The comparison is per gate because a miter's output is 0 on every input
+by design, so an output-only comparison would compare 0 with 0 and let a slip inside the circuit through. The receipt `receipts/abc-votes.txt` (56 rows: a `miter` row and a `control` row per obligation, each
+with the SHA-256 of the AIGER file, the SHA-256 of the DIMACS of the CNF, our verdict and ABC's two) is committed and
+**byte-checked** by `check`, which needs no ABC (CI does not have it): it regenerates every AIGER file in memory,
+hashes it, re-solves it with the in-repository solver, requires a `miter` row's `cnf` to equal the committed block
+receipt's, and fails when any hash, count or verdict differs, when a row is missing, extra or reordered, or when any
+committed ABC verdict differs from ours. `gen` writes the files; `votes.sh` runs ABC locally; `record` reads ABC's
+logs and refuses to write if anything disagrees. The words for the receipt are *agree* and *disagree*; an ABC vote is
+an **external vote** and does not raise any row's rung (section 2.4). `check` cannot tell whether ABC was ever run; it shows only that
+the recorded rows are for exactly these bytes (each control being the first sabotage the search finds, and the tool
+line an ABC banner) and match the in-repository verdict. `votes.sh` must be rerun locally.
+
 ---
 
 ## 7. Controls: sabotage, and calibration
@@ -1094,6 +1242,216 @@ A miter between two circuits built from the same gate recipe tests nothing. Rule
   that `tcb.bitblast.encoding-correct` would otherwise leave to trust (it remains open, but this
   narrows it for each calibrated block).
 * A collapse (section 6.6) means the independence rule was not met; it is allowed only with the label.
+
+### 7.6 Mutation adequacy and vacuity (amendment, assurance epic #22223, slice A1 #22224)
+
+Section 7.2 gives every UNSAT row **one** control (and one per compared conjunct). That shows the
+pipeline *can* fail; it does not show that the **claim set as a whole** would notice a wrong gate
+anywhere in the design. This amendment adds the two checks that do, both run over the same claims,
+the same netlists and the same budgets as the rows they audit. Neither adds a trusted component:
+a "kill" below is a counterexample that the engine replays on two evaluators exactly as in 7.2
+rule 4, and every "equivalent" carries a justification that is itself a checked or exhaustive
+statement.
+
+#### 7.6.1 The mutants
+
+A **mutant** is the netlist value with exactly one single-site edit. The id of a mutant is
+`<site>/<operator>`, where the site is the HNLF index of the thing edited and the whole id is a
+pure function of the netlist (an HNLF file has no cell names, so the index is the name):
+
+| Site | Form | Meaning |
+|---|---|---|
+| a combinational cell | `c<j>` | cell `j`, in file order |
+| a flip-flop | `f<k>` | flop `k`, in file order |
+| an observed output bit | `o<port>[<b>]` | bit `b` of output port `port` |
+
+| Operator id | Edit | Applies to |
+|---|---|---|
+| `kind-<kind>` | the kind becomes its same-arity dual: `AND`/`OR`, `NAND`/`NOR` (arity 2, 3, 4) | a cell of that family |
+| `compl-<kind>` | the kind becomes its complement: `AND`/`NAND`, `OR`/`NOR`, `XOR`/`XNOR`, `BUF`/`NOT` | every cell but `MUX2` |
+| `mux-swap` | pins `A` and `B` of a `MUX2` are exchanged | `MUX2` |
+| `in<p>-invert` | a `NOT` cell is inserted on input pin `p` (ids after it shift by one; the value stays valid HNLF) | every non-constant pin |
+| `in<p>-const0`, `in<p>-const1` | input pin `p` is replaced by constant 0 or 1 | every pin not already that constant |
+| `d-invert` | a `NOT` cell is appended and the flop's `D` reads it | every flop |
+| `drop-reset` | `R` is tied to constant 0 (inactive) | a flop with an `R` pin |
+| `drop-set` | `S` is tied to constant 0 (inactive) | a flop with an `S` pin |
+| `const0`, `const1` | the observed bit (an output port bit, or a flop `D`, which is the next-state bit) is tied to constant 0 or 1 | every output bit, every flop `D` |
+
+An edit that leaves the value unchanged is not a mutant (a pin that is already that constant). The
+list is the cells in file order, each cell's operators in the order of the table, then the flops,
+then the observed bits. The inserted `NOT` cell is placed immediately before the cell it feeds, so
+the topological rule of HNLF holds and `hnl_flat::write` accepts the mutant. The mutant is a new
+HNLF value and is imported by `hnl-aig` like any other design.
+
+The `const` operators on observed bits are the **output-dependence** check of 7.6.4: they cut a
+compared bit loose from the logic that drives it.
+
+#### 7.6.2 What "caught" means
+
+A **claim set** for a netlist is the list of claims of the receipt that run on it, in receipt
+order (for a CPU also the claim on its cut netlist, `dbg`, whose mutant is the cut of the edited
+netlist). A mutant is **killed by claim C** if running C against the mutant gives one of:
+
+1. **SAT**: the obligation that was UNSAT on the original is SAT on the mutant, and the model
+   replays (7.2 rule 4: `Aig::eval` and the cycle model E1 both see the disagreement);
+2. **an enumerated check fails**: a full enumeration of the claim against the mutant finds a
+   failing pattern (the exhaustive row of C would not be written); or
+3. **a concrete counterexample**: a seeded, deterministic sample of concrete patterns (the same
+   concrete evaluator the enumeration uses) finds a pattern on which the mutant disagrees with C's
+   specification under C's constraints.
+
+Forms 2 and 3 are concrete evaluations and cost no solver time, so they are tried first, over all
+claims of the set, before any SAT call (cheapest first). Where a claim has an exhaustive form,
+form 2 is conclusive in both directions; form 3 is conclusive only when it kills. The attribution
+is therefore deterministic: *the first claim, in receipt order, whose concrete check kills; else the
+first claim, in receipt order, whose SAT check kills.* The receipt records the method.
+
+A SAT call runs under the claim's conflict budget. **A mutant that only times out is `unknown`**,
+reported as such and never as killed. The target is 0 unknown.
+
+#### 7.6.3 Equivalent mutants, and the gap
+
+A mutant that no claim kills is **a survivor**. A survivor is either *equivalent* (the edit changes
+nothing the design is entitled to be judged on) or *a gap in the claim set*. A survivor is never
+dropped: it is justified by the first of these that applies, and the receipt names the form.
+
+| Form | Statement | Evidence |
+|---|---|---|
+| `dead` | the edited cell has no path to an output bit or a flop pin (the cone of 7.2 rule 2 excludes it) | structural; a test walks the cone |
+| `exhaustive` | on every state and input the mutant and the original agree on every output and every next-state bit (at most `enum_bits` AIG input bits) | enumeration of both |
+| `sat-equal` | the same statement, as a SAT miter of original against mutant over the cut AIGs: UNSAT with a DRAT certificate accepted by `drat-check` | rung `checked` |
+| `inv-equal` | the same statement restricted to the states and inputs where **`Inv(s)` holds or `Rst(i)` is asserted** (a state outside the invariant is allowed only where the input resets the machine), for the invariant claim cited by id: UNSAT with an accepted DRAT. The row records the id and the digests of the predicate asserted, **in the scheme of the invariant's own rows** (`under=<id>,inv=<hex>,rst=<hex>`: `inv` is the set digest of the per-conjunct cone digests and `rst` the cone digest of the reset predicate, `none` if absent, exactly the `inv=`/`rst=` of the `iface` of that invariant's rows, so a reader matches the two receipts by eye). The usability guard solves `Inv` alone and replays the model on the predicate before the comparison is run. An invariant with no model (`Inv` unsatisfiable) is refused: it would make every comparison vacuous. A netlist may offer several invariants; they are tried in order and the first under which the mutant is equal is cited | rung `checked`: the invariant's own rows are `checked` rows of their own receipt |
+| `abs-equal` | the claim-set argument plus a lockstep run: the original and the mutant run side by side on the cycle model E1 from the reset image under seeded random inputs (the reset predicate held false: 64 draws are tried per clock, and a clock on which none avoids reset applies the reset and is counted) for `N` clocks, comparing **every output bit and every flop each clock**; only differences in the declared don't-care flops of the abstraction are tolerated and counted. The row records `N`, the distinct states visited, the resets applied and the differences tolerated (`lockstep-clocks=N,distinct-states=D,resets=R,dont-care-diffs=I`) | rung `tested`: a run is a sample, not a check |
+
+Every `equivalent` row also prints its **rung**: `exhaustive` for `exhaustive`; `checked` for
+`dead`, `sat-equal` and `inv-equal`; `tested` for `abs-equal`.
+
+A survivor of `abs-equal` is the weakest form and the one to shrink: it means "the product miter
+finds a difference only in states the run does not reach". It is tried **last**, after `sat-equal`
+and `inv-equal`, and **a lockstep difference in any flop or output that is not declared don't-care
+makes the survivor a gap, not an equivalent**: no relabelled, weaker comparison (for example, one
+that compared only at instruction boundaries) is accepted in its place. A client offers the lockstep
+only for a netlist that has declared don't-care state: the Ingot-4 audit offers it to **no**
+netlist (the frame claim of 7.6.6 compares the instruction register, so the CPU has no don't-care
+flop), so for Ingot-4 a survivor that no checked form justifies is a gap, never a sample.
+
+If none applies, the survivor is a **gap**: the claim set accepts a design the original is not
+equivalent to. A gap is a finding to be closed by strengthening a claim or adding one (and
+re-running); it is never relabelled. The committed receipt for a netlist therefore contains zero
+gaps, or it is not committed.
+
+#### 7.6.4 Vacuity checks
+
+A claim that cannot fail says nothing. The kit checks, per claim, and writes a row for each:
+
+The row names are the receipt's (`vacuity <check> <id> ...`).
+
+| Row | Statement | Method |
+|---|---|---|
+| `inv` | `satisfiable`: `Inv` has a model. `falsifiable`: **each conjunct** has a falsifying model, so none is the constant true inside a larger conjunction. `rst`: `Rst` (with the environment) has a model. `reset-image`: one clock with an input that satisfies `Rst`, from the all-zero state, reaches a state where `Inv` holds. `walk N distinct D resets R skipped K violations V`: `Inv` holds at every state of a seeded random walk of `N` clocks from the reset image; `D`, the distinct states visited, must be at least the floor of the chip (one eighth of `N`, 512 of 4096; the lowest observed is 1248); the walk applies a deliberate reset (an input with `Rst` true inside the environment) after 4 clocks in which the state did not change and every 512 clocks, so a machine that halts keeps being explored, and `R` counts them; a clock for which 64 draws find no input with `Rst` false and the environment true is **skipped and counted** (`K`), never run on an input outside the environment | SAT, models replayed on the concrete predicates; the walk is the cycle model E1 and is `tested` |
+| `rst` | for a `reset` claim, `Rst` is satisfiable | SAT, replayed |
+| `start-set` | for a `refine` claim (and the second form of `reset`), every non-vacuity witness has a model, reported by name: `rst`, `not-rst`, `boundary`, `inv`, `premise`; `case-<name>` for each specification class the machine declares (`Machine::cases`: the frame machine declares three, one of them the `phase = 1` start; the CPU boundary machine declares none); and, for a netlist claim, `clock-<k>` for each clock count `k <= K` (**reported, not required**: a netlist claim may name a bound larger than the machine needs, so a `NO` there is information, and the engine's own required witnesses are the rest) | SAT, models replayed (`refine_prove::start_set`) |
+| `dependence` | for each compared output group and flop group of a claim, **looked up by claim id**: `bits B depends P both-polarities Q unknown U`; the row passes when `B > 0`, `P = B` and `U = 0`. A group with no bits tested fails (a claim that names no bit of the group it is listed for is shown to depend on nothing). For a `step` or `comb` claim the groups are the output ports and the next-state bits (tying a flop's `D` or an output bit to a constant must make the claim fail for at least one of the two constants); for a `reset` claim (first form of a block or of the CPU, and the second forms) the group is `reset-image`, over the flops' `drop-reset`/`drop-set` mutants (tying `D` cannot show in the image of a reset clock, because the reset overrides it) | the mutants of 7.6.1, run against that claim alone |
+
+`dependence` is the answer to "does the property depend on the outputs it names": a bit that
+is cut loose and tied to both constants without any change of verdict is not compared by the claim.
+(A bit that is genuinely constant on the claim's domain fails for one polarity only.)
+
+#### 7.6.5 Rows and labels
+
+The adequacy receipt (`receipts/mutation.txt` for Ingot-4) is line-based like 8.2 and is
+regenerated and compared byte for byte by `check`. It does not carry one line per mutant: it
+carries, per netlist, the totals, the kills per claim and method, **every** equivalent mutant with
+its justification, and the SHA-256 of the per-mutant table, **sorted bytewise** (one line per mutant:
+`id TAB killed TAB claim TAB method`, or `id TAB equivalent TAB form TAB detail`, or `id TAB gap|unknown TAB - TAB why`), so
+that a single changed verdict anywhere changes a committed byte and the order the mutants are run in
+does not.
+
+| Row | Fields |
+|---|---|
+| `mutation <target>` | `module`, `netlist` (HNLF identity), `cells`, `flops`, `claims` (each claim as `id@<spec digest>`, the `spec` column of that claim's rows in its own receipt, so a changed specification under an unchanged id changes the line and `check-mutation --sample` refuses a full receipt that names another), `mutants`, `killed`, `equivalent`, `unknown`, `gaps`, `table` (SHA-256), `label` |
+| `kill <target> <claim>` | `killed`, then `enumerated`, `sampled`, `sat` counts |
+| `equivalent <target> <mutant id>` | `form` of 7.6.3, `rung`, `detail` (the invariant id and the `inv`/`rst` digests of its `iface` for `inv-equal`) |
+| `vacuity <check> <claim id>` | the fields of the check in 7.6.4, `verdict`, `label` |
+
+The header says `mode full stride 1 offset 0` or `mode sample stride N offset O`, and the last line is
+`end <SHA-256 of every line before it>`.
+
+The labels are exact strings, `labels.rs` asserts each, and none uses a forbidden word (8.6):
+
+| Row | Printed (before `_` substitution) |
+|---|---|
+| `mutation`, all equivalents of form `dead`, `exhaustive`, `sat-equal` or `inv-equal` | `mutation adequacy: every single-site mutant was killed by a claim of the set or justified equivalent; kills are replayed counterexamples; equivalents are structural, exhaustive or DRAT-checked; assumes the encoder and the checker` |
+| `mutation`, any equivalent of form `abs-equal` | the row above with `; some equivalents are tested, not checked` |
+| `mutation` of a **sample** (`stride N > 1`) | `mutation adequacy of a sample: every sampled mutant (1 in N) was killed by a claim of the set or justified equivalent; kills are replayed counterexamples; all equivalents are structural, exhaustive or DRAT-checked; the other mutants were not examined; assumes the encoder and the checker` (`some ... tested, not checked` as above). A sample row **never** says "every single-site mutant" |
+| the frame `refine` row | `one-clock step refinement of the netlist to a machine built on the ISA model, including memory-port observations, DRAT certificate checked; the first-byte frame is stated by the client, not by the ISA model; model is Rust, not Warrant; not a basis for gate.isa-equivalence` (`LABEL_REFINE_WRAPPED`, set by `Refinement::wrapped`) |
+| `vacuity` | `vacuity check: the constraint or start set is satisfiable and the claim depends on its outputs; a statement about the claim, not about the design` |
+
+The rung of a `mutation` row is `checked` when every kill is a SAT counterexample that replays or a
+failed enumeration and every equivalent is `dead`, `exhaustive`, `sat-equal` or `inv-equal`; one
+`abs-equal` equivalent caps it at `tested`. (The `vacuity` rows are `tested` in the manifest: the walk is a sample, and a vacuity row is a statement about the claim.) **No row ever says
+`proved`**, and a mutation score is the count `(killed + equivalent) / mutants`, never a statement
+that the design is correct: mutation adequacy bounds how blind the claim set is to single-site
+faults, it does not enumerate faults of other shapes (two gates, a wrong spec shared by both
+specification forms, the physical boundary of 3.6).
+
+**What BUILD re-derives, and what is by hand.** The full audit (`check-mutation`, about 16 minutes on
+one core) is run by hand: `cargo run --release -- check-mutation`. Every build runs
+`check-mutation --sample`, which regenerates the sample receipt (every 16th mutant and **all** the
+vacuity rows) and byte-compares it, and then **cross-checks it against the committed full receipt**:
+for every target the full receipt has the same `module`, `netlist`, `cells`, `flops` and `claims`; its
+`mutants` equals the size of the netlist's whole mutant list as derived now, and `killed + equivalent`
+accounts for all of them with `gaps 0 unknown 0`; every `equivalent` line of the sample (form, rung,
+detail, digest) is present in the full receipt; and the full receipt's `vacuity` section is
+byte-equal to the freshly derived one. What the build does **not** re-derive is the verdict of the
+mutants outside the sample: a stale full table is found only by the by-hand run. The adequacy
+manifest is written only from a full receipt that says `mode full stride 1 offset 0`, whose `end`
+digest verifies, with `gaps 0 unknown 0` on every target and no failed vacuity row, and whose labels
+are the full-run labels; a sample receipt is refused.
+
+**The adequacy manifest.** `evidence/hw-adequacy.json` (schema `hw-adequacy-v1`) translates the
+committed mutation receipt into one row per target (`gate/<chip>/<target>/mutation`: counts, table
+digest, rung, label) and is regenerated and byte-compared like `hw-claims.json`. It is a **separate**
+manifest: `ca-assurance-report --check-hw-claims` is strict about reading exactly the two receipts
+of `hw-claims.json`, and reading this one is a follow-up (not part of slice A1).
+
+#### 7.6.6 What the audit found: the first-byte frame (Ingot-4)
+
+The first run of the audit left one survivor at each CPU width, `c96/in0-const1`: the mutant
+replaces the `phase` input of the gate that enables a register write by constant 1, so the register
+pair addressed by an `FIM` first byte is written one clock early. The state in the middle of a
+two-byte instruction differs, and neither a boundary state nor any output ever shows it (the second
+clock rewrites the same pair), so the boundary-to-boundary refinement of `cpu.txt` could not fail.
+It was a gap, not an equivalent: the lockstep run differs in flops `u_regs_r10_q_*` at the first
+byte. It was closed by adding a claim, not by weakening a justification. The claim
+(`gate/ingot4/cpu-w{8,12}/frame`, receipt `receipts/cpu-frame.txt`, rows invariant `.../frame/inv`,
+second-form reset and refinement) is a **one-clock refinement over any fetch phase**, with the invariant
+"stack pointer is not 3, and if the phase flop is 1 then `IR` holds the first byte of a two-byte
+instruction and the machine is not halted". Its specification is, for the first byte of a live
+two-byte instruction, the frame "`pc` becomes the second-byte address (from the ISA model),
+`phase` becomes 1, `ir` becomes the byte, every other field (sixteen registers, `ACC`, `CY`, the
+three stack entries, the stack pointer, `HALTED`) is unchanged"; for any other first byte or a
+halted machine, the one-clock ISA step with `phase` 0 and `ir` held; and for phase 1, the ISA step
+of the instruction `(IR, byte)` from `PC - 1`. It states the same of every clock that
+`cpu.txt` states of the end of an instruction, so the two together cover each clock of an
+instruction, not only its end.
+
+The specification machine of the frame claim (`FrameMachine`) is a one-clock wrapper **written in
+`ingot4-proofs` around the ISA step**; the frame ("the first byte changes nothing architectural") is
+stated there, not by the ISA model. Its rows therefore carry `LABEL_REFINE_WRAPPED` and not the
+label of a refinement to the ISA model, and they are not a basis for `gate.isa-equivalence`. The
+instruction length is the ISA's own (`done_1` of the step), not a local table. The frame invariant
+is also offered to the equivalence ladder as an `inv-equal` invariant, after the stack-pointer
+invariant of `cpu.txt`; under it the six mutants that were `abs-equal` in the first run
+(`c68/in1-const0`, `c85`, `c87`, `c91/in0-const1`, `c204`, `c205/in1-const1` at `W = 8`) are
+DRAT-checked `inv-equal`, so no CPU equivalent is a sample any more and the CPU rows are `checked`.
+The claim has tests of the test for a fault in the first byte's frame, in the second byte's step
+(from `PC` instead of `PC - 1`), and for the weak invariant (stack pointer only), which breaks it.
+
+**Cost control.** A receipt for a chip may cover the full mutant set (`mode full`) or a seeded,
+deterministic sample (`mode sample`, every `stride`-th mutant of the stable list starting at
+`offset`; the sample is part of the receipt header). Both are regenerated and compared byte for
+byte; the sample is what fits a per-build budget, the full set is the committed `gen` result.
 
 ---
 
@@ -1408,7 +1766,7 @@ proposed in VER13's entry schema form; the text below is the content, not an edi
 | `gate.rom.latency-zero` | Program memory returns its byte in the same clock as the address, and answers every address. (Split out of `gate.memory.abstraction` for the ROM case.) | `refine` | declared model |
 | `gate.reset.async-controls-state-independent` | The asynchronous controls of every flip-flop are functions of primary inputs only (section 3.5) | `reset`, all sequential | structural check in `hnl-aig` (rejection `HW01`); discharged per netlist |
 | `gate.single-clock-domain` | one clock, rising edge only | all sequential | structural check in `hnl-aig`; discharged per netlist |
-| `tcb.hnl.from-netlist-correct` | `from_netlist` (including the `flatten()` it calls) preserves behaviour | any claim that relates an HNLF file to its HNL source, including composition condition 10 | lock-step differential of the HNLF file against the hierarchical HNL (HNLF section 5.3); a flattening path independent of `flatten()`, when one exists |
+| `tcb.hnl.from-netlist-correct` | `from_netlist` (including the `flatten()` it calls) preserves behaviour | any claim that relates an HNLF file to its HNL source, including composition condition 10 | lock-step differential of the HNLF file against the hierarchical HNL (HNLF section 5.3); a flattening path independent of `flatten()`, when one exists. Partial, rung tested: `hnl-flat-check` (section 14.8) |
 | `tcb.hw-proof.control-faithful` | the control uses the real pipeline (section 7.2 rule 3) | every row | a test: the control path and the claim path share the builder |
 
 An id that a claim depends on and that is not in the catalogue is a refusal at the gate (VER31
@@ -2337,3 +2695,53 @@ Proposals; made by the PRs that implement the corresponding slices. The review a
 | [VOS31](VOS31-host-model-sat.md) | The pipeline copied: controls, committed-field rule, `gen`/`check`, labels, findings. |
 | [PF46](PF46-nibble-4-cpu.md) | The chip of the worked example. |
 | [gate-netlist-format](gate-netlist-format.md), [hardware-vm](hardware-vm.md) | The input format and the cycle simulator whose semantics section 3.5 fixes. |
+
+### 14.8 The flattener output check (slice A4, #22227)
+
+`tcb.hnl.from-netlist-correct` stays assumed. Slice A4 adds evidence at rung **tested** and one external vote.
+
+- **`hnl-flat-check`** (new crate) elaborates the hierarchical HNL a second time and compares the result
+  with a given `FlatNetlist`, refusing with a precise reason: source defect, top name, ports, missing or
+  extra cell or flip-flop, wrong kind at an id, crossed net, swapped pins, wrong output bit, symbol
+  mismatch, malformed primitive. It is a separate crate so that `hw-proof` stays free of
+  `gate-netlist-format`. Ports are compared as `(name, width)` lists, never as text.
+  Sabotage controls (dropped cell, extra cell, swapped binding, renamed path, crossed net) each have a
+  test, on both the flat side and the source side, plus single-id sweeps over every cell pin, flip-flop
+  `D`/`CLK`/`R`/`S` and output.
+- **What is independent, and what is shared.** Not shared: any *code* of `flatten` or `from_netlist`
+  (a test scans the sources for their names). The checker builds the instance tree first, derives every
+  name from the instance path against a set of taken names, and resolves each pin's wire by climbing up
+  through the ports its parents connected, where `flatten` pushes scopes down one walk with a counter
+  allocator. `tests/random.rs` holds the two against each other on 400 seeded random hierarchies (up to five module levels, instance depth four,
+  modules instantiated several times, name clashes that need `_1`, `_2` suffixes, reversed
+  bus bits, unconnected outputs, pass-throughs). Shared: the *text of the specification* (a misreading of
+  it would be made twice), the data models, and `CellKind::from_name` / `FlopKind::from_name`, whose
+  correctness falls under `gate.primitives.correct`. The checker is not a validity oracle for the source:
+  the clock and reset rules of HNLF 5.1 step 8 are not checked on it, but `check` ends with
+  `FlatNetlist::validate`, so an `Ok` is a valid flattening (a source that breaks the rules can only
+  match a flat file that `validate` refuses).
+- **`ingot4-proofs check-flatten`** runs it on every flattened netlist the receipts cite. Those netlists
+  are built in memory (no HNLF file is committed), so the verb rebuilds the hierarchical source of each,
+  checks it, and binds the `netlist hnlf-sha256:` citations of every file in its `receipts/` (claim and
+  mutation lines, including the frame claims and the mutation audit) to the checked identities. 13
+  netlists are checked and 134 citations bound. **How much hierarchy that exercises:** only the two CPU tops
+  have any (one level deep, 670 and 718 primitives below a module instance); the eleven blocks are written
+  flat, so for them the flattener has nothing to rename or bind. The report prints the count per netlist.
+  The two `*_dbg_cut` netlists come from `cpu_dbg::dbg_cut`, not from `flatten()`: each is recomputed as
+  `dbg_cut` of the checked top and accepted as one exact `(identity, module)` pair (a receipt that cites
+  any other identity under a `*_dbg_cut` name is refused); `dbg_cut` itself is not covered.
+- **`hnl-flat-votes`** (new program, pattern of `hnl-verilog-votes`) writes the hierarchical HNL as
+  hierarchical Verilog and the flat netlist through `hnl-verilog`, and has Yosys flatten the first and
+  compare (`equiv_make`, `equiv_simple`, `equiv_induct`) with flip-flops paired by flat name. Result:
+  Yosys reports equivalent on 15 of 15 designs and rejects 72 of 72 mutants (six classes, two on
+  flip-flops). Records are committed; CI checks their binding fields (identity, hashes of the Verilog
+  and scripts including every mutant's) without Yosys. The vote is external and raises no rung.
+  *Independent:* the hierarchical writer and Yosys's own flattening. *Not independent:* the plan takes the
+  flip-flop order and paths from `hnl-flat-check`'s elaboration. *Not covered by the vote:* symbol names
+  (only `hnl-flat-check` compares them).
+- **Ties between the two.** The vote's netlists are built by the vote's own constructors. A test in each
+  of `ingot4-proofs` and `hnl-flat-votes` reads the other's committed files (records, receipts), so that
+  neither side can drift alone; the build tool cannot declare such a cross-package input.
+- **What this does not do.** The checker and the flattener read the same specification, so agreement is
+  a differential test, not a discharge of either. Per-netlist: it says nothing about a netlist it was
+  not run on.

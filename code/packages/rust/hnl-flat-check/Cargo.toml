@@ -1,0 +1,22 @@
+[package]
+name = "hnl-flat-check"
+version = "0.1.0"
+edition = "2021"
+description = "Per-netlist output check for the HNL flattener (assumption tcb.hnl.from-netlist-correct): an independent elaboration of the hierarchical HNL source, compared with a flat HNLF netlist for instance-path naming, cell-for-cell correspondence, port bindings and top-level ports; refuses with a precise reason"
+license = "MIT"
+readme = "README.md"
+
+# Two runtime dependencies, both in this repository, no third-party crate of its own:
+#   gate-netlist-format  the HIERARCHICAL HNL value (the source side of the check)
+#   hnl-flat             the flat value HNLF (the claimed side).  Default features only: the
+#                        `hnl` feature, which holds from_netlist and flatten, is NOT enabled
+#                        here, and a source scan in tests/independence.rs keeps the names of
+#                        both flatteners out of this crate.
+[dependencies]
+gate-netlist-format = { path = "../gate-netlist-format" }
+hnl-flat = { path = "../hnl-flat" }
+
+# Test-only: the conversion under check, so a sabotage test can start from a real flat
+# netlist (the hierarchical fixtures are written by hand against the data model).
+[dev-dependencies]
+hnl-flat = { path = "../hnl-flat", features = ["hnl"] }

@@ -10,6 +10,11 @@ and CAS-writes the resulting observation. Start and stop operations are exposed
 through an injected trait, so the crate performs no process, filesystem,
 network, clock, or random access itself.
 
+A stale heartbeat stops the host and marks it `Restarting`; the exit that
+follows is relaunched whatever its exit code (D18R R2b), so `on-failure` does not
+mistake the clean exit caused by the stop for a deliberate one. The relaunch is
+charged to the restart budget once, like any other restart.
+
 Each host tick performs at most one supervisor mutation. Transitional state is
 claimed with CAS before that mutation, making concurrent operator edits and
 orchestrator crash recovery converge on subsequent ticks.
@@ -113,6 +118,16 @@ counts it, or backs off. A host whose `inspect` fails every tick is now retried
 forever in silence, where it used to stop the daemon loudly. That trade is
 correct on the security axis and worse on the operability one, and closing it is
 #12138.
+
+## Reporting and backoff (D18R R2c)
+
+A failed host is an outcome with a `failure_class()` and a bounded
+`diagnostic()`, so a caller can report it. `reconcile_due` also takes a
+`FailureBackoff` that the caller keeps between ticks: after three consecutive
+failures a host is skipped for 1, 2, 4, ... up to 60 ticks and listed in
+`backed_off()`. A host wanted stopped, a quarantined host and a failed start or
+stop are never backed off: stopping contains a host and must not be delayed, and
+starts are already bounded by the restart budget above.
 
 ## Validation
 

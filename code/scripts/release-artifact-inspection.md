@@ -69,3 +69,27 @@ cleanup and trusted procfs/staging assumptions. CAS02 storage profiles do not
 replace the stricter input pin. Actual interface/lifecycle/error contracts and
 meaningful owned failures must be committed/reviewed before implementation;
 generated Python host-interface enforcement remains an explicit migration gap.
+
+[VER35ex](../specs/VER35ex-owned-archive-input-contract.md) implements the
+owned composition for #22113. Public inspection still selects the same pinned
+native input adapter; callers receive no new backend option. The existing
+parser body moves mechanically behind a borrowed read/snapshot port. All fixed
+limits/path/PAX/budget helpers and pinned input code remain unchanged, with
+original parser/cleanup AST correspondence checked separately. Native FileIO
+and fstat stay in the application adapter. The legacy borrowed BinaryIO view
+retains its descriptor lifetime and closefd=False behavior.
+
+The three remaining archive-test patches are replaced with owned unavailable
+lease, wrapper-failure and metadata-mutation controls, plus real harmless owned
+descriptor cleanup and file-mutation observations. The archive allowance row is
+deleted only after the scoped scanner observes zero sites; unrelated policy and
+legacy pinned-input patch suites stay unchanged. New read/view-exit/owner-exit/
+interrupt controls refuse usable output on failure. Fake metadata is a branch
+control, never evidence of a kernel event or race freedom.
+
+The manual read/metadata bridge is an explicit Python generation gap. Injected
+reads can carry file authority/effects from the selected adapter; this is not
+a pure-compute or sandbox qualification. No source/effect/origin/consumer/F8/
+F13/release claim, wider resource grant, source SDK or registry action follows.
+Run `test_release_archive_owned_inputs.py`, the original archive suite and
+`test_release_archive_budgets.py` for these owned local fixture controls.

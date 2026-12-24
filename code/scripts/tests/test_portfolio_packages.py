@@ -308,6 +308,47 @@ class Fixture(unittest.TestCase):
         return ("met", "not met", "not computed yet")[state], self.data["details"][index]
 
 
+class TestPrograms(unittest.TestCase):
+    """A TypeScript package's tests may live in its ``<name>-test-cli`` program."""
+
+    BASE = "code/packages/typescript/beta"
+    FILES = frozenset({"package.json", "src/index.ts"})
+
+    def verdict(self, *paths: str, lane: str = "typescript") -> str:
+        repo = types.SimpleNamespace(entries={p: ("100644", "0") for p in paths}, text=lambda _path: None)
+        return pp.has_tests(repo, self.BASE, self.FILES, lane)[0]
+
+    def test_the_matching_program_counts(self) -> None:
+        self.assertEqual(self.verdict("code/programs/typescript/beta-test-cli/tests/a.test.ts"), pp.MET)
+
+    def test_no_other_program_counts(self) -> None:
+        self.assertEqual(self.verdict(
+            "code/programs/typescript/bet-test-cli/tests/a.test.ts",
+            "code/programs/typescript/beta-extra-test-cli/tests/a.test.ts",
+            "code/programs/typescript/beta/tests/a.test.ts",
+        ), pp.NOT_MET)
+
+    def test_a_program_without_test_files_does_not_count(self) -> None:
+        self.assertEqual(self.verdict("code/programs/typescript/beta-test-cli/README.md"), pp.NOT_MET)
+
+    def test_only_typescript_lanes_look_there(self) -> None:
+        self.assertEqual(self.verdict("code/programs/typescript/beta-test-cli/tests/a.test.ts", lane="python"),
+                         pp.NOT_MET)
+
+    def test_generate_reads_the_program_from_the_commit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            run(repo, "init", "-q", "-b", "main")
+            commit_all(repo, {**fixture_files(),
+                              "code/programs/typescript/beta-test-cli/tests/a.test.ts": "x\n"})
+            data = json.loads(pp.generate(repo, "HEAD"))
+        lane = next(r for p in data["packages"] if p["slug"] == "beta"
+                    for r in p["lanes"] if r["lane"] == "typescript")
+        state, index = lane["floor"]["tests"]
+        self.assertEqual(state, 0)
+        self.assertIn("code/programs/typescript/beta-test-cli/tests/a.test.ts", data["details"][index])
+
+
 class Names(Fixture):
     def test_norm_keys_pages_and_merges_case_and_separator_variants(self) -> None:
         self.assertEqual(pp.norm("Beta_Thing"), "beta-thing")

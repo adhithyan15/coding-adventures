@@ -59,6 +59,48 @@ import {
   type TokenSource,
 } from "./token-source.js";
 
+/**
+ * Hold a grammar built in code to the caps a `relex:` section is parsed
+ * under (grammar-tools' MAX_RELEX_RULES, MAX_RELEX_FROM and
+ * MAX_RELEX_PAIRS), so the parser's relex tables stay as small as a
+ * `.grammar` file allows (#22384). Checked before the grammar is used, and
+ * before the lexer is claimed.
+ */
+//
+// The caps are grammar-tools' values, repeated here rather than imported:
+// this package imports grammar-tools for types only, so consumers that never
+// build grammar-tools keep working. A test pins them to grammar-tools' own.
+export const RELEX_MAX_RULES = 4096;
+export const RELEX_MAX_FROM = 64;
+export const RELEX_MAX_PAIRS = 4096;
+
+/**
+ * Token sources already driving a parser. A source holds one parse's
+ * overrides, buffer and lexer position, so a second parser on it would
+ * start from wherever the first one stopped (#22384). Held weakly: an
+ * entry goes when its source does.
+ */
+const attachedSources = new WeakSet<TokenSource>();
+
+function checkRelexSize(grammar: ParserGrammar): void {
+  const rules = grammar.relex ?? [];
+  if (rules.length > RELEX_MAX_RULES) {
+    throw new GrammarParseError(`Too many relex rules: ${rules.length} (max ${RELEX_MAX_RULES})`);
+  }
+  let pairs = 0;
+  for (const rule of rules) {
+    if (rule.from.length > RELEX_MAX_FROM) {
+      throw new GrammarParseError(
+        `Relex rule (line ${rule.lineNumber}) has ${rule.from.length} sources (max ${RELEX_MAX_FROM})`,
+      );
+    }
+    pairs += rule.from.length;
+  }
+  if (pairs > RELEX_MAX_PAIRS) {
+    throw new GrammarParseError(`Too many relex (target, from) pairs: ${pairs} (max ${RELEX_MAX_PAIRS})`);
+  }
+}
+
 type TraceHost = typeof globalThis & {
   process?: {
     stderr?: {
@@ -507,6 +549,15 @@ export class GrammarParser {
     this.maxFrameDepth = this.maxRuleDepth * FRAMES_PER_RULE;
     this.tokens = tokens;
     this.source = options?._source ?? null;
+    if (this.source !== null) {
+      if (attachedSources.has(this.source)) {
+        throw new GrammarParseError("This token source already drives a parser; build a new one withLexer");
+      }
+      attachedSources.add(this.source);
+    }
+    // Every way of building a parser is held to the caps, not only
+    // withLexer (which also checks before it claims the lexer).
+    checkRelexSize(grammar);
     const relexModes = new Map<string, string>();
     for (const rule of grammar.relex ?? []) {
       for (const from of rule.from) {
@@ -552,14 +603,21 @@ export class GrammarParser {
    * `tokenize()` output. Pre-parse hooks need the whole token list and
    * are refused.
    *
-   * @param lexer - A lexer at the start of its input, never used before;
-   *   `GrammarLexer` qualifies.
+   * @param lexer - A lexer at the start of its input (offset 0) that no
+   *   other parser has claimed; `GrammarLexer` qualifies. The parser claims
+   *   it for good. Moving it during the parse throws `LexerMovedError`.
+   * @throws LexerInUseError when the lexer is not at offset 0 or another
+   *   parser has claimed it.
+   * @throws GrammarParseError when a grammar built in code has more relex
+   *   rules, sources per rule or (target, from) pairs than a `relex:`
+   *   section may declare.
    */
   static withLexer<S>(
     lexer: ResumableLexer<S>,
     grammar: ParserGrammar,
     options?: Omit<GrammarParserOptions, "_source">,
   ): GrammarParser {
+    checkRelexSize(grammar);
     const relexable = (grammar.relex ?? []).flatMap((rule) => rule.from);
     const source = new LexerTokenSource(lexer, relexable);
     return new GrammarParser([], grammar, { ...options, _source: source });

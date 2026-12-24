@@ -21,6 +21,30 @@ owners that honor LOCK, creation also requires the directory to contain no
 entries other than LOCK; it refuses orphan WALs, old tables, and unrelated
 names before creating bootstrap files.
 
+`CreateLockedRootWithReceipt` adds observations for the lower directory-lock
+acquisition, bootstrap publication, `OpenRoot` recovery attempt, and resource
+Close/transfer calls made by the create helper. A failed `OpenRoot` recovery
+receipt is available here while the legacy `CreateReceipt.Recovery` remains
+zero on failure. The lower acquisition receipt describes raw-handle admission
+and transfer to the helper; the separate lease observation describes helper
+cleanup or transfer to the returned DB. A nil Close error records the method's
+acknowledgement only and does not prove physical release. The receipt adds no
+retry, delete, or cleanup authority, and does not report internal errors hidden
+inside adapter Close methods.
+
+`CreateLockedRootWithDirectoryBudgetReceipt` bounds only the fresh-create
+inventory. Its entry limit includes LOCK, which is acquired before the
+directory stream is opened, and counts raw entries including duplicates. It
+uses the shared bounded directory collector, which reads at most one entry
+past the cap and returns sorted names only after clean EOF and successful
+Close. Over-cap refusal happens before name validation; a within-cap foreign
+name keeps the existing typed error. A refusal prevents bootstrap adapter
+open, publication, rotation open, and `OpenRoot`; existing files are never
+removed. The limit bounds entry count, not component-name bytes. The original
+create methods retain their existing unbounded freshness check. The budget
+does not apply to the later shared `OpenRoot` recovery discovery snapshot,
+which remains unchanged and unbounded by this cap.
+
 `OpenLockedRootWithRecoveryBudget` opts into a maximum number of directory
 entries for recovery while retaining the existing selected-WAL and active-WAL
 budget. It acquires LOCK first, then discovers catalogs from one sorted
@@ -30,6 +54,17 @@ and selects WALs, so recognized orphan `.dbtmp` entries still reserve their
 numbers. Referenced tables are admitted before selected WAL recovery begins.
 On success, the returned DB owns the lease and keeps the same rotation, flush,
 and close behavior as the other locked opens.
+
+`OpenLockedRootWithRecoveryBudgetReceipt` returns the same WAL recovery receipt
+plus separate observations for the helper's rotation-adapter and directory
+lease closes when discovery or recovery refuses. Each observation reports
+whether the helper acquired and transferred that resource, whether it called
+`Close`, and the exact error returned by that call. A nil close error records
+the API acknowledgement only; it does not establish native descriptor state.
+Cleanup errors remain separate from the original open error, and the legacy
+`OpenLockedRootWithRecoveryBudget` signature and error behavior stay intact.
+The receipt covers only helper-owned pre-return cleanup, not lower adapter or
+lease acquisition cleanup and not later `DB.Close` results.
 
 `RetryLockedRoot` resumes an admitted initial bootstrap projection under the
 same LOCK lease, then opens the writable DB and transfers that retained

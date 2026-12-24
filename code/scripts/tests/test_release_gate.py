@@ -20,12 +20,14 @@ import copy
 import dataclasses
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
+import textwrap
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -1022,6 +1024,95 @@ class WorkflowHygieneTests(unittest.TestCase):
         sneaky = '[workspace]\nmembers = ["a"] # c\n[profile.release] # x\nlto = true\n[x]\ny = [1]\n'
         self.assertEqual(rg.workspace_settings(base), rg.workspace_settings(moved))
         self.assertNotEqual(rg.workspace_settings(base), rg.workspace_settings(sneaky))
+
+
+class CoverageStepTests(unittest.TestCase):
+    """Run publish.yml's Coverage step itself, against a throwaway tree.
+
+    The step decides where a TypeScript package's tests are, so it is exercised
+    as written rather than re-described: a failing test program must stop it.
+    """
+
+    PKG = "code/packages/typescript/demo"
+    PROGRAMS = "code/programs/typescript"
+    LCOV = "printf 'SF:../../../packages/typescript/demo/src/a.ts\\nLF:2\\nLH:2\\nend_of_record\\n' > lcov.info\n"
+
+    @staticmethod
+    def script() -> str:
+        lines = WorkflowHygieneTests.WORKFLOW.splitlines()
+        start = lines.index("      - name: Coverage (F2)")
+        start = next(i for i in range(start, len(lines)) if lines[i].strip() == "run: |") + 1
+        end = next(i for i in range(start, len(lines)) if lines[i].startswith("      - name:"))
+        return textwrap.dedent("\n".join(lines[start:end])) + "\n"
+
+    def run_step(self, programs: dict[str, str]) -> tuple[int, str | None, bool]:
+        """Return (exit status, lcov handed to the judge, whether vitest ran)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / self.PKG).mkdir(parents=True)
+            for name, build in programs.items():
+                (root / self.PROGRAMS / name).mkdir(parents=True)
+                (root / self.PROGRAMS / name / "BUILD").write_text(build, "utf-8")
+            # A stand-in for npx: records the call and writes what vitest would.
+            (root / "bin").mkdir()
+            npx = root / "bin" / "npx"
+            npx.write_text('#!/bin/sh\ntouch "$RUNNER_TEMP/vitest-ran"\n'
+                           'echo SF:vitest > "$RUNNER_TEMP/cov/lcov.info"\n', "utf-8")
+            npx.chmod(0o755)
+            env = {"PATH": f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}",
+                   "LANGUAGE": "typescript", "PKG_DIR": self.PKG, "RUNNER_TEMP": str(root / "tmp")}
+            done = subprocess.run(["bash", "-c", self.script()], cwd=root, env=env,
+                                  capture_output=True, check=False)
+            raw = root / "tmp" / "raw" / "lcov.info"
+            return (done.returncode, raw.read_text("utf-8") if raw.exists() else None,
+                    (root / "tmp" / "vitest-ran").exists())
+
+    def test_a_passing_program_supplies_coverage_the_judge_can_read(self) -> None:
+        status, lcov, vitest = self.run_step({"demo-test-cli": "# comment\n" + self.LCOV})
+        self.assertEqual((status, vitest), (0, False))
+        self.assertEqual(rg.lcov_line_coverage(lcov, f"{self.PKG}/src/", self.PKG), (2, 2))
+
+    @staticmethod
+    def records(*sources: str) -> str:
+        """A BUILD line writing one two-line lcov record per source path."""
+        body = "".join(f"SF:{source}\\nLF:2\\nLH:2\\nend_of_record\\n" for source in sources)
+        return f"printf '{body}' > lcov.info\n"
+
+    STRAYS = (
+        "../../../packages/typescript/other/src/a.ts",
+        "../../../packages/typescript/demo/tests/a.ts",
+        "../../../packages/typescript/demo/src/../../other/src/a.ts",
+        "tests/a.test.ts",
+        "/abs/code/packages/typescript/demo/src/a.ts",
+    )
+
+    def test_stray_records_never_reach_the_judge(self) -> None:
+        own = "../../../packages/typescript/demo/src/a.ts"
+        status, lcov, _vitest = self.run_step({"demo-test-cli": self.records(*self.STRAYS, own)})
+        self.assertEqual(status, 0)
+        self.assertEqual(lcov, "SF:code/packages/typescript/demo/src/a.ts\nLF:2\nLH:2\nend_of_record\n")
+
+    def test_a_report_of_only_strays_stops_the_publish(self) -> None:
+        status, lcov, _vitest = self.run_step({"demo-test-cli": self.records(*self.STRAYS)})
+        self.assertNotEqual(status, 0)
+        self.assertIsNone(lcov)
+
+    def test_a_failing_program_stops_the_publish(self) -> None:
+        # The planted control: coverage was written, then a later line failed.
+        status, lcov, vitest = self.run_step({"demo-test-cli": self.LCOV + "false\ntrue\n"})
+        self.assertNotEqual(status, 0)
+        self.assertIsNone(lcov)
+        self.assertFalse(vitest)
+
+    def test_a_program_that_writes_no_coverage_stops_the_publish(self) -> None:
+        status, lcov, vitest = self.run_step({"demo-test-cli": "true\n"})
+        self.assertNotEqual(status, 0)
+        self.assertIsNone(lcov)
+        self.assertFalse(vitest)
+
+    def test_only_the_exactly_named_program_is_used(self) -> None:
+        status, lcov, vitest = self.run_step({"dem-test-cli": "false\n", "demo-extra-test-cli": "false\n"})
+        self.assertEqual((status, vitest, lcov), (0, True, "SF:vitest\n"))
 
 
 class VersionAndTagRegexTests(unittest.TestCase):

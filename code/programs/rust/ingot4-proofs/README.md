@@ -524,6 +524,7 @@ run, in this order and from this directory, exactly what `BUILD` runs:
 ```bash
 cargo run --locked --release -q -- check            # re-proves; receipts/blocks.txt byte for byte
 cargo run --locked --release -q -- check-cpu        # re-proves; receipts/cpu.txt byte for byte
+cargo run --locked --release -q -- check-flatten    # flattener output check (hnl-flat-check), rung tested
 cargo run --locked --release -q -- check-evidence   # the manifest is the translation of those two files
 cargo run --locked -q --manifest-path ../../../packages/rust/Cargo.toml -p coding_adventures_ca_assurance_report -- \
   --check-hw-claims evidence/hw-claims.json --repo-root ../../../.. --package-dir . \
@@ -538,6 +539,126 @@ between it and the root is refused, so the package cannot supply the catalogue i
 The certificate is the digest of the obligation's CNF, not of the DRAT file: the DRAT digest depends on
 `cdcl-sat`'s source (VER18 8.1), so a committed file holding it would go red on every solver edit. That a DRAT
 proof of that CNF was accepted is what `check` and `check-cpu` establish on every build.
+
+## Mutation adequacy and vacuity: is the proof suite blind anywhere? (VER18 7.6; #22224)
+
+The receipts above say each claim holds. This section says the claim **set** is not vacuous: every
+single-gate fault of the eleven block netlists and of the two CPU tops is either caught by at least one
+claim or shown equivalent (`gen-mutation`, `receipts/mutation.txt`), and the constraints and start sets
+the claims lean on are satisfiable and depend on the outputs they name.
+
+| Receipt or manifest | Verb | What it holds | Cost |
+|---|---|---|---|
+| `receipts/mutation.txt` | `gen-mutation`, `check-mutation` | every mutant of every target: counts, who killed how many, every equivalent with its justification, vacuity rows | about 16 min on one core |
+| `receipts/mutation-sample.txt` | `gen-mutation --sample`, `check-mutation --sample` | every 16th mutant: the same rows, the part BUILD re-runs | about 85 s on one core |
+| `evidence/hw-adequacy.json` | `gen-adequacy-evidence`, `check-adequacy-evidence` | schema `hw-adequacy-v1`: one row per target and per vacuity row, translated from the full receipt | instant |
+| `receipts/cpu-frame.txt` | `gen-cpu-frame`, `check-cpu-frame` | the first-byte frame claims (below), the claim the audit made necessary | 3 s |
+
+The result of the full run (every mutant is killed, justified equivalent, or the run fails; there are no gaps and no unknowns):
+
+| Target | Mutants | Killed | Equivalent |
+|---|---|---|---|
+| ALU | 977 | 967 | 10 |
+| decoder | 828 | 821 | 7 |
+| JCN condition | 44 | 44 | 0 |
+| PC, W = 8 / 12 | 256 / 388 | 256 / 388 | 0 / 0 |
+| accumulator + carry | 80 | 80 | 0 |
+| stack, W = 8 / 12 / depth 3, W = 3 | 729 / 985 / 409 | 704 / 960 / 384 | 25 / 25 / 25 |
+| register file 16 x 4 / 4 x 1 | 3008 / 264 | 3008 / 264 | 0 / 0 |
+| CPU, W = 8 | 6707 | 6243 | 464 |
+| CPU, W = 12 | 7191 | 6727 | 464 |
+
+How a mutant is justified, strongest first (a justification the run cannot give makes the mutant a **gap**,
+which fails `gen` and `check`; nothing is relabelled):
+
+| Form | Meaning | Rung |
+|---|---|---|
+| `dead` | the edited gate reaches no output and no flop | checked (structural) |
+| `exhaustive` | mutant and original agree on every input and state (small netlists) | checked |
+| `sat-equal` | the same, as a SAT miter with a DRAT certificate our checker accepted | checked |
+| `inv-equal` | the same wherever `Inv(s)` holds **or** the input asserts reset (`Inv OR Rst`), for the CPU's stack-pointer invariant or its frame invariant, named with the digest of the predicate asserted | checked |
+| `abs-equal` | a seeded lockstep run from reset, every output and flop compared each clock, only declared don't-care flops tolerated | **tested**, not checked |
+
+Every `equivalent` line prints its rung (`exhaustive`, `checked` or `tested`). Each CPU has 464 equivalents: 20
+`dead`, 436 `sat-equal` and 8 `inv-equal` (2 under the stack-pointer invariant, 6 under the frame invariant),
+and **no `abs-equal`**: the first run had six per CPU, and the frame claim (below) retires them, because the
+frame invariant makes them DRAT-checked `inv-equal`. The audit offers no lockstep to any Ingot-4 netlist (the
+CPU has no don't-care flop now that the frame claim compares the instruction register), so a survivor that no
+checked form justifies is a gap and not a sample. Every row of the full receipt, CPU rows included, is
+`checked` (blocks: `dead`, `exhaustive`, `sat-equal`).
+
+| Target | Equivalents by form |
+|---|---|
+| ALU, decoder | 10 and 7 `exhaustive` |
+| stack W = 8 / 12 / depth 3 W = 3 | 20 `dead` + 5 `sat-equal` each |
+| CPU, W = 8 and W = 12 | 20 `dead`, 436 `sat-equal`, 2 `inv-equal` (stack pointer), 6 `inv-equal` (frame) |
+
+### What the audit found: the first-byte frame
+
+The first run left one survivor per width, `c96/in0-const1`. Replacing the `phase` input of the gate that
+gates a register write with a constant 1 made the CPU overwrite the register pair of an `FIM` on its **first**
+byte; the second byte overwrites the same pair, so no instruction boundary and no port ever differed, and the
+boundary refinement of `cpu.txt` (one or two clocks equal one ISA step) is right not to fail. It was a gap in
+the claim set, not an equivalent mutant. It is closed by one more claim, not by a weaker justification:
+
+```text
+gate/ingot4/cpu-w{8,12}/frame     refine, K = 1, over ANY fetch phase
+   Inv:  stack pointer != 3  and  (phase = 1  ->  IR is a two-byte first byte and not halted)   (gate/ingot4/cpu-w{8,12}/frame/inv)
+   one clock from any state satisfying Inv, for any ROM byte, equals
+       phase 0, two-byte first byte, not halted : pc := PC + 1, phase := 1, ir := byte, everything else unchanged
+       phase 0, otherwise                       : the ISA step, phase := 0, ir held
+       phase 1                                  : the ISA step of (IR, byte) from PC - 1, phase := 0
+```
+
+`FrameMachine` is a one-clock wrapper **written in this crate** around `Isa::step_with`; the ISA model has no
+state between the two bytes, so the first-byte frame is stated here, not by the model. Its rows say so
+(`LABEL_REFINE_WRAPPED`: "one-clock step refinement of the netlist to a machine built on the ISA model ... the
+first-byte frame is stated by the client, not by the ISA model") and are not a basis for
+`gate.isa-equivalence`. The instruction length is the ISA's own `done_1`, not a local table (a test compares
+the local table with the ISA over all 256 bytes; the table remains only for the wrong-rule tests of the test).
+The frame is read off the ISA model and the design (`top.rs`: phase 0 of `JCN FIM JUN JMS` is `IR <- rom_data,
+phase <- 1, PC <- PC + 1` and nothing else, and `IR` is loaded only when `next_phase` is high). It has its own
+receipt so `cpu.txt` and `evidence/hw-claims.json` do not change; `ca-assurance-report` reads neither the
+frame receipt nor the adequacy manifest yet (a follow-up). All six rows are UNSAT with a DRAT certificate and a
+sabotage control, and `tests/cpu_frame.rs` shows that every claim of `cpu.txt` holds on the mutant while the
+frame claim kills it.
+
+### What the vacuity rows say
+
+| Row | Checks | Result |
+|---|---|---|
+| `vacuity inv` | the invariant is satisfiable, **each conjunct** is falsifiable, `Rst` is satisfiable, the invariant holds at the reset image and along a 4096-clock walk that visits at least 512 distinct states (the walk resets a machine that sits idle after 4 unchanged clocks, and every 512 clocks, and prints the count as `resets`; the CPU visits 4038, the depth-3 stack model 1248); a clock with no input inside the environment is skipped and counted (`skipped`), never run on an excluded input | pass for the 4 stack-pointer invariants and the 2 frame invariants |
+| `vacuity rst` | the reset predicate is satisfiable | pass for every reset claim |
+| `vacuity start-set` | every start-set witness is non-empty: reset and not-reset, boundary, invariant, premise, each specification class (`case-first-byte-two-byte`, `case-first-byte-one-byte`, and `case-second-byte`, the `phase = 1` start, for the frame claim) and each clock count (`clock-1`, `clock-2` for the boundary claim) | pass for the 4 CPU refinements and 4 reset claims |
+| `vacuity dependence` | for each claim (looked up **by id**) and each group it names: tying a named output bit or flop `D` to a constant fails the claim for at least one constant; for every reset claim (blocks, CPU, frame), dropping a flop's reset pin fails it; a group with no bits tested fails | pass for every claim and group, reset and reset-all claims included |
+
+These are statements about the claims, not about the design: a mutation score bounds how blind the suite
+is to a single faulty gate, it does not enumerate faults of other shapes.
+
+**What BUILD re-derives, and what is by hand.** BUILD runs `check-mutation --sample` (about 90 s on one core),
+which regenerates the sample receipt (every 16th mutant and all the vacuity rows), byte-compares it, and then
+cross-checks it against the committed **full** receipt: the same `module`/`netlist`/`cells`/`flops`/`claims` per
+target, a `mutants` count equal to the size of the netlist's whole mutant list as derived now, `killed + equivalent`
+accounting for all of them with 0 gaps and 0 unknown, every `equivalent` line of the sample (form, rung, invariant
+digest) present in the full receipt, and a **byte-equal** vacuity section. A sample row says "every sampled mutant
+(1 in 16)", never "every single-site mutant". BUILD also runs `check-adequacy-evidence`, and the manifest is
+written only from a complete full receipt (`mode full stride 1 offset 0`, a verifying `end` digest, 0 gaps, 0
+unknown, no failed vacuity row, the full-run labels). What BUILD does **not** re-derive is the verdict of each
+mutant outside the sample: the full audit is by hand, `cargo run --release -- check-mutation` (about 16 minutes on
+one core), run before a release and whenever a netlist or a claim changes.
+
+## Is the CNF the right CNF? (VER18 6.7; #22226)
+
+The DRAT checker shows a CNF is unsatisfiable; it does not show that it is the CNF of the circuit. Two tests
+close part of that gap, with no solver in either:
+
+* `hw-proof/tests/cnf_encoding.rs` enumerates every assignment of every variable of the CNF of every cell kind,
+  flip-flop kind and gate form (rung `exhaustive`).
+* `tests/cnf_composition.rs` takes the 28 real SAT obligations of `receipts/blocks.txt`, rebuilds each CNF
+  gate by gate from `hw_proof::obligation_aigs`, and requires it to be the encoder's CNF clause for clause, every
+  clause owned by one gate, and the SHA-256 of its DIMACS to be the committed `cnf` digest (rung `tested`).
+
+This narrows `tcb.bitblast.encoding-correct`; it does not discharge it (VER18 6.7 lists what stays open).
 
 ## Honest status words
 
@@ -562,6 +683,12 @@ cargo run --release -- gen-cpu                   # the whole-CPU refinement, rec
 cargo run --release -- check-cpu                 # ... and the byte-for-byte check of it
 cargo run --release -- gen-evidence              # receipts -> evidence/hw-claims.json (assurance claim rows)
 cargo run --release -- check-evidence            # ... and the byte-for-byte check of it (no proof is re-run)
+cargo run --release -- gen-cpu-frame             # the first-byte frame claims, receipts/cpu-frame.txt
+cargo run --release -- check-cpu-frame           # ... and the byte-for-byte check of it
+cargo run --release -- gen-mutation [--sample]   # the mutation audit, receipts/mutation[-sample].txt (minutes)
+cargo run --release -- check-mutation [--sample] # ... and the byte-for-byte check of it
+cargo run --release -- gen-adequacy-evidence     # receipts/mutation.txt -> evidence/hw-adequacy.json
+cargo run --release -- check-adequacy-evidence   # ... and the byte-for-byte check of it
 ```
 
 Exit 0: every gate passed (and the receipt is current). Exit 1: a finding (`HW03` counterexample,
@@ -586,6 +713,8 @@ about 1 s each; the `dbg` miter 1,363 / 1,471 ANDs, about 40 ms. The debug build
   replayed independently; a specification with one op's carry inverted (every op, 1 to 12) is
   caught by SAT and by enumeration, which agree on the failing pattern and on exactly 512 failing
   patterns; the same for a decoder with `halt` inverted; a wrong native form is `HW08`.
+* `tests/cpu_frame.rs`: the frame receipt is current and every row is UNSAT with a control; a wrong frame (ACC cleared, PC kept, the second byte stepped from PC instead of PC - 1 in phase 1) and three wrong length rules are counterexamples; the weak invariant (stack pointer only) breaks the claim; every class, the clock and the `phase = 1` start are witnessed; the local length table agrees with the ISA over all 256 bytes; the frame rows carry the wrapped-machine label; every claim of `cpu.txt` holds on the mutant `c96/in0-const1` and the frame claim kills it.
+* `tests/mutation.rs`: the verbs parse; the committed mutation receipts are closed (their `end` digest), have no gap or unknown, add up per target and name the frame claim among the killers; the adequacy manifest is the translation of the full receipt, tested for the CPUs and checked for the blocks; malformed receipts do not translate; only a complete full receipt translates (a sample, a bad `end` digest, a gap, an unknown, a failed vacuity row or a sample label is refused); the sample is cross-checked against the full receipt and every kind of staleness is refused; and a small real audit (`gen`, then `check`, which also cross-checks against the committed full receipt) is byte-exact and `check` refuses a stale or non-UTF-8 receipt.
 * `tests/evidence.rs`: the committed manifest is exactly the translation of the committed receipts; every row is a claim row in receipt order; a changed receipt makes the manifest stale; no forbidden word and no rung above `checked`; the method and rung of every row against its receipt line; citations rank a row with its weakest cited row; the assumption groups of VER18 9.3; hostile receipt lines, truncated receipts and inconsistent citations are refused; the two command-line verbs, their exit codes and the usage line.
 * `tests/differential.rs`: the ALU native form against `intel4004-gatelevel` (the whole CPU as the
   oracle, one instruction per ALU op) on all 8192 inputs; the decoder's `next_phase` against the
@@ -633,3 +762,23 @@ cargo test --locked --release     # about 3 s of tests, plus the 4004 oracle swe
 cargo clippy --locked --all-targets -- -D warnings
 cargo run --locked --release -- check
 ```
+
+## `check-flatten`: the flattener output check (A4, #22227)
+
+The flat netlists the receipts cite are built in memory by `from_netlist`, which calls `flatten()`. That
+is the open assumption `tcb.hnl.from-netlist-correct`. `check-flatten` rebuilds the hierarchical source of
+each, runs `hnl-flat-check` (its own elaboration, no call to `flatten()`; checks instance paths, cell for
+cell correspondence, port bindings and top ports) and binds every `netlist hnlf-sha256:` citation in all five
+files of `receipts/` (`claim` and `mutation` lines) to a checked identity. The rung is tested; the assumption stays open. The Yosys vote on the same
+flattener is `hnl-flat-votes`.
+
+* **13 netlists are checked.** Only 2 of them have any hierarchy (the CPU tops, one level deep); the
+  eleven blocks are written flat, so for them the check confirms the converter's numbering and naming
+  but gives the flattener nothing to rename or bind. The report line of each netlist prints the number
+  of primitives below a module instance. Deeper hierarchies are exercised by `hnl-flat-check`'s
+  randomized differential test, not by these netlists.
+* **The two `*_dbg_cut` netlists are not flattened and not checked as flattenings.** They are
+  recomputed as `dbg_cut` of the checked tops and accepted as exactly two `(identity, module)` pairs;
+  `dbg_cut` itself is covered by its own tests only.
+* **Tie to the Yosys vote.** `tests/flatten.rs` reads `../hnl-flat-votes/results/*.json`; the twin test
+  in that program reads `receipts/blocks.txt` and `receipts/cpu.txt` here. Neither side can drift alone.

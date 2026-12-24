@@ -106,3 +106,391 @@ After validation and exact-type/value comparison succeed, preflight returns a fr
 Promotion evidence calls the actual helper and includes an independently judged valid pair, a positive reconstruction check, and named negative controls with literal expected `.field` values. Controls cover expected-before-candidate ordering, invalid-before-drift ordering, request and grant validation, and valid field drift. A source-sensitive control must fail when a relevant preflight check is removed. Include a discriminator mutant proving that cleanup `5.0` and `5` are distinguished at the intended assertion.
 
 For the exact source bytes under review, report coverage of all added executable lines, including unreachable lines, and all branch exits. Apply the 95% threshold to that scoped added-line profile with no exclusions. Report whole-module coverage separately as partial when appropriate, using those same source bytes; do not transfer coverage from stale source or an older broader program. These controls establish only pure preflight behavior. They do not establish provider qualification, generated Warrant behavior, filesystem containment, digest freshness, serialization safety, output freshness, process launch safety, or hardware or language adoption. This section adds no default launcher, cgroup, execution, delegation, or release authority. §§1–6 remain unchanged. No universal vulnerability claim follows.
+
+## 8. Bounded capture configuration frame
+
+### 8.1 Scope and commitment order
+
+This section fixes the configuration transport prerequisite in sections 2-3.
+Sections 1-7 remain byte-for-byte unchanged. Commit this contract before
+implementing a codec or transport.
+
+Extend the existing guardian/shared private core, not a second supervisor or
+default launcher. A pure codec only validates bytes and rebuilds immutable
+values: no descriptors, clocks, streams, cgroups, child launch, or cleanup
+attestation. Parent read accounting remains VER04x. A valid config requests
+independently provisioned authority; it never establishes that authority or
+writable cgroup delegation. Real provider positives and cleanup qualification
+still require the separately admitted delegated environment in section 4.
+
+### 8.2 Closed wire value and type fidelity
+
+The complete wire value has exactly four keys:
+
+| Key | Value |
+|---|---|
+| `schema` | Exactly `warrant-capture-config/v1`. |
+| `grant` | Closed fourteen-field grant from section 7.2. |
+| `deadline_monotonic_ns` | Exact JSON integer in 1 through 2^63-1. |
+| `delegated_root_identity` | Four exact JSON integers `[dev,ino,uid,mode]`. |
+
+The grant includes the closed ten-field `request` from section 7.2. No
+extension keys, numeric file descriptors, arbitrary roles, success booleans,
+or caller-supplied cleanup claims are admitted. Arrays reconstruct the exact
+tuples required by section 7; each environment pair is a two-string array.
+Preserve array order and string values, without sorting or repairing them.
+Section 7's case-folded environment uniqueness/order checks still apply.
+
+The role string is exactly `oracle_verify_v2`, reconstructed as the enum
+member `CaptureRole.ORACLE_VERIFY_V2`. No Rust or snapshot role is admitted
+by this wire version. Additional roles need separate additive contracts and
+independently bound command/source tables.
+
+Each of `request.timeout_seconds` and `cleanup_grace_seconds` is a closed
+one-member tagged object:
+
+| Exact wire object | Reconstructed type |
+|---|---|
+| `{"int":5}` | Exact built-in integer 5. |
+| `{"binary64":"4014000000000000"}` | Exact binary64 float 5.0. |
+
+An integer member is an exact JSON integer, excluding bool. A binary64 member
+is sixteen lowercase hexadecimal digits encoding IEEE-754 binary64 bits in
+most-significant-byte-first order. Decode bits without decimal rounding or
+conversion through an integer. Preserve exact type even when values compare
+numerically equal. Nonfinite, negative, positive-zero and negative-zero
+times are invalid. A bare JSON number is not a tagged time.
+
+### 8.3 Canonical bytes and bounds
+
+The complete frame, including one final LF, is at most 4096 bytes. Observing
+byte 4097 causes immediate SIZE refusal without waiting for EOF. No prefix
+is accepted as a complete value.
+
+Use strict UTF-8 without BOM; reject lone surrogates and duplicate keys at
+every object depth. Reject invalid escapes, truncation and trailing JSON
+values. Before constructing an object tree, bound structural nesting to
+eight containers and JSON value nodes to 512 (including containers, excluding
+key spellings). Structural-limit failure returns no partial value.
+
+Canonical spelling is compact ASCII JSON: recursively sort object keys by
+Unicode code point; commas/colons have no surrounding space; use lowercase
+four-digit `\u` escapes for non-ASCII scalars (a valid surrogate pair for
+non-BMP scalars), standard short JSON escapes for backspace/form feed/LF/CR/
+tab, escapes for quote/backslash, and lowercase `\u00hh` for other controls.
+DEL (U+007F) is encoded exactly as `\u007f`, never as a literal DEL byte.
+Integers use shortest decimal spelling, without plus, redundant zeroes or
+negative zero; literals are lowercase. Append exactly LF. Literal non-ASCII
+bytes, alternative escapes, whitespace, CRLF, a second LF or missing final
+LF are noncanonical. Object key order grants no authority.
+
+Equivalently, on this value domain the spelling is
+`json.dumps(value, sort_keys=True, ensure_ascii=True, allow_nan=False,
+separators=(",", ":")) + "\n"`. The guardian's existing indented status
+encoder is not the config encoder.
+
+This wire profile adds practical ceilings, without changing section 7's
+general pure-preflight domain:
+
+- `argv`: 1-64 strings; environment: 0-32 pairs.
+- Each text value: at most 1024 strict UTF-8 bytes; environment keys: at most
+  128 bytes. Resource IDs retain their 255 ASCII-character section 7 bound.
+- Capture caps retain exact integer 1..67,108,864 and the aggregate relation.
+- `output_count`: 1..64; each output byte cap: 1..67,108,864; preserve
+  `max_output_total_bytes <= output_count * max_output_file_bytes`.
+- Timeout: at most 86,400 seconds; cleanup grace: at most 60 seconds. Each
+  must convert to at least one whole nanosecond.
+- Root device/inode: exact integers 1..2^63-1; UID: 0..2^63-1; mode: 0..4095.
+
+Convert a tagged time using its exact integer or binary64 rational value,
+multiply by 1,000,000,000, and floor once. Do not multiply an already rounded
+float. A positive sub-nanosecond value flooring to zero is refused. These
+representation ceilings do not reserve output space or justify a launch
+whose independently admitted role budget is insufficient.
+
+### 8.4 Trusted bootstrap, deadline and root
+
+Outside the frame, the consumer provisions an immutable trusted context:
+the exact expected section 7 grant; accepted-launch and absolute-deadline
+CLOCK_MONOTONIC nanoseconds; the operator-provisioned cgroup path and expected
+root identity; and the owned descriptor-role table. Validate the expected
+grant completely before candidate authority comparison. Invalid trusted
+context is bootstrap refusal, not discrimination of an adversarial frame.
+Validate the entire expected grant in the full section 7 validation order
+first. Only after that succeeds, run a separate wire-profile pass, in
+request-member order followed by remaining-grant-member order. In this
+profile pass check a container's cardinality before its elements, elements
+by index, and an environment key before its value; check each field's
+practical ceiling and exact whole-nanosecond condition at that field. Thus
+no earlier profile-ceiling failure hides a later section 7 failure.
+Then validate the expected root tuple and its digest agreement; then
+accepted/deadline integer domains, accepted < deadline, and
+deadline - accepted <= exact expected timeout; then clock domain and the
+complete owned-FD metadata. The expected grant and context
+must stay immutable. Any such failure is BOOTSTRAP before candidate reads,
+with the first failing known field (expected grant order, root tuple then
+its digest, accepted_ns, deadline_ns, clock_domain, fd_table).
+
+Choose the deadline before helper creation. Frame deadline must equal that
+trusted deadline, be after the accepted-launch timestamp, and have an
+interval no larger than the exact converted request timeout. Parent and
+helper use the same boot/monotonic-clock domain. Never rebase a deadline
+after receipt or let a delayed frame purchase another timeout interval.
+
+Frame root identity must equal the independent expected tuple. For this wire
+profile, `delegated_root_sha256` hashes the canonical ASCII JSON array
+`[dev,ino,uid,mode]` plus LF. Require both tuple equality and this digest.
+A candidate-derived digest cannot provision its own root, and section 7's
+digest syntax validation establishes neither live identity nor delegation.
+
+The live guardian opens only the operator-provisioned path using its existing
+safe root-opening policy; it verifies descriptor/name identity and cgroup-v2
+type and confirms separately granted writable delegation before command
+cgroup creation/fork. Record live identity separately. A stale, substituted,
+unavailable or nondelegated root refuses before subject fork. A successful
+pure decode is not this live check.
+
+Valid command, source/tool/input/profile, output-authority or numeric-type
+drift refuses by exact expected-grant comparison, in section 7's request-
+before-remaining-grant order. There is no caller proof flag or role alias.
+
+### 8.5 Owned descriptors and transport
+
+Inherited helper roles remain exactly the subject stdout writer, stderr
+writer, control reader, status writer and config reader from section 3.
+There is no implicit sixth inherited root FD. The trusted root bootstrap
+above is not a plan-provided descriptor.
+
+Before any config read, establish the owned role table: exact nonnegative FD
+integers, expected pipe types/access directions and retained identities, no
+alias between distinct roles, and no unlisted inherited descriptor. The
+config endpoint is a read-only pipe and status a separate write-only pipe.
+Never select an FD from frame contents. Violations are FD_BINDING with zero
+config reads and no subject fork.
+
+The parent writes one frame through the designated nonblocking config writer
+in chunks at most 4096. Advance only by bytes actually written. EINTR and
+EAGAIN/EWOULDBLOCK retry within the same absolute deadline; EPIPE or another
+write/read error is transport failure. Close the completed writer once.
+
+The helper reads nonblockingly, requesting at most the remaining frame
+allowance plus one overflow byte. EOF is required even after complete JSON
+and LF. Short read is not EOF; partial/unvalidated config never forks or
+releases a subject. Empty EOF, truncation and trailing/contradictory frames
+refuse.
+
+At each transport observation, control EOF cancellation precedes expired
+deadline, which precedes a simultaneous transport fault. Continue these
+checks after EOF and before binding or side effects. Immediate SIZE on the
+4097th observed byte does not wait for another observation. Controls must
+reach their intended gate; an unrelated earlier refusal cannot satisfy them.
+These are observed safe-point rules, not atomic asynchronous-absence or
+preemptive timing claims.
+
+After helper creation, any failure closes control to request the existing
+cleanup; drain bounded status/streams and wait for the helper within the
+reserved cleanup interval. Any already-created subject uses unchanged owned
+cgroup/root/adopted-child cleanup. A pre-fork config refusal records no
+subject, not a fabricated successful reap. Cleanup/status/persistence failure
+blocks acceptance and retains the primary then ordered secondary failures.
+
+Once deadline expiry is observed, permit cleanup only; do not extend subject
+work. This is enforced at the specified observations, not an atomic scheduling
+guarantee. Drain/reap/evidence work may use only the independently reserved cleanup interval, bounded by
+the admitted grace and outer phase deadline; it never extends target work.
+Sections 2-6 still govern separate status and durable evidence. This section
+does not define a replacement status codec or claim durable evidence from a
+pure config denial.
+
+### 8.6 Typed refusals and deterministic order
+
+A denial has exactly `code` and `field`. Field is null or a known ASCII
+dotted/indexed path of at most 128 characters. Never reflect an unknown
+candidate key or value into it. Codes are BOOTSTRAP, FD_BINDING, CANCELLED,
+DEADLINE, TRANSPORT, SIZE, SYNTAX, SCHEMA, TYPE, NONCANONICAL, VALUE,
+DEADLINE_BINDING, ROOT_BINDING and ROLE_BINDING. The separate live-root
+check additionally uses ROOT_UNAVAILABLE. Future status projection retains
+these fields separately from subject/supervisor/cleanup observations.
+
+After trusted context validation in 8.4, supplied descriptors whose actual
+identity/type/access/alias violates valid role metadata yield FD_BINDING at
+the relevant fixed role name, such as config_fd, before config reads.
+Metadata itself must use exact FD integers in 0..2^31-1. Timestamp domains
+are exact integers in 0..2^63-1, with a positive deadline. Wrong context
+types/domains or consistency are BOOTSTRAP, never candidate TYPE or VALUE.
+
+Use this candidate/transport order:
+
+1. Before each read, handle already observed control EOF, expired deadline,
+   then transport fault: CANCELLED before DEADLINE before TRANSPORT. If a
+   read returns data, count it and check SIZE immediately, before post-read
+   cancellation/deadline observations. Thus a returned 4097th byte wins over
+   a later same-turn cancellation/deadline observation, whereas observed
+   pre-read cancellation prevents that read entirely. Retain that event
+   order; do not infer all facts were observed atomically.
+2. Encoding/JSON/duplicate/surrogate/depth/node-bound errors are SYNTAX at
+   null field. No partial tree is returned.
+3. Walk structure and primitive types depth-first in declared field order:
+   outer schema, grant, deadline_monotonic_ns, delegated_root_identity;
+   grant and request use section 7 order. A nonobject at an object position
+   is TYPE at its fixed path. At each object, missing known keys are checked
+   first in that object's declared order; the first is SCHEMA at its known
+   path. Only then check extra keys: SCHEMA at the fixed parent path
+   config, grant, or grant.request, irrespective of the extra key's text,
+   length or sorting. The schema value is checked immediately: nonstring
+   is TYPE at schema, wrong version is SCHEMA there.
+   A time object must have exactly one allowed member int or binary64;
+   empty, unknown or multiple tags are SCHEMA at the known time-field path.
+   Primitive member mismatches are TYPE at the known member path.
+   Root identity must be an array of exactly four values; each environment
+   pair must be an array of exactly two values. Wrong container or arity is
+   TYPE at delegated_root_identity or grant.request.env[i]. Element types
+   are then checked in index order. This is one ordered walk: an earlier
+   TYPE can precede a later SCHEMA, not a global schema-before-type sweep.
+4. Structurally typed but differently spelled bytes are NONCANONICAL at null
+   field. Integer -0 is not claimed to retain a sign after JSON parsing:
+   its raw spelling is refused here.
+5. Complete all section 7 value checks first, in section 7 order, without
+   interleaving wire-profile ceilings. Only after section 7 succeeds, run
+   the separate profile pass in the request-then-remaining-grant order and
+   within-field order defined in 8.4. Then check outer deadline/root integer
+   domains. Failures are VALUE at known wire paths rooted at grant, or the
+   outer deadline/root path. Binary64 bit syntax is checked at its time
+   field before its finite/positive section 7 checks; whole-nanosecond and
+   additional time ceilings belong to the later profile pass. Invalid outer timestamp/root integer ranges
+   are VALUE; bool or another wrong primitive type already failed TYPE.
+   Wire invalid-field paths use grant.request... or grant...; exact-grant
+   comparison paths below retain section 7's unprefixed names.
+6. After valid values, deadline inequality OR a candidate timeout shorter
+   than deadline - accepted is DEADLINE_BINDING at deadline_monotonic_ns,
+   even if its deadline equals the trusted deadline. Expected-context span
+   inconsistency was already BOOTSTRAP before any candidate read.
+7. Root tuple mismatch, then root digest mismatch, is ROOT_BINDING at
+   delegated_root_identity then grant.delegated_root_sha256. These bindings
+   run before exact expected-grant comparison.
+8. A valid unequal typed grant is ROLE_BINDING at section 7's first unequal
+   field. Compare the complete grant, including its root digest; preceding
+   wrapper checks never widen expected authority.
+9. The separate live-root check can report ROOT_UNAVAILABLE at
+   delegated_root_identity. It cannot produce provider-positive evidence
+   when writable delegation is unavailable.
+
+The pure codec does not call a clock, touch an FD or open a root. Its trusted
+context carries validated immutable numeric/identity inputs; owned outer
+transport performs observations and operational refusals. Tests label the
+layer. A wrong preliminary refusal never satisfies a later target condition.
+
+### 8.7 Finite evidence and successor gates
+
+Use independently specified literal bytes/typed expectations. Establish
+separate valid integer-time and binary64-time premises under matching
+trusted contexts. Vary one intended condition, or state an explicit priority
+tie and expected first observation.
+
+Required controls cover canonical/binary text; 4095/4096 valid frames and
+immediate 4097 refusal; empty/truncated/trailing/invalid-UTF-8/BOM/duplicate/
+surrogate/depth/node-overflow frames; closed keys/version, bool/bare/mistagged numerics,
+noncanonical whitespace/escapes/integer negative zero, int-versus-float
+drift; nonfinite/negative-zero/sub-ns/above-bound times; casefold duplicates,
+roles, paths, resource aliases and cap relations; valid command/source/
+profile drift; deadline rebasing, root tuple/digest drift; owned FD type/
+direction/alias; partial-write/EPIPE, EOF gating and cancellation/deadline/
+transport priority. Check each intended refusal after a successful premise.
+
+Future implementation evidence must preserve raw bytes, contexts, actual
+typed results and source identity, with a source-sensitive compiled control
+discriminating numeric-type fidelity and pre-side-effect refusal. Label pure
+inputs, source copies and synthetic contexts; they do not prove real kernel
+signals, descriptors, cgroups, cleanup, provider or registered-route behavior.
+
+The following matrix is a minimum finite subset, not complete coverage of
+all mandatory boundaries above. It specifies expected observations, not
+executed tests. Freeze independent literal bytes and trusted contexts before
+future implementation execution. The public [literal/context casebook](fixtures/warrant-capture-config-v1/cases.json) retains all exact raw bytes.
+
+For each row, copy trusted_fixture, then replace each listed context_delta
+member at top level, with no recursive merge. A nested expected_grant is a
+complete replacement. Its tags denote literal expected types constructed
+independently, never by the decoder under test. All FD/event/root-availability
+context facts are synthetic test inputs, not live observations or authority;
+a production provider must not import this casebook or trust its booleans.
+A no-EOF wait row is not acceptance or an executed transport result.
+
+| ID | Layer | Intended condition | Expected outcome |
+|---|---|---|---|
+| P01 | Wire | Canonical integer-time frame | Valid under matching context |
+| P02 | Wire | Canonical binary64-time frame | Valid under matching context |
+| P03 | Wire | Canonical Unicode text | Valid under matching context |
+| P04 | Wire | Valid 4095-byte frame | Valid under matching context |
+| P05 | Wire | Valid 4096-byte frame | Valid under matching context |
+| P06 | Wire | Canonical DEL escape | Valid under matching context |
+| F01 | Wire | 4097th byte before EOF | SIZE |
+| F02 | Wire | Empty EOF | SYNTAX |
+| F03 | Wire | Invalid UTF-8 | SYNTAX |
+| F04 | Wire | UTF-8 BOM | SYNTAX |
+| F05 | Wire | Lone surrogate escape | SYNTAX |
+| F06 | Wire | Duplicate schema key | SYNTAX |
+| F07 | Wire | Truncated object | SYNTAX |
+| F08 | Wire | Trailing second object | SYNTAX |
+| F09 | Wire | Depth-nine syntax before wrong-root type (priority tie) | SYNTAX |
+| F10 | Wire | Unknown closed key | SCHEMA at `config` |
+| F11 | Wire | Wrong schema version | SCHEMA at `schema` |
+| F12 | Wire | Boolean capture cap | TYPE at `grant.request.max_stdout_bytes` |
+| F13 | Wire | Float in integer tag | TYPE at `grant.request.timeout_seconds.int` |
+| F14 | Wire | Insignificant whitespace | NONCANONICAL |
+| F15 | Wire | Integer negative-zero spelling | NONCANONICAL |
+| F16 | Wire | Rust role in oracle wire version | VALUE at `grant.request.role` |
+| F17 | Wire | Case-fold duplicate environment | VALUE at `grant.request.env[1].key` |
+| F18 | Wire | Aliased stream resource IDs | VALUE at `grant.request.resource_ids` |
+| F19 | Wire | Aggregate cap above stream sum | VALUE at `grant.request.max_total_bytes` |
+| F20 | Wire | Binary64 NaN | VALUE at `grant.request.timeout_seconds` |
+| F21 | Wire | Binary64 negative zero | VALUE at `grant.request.timeout_seconds` |
+| F22 | Wire | Positive sub-nanosecond timeout | VALUE at `grant.request.timeout_seconds` |
+| F23 | Wire | Cleanup above 60 seconds | VALUE at `grant.cleanup_grace_seconds` |
+| F24 | Wire | Relative working directory | VALUE at `grant.request.cwd` |
+| F25 | Wire | Literal DEL instead of canonical escape | NONCANONICAL |
+| F26 | Wire | Root identity arity three | TYPE at `delegated_root_identity` |
+| F27 | Wire | Environment pair arity three | TYPE at `grant.request.env[0]` |
+| F28 | Wire | Multiple time tags | SCHEMA at `grant.request.timeout_seconds` |
+| F29 | Wire | Unknown time tag | SCHEMA at `grant.request.timeout_seconds` |
+| F30 | Wire | Bare numeric time | TYPE at `grant.request.timeout_seconds` |
+| F31 | Wire | Long non-ASCII unknown key; fixed parent field | SCHEMA at `config` |
+| F32 | Wire | Missing known argv before extra key | SCHEMA at `grant.request.argv` |
+| F33 | Wire | 513 value nodes before wrong-root type | SYNTAX |
+| F34 | Wire | Boolean root UID | TYPE at `delegated_root_identity[2]` |
+| F35 | Wire | Deadline above signed-63-bit domain | VALUE at `deadline_monotonic_ns` |
+| C01 | Binding | Valid int-to-binary64 type drift | ROLE_BINDING at `request.timeout_seconds` |
+| C02 | Binding | Valid command drift | ROLE_BINDING at `request.argv` |
+| C03 | Binding | Valid absolute-deadline drift | DEADLINE_BINDING at `deadline_monotonic_ns` |
+| C04 | Binding | Root tuple mismatch | ROOT_BINDING at `delegated_root_identity` |
+| C05 | Binding | Root digest mismatch | ROOT_BINDING at `grant.delegated_root_sha256` |
+| C06 | Binding | Valid source digest drift | ROLE_BINDING at `source_sha256` |
+| C07 | Binding | Valid profile digest drift | ROLE_BINDING at `profile_sha256` |
+| C08 | Binding | Equal deadline but candidate timeout cannot cover span | DEADLINE_BINDING at `deadline_monotonic_ns` |
+| T01 | Synthetic outer context | Config/status FD identity alias | FD_BINDING at `config_fd` |
+| T02 | Synthetic outer context | Cancellation/deadline/EPIPE tie | CANCELLED |
+| T03 | Synthetic outer context | Deadline/EPIPE tie | DEADLINE |
+| T04 | Synthetic outer context | Partial write then EPIPE | TRANSPORT at `config_fd` |
+| T05 | Synthetic outer context | Live delegated root unavailable | ROOT_UNAVAILABLE at `delegated_root_identity` |
+| T06 | Synthetic outer context | Cancellation after config EOF | CANCELLED |
+| T07 | Synthetic outer context | Regular-file config FD | FD_BINDING at `config_fd` |
+| T08 | Synthetic outer context | Write-only config reader | FD_BINDING at `config_fd` |
+| T09 | Synthetic outer context | Invalid expected trusted grant | BOOTSTRAP at `expected.request.timeout_seconds` |
+| T10 | Synthetic outer context | Full bytes with EOF still absent | Wait for EOF; no subject fork |
+| T11 | Synthetic outer context | Read overflow before post-read cancellation/deadline | SIZE |
+| T12 | Synthetic outer context | Pre-read cancellation prevents overflow observation | CANCELLED |
+| T13 | Synthetic outer context | Trusted root digest inconsistent with tuple | BOOTSTRAP at `expected.delegated_root_sha256` |
+| T14 | Synthetic outer context | Trusted deadline span exceeds expected timeout | BOOTSTRAP at `deadline_ns` |
+| T15 | Synthetic outer context | Trusted output count exceeds profile ceiling | BOOTSTRAP at `expected.output_count` |
+
+Malformed trusted-grant rows describe defensive synthetic internal states;
+they do not claim public constructors ordinarily produce malformed frozen
+values. Their construction must remain labeled separately from normal APIs.
+
+Independent exact-byte normative/security review of this contract and its
+literal/context expectations precedes implementation. After commitment, pure
+codec implementation is a separate admitted task; transport/shared-core real
+controls follow later. Public delegated-provider qualification, real
+verifier/CRC export, Go-v2/session work, SDK publication and all-language
+adoption remain open. No runtime/source-writing permission, native execution,
+fuzzing or cap expansion follows from this specification.

@@ -1,5 +1,37 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `guard.CountImportRefs`, `guard.CompareBaseline`, `RefCount`, `Drift`
+  and `DriftKind`: the KILN18 §3.5.1 reference ratchet, moved here from
+  Kiln's `fmt_ratchet_test.go` (PR #22270) so that Kiln and the build tool
+  share one counter (issue #21842). `CountImportRefs` walks an `fs.FS` and
+  counts per directory the references non-test `.go` files make to an
+  import (every selector under the file's local name for it, renames
+  followed, shadows counted, one per blank import), `testdata` included.
+  The caller states the package's name instead of the guard guessing it
+  from the path, which could undercount. `CompareBaseline` reports a count
+  above its entry or with no entry (`DriftAbove`), below its entry
+  (`DriftBelow`, so the baseline only shrinks) and a zero or negative
+  entry (`DriftBadEntry`).
+- New guard problems, each failing the walk with no partial counts:
+  `ProblemSymlink` (any symlink in the tree: the go tool compiles through
+  one, the walk would not), `ProblemDotImport` (its uses cannot be
+  counted) and `ProblemLinkname` (any `//go:linkname`, which can reach a
+  package without importing it). An unlistable directory is
+  `ProblemUnlistable`; an unreadable or unparsable file keeps its problem.
+- `ProblemIrregular`: the walk also refuses any entry that is neither a
+  regular file nor a directory (a Windows junction, which Go reports as
+  irregular rather than as a symlink, a pipe, a socket or a device).
+  Kiln's copy refused symlinks only, so this is stricter than before,
+  never looser.
+- Tests: Kiln's counter, symlink, per-directory and comparison controls,
+  ported case for case, plus the stated-name, fail-closed and sorting
+  cases; the symlink control runs on a real directory through `os.DirFS`
+  and on an in-memory tree.
+
 ## [0.1.0] - 2026-12-21
 
 ### Security
