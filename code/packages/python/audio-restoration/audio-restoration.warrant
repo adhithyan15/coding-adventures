@@ -1,0 +1,290 @@
+-- AUD03 -- Audio Restoration Suite (SpectralDenoiser, DeClicker, DeClipper,
+-- DeHummer, DeEsser, DcRemover, RestorationChain).
+--
+-- Warrant specification for rust/audio-restoration (VER04c / AUD03).
+-- Covers bounded resource limits (CWE-400), finite/Nyquist/parameter validation
+-- (CWE-20), zero-division / overflow prevention (CWE-190 / CWE-369),
+-- iterative execution (CWE-674), and shared WorkBudget accounting (CWE-407).
+
+warrant audio_restoration
+  error RestorationError = NON_FINITE | OUT_OF_RANGE | ZERO_DIVISION | ZERO_DIMENSION | LIMIT_EXCEEDED | CHECKED_OVERFLOW | UNSTABLE_FILTER | SHAPE_MISMATCH
+
+  model valid_rate(rate_hz: Int) -> Bool = rate_hz >= 8000 and rate_hz <= 384000
+  model valid_channels(channels: Int) -> Bool = channels >= 1 and channels <= 16
+  model valid_frames(frames: Int) -> Bool = frames >= 0 and frames <= 1048576
+  model valid_fft_size(fft_size: Int) -> Bool = fft_size >= 64 and fft_size <= 8192
+  model valid_reduction_cdb(cdb: Int) -> Bool = cdb >= 0 and cdb <= 4800
+  model valid_smoothing(bins: Int) -> Bool = bins >= 0 and bins <= 15
+  model valid_run_len(run_len: Int) -> Bool = run_len >= 1 and run_len <= 128
+  model valid_clip_thresh_milli(thresh: Int) -> Bool = thresh >= 100 and thresh <= 1000
+  model valid_harmonics(harmonics: Int) -> Bool = harmonics >= 1 and harmonics <= 10
+  model valid_deess_ratio_centi(ratio: Int) -> Bool = ratio >= 100 and ratio <= 2000
+  model valid_dc_pole_bps(r_bps: Int) -> Bool = r_bps >= 9500 and r_bps <= 9999
+  model charge_budget_model(remaining: Nat, units: Nat) -> Result<Int, RestorationError> = if units > remaining then Err(RestorationError.LIMIT_EXCEEDED) else Ok(remaining - units)
+
+  op validate_sample_rate(rate_hz: Int) -> Result<Int, RestorationError>
+  op validate_channels(channels: Int) -> Result<Int, RestorationError>
+  op validate_input_frames(frames: Int) -> Result<Int, RestorationError>
+  op validate_fft_size(fft_size: Int) -> Result<Int, RestorationError>
+  op validate_reduction_cdb(cdb: Int) -> Result<Int, RestorationError>
+  op validate_freq_smoothing(bins: Int) -> Result<Int, RestorationError>
+  op validate_click_run(run_len: Int) -> Result<Int, RestorationError>
+  op validate_clip_run(run_len: Int) -> Result<Int, RestorationError>
+  op validate_clip_threshold_milli(thresh_milli: Int) -> Result<Int, RestorationError>
+  op validate_hum_harmonics(harmonics: Int) -> Result<Int, RestorationError>
+  op validate_deess_freq_hz(freq_hz: Int, rate_hz: Int) -> Result<Int, RestorationError>
+  op validate_deess_ratio_centi(ratio_centi: Int) -> Result<Int, RestorationError>
+  op validate_dc_pole_bps(r_bps: Int) -> Result<Int, RestorationError>
+  op charge_work_budget(remaining: Nat, units: Nat) -> Result<Int, RestorationError>
+  op flush_subnormal_abs(abs_scaled: Nat, threshold: Nat) -> Nat
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_sample_rate:
+    rate_hz public
+  labels validate_channels:
+    channels public
+  labels validate_input_frames:
+    frames public
+  labels validate_fft_size:
+    fft_size public
+  labels validate_reduction_cdb:
+    cdb public
+  labels validate_freq_smoothing:
+    bins public
+  labels validate_click_run:
+    run_len public
+  labels validate_clip_run:
+    run_len public
+  labels validate_clip_threshold_milli:
+    thresh_milli public
+  labels validate_hum_harmonics:
+    harmonics public
+  labels validate_deess_freq_hz:
+    freq_hz public
+    rate_hz public
+  labels validate_deess_ratio_centi:
+    ratio_centi public
+  labels validate_dc_pole_bps:
+    r_bps public
+  labels charge_work_budget:
+    remaining public
+    units public
+  labels flush_subnormal_abs:
+    abs_scaled public
+    threshold public
+
+  input validate_sample_rate.rate_hz:
+    hostile
+    rejects rate_hz == 0 with RestorationError.ZERO_DIVISION
+    ensures no_panic, terminates
+
+  input validate_channels.channels:
+    hostile
+    rejects channels > 16 with RestorationError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_input_frames.frames:
+    hostile
+    rejects frames > 1048576 with RestorationError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_fft_size.fft_size:
+    hostile
+    rejects fft_size > 8192 with RestorationError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_reduction_cdb.cdb:
+    hostile
+    rejects cdb < 0 or cdb > 4800 with RestorationError.OUT_OF_RANGE
+    ensures no_panic, terminates
+
+  input validate_freq_smoothing.bins:
+    hostile
+    rejects bins > 15 with RestorationError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_click_run.run_len:
+    hostile
+    rejects run_len > 128 with RestorationError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_clip_run.run_len:
+    hostile
+    rejects run_len > 128 with RestorationError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_clip_threshold_milli.thresh_milli:
+    hostile
+    rejects thresh_milli < 100 or thresh_milli > 1000 with RestorationError.OUT_OF_RANGE
+    ensures no_panic, terminates
+
+  input validate_hum_harmonics.harmonics:
+    hostile
+    rejects harmonics > 10 with RestorationError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_deess_freq_hz.freq_hz:
+    hostile
+    rejects freq_hz < 2000 or freq_hz > 12000 with RestorationError.OUT_OF_RANGE
+    ensures no_panic, terminates
+  input validate_deess_freq_hz.rate_hz:
+    hostile
+    rejects rate_hz == 0 with RestorationError.ZERO_DIVISION
+    ensures no_panic, terminates
+
+  input validate_deess_ratio_centi.ratio_centi:
+    hostile
+    rejects ratio_centi == 0 with RestorationError.ZERO_DIVISION
+    ensures no_panic, terminates
+
+  input validate_dc_pole_bps.r_bps:
+    hostile
+    rejects r_bps < 9500 or r_bps > 9999 with RestorationError.OUT_OF_RANGE
+    ensures no_panic, terminates
+
+  input charge_work_budget.remaining:
+    hostile
+    ensures no_panic, terminates
+  input charge_work_budget.units:
+    hostile
+    ensures no_panic, terminates
+
+  input flush_subnormal_abs.abs_scaled:
+    hostile
+    ensures no_panic, terminates
+  input flush_subnormal_abs.threshold:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_sample_rate:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_channels:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_input_frames:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_fft_size:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_reduction_cdb:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_freq_smoothing:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_click_run:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_clip_run:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_clip_threshold_milli:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_hum_harmonics:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_deess_freq_hz:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_deess_ratio_centi:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_dc_pole_bps:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound charge_work_budget:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound flush_subnormal_abs:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+
+  example rate_48000_ok:
+    validate_sample_rate(48000) == Ok(48000)
+  example rate_zero_rejected:
+    validate_sample_rate(0) == Err(RestorationError.ZERO_DIVISION)
+  example rate_below_8k_rejected:
+    validate_sample_rate(7999) == Err(RestorationError.OUT_OF_RANGE)
+  example channels_2_ok:
+    validate_channels(2) == Ok(2)
+  example channels_zero_rejected:
+    validate_channels(0) == Err(RestorationError.ZERO_DIMENSION)
+  example channels_17_rejected:
+    validate_channels(17) == Err(RestorationError.LIMIT_EXCEEDED)
+  example frames_max_ok:
+    validate_input_frames(1048576) == Ok(1048576)
+  example frames_over_max_rejected:
+    validate_input_frames(1048577) == Err(RestorationError.LIMIT_EXCEEDED)
+  example fft_2048_ok:
+    validate_fft_size(2048) == Ok(2048)
+  example fft_over_max_rejected:
+    validate_fft_size(8193) == Err(RestorationError.LIMIT_EXCEEDED)
+  example reduction_24db_ok:
+    validate_reduction_cdb(2400) == Ok(2400)
+  example reduction_over_48db_rejected:
+    validate_reduction_cdb(4801) == Err(RestorationError.OUT_OF_RANGE)
+  example smoothing_15_ok:
+    validate_freq_smoothing(15) == Ok(15)
+  example smoothing_16_rejected:
+    validate_freq_smoothing(16) == Err(RestorationError.LIMIT_EXCEEDED)
+  example click_run_128_ok:
+    validate_click_run(128) == Ok(128)
+  example click_run_129_rejected:
+    validate_click_run(129) == Err(RestorationError.LIMIT_EXCEEDED)
+  example clip_run_128_ok:
+    validate_clip_run(128) == Ok(128)
+  example clip_run_129_rejected:
+    validate_clip_run(129) == Err(RestorationError.LIMIT_EXCEEDED)
+  example clip_thresh_950_ok:
+    validate_clip_threshold_milli(950) == Ok(950)
+  example clip_thresh_low_rejected:
+    validate_clip_threshold_milli(99) == Err(RestorationError.OUT_OF_RANGE)
+  example harmonics_10_ok:
+    validate_hum_harmonics(10) == Ok(10)
+  example harmonics_11_rejected:
+    validate_hum_harmonics(11) == Err(RestorationError.LIMIT_EXCEEDED)
+  example deess_freq_6000_at_48k_ok:
+    validate_deess_freq_hz(6000, 48000) == Ok(6000)
+  example deess_freq_nyquist_rejected:
+    validate_deess_freq_hz(6000, 8000) == Err(RestorationError.OUT_OF_RANGE)
+  example deess_ratio_400_ok:
+    validate_deess_ratio_centi(400) == Ok(400)
+  example deess_ratio_zero_rejected:
+    validate_deess_ratio_centi(0) == Err(RestorationError.ZERO_DIVISION)
+  example dc_pole_9950_ok:
+    validate_dc_pole_bps(9950) == Ok(9950)
+  example dc_pole_below_9500_rejected:
+    validate_dc_pole_bps(9499) == Err(RestorationError.OUT_OF_RANGE)
+  example budget_charge_ok:
+    charge_work_budget(100, 25) == Ok(75)
+  example budget_exhausted_rejected:
+    charge_work_budget(10, 11) == Err(RestorationError.LIMIT_EXCEEDED)
+  example ftz_flushes_below_threshold:
+    flush_subnormal_abs(5, 10) == 0
+
+  claim budget_monotonic:
+    forall rem: Nat, u: Nat | rem <= 256 and u <= 256. charge_work_budget(rem, u) == charge_budget_model(rem, u)
+  claim ftz_zero_stays_zero:
+    forall t: Nat. flush_subnormal_abs(0, t) == 0
