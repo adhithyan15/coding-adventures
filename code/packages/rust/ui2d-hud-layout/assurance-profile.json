@@ -1,0 +1,19 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "ui2d-hud-layout",
+  "kind": "transform",
+  "rows": {
+    "326": {
+      "applicability": "excluded",
+      "reason": "no keys: the package takes and generates no key material; operands are pure-integer 2D HUD anchors, widget rectangles, meter values, ASCII bitmap text, menu indices, and unkeyed FIPS 180-4 SHA-256 layout digests"
+    },
+    "327": {
+      "applicability": "excluded",
+      "reason": "pure integer HUD layout transform with SHA-256 state digest: package emits deterministic 2D DrawCommands into game-render-list and hashes layout state using FIPS 180-4 SHA-256 via coding_adventures_sha256, with no legacy hash, cipher, or MAC"
+    },
+    "407": {
+      "applicability": "excluded",
+      "reason": "bounded work per call: viewport dimensions are capped at 1..=MAX_VIEWPORT_DIM (16384), widget count at 1..=MAX_WIDGETS (256), menu items at MAX_MENU_ITEMS (64), text length at MAX_TEXT_LEN (128), and meter segments at MAX_METER_SEGMENTS (64) with linear-time emission and hashing"
+    }
+  }
+}

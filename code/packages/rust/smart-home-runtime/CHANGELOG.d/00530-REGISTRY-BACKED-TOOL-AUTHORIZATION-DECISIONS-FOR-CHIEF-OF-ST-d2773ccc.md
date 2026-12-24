@@ -1,0 +1,1 @@
+- Registry-backed tool authorization decisions for Chief of Staff tool calls.

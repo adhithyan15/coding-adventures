@@ -67,7 +67,7 @@
       "bucket": "a",
       "floor": true,
       "title": "Program memory returns its byte in the same clock as the address and answers every address",
-      "statement": "Program memory returns its byte in the same clock as the address, and answers every address. Split out of `gate.memory.abstraction` for the ROM case.",
+      "statement": "Program memory returns its byte in the same clock as the address, and answers every address. Split out of `gate.memory.abstraction` for the ROM case. Documented condition for the demo board (not enforced by any firmware today, so this id stays a declared floor with no discharge plan): the board reads the address the core presents, presents ROM[address] on the data pins, and only then drives `clk`; it holds the byte stable across the rising edge and the hold time, holds `clk` low until it has done so, and answers every address the core can present (256 at the Tiny Tapeout width, 4096 at the architectural width). It also assumes that the hand-written Tiny Tapeout wrapper passes `rom_addr` and `rom_data` through unregistered; that wrapper is not in this repository, so nothing here checks it.",
       "depends_on": [
         "gate.memory.abstraction"
       ],
@@ -82,11 +82,11 @@
       "bucket": "a",
       "floor": false,
       "title": "The asynchronous controls of every flip-flop are functions of primary inputs only",
-      "statement": "The asynchronous controls of every flip-flop are functions of primary inputs only (VER18 section 3.5).",
+      "statement": "The asynchronous controls of every flip-flop are functions of primary inputs only (VER18 section 3.5). As checked per netlist (A5, #22228): every R and S pin is the reset input `rst` itself, a constant, or a chain of single-input BUF/NOT cells ending at one of those; a flip-flop, any other input (the clock and the data inputs included) or any multi-input cell (even `AND(rst, NOT rst)`) on the path is refused. What stays assumed: that the board holds `rst` for a whole clock and releases it synchronously (`gate.reset.single-clock`); the Tiny Tapeout wrapper's 2-flop reset synchroniser is outside this netlist and is tested only.",
       "depends_on": [
         "gate.sequential.ideal-dff"
       ],
-      "discharge_plan": "A structural check in `hnl-aig` (finding HW01 on violation), discharged per netlist.",
+      "discharge_plan": "Checked per netlist by `hw_proof::check_async_controls`; `ingot4-proofs check-boundary` runs it on every netlist the proof receipts cite and writes `receipts/boundary.txt` (method `structural`; rung word `checked` in the structural sense: our own uncertified checker, no certificate, no independent checker; residual trust `tcb.hw-proof.boundary-check-correct`). The id stays `assumed` here because this file can say nothing else.",
       "used_by": "`reset` rows and every sequential row"
     },
     {
@@ -97,11 +97,11 @@
       "bucket": "a",
       "floor": false,
       "title": "One clock, rising edge only",
-      "statement": "The netlist has one clock and uses its rising edge only.",
+      "statement": "The netlist has one clock and uses its rising edge only. As checked per netlist (A5, #22228): exactly one one-bit input port (`clk`) reaches the CLK pin of every flip-flop, and nothing else reads that net (no gated, derived, ripple or second clock). HNLF flip-flops are rising-edge only. What stays assumed: that the silicon distributes that one net as one clock tree with skew small enough for the ideal-flip-flop model, which is `gate.sequential.ideal-dff`.",
       "depends_on": [
         "gate.sequential.ideal-dff"
       ],
-      "discharge_plan": "A structural check in `hnl-aig`, discharged per netlist.",
+      "discharge_plan": "Checked per netlist by `hw_proof::check_single_clock`; `ingot4-proofs check-boundary` runs it on every netlist the proof receipts cite and writes `receipts/boundary.txt` (method `structural`; rung word `checked` in the structural sense: our own uncertified checker, no certificate, no independent checker; residual trust `tcb.hw-proof.boundary-check-correct`). The id stays `assumed` here because this file can say nothing else: the check is about the netlist value, not the silicon.",
       "used_by": "every sequential row"
     },
     {
@@ -129,6 +129,19 @@
       "depends_on": [],
       "discharge_plan": "A test: the control path and the claim path share the builder.",
       "used_by": "every row"
+    },
+    {
+      "id": "tcb.hw-proof.boundary-check-correct",
+      "layer": "gate",
+      "kind": "trust",
+      "status": "assumed",
+      "bucket": "c",
+      "floor": false,
+      "title": "The structural boundary checker decides the clock and reset claims correctly",
+      "statement": "`hw_proof::boundary` (`check_single_clock`, `check_async_controls`, `check_boundary`) is a correct decision procedure for `gate.single-clock-domain` and `gate.reset.async-controls-state-independent` on the flat netlist. A boundary row's rung `checked` is structural: a total, deterministic decision by our own uncertified checker, with no certificate and no independent checker; trust rests on that module and its sabotage tests.",
+      "depends_on": [],
+      "discharge_plan": "An independent second implementation of the two structural checks (for example over `hnl-aig`, or a Yosys/ABC vote on the same netlist digest) whose verdicts must agree with `hw_proof::boundary` on every cited netlist and on the sabotage corpus.",
+      "used_by": "the rows of ingot4-proofs/receipts/boundary.txt"
     },
     {
       "id": "cut.rom.function-of-address",

@@ -17,6 +17,9 @@ cargo test --locked -q -p wasm-leb128 --test runtime_capability
 # claim that pins the faulted behaviour; a fault applies to every operation that
 # lists it, and the filter selects which operation's claim is attacked).
 cargo run --locked -q -p coding_adventures_warrant_grammar --example gen_evidence -- --check wasm-leb128
+# CI-S16 at package level (issue #21974): no allowlisted monkey patches
+# remain in this package, and this scoped run keeps it that way.
+python3 ../../../scripts/monkey_patch_policy.py check --only code/packages/rust/wasm-leb128
 WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test --locked -q -p wasm-leb128 --test warrant_evidence
 # Negative controls (WD-HARN1c): each line plants a fault (WARRANT_EVIDENCE_FAULT), aims the
 # generated test target at one cheap claim (WARRANT_EVIDENCE_FILTER) and hands the run to the
