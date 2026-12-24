@@ -157,6 +157,11 @@ export class OutputLimitExceededError extends Error {
   }
 }
 
+/** The error for an `initial` option that names no node; fixed message. */
+function unknownInitial(initial: string): NodeNotFoundError {
+  return new NodeNotFoundError(initial, "Initial node not found");
+}
+
 // ---------------------------------------------------------------------------
 // Helper: the edges a diagram draws
 // ---------------------------------------------------------------------------
@@ -205,10 +210,15 @@ function arrows(graph: Graph | LabeledDirectedGraph): Arrow[] {
 //
 // A newline inside a name would start a new line of output. All C0 and C1
 // controls, and Unicode's two line separators, are written as visible escapes.
+// So are the characters that are invisible or reorder the text around them --
+// zero-width characters (U+200B-U+200F, U+FEFF) and the bidirectional
+// embeddings, overrides and isolates (U+202A-U+202E, U+2066-U+2069) -- which
+// could otherwise make a diagram or table read differently from what it says.
 // Callers must already have doubled any backslash, so that a real newline
 // (`\n`) cannot be confused with a backslash followed by "n" (`\\n`).
 
-const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
+const CONTROL_CHARACTERS =
+  /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g;
 
 function escapeControls(text: string): string {
   return text.replace(CONTROL_CHARACTERS, (ch) => {
@@ -335,6 +345,19 @@ export function toDot(
     throw new InvalidOptionError();
   }
 
+  // The start marker is the node "". A real node of that name would be the
+  // same DOT node: its edges would look like initial arrows and its
+  // attributes would restyle the marker. And `initial` must name a node, or
+  // the arrow would silently create one.
+  if (initial !== undefined) {
+    if (graph.hasNode("")) {
+      throw new InvalidOptionError();
+    }
+    if (!graph.hasNode(initial)) {
+      throw unknownInitial(initial);
+    }
+  }
+
   // Build the DOT output line by line.
   const lines: string[] = [];
   lines.push(`digraph ${dotQuote(name)} {`);
@@ -446,7 +469,7 @@ export function toMermaid(
   if (initial !== undefined) {
     const id = ids.get(initial);
     if (id === undefined) {
-      throw new NodeNotFoundError(initial);
+      throw unknownInitial(initial);
     }
     lines.push(`    start(( )) --> ${id}`);
   }
@@ -535,8 +558,14 @@ interface Row {
  * Lay out a table.
  *
  * The size is computed from the headers, the names and the non-empty cells
- * alone, and checked against the limit BEFORE any line is built. Widths are
- * found with a plain loop: `Math.max(...values)` passes every value as a
+ * alone, and checked against the limit BEFORE any line is built. The sum so
+ * far only ever grows, so it is a lower bound of the final size, and we stop
+ * as soon as it passes the limit.
+ *
+ * A popular destination appears in many cells as the same string, so its
+ * UTF-8 excess is measured once and remembered. Measuring it at every
+ * appearance would cost (name length x in-degree) before the limit could
+ * refuse anything (CWE-407). Widths are found with a plain loop: `Math.max(...values)` passes every value as a
  * function argument, and a few hundred thousand of them overflow the stack.
  */
 function layOutTable(headers: string[], rows: Row[], maxBytes: number): string {
@@ -545,28 +574,49 @@ function layOutTable(headers: string[], rows: Row[], maxBytes: number): string {
   if (rows.length > 0) {
     for (let i = 1; i < widths.length; i++) widths[i] = Math.max(widths[i], 1);
   }
-  let extra = 0;
-  for (const header of headers) extra += extraUtf8Bytes(header);
-  for (const row of rows) {
-    widths[0] = Math.max(widths[0], row.name.length);
-    extra += extraUtf8Bytes(row.name);
-    for (const [column, items] of row.cells) {
-      let width = 2 * (items.length - 1); // the ", " between items
-      for (const item of items) {
-        width += item.length;
-        extra += extraUtf8Bytes(item);
-      }
-      widths[column] = Math.max(widths[column], width);
+
+  const measured = new Map<string, number>();
+  const excess = (text: string): number => {
+    let bytes = measured.get(text);
+    if (bytes === undefined) {
+      bytes = extraUtf8Bytes(text);
+      measured.set(text, bytes);
     }
-  }
+    return bytes;
+  };
 
   // header + separator + rows, every line the same length plus its newline
-  // (the last line has none).
+  // (the last line has none), plus what UTF-8 needs beyond `.length`.
   let lineLength = 3 * (widths.length - 1); // the " | " separators
   for (const width of widths) lineLength += width;
-  const size = (rows.length + 2) * (lineLength + 1) - 1 + extra;
-  if (size > maxBytes) {
-    throw new OutputLimitExceededError();
+  let extra = 0;
+  const checkSize = (): void => {
+    if ((rows.length + 2) * (lineLength + 1) - 1 + extra > maxBytes) {
+      throw new OutputLimitExceededError();
+    }
+  };
+  const widen = (column: number, width: number): void => {
+    if (width > widths[column]) {
+      lineLength += width - widths[column];
+      widths[column] = width;
+    }
+  };
+
+  for (const header of headers) extra += excess(header);
+  checkSize();
+  for (const row of rows) {
+    widen(0, row.name.length);
+    extra += excess(row.name);
+    checkSize();
+    for (const [column, items] of row.cells) {
+      let width = -2; // there is one ", " fewer than there are items
+      for (const item of items) {
+        width += 2 + item.length;
+        extra += excess(item);
+        widen(column, width);
+        checkSize();
+      }
+    }
   }
 
   const lines: string[] = [];

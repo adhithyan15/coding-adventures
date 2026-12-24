@@ -76,13 +76,15 @@ export class CycleError extends Error {
 /**
  * Thrown when an operation references a node not in the graph.
  *
- * The `node` property contains the missing node value.
+ * The `node` property contains the missing node value. The default message
+ * quotes it; a caller that must not echo input into a message or stack trace
+ * (CWE-209, CWE-117) passes a fixed `message` instead.
  */
 export class NodeNotFoundError extends Error {
   public readonly node: string;
 
-  constructor(node: string) {
-    super(`Node not found: "${node}"`);
+  constructor(node: string, message = `Node not found: "${node}"`) {
+    super(message);
     this.name = "NodeNotFoundError";
     this.node = node;
   }

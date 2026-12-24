@@ -248,3 +248,115 @@ describe("7. the ASCII table cannot be forged or crashed", () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+describe("security review: the table's size check costs no rescans (CWE-407)", () => {
+  const LENGTH = 100_000;
+  const SOURCES = 200;
+
+  /** SOURCES nodes that all point at one node with a very long name. */
+  function hub(): Graph {
+    const g = new Graph();
+    const name = "h".repeat(LENGTH);
+    for (let i = 0; i < SOURCES; i++) g.addEdge(`s${i}`, name);
+    return g;
+  }
+
+  /** Run `body`, counting the characters of every string it iterates over. */
+  function charactersScanned(body: () => void): number {
+    const iterate = String.prototype[Symbol.iterator];
+    let scanned = 0;
+    String.prototype[Symbol.iterator] = function (this: string) {
+      scanned += this.length;
+      return iterate.call(this);
+    };
+    try {
+      body();
+    } finally {
+      String.prototype[Symbol.iterator] = iterate;
+    }
+    return scanned;
+  }
+
+  it("measures a long name once, however many cells show it", () => {
+    const g = hub();
+    let size = 0;
+    const scanned = charactersScanned(() => {
+      size = toAsciiTable(g, { maxOutputBytes: 256 * 1024 * 1024 }).length;
+    });
+    expect(size).toBeGreaterThan(SOURCES * LENGTH);
+    expect(scanned).toBeLessThan(2 * LENGTH);
+  });
+
+  it("refuses an oversized table without scanning it cell by cell", () => {
+    const g = hub();
+    const scanned = charactersScanned(() => {
+      expect(() => toAsciiTable(g, { maxOutputBytes: 1000 })).toThrow(
+        OutputLimitExceededError,
+      );
+    });
+    expect(scanned).toBeLessThan(2 * LENGTH);
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe("security review: DOT's start marker cannot be taken over (CWE-74)", () => {
+  it('refuses initial when a node is named ""', () => {
+    const g = graphOf([["", "evil"]]);
+    g.addNode("good");
+    expect(() => toDot(g, { initial: "good" })).toThrow(InvalidOptionError);
+    expect(() => toDot(g, { initial: "" })).toThrow(InvalidOptionError);
+    // Without a marker there is nothing to collide with.
+    expect(toDot(g)).toContain('"" -> "evil";');
+  });
+
+  it("refuses an initial that names no node", () => {
+    expect(() => toDot(graphOf([["A", "B"]]), { initial: "C" })).toThrow(
+      NodeNotFoundError,
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe("security review: an unknown initial is not echoed (CWE-209/117)", () => {
+  const hostile = "x\nERROR forged log line";
+
+  for (const [format, render] of [
+    ["DOT", toDot],
+    ["Mermaid", toMermaid],
+  ] as const) {
+    it(`${format}: fixed message, the name only as a field`, () => {
+      let caught: unknown;
+      try {
+        render(new Graph(), { initial: hostile });
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(NodeNotFoundError);
+      const error = caught as NodeNotFoundError;
+      expect(error.message).toBe("Initial node not found");
+      expect(error.stack ?? "").not.toContain("forged");
+      expect(error.node).toBe(hostile);
+    });
+  }
+});
+
+// ---------------------------------------------------------------------------
+describe("security review: invisible and bidi characters are shown", () => {
+  const codes = [
+    0x200b, 0x200c, 0x200d, 0x200e, 0x200f, 0x202a, 0x202b, 0x202c, 0x202d,
+    0x202e, 0x2066, 0x2067, 0x2068, 0x2069, 0xfeff,
+  ];
+  const name = `a${String.fromCharCode(...codes)}z`;
+  const shown = `a${codes.map((c) => `\\u${c.toString(16)}`).join("")}z`;
+
+  it("in DOT and in the ASCII table", () => {
+    const g = new Graph();
+    g.addNode(name);
+    expect(toDot(g)).toContain(`"${shown}";`);
+    expect(toAsciiTable(g)).toContain(shown);
+    for (const text of [toDot(g), toAsciiTable(g), toMermaid(g)]) {
+      expect(codes.filter((c) => text.includes(String.fromCharCode(c)))).toEqual([]);
+    }
+  });
+});
