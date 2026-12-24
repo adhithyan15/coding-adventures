@@ -16,7 +16,7 @@ they differed. Resolving just the comment hunk would have left 563 where two
 packages had each added one: the true value was 564. Git can't tell "both
 added one" from "both made the same change".
 
-## What to do
+What to do:
 
 - When a merge touches a pinned count, compare all three versions, not just
   the conflict hunks:
