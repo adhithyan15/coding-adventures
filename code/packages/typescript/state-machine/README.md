@@ -8,7 +8,7 @@ This library provides composable, traceable state machines covering the full spe
 
 - **DFA** (Deterministic Finite Automaton) — exactly one transition per (state, input) pair
 - **NFA** (Non-deterministic Finite Automaton) — multiple transitions, epsilon moves, subset construction to DFA
-- **DFA Minimization** — Hopcroft's algorithm for the smallest equivalent DFA
+- **DFA Minimization** — partition refinement for the smallest equivalent DFA (trim for partial DFAs)
 - **PDA** (Pushdown Automaton) — finite automaton + stack for context-free languages
 - **Modal State Machine** — multiple DFA sub-machines with mode switching
 

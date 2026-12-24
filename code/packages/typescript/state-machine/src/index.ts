@@ -14,7 +14,7 @@
  *   including epsilon (empty) transitions. Easier to construct for complex
  *   patterns, can be converted to an equivalent DFA.
  *
- * - **DFA Minimization**: Hopcroft's algorithm to find the smallest DFA that
+ * - **DFA Minimization**: partition refinement to find the smallest DFA that
  *   recognizes the same language.
  *
  * - **PDA** (Pushdown Automaton): a finite automaton with a stack, capable of
