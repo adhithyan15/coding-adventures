@@ -95,21 +95,33 @@
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================
+% SOURCES REPLACED (#15199). This note supersedes what the header above says
+% about sources, spans and rows. The old pages refused automated access, so the
+% table's sentences were re-taken from pages that allow it. `trust` is unchanged.
+% REMOVED, no replacement sentence was found: (biomass, renewable); (nuclear, nonrenewable).
+% The new sentences do not all use the row's own word. The table reads "sunlight"
+% as solar, "water" as hydropower and "oil" as petroleum.
 
 table energy_source_class {
     columns energy_source, class
 
-    row (solar, renewable)
-    row (wind, renewable)
-    row (hydropower, renewable)
-    row (geothermal, renewable)
-    row (biomass, renewable)
+    row (solar, renewable) {
+        source "But cleaner, sustainable renewable sources—such as sunlight, wind, water, and geothermal heat—are rapidly growing and offer a path toward a healthier planet."
+    }
+    row (wind, renewable) {
+        source "But cleaner, sustainable renewable sources—such as sunlight, wind, water, and geothermal heat—are rapidly growing and offer a path toward a healthier planet."
+    }
+    row (hydropower, renewable) {
+        source "But cleaner, sustainable renewable sources—such as sunlight, wind, water, and geothermal heat—are rapidly growing and offer a path toward a healthier planet."
+    }
+    row (geothermal, renewable) {
+        source "But cleaner, sustainable renewable sources—such as sunlight, wind, water, and geothermal heat—are rapidly growing and offer a path toward a healthier planet."
+    }
     row (coal, nonrenewable)
     row (natural_gas, nonrenewable)
     row (petroleum, nonrenewable)
-    row (nuclear, nonrenewable)
 
-    source "The five major renewable energy sources include: Solar energy from the sun, Geothermal energy from heat inside the earth, Wind energy from uneven heating from the sun, Biomass from plants, Hydropower from flowing water"
-    locator "https://www.eia.gov/energyexplained/what-is-energy/sources-of-energy.php"
+    source "Most of the world still relies on nonrenewable sources like coal, oil, and natural gas, fossil fuels formed over millions of years."
+    locator "https://courses.ems.psu.edu/egee102/book/export/html/2324"
     trust authoritative
 }

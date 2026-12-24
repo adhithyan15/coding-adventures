@@ -2,6 +2,14 @@
 
 All notable changes to `@coding-adventures/game-clock` are documented here.
 
+## Unreleased
+
+### Changed
+
+- The GAME10 property test no longer passes `isCi: false` to `checkProperty`, because `test-bootstrap`
+  removed that option. A failing property now reports only a digest. To see the raw counterexample
+  while debugging locally, add `revealCounterexamples: true`.
+
 ## [0.1.0] - 2026-11-18
 
 ### Added

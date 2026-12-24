@@ -506,6 +506,7 @@ fn a_host_s_publish_goes_through_its_own_broker() {
 
     // Stopping the host ends its broker.
     supervisor.stop(registration.host_name()).unwrap();
+    await_phase(&mut supervisor, &registration, exited);
     assert_eq!(supervisor.broker_process_id(registration.host_name()), None);
     assert!(!alive(broker), "the broker outlived its host");
 }

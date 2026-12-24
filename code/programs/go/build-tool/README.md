@@ -320,6 +320,19 @@ PATH the tool falls back to killing only the shell, so descendants may linger
 (the wait for their pipes is still bounded). See
 `code/specs/12-build-system.md`, "Per-Command Timeout".
 
+### .NET coverage not collected
+
+A .NET package can fail coverlet's threshold with every test passing because
+vstest killed the test host before coverlet.msbuild wrote its hits file at
+exit. Every module then reads 0%. When a FAILED package's last coverlet
+module table reads 0% line and 0% method in every row (or coverlet logged
+`Hits file … not found`), the report prints a `COVERAGE NOT COLLECTED: …`
+line under its `--- FAILED:` header. Under GitHub Actions it also writes an
+`::error title=.NET coverage not collected::` annotation. This is a diagnosis
+only: the package still fails. CI raises `VSTEST_TESTHOST_SHUTDOWN_TIMEOUT`
+to make the race rare; see
+`lessons.d/coverlet-msbuild-flushes-hits-at-process-exit-and-vstest-s-shutdown-timeout.md`.
+
 ### Kiln legacy graph export
 
 `-emit-kiln-graph out.json` hands the repository's language knowledge to Kiln
@@ -744,6 +757,8 @@ below.
 
 The Go build-tool hash for `rust/warrant-grammar` also inventories the direct
 files read by its Warrant evidence tests: top-level `code/specs/*.warrant`,
+every `.warrant` under `code/specs/contracts/` (links there are refused, and any
+changed path under that directory selects the package),
 each immediate Rust package's `evidence.bindings`, and direct `.rs` files in
 the `tests/generated` directory of bound packages. It hashes the four exact
 recursive Warrant grammar/profile/vector trees and the BVMS-43/IR table files
@@ -911,8 +926,13 @@ internal/gitdiff ──▶ sourcecontrol.ChangesOrEverything ──▶ ChangePro
   output, null stdin, killed when the deadline passes (5 minutes). When git
   fails, the first 512 bytes of its standard error go to the build tool's
   standard error, so a log still says why.
-- `main` resolves `git` once, on `PATH`, to an absolute path, and refuses a
-  `git` that lives inside the repository being built.
+- `main` resolves `git` once, on `PATH`, to an absolute path with every
+  symlink resolved, and refuses a `git` that lives inside the repository
+  being built. It compares places, not spellings: the resolved paths, and
+  then the identity (`os.SameFile`) of the program's directories against
+  the repository root, so a symlink, a symlinked parent, letter case, a
+  bind mount or a Windows 8.3 name cannot hide a planted git. A path that
+  cannot be resolved refuses.
 
 Every failure (no git, a shallow clone, an unknown base, a timeout, output
 the port refuses) is "no answer": the run falls back to the hash cache, and
@@ -923,7 +943,13 @@ answer: nothing to build.
 Two follow-up passes still run git through `internal/gitexec`, because the
 port has no neutral question for them yet: the BUILD-front `-G` marker pass
 and the CI-workflow patch. So do the `ls-files` validators. Each only adds
-work, and each fails closed. The `-G` pass asks only about `base...HEAD`;
+work, and each fails closed. They run the same git as the adapter, which
+`main` passes in as a `gitexec.Git{Program, Env}` value: the resolved
+absolute program, and the adapter's environment built from nothing
+(`gitadapter.Environment`). Nothing in `gitexec` searches `PATH` or reads
+the build tool's environment, so an inherited `GIT_DIR`, `GIT_INDEX_FILE`,
+`GIT_OBJECT_DIRECTORY` or `GIT_CONFIG_*` cannot redirect them, and the
+operator's global and system git config is not read (#22197). The `-G` pass asks only about `base...HEAD`;
 if git cannot answer that, every changed BUILD front counts as ordinary.
 It never falls back to comparing the two tips, which could miss a marker
 the branch removed.
