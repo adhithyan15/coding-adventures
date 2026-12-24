@@ -52,6 +52,7 @@ mod nfa;
 mod options;
 mod parser;
 mod ranges;
+mod readings;
 mod source;
 mod unicode_tables;
 

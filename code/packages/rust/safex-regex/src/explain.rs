@@ -13,6 +13,12 @@
 //!    if one of the generated inputs shows it;
 //! 5. a SafeX source rendering, where there is one.
 //!
+//! For the Rust dialect the backtracking verdict is about the pattern moved to
+//! another engine, so item 2 reads `\w`, `\d`, `\s`, `\v` and POSIX classes
+//! as **the union of what Rust, PCRE2 (with and without UCP) and Perl** take
+//! them to mean (see `crate::readings`). That can only add warnings. Matching,
+//! and every other item, use the dialect's exact sets.
+//!
 //! **No verdict of safety** is ever given for the regex on its own engine.
 
 use crate::ast::{Assertion, Ast, Kind};
@@ -239,7 +245,8 @@ impl fmt::Display for Explanation {
             writeln!(
                 f,
                 "  Rust's own `regex` crate is linear: this is about the pattern moved to a \
-                 backtracking engine such as PCRE or Perl"
+                 backtracking engine such as PCRE2 or Perl, with each class as wide as any of \
+                 them reads it"
             )?;
         }
         if self.api == ApiMode::Search {
@@ -438,6 +445,8 @@ const MAX_REFUSED: usize = 8;
 /// refused groups are then looked at on their own.
 fn exposure(ast: &Ast, search: bool, ecmascript: bool, exact: bool) -> Exposure {
     let found = backtracking::analyse(ast, ast.root, search, ecmascript);
+    // A class left narrower than some engine reads it: silence is no answer.
+    let exact = exact && !ast.widening_incomplete;
     if exact
         || matches!(
             found,

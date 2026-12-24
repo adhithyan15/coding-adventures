@@ -815,6 +815,26 @@ match, and these findings: `SFX-RX-EXPONENTIAL`, `-POLYNOMIAL`, `-RESCAN`,
   search is linear (`a(?:a*b)?`); `explain` says so. For `rust-regex` the
   verdict is about a backtracking engine the pattern is moved to; Rust's own
   `regex` is linear, and `explain` says that too.
+- **Classes are read for every engine named** (`rust-regex` only). PCRE2 in
+  UTF mode reads `\d \w \s` and `[[:name:]]` as ASCII without UCP and by
+  Unicode properties with it; Perl has its own sets; and `\v`, U+000B in Rust,
+  is any vertical space in both. For the ambiguity analysis alone, each such
+  class is the union of its readings under Rust, PCRE2 without UCP, PCRE2 with
+  UCP and Perl, and a negated class the union of the complements. It is
+  computed from a lower and an upper bound per shorthand (`\d`: `[0-9]` to Nd;
+  `\w`: `[0-9A-Za-z_]` to the Unicode word set and category N; `\s`: ASCII
+  space to `White_Space` and U+180E; a POSIX class other than `ascii`: its
+  ASCII set to that plus every non-ASCII scalar). `(?i-u)` letters are folded
+  as UTF mode folds them. Matching is unchanged. A larger set only adds paths,
+  so the verdict is sound for each of those readings; the price is extra false
+  warnings, as readings of different engines can meet in one pattern
+  (`^(?:\S+\s+)*$` on U+00A0). The widened sets have their own budget, four
+  times the class ranges allowed; past it, silence is "not analysed". No test
+  runs Perl. The bounds are of Unicode 16.0. Under PCRE2 and Perl `$` also
+  holds before a final line feed, which the model does not follow: only that
+  one character can be read after it, so no loop can repeat there.
+  `ecmascript` sets are not widened: the verdict is about ECMAScript engines,
+  whose sets these are (checked against Node on every scalar).
 - **It over-approximates.** Paths are counted without using branch order to
   stop at a success, so `(?:a|a*b)` is a "rescan" though V8 is linear on it.
   On patterns shaped like those in published packages, at most 36% of the

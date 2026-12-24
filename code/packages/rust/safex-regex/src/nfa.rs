@@ -235,6 +235,11 @@ impl<'a> Compiler<'a> {
     fn node(&mut self, index: usize, next: usize, loops: bool) -> Result<(), Out> {
         let ast = self.ast;
         let node = &ast.nodes[index];
+        // What any engine might read here, where that is more than the
+        // dialect reads (see `crate::readings`).
+        if let Some(set) = ast.analysis_set(index) {
+            return self.read(Cow::Borrowed(set), &node.span, next);
+        }
         match &node.kind {
             Kind::Char(c) => {
                 let c = u32::from(*c);

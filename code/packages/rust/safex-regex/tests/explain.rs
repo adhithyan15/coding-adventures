@@ -1,6 +1,6 @@
 //! # What `explain` reports
 
-use safex_regex::{explain, ApiMode, Code, Explanation, FindingKind, Options, Overlap};
+use safex_regex::{explain, Exposure, ApiMode, Code, Explanation, FindingKind, Options, Overlap};
 
 fn kinds(report: &Explanation) -> Vec<&'static str> {
     report.findings.iter().map(|f| f.kind.as_str()).collect()
@@ -161,4 +161,84 @@ fn a_rust_report_says_that_its_own_engine_is_linear() {
     assert!(report.contains("PCRE"), "{report}");
     let report = explain(r"(a+)+$", &Options::ecmascript("u")).to_string();
     assert!(!report.contains("`regex` crate"), "{report}");
+}
+
+/// Each of these has one reading per character as Rust reads its classes, and
+/// two under PCRE2 or Perl, where it is exponential. The first five were once
+/// reported clean.
+#[test]
+fn a_class_another_engine_reads_wider_is_not_cleared() {
+    for pattern in [
+        // PCRE2, UTF without UCP: `\W`, `\D` and `\S` hold é, ٣ and U+00A0.
+        r"^(?:\W|é)*$",
+        r"^(?:\D|٣)*$",
+        r"^(?:\S|\x{A0})*$",
+        // UCP: `[[:alpha:]]` holds é, and `\w` holds the superscript two.
+        r"^(?:[[:alpha:]]|é)*$",
+        r"^(?:\w|²)*$",
+        // The same through a class, a negated class and `(?-u)`.
+        r"^(?:[\w;]|²)*$",
+        r"^(?:[^\w;]|é)*$",
+        r"^(?:[^[:alpha:]]|é)*$",
+        r"^(?:[[:^alpha:]]|é)*$",
+        r"^(?:(?-u:\w)|é)*$",
+        r"^(?:\s|\x{180E})*$",
+        r"(?i)^(?:\W|\x{2603}|\w)*$",
+        // `\v` is U+000B to Rust, any vertical space to PCRE2 and Perl.
+        r"^(?:\v|\n)*$",
+        r"^(?:[\v;]|\x{85})*$",
+        // `(?i-u)` folds ASCII alone; UTF mode also folds K to U+212A.
+        "(?i-u)^(?:k|\u{212A})*$",
+    ] {
+        let report = explain(pattern, &Options::rust());
+        assert!(
+            matches!(report.backtracking, Exposure::Exponential { .. }),
+            "{pattern}: {:?}",
+            report.backtracking
+        );
+    }
+}
+
+/// Widening is for the analysis: what matches is the dialect's own set, and
+/// classes that stay apart in every reading stay clean.
+#[test]
+fn widening_changes_neither_matching_nor_what_stays_apart() {
+    let rust = Options::rust();
+    for (pattern, text) in [
+        (r"^\v$", "\n"),
+        (r"^[\v]$", "\n"),
+        (r"^(?-u:\w)$", "é"),
+        (r"^\w$", "²"),
+        (r"^\s$", "\u{180E}"),
+        (r"^[[:alpha:]]$", "é"),
+    ] {
+        let re = safex_regex::compile(pattern, &rust).unwrap();
+        assert!(!re.is_match(text).unwrap(), "{pattern}");
+    }
+    for pattern in [r"^(?:\w+\s)*$", r"^(?:\d|;)*$", r"^(?:\v|a)*$"] {
+        assert_eq!(
+            explain(pattern, &rust).backtracking,
+            Exposure::NoneFound,
+            "{pattern}"
+        );
+    }
+    // An ECMAScript pattern is read by ECMAScript engines only.
+    for pattern in [r"^(?:\W|é)*$", r"^(?:\v|\n)*$", r"^(?:\w|²)*$"] {
+        let found = explain(pattern, &Options::ecmascript("u")).backtracking;
+        let clean = pattern != r"^(?:\W|é)*$";
+        assert_eq!(found == Exposure::NoneFound, clean, "{pattern}: {found:?}");
+    }
+}
+
+/// Widened sets have a budget. Past it, silence is not offered.
+#[test]
+fn widened_sets_that_do_not_fit_leave_the_pattern_not_analysed() {
+    let mut options = Options::rust();
+    let pattern = r"^(?-u)[\w;]$";
+    assert_eq!(explain(pattern, &options).backtracking, Exposure::NoneFound);
+    options.front.max_total_ranges = 100;
+    assert_eq!(
+        explain(pattern, &options).backtracking,
+        Exposure::NotAnalysed
+    );
 }

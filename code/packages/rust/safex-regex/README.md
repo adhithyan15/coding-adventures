@@ -105,8 +105,23 @@ Mohri and Rastogi on testing ambiguity (DLT 2008).
   for one search and quadratic for all matches: each match reads to the end
   looking for `b`, then keeps the one `a`. No analysis of iteration is made.
 - **For the Rust dialect, another engine.** Rust's `regex` crate is linear.
-  The verdict says what happens if the pattern moves to a backtracking engine
-  such as PCRE or Perl.
+  The verdict says what happens if the pattern moves to a backtracking engine:
+  PCRE2, in UTF mode with or without UCP, or Perl.
+- **For the Rust dialect, any of their readings of a class.** `\w`, `\W`,
+  `\d`, `\D`, `\s`, `\S`, `\v` and `[[:name:]]` do not mean the same there:
+  PCRE2 without UCP reads `\W` as holding `é`, with UCP it reads `\w` as
+  holding `²`, and its `\v` is any vertical space. The analysis reads each such
+  class as **the union of its readings** (Rust, PCRE2 ASCII, PCRE2 UCP and
+  Perl), and a negated one as the union of the complements. A larger set can
+  only add ways to read a text, so it cannot hide a blow-up. The price is
+  false warnings, because one pattern may be read with two engines' meanings at
+  once: in `^(?:\S+\s+)*$`, U+00A0 is taken for both `\S` and `\s`, which no
+  single engine does. Matching is not widened. No test runs Perl: its sets are
+  included from its documentation. The bounds hold for Unicode 16.0; an engine
+  with a later version may add characters to them.
+- **The ECMAScript dialect is not widened.** It is about ECMAScript engines,
+  and under `u` and `iu` their `\d`, `\w`, `\s`, `\v` and `.` are exactly the
+  sets used (checked against Node on every scalar value).
 
 **Modelled:** alternation, greedy (and, for this question, lazy) repetition,
 counts written out, each dialect's rule for a round that reads nothing, `^`
@@ -137,9 +152,29 @@ and empty groups too.
 semantics above, has no growing ambiguity in one search and a constant factor
 under the caps above. Under the cap is not the same as small: an anchored
 pattern may cost up to 100,000 steps for one character
-(`(?:a(?:(?:|){13}^)?)*` costs about 16,000). It is not a safety verdict: a
-host engine may differ from the model, and can be slow on a long text. The
-full statement is SAFEX21 §7.5.
+(`(?:a(?:(?:|){13}^)?)*` costs about 16,000). At that rate a long text can
+exceed PCRE2's default match limit (10,000,000), so a pattern called clean can
+still fail there. It is not a safety verdict: a host engine may differ from the
+model, and can be slow on a long text. The full statement is SAFEX21 §7.5.
+
+## Limitations, and notes for the paper
+
+Measured on 12,965 distinct patterns shaped like those in published packages,
+read as Rust syntax:
+
+- **Reading classes for every engine** turned 68 search verdicts (82 for a full
+  match) from "no blow-up found" into a warning, 0.6%. Nearly all have a
+  negated class holding `\s` next to `\s*`, as in `[^\s"]+\s*$`: the mixed
+  reading of U+00A0 described above. Analysing each engine's reading on its own
+  and taking the worst verdict would remove these; it is not done.
+- **Following PCRE2 through counted copies** (`{m,n}` over parts that can match
+  nothing) also costs precision. On the generator corpora, 426 "no blow-up
+  found" verdicts became warnings or "not analysed", and 499 "exponential"
+  became "possible". The cause is that the walk between two characters visits
+  every one of up to `2^n` ways. In a counted copy both ways out of a round
+  lead to the same place, so the walk could add up saturating path counts per
+  node instead of following each way. That should keep the verdict sound; it is
+  not implemented.
 
 ## Things to know
 
