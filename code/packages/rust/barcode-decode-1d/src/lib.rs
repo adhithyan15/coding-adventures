@@ -37,6 +37,8 @@ extern crate alloc;
 pub mod capabilities;
 mod code128;
 mod ean;
+#[cfg(test)]
+mod hostile;
 mod image;
 mod pattern;
 mod runs;

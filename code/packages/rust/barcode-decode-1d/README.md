@@ -86,6 +86,11 @@ characters, quiet zones and scanline agreement.
 Images up to 8,192 pixels a side and 16 Mpixel; work grows with
 `scanlines x line length`, with a fixed budget of character-matching steps.
 
+## Weaknesses
+
+[WEAKNESS_MATRIX.md](WEAKNESS_MATRIX.md) accounts for every class in the
+repository's weakness registry, with the evidence and the known gaps.
+
 ## Testing
 
 ```sh

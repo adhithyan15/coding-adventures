@@ -560,3 +560,73 @@ fn thin_pictures_cannot_agree_with_themselves() {
         }
     }
 }
+
+/// CWE-20/1284 and CWE-190 at the boundary: each limit is accepted, one past it
+/// is a typed error, and `usize::MAX` cannot wrap any size calculation.
+#[test]
+fn every_limit_is_exact() {
+    use barcode_decode_1d::{
+        decode_scanline, DecodeError, GrayImage, MAX_DIMENSION, MAX_PIXELS, MAX_SCANLINES,
+        MAX_STRIDE,
+    };
+    let data = vec![255u8; 4 * MAX_STRIDE];
+    let options = DecodeOptions::default();
+    let run = |len: usize, width, height, stride| {
+        let image = GrayImage {
+            data: &data[..len],
+            width,
+            height,
+            stride,
+        };
+        decode_image(image, &options).map(|found| found.len())
+    };
+    let all = data.len();
+    let big = Err(DecodeError::DimensionTooLarge);
+    assert_eq!(run(all, MAX_DIMENSION, 4, MAX_STRIDE), Ok(0));
+    assert_eq!(run(all, MAX_DIMENSION + 1, 1, MAX_STRIDE), big);
+    assert_eq!(run(all, 1, MAX_DIMENSION + 1, 1), big);
+    assert_eq!(run(all, 1, 1, MAX_STRIDE + 1), big);
+    assert_eq!(
+        run(
+            all,
+            MAX_DIMENSION,
+            MAX_PIXELS / MAX_DIMENSION + 1,
+            MAX_DIMENSION
+        ),
+        big
+    );
+    assert_eq!(run(all, usize::MAX, usize::MAX, usize::MAX), big);
+    assert_eq!(run(all, 2, 2, usize::MAX), big);
+    // Exactly enough bytes, then one too few.
+    assert_eq!(run(10 + 3, 3, 2, 10), Ok(0));
+    assert_eq!(run(10 + 2, 3, 2, 10), Err(DecodeError::BufferTooSmall));
+
+    let line = |len| decode_scanline(&data[..len], &options).map(|found| found.len());
+    assert_eq!(line(MAX_DIMENSION), Ok(0));
+    assert_eq!(line(MAX_DIMENSION + 1), big);
+    assert_eq!(line(0), Err(DecodeError::EmptyImage));
+
+    for bad in [
+        DecodeOptions {
+            scanlines: 0,
+            ..options
+        },
+        DecodeOptions {
+            scanlines: MAX_SCANLINES + 1,
+            ..options
+        },
+        DecodeOptions {
+            min_confirmations: 0,
+            ..options
+        },
+        DecodeOptions {
+            min_itf_digits: u8::MAX,
+            ..options
+        },
+    ] {
+        assert_eq!(
+            decode_scanline(&data[..1], &bad),
+            Err(DecodeError::InvalidOptions)
+        );
+    }
+}

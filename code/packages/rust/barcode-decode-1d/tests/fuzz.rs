@@ -3,7 +3,7 @@
 
 mod common;
 
-use barcode_decode_1d::{decode_image, decode_scanline, DecodeOptions, GrayImage};
+use barcode_decode_1d::{decode_image, decode_scanline, DecodeOptions, GrayImage, MAX_SCANLINES};
 use coding_adventures_test_bootstrap::counting_alloc::{measure, CountingAllocator};
 use coding_adventures_test_bootstrap::fuzz::{fuzz_target, FuzzOptions, FuzzOutcome};
 use coding_adventures_test_bootstrap::prng::SplitMix64;
@@ -139,8 +139,15 @@ fn worst_case_frames_finish() {
             height,
             stride: width,
         };
-        let (_, stats) = measure(|| decode_image(image, &DecodeOptions::default()));
-        // Proportional to scanlines x length, not to the 16 megapixels.
-        assert!(stats.unwrap().bytes_allocated < 512 * 1024 * 1024);
+        // The caller can ask for the most scanlines there are: still bounded.
+        let most = DecodeOptions {
+            scanlines: MAX_SCANLINES,
+            ..DecodeOptions::default()
+        };
+        for options in [DecodeOptions::default(), most] {
+            let (_, stats) = measure(|| decode_image(image, &options));
+            // Proportional to scanlines x length, not to the 16 megapixels.
+            assert!(stats.unwrap().bytes_allocated < 512 * 1024 * 1024);
+        }
     }
 }
