@@ -3,7 +3,14 @@
 import json
 from pathlib import Path
 
-import pytest
+from _scratch import scratch
+from coding_adventures_test_bootstrap import (
+    MonkeyPatch,
+    Suite,
+    raises,
+    register_namespace,
+    run_main,
+)
 
 from coding_adventures_ca_capability_analyzer.manifest import (
     MAX_MANIFEST_SIZE_BYTES,
@@ -122,12 +129,14 @@ def test_normalize_capability_dicts() -> None:
     assert normalize_capability({"category": "custom", "action": "act"}) == "custom:act"
 
 
+@scratch
 def test_load_manifest_non_existent(tmp_path: Path) -> None:
     m = load_manifest(tmp_path / "does_not_exist.json")
     assert not m.is_explicit
     assert len(m.capabilities) == 0
 
 
+@scratch
 def test_load_manifest_valid(tmp_path: Path) -> None:
     data = {
         "version": 1,
@@ -147,39 +156,41 @@ def test_load_manifest_valid(tmp_path: Path) -> None:
     assert m.covers(CAP_NET_CLIENT)
 
 
+@scratch
 def test_load_manifest_errors(tmp_path: Path) -> None:
     p = tmp_path / "bad.json"
 
     # Non-dict
     p.write_text("[]", encoding="utf-8")
-    with pytest.raises(ValueError, match="JSON object"):
+    with raises(ValueError, match="JSON object"):
         load_manifest(p)
 
     # Bad capabilities field
     p.write_text(json.dumps({"capabilities": "not-a-list"}), encoding="utf-8")
-    with pytest.raises(ValueError, match="must be a list"):
+    with raises(ValueError, match="must be a list"):
         load_manifest(p)
 
     # Size limit
     p_huge = tmp_path / "huge.json"
     p_huge.write_bytes(b"x" * (MAX_MANIFEST_SIZE_BYTES + 10))
-    with pytest.raises(ValueError, match="exceeds limit"):
+    with raises(ValueError, match="exceeds limit"):
         load_manifest(p_huge)
 
 
+@scratch
 def test_load_manifest_version_and_symlink_checks(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: MonkeyPatch
 ) -> None:
     p = tmp_path / "test_manifest.json"
 
     # Version as boolean
     p.write_text(json.dumps({"version": True}), encoding="utf-8")
-    with pytest.raises(ValueError, match="must be an integer"):
+    with raises(ValueError, match="must be an integer"):
         load_manifest(p)
 
     # Version < 1
     p.write_text(json.dumps({"version": 0}), encoding="utf-8")
-    with pytest.raises(ValueError, match="must be >= 1"):
+    with raises(ValueError, match="must be >= 1"):
         load_manifest(p)
 
     # Valid manifest
@@ -187,7 +198,7 @@ def test_load_manifest_version_and_symlink_checks(
 
     # Symlink manifest rejection
     monkeypatch.setattr(Path, "is_symlink", lambda self: self == p)
-    with pytest.raises(ValueError, match="cannot be a symlink"):
+    with raises(ValueError, match="cannot be a symlink"):
         load_manifest(p)
 
     # Undo monkeypatch before testing root escape
@@ -196,5 +207,20 @@ def test_load_manifest_version_and_symlink_checks(
     # Escape expected root
     outside_root = tmp_path / "other_dir"
     outside_root.mkdir()
-    with pytest.raises(ValueError, match="escapes expected root"):
+    with raises(ValueError, match="escapes expected root"):
         load_manifest(p, expected_root=outside_root)
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every ``test_*`` function of this module into ``suite``."""
+    register_namespace(
+        suite,
+        "ca-capability-analyzer/test_types_and_manifest",
+        globals(),
+    )
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

@@ -720,6 +720,10 @@ func selectPackageRoots(
 	// assurance evidence, an in-place edit of its own Rust BUILD front) is
 	// selected separately and without its dependents; see package_metadata.go
 	// and build_front_local.go. README.md is not package-local.
+	// A modification that left a non-regular file behind (git's "type
+	// changed", which the port reports as modified) is ordinary first, so
+	// the BUILD-front pass never clears it (change_kinds.go).
+	statuses = statuses.WithOrdinary(modifiedNonRegular(filtered, statuses, repoRoot))
 	statuses = statuses.WithClearedFronts(clearedBuildFronts(filtered, statuses, packages, repoRoot))
 	changed, local = gitdiff.ClassifyChangedFiles(filtered, packages, repoRoot, statuses)
 	// External native-acceptance specifications need a producer root as well
@@ -1694,6 +1698,12 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		return 1
 	}
+	// The one git every git question of this run uses: resolved once, as
+	// an absolute path with symlinks resolved, refused if it lies inside
+	// the repository, and run with an environment built from nothing
+	// (change_source.go, issue #22197). The zero value means "no
+	// trustworthy git": detection falls back and the validators fail.
+	hostGit := newHostGit(repoRoot)
 	basePackageHasher := hashPackage
 	hashPackage = func(pkg discovery.Package) (string, error) {
 		return hashPackageWithRepositoryInputs(pkg, repoRoot, basePackageHasher)
@@ -2016,14 +2026,15 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 
 		fmt.Printf("Discovered %d packages\n", len(packages))
 
-		// Step 5: Git-diff change detection (default mode).
-		// Git is the source of truth — no cache file needed for primary workflow.
+		// Step 5: Change detection (default mode), through the source-control
+		// port with the git adapter (change_source.go). Version control is the
+		// source of truth — no cache file needed for primary workflow.
 		if !*force {
 			// An empty diff and a failed diff are different answers (see
 			// GetChangedFilesWithStatus): an empty diff falls through the
 			// selection below to "nothing to build"; only a real failure
 			// (diffErr != nil, changedFiles == nil) takes the hash fallback.
-			changedFiles, statuses, diffErr := gitdiff.GetChangedFilesWithStatus(repoRoot, *diffBase)
+			changedFiles, statuses, diffErr := detectChanges(newChangeSource(hostGit, repoRoot, os.Stderr), repoRoot, *diffBase)
 			changeStatusesForPlan = statuses
 			changedFilesForPlan = changedFiles
 			if diffErr == nil {
@@ -2031,7 +2042,7 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 					fmt.Printf("Git diff: no files differ from %s\n", *diffBase)
 				}
 				if containsPath(changedFiles, gitdiff.CIWorkflowPath) {
-					ciChange := gitdiff.AnalyzeCIWorkflowChanges(repoRoot, *diffBase)
+					ciChange := gitdiff.AnalyzeCIWorkflowChanges(hostGit, repoRoot, *diffBase)
 					if ciChange.RequiresFullRebuild {
 						fmt.Println("Git diff: ci.yml changed in shared ways — keeping package-scoped PR selection")
 					} else {
@@ -2133,13 +2144,13 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 		buildErr := validator.ValidateBuildFilesAgainst(packages, knownPackages, graph)
 		orphanErr := validator.ValidateNoOrphanCrates(repoRoot)
 		packageRootErr := validator.ValidateNoOrphanPackageRoots(repoRoot)
-		artifactErr := validator.ValidateNoTrackedNodeModules(repoRoot)
+		artifactErr := validator.ValidateNoTrackedNodeModules(hostGit, repoRoot)
 		// Package-local metadata is selected without its dependents, so it
 		// must never be executed (internal/validator/metadata_exec.go).
-		metadataErr := validator.ValidateNoExecutedMetadata(repoRoot)
+		metadataErr := validator.ValidateNoExecutedMetadata(hostGit, repoRoot)
 		// A BUILD front edited in place is package-local only if selection
 		// can see who runs it (internal/validator/build_front_invocations.go).
-		frontErr := validator.ValidateBuildFrontInvocations(repoRoot, knownPackages)
+		frontErr := validator.ValidateBuildFrontInvocations(hostGit, repoRoot, knownPackages)
 		// BUILD files that run the shared negative-control checker must
 		// declare Python (internal/validator/negctl_python.go). Package-local
 		// BUILD edits never select this program's own tests, so the rule is

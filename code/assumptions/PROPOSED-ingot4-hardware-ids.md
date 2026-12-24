@@ -22,7 +22,7 @@ lists them, with the bucket each would take, in the unsigned file
 | `gate.rom.latency-zero` | gate | declared / floor | a (floor) |
 | `gate.reset.async-controls-state-independent` | gate | model / assumed | a |
 | `gate.single-clock-domain` | gate | model / assumed | a |
-| `tcb.hnl.from-netlist-correct` | gate | trust / assumed | c |
+| `tcb.hnl.from-netlist-correct` | gate | trust / assumed | c (partial evidence: tested, #22227) |
 | `tcb.hw-proof.control-faithful` | gate | trust / assumed | c |
 
 All nine are used: the sequential, reset, `from_netlist` and control ids by every SAT or sequential row,

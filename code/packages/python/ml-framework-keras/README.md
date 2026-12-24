@@ -131,5 +131,68 @@ model.compile(
 ## Running Tests
 
 ```bash
-mise exec -- uv run pytest tests/ -v --tb=short --cov=ml_framework_keras --cov-report=term-missing
+bash BUILD
 ```
+
+The Python BUILD expects its declared transitive source dependencies to be
+materialized; the repository Go build tool manages the dependency graph.
+
+## Bounded embedding model checks
+
+With a separately built trusted Warrant compiler, run from this package:
+
+```bash
+node tools/validate_embedding_model.mjs /path/to/warrant-compiler/dist/index.js
+node --experimental-test-coverage \
+  --test-coverage-include='**/tools/embedding_model_contract.mjs' \
+  tests/test_embedding_warrant.mjs /path/to/warrant-compiler/dist/index.js
+```
+
+Use the repository CI's pinned Node 22.23.5 for qualification. The runner pins
+six example identities, one claim, seed 20261213 and 128 samples. Its independent
+host routes upstream integer events into two row buckets. The all-zero faulty
+host must fail the named selected-row, negative-upstream, repeated-contribution
+and property oracles; unexpected errors cannot masquerade as those witnesses.
+No JSON report is printed until correct-host and faulty-host admission finish.
+
+The compiler path is explicit trusted development code. The pure admission
+helper receives model text and compiler functions without acquiring host I/O.
+The CLI reads the exact local model, imports the selected compiler and prints
+its report. Development tests own temporary fixtures/processes and clean them
+up; generated capability bindings, whole-dependency effect analysis and OS
+confinement for that boundary remain incomplete. The production runtime gains
+no grant through these tools.
+
+This model checks bounded scalar contributions, separately from Python
+Function behavior, shapes/index validation, ownership, optimizer training,
+binary64, SAT/typechecking or class-wide CWE absence. Python source is unchanged
+by this runner addition. Scoped helper coverage does not include CLI processes,
+compiler dependencies or the whole package. NN64 adopts these checks in the
+existing required model job with one locked compiler build and preserved Torch
+validation. Exact consumed inputs select the model-only job, and the new
+workflow guard runs through the required metadata portfolio catalogue. Local
+qualification and protected CI outcomes remain separate evidence. The independent
+model-job preflight uses an explicitly pinned Python3.13.17 setup; the guard
+checks the named unconditional setup and its ordering, not just version text.
+The admitted shared-job profile uses known plain action declarations and plain
+Node model steps, bounded independent Python binding preflights, and the exact
+normalization helper's single `NN60_WARRANT_COMPILER` environment shape. Other
+environment keys/paths/encodings remain rejected. This is source grammar
+compatibility, not execution of another model's helper. Quoted/flow/alias/merge
+action encodings fail closed.
+Python BUILD has no Node dependency.
+
+### Local composed model CI
+
+The reviewed local neural stack retains its Torch, Norm, NN58, NN59 and TF
+checks while adding this package's seven-result embedding model and admission
+suite. The Keras workflow observer admits only the two exact existing NN58
+compiler environment shapes beside the canonical Norm helper. Other environment
+keys, paths, headers and masked commands remain rejected; this is a bounded
+text profile, not a general YAML/shell engine or a sandbox.
+
+The actual merged Keras runtime tree, including the bounded huge-ID error fix,
+is preserved separately from this abstract integer model. Current local model
+checks do not establish Python source equivalence, SAT/typecheck/general CWE
+absence, hosted CI success, model quality or hardware performance. Public
+promotion and independent exact-head integration review remain separate gates.

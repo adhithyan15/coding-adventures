@@ -22,6 +22,11 @@
 //!      rebuild.
 //!
 //! The planted traps are POSIX shell scripts, so those tests are Unix-only.
+//! So are the FIFO tests: Windows has no `mkfifo`. Helpers that exist only to
+//! serve those tests carry the same `#[cfg(unix)]`, with the reason beside
+//! them, so a Windows build does not reject them as dead code. Helpers that
+//! a portable test can use stay portable and get a test that runs everywhere
+//! (see `bounded_entry_points_answer_in_full_when_nothing_blocks`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -44,10 +49,15 @@ const T: Duration = Duration::from_secs(30);
 // word and report only the missing object, so a test that wants to prove
 // *why* git failed also accepts stderr naming the object it dropped
 // (`failed_on_missing`).
+//
+// Unix-only, like the one test that reads them: the lazy-fetch trap is a
+// POSIX shell script installed as remote.origin.uploadpack.
+#[cfg(unix)]
 const FETCH_REFUSED: &[&str] = &["lazy fetching disabled", "not allowed"];
 
 /// Whether git's stderr shows it failed on the dropped object: a stated
-/// fetch refusal, or the dropped object's id.
+/// fetch refusal, or the dropped object's id. Unix-only with `FETCH_REFUSED`.
+#[cfg(unix)]
 fn failed_on_missing(stderr: &str, dropped: &str) -> bool {
     FETCH_REFUSED.iter().any(|reason| stderr.contains(reason)) || stderr.contains(dropped)
 }
@@ -662,6 +672,11 @@ impl Hostile {
         fs::write(path, body).unwrap();
     }
 
+    /// Whether the trap script ran since the last call. Unix-only: every
+    /// trap is a POSIX shell script (`#!/bin/sh`, mode 0755) that git starts
+    /// as a program, which native Windows cannot execute, so no test that
+    /// asks this runs there.
+    #[cfg(unix)]
     fn tripped(&self) -> bool {
         fs::remove_file(&self.marker).is_ok()
     }
@@ -695,6 +710,10 @@ impl Hostile {
         self
     }
 
+    /// A FIFO beside the repository, for the tests that make git block.
+    /// Unix-only: Windows has no `mkfifo`, so both tests that call this
+    /// (a config include that blocks git) are Unix-only too.
+    #[cfg(unix)]
     fn mkfifo(&self, name: &str) -> PathBuf {
         let fifo = self.root.join(name);
         let status = Command::new("mkfifo").arg(&fifo).status().unwrap();
@@ -922,7 +941,9 @@ fn no_diff_reads_the_working_tree() {
 // -- 4. No fetch ----------------------------------------------------------------------
 
 /// Makes h a partial clone whose upload-pack is the trap, drops one tree,
-/// and returns that tree's id.
+/// and returns that tree's id. Unix-only: the upload-pack is the POSIX shell
+/// trap, and both callers are Unix-only for that reason.
+#[cfg(unix)]
 fn partial_clone_with_trapped_upload_pack(h: &Hostile) -> String {
     let tree = h.git(&["rev-parse", "HEAD:code/packages/rust/demo"]);
     h.claim_partial_clone(&h.dir.to_string_lossy());
@@ -1311,28 +1332,57 @@ fn commit_graph_cannot_swap_a_commits_tree() {
 #[test]
 fn grafts_cannot_hide_committed_changes() {
     // .git/info/grafts rewrites a commit's parents for rev-parse, merge-base
-    // and diff alike. Giving the base the branch's first commit as a parent
-    // moves the merge base forward, and the three-dot diff drops that
-    // commit's changes (ci.yml included) while exiting 0.
+    // and diff alike. Moving the branch's first commit X under the base
+    // moves the merge base forward, and the three-dot diff drops X's
+    // changes (ci.yml included) while exiting 0.
+    //
+    //     honest:   P <- base <- X <- HEAD      grafted:   P <- X <- base
+    //                                                       P <- X <- HEAD
+    //
+    // X also gets base's own parent P, so the forged history stays a DAG.
+    // With `base X` alone, base and X were each other's ancestors and git's
+    // date-ordered merge-base walk answered by which second each commit
+    // landed in (see the lesson on grafts that make a cycle).
     let h = Hostile::new().ci_edit();
     let other = "code/packages/rust/other/x.txt";
     h.write(other, "x\n");
     h.git(&["add", "-A"]);
     h.git(&["commit", "-qm", "second package"]);
-    let graft = format!(
-        "{} {}\n",
-        h.git(&["rev-parse", "base"]),
-        h.git(&["rev-parse", "HEAD~1"])
+    let base = h.git(&["rev-parse", "base"]);
+    let p = h.git(&["rev-parse", "base~1"]);
+    let x = h.git(&["rev-parse", "HEAD~1"]);
+    let is_id = |id: &str| id.len() == 40 && id.bytes().all(|b| b.is_ascii_hexdigit());
+    assert!(
+        [&base, &p, &x].iter().all(|id| is_id(id)) && base != x && p != x && p != base,
+        "malformed graft trap: base {base:?}, P {p:?}, X {x:?}"
     );
+    let graft = format!("{base} {x}\n{x} {p}\n");
     h.write(".git/info/grafts", &graft);
-    let (out, ok) = h.plain(&["diff", "--name-only", "base...HEAD", "--"], &[]);
-    assert!(ok, "negative control");
-    assert_eq!(out, format!("{other}\n"), "negative control");
+    assert_eq!(
+        fs::read_to_string(h.dir.join(".git/info/grafts")).unwrap(),
+        graft
+    );
+    // Grafts are deprecated and a git may be built without them: decide
+    // from what this git did whether there is an attack to show.
+    let (parents, _) = h.plain(&["rev-list", "--parents", "-n", "1", "base"], &[]);
+    let trap_set = parents.trim() == format!("{base} {x}");
+    if trap_set {
+        let (out, ok) = h.plain(&["diff", "--name-only", "base...HEAD", "--"], &[]);
+        assert!(ok, "negative control");
+        assert_eq!(out, format!("{other}\n"), "negative control");
+    }
     assert_eq!(
         get_changed_files(&h.dir, "base"),
         vec![CI.to_string(), other.to_string()]
     );
     assert!(analyze_ci_workflow_changes(&h.dir, "base").requires_full_rebuild);
+    if !trap_set {
+        eprintln!(
+            "warning: this git ignores .git/info/grafts (base's parents: {:?}); \
+             the answers were checked, but no grafts attack could be shown",
+            parents.trim()
+        );
+    }
 }
 
 #[cfg(unix)]
@@ -1433,6 +1483,44 @@ fn missing_ci_workflow_blob_forces_a_full_rebuild() {
     assert!(get_changed_files(&h.dir, "base").contains(&CI.to_string()));
     assert!(get_file_diff(&h.dir, "base", CI, T).is_none());
     assert!(analyze_ci_workflow_changes(&h.dir, "base").requires_full_rebuild);
+}
+
+#[test]
+fn bounded_entry_points_answer_in_full_when_nothing_blocks() {
+    // The plain entry points are the bounded ones at DIFF_TIMEOUT. With
+    // nothing blocking, a bounded call must give the whole answer, not its
+    // timeout answer. The timeout answer is an empty change list and "full
+    // rebuild, every toolchain"; this repository changes two files and only
+    // ci.yml's setup-python pin, which is a python-only change, so the two
+    // answers are told apart. This runs on every platform; the FIFO tests
+    // below cover the timeout itself on Unix.
+    assert_eq!(DIFF_TIMEOUT, Duration::from_secs(30));
+    let h = Hostile::new();
+    let steps = |version: &str| {
+        format!("jobs:\n  a:\n    steps:\n      - uses: actions/setup-python@{version}\n")
+    };
+    h.write(CI, &steps("v5"));
+    h.git(&["add", "-A"]);
+    h.git(&["commit", "-qm", "ci base"]);
+    h.git(&["branch", "-f", "base"]);
+    h.write("code/packages/rust/demo/ci.txt", "three\n");
+    h.write(CI, &steps("v6"));
+    h.git(&["commit", "-qam", "python bump"]);
+
+    let files = get_changed_files_within(&h.dir, "base", DIFF_TIMEOUT);
+    assert_eq!(files, strings(&[CI, "code/packages/rust/demo/ci.txt"]));
+    assert_eq!(files, get_changed_files(&h.dir, "base"));
+    let change = analyze_ci_workflow_changes_within(&h.dir, "base", DIFF_TIMEOUT);
+    assert!(!change.requires_full_rebuild, "a python-only ci.yml change");
+    assert_eq!(
+        change.toolchains,
+        strings(&["python"]).into_iter().collect()
+    );
+    let plain = analyze_ci_workflow_changes(&h.dir, "base");
+    assert_eq!(
+        (plain.requires_full_rebuild, plain.toolchains),
+        (change.requires_full_rebuild, change.toolchains)
+    );
 }
 
 #[cfg(unix)]

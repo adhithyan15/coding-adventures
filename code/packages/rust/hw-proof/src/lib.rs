@@ -85,6 +85,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod adequacy;
 pub mod boundary;
 pub mod brick;
 pub mod capabilities;
@@ -98,6 +99,7 @@ pub(crate) mod induct;
 pub mod labels;
 pub mod limits;
 pub(crate) mod miter;
+pub mod mutant;
 pub mod mutate;
 pub mod prove;
 pub mod receipt;
@@ -105,7 +107,12 @@ pub mod refine;
 pub(crate) mod refine_prove;
 pub mod solve;
 pub mod system;
+pub mod vacuity;
 
+pub use adequacy::{
+    judge_mutant, justify, sample, ClaimDetector, Counts, Detector, Full, Justification,
+    JustifyCtx, KillMethod, LockstepCfg, MutantResult, Outcome, Quick, TargetReport,
+};
 pub use boundary::{
     check_async_controls, check_boundary, check_single_clock, BoundaryRefusal, BoundaryReport,
 };
@@ -115,9 +122,11 @@ pub use claim::{Claim, Kind, NativeIo, NativeOut, Pred, PredicateClaim, Spec, Sp
 pub use domain::{BvDomain, Concrete, DomainFault, Lanes, Symbolic, MAX_WIDTH};
 pub use error::{Code, Counterexample, Failure};
 pub use limits::Limits;
+pub use mutant::{apply as apply_mutant, mutants, Mutant};
 pub use mutate::Mutation;
 pub use prove::{
-    calibrate, obligation_cnf, prove, prove_system, Calibration, Report, RowEvidence, Uncommitted,
+    calibrate, obligation_aigs, obligation_cnf, prove, prove_system, Calibration, ObligationAig,
+    Report, RowEvidence, Uncommitted,
 };
 pub use receipt::{
     check, closure, compare, gen, rung_of, rungs, Closure, Generated, Job, Refusal, Row, RowKind,
@@ -128,3 +137,4 @@ pub use system::{
     ClockRun, Control, ControlScope, Form, NetlistSystem, Replay, SystemIdentity, SystemRules,
     Transition, TransitionParts, TransitionSystem,
 };
+pub use vacuity::{invariant_vacuity, lockstep, start_set, InvariantVacuity, LockstepResult};

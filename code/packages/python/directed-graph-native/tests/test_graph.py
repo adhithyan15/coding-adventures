@@ -7,7 +7,7 @@ the native extension is a valid drop-in replacement.
 
 from __future__ import annotations
 
-import pytest
+from coding_adventures_test_bootstrap import Suite, raises, register_namespace, run_main
 
 from directed_graph_native import (
     CycleError,
@@ -15,7 +15,6 @@ from directed_graph_native import (
     EdgeNotFoundError,
     NodeNotFoundError,
 )
-
 
 # ---------------------------------------------------------------------------
 # Node operations
@@ -43,7 +42,7 @@ class TestNodeOperations:
 
     def test_remove_nonexistent_node_raises(self):
         g = DirectedGraph()
-        with pytest.raises(NodeNotFoundError):
+        with raises(NodeNotFoundError):
             g.remove_node("X")
 
     def test_remove_node_cleans_up_edges(self):
@@ -109,12 +108,12 @@ class TestEdgeOperations:
         g = DirectedGraph()
         g.add_node("A")
         g.add_node("B")
-        with pytest.raises(EdgeNotFoundError):
+        with raises(EdgeNotFoundError):
             g.remove_edge("A", "B")
 
     def test_self_loop_raises(self):
         g = DirectedGraph()
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             g.add_edge("A", "A")
 
     def test_edges_returns_sorted_list(self):
@@ -147,12 +146,12 @@ class TestNeighborQueries:
 
     def test_predecessors_nonexistent_raises(self):
         g = DirectedGraph()
-        with pytest.raises(NodeNotFoundError):
+        with raises(NodeNotFoundError):
             g.predecessors("X")
 
     def test_successors_nonexistent_raises(self):
         g = DirectedGraph()
-        with pytest.raises(NodeNotFoundError):
+        with raises(NodeNotFoundError):
             g.successors("X")
 
 
@@ -187,7 +186,7 @@ class TestTopologicalSort:
         g.add_edge("A", "B")
         g.add_edge("B", "C")
         g.add_edge("C", "A")
-        with pytest.raises(CycleError):
+        with raises(CycleError):
             g.topological_sort()
 
     def test_empty_graph(self):
@@ -253,7 +252,7 @@ class TestTransitiveClosure:
 
     def test_nonexistent_node_raises(self):
         g = DirectedGraph()
-        with pytest.raises(NodeNotFoundError):
+        with raises(NodeNotFoundError):
             g.transitive_closure("X")
 
 
@@ -331,7 +330,7 @@ class TestIndependentGroups:
         g = DirectedGraph()
         g.add_edge("A", "B")
         g.add_edge("B", "A")
-        with pytest.raises(CycleError):
+        with raises(CycleError):
             g.independent_groups()
 
     def test_empty_graph(self):
@@ -351,3 +350,14 @@ class TestRepr:
         r = repr(g)
         assert "DirectedGraph" in r
         assert "nodes=2" in r
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every test in this module into ``suite``."""
+    register_namespace(suite, "directed-graph-native", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

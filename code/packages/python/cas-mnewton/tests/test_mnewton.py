@@ -28,7 +28,13 @@ from __future__ import annotations
 
 import math
 
-import pytest
+from coding_adventures_test_bootstrap import (
+    Suite,
+    approx,
+    raises,
+    register_namespace,
+    run_main,
+)
 from symbolic_ir import (
     POW,
     SIN,
@@ -93,7 +99,7 @@ def test_ir_to_float_float() -> None:
 
 def test_ir_to_float_rational() -> None:
     val = _ir_to_float(IRRational(1, 2))
-    assert val == pytest.approx(0.5)
+    assert val == approx(0.5)
 
 
 def test_ir_to_float_symbol_returns_none() -> None:
@@ -191,7 +197,7 @@ def test_x0_exactly_at_root() -> None:
     f = IRApply(SUB, (_X, IRInteger(5)))
     result = vm.eval(mnewton_apply(f, _X, IRFloat(5.0)))
     assert isinstance(result, IRFloat)
-    assert result.value == pytest.approx(5.0)
+    assert result.value == approx(5.0)
 
 
 def test_x0_as_irinteger() -> None:
@@ -323,5 +329,16 @@ def test_mnewton_error_raised_for_zero_derivative() -> None:
     vm = make_vm()
     # f = x^2 - 1; f'(0) = 0; f(0) = -1 (not a root)
     f = IRApply(SUB, (IRApply(POW, (_X, IRInteger(2))), IRInteger(1)))
-    with pytest.raises(MNewtonError):
+    with raises(MNewtonError):
         mnewton_solve(f, _X, IRFloat(0.0), vm.eval, _diff)
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all mnewton tests into ``suite``."""
+    register_namespace(suite, "mnewton", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
