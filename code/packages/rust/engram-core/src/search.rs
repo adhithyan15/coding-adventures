@@ -6679,6 +6679,21 @@ mod tests {
     }
 
     #[test]
+    fn a_current_deck_name_with_a_wildcard_is_still_a_glob() {
+        let state = AppState {
+            decks: vec![deck("one", "Week*"), deck("two", "Weekend")],
+            cards: vec![card("a", "one", "a", "a"), card("b", "two", "b", "b")],
+            ..AppState::default()
+        };
+        let context = SearchContext {
+            current_deck_id: Some("one"),
+            ..SearchContext::default()
+        };
+        let results = search_cards_with_context(&state, "deck:current", NOW, context).unwrap();
+        assert_eq!(results.len(), 2);
+    }
+
+    #[test]
     fn unset_fields_are_counted_without_being_listed() {
         let state = state();
         let metadata = SearchMetadata::from_state_with_context(&state, SearchContext::default());
