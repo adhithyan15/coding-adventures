@@ -252,6 +252,25 @@ class SourceListTests(unittest.TestCase):
         self.extending("../base.json")
         self.assert_refused("cycle")
 
+    # A backslash is an ordinary character in a Linux file name and a path
+    # separator to tsc, so the two would disagree about which file is listed.
+    @unittest.skipIf(os.name == "nt", "a backslash is a separator on Windows")
+    def test_a_listed_name_that_tsc_would_read_as_another_path_fails(self) -> None:
+        name = "src/x\\..\\..\\evil.ts"
+        self.write(name)
+        self.config({"files": [*LISTED, name]})
+        self.assert_refused("plain paths", "evil.ts")
+
+    def test_a_symlinked_tsconfig_fails(self) -> None:
+        config = self.package / "tsconfig.json"
+        config.rename(self.package / "real.json")
+        self.link("tsconfig.json", self.package / "real.json")
+        self.assert_refused("tsconfig.json", "symlink")
+
+    def test_a_tsconfig_outside_any_repository_fails(self) -> None:
+        (self.repo / ".git").rename(self.scratch / "moved-git")
+        self.assert_refused("outside the repository")
+
 
 class FakeFiles:
     """``PackageFiles`` held in memory, so the rules run with no disk."""
@@ -259,8 +278,10 @@ class FakeFiles:
     def __init__(self, configs: dict[str, object], entries: list[str],
                  links: tuple[str, ...] = (), unreadable: bool = False) -> None:
         self.configs, self.entries, self.links, self.unreadable = configs, entries, links, unreadable
+        self.reads: list[str] = []
 
     def read_config(self, relative: str) -> str:
+        self.reads.append(relative)
         if relative not in self.configs:
             raise FileNotFoundError(relative)
         return json.dumps(self.configs[relative])
@@ -316,6 +337,64 @@ class RuleTests(unittest.TestCase):
         status, out = self.verdict(FakeFiles(configs, LISTED))
         self.assertEqual(status, 1)
         self.assertIn("too long", out)
+
+    def listing(self, *extra: str) -> FakeFiles:
+        return FakeFiles({"tsconfig.json": {"files": [*LISTED, *extra]}}, [*LISTED, *extra])
+
+    def test_only_plain_paths_may_be_listed(self) -> None:
+        for name in ("src/x\\..\\..\\evil.ts", "src\\a.ts", "src/./b.ts", "src//b.ts",
+                     "src/b.ts/", "src/", "src/c:b.ts"):
+            with self.subTest(name=name):
+                status, out = self.verdict(self.listing(name))
+                self.assertEqual(status, 1)
+                self.assertIn("plain paths", out)
+        self.assertEqual(self.verdict(self.listing("src/.hidden/b..c.ts"))[0], 0)
+
+    def test_a_fanned_out_extends_reads_each_config_once(self) -> None:
+        # Without a memory of what was checked this is 3 to the tenth reads.
+        configs: dict[str, object] = {f"c{i}.json": {"extends": [f"./c{i + 1}.json"] * 3}
+                                      for i in range(10)}
+        configs["c10.json"] = {}
+        configs["tsconfig.json"] = {"extends": "./c0.json", "files": LISTED}
+        files = FakeFiles(configs, LISTED)
+        self.assertEqual(self.verdict(files)[0], 0)
+        self.assertEqual(sorted(files.reads), sorted(configs))
+
+    def test_the_number_of_configs_is_bounded(self) -> None:
+        names = [f"./c{i}.json" for i in range(40)]
+        configs: dict[str, object] = {name[2:]: {} for name in names}
+        configs["tsconfig.json"] = {"extends": names, "files": LISTED}
+        files = FakeFiles(configs, LISTED)
+        status, out = self.verdict(files)
+        self.assertEqual(status, 1)
+        self.assertIn("more than 32 configs", out)
+        self.assertEqual(len(files.reads), 32)
+
+    def test_duplicates_are_counted_in_one_pass(self) -> None:
+        class NoRescan(list):
+            def count(self, value: object) -> int:
+                raise AssertionError("list.count rescans the whole list per entry")
+
+        data = {"files": NoRescan([*LISTED, "src/a.ts"])}
+        with mock.patch.object(core.json, "loads", return_value=data):
+            status, out = self.verdict(FakeFiles({"tsconfig.json": {}}, LISTED))
+        self.assertEqual(status, 1)
+        self.assertIn("lists a file twice: 'src/a.ts'", out)
+
+    def test_an_echoed_value_is_bounded_and_still_escaped(self) -> None:
+        for value in ("\n##[error]" * 10_000, [["x" * 10_000]]):
+            with self.subTest(kind=type(value).__name__):
+                files = FakeFiles({"tsconfig.json": {"extends": value, "files": LISTED}}, LISTED)
+                status, out = self.verdict(files)
+                self.assertEqual(status, 1)
+                self.assertLess(len(out), 500)
+                self.assertNotIn("##[", out)
+
+    def test_extends_may_not_contain_a_colon(self) -> None:
+        configs = {"tsconfig.json": {"extends": "./c:base.json", "files": LISTED}, "c:base.json": {}}
+        status, out = self.verdict(FakeFiles(configs, LISTED))
+        self.assertEqual(status, 1)
+        self.assertIn("relative", out)
 
 
 if __name__ == "__main__":

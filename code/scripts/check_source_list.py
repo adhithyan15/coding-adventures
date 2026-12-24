@@ -74,11 +74,13 @@ class DiskPackage:
 
     def read_config(self, relative: str) -> str:
         path = self.package / relative
-        if relative != CONFIG:
-            # Compare real locations, so neither "../.." nor a symlink leaves.
-            root = self.repository()
-            if root is None or not Path(os.path.realpath(path)).is_relative_to(root):
-                raise SourceListError(f"{shown(relative)} is outside the repository")
+        # The package's own config must be a real file, like its sources.
+        if relative == CONFIG and is_link(path):
+            raise SourceListError(f"{shown(relative)} must not be a symlink")
+        # Compare real locations, so neither "../.." nor a symlink leaves.
+        root = self.repository()
+        if root is None or not Path(os.path.realpath(path)).is_relative_to(root):
+            raise SourceListError(f"{shown(relative)} is outside the repository")
         # Opening a FIFO would hang the build.
         if path.exists() and not path.is_file():
             raise SourceListError(f"{shown(relative)} is not a regular file")
