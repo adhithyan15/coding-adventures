@@ -545,6 +545,25 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     entryShape: "bullet",
   },
 
+  // D21l histories retain their existing section order while adopting the
+  // repository's sharded-changelog standard. Only the generator is newest-first;
+  // native tool integration notes were appended to their complete prior history.
+  {
+    path: "code/packages/typescript/capability-ts-generator/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/programs/dotnet/build-tool-csharp/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: false,
+  },
+  {
+    path: "code/programs/swift/build-tool/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: false,
+  },
+
   // Chief of Staff and Vault changelogs, migrated as one batch so parallel
   // Chief of Staff PRs add separate shard files instead of colliding on the one
   // "next bullet goes here" line under `## Unreleased`. Every document is a
