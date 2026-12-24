@@ -50,7 +50,7 @@
 
 import { LabeledDirectedGraph } from "@coding-adventures/directed-graph";
 import { DFA } from "./dfa.js";
-import { transitionKey } from "./types.js";
+import { assertNoNul, splitTransitionKey, transitionKey } from "./types.js";
 
 // === Epsilon Sentinel ===
 //
@@ -143,6 +143,8 @@ export class NFA {
     if (states.size === 0) {
       throw new Error("States set must be non-empty");
     }
+    assertNoNul("State", states);
+    assertNoNul("Alphabet symbol", alphabet);
     if (alphabet.has(EPSILON)) {
       throw new Error(
         "Alphabet must not contain the empty string (reserved for epsilon)",
@@ -163,9 +165,7 @@ export class NFA {
 
     // Validate transitions
     for (const [key, targets] of transitions) {
-      const sep = key.indexOf("\0");
-      const source = key.substring(0, sep);
-      const event = key.substring(sep + 1);
+      const [source, event] = splitTransitionKey(key);
 
       if (!states.has(source)) {
         throw new Error(
@@ -204,9 +204,7 @@ export class NFA {
       this._graph.addNode(state);
     }
     for (const [key, targets] of transitions) {
-      const sep = key.indexOf("\0");
-      const source = key.substring(0, sep);
-      const event = key.substring(sep + 1);
+      const [source, event] = splitTransitionKey(key);
       const label = event !== EPSILON ? event : EPSILON;
       for (const target of targets) {
         this._graph.addEdge(source, target, label);
@@ -546,9 +544,7 @@ export class NFA {
     );
 
     for (const [key, targets] of sortedEntries) {
-      const sep = key.indexOf("\0");
-      const source = key.substring(0, sep);
-      const event = key.substring(sep + 1);
+      const [source, event] = splitTransitionKey(key);
       const label = event === EPSILON ? "\u03B5" : event;
       for (const target of [...targets].sort()) {
         const edgeKey = `${source}\0${target}`;

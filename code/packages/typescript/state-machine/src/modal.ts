@@ -42,6 +42,7 @@
 
 import { LabeledDirectedGraph } from "@coding-adventures/directed-graph";
 import { DFA } from "./dfa.js";
+import { assertNoNul, splitTransitionKey } from "./types.js";
 
 /**
  * Record of a mode switch event.
@@ -115,6 +116,7 @@ export class ModalStateMachine {
     if (modes.size === 0) {
       throw new Error("At least one mode must be provided");
     }
+    assertNoNul("Mode", modes.keys());
     if (!modes.has(initialMode)) {
       throw new Error(
         `Initial mode '${initialMode}' is not in the modes map`,
@@ -123,8 +125,7 @@ export class ModalStateMachine {
 
     // Validate mode transitions
     for (const [key, toMode] of modeTransitions) {
-      const sep = key.indexOf("\0");
-      const fromMode = key.substring(0, sep);
+      const [fromMode] = splitTransitionKey(key);
       if (!modes.has(fromMode)) {
         throw new Error(
           `Mode transition source '${fromMode}' is not a valid mode`,
@@ -150,9 +151,7 @@ export class ModalStateMachine {
       this._modeGraph.addNode(mode);
     }
     for (const [key, toMode] of modeTransitions) {
-      const sep = key.indexOf("\0");
-      const fromMode = key.substring(0, sep);
-      const trigger = key.substring(sep + 1);
+      const [fromMode, trigger] = splitTransitionKey(key);
       this._modeGraph.addEdge(fromMode, toMode, trigger);
     }
 

@@ -45,6 +45,8 @@
  * @module pda
  */
 
+import { assertNoNul } from "./types.js";
+
 /**
  * A single transition rule for a pushdown automaton.
  *
@@ -192,6 +194,10 @@ export class PushdownAutomaton {
     if (states.size === 0) {
       throw new Error("States set must be non-empty");
     }
+    // NUL is refused in every name, as in the other machines.
+    assertNoNul("State", states);
+    assertNoNul("Input symbol", inputAlphabet);
+    assertNoNul("Stack symbol", stackAlphabet);
     if (!states.has(initial)) {
       throw new Error(
         `Initial state '${initial}' is not in the states set`,

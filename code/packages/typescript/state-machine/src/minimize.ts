@@ -43,7 +43,7 @@
 
 import { DFA } from "./dfa.js";
 import { stateSetName } from "./nfa.js";
-import { transitionKey } from "./types.js";
+import { splitTransitionKey, transitionKey } from "./types.js";
 
 /**
  * Minimize a DFA using Hopcroft's algorithm.
@@ -79,8 +79,7 @@ export function minimize(dfa: DFA): DFA {
   // Filter transitions to only reachable states
   const transitions = new Map<string, string>();
   for (const [key, target] of dfa.transitions) {
-    const sep = key.indexOf("\0");
-    const source = key.substring(0, sep);
+    const [source] = splitTransitionKey(key);
     if (reachable.has(source) && reachable.has(target)) {
       transitions.set(key, target);
     }
