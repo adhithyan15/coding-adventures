@@ -20,10 +20,7 @@ mod support;
 use safex_lang::safex_vm::ir::{NodeId, NodeKind, Pattern};
 use safex_lang::{compile_with, lower_ir, Modules, Options, Parameters};
 use safex_std::{lock, BuiltIn, CompiledPattern, StdLoader, BUILT_INS};
-use support::{
-    accepts, exhaustive, explains_clean, generate, linear,
-    oracles, whole, Rng,
-};
+use support::{accepts, exhaustive, explains_clean, generate, linear, oracles, whole, Rng};
 
 type Oracle = fn(&str) -> bool;
 
