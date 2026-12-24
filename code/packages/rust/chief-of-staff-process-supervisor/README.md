@@ -83,12 +83,22 @@ channel fail to launch, with `ChannelsNeedBroker`, unless brokers are
 configured. The orchestrator always sets it, because the daemon serves no
 channel operation itself.
 
+A broker that misses its ready deadline (its ready timeout, capped by the
+host's bootstrap timeout), sends a wrong `Ready` or exits is a launch failure:
+a later `inspect` returns `BrokerLaunch`, `launch_failed` says so, and both
+processes are killed and reaped. Only a broker that cannot be started at all
+fails `start` itself.
+
 ```text
 start(host)
   ├─ BrokerBusy?      an old relay for this agent has not finished: retry later
   ├─ abandon_pending  the agent's pending reservations (no old broker can commit now)
-  ├─ launch broker    verified binary, the agent's keys on 3..3+n, Ready checked
-  └─ spawn host       its Receive/Publish/Acknowledge go to the broker's relay
+  ├─ spawn broker     verified binary, the agent's keys on 3..3+n
+  ├─ spawn host       its Receive/Publish/Acknowledge go to the broker's relay
+  └─ start relay      and return: nothing above waits for either process
+later, off the caller's thread
+  relay thread        Bootstrap ─▶ Ready, checked
+  host pump           waits for that verdict, then offers the host its channel
 
 host ends   ─▶ broker killed, reaped, relay stopped
 broker ends ─▶ host ended (inspect returns ProcessSupervisorError::Broker once)
