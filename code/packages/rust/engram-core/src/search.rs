@@ -92,9 +92,15 @@ const MAX_QUERY_BYTES: usize = 256 * 1024;
 /// The most search terms in one query. Every term is tried against every card.
 const MAX_QUERY_TERMS: usize = 1_000;
 
-/// The most instructions all the patterns of one search may hold together,
-/// about 24 MiB. The regex engine caps each pattern at 200,000, which does not
-/// stop a query from holding a thousand such patterns.
+/// The most instructions all the patterns of one search may hold together. The
+/// regex engine caps each pattern at 200,000, which does not stop a query from
+/// holding a thousand such patterns.
+///
+/// This counts program *length*, not bytes allocated: at 24 bytes or so an
+/// instruction it is some 24 MiB of instructions, but a program's vectors may
+/// have spare capacity. The total is also checked only after each pattern has
+/// been built, so one more pattern (itself capped) can exist for a moment. Real
+/// memory can therefore exceed that figure, by a bounded amount.
 const MAX_SEARCH_PROGRAM_SIZE: usize = 1_000_000;
 
 /// The most character-class ranges all the patterns of one search may hold
@@ -196,36 +202,31 @@ impl UserPatterns {
         Ok(regex)
     }
 
-    /// Compile every pattern that matching `kind` will ask for. Each arm mirrors
-    /// the matching function of that kind of clause.
+    /// Compile every pattern that matching `kind` will ask for, and keep it in
+    /// the clause. Each arm mirrors the matching function of that kind of
+    /// clause.
     fn prepare(&self, kind: &mut SearchClauseKind, token: &str) -> Result<(), SearchError> {
         match kind {
             SearchClauseKind::Text(filter) => self.prepare_text(filter),
             SearchClauseKind::Field(filter) => {
-                self.prepare_name(&filter.name_pattern, token)?;
+                self.prepare_name(&mut filter.name_pattern, token)?;
                 match &mut filter.value_pattern {
-                    FieldValuePattern::Wildcard(expected) => {
-                        self.prepare_name(expected, token)?;
-                        match decoded_html_entity_pattern(expected) {
-                            Some(decoded) => {
-                                self.prepare_name(&standard_search_fold(&decoded), token)
-                            }
-                            None => Ok(()),
-                        }
-                    }
+                    FieldValuePattern::Wildcard(forms) => forms
+                        .iter_mut()
+                        .try_for_each(|form| self.prepare_name(form, token)),
                     FieldValuePattern::Text(filter) => self.prepare_text(filter),
                     _ => Ok(()),
                 }
             }
-            SearchClauseKind::CardTemplate(term)
+            SearchClauseKind::CardTemplate(term, _)
             | SearchClauseKind::Deck(term)
             | SearchClauseKind::Preset(term)
             | SearchClauseKind::NoteType(term) => self.prepare_name(term, token),
-            SearchClauseKind::Tag(TagFilter::Hierarchical(tag)) if tag != "*" => {
+            SearchClauseKind::Tag(TagFilter::Hierarchical(tag)) if tag.pattern != "*" => {
                 self.prepare_name(tag, token)
             }
             SearchClauseKind::Tag(TagFilter::NoCombining(pattern)) => {
-                self.prepare_name(&normalize_no_combining(pattern), token)
+                self.prepare_name(pattern, token)
             }
             SearchClauseKind::Tag(TagFilter::Regex(filter)) => self.prepare_text(filter),
             _ => Ok(()),
@@ -233,65 +234,67 @@ impl UserPatterns {
     }
 
     /// A `*`/`_` pattern that must cover the whole of a name or value.
-    fn prepare_name(&self, pattern: &str, token: &str) -> Result<(), SearchError> {
-        if contains_search_wildcard(pattern) {
-            self.compile(anchored_source(pattern), false, INVALID_PATTERN, token)?;
+    fn prepare_name(&self, term: &mut PlainTerm, token: &str) -> Result<(), SearchError> {
+        if term.literal.is_none() {
+            let source = anchored_source(&term.pattern);
+            term.regex = Some(self.compile(source, false, INVALID_PATTERN, token)?);
         }
         Ok(())
     }
 
+    /// Decode, fold and compile the forms of a text term, so that matching a
+    /// card does no work on the pattern.
     fn prepare_text(&self, filter: &mut TextFilter) -> Result<(), SearchError> {
         let token = filter.token.as_str();
-        let decoded = decoded_html_entity_pattern(&filter.pattern);
-        // The forms of the pattern that are searched for as substrings.
+        // The pattern as typed and, if it holds entities, decoded.
+        let written = || {
+            let decoded = decoded_html_entity_pattern(&filter.pattern);
+            std::iter::once(filter.pattern.clone()).chain(decoded)
+        };
+        // The forms that are searched for as substrings.
         let contained: Vec<String> = match filter.mode {
             TextMatchMode::Regex => {
                 let source = filter.pattern.clone();
                 filter.regex =
                     Some(self.compile(source, true, "invalid regular expression", token)?);
-                Vec::new()
+                return Ok(());
             }
             TextMatchMode::WholeWord => {
                 let what = "invalid whole-word search pattern";
                 let source = whole_word_source(&filter.pattern);
                 filter.regex = Some(self.compile(source, true, what, token)?);
-                if let Some(decoded) = decoded {
-                    self.compile(whole_word_source(&decoded), true, what, token)?;
+                for decoded in written().skip(1) {
+                    let regex = self.compile(whole_word_source(&decoded), true, what, token)?;
+                    filter.forms.push(PlainTerm {
+                        literal: None,
+                        regex: Some(regex),
+                        pattern: decoded,
+                    });
                 }
-                Vec::new()
+                return Ok(());
             }
-            TextMatchMode::Contains | TextMatchMode::StripCloze => {
-                [Some(&filter.pattern), decoded.as_ref()]
-                    .into_iter()
-                    .flatten()
-                    .map(|pattern| standard_search_fold(pattern))
-                    .collect()
-            }
-            TextMatchMode::NoCombining => [Some(&filter.pattern), decoded.as_ref()]
-                .into_iter()
-                .flatten()
-                .map(|pattern| normalize_no_combining(pattern))
+            TextMatchMode::Contains | TextMatchMode::StripCloze => written()
+                .map(|pattern| standard_search_fold(&pattern))
+                .collect(),
+            TextMatchMode::NoCombining => written()
+                .map(|pattern| normalize_no_combining(&pattern))
                 .collect(),
         };
-        for pattern in contained.iter().filter(|p| contains_search_wildcard(p)) {
-            let source = search_pattern_regex_source(pattern, WildcardScope::Text);
-            self.compile(source, false, INVALID_PATTERN, token)?;
+        for pattern in contained {
+            let mut term = PlainTerm::new(pattern);
+            if term.literal.is_none() {
+                let source = search_pattern_regex_source(&term.pattern, WildcardScope::Text);
+                term.regex = Some(self.compile(source, false, INVALID_PATTERN, token)?);
+            }
+            filter.forms.push(term);
         }
         Ok(())
     }
 
     /// Grant the share of one card to the match budget: once, before any term
-    /// reads it. `texts` are the values a term may be matched against.
-    fn offer<'a>(&self, texts: impl Iterator<Item = &'a str>) {
-        // One candidate for the card itself.
-        let (candidates, bytes) = texts.fold((1u64, 0u64), |(candidates, bytes), text| {
-            (candidates + 1, bytes.saturating_add(text.len() as u64))
-        });
-        self.budget.borrow_mut().grant(
-            SEARCH_MATCH_UNITS_PER_CANDIDATE
-                .saturating_mul(candidates)
-                .saturating_add(SEARCH_MATCH_UNITS_PER_BYTE.saturating_mul(bytes)),
-        );
+    /// reads it.
+    fn offer(&self, texts: CardTexts<impl Iterator<Item = impl AsRef<str>>>) {
+        self.budget.borrow_mut().grant(card_grant(texts));
     }
 
     fn failed(&self) -> bool {
@@ -318,10 +321,10 @@ impl UserPatterns {
         })
     }
 
-    /// [`is_match`](Self::is_match) for a pattern source built from a search
-    /// term, which `term` names in errors. A typed term's pattern is already
-    /// compiled; one made from the collection, for `deck:current`, is compiled
-    /// here.
+    /// [`is_match`](Self::is_match) for a pattern source built from the
+    /// collection, for `deck:current`, which `term` names in errors. It is
+    /// compiled here; what the user typed is compiled by
+    /// [`prepare`](Self::prepare).
     fn source_is_match(
         &self,
         source: String,
@@ -367,11 +370,12 @@ enum SearchClauseKind {
     DeckId(IdFilter),
     NoteTypeId(IdFilter),
     Duplicate(DuplicateFilter),
-    CardTemplate(String),
-    Deck(String),
+    /// The term, and the zero-based template ordinal it names, if a number.
+    CardTemplate(PlainTerm, Option<u32>),
+    Deck(PlainTerm),
     CurrentDeck,
-    Preset(String),
-    NoteType(String),
+    Preset(PlainTerm),
+    NoteType(PlainTerm),
     Tag(TagFilter),
     State(CardSearchState),
     Flag(FlagFilter),
@@ -395,6 +399,38 @@ enum SearchExpr {
     Not(Box<SearchExpr>),
 }
 
+/// A plain (not `re:`) pattern, prepared once so that trying it against a card
+/// costs nothing that grows with the pattern but the comparison itself.
+///
+/// `pattern` is already folded. It is either a `*`/`_` glob, run by `regex`, or
+/// a literal, whose unescaped text is `literal`:
+///
+/// ```text
+///   pattern   literal        regex (set by UserPatterns::prepare)
+///   a\*b      Some("a*b")    None
+///   a*b       None           Some(program)
+/// ```
+///
+/// A glob made from the collection (`deck:current`) is not prepared; it is
+/// compiled when it is first tried.
+#[derive(Clone, Debug)]
+struct PlainTerm {
+    pattern: String,
+    literal: Option<String>,
+    regex: Option<Rc<Regex>>,
+}
+
+impl PlainTerm {
+    fn new(pattern: String) -> Self {
+        let literal = (!contains_search_wildcard(&pattern)).then(|| search_literal_text(&pattern));
+        PlainTerm {
+            pattern,
+            literal,
+            regex: None,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 struct TextFilter {
     pattern: String,
@@ -403,6 +439,9 @@ struct TextFilter {
     token: String,
     /// Set for the `w` and `re` modes by [`UserPatterns::prepare`].
     regex: Option<Rc<Regex>>,
+    /// Also set by [`UserPatterns::prepare`]: the substrings to look for (`w`:
+    /// only the entity-decoded whole word, if the pattern holds entities).
+    forms: Vec<PlainTerm>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -484,6 +523,7 @@ struct CardCustomDataStringFilter {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct DuplicateFilter {
     note_type_id: IdFilter,
+    /// Already rendered as [`duplicate_search_text`] renders a note's field.
     first_field: String,
 }
 
@@ -505,7 +545,7 @@ struct IdFilter {
 
 #[derive(Clone, Debug)]
 struct FieldFilter {
-    name_pattern: String,
+    name_pattern: PlainTerm,
     value_pattern: FieldValuePattern,
 }
 
@@ -513,15 +553,17 @@ struct FieldFilter {
 enum FieldValuePattern {
     Any,
     NonEmpty,
-    Exact(String),
-    Wildcard(String),
+    /// The folded value and, if it holds entities, the decoded one.
+    Exact(Vec<String>),
+    Wildcard(Vec<PlainTerm>),
     Text(TextFilter),
 }
 
 #[derive(Clone, Debug)]
 enum TagFilter {
-    Hierarchical(String),
-    NoCombining(String),
+    Hierarchical(PlainTerm),
+    /// Normalised by [`normalize_no_combining`].
+    NoCombining(PlainTerm),
     Regex(TextFilter),
 }
 
@@ -751,22 +793,31 @@ impl<'a> SearchMetadata<'a> {
     }
 }
 
-/// The texts of a card that a term may be matched against: its two sides, and
-/// its note's fields, tags and preserved Anki sort field. A field of the note
-/// type that the note has no value for is matched as an empty text, so it is
-/// listed too.
+/// The texts of a card that a term may be matched against.
+///
+/// A field of the note type that the note has no value for is matched as an
+/// empty text. A note type may have a great many fields, so those are counted
+/// rather than listed: nothing here costs time for a field the note lacks.
+struct CardTexts<I> {
+    texts: I,
+    /// How many further, empty, texts there are.
+    empty: usize,
+}
+
+/// The card's two sides, its note's fields, tags and preserved Anki sort field,
+/// and the number of its unset fields.
 fn card_texts<'a>(
     card: &'a Card,
     note: Option<&'a Note>,
     note_type: Option<&NoteType>,
     metadata: &SearchMetadata<'a>,
-) -> impl Iterator<Item = &'a str> {
+) -> CardTexts<impl Iterator<Item = &'a str>> {
     let unset_fields = note.map_or(0, |note| {
         note_type.map_or(0, |note_type| {
             note_type.fields.len().saturating_sub(note.fields.len())
         })
     });
-    [card.front.as_str(), card.back.as_str()]
+    let texts = [card.front.as_str(), card.back.as_str()]
         .into_iter()
         .chain(note.into_iter().flat_map(|note| {
             note.fields
@@ -774,8 +825,29 @@ fn card_texts<'a>(
                 .map(|field| field.value.as_str())
                 .chain(note.tags.iter().map(String::as_str))
         }))
-        .chain(std::iter::repeat_n("", unset_fields))
-        .chain(note.and_then(|note| preserved_anki_sort_field(note, metadata)))
+        .chain(note.and_then(|note| preserved_anki_sort_field(note, metadata)));
+    CardTexts {
+        texts,
+        empty: unset_fields,
+    }
+}
+
+/// The match units one card adds to a search's budget: a share for the card
+/// itself and each of its texts, and one for each byte of those texts.
+fn card_grant(card: CardTexts<impl Iterator<Item = impl AsRef<str>>>) -> u64 {
+    // One candidate for the card itself, and one for each empty text.
+    let (candidates, bytes) = card.texts.fold(
+        (1u64.saturating_add(card.empty as u64), 0u64),
+        |(candidates, bytes), text| {
+            (
+                candidates.saturating_add(1),
+                bytes.saturating_add(text.as_ref().len() as u64),
+            )
+        },
+    );
+    SEARCH_MATCH_UNITS_PER_CANDIDATE
+        .saturating_mul(candidates)
+        .saturating_add(SEARCH_MATCH_UNITS_PER_BYTE.saturating_mul(bytes))
 }
 
 /// Parse a query and compile every pattern typed in it.
@@ -1168,9 +1240,15 @@ fn parse_keyed_clause(
         "dupe" => parse_duplicate_filter(token, value).map(SearchClauseKind::Duplicate),
         "card" | "template" | "cardtemplate" | "card_template" | "card-template" => {
             require_keyed_filter_value(token, value)?;
-            Ok(SearchClauseKind::CardTemplate(standard_search_fold(
-                &unescape_search_pattern(token, value)?,
-            )))
+            let term = standard_search_fold(&unescape_search_pattern(token, value)?);
+            let ordinal = term
+                .parse::<u32>()
+                .ok()
+                .map(|ordinal| ordinal.saturating_sub(1));
+            Ok(SearchClauseKind::CardTemplate(
+                PlainTerm::new(term),
+                ordinal,
+            ))
         }
         "deck" => {
             require_keyed_filter_value(token, value)?;
@@ -1178,19 +1256,19 @@ fn parse_keyed_clause(
             if term == "current" {
                 Ok(SearchClauseKind::CurrentDeck)
             } else {
-                Ok(SearchClauseKind::Deck(term))
+                Ok(SearchClauseKind::Deck(PlainTerm::new(term)))
             }
         }
         "preset" => {
             require_keyed_filter_value(token, value)?;
-            Ok(SearchClauseKind::Preset(standard_search_fold(
-                &unescape_search_pattern(token, value)?,
+            Ok(SearchClauseKind::Preset(PlainTerm::new(
+                standard_search_fold(&unescape_search_pattern(token, value)?),
             )))
         }
         "note" | "notetype" | "note_type" | "note-type" => {
             require_keyed_filter_value(token, value)?;
-            Ok(SearchClauseKind::NoteType(standard_search_fold(
-                &unescape_search_pattern(token, value)?,
+            Ok(SearchClauseKind::NoteType(PlainTerm::new(
+                standard_search_fold(&unescape_search_pattern(token, value)?),
             )))
         }
         "tag" => {
@@ -1247,7 +1325,7 @@ fn parse_field_filter(token: &str, key: &str, value: &str) -> Result<FieldFilter
     };
 
     Ok(FieldFilter {
-        name_pattern: key.to_string(),
+        name_pattern: PlainTerm::new(key.to_string()),
         value_pattern,
     })
 }
@@ -1260,19 +1338,33 @@ fn parse_exact_field_value_filter(
     match value.as_str() {
         "*" if contains_search_wildcard(&value) => Ok(FieldValuePattern::Any),
         "_*" if contains_search_wildcard(&value) => Ok(FieldValuePattern::NonEmpty),
-        _ if contains_search_wildcard(&value) => Ok(FieldValuePattern::Wildcard(value)),
-        _ => Ok(FieldValuePattern::Exact(search_literal_text(&value))),
+        _ if contains_search_wildcard(&value) => {
+            let decoded =
+                decoded_html_entity_pattern(&value).map(|decoded| standard_search_fold(&decoded));
+            let forms = std::iter::once(value).chain(decoded);
+            Ok(FieldValuePattern::Wildcard(
+                forms.map(PlainTerm::new).collect(),
+            ))
+        }
+        _ => {
+            let value = search_literal_text(&value);
+            let decoded =
+                decoded_html_entity_pattern(&value).map(|decoded| standard_search_fold(&decoded));
+            Ok(FieldValuePattern::Exact(
+                std::iter::once(value).chain(decoded).collect(),
+            ))
+        }
     }
 }
 
 fn parse_tag_filter(token: &str, value: &str) -> Result<TagFilter, SearchError> {
     match split_text_modifier(value) {
         Some(("re", pattern)) => parse_text_filter(token, "re", pattern).map(TagFilter::Regex),
-        Some(("nc", pattern)) => Ok(TagFilter::NoCombining(unescape_search_pattern(
-            token, pattern,
-        )?)),
-        _ => Ok(TagFilter::Hierarchical(standard_search_fold(
-            &unescape_search_pattern(token, value)?,
+        Some(("nc", pattern)) => Ok(TagFilter::NoCombining(PlainTerm::new(
+            normalize_no_combining(&unescape_search_pattern(token, pattern)?),
+        ))),
+        _ => Ok(TagFilter::Hierarchical(PlainTerm::new(
+            standard_search_fold(&unescape_search_pattern(token, value)?),
         ))),
     }
 }
@@ -1283,6 +1375,7 @@ fn text_filter_contains(pattern: &str) -> TextFilter {
         mode: TextMatchMode::Contains,
         token: pattern.to_string(),
         regex: None,
+        forms: Vec::new(),
     }
 }
 
@@ -1314,6 +1407,7 @@ fn parse_text_filter(token: &str, mode: &str, pattern: &str) -> Result<TextFilte
         mode,
         token: token.to_string(),
         regex: None,
+        forms: Vec::new(),
     })
 }
 
@@ -1687,7 +1781,7 @@ fn parse_duplicate_filter(token: &str, value: &str) -> Result<DuplicateFilter, S
 
     Ok(DuplicateFilter {
         note_type_id,
-        first_field: unescape_search_literal(first_field),
+        first_field: duplicate_search_text(&unescape_search_literal(first_field)),
     })
 }
 
@@ -1846,7 +1940,9 @@ fn clause_matches(
             note_type_id_matches(filter, note, note_type, metadata)
         }
         SearchClauseKind::Duplicate(filter) => duplicate_matches(filter, note, note_type, metadata),
-        SearchClauseKind::CardTemplate(term) => card_template_matches(user, term, card, note_type),
+        SearchClauseKind::CardTemplate(term, ordinal) => {
+            card_template_matches(user, term, *ordinal, card, note_type)
+        }
         SearchClauseKind::Deck(term) => {
             deck_matches(user, term, card, deck, card_sources, metadata)
         }
@@ -1955,116 +2051,71 @@ fn field_matches(
         }
     }
 
-    match filter.name_pattern.as_str() {
+    match filter.name_pattern.pattern.as_str() {
         "front" => field_value_matches(user, &filter.value_pattern, &card.front),
         "back" => field_value_matches(user, &filter.value_pattern, &card.back),
         _ => false,
     }
 }
 
-fn field_name_matches(user: &UserPatterns, pattern: &str, candidate: &str) -> bool {
-    let candidate = standard_search_fold(candidate);
-    if contains_search_wildcard(pattern) {
-        search_pattern_matches(user, pattern, &candidate)
-    } else {
-        candidate == search_literal_text(pattern)
-    }
+fn field_name_matches(user: &UserPatterns, pattern: &PlainTerm, candidate: &str) -> bool {
+    search_pattern_matches(user, pattern, &standard_search_fold(candidate))
 }
 
 fn field_value_matches(user: &UserPatterns, pattern: &FieldValuePattern, candidate: &str) -> bool {
     match pattern {
         FieldValuePattern::Any => true,
         FieldValuePattern::NonEmpty => !candidate.trim().is_empty(),
-        FieldValuePattern::Exact(expected) => {
+        FieldValuePattern::Exact(forms) => forms.contains(&standard_search_fold(candidate)),
+        FieldValuePattern::Wildcard(forms) => {
             let candidate = standard_search_fold(candidate);
-            candidate == expected.as_str()
-                || decoded_html_entity_pattern(expected)
-                    .is_some_and(|decoded| candidate == standard_search_fold(&decoded))
-        }
-        FieldValuePattern::Wildcard(expected) => {
-            let candidate = standard_search_fold(candidate);
-            search_pattern_matches(user, expected, &candidate)
-                || decoded_html_entity_pattern(expected).is_some_and(|decoded| {
-                    search_pattern_matches(user, &standard_search_fold(&decoded), &candidate)
-                })
+            forms
+                .iter()
+                .any(|form| search_pattern_matches(user, form, &candidate))
         }
         FieldValuePattern::Text(filter) => text_filter_matches(user, filter, candidate),
     }
 }
 
 fn text_filter_matches(user: &UserPatterns, filter: &TextFilter, candidate: &str) -> bool {
-    match filter.mode {
-        TextMatchMode::Contains => {
-            let pattern = standard_search_fold(&filter.pattern);
-            let candidate = standard_search_fold(candidate);
-            contains_search_pattern(user, &pattern, &candidate, WildcardScope::Text)
-                || decoded_html_entity_pattern(&filter.pattern).is_some_and(|decoded| {
-                    contains_search_pattern(
-                        user,
-                        &standard_search_fold(&decoded),
-                        &candidate,
-                        WildcardScope::Text,
-                    )
-                })
-        }
-        TextMatchMode::WholeWord => {
-            filter
-                .regex
-                .as_ref()
-                .is_some_and(|regex| user.is_match(regex, &filter.token, candidate))
-                || decoded_html_entity_pattern(&filter.pattern)
-                    .is_some_and(|decoded| whole_word_pattern_matches(user, &decoded, candidate))
-        }
-        TextMatchMode::Regex => filter
+    let typed_regex = || {
+        filter
             .regex
             .as_ref()
-            .is_some_and(|regex| user.is_match(regex, &filter.token, candidate)),
-        TextMatchMode::NoCombining => {
-            contains_search_pattern(
-                user,
-                &normalize_no_combining(&filter.pattern),
-                &normalize_no_combining(candidate),
-                WildcardScope::Text,
-            ) || decoded_html_entity_pattern(&filter.pattern).is_some_and(|decoded| {
-                contains_search_pattern(
-                    user,
-                    &normalize_no_combining(&decoded),
-                    &normalize_no_combining(candidate),
-                    WildcardScope::Text,
-                )
-            })
-        }
-        TextMatchMode::StripCloze => {
-            let pattern = standard_search_fold(&filter.pattern);
-            let candidate = standard_search_fold(&strip_cloze_markup(candidate));
-            contains_search_pattern(user, &pattern, &candidate, WildcardScope::Text)
-                || decoded_html_entity_pattern(&filter.pattern).is_some_and(|decoded| {
-                    contains_search_pattern(
-                        user,
-                        &standard_search_fold(&decoded),
-                        &candidate,
-                        WildcardScope::Text,
-                    )
+            .is_some_and(|regex| user.is_match(regex, &filter.token, candidate))
+    };
+    let contains = |candidate: &str| {
+        filter
+            .forms
+            .iter()
+            .any(|form| contains_search_pattern(user, form, candidate))
+    };
+    match filter.mode {
+        TextMatchMode::Contains => contains(&standard_search_fold(candidate)),
+        TextMatchMode::WholeWord => {
+            typed_regex()
+                || filter.forms.iter().any(|form| {
+                    form.regex
+                        .as_ref()
+                        .is_some_and(|regex| user.is_match(regex, &form.pattern, candidate))
                 })
+        }
+        TextMatchMode::Regex => typed_regex(),
+        TextMatchMode::NoCombining => contains(&normalize_no_combining(candidate)),
+        TextMatchMode::StripCloze => {
+            contains(&standard_search_fold(&strip_cloze_markup(candidate)))
         }
     }
 }
 
-fn whole_word_pattern_matches(user: &UserPatterns, pattern: &str, candidate: &str) -> bool {
-    user.source_is_match(whole_word_source(pattern), true, pattern, candidate)
-}
-
-fn contains_search_pattern(
-    user: &UserPatterns,
-    pattern: &str,
-    candidate: &str,
-    scope: WildcardScope,
-) -> bool {
-    if contains_search_wildcard(pattern) {
-        let source = search_pattern_regex_source(pattern, scope);
-        user.source_is_match(source, false, pattern, candidate)
-    } else {
-        candidate.contains(&search_literal_text(pattern))
+/// Whether `candidate` holds the text term `form`.
+fn contains_search_pattern(user: &UserPatterns, form: &PlainTerm, candidate: &str) -> bool {
+    match &form.literal {
+        Some(literal) => candidate.contains(literal.as_str()),
+        None => form
+            .regex
+            .as_ref()
+            .is_some_and(|regex| user.is_match(regex, &form.pattern, candidate)),
     }
 }
 
@@ -2267,13 +2318,13 @@ fn anki_field_excluded_from_search(field: &Value) -> bool {
 
 fn deck_matches(
     user: &UserPatterns,
-    term: &str,
+    term: &PlainTerm,
     card: &Card,
     deck: Option<&Deck>,
     card_sources: &[&ExternalSourceRecord],
     metadata: &SearchMetadata<'_>,
 ) -> bool {
-    if term == "filtered" {
+    if term.pattern == "filtered" {
         return metadata.filtered_deck_ids.contains(card.deck_id.as_str())
             || imported_anki_original_deck_id(card_sources).is_some();
     }
@@ -2297,7 +2348,8 @@ fn current_deck_matches(
         return false;
     };
 
-    let current_deck_id_term = standard_search_fold(current_deck_id);
+    // Made from the collection, not typed, so not prepared by the parser.
+    let current_deck_id_term = PlainTerm::new(standard_search_fold(current_deck_id));
     deck_matches(
         user,
         &current_deck_id_term,
@@ -2311,7 +2363,7 @@ fn current_deck_matches(
         .is_some_and(|current_deck| {
             deck_matches(
                 user,
-                &standard_search_fold(&current_deck.name),
+                &PlainTerm::new(standard_search_fold(&current_deck.name)),
                 card,
                 deck,
                 card_sources,
@@ -2322,7 +2374,7 @@ fn current_deck_matches(
 
 fn imported_original_deck_matches(
     user: &UserPatterns,
-    term: &str,
+    term: &PlainTerm,
     card_sources: &[&ExternalSourceRecord],
     metadata: &SearchMetadata<'_>,
 ) -> bool {
@@ -2361,7 +2413,7 @@ fn imported_anki_original_deck_id<'a>(
 
 fn preset_matches(
     user: &UserPatterns,
-    term: &str,
+    term: &PlainTerm,
     card: &Card,
     deck: Option<&Deck>,
     card_sources: &[&ExternalSourceRecord],
@@ -2388,7 +2440,7 @@ fn preset_matches(
 
 fn imported_original_deck_preset_matches(
     user: &UserPatterns,
-    term: &str,
+    term: &PlainTerm,
     card_sources: &[&ExternalSourceRecord],
     metadata: &SearchMetadata<'_>,
 ) -> bool {
@@ -2431,19 +2483,14 @@ fn imported_original_deck_preset_matches(
             })
 }
 
-fn preset_candidate_matches(user: &UserPatterns, term: &str, candidate: &str) -> bool {
-    let candidate = standard_search_fold(candidate);
-    if contains_search_wildcard(term) {
-        search_pattern_matches(user, term, &candidate)
-    } else {
-        candidate == search_literal_text(term)
-    }
+fn preset_candidate_matches(user: &UserPatterns, term: &PlainTerm, candidate: &str) -> bool {
+    search_pattern_matches(user, term, &standard_search_fold(candidate))
 }
 
 fn tag_matches(user: &UserPatterns, filter: &TagFilter, note: Option<&Note>) -> bool {
     match filter {
-        TagFilter::Hierarchical(tag) if tag == "*" => true,
-        TagFilter::Hierarchical(tag) if tag == "none" => {
+        TagFilter::Hierarchical(tag) if tag.pattern == "*" => true,
+        TagFilter::Hierarchical(tag) if tag.pattern == "none" => {
             note.is_none_or(|note| note.tags.is_empty())
         }
         TagFilter::Hierarchical(tag) => note.is_some_and(|note| {
@@ -2452,17 +2499,16 @@ fn tag_matches(user: &UserPatterns, filter: &TagFilter, note: Option<&Note>) -> 
                 .any(|candidate| anki_hierarchical_name_matches(user, tag, candidate))
         }),
         TagFilter::NoCombining(pattern) => {
-            let pattern = normalize_no_combining(pattern);
-            if pattern == "*" {
+            if pattern.pattern == "*" {
                 return true;
             }
-            if pattern == "none" {
+            if pattern.pattern == "none" {
                 return note.is_none_or(|note| note.tags.is_empty());
             }
             note.is_some_and(|note| {
                 note.tags.iter().any(|candidate| {
                     let candidate = normalize_no_combining(candidate);
-                    anki_hierarchical_name_matches(user, &pattern, &candidate)
+                    anki_hierarchical_name_matches(user, pattern, &candidate)
                 })
             })
         }
@@ -2474,27 +2520,34 @@ fn tag_matches(user: &UserPatterns, filter: &TagFilter, note: Option<&Note>) -> 
     }
 }
 
-fn anki_hierarchical_name_matches(user: &UserPatterns, pattern: &str, candidate: &str) -> bool {
+/// Whether `candidate` is the deck or tag `term` names, or lies under it.
+fn anki_hierarchical_name_matches(user: &UserPatterns, term: &PlainTerm, candidate: &str) -> bool {
     let candidate = standard_search_fold(candidate);
-    if contains_search_wildcard(pattern) {
-        return search_pattern_matches(user, pattern, &candidate);
+    match &term.literal {
+        Some(literal) => candidate
+            .strip_prefix(literal.as_str())
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with("::")),
+        None => search_pattern_matches(user, term, &candidate),
     }
-
-    let pattern = search_literal_text(pattern);
-    candidate == pattern || candidate.starts_with(&format!("{pattern}::"))
 }
 
-fn search_pattern_matches(user: &UserPatterns, pattern: &str, candidate: &str) -> bool {
-    if !contains_search_wildcard(pattern) {
-        return candidate == search_literal_text(pattern);
+/// Whether `term` covers the whole of the folded `candidate`.
+fn search_pattern_matches(user: &UserPatterns, term: &PlainTerm, candidate: &str) -> bool {
+    match (&term.literal, &term.regex) {
+        (Some(literal), _) => candidate == literal,
+        (None, Some(regex)) => user.is_match(regex, &term.pattern, candidate),
+        (None, None) => user.source_is_match(
+            anchored_source(&term.pattern),
+            false,
+            &term.pattern,
+            candidate,
+        ),
     }
-
-    user.source_is_match(anchored_source(pattern), false, pattern, candidate)
 }
 
 fn note_type_matches(
     user: &UserPatterns,
-    term: &str,
+    term: &PlainTerm,
     note: Option<&Note>,
     note_type: Option<&NoteType>,
 ) -> bool {
@@ -2619,7 +2672,7 @@ fn duplicate_matches(
     }
 
     duplicate_sort_field(note, note_type, metadata)
-        .is_some_and(|candidate| duplicate_text_matches(&filter.first_field, &candidate))
+        .is_some_and(|candidate| duplicate_search_text(&candidate) == filter.first_field)
 }
 
 fn duplicate_sort_field<'a>(
@@ -2657,10 +2710,6 @@ fn duplicate_sort_field<'a>(
         .or_else(|| note.fields.first().map(|field| field.value.as_str()))?;
 
     Some(Cow::Borrowed(value))
-}
-
-fn duplicate_text_matches(expected: &str, candidate: &str) -> bool {
-    duplicate_search_text(expected) == duplicate_search_text(candidate)
 }
 
 fn duplicate_search_text(value: &str) -> String {
@@ -2711,7 +2760,68 @@ fn decoded_html_entity_pattern(pattern: &str) -> Option<String> {
     (decoded != pattern).then_some(decoded)
 }
 
+/// The named character references the decoder accepts.
+const NAMED_ENTITIES: [(&str, char); 6] = [
+    ("amp", '&'),
+    ("lt", '<'),
+    ("gt", '>'),
+    ("quot", '"'),
+    ("apos", '\''),
+    ("nbsp", ' '),
+];
+
+/// The bytes of the longest named reference, from its `&` through its `;`.
+const NAMED_ENTITY_WINDOW: usize = {
+    let mut longest = 0;
+    let mut index = 0;
+    while index < NAMED_ENTITIES.len() {
+        if NAMED_ENTITIES[index].0.len() > longest {
+            longest = NAMED_ENTITIES[index].0.len();
+        }
+        index += 1;
+    }
+    longest + 2
+};
+
+#[cfg(test)]
+thread_local! {
+    /// How often this thread has run the decoder.
+    static DECODE_CALLS: Cell<usize> = const { Cell::new(0) };
+}
+
+/// The offset in `after_amp` of the `;` that can end a reference starting
+/// there, or `None` if no reference the decoder accepts starts there.
+///
+/// Looking for any later `;` would make a run of `&` quadratic. Instead:
+///
+/// ```text
+///   &name;    the ';' is within NAMED_ENTITY_WINDOW bytes of the '&'
+///   &#...;    any length ("&#000000065;" is 'A'), but every byte up to the ';'
+///             is '#', 'x', 'X', '+' or a hex digit, so stop at any other one
+/// ```
+///
+/// `&` is not a numeric byte, so two numeric scans never read the same byte and
+/// decoding stays linear.
+fn entity_end(after_amp: &str) -> Option<usize> {
+    let bytes = after_amp.as_bytes();
+    if bytes.first() == Some(&b'#') {
+        let end = bytes
+            .iter()
+            .position(|&b| !(b.is_ascii_hexdigit() || matches!(b, b'#' | b'x' | b'X' | b'+')))?;
+        (bytes[end] == b';').then_some(end)
+    } else {
+        // The window counts the '&', which `after_amp` does not include.
+        bytes
+            .iter()
+            .take(NAMED_ENTITY_WINDOW - 1)
+            .position(|&b| b == b';')
+    }
+}
+
 fn decode_search_html_entities(value: &str) -> String {
+    #[cfg(test)]
+    DECODE_CALLS.with(|calls| calls.set(calls.get() + 1));
+
     if !value.contains('&') {
         return value.to_string();
     }
@@ -2721,13 +2831,9 @@ fn decode_search_html_entities(value: &str) -> String {
     while let Some(start) = rest.find('&') {
         decoded.push_str(&rest[..start]);
         let after_amp = &rest[start + 1..];
-        let Some(end) = after_amp.find(';') else {
-            decoded.push('&');
-            rest = after_amp;
-            continue;
-        };
-        let entity = &after_amp[..end];
-        if let Some(ch) = decode_search_html_entity(entity) {
+        let entity = entity_end(after_amp)
+            .and_then(|end| Some((end, decode_search_html_entity(&after_amp[..end])?)));
+        if let Some((end, ch)) = entity {
             decoded.push(ch);
             rest = &after_amp[end + 1..];
         } else {
@@ -2740,31 +2846,25 @@ fn decode_search_html_entities(value: &str) -> String {
 }
 
 fn decode_search_html_entity(entity: &str) -> Option<char> {
-    match entity {
-        "amp" => Some('&'),
-        "lt" => Some('<'),
-        "gt" => Some('>'),
-        "quot" => Some('"'),
-        "apos" => Some('\''),
-        "nbsp" => Some(' '),
-        _ => {
-            let codepoint = entity
-                .strip_prefix("#x")
-                .or_else(|| entity.strip_prefix("#X"))
-                .and_then(|hex| u32::from_str_radix(hex, 16).ok())
-                .or_else(|| {
-                    entity
-                        .strip_prefix('#')
-                        .and_then(|decimal| decimal.parse::<u32>().ok())
-                })?;
-            char::from_u32(codepoint)
-        }
+    if let Some(&(_, ch)) = NAMED_ENTITIES.iter().find(|(name, _)| *name == entity) {
+        return Some(ch);
     }
+    let codepoint = entity
+        .strip_prefix("#x")
+        .or_else(|| entity.strip_prefix("#X"))
+        .and_then(|hex| u32::from_str_radix(hex, 16).ok())
+        .or_else(|| {
+            entity
+                .strip_prefix('#')
+                .and_then(|decimal| decimal.parse::<u32>().ok())
+        })?;
+    char::from_u32(codepoint)
 }
 
 fn card_template_matches(
     user: &UserPatterns,
-    term: &str,
+    term: &PlainTerm,
+    requested_ordinal: Option<u32>,
     card: &Card,
     note_type: Option<&NoteType>,
 ) -> bool {
@@ -2773,11 +2873,6 @@ fn card_template_matches(
         .map(|lineage| lineage.template_id.as_str())
         .or_else(|| card.id.split_once("::").map(|(_, template_id)| template_id));
     let template_ordinal = lineage.map(|lineage| lineage.ordinal);
-    let requested_ordinal = term
-        .parse::<u32>()
-        .ok()
-        .map(|ordinal| ordinal.saturating_sub(1));
-
     if requested_ordinal.is_some_and(|ordinal| template_ordinal == Some(ordinal)) {
         return true;
     }
@@ -2796,13 +2891,8 @@ fn card_template_matches(
         })
 }
 
-fn anki_name_candidate_matches(user: &UserPatterns, term: &str, candidate: &str) -> bool {
-    let candidate = standard_search_fold(candidate);
-    if contains_search_wildcard(term) {
-        search_pattern_matches(user, term, &candidate)
-    } else {
-        candidate == search_literal_text(term)
-    }
+fn anki_name_candidate_matches(user: &UserPatterns, term: &PlainTerm, candidate: &str) -> bool {
+    search_pattern_matches(user, term, &standard_search_fold(candidate))
 }
 
 fn state_matches(
@@ -6405,5 +6495,213 @@ mod tests {
         assert!(!user.source_is_match("a".to_string(), false, "term", "a"));
         let error = user.finish().unwrap_err();
         assert_eq!(error.token, "term");
+    }
+
+    // ----- plain terms are prepared once, and entities scanned boundedly (#22643) -----
+
+    /// The decoder as it was, searching the whole rest of the string for `;`.
+    fn reference_decode(value: &str) -> String {
+        let mut decoded = String::with_capacity(value.len());
+        let mut rest = value;
+        while let Some(start) = rest.find('&') {
+            decoded.push_str(&rest[..start]);
+            let after_amp = &rest[start + 1..];
+            let Some(end) = after_amp.find(';') else {
+                decoded.push('&');
+                rest = after_amp;
+                continue;
+            };
+            if let Some(ch) = decode_search_html_entity(&after_amp[..end]) {
+                decoded.push(ch);
+                rest = &after_amp[end + 1..];
+            } else {
+                decoded.push('&');
+                rest = after_amp;
+            }
+        }
+        decoded.push_str(rest);
+        decoded
+    }
+
+    #[test]
+    fn bounded_entity_decoding_matches_the_unbounded_reference() {
+        let mut pieces: Vec<String> = [
+            "&",
+            "&",
+            "&",
+            "&",
+            ";",
+            ";",
+            ";",
+            "#",
+            "#",
+            "x",
+            "X",
+            "+",
+            "-",
+            "0",
+            "0000000000",
+            "4",
+            "1",
+            "9",
+            "a",
+            "f",
+            "g",
+            "am",
+            "p",
+            "l",
+            "t",
+            " ",
+            "é",
+            "D800",
+            "110000",
+            "4294967296",
+        ]
+        .iter()
+        .map(|piece| piece.to_string())
+        .collect();
+        let numeric = [
+            "#65",
+            "#x41",
+            "#X4a",
+            "#+65",
+            "#x+41",
+            "#0000000000000065",
+            "#x000000000000001F600",
+            "#1114111",
+            "#0",
+        ];
+        for name in NAMED_ENTITIES.iter().map(|&(name, _)| name).chain(numeric) {
+            let entity = format!("&{name};");
+            assert_ne!(reference_decode(&entity), entity);
+            assert_eq!(
+                decode_search_html_entities(&entity),
+                reference_decode(&entity)
+            );
+            pieces.push(entity);
+            pieces.push(name.to_string());
+        }
+
+        // A fixed-seed linear congruential generator.
+        let mut seed = 0x22643u64;
+        let mut next = move |bound: usize| {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) as usize % bound
+        };
+        for _ in 0..20_000 {
+            let value: String = (0..next(16))
+                .map(|_| pieces[next(pieces.len())].as_str())
+                .collect();
+            assert_eq!(
+                decode_search_html_entities(&value),
+                reference_decode(&value),
+                "{value:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_named_entity_is_looked_for_only_within_the_window() {
+        // "quot", "apos" and "nbsp", with their '&' and ';'.
+        assert_eq!(NAMED_ENTITY_WINDOW, 6);
+        assert_eq!(entity_end("quot;"), Some(4));
+        assert_eq!(entity_end("quote;"), None);
+        assert_eq!(entity_end(&format!("{};", "&".repeat(100))), None);
+        // A numeric reference is as long as its digits, and no longer.
+        assert_eq!(entity_end("#000000000065;"), Some(13));
+        assert_eq!(entity_end("#65&;"), None);
+        assert_eq!(entity_end("#65"), None);
+    }
+
+    #[test]
+    fn plain_patterns_are_decoded_while_parsing_not_for_each_card() {
+        let query = "&amp; or nc:&lt; or sc:&gt; or w:&quot; or front:&apos; or \
+                     front:*&amp;* or *x* or deck:&amp; or tag:nc:&amp; or dupe:basic,&amp;";
+        // Cards with a note, so that the terms about notes are tried too.
+        let mut state = state();
+        state.cards = (0..30)
+            .map(|i| card(&format!("note::{i}"), "tamil", "z", "z"))
+            .collect();
+        let decodes = |run: &dyn Fn()| {
+            DECODE_CALLS.set(0);
+            run();
+            DECODE_CALLS.get()
+        };
+        let parsing = decodes(&|| {
+            parse_query(query).unwrap();
+        });
+        assert!(parsing > 0);
+        let searching = decodes(&|| {
+            assert_eq!(search_cards(&state, query, NOW).unwrap(), []);
+        });
+        assert_eq!(searching, parsing);
+    }
+
+    #[test]
+    fn long_plain_terms_of_ampersands_and_letters_are_searched() {
+        // The inputs of #22643. The structure tests above are what keep them
+        // fast; here they must still give the right answer.
+        let ampersands = "&".repeat(16_000);
+        let state = state_of_fronts([ampersands.clone(), "a".to_string()]);
+        for query in [ampersands, "&".repeat(4_000)] {
+            assert_eq!(search_cards(&state, &query, NOW).unwrap().len(), 1);
+        }
+        for query in ["z".repeat(262_000), "&".repeat(MAX_QUERY_BYTES)] {
+            assert_eq!(search_cards(&state, &query, NOW).unwrap(), []);
+        }
+    }
+
+    #[test]
+    fn plain_terms_match_as_typed_or_entity_decoded() {
+        let state = state_of_fronts(["x &amp; y".to_string(), "x & y".to_string()]);
+        let ids = |query: &str| {
+            search_cards(&state, query, NOW)
+                .unwrap()
+                .into_iter()
+                .map(|result| result.card.id)
+                .collect::<Vec<_>>()
+        };
+        for query in [
+            "&amp;",
+            "nc:&amp;",
+            "sc:&amp;",
+            "w:&amp;",
+            "*&amp;*",
+            r#""front:x &amp; y""#,
+            r#""front:x*&amp;*y""#,
+        ] {
+            assert_eq!(ids(query), ["c0", "c1"], "{query}");
+        }
+        // Entity names are case-sensitive, so this is only the text as typed.
+        assert_eq!(ids("nc:&AMP;"), ["c0"]);
+    }
+
+    #[test]
+    fn unset_fields_are_counted_without_being_listed() {
+        let state = state();
+        let metadata = SearchMetadata::from_state_with_context(&state, SearchContext::default());
+        let mut note_type = note_type();
+        let field = note_type.fields[0].clone();
+        note_type.fields = vec![field; 1_000];
+        let note = tagged_note();
+        let card = card("note::forward", "tamil", "letter-a", "a");
+
+        let counted = card_texts(&card, Some(&note), Some(&note_type), &metadata);
+        assert_eq!(counted.empty, 999);
+        // Only the two sides, the one set field and the two tags are listed.
+        let listed: Vec<&str> = counted.texts.collect();
+        assert_eq!(listed.len(), 5);
+
+        // The grant is what listing the 999 empty texts would have given.
+        let materialised = CardTexts {
+            texts: listed.iter().copied().chain(std::iter::repeat_n("", 999)),
+            empty: 0,
+        };
+        let grant = card_grant(card_texts(&card, Some(&note), Some(&note_type), &metadata));
+        assert_eq!(grant, card_grant(materialised));
+        let bytes: usize = listed.iter().map(|text| text.len()).sum();
+        assert_eq!(grant, 500 * (1 + 5 + 999) + 64 * bytes as u64);
     }
 }

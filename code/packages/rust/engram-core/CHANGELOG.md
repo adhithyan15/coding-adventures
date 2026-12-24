@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Fixed — a long plain-text search term could stall a search (#22643)
+
+The HTML-entity decoder searched the whole rest of a string for `;` at every
+`&`, which is quadratic, and a plain term was decoded and folded again for every
+card and field, outside the match budget. 16,000 `&` characters over 2,000 cards
+took 22-39 seconds.
+
+- The `;` of a named entity is looked for only within the longest accepted name
+  plus 2 bytes. A numeric reference, which may carry any number of leading
+  zeros, is read only while its bytes can occur in a number. Decoding is linear
+  and every input decodes as before.
+- Every plain term (text, `nc:`, `sc:`, `w:`, field, deck, preset, note type,
+  template, tag and `dupe:`) is decoded, folded and unescaped once, while the
+  query is parsed. Matching results are unchanged. No per-term length cap was
+  needed.
+- A card's share of the match budget counts its unset note-type fields
+  arithmetically instead of listing an empty text for each. The grant is
+  unchanged.
+
 ### Fixed — a search pattern could stall a search, or silently match nothing (#22639)
 
 A short `re:` pattern could run for seconds on each card. A whole-word or `*`/`_`
