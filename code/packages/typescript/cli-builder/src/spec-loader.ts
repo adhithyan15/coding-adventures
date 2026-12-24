@@ -29,7 +29,8 @@
  * 6. `enum_values` is present and non-empty when `type` is "enum".
  * 7. At most one argument per scope has `variadic: true`.
  * 8. G_flag (requires edges) has no cycle in any scope, the root scope's
- *    global flags included, and no flag requires itself.
+ *    global flags included, and no flag requires itself. The global flags are
+ *    searched once, with the root's; each command then adds only its own.
  * 9. In each scope as the parser sees it, no two flags share an id or a
  *    spelling (short, long, long alias, single_dash_long), built-in --help
  *    and --version included.
@@ -108,10 +109,19 @@ export class SpecLoader {
   /** Totals over the whole command tree, reset for each parse. */
   private _commandCount = 0;
   private _flagCount = 0;
+  private readonly _onGraphEdges: ((edges: number) => void) | undefined;
 
-  constructor(specText: string, options: { limits?: Partial<Limits> } = {}) {
+  /**
+   * @param options.onGraphEdges - Told the number of `requires` edges in each
+   *   graph searched for a cycle. For measuring the loader's work.
+   */
+  constructor(
+    specText: string,
+    options: { limits?: Partial<Limits>; onGraphEdges?: (edges: number) => void } = {},
+  ) {
     this._specText = specText;
     this.limits = resolveLimits(options.limits);
+    this._onGraphEdges = options.onGraphEdges;
   }
 
   /**
@@ -714,8 +724,12 @@ export class SpecLoader {
     // Rule 7: at most one variadic per scope
     this._checkVariadicCount(args, path);
 
-    // Rule 8: check G_flag for cycles in this scope
-    this._checkFlagGraphCycle([...effectiveGlobal, ...flags], path);
+    // Rule 8: check this command's own flags for a cycle. A global flag may
+    // only require global flags, so no path leaves the global flags and comes
+    // back: a cycle lies wholly among them (the root check finds it) or wholly
+    // among the command's own. Adding the globals here again would repeat
+    // their search for every command (CWE-407).
+    this._checkFlagGraphCycle(flags, path);
 
     return {
       id,
@@ -803,14 +817,17 @@ export class SpecLoader {
       graph.addNode(flag.id);
     }
 
+    let edges = 0;
     for (const flag of flags) {
       for (const reqId of flag.requires) {
         // Only add edges between nodes that exist in this scope
         if (graph.hasNode(reqId)) {
           graph.addEdge(flag.id, reqId);
+          edges += 1;
         }
       }
     }
+    this._onGraphEdges?.(edges);
 
     if (graph.hasCycle()) {
       throw new SpecError(

@@ -15,6 +15,8 @@
   a suggestion; a command after an unknown flag is not quoted.
 - Spec strings with control, text-direction or zero-width characters are
   refused at load, and help and version output are escaped (CWE-150).
+- Loading no longer searches the global flags' `requires` graph once per
+  command.
 - The built-in help and version flag definitions are frozen.
 - A raised `maxArgs` with very many bad values no longer overflows the stack.
 

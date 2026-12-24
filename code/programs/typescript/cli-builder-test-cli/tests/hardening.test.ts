@@ -887,3 +887,49 @@ describe("positional diagnostics are not all built and then dropped (CWE-400)", 
     ).toBe(3);
   });
 });
+
+// ---------------------------------------------------------------------------
+// CWE-407: the cycle search does not repeat the global flags for every command
+// ---------------------------------------------------------------------------
+
+describe("loading is not quadratic in global flags and commands (CWE-407)", () => {
+  /** 192 global flags, each requiring up to 64 later ones: a large DAG. */
+  const globals = many(192, (i) =>
+    flag(`g${i}`, {
+      requires: many(Math.min(64, 191 - i), (j) => `g${i + 1 + j}`),
+    }),
+  );
+  const globalEdges = globals.reduce((n, f) => n + (f as { requires?: string[] }).requires!.length, 0);
+
+  it("searches the global edges once, however many commands there are", () => {
+    const commands = many(100, (i) =>
+      command(`c${i}`, { flags: [flag("own", { requires: ["g0"] }), flag("two", { requires: ["own"] })] }),
+    );
+    let edges = 0;
+    new CoreSpecLoader(specText({ global_flags: globals, commands }), {
+      onGraphEdges: (n) => {
+        edges += n;
+      },
+    }).load();
+    // The global edges once, plus the one edge inside each command.
+    expect(edges).toBe(globalEdges + 100);
+  });
+
+  const cycle = [flag("x", { requires: ["y"] }), flag("y", { requires: ["x"] })];
+
+  it("still finds a cycle among a command's own flags", () => {
+    const spec = specObject({ global_flags: [flag("g")], commands: [command("c", { flags: cycle })] });
+    expect(validateSpecObject(spec).errors[0]).toContain("Circular requires");
+  });
+
+  it("still finds a cycle among global flags that commands inherit", () => {
+    const spec = specObject({ global_flags: cycle, commands: [command("c")] });
+    expect(validateSpecObject(spec).errors[0]).toContain("Circular requires");
+  });
+
+  it("still finds a command flag that requires itself", () => {
+    const own = [flag("x", { requires: ["x"] })];
+    const spec = specObject({ commands: [command("c", { flags: own })] });
+    expect(validateSpecObject(spec).errors[0]).toContain("requires itself");
+  });
+});
