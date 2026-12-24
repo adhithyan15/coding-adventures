@@ -24,15 +24,20 @@
 % apostrophe, so this table uses the same short atom-style-label discipline
 % `sentence-type.adj`/`part-of-speech.adj` already established for
 % punctuation-bearing content — `dont` stands for "don't," and the
-% underscore-joined `do_not` stands for the two-word expansion. The `source`
-% citation string below still quotes the ORIGINAL punctuated text, so the
-% mapping remains independently checkable against the cited page.
+% underscore-joined `do_not` stands for the two-word expansion.
 %
-% Provenance: quoted verbatim from Grammarly's "What Are Contractions in
+% What the `source` below grounds: it is the article's definition sentence, not
+% any one row. The rows read the two cells of the page's "Negative
+% contraction" table. Whether two adjacent table cells may be quoted as one
+% span is an open question (#13934), so no such span is shipped. The pairs
+% listed below are a transcription of those cells: the page shows no "=" and
+% uses a curly apostrophe.
+%
+% Provenance: taken from Grammarly's "What Are Contractions in
 % Writing? Definition and Examples" article, whose "Negative Contractions"
 % table gives each contraction's expansion directly:
 %
-%     word (this table's atom label)   expansion (atom label)   source pair (verbatim)
+%     word (this table's atom label)   expansion (atom label)   cells (transcribed)
 %     --------------------------------  ------------------------  ---------------------------------
 %     arent                              are_not                   "aren't" = "are not"
 %     cant                               can_not                   "can't" = "can not"
@@ -96,7 +101,7 @@ table contraction {
     row (wont, will_not)
     row (wouldnt, would_not)
 
-    source "don't = do not"
+    source "Contractions are a unique type of word that combines two or more other words in a shortened form, usually with an apostrophe."
     locator "https://www.grammarly.com/blog/grammar/contractions/"
     trust consensus
 }
