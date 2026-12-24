@@ -219,12 +219,24 @@ export class PushdownAutomaton {
     this._states = new Set(states);
     this._inputAlphabet = new Set(inputAlphabet);
     this._stackAlphabet = new Set(stackAlphabet);
-    // --- Validate the rules ---
+    // --- Copy, then validate the rules ---
+    //
+    // We copy each field by name first, and then check and keep *that* copy.
+    // So the caller cannot edit a rule after it was checked, and what was
+    // checked is what is stored. (A spread, {...t}, would not do: it skips
+    // getters inherited from a class.)
+    const rules: PDATransition[] = transitions.map((t) => ({
+      source: t.source,
+      event: t.event,
+      stackRead: t.stackRead,
+      target: t.target,
+      stackPush: [...t.stackPush],
+    }));
     //
     // A rule that names something undeclared would take the machine out of its
     // own definition: currentState could leave `states`. The messages name the
     // rule by its position, not by the text it holds.
-    transitions.forEach((t, index) => {
+    rules.forEach((t, index) => {
       const refuse = (what: string): never => {
         throw new Error(`PDA rule ${index} ${what}`);
       };
@@ -247,11 +259,7 @@ export class PushdownAutomaton {
       }
     });
 
-    // Keep private copies, so a caller cannot edit a rule after it was checked.
-    this._transitions = transitions.map((t) => ({
-      ...t,
-      stackPush: [...t.stackPush],
-    }));
+    this._transitions = rules;
     this._initial = initial;
     this._initialStackSymbol = initialStackSymbol;
     this._accepting = new Set(accepting);
@@ -312,6 +320,11 @@ export class PushdownAutomaton {
   }
 
   // === Processing ===
+  //
+  // Input symbols must really be strings. The rule index is written as JSON,
+  // where undefined, NaN and Infinity all come out as `null` -- the mark for
+  // an end-of-input rule. Without this check, accepts([undefined]) would fire
+  // one.
 
   /**
    * Find a matching transition for the current state and stack top.
@@ -439,6 +452,7 @@ export class PushdownAutomaton {
    * @throws Error if no transition matches.
    */
   process(event: string): string {
+    assertInputSymbols([event]);
     const t = this.findTransition(event);
     if (t === undefined) {
       throw new Error(
@@ -466,8 +480,11 @@ export class PushdownAutomaton {
    * @throws EpsilonLimitError if the end-of-input moves do not finish.
    */
   processSequence(events: string[]): PDATraceEntry[] {
+    // Check every symbol before any is applied.
+    const symbols = [...events];
+    assertInputSymbols(symbols);
     const traceStart = this._trace.length;
-    for (const event of events) {
+    for (const event of symbols) {
       this.process(event);
     }
     // Epsilon transitions at end of input
@@ -494,8 +511,10 @@ export class PushdownAutomaton {
     // Simulate on copies of the mutable state
     let state = this._initial;
     const stack = [this._initialStackSymbol];
+    const symbols = [...events];
+    assertInputSymbols(symbols);
 
-    for (const event of events) {
+    for (const event of symbols) {
       if (stack.length === 0) {
         return false;
       }
@@ -526,6 +545,18 @@ export class PushdownAutomaton {
     this._current = this._initial;
     this._stack = [this._initialStackSymbol];
     this._trace = [];
+  }
+}
+
+/**
+ * Refuse input that is not text. The message is fixed: it does not repeat the
+ * value.
+ */
+function assertInputSymbols(events: readonly unknown[]): void {
+  for (const event of events) {
+    if (typeof event !== "string") {
+      throw new Error("Input symbols must be strings");
+    }
   }
 }
 

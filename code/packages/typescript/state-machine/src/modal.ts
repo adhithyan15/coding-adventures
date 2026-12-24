@@ -208,6 +208,10 @@ export class ModalStateMachine {
    * @throws Error if no mode transition exists for this trigger.
    */
   switchMode(trigger: string): string {
+    // The key is built as text, so a non-string could pose as a trigger.
+    if (typeof trigger !== "string") {
+      throw new Error("Mode triggers must be strings");
+    }
     const key = `${this._currentMode}\0${trigger}`;
     const newMode = this._modeTransitions.get(key);
     if (newMode === undefined) {

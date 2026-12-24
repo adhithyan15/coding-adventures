@@ -127,17 +127,24 @@ export interface TransitionRecord {
 //
 // So NUL is refused in every name, and a key is only read back if it holds
 // exactly one separator.
+//
+// Names must also really be strings. A JavaScript caller can pass anything,
+// and a template string turns it into text: undefined becomes "undefined",
+// ["q0"] becomes "q0" -- each the key of some other name.
 
 /**
- * Refuse names that contain NUL.
+ * Refuse names that are not strings or that contain NUL.
  *
  * @param kind - What the names are ("State", "Alphabet symbol", ...). It goes
  *   into the fixed error message; the offending name does not.
  * @param names - The names to check.
- * @throws Error if any name contains NUL.
+ * @throws Error if any name is not a string or contains NUL.
  */
 export function assertNoNul(kind: string, names: Iterable<string>): void {
   for (const name of names) {
+    if (typeof name !== "string") {
+      throw new Error(`${kind} names must be strings`);
+    }
     if (name.includes("\0")) {
       throw new Error(`${kind} names must not contain NUL`);
     }
@@ -150,7 +157,7 @@ export function assertNoNul(kind: string, names: Iterable<string>): void {
  * @param state - The state part of the key
  * @param event - The event part of the key
  * @returns A string key like "locked\0coin"
- * @throws Error if either part contains NUL.
+ * @throws Error if either part is not a string or contains NUL.
  *
  * @example
  * ```typescript
