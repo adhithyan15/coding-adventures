@@ -13,20 +13,28 @@
 //!
 //! ```text
 //! start ──▶ Starting ──── Ready seen by refresh ─────▶ Running
-//!              │  the broker's relay checks its Ready     │
+//!              │  the broker's relay verifies and starts  │
+//!              │  the broker, and checks its Ready        │
 //!              │  the host's pump then does the handshake │
 //!              │  Ready not seen by the deadline          │ stop
 //!              ▼                                          ▼
 //!           Exited ◀── host exited, or deadline passed ─ Stopping
 //! ```
+//!
+//! Nor does `start` do a broker's disk work (issue 22659): checking the secret
+//! directories, opening the key files, hashing the broker binary and running
+//! it all happen on the broker's relay thread. What stays under the lock for a
+//! broker is what reads or changes state the lock protects: resolving the
+//! binding, the one-live-broker-per-agent check, and abandoning the previous
+//! broker's reservations.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
 use chief_of_staff_broker_callbacks::InFlight;
 use chief_of_staff_broker_launcher::{
-    abandon_pending_on_write_channels, spawn as spawn_broker, start_relay_pending, BrokerChild,
-    BrokerKeyFiles, BrokerProgram, BrokerRelay, HostGone, PendingBroker, PinnedBindingResolver,
+    abandon_pending_on_write_channels, spawn as spawn_broker, start_relay_launching,
+    BrokerKeyFiles, BrokerProgram, BrokerRelay, BrokerSlot, HostGone, PinnedBindingResolver,
     RelayConfig, ResponseSink,
 };
 use chief_of_staff_channel_crypto::ChannelId;
@@ -113,10 +121,12 @@ pub enum ProcessSupervisorError {
     /// The host was asked to stop and has not exited yet; try again later.
     StillStopping,
     /// The agent's broker could not be launched, or its keys did not match
-    /// its channel definitions (D18S P2.6d). `start` returns it for a broker
-    /// that cannot be started at all; one that starts and then misses its
-    /// ready deadline, sends a wrong `Ready` or exits is reported by the
-    /// first call that looks at the host afterwards.
+    /// its channel definitions (D18S P2.6d). `start` returns it only if the
+    /// pending reservations cannot be abandoned or a bound channel has no
+    /// key declared. A broker that cannot be started (secret directory, key
+    /// file, binary, confinement, spawn), misses its ready deadline, sends a
+    /// wrong `Ready` or exits is reported by the first call that looks at
+    /// the host afterwards.
     BrokerLaunch,
     /// The agent's previous broker has not finished yet; try again later.
     BrokerBusy,
@@ -589,7 +599,9 @@ impl ResponseSink for LinkSink {
 /// One agent's broker, while its host lives (D18S P2.6d-2b). Its process
 /// is the launcher's [`BrokerChild`], the same on every OS (P2.8b-2).
 struct OwnedBroker {
-    child: Option<BrokerChild>,
+    /// Where the relay thread puts the process once it has started it, and
+    /// where it is killed and reaped from.
+    process: BrokerSlot,
     /// Shared with the host's pump, which hands channel requests over
     /// (`try_send`, never blocking). Locked only briefly, except while the
     /// relay is stopped.
@@ -604,17 +616,21 @@ struct OwnedBroker {
 impl OwnedBroker {
     /// Kill and reap the broker, then stop its relay. Killing first is what
     /// lets the relay's joins finish at once.
+    ///
+    /// A broker not started yet is cancelled instead, and its relay thread is
+    /// not waited for: it may be in a slow disk read, and this runs under the
+    /// daemon's control-plane lock (issue 22659). Until the thread finishes,
+    /// [`Self::is_live`] keeps the agent from getting another broker.
     fn end(&mut self) {
-        if let Some(child) = self.child.take() {
-            child.end();
-        }
+        let started = self.process.end();
         // A relay poisoned by a pump panic must still be stopped: teardown
         // only stops it, so recovering the lock cannot act on half-done work.
-        let _ = self
-            .relay
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .stop();
+        let mut relay = self.relay.lock().unwrap_or_else(PoisonError::into_inner);
+        if started {
+            let _ = relay.stop();
+        } else {
+            relay.close();
+        }
     }
 
     /// Whether anything of it may still act: the process, or a relay thread
@@ -622,7 +638,7 @@ impl OwnedBroker {
     fn is_live(&self) -> bool {
         // Read through a poisoned lock too, or a relay poisoned by a pump panic
         // would read as live forever and block every relaunch with BrokerBusy.
-        self.child.is_some()
+        self.process.is_occupied()
             || !self
                 .relay
                 .lock()
@@ -638,7 +654,7 @@ impl OwnedBroker {
     /// failure (`BrokerLaunch`); after it, a broker fault (`Broker`).
     fn end_reason(&mut self) -> Option<ProcessSupervisorError> {
         if self.ended.is_none() {
-            let exited = self.child.as_mut().is_some_and(BrokerChild::has_exited);
+            let exited = self.process.has_exited();
             // A poisoned relay can relay nothing: that is an end too.
             let (reported, verdict) = self.relay.lock().map_or((true, None), |relay| {
                 // The verdict is read after the end, so a broker that passed
@@ -1512,10 +1528,11 @@ impl ProcessHostSupervisor {
 
     /// Give every agent with bound channels its own broker (D18S P2.6d-2b).
     ///
-    /// Each such agent's broker is started before its host, holding only
-    /// that agent's channel keys, and the host is offered its secure channel
-    /// only once the broker has passed its `Ready` check. `start` waits for
-    /// neither. The host's Receive, Publish and
+    /// Each such agent gets a broker holding only that agent's channel keys,
+    /// and the host is offered its secure channel only once the broker has
+    /// passed its `Ready` check. `start` waits for neither: the broker is
+    /// verified and started on its relay's thread, so the host's process may
+    /// well exist first. The host's Receive, Publish and
     /// Acknowledge requests go to it; everything else still goes to the
     /// dispatcher. The host's end ends the broker, and the broker's end, or
     /// any misbehaviour, ends the host.
@@ -1543,15 +1560,15 @@ impl ProcessHostSupervisor {
     }
 
     /// The process id of a host's broker, while it runs: for the audit
-    /// record and for tests.
+    /// record and for tests. `None` for a moment after `start`, until the
+    /// broker has been verified and started (issue 22659).
     pub fn broker_process_id(&self, host_name: &HostName) -> Option<u32> {
         self.instances
             .get(host_name.as_str())?
             .broker
             .as_ref()?
-            .child
-            .as_ref()
-            .map(BrokerChild::id)
+            .process
+            .id()
     }
 
     /// Automatically answer authenticated child requests through one injected dispatcher.
@@ -1594,59 +1611,27 @@ impl ProcessHostSupervisor {
             .map_err(|_| ProcessSupervisorError::LaunchBindings)?;
         validate_runtime_bindings(package.runtime(), &launch_bindings)?;
 
-        let broker = self.launch_broker_for(registration, &launch_bindings)?;
-        let mut instance = match self.spawn_host(
+        let broker = self.prepare_broker_for(registration, &launch_bindings)?;
+        let mut instance = self.spawn_host(
             registration,
             package.runtime(),
             package.path().to_path_buf(),
             package_trust,
             launch_bindings,
-        ) {
-            Ok(instance) => instance,
-            Err(error) => {
-                if let Some((_, _, pending)) = broker {
-                    pending.discard();
-                }
-                return Err(error);
-            }
-        };
-        if let Some((binding, identity, pending)) = broker {
-            let Some(brokers) = self.channel_brokers.as_ref() else {
-                pending.discard();
-                let _ = instance.hard_kill_and_reap();
-                return Err(ProcessSupervisorError::BrokerLaunch);
-            };
-            let provider = Arc::clone(&self.launch_bindings);
-            let resolve_as = registration.clone();
-            let resolver = PinnedBindingResolver::new(
-                move || provider.pipeline_binding(&resolve_as).ok(),
-                &binding,
-            );
-            // The broker's own deadline, never later than the host's.
-            let host_deadline = instance.ready_deadline;
-            let ready_deadline = Instant::now()
-                .checked_add(brokers.ready_timeout)
-                .map_or(host_deadline, |deadline| deadline.min(host_deadline));
-            match start_relay_pending(
-                pending,
-                Arc::clone(&brokers.backend),
-                Arc::clone(&brokers.metadata),
-                Box::new(resolver),
-                Box::new(LinkSink(Arc::clone(&instance.link))),
-                brokers.relay,
-                ready_deadline,
-            ) {
-                Ok((child, relay)) => {
+        )?;
+        if let Some((binding, identity)) = broker {
+            match self.start_broker(registration, binding, &instance) {
+                Ok((process, relay)) => {
                     instance.broker = Some(OwnedBroker {
-                        child: Some(child),
+                        process,
                         relay: Arc::new(Mutex::new(relay)),
                         identity,
                         ended: None,
                     });
                 }
-                Err(_) => {
+                Err(error) => {
                     let _ = instance.hard_kill_and_reap();
-                    return Err(ProcessSupervisorError::BrokerLaunch);
+                    return Err(error);
                 }
             }
         }
@@ -1659,23 +1644,21 @@ impl ProcessHostSupervisor {
         Ok(instance)
     }
 
-    /// Start the agent's broker, if brokers are configured and the agent
-    /// has bound channels (D18S P2.6d-2b), without waiting for its `Ready`
-    /// (issue 22645).
+    /// Everything a broker launch needs from the state the control-plane
+    /// lock protects, if brokers are configured and the agent has bound
+    /// channels (D18S P2.6d-2b). No file of the broker's is touched here.
     ///
     /// At most one live broker per agent: while a previous one, or its
     /// relay, is still finishing, the launch is refused and the reconciler
     /// retries. Only then are the agent's pending reservations abandoned, so
-    /// no late commit can race the abandon.
+    /// no late commit can race the abandon. The check and the abandon stay
+    /// together under the lock: both act on shared state.
     #[allow(clippy::type_complexity)]
-    fn launch_broker_for(
+    fn prepare_broker_for(
         &self,
         registration: &HostRegistration,
         launch_bindings: &LaunchBindings,
-    ) -> Result<
-        Option<(HostPipelineBinding, (PipelineId, Vec<u8>), PendingBroker)>,
-        ProcessSupervisorError,
-    > {
+    ) -> Result<Option<(HostPipelineBinding, (PipelineId, Vec<u8>))>, ProcessSupervisorError> {
         let Some(brokers) = self.channel_brokers.as_ref() else {
             if self.refuse_unbrokered_channels && !launch_bindings.channels().is_empty() {
                 return Err(ProcessSupervisorError::ChannelsNeedBroker);
@@ -1708,9 +1691,54 @@ impl ProcessHostSupervisor {
         }
         abandon_pending_on_write_channels(brokers.backend.as_ref(), &binding)
             .map_err(|_| ProcessSupervisorError::BrokerLaunch)?;
-        let pending = spawn_broker(&brokers.program, &binding, &brokers.keys)
+        // Which key goes where is a lookup in memory, so a channel with no
+        // key declared is still refused before any process exists.
+        brokers
+            .keys
+            .slots_for(&binding)
             .map_err(|_| ProcessSupervisorError::BrokerLaunch)?;
-        Ok(Some((binding, identity, pending)))
+        Ok(Some((binding, identity)))
+    }
+
+    /// Hand the launch to a relay thread for `instance`, without waiting for
+    /// any of it (issues 22645 and 22659).
+    ///
+    /// On that thread, one step after another: check the secret directories,
+    /// open the key files, hash the broker binary through its open
+    /// descriptor, execute that descriptor, Bootstrap, check `Ready`. None of
+    /// it needs the control-plane lock, and because the hash and the exec are
+    /// still adjacent steps of one thread, moving them opens no new window
+    /// between them.
+    fn start_broker(
+        &self,
+        registration: &HostRegistration,
+        binding: HostPipelineBinding,
+        instance: &OwnedInstance,
+    ) -> Result<(BrokerSlot, BrokerRelay), ProcessSupervisorError> {
+        let brokers = self
+            .channel_brokers
+            .as_ref()
+            .ok_or(ProcessSupervisorError::BrokerLaunch)?;
+        let provider = Arc::clone(&self.launch_bindings);
+        let resolve_as = registration.clone();
+        let resolver = PinnedBindingResolver::new(
+            move || provider.pipeline_binding(&resolve_as).ok(),
+            &binding,
+        );
+        let program = Arc::clone(&brokers.program);
+        let keys = brokers.keys.clone();
+        start_relay_launching(
+            Box::new(move || spawn_broker(&program, &binding, &keys)),
+            Arc::clone(&brokers.backend),
+            Arc::clone(&brokers.metadata),
+            Box::new(resolver),
+            Box::new(LinkSink(Arc::clone(&instance.link))),
+            brokers.relay,
+            // The broker's own deadline, never later than the host's.
+            brokers.ready_timeout,
+            instance.ready_deadline,
+        )
+        .map_err(|_| ProcessSupervisorError::BrokerLaunch)
     }
 
     /// Spawn the host process, without waiting for it: its pump does the
