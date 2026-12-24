@@ -70,37 +70,52 @@ import type { ArgDef, CliSpec, CommandDef, FlagDef } from "./types.js";
 // The built-in flags
 // ---------------------------------------------------------------------------
 
-/** The fields the two built-ins share: a plain switch with no constraints. */
-const BUILTIN_SWITCH = {
-  type: "boolean",
-  required: false,
-  default: null,
-  enumValues: [],
-  conflictsWith: [],
-  requires: [],
-  requiredUnless: [],
-  repeatable: false,
-} satisfies Partial<FlagDef>;
+/**
+ * Freeze a built-in flag definition, its lists included.
+ *
+ * The two built-ins are module-level objects that every parse shares, and
+ * they are exported. `Object.freeze` alone is shallow, so each list is frozen
+ * first. A caller that tries to change one gets a TypeError (modules are
+ * strict mode) instead of silently changing --help for every other parser in
+ * the process.
+ *
+ *     BUILTIN_HELP.short = "x";           // TypeError
+ *     BUILTIN_HELP.requires.push("y");    // TypeError
+ */
+function frozenSwitch(
+  fields: Pick<FlagDef, "id" | "short" | "long" | "description">,
+): Readonly<FlagDef> {
+  return Object.freeze<FlagDef>({
+    type: "boolean",
+    required: false,
+    default: null,
+    enumValues: Object.freeze<string[]>([]) as string[],
+    conflictsWith: Object.freeze<string[]>([]) as string[],
+    requires: Object.freeze<string[]>([]) as string[],
+    requiredUnless: Object.freeze<string[]>([]) as string[],
+    repeatable: false,
+    ...fields,
+  });
+}
 
 /**
  * --help / -h and --version. Each is **one object**, shared by help text and by
  * the parser: the parser recognises a flag it has already seen by identity, so
  * a fresh copy per scope would look like a different flag.
  */
-export const BUILTIN_HELP: FlagDef = {
-  ...BUILTIN_SWITCH,
+export const BUILTIN_HELP: Readonly<FlagDef> = frozenSwitch({
   id: "__builtin_help",
   short: "h",
   long: "help",
   description: "Show this help message and exit.",
-};
+});
 
-export const BUILTIN_VERSION: FlagDef = {
-  ...BUILTIN_SWITCH,
+export const BUILTIN_VERSION: Readonly<FlagDef> = frozenSwitch({
   id: "__builtin_version",
+  short: undefined,
   long: "version",
   description: "Show version and exit.",
-};
+});
 
 /**
  * Generates formatted help text for a program or subcommand.
