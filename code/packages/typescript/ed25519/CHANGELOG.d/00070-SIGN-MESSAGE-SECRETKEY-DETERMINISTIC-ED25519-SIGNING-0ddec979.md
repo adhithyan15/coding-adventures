@@ -1,0 +1,1 @@
+- `sign(message, secretKey)` — deterministic Ed25519 signing

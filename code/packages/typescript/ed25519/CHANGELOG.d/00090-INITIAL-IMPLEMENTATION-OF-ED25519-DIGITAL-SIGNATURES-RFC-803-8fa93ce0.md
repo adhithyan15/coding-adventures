@@ -1,0 +1,1 @@
+- Initial implementation of Ed25519 digital signatures (RFC 8032)

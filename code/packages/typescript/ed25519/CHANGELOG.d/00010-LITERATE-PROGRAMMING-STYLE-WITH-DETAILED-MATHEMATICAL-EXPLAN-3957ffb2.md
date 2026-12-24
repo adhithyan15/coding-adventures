@@ -1,0 +1,1 @@
+- Literate programming style with detailed mathematical explanations

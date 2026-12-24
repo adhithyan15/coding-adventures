@@ -1,0 +1,1 @@
+- Updated `BUILD`, added `BUILD_windows`, updated `package-lock.json` to build `@coding-adventures/test-bootstrap` and `@coding-adventures/sha512` first, and added `.gitignore`.

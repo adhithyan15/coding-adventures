@@ -1,0 +1,1 @@
+- `verify(message, signature, publicKey)` — signature verification

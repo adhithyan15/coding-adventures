@@ -1,0 +1,1 @@
+- `generateKeypair(seed)` — derive public/secret key from 32-byte seed

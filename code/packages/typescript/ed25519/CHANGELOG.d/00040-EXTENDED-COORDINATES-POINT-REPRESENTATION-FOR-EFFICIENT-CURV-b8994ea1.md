@@ -1,0 +1,1 @@
+- Extended coordinates point representation for efficient curve operations
