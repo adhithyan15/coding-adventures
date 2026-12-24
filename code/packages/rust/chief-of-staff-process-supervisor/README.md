@@ -32,10 +32,19 @@ monotonic clock. A request over budget is answered at once with
 It is never queued or dispatched. `with_request_budget` sets the budget, and
 `rate_limited_requests` reports how many of a host's requests were refused.
 
+Neither `start` nor `stop` waits for a host, because the daemon calls them
+while holding its control-plane lock (issue 22138). `start` returns with the
+host `Starting`; its pump does the secure bootstrap, and a launch that fails
+is returned by `inspect` (`launch_failed` then says so). `stop` returns with it
+`Stopping`; a later `inspect` reaps it, or kills it once the graceful-stop
+timeout has passed. So keep calling `inspect` (the reconcile tick does) until
+the host is `Running` or `Exited`. Dropping the supervisor kills and reaps
+every host at once.
+
 When a host is ended for cause, the call that noticed it returns that error
 once: `inspect`, `start` or the data-plane calls. The causes are a framing
-or control error, a full write queue, or a host still `Starting` past the
-bootstrap timeout. The host is already `Exited` by then. The next `start`
+or control error (the bootstrap's included), a full write queue, or a host
+still `Starting` past the bootstrap timeout. The host is already `Exited` by then. The next `start`
 spawns a fresh instance. Ending a host also kills its process group, which
 it leads. The kill always runs before the host is reaped.
 

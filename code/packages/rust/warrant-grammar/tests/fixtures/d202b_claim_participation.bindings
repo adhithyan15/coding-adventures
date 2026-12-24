@@ -1,0 +1,12 @@
+package d202b_claim_participation
+revision 0.0.0
+spec code/packages/rust/warrant-grammar/tests/fixtures/d202b_claim_participation.warrant
+output code/packages/rust/warrant-grammar/tests/generated/d202b_claim_participation_evidence.rs
+seed 0xD202B003
+property_cases 4
+fuzz_iterations 4
+negctl_fuzz_iterations 4
+exhaustive_budget 64
+op left export=claim_selected_ops_bool_domain_eval args=bytes,bytes ret=bool faults=invert,ignore-last-byte
+op right export=claim_selected_ops_bool_domain_neg_case args=bytes,bytes ret=bool faults=invert,ignore-last-byte
+op add export=add args=u8,u8 ret=u8 faults=saturate-add
