@@ -521,9 +521,11 @@ fn run(seed: u64, cases: usize, form: Form, ceiling: usize) {
         "a weak sample"
     );
     // A written-out list is often refused with a witness longer than the
-    // brute force reaches: at most 3 in a hundred for `separated by`, and 8
-    // for the written forms.
-    let long_part = if by_hand { 12 } else { 33 };
+    // brute force reaches: at most 3 in a hundred for `separated by`, and 10
+    // for the written forms. A list written wholly in copies of the body is
+    // read with the item at either end of it, and the witness for the other
+    // end is often long (seeds 1 to 11 reach 9.4 in a hundred).
+    let long_part = if by_hand { 10 } else { 33 };
     assert!(
         judged * 4 > cases && longer * long_part < judged && other * 3 < judged,
         "too many unjudged"

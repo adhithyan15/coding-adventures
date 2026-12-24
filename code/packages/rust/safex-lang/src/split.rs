@@ -57,6 +57,18 @@
 //! around the list may rule such text out, so this can refuse a list that is
 //! harmless where it stands. It cannot accept one that is not.
 //!
+//! ## A cheaper question first
+//!
+//! A look-around or a position test can only *narrow* what matches. Ignore
+//! them all and the item and the separator match at least as much, so every
+//! split the real list has, this looser one has too. If the looser list
+//! splits one way, the real one does, and the search is over. Only when it
+//! does not is the list searched as written.
+//!
+//! This matters: `host_name` begins with "not before 254 name characters",
+//! which makes the exact search count every position of every item, several
+//! million steps. Without it the list at `,` takes a few thousand.
+//!
 //! ## Cost
 //!
 //! With `n` states in the written-out list and `m` in `S`, the *cut* search
@@ -627,6 +639,8 @@ struct Search<'a> {
     cut: (u32, u32),
     /// Is it the cut search?
     cutting: bool,
+    /// Pass every look-around and position test (see the module docs).
+    loose: bool,
     behinds: Vec<usize>,
     /// May characters follow the list?
     after: bool,
@@ -906,10 +920,11 @@ impl Search<'_> {
                     Edge::Free => stack.push((to, marks, owes.clone())),
                     Edge::Mark => stack.push((to, marks + 1, owes.clone())),
                     Edge::Test(kind) => {
-                        if holds(kind, before, next)? {
+                        if self.loose || holds(kind, before, next)? {
                             stack.push((to, marks, owes.clone()));
                         }
                     }
+                    Edge::Window(_) if self.loose => stack.push((to, marks, owes.clone())),
                     Edge::Window(n) => {
                         let window = self.nfa.windows[n];
                         let number = n as u32;
@@ -1017,7 +1032,7 @@ impl Search<'_> {
         let mut queue = VecDeque::from([(start, 0_usize)]);
         let classes = self.alphabet.classes.len();
         // Without look-arounds, only the kind of a character matters.
-        let by_kind = self.nfa.windows.is_empty();
+        let by_kind = self.loose || self.nfa.windows.is_empty();
         // A plain character first, so that a witness reads well.
         let kinds = [Next::Other, Next::Lf, Next::Cr].map(|next| {
             let of_kind = (0..classes)
@@ -1377,21 +1392,67 @@ fn search(list: &List<'_>, budget: &mut Budget) -> Done<Option<Witness>> {
         || nfa.may_be_empty(budget, item_start, item_end)?;
 
     let alphabet = Alphabet::new(budget, &nfa.sets, list.one_line)?;
+    // Is there anything to ignore?
+    let conditions = nfa
+        .states
+        .iter()
+        .flatten()
+        .any(|(edge, _)| matches!(edge, Edge::Window(_) | Edge::Test(_)));
+    let ends = Ends {
+        list: (start, accept),
+        cut: (cut_start, cut_end),
+        empty,
+    };
+    if conditions {
+        // Half of what is left, so that the exact search keeps the rest.
+        let mut half = Budget {
+            steps: budget.steps / 2,
+            bytes: budget.bytes / 2,
+        };
+        let (steps, bytes) = (half.steps, half.bytes);
+        let settled = matches!(pass(&nfa, &alphabet, &ends, &mut half, true), Ok(None));
+        budget.steps -= steps - half.steps;
+        budget.bytes -= bytes - half.bytes;
+        if settled {
+            return Ok(None);
+        }
+    }
+    pass(&nfa, &alphabet, &ends, budget, false)
+}
+
+/// Where the written-out list and the separator alone begin and end, and
+/// whether either can match nothing.
+struct Ends {
+    list: (u32, u32),
+    cut: (u32, u32),
+    empty: bool,
+}
+
+/// The cut search, then the readings search: the first split found. `loose`
+/// ignores every look-around and position test.
+fn pass(
+    nfa: &Nfa,
+    alphabet: &Alphabet,
+    ends: &Ends,
+    budget: &mut Budget,
+    loose: bool,
+) -> Done<Option<Witness>> {
     let behinds: Vec<usize> = (0..nfa.windows.len())
-        .filter(|&w| nfa.windows[w].behind)
+        .filter(|&w| !loose && nfa.windows[w].behind)
         .collect();
-    let after = nfa.windows.iter().any(|w| !w.behind);
+    let after = !loose && nfa.windows.iter().any(|w| !w.behind);
     for cutting in [true, false] {
-        if !cutting && !empty {
+        if !cutting && !ends.empty {
             break;
         }
         let mut search = Search {
-            nfa: &nfa,
-            alphabet: &alphabet,
+            nfa,
+            alphabet,
             budget,
-            list: (start, accept),
-            cut: (cut_start, cut_end),
+            list: ends.list,
+            cut: ends.cut,
             cutting,
+            loose,
             behinds: behinds.clone(),
             after,
             interned: Interned::new(),

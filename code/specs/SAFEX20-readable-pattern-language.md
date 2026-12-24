@@ -711,8 +711,69 @@ copies of the body are first taken off the side looked at. If what is left is
 exactly the run, the run is X. Otherwise something else stands beyond it, and
 the run may have taken the end of S with it (`S, X, any number of (S, X)`), so
 **every** shorter run is judged too. All these readings must split one way.
+
+**Every repetition is judged from its own side.** Where two repetitions of
+one body stand together, `any number of (X, S), any number of (X, S), X, S`,
+only the second stands beside `X, S`, and only its view shows the cut that
+splits. An earlier version judged the first and skipped a later one it had
+already counted, and so accepted lists that split two ways. Judging all of
+them refuses more: on 8,000 random written-out forms with two or three
+repetitions, accepts fell from 1,227 to 816. Of the 411 newly refused, 281
+split one way and 130 split two ways (they had been accepted wrongly); none
+was refused for want of budget. A second sample, 120,000 forms with one to
+three repetitions compared with every text of up to six characters over `a`,
+`b` and `,`: accepts fell from 16,870 to 13,303; no form with one repetition
+changed; of the 3,567 newly refused, 2,495 split one way and 1,072 split two
+ways; none was refused for want of budget. One accepted form splits two ways
+as written, before and after (see "Not recognized").
+
+**Where the repetition was written does not matter** for these two:
+
+- *A list with no terminator.* Take the repetition with everything beside it
+  that goes on in step with its body. If that is not a whole number of bodies,
+  it is `X (S X)*` with `X` the part left over, however the body was rotated:
+  `"a", any number of ("b", ",", "a"), "b"` is a list of `"a", "b"` by `","`.
+- *A terminated or led list grouped by its parts.* Where whole copies of the
+  body stand on one side of the repetition and nothing else goes on in step,
+  as in `X, S, any number of (X, S)` or `any number of (S, X), S, X`, the
+  list may be `(X S)+` as well as `(S X)+`, so every cut of the body is judged
+  with the item at either end. `"a", ",", any number of (",", "a", ","), ","`
+  and `"a", ",", ",", any number of ("a", ",", ",")` are one language and are
+  both refused.
+
 A leading or trailing literal can therefore make the shape a list whose
 "items" are that literal; it is judged all the same.
+
+**A run that only fills.** S is not read as a separator where it is one
+repetition that may be nothing (`between 0 and N`, `at most N`, `any number
+of`, with N at least 2) of one set holding every character X may be, **and the
+list can hold at most two items** (`X, optional (S, X)`). A DNS label, `alnum,
+optional (between 0 and 61 of (alnum or "-"), alnum)`, is the case: read as a
+list of letters parted by runs of letters it would split at every letter, but
+nobody can cut a text at something that may be empty and may be the item
+itself, and such a text has one reading, since the two items are of a fixed
+length and stand at its two ends. With more items that is no longer so:
+`digit, any number of (between 0 and 3 of (digit or ","), digit)` reads `0000`
+in more than one way, and is refused like its `separated by` form. An optional
+mark (a maximum of one), a run that must take a character, and a run that
+cannot hold all of X are still separators.
+
+**Why the shape and not the automaton.** Whether a list splits is a question
+about a chosen X and S, and the lowered pattern does not record a choice.
+`(a,,)+` is one item `a` terminated by `,,`, which splits one way, and also
+one item `a,` terminated by `,`, which does not. Each text of either writing
+has exactly one parse, so asking the automaton for two parses that cut the
+copies of a repetition differently finds nothing. That question is §7.1's. The
+check therefore chooses the candidates for X and S from the shape, and asks
+the automaton only whether each candidate splits.
+
+**A cheaper question first.** A look-around or a position test only narrows
+what matches. The search therefore ignores them all first: a list that splits
+one way without them splits one way with them. Only otherwise is the list
+searched as written. Without this a list of `host_name`, which begins "not
+before 254 name characters", could not be checked within the default budget
+(about 4.7 million steps against 2 million; about 22,000 with it), nor could
+`http_url_text` (about 21 million; about 62,000).
 
 **Refused though the list meant splits one way.** One text can be two lists:
 `X, any number of (S, X), S` is also `any number of (X, S)` read as S between
@@ -729,20 +790,45 @@ the lists that split one way (and are judged) which are refused:
 | `R of (X, S), X` | 0% (0 of 1,245) |
 | `X, S, X, R of (S, X)` | 0% (0 of 568) |
 | `X, R of (S, X), S` | 29% (293 of 1,016) |
-| `R of (X, S), X, S` | 26% (262 of 1,024) |
+| `R of (X, S), X, S` | 43% (398 of 922) |
 | `S, R of (X, S), X` | 30% (307 of 1,030) |
-| `S, X, R of (S, X)` | 24% (245 of 1,014) |
+| `S, X, R of (S, X)` | 43% (405 of 942) |
+
+A refusal whose shortest witness is longer than the brute force writes out (up
+to about one case in eleven) is not counted either way.
 
 Text written beside the list adds readings. In a second brute force, of the
 2,581 lists that split one way: `"<", X, any number of (S, X), ">"` had 104
 refused (4%), the mirrored form 119 (5%), and a literal before the list that is
 also the last step of S, such as `" ", X, …` for a separator ending in a
-space, 1,043 (40%), mirrored 1,088 (42%).
+space, 1,388 (54%), mirrored 1,424 (55%). `S, X, any number of (S, X)` had
+2,077 (80%) and `any number of (X, S), X, S` 2,097 (81%): both are written
+wholly in copies of the body, so every cut is judged.
 
-These rates are for these random lists, not for real patterns. No list that the
-brute force found to split two ways was accepted in any of these forms. A
-refusal whose shortest witness is longer than the brute force writes out (up to
-about one case in fourteen) is not counted either way.
+A third brute force, of 60,005 written-out forms over a smaller stock of parts
+in which items and separators collide more often, refused 43% (1,121 of 2,581)
+of the one-way lists written with a terminator or a leading separator, and 71%
+(1,831 of 2,581) of `X, at least 1 of (S, X), S, X`. It accepted none of the
+2,874 that split two ways in any of its forms.
+
+These rates are for these random lists, not for real patterns.
+
+**What has been checked.** A law in the crate's tests
+(`separated_forms_law`) takes every pair of one- or two-step X and S over a
+stock of ten steps on `a`, `b` and `,`, including separators that may be empty
+and runs that could fill an item, writes each list out in the ten groupings
+above plus every rotation of the body of the unterminated list, with four
+kinds of repetition, and compares with every reading of every text of up to
+**six** characters: 447,444 writings, none accepted that splits two ways (the
+two accepted shapes above excepted). It says nothing about longer witnesses,
+larger stocks, items that may be nothing, items of three steps, or text beside
+the list. A second law writes the body **twice**, each repetition any number
+of, optional or at least 1, adjacent or with a written round between, over a
+stock of eight steps that includes the literals `"a,"` and `";"` and `either
+"k;" or "j"`. The brute forces above are random samples with the same limits, and
+none found an accepted list that splits. This is evidence, not a proof: the
+check chooses candidates by shape, and successive reviews have found shapes
+it had missed.
 
 **Not recognized** as that list. Each of these is left to §7.1, or judged as
 some other list, so it can split two ways with no error (at most a `-W`
@@ -753,6 +839,13 @@ warning):
 - the `optional` around a hand-written list is not counted in its bounds, so
   an item that may be empty can read the empty text as no item or one with no
   error;
+- a terminated list, or one with a separator before its first item, whose
+  repeated body begins **inside** X or S: with X `"a", ","` and S `","`,
+  `"a", ",", ",", "a", any number of (",", ",", "a"), ",", ","` is the refused
+  list `("a", ","), repeated, separated by ","` and a terminator, and is
+  accepted. No written part says where X ends there. This family is not rare
+  among forms written that way: of 8,000 random ones, 436 were accepted, and
+  142 of those split two ways;
 - the two copies of the item match the same text but are not the same steps:
   `digit, any number of digit` written for `digits` on one side, a literal
   cut differently (`"ab"` beside `"a", "b"`), or an item that differs at all in
@@ -761,6 +854,11 @@ warning):
   reads nothing (`X, before ";", any number of (S, X)`, or an optional step);
 - the repeated body is a choice (`any number of (either (",", X) or
   (";", X))`), or the item is beside the choice that holds the repetition;
+- X itself ends in an optional round of S and more of itself, as with X
+  `"a", optional (",", "a")` and S `","`, written out as `X, S, X, optional
+  (S, X)`. An optional round beside one more copy of it is read as more rounds
+  (the canonical form above), so the whole is judged as a list of `"a"` by
+  `","`, which splits one way. With `separated by` it is refused;
 - the repeated body holds two or more rounds (`X, any number of (S, X, S, X)`),
   or a separator that is only copies of the item (`X, any number of (X, X)`);
 - the repetition of the rounds is itself repeated with a minimum above one;
@@ -1071,10 +1169,12 @@ Modules (SAFEX23) are not part of this milestone.
 
 ### 15.4 Weakness matrix for the front end
 
+`Modelled` here means argued and tested, not proved (SAFEX21 §12).
+
 | CWE | Where it could occur | How it is addressed | Evidence | Status |
 |---|---|---|---|---|
-| CWE-674 (recursion) | The shared parser is recursive descent; the tree walks recurse | Nesting measured with a loop and refused above 32 before parsing; a configuration cannot raise it. Needs 256 KiB of stack in release, 2 MiB in debug | Each nesting construct at the limit and one past it, and far past it, on those stacks; fuzzing | `not-live` |
-| CWE-400/770 (resources) | Source size, token count, expansion by `separated by` and `wrapped` | 64 KiB source (1 MiB ceiling), 16,384 tokens (65,536 ceiling, lexing stops early); every IR node, set range and literal byte charged as it is made, and set arithmetic too; a per-file budget for `explain` | Expansion shapes under a counting allocator, peak below 32 MiB each; large sources in the hostile suite | `not-live` |
+| CWE-674 (recursion) | The shared parser is recursive descent; the tree walks recurse | Nesting measured with a loop and refused above 32 before parsing; a configuration cannot raise it. Needs 256 KiB of stack in release, 2 MiB in debug | Each nesting construct at the limit and one past it, and far past it, on those stacks; fuzzing | Modelled |
+| CWE-400/770 (resources) | Source size, token count, expansion by `separated by` and `wrapped` | 64 KiB source (1 MiB ceiling), 16,384 tokens (65,536 ceiling, lexing stops early); every IR node, set range and literal byte charged as it is made, and set arithmetic too; a per-file budget for `explain` | Expansion shapes under a counting allocator, peak below 32 MiB each; large sources in the hostile suite; counted front-end steps bounded by the source size | Modelled |
 | CWE-20 (input validation) | Source bytes and parameter values | UTF-8 and lexical checks, a grammar, typed conversion; parameters enter as literal text only | Truncation at every offset, single-byte changes, random words, two seeded generators, a fuzz target | Modelled |
 | CWE-1007/176 (bidi, confusables, encoding) | Source that reads differently from what it does | Invisible, format and control characters refused everywhere in source; names are ASCII; mixed-script and look-alike literals warn | Every code point of five Unicode classes, taken from a second source. The confusable test is a heuristic over a few scripts, not UTS #39 | Modelled |
 | CWE-1333 (token patterns) | The lexer's regular expressions | Simple token patterns | A structural check in `tests/grammar.rs`, with a negative control | Modelled |
