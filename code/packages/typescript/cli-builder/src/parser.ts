@@ -380,7 +380,11 @@ export class Parser {
 
     // 6.4.1: Positional argument resolution
     const argDefs = commandNode ? commandNode.arguments : spec.arguments;
-    const resolver = new PositionalResolver(argDefs, this._options);
+    // One more than is reported, so that the list can be known to be cut.
+    const resolver = new PositionalResolver(argDefs, {
+      pathKind: this._options.pathKind,
+      maxErrors: this._limits.maxDiagnostics + 1,
+    });
     const { result: parsedArgs, errors: argErrors } = resolver.resolve(
       positionalTokens,
       Object.fromEntries(parsedFlags),

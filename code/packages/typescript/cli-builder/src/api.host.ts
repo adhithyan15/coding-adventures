@@ -73,8 +73,11 @@ export class Parser extends CoreParser {
 
 /** The core resolver with Node's `pathKind` unless the caller injects another. */
 export class PositionalResolver extends CoreResolver {
-  constructor(argDefs: ArgDef[], options: { pathKind?: PathKindFn } = {}) {
-    super(argDefs, { pathKind: options.pathKind ?? nodePathKind });
+  constructor(
+    argDefs: ArgDef[],
+    options: { pathKind?: PathKindFn; maxErrors?: number } = {},
+  ) {
+    super(argDefs, { ...options, pathKind: options.pathKind ?? nodePathKind });
   }
 }
 

@@ -110,6 +110,27 @@ function checkPath(
   return refuse("invalid_value", `The value for argument "${argId}" is not a ${wanted}`);
 }
 
+/** How much of an enum's values a message lists. */
+const MAX_ENUM_LIST = 200;
+
+/**
+ * The allowed values of an enum for a message: "json, csv, table". A spec may
+ * have 64 values of 1024 bytes, and one command line many bad ones, so the
+ * list stops at `MAX_ENUM_LIST` characters and says how many there are. It
+ * never joins more than it shows.
+ */
+function enumList(values: string[]): string {
+  let list = "";
+  for (const value of values) {
+    const next = list ? `${list}, ${value}` : value;
+    if (next.length > MAX_ENUM_LIST) {
+      return `${next.slice(0, MAX_ENUM_LIST)}... (${values.length} values)`;
+    }
+    list = next;
+  }
+  return list;
+}
+
 /**
  * Coerce a string token to the native type specified by `type`.
  *
@@ -226,7 +247,7 @@ export function coerceValue(
         return {
           error: {
             errorType: "invalid_enum_value",
-            message: `Invalid value for "${argId}". Must be one of: ${enumValues.join(", ")}`,
+            message: `Invalid value for "${argId}". Must be one of: ${enumList(enumValues)}`,
             value: raw,
             context,
           },
@@ -271,10 +292,19 @@ function isFlagSupplied(parsedFlags: Record<string, unknown>, id: string): boole
 export class PositionalResolver {
   private readonly _argDefs: ArgDef[];
   private readonly _pathKind: PathKindFn | undefined;
+  private readonly _maxErrors: number;
 
-  constructor(argDefs: ArgDef[], options: { pathKind?: PathKindFn } = {}) {
+  /**
+   * @param options.maxErrors - Stop judging variadic values once this many
+   *   errors exist. There is no limit without it.
+   */
+  constructor(
+    argDefs: ArgDef[],
+    options: { pathKind?: PathKindFn; maxErrors?: number } = {},
+  ) {
     this._argDefs = argDefs;
     this._pathKind = options.pathKind;
+    this._maxErrors = options.maxErrors ?? Infinity;
   }
 
   /**
@@ -500,6 +530,9 @@ export class PositionalResolver {
     // Coerce and assign variadic values
     const coercedVariadic: unknown[] = [];
     for (const tok of variadicTokens) {
+      // Once the list is full the parse has failed, and more values could
+      // only add errors that nobody will see (CWE-400).
+      if (errors.length >= this._maxErrors) break;
       const coerced = coerceValue(
         tok,
         variadicDef.type,

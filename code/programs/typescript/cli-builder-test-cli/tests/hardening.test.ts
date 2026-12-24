@@ -824,3 +824,66 @@ describe("attached values are not echoed (CWE-209)", () => {
     expect(error.errors[0].value).toBe("password=hunter2");
   });
 });
+
+// ---------------------------------------------------------------------------
+// CWE-400: positional diagnostics are bounded as they are made
+// ---------------------------------------------------------------------------
+
+describe("positional diagnostics are not all built and then dropped (CWE-400)", () => {
+  /** 64 enum values of about 1000 bytes each. */
+  const values = many(64, (i) => `v${i}-${"x".repeat(1000)}`);
+
+  const variadic = (type: string, extra: Record<string, unknown> = {}) =>
+    specText({
+      arguments: [
+        { id: "a", name: "A", description: "d", type, variadic: true, ...extra },
+      ],
+    });
+
+  it("keeps the whole message small however long the enum is", () => {
+    const spec = variadic("enum", { enum_values: values });
+    const error = parseErrors(() =>
+      new CoreParser(new CoreSpecLoader(spec), ["t", ...many(4096, () => "bad")]).parse(),
+    );
+    expect(error.errors.length).toBe(16);
+    expect(error.truncated).toBe(true);
+    expect(error.message.length < 16 * 400).toBe(true);
+    expect(error.message).toContain("(64 values)");
+  });
+
+  it("shortens the enum list in a flag's error too", () => {
+    const spec = specText({
+      flags: [flag("e", { type: "enum", enum_values: values })],
+    });
+    const error = parseErrors(() =>
+      new CoreParser(new CoreSpecLoader(spec), ["t", "--e=bad"]).parse(),
+    );
+    expect(error.message.length < 400).toBe(true);
+  });
+
+  it("stops working on values once the list of errors is full", () => {
+    let asked = 0;
+    const parser = new CoreParser(
+      new CoreSpecLoader(variadic("file")),
+      ["t", ...many(4096, () => "x")],
+      {
+        pathKind: () => {
+          asked += 1;
+          return "missing";
+        },
+      },
+    );
+    const error = parseErrors(() => parser.parse());
+    expect(error.truncated).toBe(true);
+    expect(asked).toBe(17); // 16 to report, and one more to know there were more
+  });
+
+  it("takes the maximum as an option of the resolver", () => {
+    const argDefs = new CoreSpecLoader(variadic("integer")).load().arguments;
+    const bad = many(100, () => "x");
+    expect(new CoreResolver(argDefs).resolve(bad, {}, ["t"]).errors.length).toBe(100);
+    expect(
+      new CoreResolver(argDefs, { maxErrors: 3 }).resolve(bad, {}, ["t"]).errors.length,
+    ).toBe(3);
+  });
+});

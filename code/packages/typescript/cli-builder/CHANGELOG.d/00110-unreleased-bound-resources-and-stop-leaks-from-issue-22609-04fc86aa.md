@@ -7,6 +7,8 @@
   `SpecLimitError`, or `ParseErrors` of type `argv_limit_exceeded`.
 - "Did you mean?" does a bounded amount of work, and at most 16 errors are
   reported (`ParseErrors.truncated`).
+- Positional errors stop being made once the list is full, and an enum's
+  values are listed in a message only up to 200 characters.
 - Error messages no longer contain typed values (CWE-209); they are in the new
   `ParseError.value`. An unknown single-dash token is named by its first
   character only; a long one is quoted only with an `=value` (which is cut) or
