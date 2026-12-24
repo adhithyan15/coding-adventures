@@ -106,6 +106,9 @@ function levenshtein(a: string, b: string): number {
   return dp[idx(m, n)];
 }
 
+/** The longest unknown command worth a suggestion: a 64-byte name, plus 2. */
+const MAX_SUGGESTION_LENGTH = 66;
+
 /**
  * Return the best fuzzy suggestion from `candidates` for `target`,
  * or undefined if no match has distance ≤ 2.
@@ -697,7 +700,12 @@ export class Parser {
                   break;
                 }
               }
-              if (spec.parsingMode === "subcommand_first" && commandPath.length === 0) {
+              // Only the first non-flag argument can be the unknown command.
+              if (
+                spec.parsingMode === "subcommand_first" &&
+                commandPath.length === 0 &&
+                positionalTokens.length === 0
+              ) {
                 errors.push(this._unknownCommand(token, commands, fullPath()));
               }
               if (spec.parsingMode === "posix") {
@@ -783,10 +791,12 @@ export class Parser {
     commands: CommandDef[],
     context: string[],
   ): ParseError {
-    const suggestion = bestMatch(
-      token,
-      commands.flatMap((c) => [c.name, ...c.aliases]),
-    );
+    // The edit distance costs token length times name length, so a token too
+    // long to be a near miss is not compared (the contract's may_suggest).
+    const suggestion =
+      token.length <= MAX_SUGGESTION_LENGTH
+        ? bestMatch(token, commands.flatMap((c) => [c.name, ...c.aliases]))
+        : undefined;
     return {
       errorType: "unknown_command",
       message: `Unknown command '${token}'${suggestion ? `. Did you mean '${suggestion}'?` : ""}`,

@@ -643,3 +643,52 @@ describe("an optional-enum flag inside a stack takes its default (#22609)", () =
     expect(parse(spec, "--c=off").flags["c"]).toBe("off");
   });
 });
+
+// ---------------------------------------------------------------------------
+// 10. subcommand_first judges one argument (security review)
+// ---------------------------------------------------------------------------
+
+/**
+ * Before: every positional typed while no command had been found raised its
+ * own unknown_command, each searching for a suggestion and repeating what was
+ * typed. Only the first non-flag argument can be the command.
+ */
+describe("subcommand_first reports only the first unknown command (#22609)", () => {
+  const spec = load({
+    parsing_mode: "subcommand_first",
+    commands: [command("commit")],
+  });
+
+  const rejection = (...args: string[]) => {
+    try {
+      parse(spec, ...args);
+    } catch (e) {
+      return (e as ParseErrors).errors;
+    }
+    return [];
+  };
+
+  it("later arguments raise nothing and are not repeated", () => {
+    const errors = rejection("comit", "hunter2", "--", "swordfish");
+    expect(errors.map((e) => e.errorType)).toEqual(["unknown_command"]);
+    expect(errors[0].message).toContain("comit");
+  });
+
+  // The contract's may_suggest: no search for a name over 64 bytes, plus 2.
+  it("searches for a suggestion up to 66 characters and not beyond", () => {
+    const long = load({
+      parsing_mode: "subcommand_first",
+      commands: [command("a".repeat(66))],
+    });
+    const suggestionFor = (typed: string) => {
+      try {
+        parse(long, typed);
+      } catch (e) {
+        return (e as ParseErrors).errors[0].suggestion;
+      }
+      return "parsed";
+    };
+    expect(suggestionFor("a".repeat(65))).toBe("a".repeat(66));
+    expect(suggestionFor("a".repeat(67))).toBe(undefined);
+  });
+});
