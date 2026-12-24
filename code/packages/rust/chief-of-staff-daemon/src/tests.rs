@@ -1,4 +1,3 @@
-
 #[test]
 fn the_production_model_tool_surface_names_no_peer() {
     // D18S S-I7 (V1): the agent's view contains no agent identity and the
@@ -17,9 +16,7 @@ fn the_production_model_tool_surface_names_no_peer() {
     // list, instead of at runtime inside a dispatcher.
     let definitions = PRODUCTION_SMART_HOME_MODEL_TOOLS
         .iter()
-        .filter_map(|tool_id| {
-            chief_of_staff_smart_home_tools::smart_home_tool_definition(tool_id)
-        })
+        .filter_map(|tool_id| chief_of_staff_smart_home_tools::smart_home_tool_definition(tool_id))
         .collect::<Vec<_>>();
     assert_eq!(
         definitions.len(),
@@ -62,9 +59,7 @@ fn the_production_model_tool_surface_has_two_unverifiable_inputs() {
     // the point: the question gets asked at review rather than after.
     let definitions = PRODUCTION_SMART_HOME_MODEL_TOOLS
         .iter()
-        .filter_map(|tool_id| {
-            chief_of_staff_smart_home_tools::smart_home_tool_definition(tool_id)
-        })
+        .filter_map(|tool_id| chief_of_staff_smart_home_tools::smart_home_tool_definition(tool_id))
         .collect::<Vec<_>>();
     // Independent of the sibling test: a `filter_map` that silently
     // dropped an unresolvable id would make the assertion below pass by
@@ -117,9 +112,9 @@ use smart_home_axis_pairing_service::{
 };
 use smart_home_core::{
     AgentId, AuthorizationOutcome, Bridge, BridgeId, BridgeTransport, CapabilityGrant,
-    CapabilityGrantId, CapabilityId, CommandType, Device, DeviceId, Entity, EntityId,
-    EntityKind, Health, IntegrationId, Metadata as SmartHomeMetadata, ProtocolFamily,
-    ProtocolIdentifier, SmartHomeTool, Value,
+    CapabilityGrantId, CapabilityId, CommandType, Device, DeviceId, Entity, EntityId, EntityKind,
+    Health, IntegrationId, Metadata as SmartHomeMetadata, ProtocolFamily, ProtocolIdentifier,
+    SmartHomeTool, Value,
 };
 use smart_home_onvif_pairing_service::{
     OnvifCredentialInput, OnvifCredentialSecret, OnvifPairingVerifier, VerifiedOnvifCamera,
@@ -130,8 +125,7 @@ use smart_home_reolink_pairing_service::{
 };
 use smart_home_runtime::{RuntimePairingSession, RuntimePairingSessionId};
 use smart_home_synology_pairing_service::{
-    SynologyCredentialInput, SynologyCredentialSecret, SynologyPairingVerifier,
-    VerifiedSynologyNvr,
+    SynologyCredentialInput, SynologyCredentialSecret, SynologyPairingVerifier, VerifiedSynologyNvr,
 };
 use smart_home_zoneminder_pairing_service::{
     VerifiedZoneMinderNvr, ZoneMinderCredentialInput, ZoneMinderCredentialSecret,
@@ -332,6 +326,21 @@ fn a_restored_pairing_vault_snapshot_is_refused_after_a_restart() {
 }
 
 #[cfg(unix)]
+#[test]
+fn an_unsafe_credential_directory_is_explained_to_the_operator() {
+    use chief_of_staff_daemon_credential::{CredentialFileError, UnsafeDirectoryReason};
+    let cause = CredentialFileError::UnsafeParentDirectory(UnsafeDirectoryReason::ParentWritable);
+    assert_eq!(
+        ChiefDaemonError::Credential(cause).to_string(),
+        format!("chief daemon: operator credential failed: {cause}")
+    );
+    // Every other credential failure keeps its short line.
+    assert_eq!(
+        ChiefDaemonError::Credential(CredentialFileError::AccessFailed).to_string(),
+        "chief daemon: operator credential failed"
+    );
+}
+
 #[test]
 fn a_vault_kek_in_a_directory_others_can_use_is_refused() {
     // The anchor is kept next to the KEK. Whoever can write that directory
@@ -711,12 +720,10 @@ fn channel_keys_become_the_broker_s_slots_with_home_resolved() {
 fn the_vault_s_directories_are_checked_with_the_key_directories() {
     let directory = TestDir::new();
     fs::create_dir_all(directory.0.join(".chief-of-staff/vault")).unwrap();
-    let config = parse_config(
-        &format!("{VALID_CONFIG}\n{BROKER_CHANNEL_KEYS}").replace(
-            "[vault]\nstorage_path = \"~/.chief-of-staff/vault/\"",
-            "[vault]\nstorage_path = \"~/.chief-of-staff/vault/\"\nkek_path = \"~/secrets/vault.kek\"",
-        ),
-    )
+    let config = parse_config(&format!("{VALID_CONFIG}\n{BROKER_CHANNEL_KEYS}").replace(
+        "[vault]\nstorage_path = \"~/.chief-of-staff/vault/\"",
+        "[vault]\nstorage_path = \"~/.chief-of-staff/vault/\"\nkek_path = \"~/secrets/vault.kek\"",
+    ))
     .unwrap();
     assert!(
         config.vault().kek_path().is_some(),
@@ -998,8 +1005,7 @@ fn production_model_catalog_uses_host_identity_and_current_request_time() {
 
 #[test]
 fn production_model_tools_fail_closed_when_unix_time_is_unavailable() {
-    let controller =
-        SmartHomeControllerRuntime::restore(InMemoryStorageBackend::new()).unwrap();
+    let controller = SmartHomeControllerRuntime::restore(InMemoryStorageBackend::new()).unwrap();
     let controller_probe = controller.clone();
     let tools = D18dSmartHomeModelTools {
         bridge: SmartHomeToolBridge::new(
@@ -1098,12 +1104,9 @@ fn smart_home_http_composition_shares_one_durable_controller() {
 
     let shared_revision = controller.revision().unwrap().unwrap();
     assert_ne!(shared_revision, grant_revision);
-    let second = compose_smart_home_http_runtime(
-        config.smart_home().unwrap(),
-        controller.clone(),
-        clock,
-    )
-    .unwrap();
+    let second =
+        compose_smart_home_http_runtime(config.smart_home().unwrap(), controller.clone(), clock)
+            .unwrap();
     assert_eq!(
         controller.revision().unwrap(),
         Some(shared_revision.clone())
@@ -1113,8 +1116,7 @@ fn smart_home_http_composition_shares_one_durable_controller() {
     drop(http);
     drop(controller);
 
-    let restored =
-        SmartHomeControllerRuntime::restore(FsStorageBackend::new(&state_dir)).unwrap();
+    let restored = SmartHomeControllerRuntime::restore(FsStorageBackend::new(&state_dir)).unwrap();
     assert_eq!(restored.revision().unwrap(), Some(shared_revision));
     let runtime = restored.runtime_handle();
     let runtime = runtime.lock().unwrap();
@@ -1127,8 +1129,7 @@ fn smart_home_http_composition_shares_one_durable_controller() {
 
 #[test]
 fn smart_home_http_composition_preserves_runtime_clock_unavailability() {
-    let controller =
-        SmartHomeControllerRuntime::restore(InMemoryStorageBackend::new()).unwrap();
+    let controller = SmartHomeControllerRuntime::restore(InMemoryStorageBackend::new()).unwrap();
     let config = smart_home_listener_config();
     let clock = Arc::new(TestUnixTimeClock::new(1_500));
     let http = compose_smart_home_http_runtime(
@@ -1302,8 +1303,7 @@ fn chief_automation_schedule_tick_is_shared_durable_and_restart_safe() {
     drop(service);
     drop(controller);
 
-    let restored =
-        SmartHomeControllerRuntime::restore(FsStorageBackend::new(&state_dir)).unwrap();
+    let restored = SmartHomeControllerRuntime::restore(FsStorageBackend::new(&state_dir)).unwrap();
     let restarted = compose_smart_home_http_service(
         config.smart_home().unwrap(),
         restored.clone(),
@@ -1320,8 +1320,7 @@ fn chief_automation_schedule_tick_is_shared_durable_and_restart_safe() {
 
 #[test]
 fn chief_automation_worker_stops_cooperatively_and_propagates_failure() {
-    let controller =
-        SmartHomeControllerRuntime::restore(InMemoryStorageBackend::new()).unwrap();
+    let controller = SmartHomeControllerRuntime::restore(InMemoryStorageBackend::new()).unwrap();
     let config = smart_home_listener_config();
     let clock = Arc::new(TestUnixTimeClock::new(1_500));
     let runtime = compose_smart_home_http_runtime(
@@ -1336,12 +1335,9 @@ fn chief_automation_worker_stops_cooperatively_and_propagates_failure() {
     let on_failure: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
         failure_probe.store(true, Ordering::Release);
     });
-    let mut worker = OwnedAutomationWorker::start_with_interval(
-        runtime,
-        on_failure,
-        Duration::from_millis(1),
-    )
-    .unwrap();
+    let mut worker =
+        OwnedAutomationWorker::start_with_interval(runtime, on_failure, Duration::from_millis(1))
+            .unwrap();
     thread::sleep(Duration::from_millis(20));
     assert!(matches!(
         worker.stop_and_join(),
@@ -1351,15 +1347,11 @@ fn chief_automation_worker_stops_cooperatively_and_propagates_failure() {
 
     clock.set(2_000);
     let runtime =
-        compose_smart_home_http_runtime(config.smart_home().unwrap(), controller, clock)
-            .unwrap();
+        compose_smart_home_http_runtime(config.smart_home().unwrap(), controller, clock).unwrap();
     let on_failure: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
-    let mut worker = OwnedAutomationWorker::start_with_interval(
-        runtime,
-        on_failure,
-        Duration::from_secs(60),
-    )
-    .unwrap();
+    let mut worker =
+        OwnedAutomationWorker::start_with_interval(runtime, on_failure, Duration::from_secs(60))
+            .unwrap();
     worker.stop_and_join().unwrap();
 }
 
@@ -1375,7 +1367,8 @@ fn chief_hue_pairing_tick_commits_through_the_shared_controller() {
         let (mut stream, _) = listener.accept().unwrap();
         let mut request = [0u8; 4096];
         let _ = stream.read(&mut request).unwrap();
-        let body = br#"[{"success":{"username":"chief-hue-app-key","clientkey":"chief-hue-client-key"}}]"#;
+        let body =
+            br#"[{"success":{"username":"chief-hue-app-key","clientkey":"chief-hue-client-key"}}]"#;
         write!(
             stream,
             "HTTP/1.0 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -1513,12 +1506,9 @@ fn chief_hue_pairing_worker_stops_cooperatively_and_propagates_clock_failure() {
     let on_failure: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
         failure_probe.store(true, Ordering::Release);
     });
-    let mut worker = OwnedHuePairingWorker::start_with_interval(
-        service,
-        on_failure,
-        Duration::from_millis(1),
-    )
-    .unwrap();
+    let mut worker =
+        OwnedHuePairingWorker::start_with_interval(service, on_failure, Duration::from_millis(1))
+            .unwrap();
     thread::sleep(Duration::from_millis(20));
     assert!(matches!(
         worker.stop_and_join(),
@@ -1710,12 +1700,9 @@ fn chief_onvif_pairing_worker_stops_and_propagates_clock_failure() {
     let on_failure: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
         failure_probe.store(true, Ordering::Release);
     });
-    let mut worker = OwnedOnvifPairingWorker::start_with_interval(
-        service,
-        on_failure,
-        Duration::from_millis(1),
-    )
-    .unwrap();
+    let mut worker =
+        OwnedOnvifPairingWorker::start_with_interval(service, on_failure, Duration::from_millis(1))
+            .unwrap();
     thread::sleep(Duration::from_millis(20));
     assert!(matches!(
         worker.stop_and_join(),
@@ -1912,12 +1899,9 @@ fn chief_axis_pairing_worker_stops_and_propagates_clock_failure() {
     let on_failure: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
         failure_probe.store(true, Ordering::Release);
     });
-    let mut worker = OwnedAxisPairingWorker::start_with_interval(
-        service,
-        on_failure,
-        Duration::from_millis(1),
-    )
-    .unwrap();
+    let mut worker =
+        OwnedAxisPairingWorker::start_with_interval(service, on_failure, Duration::from_millis(1))
+            .unwrap();
     thread::sleep(Duration::from_millis(20));
     assert!(matches!(
         worker.stop_and_join(),
@@ -2232,8 +2216,7 @@ fn chief_reolink_pairing_tick_commits_only_the_bound_bridge_through_shared_contr
     )
     .unwrap();
     let mut system = ActorSystem::new();
-    install_reolink_pairing_service_actor(&mut system, REOLINK_PAIRING_ACTOR_ID, state)
-        .unwrap();
+    install_reolink_pairing_service_actor(&mut system, REOLINK_PAIRING_ACTOR_ID, state).unwrap();
 
     drive_reolink_pairing_tick(
         &mut system,
@@ -2440,8 +2423,7 @@ fn chief_synology_pairing_tick_commits_only_the_bound_bridge_through_shared_cont
     )
     .unwrap();
     let mut system = ActorSystem::new();
-    install_synology_pairing_service_actor(&mut system, SYNOLOGY_PAIRING_ACTOR_ID, state)
-        .unwrap();
+    install_synology_pairing_service_actor(&mut system, SYNOLOGY_PAIRING_ACTOR_ID, state).unwrap();
 
     drive_synology_pairing_tick(
         &mut system,
@@ -2546,8 +2528,7 @@ fn chief_synology_pairing_worker_stops_and_propagates_clock_failure() {
 
 #[test]
 fn smart_home_http_grant_provisioning_fails_closed() {
-    let controller =
-        SmartHomeControllerRuntime::restore(InMemoryStorageBackend::new()).unwrap();
+    let controller = SmartHomeControllerRuntime::restore(InMemoryStorageBackend::new()).unwrap();
     assert!(matches!(
         provision_smart_home_http_grant(&controller, &UnavailableUnixTimeClock),
         Err(ChiefDaemonError::SmartHomeGrantProvisioning)
@@ -2556,15 +2537,15 @@ fn smart_home_http_grant_provisioning_fails_closed() {
 
     controller
         .transaction(2_000, |runtime, _| {
-            runtime.registry_mut().upsert_capability_grant(
-                CapabilityGrant::for_all_smart_home(
+            runtime
+                .registry_mut()
+                .upsert_capability_grant(CapabilityGrant::for_all_smart_home(
                     CapabilityGrantId::trusted(SMART_HOME_HTTP_GRANT_ID),
                     AgentId::trusted(SMART_HOME_HTTP_PRINCIPAL_ID),
                     PrivilegeTier::HighRisk,
                     "chief-daemon",
                     2_000,
-                ),
-            );
+                ));
             Ok::<(), Infallible>(())
         })
         .unwrap();
@@ -2660,8 +2641,7 @@ fn configured_host_tool_grants_commit_durably_and_support_revocation() {
     drop(tools);
     drop(controller);
 
-    let restored =
-        SmartHomeControllerRuntime::restore(FsStorageBackend::new(&state_dir)).unwrap();
+    let restored = SmartHomeControllerRuntime::restore(FsStorageBackend::new(&state_dir)).unwrap();
     assert!(restored
         .runtime_handle()
         .lock()
@@ -2708,8 +2688,7 @@ fn configured_host_tool_grants_commit_durably_and_support_revocation() {
 
 #[test]
 fn configured_host_tool_grants_reject_uninstalled_tools_and_missing_time() {
-    let controller =
-        SmartHomeControllerRuntime::restore(InMemoryStorageBackend::new()).unwrap();
+    let controller = SmartHomeControllerRuntime::restore(InMemoryStorageBackend::new()).unwrap();
     let unknown = configured_tool_grant_config("active", "smart_home.list_scenes");
     assert!(matches!(
         provision_smart_home_tool_grants(
@@ -2741,12 +2720,8 @@ fn configured_host_tool_grants_reject_uninstalled_tools_and_missing_time() {
         0
     );
 
-    let future = configured_tool_grant_config_at(
-        "active",
-        SMART_HOME_LIST_DEVICES_TOOL_ID,
-        2_000,
-        3_000,
-    );
+    let future =
+        configured_tool_grant_config_at("active", SMART_HOME_LIST_DEVICES_TOOL_ID, 2_000, 3_000);
     assert!(matches!(
         provision_smart_home_tool_grants(
             &controller,

@@ -1015,3 +1015,12 @@ identity below is of the lockfile after merging the #21647 and #22132 changes):
 | Input | Git blob | SHA-256 |
 | --- | --- | --- |
 | `code/packages/rust/Cargo.lock` | `cd98b9cf15d821b9b31fdda2aa1d6a6850570f0f` | `5a049bd740dd7396ba71ff65e7c5bdf56cb615ed8d55edaefaee45eb929b0b90` |
+
+The credential directory check for #22580 makes
+`chief-of-staff-daemon-credential` depend on
+`chief-of-staff-daemon-secret-file`, which adds one line to the workspace
+lockfile. Refresh only the lockfile entry:
+
+| Input | Git blob | SHA-256 |
+| --- | --- | --- |
+| `code/packages/rust/Cargo.lock` | `5ae00c185bb1202e8d5a09c8b81b7ea6e5dc678e` | `21588af909de3c7a8b4603b05b63113c1f312b68c942bf30e6c01336d655f009` |
