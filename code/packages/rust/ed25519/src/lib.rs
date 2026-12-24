@@ -29,6 +29,39 @@
 //! # Dependency
 //!
 //! Uses our from-scratch SHA-512 implementation for all hashing.
+//!
+//! # Timing side channels
+//!
+//! An attacker who can time signatures learns about any secret that changes how
+//! long the code runs (CWE-208, CWE-385). So everything that touches the private
+//! scalar `a`, the nonce `r`, the nonce prefix or `r + k·a` follows three rules:
+//!
+//!   1. no `if`, `match`, `while` or early exit that depends on a secret;
+//!   2. no array index or slice bound that depends on a secret (the cache makes
+//!      the address observable), so tables are read in full;
+//!   3. every loop runs a number of times fixed by public sizes.
+//!
+//! "Choose between two values" is done with mask arithmetic (see [`ct_mask`]).
+//!
+//! | Path                              | Inputs              | Timing          |
+//! |-----------------------------------|---------------------|-----------------|
+//! | `generate_keypair`, `sign`        | secret              | constant        |
+//! | `verify`, `is_valid_public_key`   | public              | may vary        |
+//!
+//! Verification handles only public data, so its early returns, `==` on field
+//! encodings, `decode` and `sqrt` are deliberately ordinary code. Never call
+//! those on a secret. The time `sign` takes still grows with the message length,
+//! which is treated as public.
+//!
+//! Limits of the claim: this is source-level discipline plus a `black_box`
+//! optimizer barrier, which Rust does not guarantee. It assumes the CPU's
+//! integer multiply runs in constant time (true of mainstream x86-64 and
+//! AArch64, false on some small cores), and it does not address power or
+//! speculative-execution channels, or wiping secrets from memory.
+
+#![forbid(unsafe_code)]
+
+use core::hint::black_box;
 
 use coding_adventures_sha512::sum512;
 
@@ -79,6 +112,50 @@ const SQRT_M1_BYTES: [u8; 32] = [
     0xa7, 0xd7, 0xfb, 0x3d, 0x99, 0x00, 0x4d, 0x2b,
     0x0b, 0xdf, 0xc1, 0x4f, 0x80, 0x24, 0x83, 0x2b,
 ];
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// SECTION 1B: CONSTANT-TIME BUILDING BLOCKS
+// ═══════════════════════════════════════════════════════════════════════════════
+
+/// Turn a secret bit (0 or 1) into a mask (all zeros or all ones).
+///
+/// ```text
+///     bit = 0  ->  0x0000_0000_0000_0000
+///     bit = 1  ->  0xFFFF_FFFF_FFFF_FFFF
+/// ```
+///
+/// `(x & !mask) | (y & mask)` then picks `x` or `y` with the same instructions
+/// either way. `black_box` hides from the optimizer that the mask has only two
+/// possible values, which it could otherwise turn back into a branch.
+#[inline(always)]
+fn ct_mask(bit: u64) -> u64 {
+    black_box(0u64.wrapping_sub(black_box(bit)))
+}
+
+/// All ones if `a == b`, else all zeros, without comparing with a branch.
+///
+/// `a ^ b` is zero only when they match, and only zero wraps around to set the
+/// top bit when one is subtracted (the inputs are bytes, so far below 2^63).
+#[inline(always)]
+fn ct_eq_mask(a: u8, b: u8) -> u64 {
+    ct_mask(u64::from(a ^ b).wrapping_sub(1) >> 63)
+}
+
+/// Test builds record which field operations ran, in order, so a test can show
+/// that the sequence does not change with the secret. A no-op otherwise.
+#[cfg(not(test))]
+#[inline(always)]
+fn trace(_op: u8) {}
+
+#[cfg(test)]
+thread_local! {
+    static TRACE: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+#[cfg(test)]
+fn trace(op: u8) {
+    TRACE.with(|t| t.borrow_mut().push(op));
+}
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // SECTION 2: FIELD ELEMENT TYPE AND ARITHMETIC
@@ -149,31 +226,40 @@ impl Fe {
         out
     }
 
-    /// Full reduction mod p.
+    /// Full reduction mod p, in constant time.
+    ///
+    /// Subtract p once, keeping track of the borrow. A borrow means the value
+    /// was already below p, so the original is selected; both candidates are
+    /// always computed.
     fn reduce(&self) -> Fe {
-        let t = self.carry();
+        // Two carry passes: after one, limb 1 can still be exactly 2^51, which
+        // `to_bytes` would merge into limb 2 with `|` instead of adding.
+        let t = self.carry().carry();
 
         // p limbs
         let p: [u64; 5] = [(1u64 << 51) - 19, MASK51, MASK51, MASK51, MASK51];
 
         let mut borrow: i64 = 0;
-        let mut diff = [0i64; 5];
+        let mut diff = [0u64; 5];
         for i in 0..5 {
             let d = t.0[i] as i64 - p[i] as i64 + borrow;
-            if d < 0 {
-                diff[i] = d + (1i64 << 51);
-                borrow = -1;
-            } else {
-                diff[i] = d;
-                borrow = 0;
-            }
+            // Keeping the low 51 bits adds 2^51 back when d is negative, and
+            // the arithmetic shift turns the sign into the next borrow (0, -1).
+            diff[i] = (d as u64) & MASK51;
+            borrow = d >> 63;
         }
 
-        if borrow == 0 {
-            Fe([diff[0] as u64, diff[1] as u64, diff[2] as u64, diff[3] as u64, diff[4] as u64])
-        } else {
-            t
+        Fe::select(&Fe(diff), &t, ct_mask((borrow as u64) & 1))
+    }
+
+    /// `b` if `mask` is all ones, `a` if it is all zeros.
+    fn select(a: &Fe, b: &Fe, mask: u64) -> Fe {
+        trace(b's');
+        let mut out = [0u64; 5];
+        for i in 0..5 {
+            out[i] = (a.0[i] & !mask) | (b.0[i] & mask);
         }
+        Fe(out)
     }
 
     /// Carry propagation.
@@ -194,6 +280,7 @@ impl Fe {
     }
 
     fn add(&self, rhs: &Fe) -> Fe {
+        trace(b'a');
         Fe([
             self.0[0] + rhs.0[0],
             self.0[1] + rhs.0[1],
@@ -204,6 +291,7 @@ impl Fe {
     }
 
     fn sub(&self, rhs: &Fe) -> Fe {
+        trace(b'-');
         let p: [u64; 5] = [(1u64 << 51) - 19, MASK51, MASK51, MASK51, MASK51];
         Fe([
             self.0[0] + 2 * p[0] - rhs.0[0],
@@ -220,6 +308,7 @@ impl Fe {
 
     /// Multiplication using schoolbook with u128 intermediates.
     fn mul(&self, rhs: &Fe) -> Fe {
+        trace(b'*');
         let a = self.0;
         let b = rhs.0;
 
@@ -279,6 +368,10 @@ impl Fe {
 
     /// Modular inverse via Fermat: a^(p-2) mod p.
     /// Uses an optimized addition chain for p-2 = 2^255 - 21.
+    ///
+    /// Constant-time: the exponent is public and the chain is fixed, so the same
+    /// squarings and multiplications run whatever `self` is. (A gcd-based
+    /// inverse would not have this property.)
     fn invert(&self) -> Fe {
         let a = *self;
         let a2 = a.square();
@@ -328,6 +421,8 @@ impl Fe {
     }
 
     /// Square root: a^((p+3)/8), then check/fix.
+    ///
+    /// Variable-time. Used only by point decoding, whose input is public.
     fn sqrt(&self) -> Option<Fe> {
         let candidate = self.pow_p_plus_3_over_8();
         let check = candidate.square();
@@ -392,6 +487,8 @@ impl Fe {
 }
 
 /// Check two field elements for equality after full reduction.
+///
+/// Variable-time (`==` may stop early): public values only.
 fn fe_eq(a: &Fe, b: &Fe) -> bool {
     a.reduce().to_bytes() == b.reduce().to_bytes()
 }
@@ -476,32 +573,53 @@ impl ExtPoint {
         }
     }
 
-    /// Scalar multiplication: double-and-add from MSB to LSB.
-    fn scalar_mul(&self, scalar: &[u8; 32]) -> ExtPoint {
-        let mut result = ExtPoint::identity();
-        let mut started = false;
+    /// `b` if `mask` is all ones, `a` if it is all zeros.
+    fn select(a: &ExtPoint, b: &ExtPoint, mask: u64) -> ExtPoint {
+        ExtPoint {
+            x: Fe::select(&a.x, &b.x, mask),
+            y: Fe::select(&a.y, &b.y, mask),
+            z: Fe::select(&a.z, &b.z, mask),
+            t: Fe::select(&a.t, &b.t, mask),
+        }
+    }
 
-        // Iterate bytes from MSB (byte 31) to LSB (byte 0)
+    /// Return `table[index]` while reading every entry, so that neither the
+    /// branch history nor the memory addresses depend on `index`.
+    fn lookup(table: &[ExtPoint; 16], index: u8) -> ExtPoint {
+        let mut found = ExtPoint::identity();
+        for (position, entry) in (0u8..).zip(table.iter()) {
+            found = ExtPoint::select(&found, entry, ct_eq_mask(position, index));
+        }
+        found
+    }
+
+    /// Scalar multiplication with a fixed 4-bit window, in constant time.
+    ///
+    /// The scalar is read as 64 hexadecimal digits, most significant first:
+    ///
+    /// ```text
+    ///     result = 16·result + digit·P
+    /// ```
+    ///
+    /// Every digit costs four doublings, one table scan and one addition,
+    /// including zero digits (which add the identity). Skipping "useless" work
+    /// is exactly what would leak the digit. The addition law used by `add` and
+    /// `double` is complete on this curve (-1 is a square mod p and d is not),
+    /// so the identity and equal inputs need no special cases.
+    fn scalar_mul(&self, scalar: &[u8; 32]) -> ExtPoint {
+        // table[i] = i·P
+        let mut table = [ExtPoint::identity(); 16];
+        for i in 1..16 {
+            table[i] = table[i - 1].add(self);
+        }
+
+        let mut result = ExtPoint::identity();
         for &byte in scalar.iter().rev() {
-            for bit in (0..8).rev() {
-                if started {
-                    result = result.double();
-                }
-                if (byte >> bit) & 1 == 1 {
-                    if !started {
-                        result = *self;
-                        started = true;
-                    } else {
-                        result = result.add(self);
-                    }
-                }
+            for digit in [byte >> 4, byte & 0x0f] {
+                result = result.double().double().double().double();
+                result = result.add(&ExtPoint::lookup(&table, digit));
             }
         }
-
-        if !started {
-            return ExtPoint::identity();
-        }
-
         result
     }
 
@@ -567,199 +685,96 @@ impl ExtPoint {
 // ═══════════════════════════════════════════════════════════════════════════════
 //
 // We need to reduce 512-bit SHA-512 outputs mod L and compute (r + k*a) mod L.
-// We use a simple multi-precision arithmetic approach with u64 words.
+// The nonce `r`, the private scalar `a` and everything between them are secret,
+// so all numbers have a fixed width (no `Vec`, no trimming of leading zero
+// words) and every loop runs a fixed number of times.
 
-/// Load a little-endian byte array as an array of u64 words.
-fn bytes_to_words(b: &[u8]) -> Vec<u64> {
-    let mut words = Vec::new();
-    let chunks = b.chunks(8);
-    for chunk in chunks {
-        let mut arr = [0u8; 8];
-        arr[..chunk.len()].copy_from_slice(chunk);
-        words.push(u64::from_le_bytes(arr));
+/// Load `8·N` little-endian bytes as `N` words, least significant first.
+fn load_words<const N: usize>(bytes: &[u8]) -> [u64; N] {
+    let mut words = [0u64; N];
+    for (word, chunk) in words.iter_mut().zip(bytes.as_chunks::<8>().0) {
+        *word = u64::from_le_bytes(*chunk);
     }
     words
 }
 
-/// Encode a multi-word number as 32 little-endian bytes.
-fn words_to_32bytes(words: &[u64]) -> [u8; 32] {
-    let mut out = [0u8; 32];
-    for (i, &w) in words.iter().enumerate().take(4) {
-        let bytes = w.to_le_bytes();
-        let start = i * 8;
-        let end = (start + 8).min(32);
-        out[start..end].copy_from_slice(&bytes[..end - start]);
-    }
-    out
-}
-
-/// Compare two multi-word numbers. Returns Ordering.
-fn words_cmp(a: &[u64], b: &[u64]) -> std::cmp::Ordering {
-    let len = a.len().max(b.len());
-    for i in (0..len).rev() {
-        let aw = if i < a.len() { a[i] } else { 0 };
-        let bw = if i < b.len() { b[i] } else { 0 };
-        match aw.cmp(&bw) {
-            std::cmp::Ordering::Equal => continue,
-            other => return other,
-        }
-    }
-    std::cmp::Ordering::Equal
-}
-
-/// Subtract b from a (multi-word), assuming a >= b. Returns (result, borrow).
-fn words_sub(a: &[u64], b: &[u64]) -> Vec<u64> {
-    let len = a.len().max(b.len());
-    let mut result = vec![0u64; len];
-    let mut borrow: u128 = 0;
-    for i in 0..len {
-        let aw = if i < a.len() { a[i] as u128 } else { 0 };
-        let bw = if i < b.len() { b[i] as u128 } else { 0 };
-        let diff = aw.wrapping_sub(bw).wrapping_sub(borrow);
-        result[i] = diff as u64;
-        borrow = if aw < bw + borrow { 1 } else { 0 };
-    }
-    // Trim leading zeros
-    while result.len() > 1 && *result.last().unwrap() == 0 {
-        result.pop();
-    }
-    result
-}
-
-/// Multiply two multi-word numbers.
-fn words_mul(a: &[u64], b: &[u64]) -> Vec<u64> {
-    let mut result = vec![0u128; a.len() + b.len()];
-    for i in 0..a.len() {
-        let mut carry: u128 = 0;
-        for j in 0..b.len() {
-            let prod = a[i] as u128 * b[j] as u128 + result[i + j] + carry;
-            result[i + j] = prod & 0xFFFFFFFFFFFFFFFF;
-            carry = prod >> 64;
-        }
-        result[i + b.len()] += carry;
-    }
-    // Convert to u64 and trim
-    let mut out: Vec<u64> = result.iter().map(|&v| v as u64).collect();
-    while out.len() > 1 && *out.last().unwrap() == 0 {
-        out.pop();
-    }
-    out
-}
-
-/// Add two multi-word numbers.
-fn words_add(a: &[u64], b: &[u64]) -> Vec<u64> {
-    let len = a.len().max(b.len());
-    let mut result = vec![0u64; len + 1];
-    let mut carry: u128 = 0;
-    for i in 0..=len {
-        let aw = if i < a.len() { a[i] as u128 } else { 0 };
-        let bw = if i < b.len() { b[i] as u128 } else { 0 };
-        let sum = aw + bw + carry;
-        result[i] = sum as u64;
-        carry = sum >> 64;
-    }
-    while result.len() > 1 && *result.last().unwrap() == 0 {
-        result.pop();
-    }
-    result
-}
-
-/// Reduce a multi-word number mod L using repeated subtraction.
-/// This works because our numbers are at most 512+256 bits ≈ 2^768,
-/// and L is ~2^252, so at most ~2^516/2^252 = 2^264 iterations in the
-/// worst case. That's way too many.
+/// Reduce a 512-bit number mod L: binary long division, one bit at a time.
 ///
-/// Instead, we use schoolbook division.
-fn words_mod_l(n: &[u64]) -> Vec<u64> {
-    let l_words = bytes_to_words(&L_BYTES);
+/// Invariant: `rem < L`. Bring down the next bit (`rem = 2·rem + bit`, which is
+/// below `2L < 2^254`), then subtract L if it fits. The subtraction is always
+/// performed; a mask decides whether its result is kept. 512 bits, 512 rounds.
+fn mod_l(n: &[u64; 8]) -> [u8; 32] {
+    let l: [u64; 4] = load_words(&L_BYTES);
+    let mut rem = [0u64; 4];
 
-    // If n < L, return n
-    let mut remainder = n.to_vec();
-
-    // Schoolbook long division approach:
-    // We find the highest bit of remainder and L, then shift L up to align,
-    // subtract, repeat.
-    let l_bits = word_bit_len(&l_words);
-
-    loop {
-        let r_bits = word_bit_len(&remainder);
-        if r_bits < l_bits {
-            break;
+    for i in (0..512).rev() {
+        for j in (1..4).rev() {
+            rem[j] = (rem[j] << 1) | (rem[j - 1] >> 63);
         }
-        if r_bits == l_bits && words_cmp(&remainder, &l_words) == std::cmp::Ordering::Less {
-            break;
+        rem[0] = (rem[0] << 1) | ((n[i / 64] >> (i % 64)) & 1);
+
+        let mut diff = [0u64; 4];
+        let mut borrow = 0u64;
+        for j in 0..4 {
+            let (first, under_a) = rem[j].overflowing_sub(l[j]);
+            let (second, under_b) = first.overflowing_sub(borrow);
+            diff[j] = second;
+            borrow = u64::from(under_a | under_b);
         }
 
-        let shift = r_bits.saturating_sub(l_bits);
-
-        // Compute L << shift
-        let shifted = words_shl(&l_words, shift);
-
-        if words_cmp(&remainder, &shifted) != std::cmp::Ordering::Less {
-            remainder = words_sub(&remainder, &shifted);
-        } else if shift > 0 {
-            let shifted = words_shl(&l_words, shift - 1);
-            remainder = words_sub(&remainder, &shifted);
-        } else {
-            break;
+        // A borrow means rem < L, so keep rem.
+        let keep = ct_mask(borrow);
+        for j in 0..4 {
+            rem[j] = (rem[j] & keep) | (diff[j] & !keep);
         }
     }
 
-    remainder
-}
-
-/// Bit length of a multi-word number.
-fn word_bit_len(words: &[u64]) -> usize {
-    for i in (0..words.len()).rev() {
-        if words[i] != 0 {
-            return i * 64 + (64 - words[i].leading_zeros() as usize);
-        }
+    let mut out = [0u8; 32];
+    for (chunk, word) in out.as_chunks_mut::<8>().0.iter_mut().zip(rem.iter()) {
+        *chunk = word.to_le_bytes();
     }
-    0
-}
-
-/// Left-shift a multi-word number by `shift` bits.
-fn words_shl(words: &[u64], shift: usize) -> Vec<u64> {
-    if shift == 0 {
-        return words.to_vec();
-    }
-    let word_shift = shift / 64;
-    let bit_shift = shift % 64;
-
-    let mut result = vec![0u64; words.len() + word_shift + 1];
-    for i in 0..words.len() {
-        result[i + word_shift] |= if bit_shift == 0 { words[i] } else { words[i] << bit_shift };
-        if bit_shift > 0 && i + word_shift + 1 < result.len() {
-            result[i + word_shift + 1] |= words[i] >> (64 - bit_shift);
-        }
-    }
-    // Trim
-    while result.len() > 1 && *result.last().unwrap() == 0 {
-        result.pop();
-    }
-    result
+    out
 }
 
 /// Reduce a 64-byte SHA-512 output mod L, returning 32-byte LE scalar.
 fn sc_reduce(hash: &[u8; 64]) -> [u8; 32] {
-    let words = bytes_to_words(hash);
-    let reduced = words_mod_l(&words);
-    words_to_32bytes(&reduced)
+    mod_l(&load_words(hash))
 }
 
 /// Compute (r + k * a) mod L.
 fn sc_muladd(r: &[u8; 32], k: &[u8; 32], a: &[u8; 32]) -> [u8; 32] {
-    let r_words = bytes_to_words(r);
-    let k_words = bytes_to_words(k);
-    let a_words = bytes_to_words(a);
+    let r: [u64; 4] = load_words(r);
+    let k: [u64; 4] = load_words(k);
+    let a: [u64; 4] = load_words(a);
 
-    let product = words_mul(&k_words, &a_words);
-    let sum = words_add(&product, &r_words);
-    let reduced = words_mod_l(&sum);
-    words_to_32bytes(&reduced)
+    // Schoolbook 4x4 words. Each step fits u128:
+    // (2^64-1)^2 + 2·(2^64-1) = 2^128-1.
+    let mut wide = [0u64; 8];
+    for i in 0..4 {
+        let mut carry = 0u64;
+        for j in 0..4 {
+            let t = u128::from(k[i]) * u128::from(a[j]) + u128::from(wide[i + j]) + u128::from(carry);
+            wide[i + j] = t as u64;
+            carry = (t >> 64) as u64;
+        }
+        wide[i + 4] = carry;
+    }
+
+    // Add r, rippling the carry through all eight words.
+    let mut carry = 0u64;
+    for (i, word) in wide.iter_mut().enumerate() {
+        let addend = if i < 4 { r[i] } else { 0 }; // public index
+        let t = u128::from(*word) + u128::from(addend) + u128::from(carry);
+        *word = t as u64;
+        carry = (t >> 64) as u64;
+    }
+
+    mod_l(&wide)
 }
 
 /// Check if a 32-byte LE scalar is < L (canonical).
+///
+/// Variable-time: it is applied only to the `S` of a signature being verified.
 fn sc_is_canonical(s: &[u8; 32]) -> bool {
     for i in (0..32).rev() {
         if s[i] < L_BYTES[i] { return true; }
@@ -1096,6 +1111,369 @@ mod tests {
         assert_eq!(decoded.encode(), encoded);
     }
 
+    // ── Constant-time paths against the old variable-time code ──
+    //
+    // The code that leaked is kept here, in test builds only, as an independent
+    // statement of the correct answers.
+
+    mod reference {
+        use super::super::*;
+
+        /// Double-and-add: branches on every scalar bit.
+        pub fn scalar_mul(point: &ExtPoint, scalar: &[u8; 32]) -> ExtPoint {
+            let mut result = ExtPoint::identity();
+            for &byte in scalar.iter().rev() {
+                for bit in (0..8).rev() {
+                    result = result.double();
+                    if (byte >> bit) & 1 == 1 {
+                        result = result.add(point);
+                    }
+                }
+            }
+            result
+        }
+
+    /// Load a little-endian byte array as an array of u64 words.
+    fn bytes_to_words(b: &[u8]) -> Vec<u64> {
+        let mut words = Vec::new();
+        let chunks = b.chunks(8);
+        for chunk in chunks {
+            let mut arr = [0u8; 8];
+            arr[..chunk.len()].copy_from_slice(chunk);
+            words.push(u64::from_le_bytes(arr));
+        }
+        words
+    }
+
+    /// Encode a multi-word number as 32 little-endian bytes.
+    fn words_to_32bytes(words: &[u64]) -> [u8; 32] {
+        let mut out = [0u8; 32];
+        for (i, &w) in words.iter().enumerate().take(4) {
+            let bytes = w.to_le_bytes();
+            let start = i * 8;
+            let end = (start + 8).min(32);
+            out[start..end].copy_from_slice(&bytes[..end - start]);
+        }
+        out
+    }
+
+    /// Compare two multi-word numbers. Returns Ordering.
+    fn words_cmp(a: &[u64], b: &[u64]) -> std::cmp::Ordering {
+        let len = a.len().max(b.len());
+        for i in (0..len).rev() {
+            let aw = if i < a.len() { a[i] } else { 0 };
+            let bw = if i < b.len() { b[i] } else { 0 };
+            match aw.cmp(&bw) {
+                std::cmp::Ordering::Equal => continue,
+                other => return other,
+            }
+        }
+        std::cmp::Ordering::Equal
+    }
+
+    /// Subtract b from a (multi-word), assuming a >= b. Returns (result, borrow).
+    fn words_sub(a: &[u64], b: &[u64]) -> Vec<u64> {
+        let len = a.len().max(b.len());
+        let mut result = vec![0u64; len];
+        let mut borrow: u128 = 0;
+        for i in 0..len {
+            let aw = if i < a.len() { a[i] as u128 } else { 0 };
+            let bw = if i < b.len() { b[i] as u128 } else { 0 };
+            let diff = aw.wrapping_sub(bw).wrapping_sub(borrow);
+            result[i] = diff as u64;
+            borrow = if aw < bw + borrow { 1 } else { 0 };
+        }
+        // Trim leading zeros
+        while result.len() > 1 && *result.last().unwrap() == 0 {
+            result.pop();
+        }
+        result
+    }
+
+    /// Multiply two multi-word numbers.
+    fn words_mul(a: &[u64], b: &[u64]) -> Vec<u64> {
+        let mut result = vec![0u128; a.len() + b.len()];
+        for i in 0..a.len() {
+            let mut carry: u128 = 0;
+            for j in 0..b.len() {
+                let prod = a[i] as u128 * b[j] as u128 + result[i + j] + carry;
+                result[i + j] = prod & 0xFFFFFFFFFFFFFFFF;
+                carry = prod >> 64;
+            }
+            result[i + b.len()] += carry;
+        }
+        // Convert to u64 and trim
+        let mut out: Vec<u64> = result.iter().map(|&v| v as u64).collect();
+        while out.len() > 1 && *out.last().unwrap() == 0 {
+            out.pop();
+        }
+        out
+    }
+
+    /// Add two multi-word numbers.
+    fn words_add(a: &[u64], b: &[u64]) -> Vec<u64> {
+        let len = a.len().max(b.len());
+        let mut result = vec![0u64; len + 1];
+        let mut carry: u128 = 0;
+        for i in 0..=len {
+            let aw = if i < a.len() { a[i] as u128 } else { 0 };
+            let bw = if i < b.len() { b[i] as u128 } else { 0 };
+            let sum = aw + bw + carry;
+            result[i] = sum as u64;
+            carry = sum >> 64;
+        }
+        while result.len() > 1 && *result.last().unwrap() == 0 {
+            result.pop();
+        }
+        result
+    }
+
+    /// Reduce a multi-word number mod L using repeated subtraction.
+    /// This works because our numbers are at most 512+256 bits ≈ 2^768,
+    /// and L is ~2^252, so at most ~2^516/2^252 = 2^264 iterations in the
+    /// worst case. That's way too many.
+    ///
+    /// Instead, we use schoolbook division.
+    fn words_mod_l(n: &[u64]) -> Vec<u64> {
+        let l_words = bytes_to_words(&L_BYTES);
+
+        // If n < L, return n
+        let mut remainder = n.to_vec();
+
+        // Schoolbook long division approach:
+        // We find the highest bit of remainder and L, then shift L up to align,
+        // subtract, repeat.
+        let l_bits = word_bit_len(&l_words);
+
+        loop {
+            let r_bits = word_bit_len(&remainder);
+            if r_bits < l_bits {
+                break;
+            }
+            if r_bits == l_bits && words_cmp(&remainder, &l_words) == std::cmp::Ordering::Less {
+                break;
+            }
+
+            let shift = r_bits.saturating_sub(l_bits);
+
+            // Compute L << shift
+            let shifted = words_shl(&l_words, shift);
+
+            if words_cmp(&remainder, &shifted) != std::cmp::Ordering::Less {
+                remainder = words_sub(&remainder, &shifted);
+            } else if shift > 0 {
+                let shifted = words_shl(&l_words, shift - 1);
+                remainder = words_sub(&remainder, &shifted);
+            } else {
+                break;
+            }
+        }
+
+        remainder
+    }
+
+    /// Bit length of a multi-word number.
+    fn word_bit_len(words: &[u64]) -> usize {
+        for i in (0..words.len()).rev() {
+            if words[i] != 0 {
+                return i * 64 + (64 - words[i].leading_zeros() as usize);
+            }
+        }
+        0
+    }
+
+    /// Left-shift a multi-word number by `shift` bits.
+    fn words_shl(words: &[u64], shift: usize) -> Vec<u64> {
+        if shift == 0 {
+            return words.to_vec();
+        }
+        let word_shift = shift / 64;
+        let bit_shift = shift % 64;
+
+        let mut result = vec![0u64; words.len() + word_shift + 1];
+        for i in 0..words.len() {
+            result[i + word_shift] |= if bit_shift == 0 { words[i] } else { words[i] << bit_shift };
+            if bit_shift > 0 && i + word_shift + 1 < result.len() {
+                result[i + word_shift + 1] |= words[i] >> (64 - bit_shift);
+            }
+        }
+        // Trim
+        while result.len() > 1 && *result.last().unwrap() == 0 {
+            result.pop();
+        }
+        result
+    }
+
+    /// Reduce a 64-byte SHA-512 output mod L, returning 32-byte LE scalar.
+    pub fn sc_reduce(hash: &[u8; 64]) -> [u8; 32] {
+        let words = bytes_to_words(hash);
+        let reduced = words_mod_l(&words);
+        words_to_32bytes(&reduced)
+    }
+
+    /// Compute (r + k * a) mod L.
+    pub fn sc_muladd(r: &[u8; 32], k: &[u8; 32], a: &[u8; 32]) -> [u8; 32] {
+        let r_words = bytes_to_words(r);
+        let k_words = bytes_to_words(k);
+        let a_words = bytes_to_words(a);
+
+        let product = words_mul(&k_words, &a_words);
+        let sum = words_add(&product, &r_words);
+        let reduced = words_mod_l(&sum);
+        words_to_32bytes(&reduced)
+    }
+    }
+
+    /// Repeatable pseudo-random bytes: SHA-512 of a counter.
+    fn random_64(counter: u64) -> [u8; 64] {
+        sum512(&counter.to_le_bytes())
+    }
+
+    fn random_32(counter: u64) -> [u8; 32] {
+        random_64(counter)[..32].try_into().unwrap()
+    }
+
+    /// L + delta, for small deltas that only touch the lowest byte.
+    fn l_plus(delta: i8) -> [u8; 32] {
+        let mut out = L_BYTES;
+        out[0] = out[0].wrapping_add_signed(delta);
+        out
+    }
+
+    fn edge_scalars() -> Vec<[u8; 32]> {
+        let mut one = [0u8; 32];
+        one[0] = 1;
+        let mut top_bit = [0u8; 32];
+        top_bit[31] = 0x80;
+        let mut max_255 = [0xff; 32];
+        max_255[31] = 0x7f;
+        vec![[0; 32], one, l_plus(-1), L_BYTES, l_plus(1), max_255, [0xff; 32], top_bit]
+    }
+
+    #[test]
+    fn scalar_mul_matches_reference() {
+        let base = ExtPoint::base();
+        let mut scalars = edge_scalars();
+        scalars.extend((0..48).map(random_32));
+        for point in [base, base.double().add(&base), ExtPoint::identity()] {
+            for scalar in &scalars {
+                assert_eq!(
+                    point.scalar_mul(scalar).encode(),
+                    reference::scalar_mul(&point, scalar).encode(),
+                    "scalar {scalar:02x?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn sc_reduce_matches_reference() {
+        let mut inputs: Vec<[u8; 64]> = (0..256).map(random_64).collect();
+        inputs.push([0; 64]);
+        inputs.push([0xff; 64]);
+        for scalar in edge_scalars() {
+            for offset in [0, 32] {
+                let mut wide = [0u8; 64];
+                wide[offset..offset + 32].copy_from_slice(&scalar);
+                inputs.push(wide);
+            }
+        }
+        for input in &inputs {
+            assert_eq!(sc_reduce(input), reference::sc_reduce(input), "{input:02x?}");
+        }
+    }
+
+    #[test]
+    fn sc_muladd_matches_reference() {
+        let mut values = edge_scalars();
+        values.extend((1000..1008).map(random_32));
+        for r in &values {
+            for k in &values {
+                for a in &values {
+                    assert_eq!(sc_muladd(r, k, a), reference::sc_muladd(r, k, a));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn field_reduce_handles_values_around_p() {
+        // p - 1, p, p + 1 and 2^255 - 1, as limbs.
+        let p0 = (1u64 << 51) - 19;
+        for (low, expected) in [(p0 - 1, None), (p0, Some(0)), (p0 + 1, Some(1)), (MASK51, Some(18))] {
+            let got = Fe([low, MASK51, MASK51, MASK51, MASK51]).reduce().0;
+            match expected {
+                Some(small) => assert_eq!(got, [small, 0, 0, 0, 0]),
+                None => assert_eq!(got, [low, MASK51, MASK51, MASK51, MASK51]),
+            }
+        }
+    }
+
+    #[test]
+    fn masks_and_lookup_pick_the_right_entry() {
+        assert_eq!(ct_mask(0), 0);
+        assert_eq!(ct_mask(1), u64::MAX);
+        let mut table = [ExtPoint::identity(); 16];
+        for i in 1..16 {
+            table[i] = table[i - 1].add(&ExtPoint::base());
+        }
+        for (index, entry) in (0u8..).zip(table.iter()) {
+            assert_eq!(ExtPoint::lookup(&table, index).encode(), entry.encode());
+        }
+    }
+
+    // ── Structure: the work done does not depend on the secret ──
+
+    /// The sequence of field operations performed by `work`.
+    fn operations(work: impl FnOnce()) -> Vec<u8> {
+        TRACE.with(|t| t.borrow_mut().clear());
+        work();
+        TRACE.with(|t| t.take())
+    }
+
+    #[test]
+    fn secret_paths_run_the_same_field_operations() {
+        let base = ExtPoint::base();
+        let mut scalars = edge_scalars();
+        scalars.extend((2000..2008).map(random_32));
+
+        let multiply = |s: &[u8; 32]| {
+            operations(|| {
+                base.scalar_mul(s).encode();
+            })
+        };
+        let expected = multiply(&scalars[0]);
+        assert!(!expected.is_empty());
+        for scalar in &scalars {
+            assert_eq!(multiply(scalar), expected, "scalar {scalar:02x?}");
+        }
+
+        let signing = |seed: &[u8; 32]| {
+            let mut secret = [0u8; 64];
+            secret[..32].copy_from_slice(seed);
+            operations(|| {
+                generate_keypair(seed);
+                sign(b"same message", &secret);
+            })
+        };
+        let expected = signing(&scalars[0]);
+        for seed in &scalars {
+            assert_eq!(signing(seed), expected, "seed {seed:02x?}");
+        }
+    }
+
+    /// Negative control: the recorder does notice a secret-dependent branch.
+    #[test]
+    fn operation_trace_detects_the_variable_time_reference() {
+        let base = ExtPoint::base();
+        let count = |s: [u8; 32]| {
+            operations(|| {
+                reference::scalar_mul(&base, &s);
+            })
+        };
+        assert_ne!(count([0; 32]), count([0xff; 32]));
+    }
+
     // ── RFC 8032 Test Vectors ──
 
     #[test]
@@ -1198,6 +1576,23 @@ mod tests {
         let sig = sign(&message, &sec_key);
         assert_eq!(sig, expected_sig);
 
+        assert!(verify(&message, &sig, &pub_key));
+    }
+
+    #[test]
+    fn test_vector_5_sha_abc() {
+        let seed = hex_to_32("833fe62409237b9d62ec77587520911e9a759cec1d19755b7da901b96dca3d42");
+        let expected_pub = hex_to_32("ec172b93ad5e563bf4932c70e1245034c35467ef2efd4d64ebf819683467e2bf");
+        let expected_sig = hex_to_64(
+            "dc2a4459e7369633a52b1bf277839a00201009a3efbf3ecb69bea2186c26b58909351fc9ac90b3ecfdfbc7c66431e0303dca179c138ac17ad9bef1177331a704"
+        );
+        // The RFC's message here is SHA-512("abc").
+        let message = sum512(b"abc");
+
+        let (pub_key, sec_key) = generate_keypair(&seed);
+        assert_eq!(pub_key, expected_pub);
+        let sig = sign(&message, &sec_key);
+        assert_eq!(sig, expected_sig);
         assert!(verify(&message, &sig, &pub_key));
     }
 
