@@ -56,7 +56,7 @@ import { TokenClassifier } from "./token-classifier.js";
 import type { StackedFlagsToken } from "./token-classifier.js";
 import { PositionalResolver, coerceValue } from "./positional-resolver.js";
 import { FlagValidator } from "./flag-validator.js";
-import { HelpGenerator } from "./help-generator.js";
+import { BUILTIN_HELP, BUILTIN_VERSION, HelpGenerator } from "./help-generator.js";
 import { ParseErrors } from "./errors.js";
 import type { ParseError } from "./errors.js";
 import type {
@@ -416,6 +416,12 @@ export class Parser {
 
     // A flag that takes no value: set it, or count it.
     const setSwitch = (flag: FlagDef): void => {
+      // Built-in help, however it was typed (-h, -vh, `tar xh`): remembered
+      // and answered at the end. It is not a value in the result.
+      if (flag === BUILTIN_HELP) {
+        helpRequested = true;
+        return;
+      }
       supplied.add(flag);
       explicitFlags.push(flag.id);
       if (flag.type === "count") {
@@ -646,14 +652,6 @@ export class Parser {
             }
 
             case "SHORT_FLAG": {
-              // Check for -h (help): only trigger help if 'h' maps to the builtin help
-              // flag (id == "__builtin_help"), not a user-defined flag that happens to use -h.
-              const shortHFlag = classifier.lookupByShort(classified.char);
-              if (classified.char === "h" && spec.builtinFlags.help && (!shortHFlag || shortHFlag.id === "__builtin_help")) {
-                helpRequested = true;
-                break;
-              }
-
               const flag = classifier.lookupByShort(classified.char);
               if (!flag) {
                 errors.push({
@@ -936,41 +934,12 @@ export class Parser {
 
     // Add builtin help flag
     if (spec.builtinFlags.help) {
-      addFlags([
-        {
-          id: "__builtin_help",
-          short: "h",
-          long: "help",
-          description: "Show this help message and exit.",
-          type: "boolean",
-          required: false,
-          default: null,
-          enumValues: [],
-          conflictsWith: [],
-          requires: [],
-          requiredUnless: [],
-          repeatable: false,
-        },
-      ]);
+      addFlags([BUILTIN_HELP]);
     }
 
     // Add builtin version flag if version is present in spec
     if (spec.builtinFlags.version && spec.version) {
-      addFlags([
-        {
-          id: "__builtin_version",
-          long: "version",
-          description: "Show version and exit.",
-          type: "boolean",
-          required: false,
-          default: null,
-          enumValues: [],
-          conflictsWith: [],
-          requires: [],
-          requiredUnless: [],
-          repeatable: false,
-        },
-      ]);
+      addFlags([BUILTIN_VERSION]);
     }
 
     return flags;

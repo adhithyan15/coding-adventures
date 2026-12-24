@@ -692,3 +692,50 @@ describe("subcommand_first reports only the first unknown command (#22609)", () 
     expect(suggestionFor("a".repeat(67))).toBe(undefined);
   });
 });
+
+// ---------------------------------------------------------------------------
+// 11. Built-in help in a stack (security review; contract README D16)
+// ---------------------------------------------------------------------------
+
+/**
+ * Before: -h inside a stack showed no help, and `-vh sub` also reported
+ * "-h/--help is not valid for command 'sub'".
+ */
+describe("a stacked -h is the same as a lone -h (#22609)", () => {
+  const spec = load({
+    version: "1",
+    global_flags: [flag("v", "boolean", { short: "v" })],
+    commands: [command("sub")],
+  });
+
+  const run = (...args: string[]) => new Parser(spec, ["t", ...args]).parse() as HelpResult;
+
+  const cases: Array<[string[], string[]]> = [
+    [["-vh"], ["t"]],
+    [["-hv"], ["t"]],
+    [["-vh", "sub"], ["t", "sub"]],
+    [["-hv", "sub"], ["t", "sub"]],
+  ];
+
+  for (const [args, path] of cases) {
+    it(`${args.join(" ")} shows help for ${path.join(" ")}`, () => {
+      const result = run(...args);
+      expect(result.commandPath).toEqual(path);
+      expect(result.text).toEqual(run("-h", ...args.slice(1)).text);
+    });
+  }
+
+  it("--version=x before a command is one problem, not two", () => {
+    expect(problems(spec, "--version=x", "sub")).toEqual(["unexpected_value"]);
+  });
+
+  it("a spec's own -h is still its own, stacked or not", () => {
+    const ls = load({
+      flags: [
+        flag("human", "boolean", { short: "h" }),
+        flag("l", "boolean", { short: "l" }),
+      ],
+    });
+    expect(parse(ls, "-lh").flags["human"]).toBe(true);
+  });
+});

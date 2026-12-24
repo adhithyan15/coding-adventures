@@ -66,6 +66,42 @@ import type { ArgDef, CliSpec, CommandDef, FlagDef } from "./types.js";
 // HelpGenerator
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// The built-in flags
+// ---------------------------------------------------------------------------
+
+/** The fields the two built-ins share: a plain switch with no constraints. */
+const BUILTIN_SWITCH = {
+  type: "boolean",
+  required: false,
+  default: null,
+  enumValues: [],
+  conflictsWith: [],
+  requires: [],
+  requiredUnless: [],
+  repeatable: false,
+} satisfies Partial<FlagDef>;
+
+/**
+ * --help / -h and --version. Each is **one object**, shared by help text and by
+ * the parser: the parser recognises a flag it has already seen by identity, so
+ * a fresh copy per scope would look like a different flag.
+ */
+export const BUILTIN_HELP: FlagDef = {
+  ...BUILTIN_SWITCH,
+  id: "__builtin_help",
+  short: "h",
+  long: "help",
+  description: "Show this help message and exit.",
+};
+
+export const BUILTIN_VERSION: FlagDef = {
+  ...BUILTIN_SWITCH,
+  id: "__builtin_version",
+  long: "version",
+  description: "Show version and exit.",
+};
+
 /**
  * Generates formatted help text for a program or subcommand.
  *
@@ -155,37 +191,12 @@ export class HelpGenerator {
 
     // Add builtin --help if enabled
     if (spec.builtinFlags.help) {
-      globalFlagEntries.push({
-        id: "__builtin_help",
-        short: "h",
-        long: "help",
-        description: "Show this help message and exit.",
-        type: "boolean",
-        required: false,
-        default: null,
-        enumValues: [],
-        conflictsWith: [],
-        requires: [],
-        requiredUnless: [],
-        repeatable: false,
-      });
+      globalFlagEntries.push(BUILTIN_HELP);
     }
 
     // Add builtin --version if enabled and version is present
     if (spec.builtinFlags.version && spec.version) {
-      globalFlagEntries.push({
-        id: "__builtin_version",
-        long: "version",
-        description: "Show version and exit.",
-        type: "boolean",
-        required: false,
-        default: null,
-        enumValues: [],
-        conflictsWith: [],
-        requires: [],
-        requiredUnless: [],
-        repeatable: false,
-      });
+      globalFlagEntries.push(BUILTIN_VERSION);
     }
 
     if (globalFlagEntries.length > 0) {

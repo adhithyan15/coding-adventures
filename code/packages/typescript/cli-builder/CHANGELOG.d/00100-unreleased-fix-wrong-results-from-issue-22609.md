@@ -13,6 +13,8 @@
 - In a stack, a flag that takes a value gets the rest of the token: `-vmfoo`
   no longer drops `foo` and takes the next argument instead.
 - An optional-enum flag that is not last in a stack (`-cv`) takes its default.
+- A `-h` inside a stack (`-vh`) shows help, like a lone `-h`, and no longer
+  reports itself as invalid for a command named after it.
 - `long_aliases` resolves, and `subcommand_first` reports `unknown_command`.
 
 ### Changed (may refuse what was accepted before)
