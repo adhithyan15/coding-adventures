@@ -129,6 +129,46 @@ func TestRngCorpusSelectsEveryFixedLane(t *testing.T) {
 	}
 }
 
+func TestPbtValidatorSelectsOnlyPythonTestBootstrap(t *testing.T) {
+	packages := []discovery.Package{
+		{Name: "python/test-bootstrap", Language: "python"},
+		{Name: "go/test-bootstrap", Language: "go"},
+		{Name: "swift/test-bootstrap", Language: "swift"},
+		{Name: "rust/rng", Language: "rust"},
+	}
+	// The validator and its falsification tests run from
+	// python/test-bootstrap's BUILD (issue #21974). The script itself is
+	// also an exact-path input of swift/test-bootstrap, whose tests invoke
+	// it; the test file selects only python/test-bootstrap. Corpus lanes
+	// in other languages must not be selected by script edits.
+	for path, want := range map[string]map[string]bool{
+		"code/scripts/pbt_conformance.py":            {"python/test-bootstrap": true, "swift/test-bootstrap": true},
+		"code/scripts/tests/test_pbt_conformance.py": {"python/test-bootstrap": true},
+	} {
+		got, err := repositoryInputConsumersForChange([]string{path}, packages, "all")
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s selected %v, err %v, want %v", path, got, err, want)
+		}
+		if isPbtV1Corpus(path) {
+			t.Errorf("isPbtV1Corpus(%q) must stay corpus-only", path)
+		}
+	}
+	for path, want := range map[string]bool{
+		"code/specs/fixtures/pbt-v1/cases.json":       true,
+		"code/scripts/pbt_conformance.py":             true,
+		"code/scripts/tests/test_pbt_conformance.py":  true,
+		"code/scripts/tfv.py":                         true,
+		"code/scripts/pbt_conformance.py.bak":         false,
+		"code/scripts/tests/test_pbt_conformance.pyc": false,
+		"code/specs/fixtures/pbt-v10/cases.json":      false,
+		"code/scripts/fuzz_conformance.py":            false,
+	} {
+		if isPbtInput(path) != want {
+			t.Errorf("isPbtInput(%q) != %v", path, want)
+		}
+	}
+}
+
 func TestMicrobenchmarkPairsFixtureSelectsThirtyNineConsumers(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/twig-guest-microbenchmark", Language: "rust"},

@@ -447,6 +447,18 @@ var (
 	// swift/test-bootstrap's FuzzCorpusConformanceTests (VER06l). Its BUILD
 	// also runs the two Python conformance scripts, which have exact-path rows.
 	pbtV1CorpusPaths = []string{"code/specs/fixtures/pbt-v1"}
+	// pbtInputPaths adds what validates the corpus. The python/test-bootstrap
+	// BUILD runs the independent validator and its falsification tests (issue
+	// #21974 moved pbt conformance out of the repo-wide metadata step), so an
+	// edit to any of these files must select it, or the validator could change
+	// without anything running it. tfv.py is the validator's only import
+	// beyond the standard library (it also appears in testBootstrapPaths).
+	pbtInputPaths = []string{
+		"code/specs/fixtures/pbt-v1",
+		"code/scripts/pbt_conformance.py",
+		"code/scripts/tests/test_pbt_conformance.py",
+		"code/scripts/tfv.py",
+	}
 	// Dart's package tests decode only these JSON corpus files, not TFV.
 	dartPbtV1CasesPath  = "code/specs/fixtures/pbt-v1/cases.json"
 	dartFuzzV1CasesPath = "code/specs/fixtures/fuzz-v1/cases.json"
@@ -697,6 +709,8 @@ var (
 		warrantDocumentGlob,
 		"code/packages/rust/?*/evidence.bindings",
 		"code/packages/rust/?*/tests/generated/*.rs",
+		warrantContractsDir,
+		warrantContractsDir + "/**",
 	}
 	// warrantConformanceFixture is the shared runner conformance fixture
 	// (VER04i 9.1, WD-100). Every lane's runner package runs all of its cases
@@ -2787,9 +2801,9 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "python/test-bootstrap",
 		language: "python",
-		inputs:   "the shared pbt-v1 property-engine conformance corpus",
-		matches:  isPbtV1Corpus,
-		paths:    pbtV1CorpusPaths,
+		inputs:   "the shared pbt-v1 property-engine conformance corpus and the independent validator its BUILD runs",
+		matches:  isPbtInput,
+		paths:    pbtInputPaths,
 	},
 	{
 		name:     "python/test-bootstrap",
@@ -4333,6 +4347,10 @@ func isWarrantDocument(changed string) bool {
 func isWarrantGrammarInput(changed string) bool {
 	return isWarrantDocument(changed) || isWarrantGrammarReaderPath(changed) ||
 		slices.Contains(warrantGrammarBoardVMCompatPaths, changed) ||
+		// ANY path at or under the contracts directory, not only documents: a
+		// committed symlink has no ".warrant" suffix, and the test that refuses
+		// it has to run on the PR that adds it.
+		isUnderExactInputTree(changed, warrantContractsDir) ||
 		strings.HasPrefix(changed, "code/grammars/warrant/") ||
 		strings.HasPrefix(changed, "code/specs/fixtures/warrant-syntax-v1/") ||
 		// ADL-001a: the profile-header and `realizes` diagnostics corpus that
@@ -4684,6 +4702,22 @@ func isCtCompareCorpus(changed string) bool {
 //	code/specs/fixtures/rng-v1/cases.json   → false
 func isPbtV1Corpus(changed string) bool {
 	return strings.HasPrefix(changed, "code/specs/fixtures/pbt-v1/")
+}
+
+// isPbtInput reports whether a changed path is the pbt corpus or one of the
+// files that validates it. The python/test-bootstrap BUILD runs the validator
+// and its falsification tests, so each of these must select that package:
+//
+//	code/specs/fixtures/pbt-v1/cases.json            → true
+//	code/scripts/pbt_conformance.py                  → true
+//	code/scripts/tests/test_pbt_conformance.py       → true
+//	code/scripts/tfv.py                              → true
+//	code/scripts/pbt_conformance.py.bak              → false (exact filenames)
+func isPbtInput(changed string) bool {
+	return isPbtV1Corpus(changed) ||
+		changed == "code/scripts/pbt_conformance.py" ||
+		changed == "code/scripts/tests/test_pbt_conformance.py" ||
+		changed == "code/scripts/tfv.py"
 }
 
 // isFuzzV1Corpus reports whether a changed path is inside the fuzz-v1 corpus
