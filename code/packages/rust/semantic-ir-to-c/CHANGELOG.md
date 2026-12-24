@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — Windows test compiler (#22497)
+
+- `BUILD_windows` sets `SIR_CC=gcc` before `cargo test -p semantic-ir-to-c`. The
+  tests try `cc`, then `clang`, then `gcc`. CI's Windows build PATH no
+  longer carries Ruby's MSYS2 devkit, so no `cc` remains, and Visual
+  Studio's `clang.exe` targets MSVC, where the tests' `-lm` names a
+  missing `m.lib`. `gcc` is the MinGW-w64 compiler CI's toolchain
+  self-check verifies first.
+
 ## Unreleased — begin ... end without rescue or ensure (#18798)
 
 - **Inline `Stmt::TryCatch` when empty.** In `emit_stmt`, when `rescues.is_empty() && ensure_body.is_none()`, statements in `body` are emitted inline at the current indentation level, avoiding unnecessary `_sir_push_handler` / `setjmp` setup when no rescue or ensure is present.

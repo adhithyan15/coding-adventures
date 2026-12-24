@@ -2313,6 +2313,7 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 
 	// Step 10: Print report.
 	reporter.PrintReport(results, nil)
+	reporter.PrintCoverageAnnotations(results, nil)
 	reporter.PrintSelectedSuccessOutput(results, *showSuccessOutput, nil)
 
 	if *emitResults != "" {

@@ -1586,7 +1586,8 @@ through S-I3 before two weeks are spent on Windows.
          sandbox denies agents process creation in the first place. Joining
          the reader is bounded at 2 s;
        - a host still `Starting` when the bootstrap timeout has passed is
-         ended.
+         ended. That one deadline runs from the spawn and covers both the
+         host's hello and its Ready (issue 22138).
      - Length bounds already exist on every frame and field, and are
        unchanged.
    - **P2.6c, beneath-resolution (S-K5).** It lives in

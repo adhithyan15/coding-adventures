@@ -13,6 +13,9 @@
 //! cases of the same corpus) replaced that stub with the real rules of VER04w 3.5
 //! and 4.2; the four former `neg-w0202-*` documents are now `pos-bits-type-*`.
 
+#[path = "support/warrant_docs.rs"]
+mod warrant_docs;
+
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -23,6 +26,7 @@ use coding_adventures_warrant_grammar::parser::{
     ParserLimits, Profile, TypeExpr, Version, WarrantFile, Width,
 };
 use coding_adventures_warrant_grammar::source::{SourceDocument, SourceLimits};
+use warrant_docs::warrant_documents;
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -196,29 +200,27 @@ fn every_document_case_has_its_authored_outcome() {
 
 #[test]
 fn no_top_level_spec_declares_the_hardware_profile() {
-    // VER04w 11: two other tests read every top-level `code/specs/*.warrant`
-    // non-recursively and must never be handed a hardware document.  VER04y 2 and
-    // 13 (slice 8) extend the same rule to `profile machine`: it is the other member
-    // of the hardware family, read by the same two tests, so it stays out of the top
-    // level for the same reason.  `is_machine` reads the header the way `is_hardware`
+    // VER04w 11: two other tests read every `code/specs/*.warrant` and contract
+    // document, and must never be handed a hardware document.  VER04y 2 and 13
+    // (slice 8) extend the same rule to `profile machine`: it is the other member of
+    // the hardware family, read by the same two tests, so it stays out of that set
+    // for the same reason.  `is_machine` reads the header the way `is_hardware`
     // does; a file may not hold both words (the parser refuses two profiles, W0801).
     let mut n = 0;
-    for entry in std::fs::read_dir(repo_root().join("code/specs")).expect("code/specs") {
-        let path = entry.unwrap().path();
-        if path.extension().is_some_and(|x| x == "warrant") {
-            let src = std::fs::read_to_string(&path).unwrap();
-            assert!(
-                !is_hardware(&src),
-                "{} declares profile hardware",
-                path.display()
-            );
-            assert!(
-                !is_machine(&src),
-                "{} declares profile machine",
-                path.display()
-            );
-            n += 1;
-        }
+    let documents = warrant_documents(&repo_root().join("code/specs")).unwrap();
+    for path in documents {
+        let src = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            !is_hardware(&src),
+            "{} declares profile hardware",
+            path.display()
+        );
+        assert!(
+            !is_machine(&src),
+            "{} declares profile machine",
+            path.display()
+        );
+        n += 1;
     }
     assert!(n > 10, "scanned only {n} documents");
 }
