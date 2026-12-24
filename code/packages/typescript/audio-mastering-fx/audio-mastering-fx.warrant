@@ -1,0 +1,280 @@
+-- AUD05 -- Audio Mastering FX Suite (`audio-mastering-fx`):
+-- bounded channels, input frames, upfront work budget, convolver partition limits,
+-- LR4 crossover ordering, 31-band graphic EQ gain bounds, multiband ratio bounds,
+-- auto-duck depth bounds, mid-side width bounds, and convolver wet/dry mix.
+--
+-- Warrant v1 specification for rust/audio-mastering-fx.
+
+warrant audio_mastering_fx v1
+  error MasteringError = NON_FINITE_INPUT | OUT_OF_RANGE | ZERO_DIVISION | ZERO_DIMENSION | LIMIT_EXCEEDED | CHECKED_OVERFLOW | WORK_BUDGET_EXCEEDED | UNSTABLE_FILTER | SHAPE_MISMATCH
+
+  -- ---- domain constants ----------------------------------------------------
+  model u64_max_int() -> Int = to_nat(18446744073709551615u64)
+  model max_channels() -> U64 = 16u64
+  model max_input_frames() -> U64 = 1048576u64
+  model max_work_budget() -> U64 = 268435456u64
+  model max_ir_samples() -> U64 = 960000u64
+  model max_partitions() -> U64 = 512u64
+
+  -- ---- 1. validate_channels ------------------------------------------------
+  model validate_channels_model(ch: U64) -> Result<U64, MasteringError> = if ch == 0u64 then Err(MasteringError.ZERO_DIMENSION) else (if ch > max_channels() then Err(MasteringError.LIMIT_EXCEEDED) else Ok(ch))
+
+  -- ---- 2. validate_input_frames --------------------------------------------
+  model validate_input_frames_model(frames: U64) -> Result<U64, MasteringError> = if frames > max_input_frames() then Err(MasteringError.LIMIT_EXCEEDED) else Ok(frames)
+
+  -- ---- 3. validate_work_budget ---------------------------------------------
+  model work_samples_int(ch: U64, frames: U64) -> Int = to_nat(ch) * to_nat(frames)
+  model work_total_int(ch: U64, frames: U64, ops: U64) -> Int = work_samples_int(ch, frames) * to_nat(ops)
+  model validate_work_budget_model(ch: U64, frames: U64, ops: U64) -> Result<U64, MasteringError> = if ch == 0u64 then Err(MasteringError.ZERO_DIMENSION) else (if ch > max_channels() or frames > max_input_frames() then Err(MasteringError.LIMIT_EXCEEDED) else (if work_samples_int(ch, frames) > u64_max_int() or work_total_int(ch, frames, ops) > u64_max_int() then Err(MasteringError.CHECKED_OVERFLOW) else (if work_total_int(ch, frames, ops) > to_nat(max_work_budget()) then Err(MasteringError.WORK_BUDGET_EXCEEDED) else Ok(wrap<U64>(work_total_int(ch, frames, ops))))))
+
+  -- ---- 4. validate_convolver_bounds ----------------------------------------
+  model is_valid_block_size(b: U64) -> Bool = b == 64u64 or b == 128u64 or b == 256u64 or b == 512u64 or b == 1024u64 or b == 2048u64 or b == 4096u64
+  model max_ir_for_block_int(b: U64) -> Int = to_nat(max_partitions()) * to_nat(b)
+  model validate_convolver_model(ir_len: U64, block_size: U64) -> Result<Bool, MasteringError> = if ir_len == 0u64 then Err(MasteringError.ZERO_DIMENSION) else (if ir_len > max_ir_samples() then Err(MasteringError.LIMIT_EXCEEDED) else (if not is_valid_block_size(block_size) then Err(MasteringError.OUT_OF_RANGE) else (if to_nat(ir_len) > max_ir_for_block_int(block_size) then Err(MasteringError.LIMIT_EXCEEDED) else Ok(true))))
+
+  -- ---- 5. validate_crossovers_hz -------------------------------------------
+  model validate_crossovers_model(f0: U64, f1: U64, f2: U64, max_hz: U64) -> Result<Bool, MasteringError> = if f0 < 20u64 or f2 > max_hz then Err(MasteringError.OUT_OF_RANGE) else (if f0 >= f1 or f1 >= f2 then Err(MasteringError.OUT_OF_RANGE) else Ok(true))
+
+  -- ---- 6. validate_graphic_gain_cdb ----------------------------------------
+  model validate_graphic_gain_model(gain_cdb: Int) -> Result<Int, MasteringError> = if gain_cdb < 0 - 1800 or gain_cdb > 1800 then Err(MasteringError.OUT_OF_RANGE) else Ok(gain_cdb)
+
+  -- ---- 7. validate_multiband_ratio_centi -----------------------------------
+  model validate_ratio_model(ratio_centi: U64) -> Result<U64, MasteringError> = if ratio_centi == 0u64 then Err(MasteringError.ZERO_DIVISION) else (if ratio_centi < 100u64 or ratio_centi > 2000u64 then Err(MasteringError.OUT_OF_RANGE) else Ok(ratio_centi))
+
+  -- ---- 8. validate_duck_db_centi -------------------------------------------
+  model validate_duck_model(duck_cdb: U64) -> Result<U64, MasteringError> = if duck_cdb > 4800u64 then Err(MasteringError.OUT_OF_RANGE) else Ok(duck_cdb)
+
+  -- ---- 9. validate_ms_width_milli ------------------------------------------
+  model validate_width_model(width_milli: U64) -> Result<U64, MasteringError> = if width_milli > 2000u64 then Err(MasteringError.OUT_OF_RANGE) else Ok(width_milli)
+
+  -- ---- 10. validate_wet_dry_milli ------------------------------------------
+  model validate_wet_dry_model(wet_milli: U64) -> Result<U64, MasteringError> = if wet_milli > 1000u64 then Err(MasteringError.OUT_OF_RANGE) else Ok(wet_milli)
+
+  -- ---- Operations ----------------------------------------------------------
+  op validate_channels(ch: U64) -> Result<U64, MasteringError>
+  op validate_input_frames(frames: U64) -> Result<U64, MasteringError>
+  op validate_work_budget(ch: U64, frames: U64, ops: U64) -> Result<U64, MasteringError>
+  op validate_convolver_bounds(ir_len: U64, block_size: U64) -> Result<Bool, MasteringError>
+  op validate_crossovers_hz(f0: U64, f1: U64, f2: U64, max_hz: U64) -> Result<Bool, MasteringError>
+  op validate_graphic_gain_cdb(gain_cdb: Int) -> Result<Int, MasteringError>
+  op validate_multiband_ratio_centi(ratio_centi: U64) -> Result<U64, MasteringError>
+  op validate_duck_db_centi(duck_cdb: U64) -> Result<U64, MasteringError>
+  op validate_ms_width_milli(width_milli: U64) -> Result<U64, MasteringError>
+  op validate_wet_dry_milli(wet_milli: U64) -> Result<U64, MasteringError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_channels:
+    ch public
+  labels validate_input_frames:
+    frames public
+  labels validate_work_budget:
+    ch public
+    frames public
+    ops public
+  labels validate_convolver_bounds:
+    ir_len public
+    block_size public
+  labels validate_crossovers_hz:
+    f0 public
+    f1 public
+    f2 public
+    max_hz public
+  labels validate_graphic_gain_cdb:
+    gain_cdb public
+  labels validate_multiband_ratio_centi:
+    ratio_centi public
+  labels validate_duck_db_centi:
+    duck_cdb public
+  labels validate_ms_width_milli:
+    width_milli public
+  labels validate_wet_dry_milli:
+    wet_milli public
+
+  input validate_channels.ch:
+    hostile
+    rejects ch == 0u64 with MasteringError.ZERO_DIMENSION
+    rejects ch > 16u64 with MasteringError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_input_frames.frames:
+    hostile
+    rejects frames > 1048576u64 with MasteringError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_work_budget.ch:
+    hostile
+    rejects ch == 0u64 with MasteringError.ZERO_DIMENSION
+    ensures no_panic, terminates
+  input validate_work_budget.frames:
+    hostile
+    ensures no_panic, terminates
+  input validate_work_budget.ops:
+    hostile
+    ensures no_panic, terminates
+
+  input validate_convolver_bounds.ir_len:
+    hostile
+    rejects ir_len == 0u64 with MasteringError.ZERO_DIMENSION
+    rejects ir_len > 960000u64 with MasteringError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+  input validate_convolver_bounds.block_size:
+    hostile
+    ensures no_panic, terminates
+
+  input validate_crossovers_hz.f0:
+    hostile
+    ensures no_panic, terminates
+  input validate_crossovers_hz.f1:
+    hostile
+    ensures no_panic, terminates
+  input validate_crossovers_hz.f2:
+    hostile
+    ensures no_panic, terminates
+  input validate_crossovers_hz.max_hz:
+    hostile
+    ensures no_panic, terminates
+
+  input validate_graphic_gain_cdb.gain_cdb:
+    hostile
+    rejects gain_cdb < 0 - 1800 or gain_cdb > 1800 with MasteringError.OUT_OF_RANGE
+    ensures no_panic, terminates
+
+  input validate_multiband_ratio_centi.ratio_centi:
+    hostile
+    rejects ratio_centi == 0u64 with MasteringError.ZERO_DIVISION
+    ensures no_panic, terminates
+
+  input validate_duck_db_centi.duck_cdb:
+    hostile
+    rejects duck_cdb > 4800u64 with MasteringError.OUT_OF_RANGE
+    ensures no_panic, terminates
+
+  input validate_ms_width_milli.width_milli:
+    hostile
+    rejects width_milli > 2000u64 with MasteringError.OUT_OF_RANGE
+    ensures no_panic, terminates
+
+  input validate_wet_dry_milli.wet_milli:
+    hostile
+    rejects wet_milli > 1000u64 with MasteringError.OUT_OF_RANGE
+    ensures no_panic, terminates
+
+  bound validate_channels:
+    steps <= 64
+    depth <= 4
+  bound validate_input_frames:
+    steps <= 64
+    depth <= 4
+  bound validate_work_budget:
+    steps <= 64
+    depth <= 4
+  bound validate_convolver_bounds:
+    steps <= 64
+    depth <= 4
+  bound validate_crossovers_hz:
+    steps <= 64
+    depth <= 4
+  bound validate_graphic_gain_cdb:
+    steps <= 64
+    depth <= 4
+  bound validate_multiband_ratio_centi:
+    steps <= 64
+    depth <= 4
+  bound validate_duck_db_centi:
+    steps <= 64
+    depth <= 4
+  bound validate_ms_width_milli:
+    steps <= 64
+    depth <= 4
+  bound validate_wet_dry_milli:
+    steps <= 64
+    depth <= 4
+
+  -- ---- Known examples -----------------------------------------------------
+  example channels_2_ok:
+    validate_channels(2u64) == Ok(2u64)
+  example channels_0_rejected:
+    validate_channels(0u64) == Err(MasteringError.ZERO_DIMENSION)
+  example channels_17_rejected:
+    validate_channels(17u64) == Err(MasteringError.LIMIT_EXCEEDED)
+
+  example frames_max_ok:
+    validate_input_frames(1048576u64) == Ok(1048576u64)
+  example frames_over_max_rejected:
+    validate_input_frames(1048577u64) == Err(MasteringError.LIMIT_EXCEEDED)
+
+  example budget_stereo_31band_ok:
+    validate_work_budget(2u64, 1048576u64, 31u64) == Ok(65011712u64)
+  example budget_16ch_31band_rejected:
+    validate_work_budget(16u64, 1048576u64, 31u64) == Err(MasteringError.WORK_BUDGET_EXCEEDED)
+
+  example convolver_max_ir_2048_ok:
+    validate_convolver_bounds(960000u64, 2048u64) == Ok(true)
+  example convolver_max_ir_64_rejected:
+    validate_convolver_bounds(960000u64, 64u64) == Err(MasteringError.LIMIT_EXCEEDED)
+  example convolver_bad_block_rejected:
+    validate_convolver_bounds(1024u64, 100u64) == Err(MasteringError.OUT_OF_RANGE)
+
+  example crossovers_valid:
+    validate_crossovers_hz(120u64, 1200u64, 6000u64, 21600u64) == Ok(true)
+  example crossovers_non_ascending_rejected:
+    validate_crossovers_hz(1200u64, 1200u64, 6000u64, 21600u64) == Err(MasteringError.OUT_OF_RANGE)
+
+  example graphic_gain_18db_ok:
+    validate_graphic_gain_cdb(1800) == Ok(1800)
+  example graphic_gain_over_18db_rejected:
+    validate_graphic_gain_cdb(1801) == Err(MasteringError.OUT_OF_RANGE)
+
+  example ratio_zero_rejected:
+    validate_multiband_ratio_centi(0u64) == Err(MasteringError.ZERO_DIVISION)
+  example ratio_20_ok:
+    validate_multiband_ratio_centi(2000u64) == Ok(2000u64)
+  example ratio_over_20_rejected:
+    validate_multiband_ratio_centi(2001u64) == Err(MasteringError.OUT_OF_RANGE)
+
+  example duck_48db_ok:
+    validate_duck_db_centi(4800u64) == Ok(4800u64)
+  example duck_over_48db_rejected:
+    validate_duck_db_centi(4801u64) == Err(MasteringError.OUT_OF_RANGE)
+
+  example width_2_ok:
+    validate_ms_width_milli(2000u64) == Ok(2000u64)
+  example width_over_2_rejected:
+    validate_ms_width_milli(2001u64) == Err(MasteringError.OUT_OF_RANGE)
+
+  example wet_dry_1_ok:
+    validate_wet_dry_milli(1000u64) == Ok(1000u64)
+  example wet_dry_over_1_rejected:
+    validate_wet_dry_milli(1001u64) == Err(MasteringError.OUT_OF_RANGE)
+
+  -- ---- Claims --------------------------------------------------------------
+  claim channels_bounded:
+    forall c: Nat | c <= 32. match validate_channels(wrap<U64>(c)) with Ok(v) -> v >= 1u64 and v <= 16u64 | Err(_) -> c == 0 or c > 16
+
+  claim frames_bounded:
+    forall f: Nat | f <= 2000000. match validate_input_frames(wrap<U64>(f)) with Ok(v) -> v <= 1048576u64 | Err(_) -> f > 1048576
+
+  claim work_budget_bounded:
+    forall c: Nat, f: Nat, o: Nat | c <= 16 and f <= 1048576 and o <= 32. match validate_work_budget(wrap<U64>(c), wrap<U64>(f), wrap<U64>(o)) with Ok(w) -> w <= 268435456u64 | Err(_) -> c == 0 or c * f * o > 268435456
+
+  claim convolver_bounds_match_model:
+    forall ir: Nat | ir <= 960000. validate_convolver_bounds(wrap<U64>(ir), 2048u64) == validate_convolver_model(wrap<U64>(ir), 2048u64)
+
+  claim graphic_gain_bounded:
+    forall g: Int. match validate_graphic_gain_cdb(g) with Ok(v) -> v >= 0 - 1800 and v <= 1800 | Err(_) -> g < 0 - 1800 or g > 1800
+
+  claim ratio_bounded:
+    forall r: Nat | r <= 3000. match validate_multiband_ratio_centi(wrap<U64>(r)) with Ok(v) -> v >= 100u64 and v <= 2000u64 | Err(_) -> r < 100 or r > 2000
+
+  claim duck_bounded:
+    forall d: Nat | d <= 6000. match validate_duck_db_centi(wrap<U64>(d)) with Ok(v) -> v <= 4800u64 | Err(_) -> d > 4800
+
+  claim width_bounded:
+    forall w: Nat | w <= 3000. match validate_ms_width_milli(wrap<U64>(w)) with Ok(v) -> v <= 2000u64 | Err(_) -> w > 2000
+
+  claim wet_dry_bounded:
+    forall w: Nat | w <= 2000. match validate_wet_dry_milli(wrap<U64>(w)) with Ok(v) -> v <= 1000u64 | Err(_) -> w > 1000

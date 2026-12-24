@@ -1,0 +1,313 @@
+-- AUD06 / VER04h / VER04r -- Zero-CVE audio containers & metadata codecs:
+-- checked container byte ceilings, chunk budget accounting, audio frame byte
+-- allocation guards, FLAC subset block/LPC and Rice partition validation,
+-- AU/SND header bounds, Audacity label count limits, and checked RIFF/AIFF
+-- word-aligned chunk end computation.
+--
+-- Warrant v1 specification for rust/audio-containers, bound to the real public
+-- crate exports via evidence.bindings and verified against both the generated
+-- Rust evidence harness and the independent Warrant oracle.
+
+warrant audio_containers v1
+  error ContainerError = INVALID_PARAMETER | INVALID_MAGIC | UNSUPPORTED_FORMAT | TRUNCATED_INPUT | MALFORMED_CHUNK | DUPLICATE_CHUNK | ARITHMETIC_OVERFLOW | LIMIT_EXCEEDED | OUT_OF_BOUNDS | CRC_MISMATCH | INVALID_TEXT | PCM_ERROR
+
+  record ContainerSize(bytes: U64)
+  record ChunkCount(chunks: U64)
+  record AudioByteCount(bytes: U64)
+  record PartitionCount(partitions: U64)
+  record LabelCount(count: U64)
+
+  -- ---- domain constants ----------------------------------------------------
+  model u64_max_int() -> Int = to_nat(18446744073709551615u64)
+  model max_container_bytes() -> U64 = 67108864u64
+  model max_chunks() -> U64 = 4096u64
+  model max_channels() -> U64 = 16u64
+  model max_frames() -> U64 = 16777216u64
+  model max_flac_block_size() -> U64 = 65535u64
+  model max_flac_lpc_order() -> U64 = 32u64
+  model max_labels() -> U64 = 16384u64
+  model au_unknown_size() -> U64 = 4294967295u64
+
+  -- ---- 1. validate_container_bytes -----------------------------------------
+  model validate_container_bytes_model(byte_len: U64) -> Result<ContainerSize, ContainerError> = if byte_len == 0u64 then Err(ContainerError.INVALID_PARAMETER) else (if byte_len > max_container_bytes() then Err(ContainerError.LIMIT_EXCEEDED) else Ok(ContainerSize(byte_len)))
+
+  -- ---- 2. validate_chunk_budget --------------------------------------------
+  model chunks_sum_int(current_chunks: U64, delta_chunks: U64) -> Int = to_nat(current_chunks) + to_nat(delta_chunks)
+  model validate_chunk_budget_model(current_chunks: U64, delta_chunks: U64) -> Result<ChunkCount, ContainerError> = if chunks_sum_int(current_chunks, delta_chunks) > u64_max_int() then Err(ContainerError.ARITHMETIC_OVERFLOW) else (if chunks_sum_int(current_chunks, delta_chunks) > to_nat(max_chunks()) then Err(ContainerError.LIMIT_EXCEEDED) else Ok(ChunkCount(wrap<U64>(chunks_sum_int(current_chunks, delta_chunks)))))
+
+  -- ---- 3. validate_audio_frame_bytes ---------------------------------------
+  model valid_bps(bps: U64) -> Bool = bps == 1u64 or bps == 2u64 or bps == 3u64 or bps == 4u64 or bps == 8u64
+  model audio_total_int(frame_count: U64, channels: U64, bytes_per_sample: U64) -> Int = to_nat(frame_count) * to_nat(channels) * to_nat(bytes_per_sample)
+  model validate_audio_frame_bytes_model(frame_count: U64, channels: U64, bytes_per_sample: U64) -> Result<AudioByteCount, ContainerError> = if channels == 0u64 then Err(ContainerError.INVALID_PARAMETER) else (if channels > max_channels() then Err(ContainerError.LIMIT_EXCEEDED) else (if not valid_bps(bytes_per_sample) then Err(ContainerError.INVALID_PARAMETER) else (if frame_count > max_frames() then Err(ContainerError.LIMIT_EXCEEDED) else (if audio_total_int(frame_count, channels, bytes_per_sample) > u64_max_int() then Err(ContainerError.ARITHMETIC_OVERFLOW) else (if audio_total_int(frame_count, channels, bytes_per_sample) > to_nat(max_container_bytes()) then Err(ContainerError.LIMIT_EXCEEDED) else Ok(AudioByteCount(wrap<U64>(audio_total_int(frame_count, channels, bytes_per_sample)))))))))
+
+  -- ---- 4. validate_flac_block_bounds ---------------------------------------
+  model validate_flac_block_bounds_model(block_size: U64, lpc_order: U64) -> Result<(U64, U64), ContainerError> = if block_size == 0u64 then Err(ContainerError.INVALID_PARAMETER) else (if block_size > max_flac_block_size() then Err(ContainerError.LIMIT_EXCEEDED) else (if lpc_order > max_flac_lpc_order() then Err(ContainerError.LIMIT_EXCEEDED) else (if lpc_order > block_size then Err(ContainerError.INVALID_PARAMETER) else Ok((block_size, lpc_order)))))
+
+  -- ---- 5. validate_flac_rice_partition -------------------------------------
+  model pow2_15(order: U64) -> Int = if order == 0u64 then 1 else (if order == 1u64 then 2 else (if order == 2u64 then 4 else (if order == 3u64 then 8 else (if order == 4u64 then 16 else (if order == 5u64 then 32 else (if order == 6u64 then 64 else (if order == 7u64 then 128 else (if order == 8u64 then 256 else (if order == 9u64 then 512 else (if order == 10u64 then 1024 else (if order == 11u64 then 2048 else (if order == 12u64 then 4096 else (if order == 13u64 then 8192 else (if order == 14u64 then 16384 else 32768))))))))))))))
+  model validate_flac_rice_partition_model(block_size: U64, predictor_order: U64, partition_order: U64) -> Result<PartitionCount, ContainerError> = if block_size == 0u64 then Err(ContainerError.INVALID_PARAMETER) else (if block_size > max_flac_block_size() then Err(ContainerError.LIMIT_EXCEEDED) else (if predictor_order > max_flac_lpc_order() then Err(ContainerError.LIMIT_EXCEEDED) else (if predictor_order > block_size then Err(ContainerError.INVALID_PARAMETER) else (if partition_order > 15u64 then Err(ContainerError.LIMIT_EXCEEDED) else (if unwrap_or(rem(to_nat(block_size), pow2_15(partition_order)), 1) != 0 then Err(ContainerError.INVALID_PARAMETER) else (if unwrap_or(div(to_nat(block_size), pow2_15(partition_order)), 0) < to_nat(predictor_order) then Err(ContainerError.INVALID_PARAMETER) else Ok(PartitionCount(wrap<U64>(pow2_15(partition_order))))))))))
+
+  -- ---- 6. validate_au_header_bounds ----------------------------------------
+  model au_end_int(data_offset: U64, data_size: U64) -> Int = to_nat(data_offset) + to_nat(data_size)
+  model validate_au_header_bounds_model(data_offset: U64, data_size: U64, total_bytes: U64) -> Result<(U64, U64), ContainerError> = if total_bytes > max_container_bytes() then Err(ContainerError.LIMIT_EXCEEDED) else (if data_offset < 24u64 then Err(ContainerError.INVALID_PARAMETER) else (if data_offset > total_bytes then Err(ContainerError.OUT_OF_BOUNDS) else (if data_size == au_unknown_size() then Ok((data_offset, wrap<U64>(to_nat(total_bytes) - to_nat(data_offset)))) else (if au_end_int(data_offset, data_size) > u64_max_int() then Err(ContainerError.ARITHMETIC_OVERFLOW) else (if au_end_int(data_offset, data_size) > to_nat(total_bytes) then Err(ContainerError.OUT_OF_BOUNDS) else Ok((data_offset, data_size)))))))
+
+  -- ---- 7. validate_label_count ---------------------------------------------
+  model labels_sum_int(current_labels: U64, delta_labels: U64) -> Int = to_nat(current_labels) + to_nat(delta_labels)
+  model validate_label_count_model(current_labels: U64, delta_labels: U64) -> Result<LabelCount, ContainerError> = if labels_sum_int(current_labels, delta_labels) > u64_max_int() then Err(ContainerError.ARITHMETIC_OVERFLOW) else (if labels_sum_int(current_labels, delta_labels) > to_nat(max_labels()) then Err(ContainerError.LIMIT_EXCEEDED) else Ok(LabelCount(wrap<U64>(labels_sum_int(current_labels, delta_labels)))))
+
+  -- ---- 8. checked_riff_chunk_end -------------------------------------------
+  model riff_payload_start(chunk_offset: U64) -> Int = to_nat(chunk_offset) + 8
+  model riff_payload_end(chunk_offset: U64, payload_size: U64) -> Int = riff_payload_start(chunk_offset) + to_nat(payload_size)
+  model riff_next_raw(chunk_offset: U64, payload_size: U64) -> Int = riff_payload_end(chunk_offset, payload_size) + unwrap_or(rem(to_nat(payload_size), 2), 0)
+  model riff_next_off(chunk_offset: U64, payload_size: U64, container_len: U64) -> Int = if riff_next_raw(chunk_offset, payload_size) <= to_nat(container_len) then riff_next_raw(chunk_offset, payload_size) else riff_payload_end(chunk_offset, payload_size)
+  model checked_riff_chunk_end_model(chunk_offset: U64, payload_size: U64, container_len: U64) -> Result<(U64, U64), ContainerError> = if container_len > max_container_bytes() then Err(ContainerError.LIMIT_EXCEEDED) else (if chunk_offset > container_len then Err(ContainerError.OUT_OF_BOUNDS) else (if riff_payload_start(chunk_offset) > u64_max_int() then Err(ContainerError.ARITHMETIC_OVERFLOW) else (if riff_payload_start(chunk_offset) > to_nat(container_len) then Err(ContainerError.OUT_OF_BOUNDS) else (if riff_payload_end(chunk_offset, payload_size) > u64_max_int() then Err(ContainerError.ARITHMETIC_OVERFLOW) else (if riff_payload_end(chunk_offset, payload_size) > to_nat(container_len) then Err(ContainerError.OUT_OF_BOUNDS) else (if riff_next_raw(chunk_offset, payload_size) > u64_max_int() then Err(ContainerError.ARITHMETIC_OVERFLOW) else Ok((wrap<U64>(riff_payload_end(chunk_offset, payload_size)), wrap<U64>(riff_next_off(chunk_offset, payload_size, container_len))))))))))
+
+  -- ---- Operations ----------------------------------------------------------
+  op validate_container_bytes(byte_len: U64) -> Result<ContainerSize, ContainerError>
+  op validate_chunk_budget(current_chunks: U64, delta_chunks: U64) -> Result<ChunkCount, ContainerError>
+  op validate_audio_frame_bytes(frame_count: U64, channels: U64, bytes_per_sample: U64) -> Result<AudioByteCount, ContainerError>
+  op validate_flac_block_bounds(block_size: U64, lpc_order: U64) -> Result<(U64, U64), ContainerError>
+  op validate_flac_rice_partition(block_size: U64, predictor_order: U64, partition_order: U64) -> Result<PartitionCount, ContainerError>
+  op validate_au_header_bounds(data_offset: U64, data_size: U64, total_bytes: U64) -> Result<(U64, U64), ContainerError>
+  op validate_label_count(current_labels: U64, delta_labels: U64) -> Result<LabelCount, ContainerError>
+  op checked_riff_chunk_end(chunk_offset: U64, payload_size: U64, container_len: U64) -> Result<(U64, U64), ContainerError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_container_bytes:
+    byte_len public
+  labels validate_chunk_budget:
+    current_chunks public
+    delta_chunks public
+  labels validate_audio_frame_bytes:
+    frame_count public
+    channels public
+    bytes_per_sample public
+  labels validate_flac_block_bounds:
+    block_size public
+    lpc_order public
+  labels validate_flac_rice_partition:
+    block_size public
+    predictor_order public
+    partition_order public
+  labels validate_au_header_bounds:
+    data_offset public
+    data_size public
+    total_bytes public
+  labels validate_label_count:
+    current_labels public
+    delta_labels public
+  labels checked_riff_chunk_end:
+    chunk_offset public
+    payload_size public
+    container_len public
+
+  input validate_container_bytes.byte_len:
+    hostile
+    rejects byte_len == 0u64 with ContainerError.INVALID_PARAMETER
+    rejects byte_len > 67108864u64 with ContainerError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_chunk_budget.current_chunks:
+    hostile
+    ensures no_panic, terminates
+  input validate_chunk_budget.delta_chunks:
+    hostile
+    ensures no_panic, terminates
+
+  input validate_audio_frame_bytes.frame_count:
+    hostile
+    ensures no_panic, terminates
+  input validate_audio_frame_bytes.channels:
+    hostile
+    rejects channels == 0u64 with ContainerError.INVALID_PARAMETER
+    ensures no_panic, terminates
+  input validate_audio_frame_bytes.bytes_per_sample:
+    hostile
+    ensures no_panic, terminates
+
+  input validate_flac_block_bounds.block_size:
+    hostile
+    rejects block_size == 0u64 with ContainerError.INVALID_PARAMETER
+    ensures no_panic, terminates
+  input validate_flac_block_bounds.lpc_order:
+    hostile
+    ensures no_panic, terminates
+
+  input validate_flac_rice_partition.block_size:
+    hostile
+    rejects block_size == 0u64 with ContainerError.INVALID_PARAMETER
+    ensures no_panic, terminates
+  input validate_flac_rice_partition.predictor_order:
+    hostile
+    ensures no_panic, terminates
+  input validate_flac_rice_partition.partition_order:
+    hostile
+    ensures no_panic, terminates
+
+  input validate_au_header_bounds.data_offset:
+    hostile
+    ensures no_panic, terminates
+  input validate_au_header_bounds.data_size:
+    hostile
+    ensures no_panic, terminates
+  input validate_au_header_bounds.total_bytes:
+    hostile
+    rejects total_bytes > 67108864u64 with ContainerError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_label_count.current_labels:
+    hostile
+    ensures no_panic, terminates
+  input validate_label_count.delta_labels:
+    hostile
+    ensures no_panic, terminates
+
+  input checked_riff_chunk_end.chunk_offset:
+    hostile
+    ensures no_panic, terminates
+  input checked_riff_chunk_end.payload_size:
+    hostile
+    ensures no_panic, terminates
+  input checked_riff_chunk_end.container_len:
+    hostile
+    rejects container_len > 67108864u64 with ContainerError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  bound validate_container_bytes:
+    steps <= 64
+    depth <= 4
+  bound validate_chunk_budget:
+    steps <= 64
+    depth <= 4
+  bound validate_audio_frame_bytes:
+    steps <= 64
+    depth <= 4
+  bound validate_flac_block_bounds:
+    steps <= 64
+    depth <= 4
+  bound validate_flac_rice_partition:
+    steps <= 64
+    depth <= 4
+  bound validate_au_header_bounds:
+    steps <= 64
+    depth <= 4
+  bound validate_label_count:
+    steps <= 64
+    depth <= 4
+  bound checked_riff_chunk_end:
+    steps <= 64
+    depth <= 4
+
+  -- ---- Known examples -----------------------------------------------------
+  example container_bytes_valid:
+    validate_container_bytes(44u64) == Ok(ContainerSize(44u64))
+  example container_bytes_zero_rejected:
+    validate_container_bytes(0u64) == Err(ContainerError.INVALID_PARAMETER)
+  example container_bytes_over_cap_rejected:
+    validate_container_bytes(67108865u64) == Err(ContainerError.LIMIT_EXCEEDED)
+
+  example chunk_budget_valid:
+    validate_chunk_budget(12u64, 4u64) == Ok(ChunkCount(16u64))
+  example chunk_budget_at_cap:
+    validate_chunk_budget(4095u64, 1u64) == Ok(ChunkCount(4096u64))
+  example chunk_budget_over_cap_rejected:
+    validate_chunk_budget(4096u64, 1u64) == Err(ContainerError.LIMIT_EXCEEDED)
+  example chunk_budget_overflow_rejected:
+    validate_chunk_budget(18446744073709551615u64, 1u64) == Err(ContainerError.ARITHMETIC_OVERFLOW)
+
+  example audio_frame_bytes_valid:
+    validate_audio_frame_bytes(48000u64, 2u64, 3u64) == Ok(AudioByteCount(288000u64))
+  example audio_frame_bytes_zero_channels_rejected:
+    validate_audio_frame_bytes(100u64, 0u64, 2u64) == Err(ContainerError.INVALID_PARAMETER)
+  example audio_frame_bytes_bad_bps_rejected:
+    validate_audio_frame_bytes(100u64, 2u64, 5u64) == Err(ContainerError.INVALID_PARAMETER)
+  example audio_frame_bytes_over_cap_rejected:
+    validate_audio_frame_bytes(16777216u64, 4u64, 4u64) == Err(ContainerError.LIMIT_EXCEEDED)
+
+  example flac_block_valid:
+    validate_flac_block_bounds(4096u64, 12u64) == Ok((4096u64, 12u64))
+  example flac_block_zero_rejected:
+    validate_flac_block_bounds(0u64, 0u64) == Err(ContainerError.INVALID_PARAMETER)
+  example flac_block_lpc_exceeds_block_rejected:
+    validate_flac_block_bounds(8u64, 12u64) == Err(ContainerError.INVALID_PARAMETER)
+  example flac_block_lpc_over_cap_rejected:
+    validate_flac_block_bounds(4096u64, 33u64) == Err(ContainerError.LIMIT_EXCEEDED)
+
+  example flac_rice_valid:
+    validate_flac_rice_partition(4096u64, 4u64, 4u64) == Ok(PartitionCount(16u64))
+  example flac_rice_indivisible_rejected:
+    validate_flac_rice_partition(1000u64, 2u64, 4u64) == Err(ContainerError.INVALID_PARAMETER)
+  example flac_rice_partition_too_small_rejected:
+    validate_flac_rice_partition(64u64, 8u64, 4u64) == Err(ContainerError.INVALID_PARAMETER)
+  example flac_rice_order_over_cap_rejected:
+    validate_flac_rice_partition(65535u64, 0u64, 16u64) == Err(ContainerError.LIMIT_EXCEEDED)
+
+  example au_header_valid:
+    validate_au_header_bounds(32u64, 1024u64, 1056u64) == Ok((32u64, 1024u64))
+  example au_header_unknown_size_resolved:
+    validate_au_header_bounds(24u64, 4294967295u64, 512u64) == Ok((24u64, 488u64))
+  example au_header_short_offset_rejected:
+    validate_au_header_bounds(20u64, 100u64, 512u64) == Err(ContainerError.INVALID_PARAMETER)
+  example au_header_oob_rejected:
+    validate_au_header_bounds(24u64, 500u64, 512u64) == Err(ContainerError.OUT_OF_BOUNDS)
+
+  example label_count_valid:
+    validate_label_count(100u64, 25u64) == Ok(LabelCount(125u64))
+  example label_count_at_cap:
+    validate_label_count(16380u64, 4u64) == Ok(LabelCount(16384u64))
+  example label_count_over_cap_rejected:
+    validate_label_count(16384u64, 1u64) == Err(ContainerError.LIMIT_EXCEEDED)
+
+  example riff_chunk_even_valid:
+    checked_riff_chunk_end(12u64, 16u64, 100u64) == Ok((36u64, 36u64))
+  example riff_chunk_odd_padded:
+    checked_riff_chunk_end(12u64, 5u64, 100u64) == Ok((25u64, 26u64))
+  example riff_chunk_odd_at_eof:
+    checked_riff_chunk_end(12u64, 5u64, 25u64) == Ok((25u64, 25u64))
+  example riff_chunk_truncated_rejected:
+    checked_riff_chunk_end(12u64, 100u64, 64u64) == Err(ContainerError.OUT_OF_BOUNDS)
+
+  -- ---- Claims --------------------------------------------------------------
+  claim validate_container_bytes_matches_model:
+    forall b: U64. validate_container_bytes(b) == validate_container_bytes_model(b)
+  claim validate_container_bytes_bounded_when_ok:
+    forall n: Nat | n <= 67108864. match validate_container_bytes(wrap<U64>(n)) with Ok(cs) -> cs.bytes >= 1u64 and cs.bytes <= 67108864u64 | Err(_) -> n == 0
+
+  claim validate_chunk_budget_matches_model:
+    forall cur: U64, delta: U64. validate_chunk_budget(cur, delta) == validate_chunk_budget_model(cur, delta)
+  claim validate_chunk_budget_bounded_when_ok:
+    forall cur: Nat, delta: Nat | cur <= 4096 and delta <= 64. match validate_chunk_budget(wrap<U64>(cur), wrap<U64>(delta)) with Ok(cc) -> cc.chunks <= 4096u64 | Err(_) -> cur + delta > 4096
+
+  claim validate_audio_frame_bytes_matches_model:
+    forall frames: Nat, ch: Nat, bps: Nat | frames <= 200 and ch <= 20 and bps <= 10. validate_audio_frame_bytes(wrap<U64>(frames), wrap<U64>(ch), wrap<U64>(bps)) == validate_audio_frame_bytes_model(wrap<U64>(frames), wrap<U64>(ch), wrap<U64>(bps))
+  claim validate_audio_frame_bytes_rejects_zero_ch:
+    forall frames: U64, bps: U64. validate_audio_frame_bytes(frames, 0u64, bps) == Err(ContainerError.INVALID_PARAMETER)
+
+  claim validate_flac_block_bounds_matches_model:
+    forall bs: U64, ord: U64. validate_flac_block_bounds(bs, ord) == validate_flac_block_bounds_model(bs, ord)
+  claim validate_flac_block_bounds_ordered_when_ok:
+    forall bs: Nat, ord: Nat | bs <= 128 and ord <= 40. match validate_flac_block_bounds(wrap<U64>(bs), wrap<U64>(ord)) with Ok((b, l)) -> b >= 1u64 and b <= 65535u64 and l <= 32u64 and l <= b | Err(_) -> bs == 0 or ord > 32 or ord > bs
+
+  claim validate_flac_rice_partition_matches_model:
+    forall bs: Nat, pred: Nat, part: Nat | bs <= 128 and pred <= 12 and part <= 16. validate_flac_rice_partition(wrap<U64>(bs), wrap<U64>(pred), wrap<U64>(part)) == validate_flac_rice_partition_model(wrap<U64>(bs), wrap<U64>(pred), wrap<U64>(part))
+  claim validate_flac_rice_partition_rejects_zero_block:
+    forall pred: U64, part: U64. validate_flac_rice_partition(0u64, pred, part) == Err(ContainerError.INVALID_PARAMETER)
+
+  claim validate_au_header_bounds_matches_model:
+    forall off: U64, sz: U64. validate_au_header_bounds(off, sz, 4096u64) == validate_au_header_bounds_model(off, sz, 4096u64)
+  claim validate_au_header_bounds_rejects_over_cap:
+    forall off: U64, sz: U64. validate_au_header_bounds(off, sz, 67108865u64) == Err(ContainerError.LIMIT_EXCEEDED)
+
+  claim validate_label_count_matches_model:
+    forall cur: U64, delta: U64. validate_label_count(cur, delta) == validate_label_count_model(cur, delta)
+  claim validate_label_count_bounded_when_ok:
+    forall cur: Nat, delta: Nat | cur <= 16384 and delta <= 64. match validate_label_count(wrap<U64>(cur), wrap<U64>(delta)) with Ok(lc) -> lc.count <= 16384u64 | Err(_) -> cur + delta > 16384
+
+  claim checked_riff_chunk_end_matches_model:
+    forall off: U64, sz: U64. checked_riff_chunk_end(off, sz, 4096u64) == checked_riff_chunk_end_model(off, sz, 4096u64)
+  claim checked_riff_chunk_end_ordered_when_ok:
+    forall off: Nat, sz: Nat | off <= 128 and sz <= 128. match checked_riff_chunk_end(wrap<U64>(off), wrap<U64>(sz), 256u64) with Ok((pe, ne)) -> wrap<U64>(off) + 8u64 <= pe and pe <= ne and ne <= 256u64 | Err(_) -> off + 8 + sz > 256

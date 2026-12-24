@@ -510,7 +510,9 @@ console.log(prose, nested);
         # with its own compiler lock; its production source adds no Node API.
         # +3: audio-edit-core, audio-time-pitch, and audio-restoration (PAR-W20-C)
         # are standalone TypeScript audio packages.
-        self.assertEqual(summary.total_projects, 554)
+        # +3: audio-spectral-editor, audio-mastering-fx, and audio-containers
+        # (PAR-W20-D AUD04-AUD06 standalone packages).
+        self.assertEqual(summary.total_projects, 557)
         self.assertEqual(summary.shared_projects, 313)
         self.assertEqual(summary.inherited_root_dir, 139)
         self.assertEqual(summary.inherited_out_dir, 142)
@@ -565,8 +567,10 @@ console.log(prose, nested);
         # +1: capability-ts-generator keeps all emitted source under dist/.
         # +3: audio-edit-core, audio-time-pitch, and audio-restoration are
         # isolated standalone emitters (`outDir: dist`, PAR-W20-C).
-        self.assertEqual(summary.standalone_emit_projects, 208)
-        self.assertEqual(summary.isolated_standalone_projects, 208)
+        # +3: audio-spectral-editor, audio-mastering-fx, and audio-containers
+        # are isolated standalone emitters (PAR-W20-D).
+        self.assertEqual(summary.standalone_emit_projects, 211)
+        self.assertEqual(summary.isolated_standalone_projects, 211)
         self.assertEqual(summary.unbounded_root_projects, 0)
         self.assertEqual(summary.outside_root_inputs, 0)
         # 94: +1 for script-ductus. Nothing the package SHIPS touches a Node
@@ -774,7 +778,9 @@ console.log(prose, nested);
         # +1: monotonic-time-source-contracts locks its standalone compiler.
         # +3: audio-edit-core, audio-time-pitch, and audio-restoration pin their
         # standalone compilers and test-bootstrap graphs (PAR-W20-C).
-        self.assertEqual(summary.locked_compilers, 569)
+        # +3: audio-spectral-editor, audio-mastering-fx, and audio-containers
+        # lock their standalone compilers and test-bootstrap graphs (PAR-W20-D).
+        self.assertEqual(summary.locked_compilers, 572)
 
 
 if __name__ == "__main__":
