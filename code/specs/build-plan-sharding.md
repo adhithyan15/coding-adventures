@@ -116,6 +116,12 @@ not replace `shards`, which remains the shared platform union used by forced
 full builds. The field is emitted only when the explicit PR-adaptive planning
 flag is enabled and a beneficial partition can be proven.
 
+The same flag may also emit `windows_pr_sharding_selected` and
+`windows_pr_shards`: an independent partition of the Windows affected set,
+described in "Adaptive Windows pull-request sharding" below. The two
+partitions never share entries; each is validated against its own platform
+state.
+
 ## CLI
 
 Emit a sharded plan and GitHub Actions matrix data:
@@ -172,9 +178,10 @@ The detect job opts into this policy only for `pull_request` events. It runs
 once after all platform overrides have been computed and before the plan is
 written. Other events, forced builds, CI-gate fallback-to-force plans, and
 plans with a null or empty Linux affected set keep their existing routing.
-The Windows leg also keeps its existing unsharded affected-package plan; pull
-requests never get a macOS leg (#22594). At most three Linux rows are emitted,
-so the matrix has at most four rows.
+A pull request never gets a macOS leg (#22594). The Windows leg is split, or
+not, by its own policy (next section). This pilot emits at most three Linux
+rows, and a split Windows leg at most three more, so the matrix has at most
+six rows.
 
 The pilot uses the existing measured-weight platform sharder with the Linux
 platform state only. It considers at most two shards first, then three, and
@@ -195,9 +202,9 @@ keeps the existing single Linux job. The matrix is built from the persisted
 `pr_shards`, with contiguous unique indexes and non-empty assigned and closure
 sets checked before it is emitted. A worker row carries `pr_shard: true` and
 its index; it does not set the full-build `sharded` marker, so the main-build
-OCaml/toolchain setup rules remain unchanged. The unsharded Windows PR row
-remains on `windows-2025` with `sharded: false`, `pr_shard: false`, and
-`shard_index: -1`. Repository metadata validation pins these matrix fields
+OCaml/toolchain setup rules remain unchanged. When Windows is not split, the
+unsharded Windows PR row remains on `windows-2025` with `sharded: false`,
+`pr_shard: false`, and `shard_index: -1`. Repository metadata validation pins these matrix fields
 together with the runner and must reject a missing or changed `pr_shard` value;
 adding this field must not relax its other runner, setup-action, or SDK
 assertions. The worker must load the plan in
@@ -211,8 +218,149 @@ succeed whenever the persisted plan selects PR sharding.
 
 This pilot changes only Linux package-build execution. Separate acceptance
 suites and native OS jobs keep their existing conditions and platform
-coverage; repeated global validation, and splitting Windows PR builds, are
-separate work.
+coverage; repeated global validation is separate work. Splitting Windows PR
+builds is the next section.
+
+### Adaptive Windows pull-request sharding
+
+Added 2026-12-22. PR #21934 changed three shared Rust crates (`lexer`,
+`parser`, `grammar-tools`); its single `build (windows-2025)` job built 879
+affected packages and was cancelled at GitHub's 6-hour job limit after 5h22m in
+"Build and test affected packages", about 99% done, while the same run's Linux
+leg finished as two pilot shards in 2h45m and 3h28m. One Windows runner cannot
+hold a deep Rust change, so the Windows leg gets the same evidence-bounded
+split as Linux.
+
+**When.** The same detect invocation and the same opt-in flag
+(`-adaptive-pr-sharding`, `pull_request` events only) plan Windows right after
+Linux. The two decisions are independent: either, both or neither leg may be
+split. Forced builds, CI-gate fallback-to-force plans and null or empty Windows
+affected sets keep their existing routing.
+
+**What is planned.** The Windows affected set and dependency edges come from
+`platform_overrides.windows` (the top-level state when the override is
+absent), never from the Linux state, because `BUILD_windows` files add and
+remove native prerequisites. The partition is computed by the same
+measured-weight sharder with the same candidate order (two shards, then three)
+and is emitted only if all the Linux thresholds hold, measured in
+Windows-scaled seconds:
+
+1. at least 64 affected packages and a one-worker closure estimate of at least
+   1,800 Windows seconds;
+2. at least one package in the closure has a measured duration, and every
+   emitted shard has non-empty assigned and closure sets;
+3. the largest shard estimates strictly below 80% of the one-shard baseline;
+4. the summed shard estimates, and the package-occurrence count, are each at
+   most 130% of the baseline.
+
+**Weights.** `ci-package-durations.json` has no per-OS keys; its medians come
+from the Linux shards of main's full build. Windows reuses them, with the
+existing fallback ladder (toolchain median, then scaled heuristic cost) for
+unmeasured packages, and multiplies every resolved weight by a Windows factor
+of **1.3**. The factor comes from the two most recent daily cross-OS full
+builds with complete reports, which build the same shard indexes on both OSes
+at one commit (runs 50723490048 and 50575704781, 15 Linux and 15 Windows Build
+Reports each). Comparing the median `BUILT` duration of each package measured
+on both OSes, the summed Windows seconds were 1.260x and 1.263x the summed
+Linux seconds (6,097 and 5,867 packages). The per-package median ratio is
+higher (1.56) because cheap packages pay a fixed Windows process-start cost,
+and Rust is 1.52x and 1.30x. 1.3 is the summed ratio rounded up. #21934's
+Windows job was cancelled before it printed a Build Report, so it supplies no
+per-package samples.
+
+Uniform scaling does not change which shard any package lands on: the fair
+share scales with the weights, and thresholds 3 and 4 are ratios. The factor
+changes only the absolute 1,800-second floor of threshold 1 (a Windows split
+starts at about 1,385 Linux seconds) and the `estimated_cost` values recorded
+in the plan. When per-OS durations are added to the durations file, Windows
+reads its own medians and the factor is retired; that is follow-up work, not
+part of this change.
+
+**Plan fields.** A selected partition is persisted as
+`windows_pr_sharding_selected: true` plus `windows_pr_shards`, separate from
+the Linux `pr_sharding_selected` and `pr_shards`. Ordinary plans omit both
+fields. Detect publishes `windows_pr_sharded=true|false` next to
+`pr_sharded`.
+
+**Shard count and matrix size.** Windows uses two or three shards, like Linux.
+A pull-request matrix therefore has at most six rows, three Linux and three
+Windows. Windows-hosted runners are not the saturated pool, and each Windows
+shard replaces hours on one runner with a bounded fraction of that work. The 360-minute Windows step ceiling and the
+6-hour job limit are unchanged.
+
+**Rows.** The matrix planner revalidates the persisted Windows partition the
+same way as the Linux one (schema, not forced, contiguous unique indexes,
+non-empty sets, prerequisite closure under the Windows edges, assignments that
+exactly cover the Windows affected set) and emits one row per shard:
+
+```json
+{"os": "windows-2025", "label": "windows-2025 pr-shard-1-of-2", "sharded": false, "pr_shard": true, "shard_index": 0, "package_count": 519, "languages": ["rust"]}
+```
+
+Windows shard rows replace the single Windows row only when the Windows leg is
+selected at all and its affected-package build step will run (one of
+`needs_swift`, `needs_elixir`, `needs_dotnet`, `needs_ocaml`,
+`run_build_windows_os_suites` or `run_build_windows_recipes`). Without that
+step a Windows row runs only setup and the one-off steps below, so splitting
+it would only multiply setup; the planner then keeps the single unsharded
+`windows-2025` row exactly as today. A small Windows affected set keeps that
+row exactly as today too.
+
+**Workers.** A Windows shard row runs the same Windows setup steps as the
+unsharded row and the same build command, with `-pr-shard-worker -shard-index
+N`. On Windows the worker validates `windows_pr_shards` against the Windows
+platform state, requires its index, and fails on a missing, unselected,
+forced or malformed plan instead of falling back to discovery. On Linux the
+worker keeps reading `pr_shards`. macOS still rejects `-pr-shard-worker`.
+
+**One-off Windows steps run on the primary Windows row.** Nineteen Windows
+steps do not depend on which packages a shard builds: they run fixed suites or
+build a fixed or language-wide selection. Repeating them on every shard would
+add runner time and could double native receipts. Each runs only on the
+*primary Windows row*, the row where
+`matrix.pr_shard != true || matrix.shard_index == 0`: the unsharded row, Windows
+PR shard index 0, and (unchanged) every row of the daily cross-OS full build,
+whose rows carry `pr_shard: false`. The steps are: the ADJ Windows Job
+containment tests, the MSVC environment bootstrap test, the four MSVC C/C++
+validations (bounded JSON and dense training, C and C++), the selected VOS core
+native runtime and its outcome guard, the Warrant negative-control wrapper
+tests, the native Warrant PID relation report, the Windows Swift package
+build, LANG Windows native execution, Venture Windows acceptance, the four
+Mosaic TaskApp WinUI/XAML steps and their failure-diagnostics upload, and
+Clippy for the Windows-only Rust crates. Setup, PATH and toolchain steps, the
+tracked Cargo-config identity diagnostics, and the affected-package build
+itself run on every Windows row. The planner asserts that whenever Windows
+rows exist exactly one of them is primary, and a workflow contract test
+classifies every Windows step of the build job as one-off or per-row, so a
+new Windows step must be classified before it lands, and a one-off step whose
+row condition drifts, so it runs on no row or on more than one, fails the test.
+
+**Gate.** The CI gate receives `WINDOWS_PR_SHARDED` from detect and requires
+the aggregate `build` result to be `success` when it is `true`, exactly as it
+does for `PR_SHARDED`. The aggregate covers every shard, so one failed or
+cancelled Windows shard fails the gate. Roll-up test harnesses seed
+`WINDOWS_PR_SHARDED=false` for ordinary cases; no production default is added.
+
+**Fail closed.** Detect reporting a Windows split that the persisted plan does
+not contain, a plan selecting one that detect did not report, an unreadable
+plan, or a partition that fails revalidation all stop the matrix planner. The
+VOS core rule in [`ci-gate-registry.md`](ci-gate-registry.md) is amended
+(2026-12-22, owner decision) from "exactly one unsharded Windows row" to
+"exactly one Windows row runs the VOS runtime step", the primary row above.
+
+**Reviewed consumers.** The Windows rows change the `Plan build matrix` run
+block, so the OCAML03 digest pin (`GENERIC_MATRIX_PLAN_RUN_SHA256`) moves to
+the reviewed new block, as described under "Reviewed workflow-contract
+consumers"; its OCaml fragments stay checked. The Elixir Windows metadata
+audit keeps pinning the unsharded Windows row and also pins the Windows shard
+row's runner, `pr_shard: true` marker, index and label, so a shard row with a
+missing or changed `pr_shard`, runner or index fails it.
+
+**Pull requests have no macOS rows.** There is nothing on macOS for adaptive
+sharding to split: hosted macOS runners are too scarce to gate any pull
+request or `main` push on, so the matrix planner never emits a macOS row for
+one (#22594). macOS coverage is the daily cross-OS full build, whose rows are
+full-build shards, not adaptive PR shards.
 
 ### Reviewed workflow-contract consumers
 
@@ -318,7 +466,8 @@ once, on Linux, and every OS runs the same `-shard-index` values against the sam
 (`windows-2025 shard-3-of-15`). The macOS and Windows legs use a 300-minute step
 ceiling instead of Linux's 150. This is the only per-`main` cross-OS coverage, so a
 platform-only regression can take up to a day to surface. Pull requests keep their
-Windows leg. They never get a macOS leg, and neither do pushes to `main` (#22594;
+Windows leg, split into shards when the adaptive Windows policy above selects
+it. They never get a macOS leg, and neither do pushes to `main` (#22594;
 ci-gate-registry.md, "Go capability analyzer native macOS tests (daily only)").
 
 ### Main push catch-up base
