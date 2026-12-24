@@ -528,8 +528,8 @@ ways.
   `max_program_bytes`. Pricing it needs the number of characters and of
   different characters in the stops; the compiler reads them one at a time,
   copies no stop to count them, and stops reading once the price is over the
-  limit. There is no `max_determinization_states` limit yet. Its columns are the stops' characters plus one for all others, found by
-  binary search.
+  limit. There is no `max_determinization_states` limit yet. Its columns are
+  the stops' characters plus one for all others, found by binary search.
 
 The meter charges an automaton step `1 + bits of the letter count`, and these
 steps are outside the per-search `P × (N + 1)` formula: a whole call adds at
@@ -920,11 +920,21 @@ it is: pooling the workspace across calls would change the API.
 process can still allocate what the budget allows. Because much of the memory
 above is allocated infallibly, raising a size limit trades a typed error for a
 possible allocation abort. Keep the limits for untrusted patterns at or near
-the defaults. Measured with every limit at `u64::MAX`: compiling peaked at
-about **750 to 1000 bytes per instruction, depending on the pattern** (2^22
-instructions take about 3 to 4 GiB; 2^24 needed more than 12 GB), and `worst_case` with unlimited work peaked at about
-8 times the length of the text. These are measurements on one 64-bit machine,
-not bounds.
+the defaults. Measured with every limit at `u64::MAX`, on the
+patterns that were measured: **lowering** peaked at about **750 to 1000 bytes
+per instruction, depending on the pattern** (2^22 instructions take about 3 to
+4 GiB; 2^24 needed more than 12 GB), and `worst_case` with unlimited work
+peaked at about 8 times the length of the text. These are measurements on one
+64-bit machine, not bounds.
+
+**The ambiguity check can use far more than lowering.** Its memory grows with
+the pairs of states it visits, about `p × q` for two parts of `p` and `q`
+instructions. `choice(seq(repeat("a"*2000, 0, ∞), "b"),
+seq(repeat("a"*1999, 0, ∞), "c"))` allocates about 1.18 GiB of heap at its
+peak, about 300 KB per instruction, with every limit at its maximum (accepting
+it takes a `max_ambiguity_check_bytes` of about 1.9 GiB). Of the byte limits, only
+`max_ambiguity_check_bytes` bounds this memory, so anyone raising limits should
+size that one explicitly.
 
 | Claim | Required evidence (VER rung) | v0 today | v1 (`safex-vm`) |
 |---|---|---|---|
