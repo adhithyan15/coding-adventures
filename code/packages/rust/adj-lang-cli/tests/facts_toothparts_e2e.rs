@@ -2,7 +2,8 @@
 //! (`adj-facts-stdlib/anatomy/tooth-parts.adj`) driven through the built CLI:
 //! a native `table` of the structural parts of a tooth → the role / description
 //! the source states resolves binding-query recalls (forward AND backward) with
-//! the source's NIH (MedlinePlus / NCBI Bookshelf) citation, and abstains on a
+//! the source's citation (MedlinePlus, and
+//! an Arizona State University page for cementum), and abstains on a
 //! word that is not one of these tooth parts (the femur) — 0 model calls.
 //!
 //! This library is DISTINCT from anatomy/tooth-types (tooth TYPE → job); here
