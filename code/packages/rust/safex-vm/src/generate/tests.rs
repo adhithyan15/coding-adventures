@@ -1143,6 +1143,10 @@ fn the_state_budget_of_compare_is_exact() {
 fn the_state_byte_budget_of_compare_is_exact() {
     let ab = whole(|ir| ir.literal("ab"), Extent::WholeText);
     let need = 3 * state_charge(2) as u64 + 3 * state_charge(0) as u64;
+    // Written out too, so that a change of the charge's formula, or of the
+    // size of what it charges for, is noticed rather than followed.
+    #[cfg(target_pointer_width = "64")]
+    assert_eq!(need, 2712);
     let held = |max_state_bytes| {
         let limits = GenerationLimits {
             max_state_bytes,
