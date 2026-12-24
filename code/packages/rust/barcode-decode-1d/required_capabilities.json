@@ -1,0 +1,7 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/barcode-decode-1d",
+  "capabilities": [],
+  "justification": "Pure computation over caller-supplied pixel buffers. No filesystem, network, process, environment, clock, randomness, or device access; test fixtures are embedded at compile time."
+}

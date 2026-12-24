@@ -111,15 +111,21 @@ step budget caps adversarial inputs. Errors are typed, payload-free values:
 `InvalidOptions`, `WorkLimitExceeded` (budget spent with nothing to report).
 
 Options: enabled symbology set, `scanlines`, `min_confirmations`,
-`scan_vertical`, and `min_itf_digits` (default 4, even).
+`scan_vertical`, `min_itf_digits` (default 6, even: random stripes can form a short valid ITF) and
+`require_itf_check_digit` (default off).
+
+An ITF read that is a piece of a longer ITF read at the same place on any
+scanline is dropped.
 
 ## Known limitations
 
 - ITF has no mandatory check digit and its stop pattern (wide, narrow, narrow)
   can occur inside data. A code cut short by the image edge is rejected by the
-  quiet-zone rule, but one overpainted or covered with white at exactly such a
-  point reads as a shorter number. Callers that know their length should check
-  it.
+  quiet-zone rule. One covered with white over part of its height is rejected
+  by the longer-read rule above, but one covered over its **whole height** at
+  exactly such a point reads as a shorter number. Callers whose labels carry a
+  check digit should set `require_itf_check_digit`; callers that know their
+  length should check it.
 - Code 39 and Codabar have no checksum; a damaged character can in principle
   become a different valid one on two scanlines that cross the same damage.
 - Skew beyond a few degrees needs the bars to be tall enough that one row still

@@ -1,0 +1,37 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/barcode-decode-1d",
+  "source_digest": "f9b066ada44be632ebcf655b718ba74b22c3328172ce866312c5adc90d34bedd",
+  "manifest_digest": "23047b8af0a7b54b16b5cfdea32e2f01b0f5174f7af827bf978cd45bfed390ad",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "name",
+      "signature": "pub const fn name(self) -> &'static str",
+      "effects": []
+    },
+    {
+      "name": "with",
+      "signature": "pub const fn with(self, symbology: Symbology) -> Self",
+      "effects": []
+    },
+    {
+      "name": "contains",
+      "signature": "pub const fn contains(self, symbology: Symbology) -> bool",
+      "effects": []
+    },
+    {
+      "name": "decode_image",
+      "signature": "pub fn decode_image( image: GrayImage<'_>, options: &DecodeOptions, ) -> Result<Vec<Decoded>, DecodeError>",
+      "effects": []
+    },
+    {
+      "name": "decode_scanline",
+      "signature": "pub fn decode_scanline(line: &[u8], options: &DecodeOptions) -> Result<Vec<Decoded>, DecodeError>",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}
