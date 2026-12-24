@@ -1562,6 +1562,14 @@ func hashPackageWithRepositoryInputs(
 	return fallback(pkg)
 }
 
+// checkoutReader is the wiring between the pure selection code and the checkout
+// on disk: it reads one repository-relative file below repoRoot.
+func checkoutReader(repoRoot string) repositoryReader {
+	return func(path string) ([]byte, error) {
+		return os.ReadFile(filepath.Join(repoRoot, filepath.FromSlash(path)))
+	}
+}
+
 func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) int {
 	// CLI flags — using Go's standard flag package.
 	root := flag.String("root", "", "Repo root directory (auto-detect from .git)")
@@ -2118,7 +2126,7 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 					changedPackageRoots = changedPkgs
 					// Repository-wide guards whose inputs changed are added
 					// without their dependents (see repository_inputs.go).
-					inputConsumers, consumerErr := repositoryInputConsumersForChange(changedFiles, packages, *language)
+					inputConsumers, consumerErr := repositoryInputConsumersForCheckout(checkoutReader(repoRoot), changedFiles, packages, *language)
 					if consumerErr != nil {
 						fmt.Fprintf(os.Stderr, "Error selecting repository input consumers: %v\n", consumerErr)
 						return 1
@@ -2681,7 +2689,7 @@ func emitBuildPlanAgainst(
 			fmt.Fprintf(os.Stderr, "Error selecting %s native fixture consumers: %v\n", goos, selectionErr)
 			return 1
 		}
-		platformConsumers, consumerErr := repositoryInputConsumersForChange(changedFiles, platformPackages, language)
+		platformConsumers, consumerErr := repositoryInputConsumersForCheckout(checkoutReader(repoRoot), changedFiles, platformPackages, language)
 		if consumerErr != nil {
 			fmt.Fprintf(os.Stderr, "Error selecting %s repository input consumers: %v\n", goos, consumerErr)
 			return 1

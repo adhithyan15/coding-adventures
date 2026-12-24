@@ -4565,25 +4565,33 @@ const warrantEvidenceInputsPrefix = "its Warrant spec "
 
 // warrantEvidenceRow is the row of one non-VOS Rust crate whose BUILD runs
 // `cargo run -p coding_adventures_warrant_grammar --example gen_evidence -- --check <crate>`
-// (CV2-F13).  The spec `code/specs/<crate>.warrant` lives outside the package, so without the
-// row a PR that edits only the spec (weakens a claim, say) selects the generator, the oracle
-// and the grammar crate but not the crate whose BUILD checks its committed evidence against
-// that spec: the check then runs first in some unrelated later PR.  The spec name is exactly the
-// crate name (VER04h).  The VOS crates (vosImplementationRow) already carry the same rule.
-// TestWarrantEvidenceRowsCoverEveryEvidenceCrate pins the rows to the BUILD and evidence.bindings
-// files of the checkout.
+// (CV2-F13).  Its Warrant document lives outside the package, so without the row a PR that
+// edits only the document (weakens a claim, say) selects the generator, the oracle and the
+// grammar crate but not the crate whose BUILD checks its committed evidence against it: the
+// check then runs first in some unrelated later PR.  The VOS crates (vosImplementationRow)
+// already carry the same rule.  TestWarrantEvidenceRowsCoverEveryEvidenceCrate pins the rows
+// to the BUILD and evidence.bindings files of the checkout.
 //
-//	code/specs/lzw.warrant        → rust/lzw
-//	code/specs/lzw.warrant.draft  → nothing
-//	code/specs/lzw2.warrant       → nothing (a lookalike name)
+// The row written here is unbound: it watches both legal documents of the crate.  Selection
+// and the Kiln export narrow it to the one on the `spec` line of the crate's
+// evidence.bindings (bindWarrantEvidenceRows, warrant_evidence_rows.go).
+//
+//	code/specs/lzw.warrant                → rust/lzw
+//	code/specs/contracts/lzw/lzw.warrant  → rust/lzw
+//	code/specs/lzw.warrant.draft          → nothing
+//	code/specs/lzw2.warrant               → nothing (a lookalike name)
 func warrantEvidenceRow(crate string) repositoryInputConsumer {
-	spec := "code/specs/" + crate + ".warrant"
+	return warrantEvidenceRowFor(crate, warrantSpecCandidates(crate)...)
+}
+
+// warrantEvidenceRowFor is the evidence row of crate watching exactly the given documents.
+func warrantEvidenceRowFor(crate string, specs ...string) repositoryInputConsumer {
 	return repositoryInputConsumer{
 		name:     "rust/" + crate,
 		language: "rust",
-		inputs:   warrantEvidenceInputsPrefix + spec + ", which its BUILD checks the committed evidence against (gen_evidence --check, CV2-F13)",
-		matches:  func(changed string) bool { return changed == spec },
-		paths:    []string{spec},
+		inputs:   warrantEvidenceInputsPrefix + strings.Join(specs, " or ") + ", which its BUILD checks the committed evidence against (gen_evidence --check, CV2-F13)",
+		matches:  func(changed string) bool { return slices.Contains(specs, changed) },
+		paths:    specs,
 	}
 }
 
@@ -5051,7 +5059,39 @@ func isMosaicRepositorySource(changed string) bool {
 // changedFiles, honoring a single-language invocation. It returns nil for a
 // nil change list (no Git diff: the caller is in fallback or force mode) and
 // an error when a selected consumer is missing from packages.
+//
+// It uses the table as written, so Warrant evidence rows are unbound. The
+// program itself calls repositoryInputConsumersForCheckout.
 func repositoryInputConsumersForChange(
+	changedFiles []string,
+	packages []discovery.Package,
+	language string,
+) (map[string]bool, error) {
+	return selectRepositoryInputConsumers(repositoryInputConsumers, changedFiles, packages, language)
+}
+
+// repositoryInputConsumersForCheckout is repositoryInputConsumersForChange
+// with every Warrant evidence row bound, through read, to the document its
+// crate's evidence.bindings names.
+func repositoryInputConsumersForCheckout(
+	read repositoryReader,
+	changedFiles []string,
+	packages []discovery.Package,
+	language string,
+) (map[string]bool, error) {
+	if changedFiles == nil {
+		return nil, nil
+	}
+	consumers, err := bindWarrantEvidenceRows(repositoryInputConsumers, read)
+	if err != nil {
+		return nil, err
+	}
+	return selectRepositoryInputConsumers(consumers, changedFiles, packages, language)
+}
+
+// selectRepositoryInputConsumers applies one consumer table to a change list.
+func selectRepositoryInputConsumers(
+	consumers []repositoryInputConsumer,
 	changedFiles []string,
 	packages []discovery.Package,
 	language string,
@@ -5060,7 +5100,7 @@ func repositoryInputConsumersForChange(
 		return nil, nil
 	}
 	selected := make(map[string]bool)
-	for _, consumer := range repositoryInputConsumers {
+	for _, consumer := range consumers {
 		if language != "all" && language != consumer.language {
 			continue
 		}

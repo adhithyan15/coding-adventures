@@ -783,21 +783,25 @@ reader paths rather than claiming a recursive hash of every document selected
 by that guard.
 
 A third guard is the crate's **own spec**. Every Rust crate whose BUILD runs
-`gen_evidence -- --check <crate>` checks its committed evidence against
-`code/specs/<crate>.warrant`, a file outside the package. An edit to exactly
-that path (no lookalike, no `.warrant.draft`) selects `rust/<crate>`, in
-addition to whatever else the spec already selected (the grammar guard above,
-the corpus-v2 generator and oracle for the four corpus-v2 adopters, the lane
-registry rows). Before this rule (CV2-F13) a spec-only edit selected at most
-those consumers but not the crate itself, so the check first ran in some later
-unrelated PR. The rows are nine inline `warrantEvidenceRow` entries in the
-repository-input table (arithmetic, ct-compare, gf256, hash-functions,
-logic-gates, lzw, wasm-leb128, x25519, zeroize), next to the four VOS crates,
-which carry the same rule through `vosImplementationRow`.
+`gen_evidence -- --check <crate>` checks its committed evidence against the
+Warrant document on the `spec` line of its `evidence.bindings`, a file outside
+the package. That is either `code/specs/<crate>.warrant` or the contract
+`code/specs/contracts/<crate>/<crate>.warrant`. An edit to exactly that path (no
+lookalike, no `.warrant.draft`) selects `rust/<crate>`, in addition to whatever
+else the spec already selected (the grammar guard above, the corpus-v2 generator
+and oracle for the four corpus-v2 adopters, the lane registry rows). Before this
+rule (CV2-F13) a spec-only edit selected at most those consumers but not the
+crate itself, so the check first ran in some later unrelated PR. The rows are
+inline `warrantEvidenceRow` entries in the repository-input table, next to the
+VOS crates, which carry the same rule through `vosImplementationRow`. The table
+is static, so selection and the Kiln export first bind each row to its `spec`
+line through an injected reader (`warrant_evidence_rows.go`). A `spec` line of
+any other shape stops selection with an error.
 
 `TestWarrantEvidenceRowsCoverEveryEvidenceCrate` keeps the rows complete. It
 reads `code/packages/rust/*/evidence.bindings` and `BUILD*`, and requires a row
-named `rust/<dir>` that matches `code/specs/<dir>.warrant` for every directory
+named `rust/<dir>` that matches the bound document (`code/specs/<dir>.warrant`
+when only a BUILD line names the crate) for every directory
 with a bindings file or a `gen_evidence ... --check` line (argument order does
 not matter); it also fails on a `warrantEvidenceRow` whose crate directory
 exists but is no longer an adopter. Because that test reads those files, a PR
