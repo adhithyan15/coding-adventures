@@ -1585,10 +1585,10 @@ jobs:
           # the build tool selects the crate; this keeps it always on.
           python3 code/scripts/bootstrap_harness_conformance.py
           python3 -m unittest discover -s code/scripts/tests -p 'test_bootstrap_harness_conformance.py'
-          # VER05: the PBT property engine's conformance corpus (pbt-v1) and its
-          # independent reference.
-          python3 code/scripts/pbt_conformance.py
-          python3 -m unittest discover -s code/scripts/tests -p 'test_pbt_conformance.py'
+          # VER05 pbt-v1 conformance runs at package level from
+          # python/test-bootstrap's BUILD files; the build tool selects
+          # that package when the pbt-v1 corpus, the validator, its
+          # tests, or tfv.py change (issue #21974).
           # VER06: the coverage-guided fuzz engine's conformance corpus (fuzz-v1) and its
           # independent reference.
           python3 code/scripts/fuzz_conformance.py
