@@ -4638,6 +4638,16 @@ jobs:
       # need golang.org/x/sys, neither of which has a local `replace`. Their
       # go.sum files are the reviewed record of those downloads.
       GOFLAGS: -mod=readonly
+      # Stopgap for #22497. coverlet.msbuild writes its hits file from the
+      # .NET testhost's ProcessExit handler, and vstest waits only this many
+      # milliseconds (default 100) for the testhost to exit before killing it.
+      # When the kill wins, the hits are lost and coverage reads 0%, failing
+      # "below the specified 80" with every test passing. A healthy testhost
+      # exits at once, so this costs nothing; a hung one is still killed after
+      # 30 s. The variable is read by vstest itself, so it covers every .NET
+      # BUILD on every OS row without touching the package BUILD files. See
+      # lessons.d/coverlet-msbuild-flushes-hits-at-process-exit-and-vstest-s-shutdown-timeout.md.
+      VSTEST_TESTHOST_SHUTDOWN_TIMEOUT: "30000"
 
     steps:
       - name: Checkout
