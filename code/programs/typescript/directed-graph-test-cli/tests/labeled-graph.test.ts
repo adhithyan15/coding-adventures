@@ -27,7 +27,7 @@ import {
   CycleError,
   NodeNotFoundError,
   EdgeNotFoundError,
-} from "../src/labeled-graph.js";
+} from "@coding-adventures/directed-graph/src/labeled-graph.js";
 
 function expectThrowsInstanceOf(
   fn: () => unknown,
@@ -41,7 +41,7 @@ function expectThrowsInstanceOf(
   }
   expect(caught instanceof ctor).toBe(true);
 }
-import { Graph } from "../src/graph.js";
+import { Graph } from "@coding-adventures/directed-graph/src/graph.js";
 
 // ======================================================================
 // 1. Empty Graph
