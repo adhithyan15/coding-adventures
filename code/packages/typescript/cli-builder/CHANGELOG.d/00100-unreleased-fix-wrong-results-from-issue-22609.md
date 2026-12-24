@@ -1,0 +1,24 @@
+## Unreleased - fix the wrong results in issue #22609
+
+### Fixed
+
+- One argument is read once: `-vm sub` no longer uses `sub` both as a value and
+  as a command.
+- A command after an optional-enum flag is found (`-c sub`, `--c off sub`,
+  `-vc sub`).
+- `__proto__` and `constructor` can no longer confuse the parse state (CWE-1321).
+- A repeatable `count` flag is present when counted, so its constraints apply.
+- `--n=` is no longer 0; numbers follow a decimal grammar.
+- A flag requiring itself is a `SpecError`, and so is a cycle among global flags.
+- `long_aliases` resolves, and `subcommand_first` reports `unknown_command`.
+
+### Changed (may refuse what was accepted before)
+
+- Loading refuses duplicate spellings or flag ids within one effective scope,
+  and the names `__proto__`, `prototype` and `constructor`.
+- A flag is looked up in the scope where it stands: a command's flag typed
+  before the command, or a root flag typed before a command, is `unknown_flag`.
+- A boolean or count flag with an attached value (`--b=false`), and
+  `--version=x`, are `unexpected_value`.
+- A lone `-` is a positional, so no command is recognised after it.
+- An absent repeatable `count` flag is `0`, not `[]`.
