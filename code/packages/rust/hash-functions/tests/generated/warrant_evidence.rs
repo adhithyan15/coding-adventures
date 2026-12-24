@@ -2536,6 +2536,12 @@ fn is_detected(v: &Verdict) -> bool {
     }
 }
 
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
+}
+
 fn seed_of(tag: &str) -> u64 {
     SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64()
 }
@@ -6677,8 +6683,8 @@ fn neg_prop_fnv1a_32_one_byte_matches_both_models(fault: Fault) -> Verdict {
     prop_fnv1a_32_one_byte_matches_both_models(fault).0
 }
 
-fn neg_fuz_fnv1a_32_one_byte_matches_both_models(fault: Fault) -> Verdict {
-    fuz_fnv1a_32_one_byte_matches_both_models(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_fnv1a_32_one_byte_matches_both_models(fault: Fault) -> (Verdict, Stats) {
+    fuz_fnv1a_32_one_byte_matches_both_models(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_fnv1a_32_two_bytes_match_both_models(fault: Fault) -> Verdict {
@@ -6689,8 +6695,8 @@ fn neg_prop_fnv1a_32_two_bytes_match_both_models(fault: Fault) -> Verdict {
     prop_fnv1a_32_two_bytes_match_both_models(fault).0
 }
 
-fn neg_fuz_fnv1a_32_two_bytes_match_both_models(fault: Fault) -> Verdict {
-    fuz_fnv1a_32_two_bytes_match_both_models(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_fnv1a_32_two_bytes_match_both_models(fault: Fault) -> (Verdict, Stats) {
+    fuz_fnv1a_32_two_bytes_match_both_models(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_fnv1a_32_three_bytes_match_the_model(fault: Fault) -> Verdict {
@@ -6701,8 +6707,8 @@ fn neg_prop_fnv1a_32_three_bytes_match_the_model(fault: Fault) -> Verdict {
     prop_fnv1a_32_three_bytes_match_the_model(fault).0
 }
 
-fn neg_fuz_fnv1a_32_three_bytes_match_the_model(fault: Fault) -> Verdict {
-    fuz_fnv1a_32_three_bytes_match_the_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_fnv1a_32_three_bytes_match_the_model(fault: Fault) -> (Verdict, Stats) {
+    fuz_fnv1a_32_three_bytes_match_the_model(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_fnv1a_32_append_is_one_step(fault: Fault) -> Verdict {
@@ -6713,8 +6719,8 @@ fn neg_prop_fnv1a_32_append_is_one_step(fault: Fault) -> Verdict {
     prop_fnv1a_32_append_is_one_step(fault).0
 }
 
-fn neg_fuz_fnv1a_32_append_is_one_step(fault: Fault) -> Verdict {
-    fuz_fnv1a_32_append_is_one_step(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_fnv1a_32_append_is_one_step(fault: Fault) -> (Verdict, Stats) {
+    fuz_fnv1a_32_append_is_one_step(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_fnv1a_64_one_byte_matches_both_models(fault: Fault) -> Verdict {
@@ -6725,8 +6731,8 @@ fn neg_prop_fnv1a_64_one_byte_matches_both_models(fault: Fault) -> Verdict {
     prop_fnv1a_64_one_byte_matches_both_models(fault).0
 }
 
-fn neg_fuz_fnv1a_64_one_byte_matches_both_models(fault: Fault) -> Verdict {
-    fuz_fnv1a_64_one_byte_matches_both_models(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_fnv1a_64_one_byte_matches_both_models(fault: Fault) -> (Verdict, Stats) {
+    fuz_fnv1a_64_one_byte_matches_both_models(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_fnv1a_64_two_bytes_match_both_models(fault: Fault) -> Verdict {
@@ -6737,8 +6743,8 @@ fn neg_prop_fnv1a_64_two_bytes_match_both_models(fault: Fault) -> Verdict {
     prop_fnv1a_64_two_bytes_match_both_models(fault).0
 }
 
-fn neg_fuz_fnv1a_64_two_bytes_match_both_models(fault: Fault) -> Verdict {
-    fuz_fnv1a_64_two_bytes_match_both_models(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_fnv1a_64_two_bytes_match_both_models(fault: Fault) -> (Verdict, Stats) {
+    fuz_fnv1a_64_two_bytes_match_both_models(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_fnv1a_64_three_bytes_match_the_model(fault: Fault) -> Verdict {
@@ -6749,8 +6755,8 @@ fn neg_prop_fnv1a_64_three_bytes_match_the_model(fault: Fault) -> Verdict {
     prop_fnv1a_64_three_bytes_match_the_model(fault).0
 }
 
-fn neg_fuz_fnv1a_64_three_bytes_match_the_model(fault: Fault) -> Verdict {
-    fuz_fnv1a_64_three_bytes_match_the_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_fnv1a_64_three_bytes_match_the_model(fault: Fault) -> (Verdict, Stats) {
+    fuz_fnv1a_64_three_bytes_match_the_model(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_fnv1a_64_append_is_one_step(fault: Fault) -> Verdict {
@@ -6761,8 +6767,8 @@ fn neg_prop_fnv1a_64_append_is_one_step(fault: Fault) -> Verdict {
     prop_fnv1a_64_append_is_one_step(fault).0
 }
 
-fn neg_fuz_fnv1a_64_append_is_one_step(fault: Fault) -> Verdict {
-    fuz_fnv1a_64_append_is_one_step(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_fnv1a_64_append_is_one_step(fault: Fault) -> (Verdict, Stats) {
+    fuz_fnv1a_64_append_is_one_step(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_djb2_one_byte_matches_both_models(fault: Fault) -> Verdict {
@@ -6773,8 +6779,8 @@ fn neg_prop_djb2_one_byte_matches_both_models(fault: Fault) -> Verdict {
     prop_djb2_one_byte_matches_both_models(fault).0
 }
 
-fn neg_fuz_djb2_one_byte_matches_both_models(fault: Fault) -> Verdict {
-    fuz_djb2_one_byte_matches_both_models(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_djb2_one_byte_matches_both_models(fault: Fault) -> (Verdict, Stats) {
+    fuz_djb2_one_byte_matches_both_models(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_djb2_two_bytes_match_both_models(fault: Fault) -> Verdict {
@@ -6785,8 +6791,8 @@ fn neg_prop_djb2_two_bytes_match_both_models(fault: Fault) -> Verdict {
     prop_djb2_two_bytes_match_both_models(fault).0
 }
 
-fn neg_fuz_djb2_two_bytes_match_both_models(fault: Fault) -> Verdict {
-    fuz_djb2_two_bytes_match_both_models(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_djb2_two_bytes_match_both_models(fault: Fault) -> (Verdict, Stats) {
+    fuz_djb2_two_bytes_match_both_models(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_djb2_three_bytes_match_the_model(fault: Fault) -> Verdict {
@@ -6797,8 +6803,8 @@ fn neg_prop_djb2_three_bytes_match_the_model(fault: Fault) -> Verdict {
     prop_djb2_three_bytes_match_the_model(fault).0
 }
 
-fn neg_fuz_djb2_three_bytes_match_the_model(fault: Fault) -> Verdict {
-    fuz_djb2_three_bytes_match_the_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_djb2_three_bytes_match_the_model(fault: Fault) -> (Verdict, Stats) {
+    fuz_djb2_three_bytes_match_the_model(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_djb2_append_is_one_step(fault: Fault) -> Verdict {
@@ -6809,8 +6815,8 @@ fn neg_prop_djb2_append_is_one_step(fault: Fault) -> Verdict {
     prop_djb2_append_is_one_step(fault).0
 }
 
-fn neg_fuz_djb2_append_is_one_step(fault: Fault) -> Verdict {
-    fuz_djb2_append_is_one_step(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_djb2_append_is_one_step(fault: Fault) -> (Verdict, Stats) {
+    fuz_djb2_append_is_one_step(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_djb2_step_is_times_33(fault: Fault) -> Verdict {
@@ -6821,8 +6827,8 @@ fn neg_prop_djb2_step_is_times_33(fault: Fault) -> Verdict {
     prop_djb2_step_is_times_33(fault).0
 }
 
-fn neg_fuz_djb2_step_is_times_33(fault: Fault) -> Verdict {
-    fuz_djb2_step_is_times_33(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_djb2_step_is_times_33(fault: Fault) -> (Verdict, Stats) {
+    fuz_djb2_step_is_times_33(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_polynomial_rolling_one_byte_is_the_byte(fault: Fault) -> Verdict {
@@ -6833,8 +6839,8 @@ fn neg_prop_polynomial_rolling_one_byte_is_the_byte(fault: Fault) -> Verdict {
     prop_polynomial_rolling_one_byte_is_the_byte(fault).0
 }
 
-fn neg_fuz_polynomial_rolling_one_byte_is_the_byte(fault: Fault) -> Verdict {
-    fuz_polynomial_rolling_one_byte_is_the_byte(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_polynomial_rolling_one_byte_is_the_byte(fault: Fault) -> (Verdict, Stats) {
+    fuz_polynomial_rolling_one_byte_is_the_byte(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_polynomial_rolling_two_bytes_are_base_31(fault: Fault) -> Verdict {
@@ -6845,8 +6851,8 @@ fn neg_prop_polynomial_rolling_two_bytes_are_base_31(fault: Fault) -> Verdict {
     prop_polynomial_rolling_two_bytes_are_base_31(fault).0
 }
 
-fn neg_fuz_polynomial_rolling_two_bytes_are_base_31(fault: Fault) -> Verdict {
-    fuz_polynomial_rolling_two_bytes_are_base_31(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_polynomial_rolling_two_bytes_are_base_31(fault: Fault) -> (Verdict, Stats) {
+    fuz_polynomial_rolling_two_bytes_are_base_31(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_polynomial_rolling_append_is_one_step(fault: Fault) -> Verdict {
@@ -6857,8 +6863,8 @@ fn neg_prop_polynomial_rolling_append_is_one_step(fault: Fault) -> Verdict {
     prop_polynomial_rolling_append_is_one_step(fault).0
 }
 
-fn neg_fuz_polynomial_rolling_append_is_one_step(fault: Fault) -> Verdict {
-    fuz_polynomial_rolling_append_is_one_step(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_polynomial_rolling_append_is_one_step(fault: Fault) -> (Verdict, Stats) {
+    fuz_polynomial_rolling_append_is_one_step(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_polynomial_params_default_is_polynomial_rolling(fault: Fault) -> Verdict {
@@ -6869,8 +6875,8 @@ fn neg_prop_polynomial_params_default_is_polynomial_rolling(fault: Fault) -> Ver
     prop_polynomial_params_default_is_polynomial_rolling(fault).0
 }
 
-fn neg_fuz_polynomial_params_default_is_polynomial_rolling(fault: Fault) -> Verdict {
-    fuz_polynomial_params_default_is_polynomial_rolling(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_polynomial_params_default_is_polynomial_rolling(fault: Fault) -> (Verdict, Stats) {
+    fuz_polynomial_params_default_is_polynomial_rolling(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_polynomial_params_append_is_one_step_small_modulus(fault: Fault) -> Verdict {
@@ -6881,8 +6887,8 @@ fn neg_prop_polynomial_params_append_is_one_step_small_modulus(fault: Fault) -> 
     prop_polynomial_params_append_is_one_step_small_modulus(fault).0
 }
 
-fn neg_fuz_polynomial_params_append_is_one_step_small_modulus(fault: Fault) -> Verdict {
-    fuz_polynomial_params_append_is_one_step_small_modulus(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_polynomial_params_append_is_one_step_small_modulus(fault: Fault) -> (Verdict, Stats) {
+    fuz_polynomial_params_append_is_one_step_small_modulus(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_polynomial_params_append_is_one_step_large_base(fault: Fault) -> Verdict {
@@ -6893,8 +6899,8 @@ fn neg_prop_polynomial_params_append_is_one_step_large_base(fault: Fault) -> Ver
     prop_polynomial_params_append_is_one_step_large_base(fault).0
 }
 
-fn neg_fuz_polynomial_params_append_is_one_step_large_base(fault: Fault) -> Verdict {
-    fuz_polynomial_params_append_is_one_step_large_base(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_polynomial_params_append_is_one_step_large_base(fault: Fault) -> (Verdict, Stats) {
+    fuz_polynomial_params_append_is_one_step_large_base(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_polynomial_params_abc_every_parameter_pair(fault: Fault) -> Verdict {
@@ -6905,8 +6911,8 @@ fn neg_prop_polynomial_params_abc_every_parameter_pair(fault: Fault) -> Verdict 
     prop_polynomial_params_abc_every_parameter_pair(fault).0
 }
 
-fn neg_fuz_polynomial_params_abc_every_parameter_pair(fault: Fault) -> Verdict {
-    fuz_polynomial_params_abc_every_parameter_pair(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_polynomial_params_abc_every_parameter_pair(fault: Fault) -> (Verdict, Stats) {
+    fuz_polynomial_params_abc_every_parameter_pair(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_polynomial_params_zero_modulus_is_rejected(fault: Fault) -> Verdict {
@@ -6917,8 +6923,8 @@ fn neg_prop_polynomial_params_zero_modulus_is_rejected(fault: Fault) -> Verdict 
     prop_polynomial_params_zero_modulus_is_rejected(fault).0
 }
 
-fn neg_fuz_polynomial_params_zero_modulus_is_rejected(fault: Fault) -> Verdict {
-    fuz_polynomial_params_zero_modulus_is_rejected(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_polynomial_params_zero_modulus_is_rejected(fault: Fault) -> (Verdict, Stats) {
+    fuz_polynomial_params_zero_modulus_is_rejected(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_polynomial_params_modulus_one_is_zero(fault: Fault) -> Verdict {
@@ -6929,8 +6935,8 @@ fn neg_prop_polynomial_params_modulus_one_is_zero(fault: Fault) -> Verdict {
     prop_polynomial_params_modulus_one_is_zero(fault).0
 }
 
-fn neg_fuz_polynomial_params_modulus_one_is_zero(fault: Fault) -> Verdict {
-    fuz_polynomial_params_modulus_one_is_zero(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_polynomial_params_modulus_one_is_zero(fault: Fault) -> (Verdict, Stats) {
+    fuz_polynomial_params_modulus_one_is_zero(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_murmur3_seed_len_0(fault: Fault) -> Verdict {
@@ -6941,8 +6947,8 @@ fn neg_prop_murmur3_seed_len_0(fault: Fault) -> Verdict {
     prop_murmur3_seed_len_0(fault).0
 }
 
-fn neg_fuz_murmur3_seed_len_0(fault: Fault) -> Verdict {
-    fuz_murmur3_seed_len_0(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_murmur3_seed_len_0(fault: Fault) -> (Verdict, Stats) {
+    fuz_murmur3_seed_len_0(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_murmur3_seed_len_1(fault: Fault) -> Verdict {
@@ -6953,8 +6959,8 @@ fn neg_prop_murmur3_seed_len_1(fault: Fault) -> Verdict {
     prop_murmur3_seed_len_1(fault).0
 }
 
-fn neg_fuz_murmur3_seed_len_1(fault: Fault) -> Verdict {
-    fuz_murmur3_seed_len_1(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_murmur3_seed_len_1(fault: Fault) -> (Verdict, Stats) {
+    fuz_murmur3_seed_len_1(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_murmur3_seed_len_2(fault: Fault) -> Verdict {
@@ -6965,8 +6971,8 @@ fn neg_prop_murmur3_seed_len_2(fault: Fault) -> Verdict {
     prop_murmur3_seed_len_2(fault).0
 }
 
-fn neg_fuz_murmur3_seed_len_2(fault: Fault) -> Verdict {
-    fuz_murmur3_seed_len_2(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_murmur3_seed_len_2(fault: Fault) -> (Verdict, Stats) {
+    fuz_murmur3_seed_len_2(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_murmur3_seed_len_3(fault: Fault) -> Verdict {
@@ -6977,8 +6983,8 @@ fn neg_prop_murmur3_seed_len_3(fault: Fault) -> Verdict {
     prop_murmur3_seed_len_3(fault).0
 }
 
-fn neg_fuz_murmur3_seed_len_3(fault: Fault) -> Verdict {
-    fuz_murmur3_seed_len_3(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_murmur3_seed_len_3(fault: Fault) -> (Verdict, Stats) {
+    fuz_murmur3_seed_len_3(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_murmur3_seed_len_4(fault: Fault) -> Verdict {
@@ -6989,8 +6995,8 @@ fn neg_prop_murmur3_seed_len_4(fault: Fault) -> Verdict {
     prop_murmur3_seed_len_4(fault).0
 }
 
-fn neg_fuz_murmur3_seed_len_4(fault: Fault) -> Verdict {
-    fuz_murmur3_seed_len_4(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_murmur3_seed_len_4(fault: Fault) -> (Verdict, Stats) {
+    fuz_murmur3_seed_len_4(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_murmur3_seed_len_5(fault: Fault) -> Verdict {
@@ -7001,8 +7007,8 @@ fn neg_prop_murmur3_seed_len_5(fault: Fault) -> Verdict {
     prop_murmur3_seed_len_5(fault).0
 }
 
-fn neg_fuz_murmur3_seed_len_5(fault: Fault) -> Verdict {
-    fuz_murmur3_seed_len_5(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_murmur3_seed_len_5(fault: Fault) -> (Verdict, Stats) {
+    fuz_murmur3_seed_len_5(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_murmur3_seed_len_6(fault: Fault) -> Verdict {
@@ -7013,8 +7019,8 @@ fn neg_prop_murmur3_seed_len_6(fault: Fault) -> Verdict {
     prop_murmur3_seed_len_6(fault).0
 }
 
-fn neg_fuz_murmur3_seed_len_6(fault: Fault) -> Verdict {
-    fuz_murmur3_seed_len_6(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_murmur3_seed_len_6(fault: Fault) -> (Verdict, Stats) {
+    fuz_murmur3_seed_len_6(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_murmur3_seed_len_7(fault: Fault) -> Verdict {
@@ -7025,8 +7031,8 @@ fn neg_prop_murmur3_seed_len_7(fault: Fault) -> Verdict {
     prop_murmur3_seed_len_7(fault).0
 }
 
-fn neg_fuz_murmur3_seed_len_7(fault: Fault) -> Verdict {
-    fuz_murmur3_seed_len_7(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_murmur3_seed_len_7(fault: Fault) -> (Verdict, Stats) {
+    fuz_murmur3_seed_len_7(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_murmur3_seed_len_8(fault: Fault) -> Verdict {
@@ -7037,8 +7043,8 @@ fn neg_prop_murmur3_seed_len_8(fault: Fault) -> Verdict {
     prop_murmur3_seed_len_8(fault).0
 }
 
-fn neg_fuz_murmur3_seed_len_8(fault: Fault) -> Verdict {
-    fuz_murmur3_seed_len_8(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_murmur3_seed_len_8(fault: Fault) -> (Verdict, Stats) {
+    fuz_murmur3_seed_len_8(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_murmur3_seed_len_11(fault: Fault) -> Verdict {
@@ -7049,8 +7055,8 @@ fn neg_prop_murmur3_seed_len_11(fault: Fault) -> Verdict {
     prop_murmur3_seed_len_11(fault).0
 }
 
-fn neg_fuz_murmur3_seed_len_11(fault: Fault) -> Verdict {
-    fuz_murmur3_seed_len_11(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_murmur3_seed_len_11(fault: Fault) -> (Verdict, Stats) {
+    fuz_murmur3_seed_len_11(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_murmur3_32_is_seed_zero(fault: Fault) -> Verdict {
@@ -7061,8 +7067,8 @@ fn neg_prop_murmur3_32_is_seed_zero(fault: Fault) -> Verdict {
     prop_murmur3_32_is_seed_zero(fault).0
 }
 
-fn neg_fuz_murmur3_32_is_seed_zero(fault: Fault) -> Verdict {
-    fuz_murmur3_32_is_seed_zero(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_murmur3_32_is_seed_zero(fault: Fault) -> (Verdict, Stats) {
+    fuz_murmur3_32_is_seed_zero(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_murmur3_32_one_byte_matches_the_model(fault: Fault) -> Verdict {
@@ -7073,8 +7079,8 @@ fn neg_prop_murmur3_32_one_byte_matches_the_model(fault: Fault) -> Verdict {
     prop_murmur3_32_one_byte_matches_the_model(fault).0
 }
 
-fn neg_fuz_murmur3_32_one_byte_matches_the_model(fault: Fault) -> Verdict {
-    fuz_murmur3_32_one_byte_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_murmur3_32_one_byte_matches_the_model(fault: Fault) -> (Verdict, Stats) {
+    fuz_murmur3_32_one_byte_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_murmur3_32_two_bytes_match_the_model(fault: Fault) -> Verdict {
@@ -7085,8 +7091,8 @@ fn neg_prop_murmur3_32_two_bytes_match_the_model(fault: Fault) -> Verdict {
     prop_murmur3_32_two_bytes_match_the_model(fault).0
 }
 
-fn neg_fuz_murmur3_32_two_bytes_match_the_model(fault: Fault) -> Verdict {
-    fuz_murmur3_32_two_bytes_match_the_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_murmur3_32_two_bytes_match_the_model(fault: Fault) -> (Verdict, Stats) {
+    fuz_murmur3_32_two_bytes_match_the_model(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_murmur3_32_one_word_matches_the_model(fault: Fault) -> Verdict {
@@ -7097,8 +7103,8 @@ fn neg_prop_murmur3_32_one_word_matches_the_model(fault: Fault) -> Verdict {
     prop_murmur3_32_one_word_matches_the_model(fault).0
 }
 
-fn neg_fuz_murmur3_32_one_word_matches_the_model(fault: Fault) -> Verdict {
-    fuz_murmur3_32_one_word_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_murmur3_32_one_word_matches_the_model(fault: Fault) -> (Verdict, Stats) {
+    fuz_murmur3_32_one_word_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_murmur3_32_two_words_match_the_model(fault: Fault) -> Verdict {
@@ -7109,8 +7115,8 @@ fn neg_prop_murmur3_32_two_words_match_the_model(fault: Fault) -> Verdict {
     prop_murmur3_32_two_words_match_the_model(fault).0
 }
 
-fn neg_fuz_murmur3_32_two_words_match_the_model(fault: Fault) -> Verdict {
-    fuz_murmur3_32_two_words_match_the_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_murmur3_32_two_words_match_the_model(fault: Fault) -> (Verdict, Stats) {
+    fuz_murmur3_32_two_words_match_the_model(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_siphash_len_0(fault: Fault) -> Verdict {
@@ -7121,8 +7127,8 @@ fn neg_prop_siphash_len_0(fault: Fault) -> Verdict {
     prop_siphash_len_0(fault).0
 }
 
-fn neg_fuz_siphash_len_0(fault: Fault) -> Verdict {
-    fuz_siphash_len_0(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_siphash_len_0(fault: Fault) -> (Verdict, Stats) {
+    fuz_siphash_len_0(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_siphash_len_1(fault: Fault) -> Verdict {
@@ -7133,8 +7139,8 @@ fn neg_prop_siphash_len_1(fault: Fault) -> Verdict {
     prop_siphash_len_1(fault).0
 }
 
-fn neg_fuz_siphash_len_1(fault: Fault) -> Verdict {
-    fuz_siphash_len_1(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_siphash_len_1(fault: Fault) -> (Verdict, Stats) {
+    fuz_siphash_len_1(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_siphash_len_2(fault: Fault) -> Verdict {
@@ -7145,8 +7151,8 @@ fn neg_prop_siphash_len_2(fault: Fault) -> Verdict {
     prop_siphash_len_2(fault).0
 }
 
-fn neg_fuz_siphash_len_2(fault: Fault) -> Verdict {
-    fuz_siphash_len_2(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_siphash_len_2(fault: Fault) -> (Verdict, Stats) {
+    fuz_siphash_len_2(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_siphash_len_3(fault: Fault) -> Verdict {
@@ -7157,8 +7163,8 @@ fn neg_prop_siphash_len_3(fault: Fault) -> Verdict {
     prop_siphash_len_3(fault).0
 }
 
-fn neg_fuz_siphash_len_3(fault: Fault) -> Verdict {
-    fuz_siphash_len_3(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_siphash_len_3(fault: Fault) -> (Verdict, Stats) {
+    fuz_siphash_len_3(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_siphash_len_4(fault: Fault) -> Verdict {
@@ -7169,8 +7175,8 @@ fn neg_prop_siphash_len_4(fault: Fault) -> Verdict {
     prop_siphash_len_4(fault).0
 }
 
-fn neg_fuz_siphash_len_4(fault: Fault) -> Verdict {
-    fuz_siphash_len_4(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_siphash_len_4(fault: Fault) -> (Verdict, Stats) {
+    fuz_siphash_len_4(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_siphash_len_5(fault: Fault) -> Verdict {
@@ -7181,8 +7187,8 @@ fn neg_prop_siphash_len_5(fault: Fault) -> Verdict {
     prop_siphash_len_5(fault).0
 }
 
-fn neg_fuz_siphash_len_5(fault: Fault) -> Verdict {
-    fuz_siphash_len_5(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_siphash_len_5(fault: Fault) -> (Verdict, Stats) {
+    fuz_siphash_len_5(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_siphash_len_6(fault: Fault) -> Verdict {
@@ -7193,8 +7199,8 @@ fn neg_prop_siphash_len_6(fault: Fault) -> Verdict {
     prop_siphash_len_6(fault).0
 }
 
-fn neg_fuz_siphash_len_6(fault: Fault) -> Verdict {
-    fuz_siphash_len_6(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_siphash_len_6(fault: Fault) -> (Verdict, Stats) {
+    fuz_siphash_len_6(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_siphash_len_7(fault: Fault) -> Verdict {
@@ -7205,8 +7211,8 @@ fn neg_prop_siphash_len_7(fault: Fault) -> Verdict {
     prop_siphash_len_7(fault).0
 }
 
-fn neg_fuz_siphash_len_7(fault: Fault) -> Verdict {
-    fuz_siphash_len_7(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_siphash_len_7(fault: Fault) -> (Verdict, Stats) {
+    fuz_siphash_len_7(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_siphash_len_8(fault: Fault) -> Verdict {
@@ -7217,8 +7223,8 @@ fn neg_prop_siphash_len_8(fault: Fault) -> Verdict {
     prop_siphash_len_8(fault).0
 }
 
-fn neg_fuz_siphash_len_8(fault: Fault) -> Verdict {
-    fuz_siphash_len_8(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_siphash_len_8(fault: Fault) -> (Verdict, Stats) {
+    fuz_siphash_len_8(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_siphash_len_9(fault: Fault) -> Verdict {
@@ -7229,8 +7235,8 @@ fn neg_prop_siphash_len_9(fault: Fault) -> Verdict {
     prop_siphash_len_9(fault).0
 }
 
-fn neg_fuz_siphash_len_9(fault: Fault) -> Verdict {
-    fuz_siphash_len_9(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_siphash_len_9(fault: Fault) -> (Verdict, Stats) {
+    fuz_siphash_len_9(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_siphash_len_10(fault: Fault) -> Verdict {
@@ -7241,8 +7247,8 @@ fn neg_prop_siphash_len_10(fault: Fault) -> Verdict {
     prop_siphash_len_10(fault).0
 }
 
-fn neg_fuz_siphash_len_10(fault: Fault) -> Verdict {
-    fuz_siphash_len_10(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_siphash_len_10(fault: Fault) -> (Verdict, Stats) {
+    fuz_siphash_len_10(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_siphash_len_11(fault: Fault) -> Verdict {
@@ -7253,8 +7259,8 @@ fn neg_prop_siphash_len_11(fault: Fault) -> Verdict {
     prop_siphash_len_11(fault).0
 }
 
-fn neg_fuz_siphash_len_11(fault: Fault) -> Verdict {
-    fuz_siphash_len_11(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_siphash_len_11(fault: Fault) -> (Verdict, Stats) {
+    fuz_siphash_len_11(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_siphash_len_12(fault: Fault) -> Verdict {
@@ -7265,8 +7271,8 @@ fn neg_prop_siphash_len_12(fault: Fault) -> Verdict {
     prop_siphash_len_12(fault).0
 }
 
-fn neg_fuz_siphash_len_12(fault: Fault) -> Verdict {
-    fuz_siphash_len_12(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_siphash_len_12(fault: Fault) -> (Verdict, Stats) {
+    fuz_siphash_len_12(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_siphash_len_13(fault: Fault) -> Verdict {
@@ -7277,8 +7283,8 @@ fn neg_prop_siphash_len_13(fault: Fault) -> Verdict {
     prop_siphash_len_13(fault).0
 }
 
-fn neg_fuz_siphash_len_13(fault: Fault) -> Verdict {
-    fuz_siphash_len_13(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_siphash_len_13(fault: Fault) -> (Verdict, Stats) {
+    fuz_siphash_len_13(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_siphash_len_14(fault: Fault) -> Verdict {
@@ -7289,8 +7295,8 @@ fn neg_prop_siphash_len_14(fault: Fault) -> Verdict {
     prop_siphash_len_14(fault).0
 }
 
-fn neg_fuz_siphash_len_14(fault: Fault) -> Verdict {
-    fuz_siphash_len_14(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_siphash_len_14(fault: Fault) -> (Verdict, Stats) {
+    fuz_siphash_len_14(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_siphash_len_15(fault: Fault) -> Verdict {
@@ -7301,8 +7307,8 @@ fn neg_prop_siphash_len_15(fault: Fault) -> Verdict {
     prop_siphash_len_15(fault).0
 }
 
-fn neg_fuz_siphash_len_15(fault: Fault) -> Verdict {
-    fuz_siphash_len_15(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_siphash_len_15(fault: Fault) -> (Verdict, Stats) {
+    fuz_siphash_len_15(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_siphash_len_16(fault: Fault) -> Verdict {
@@ -7313,8 +7319,8 @@ fn neg_prop_siphash_len_16(fault: Fault) -> Verdict {
     prop_siphash_len_16(fault).0
 }
 
-fn neg_fuz_siphash_len_16(fault: Fault) -> Verdict {
-    fuz_siphash_len_16(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_siphash_len_16(fault: Fault) -> (Verdict, Stats) {
+    fuz_siphash_len_16(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_siphash_every_key_empty_input(fault: Fault) -> Verdict {
@@ -7325,8 +7331,8 @@ fn neg_prop_siphash_every_key_empty_input(fault: Fault) -> Verdict {
     prop_siphash_every_key_empty_input(fault).0
 }
 
-fn neg_fuz_siphash_every_key_empty_input(fault: Fault) -> Verdict {
-    fuz_siphash_every_key_empty_input(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_siphash_every_key_empty_input(fault: Fault) -> (Verdict, Stats) {
+    fuz_siphash_every_key_empty_input(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_siphash_every_key_nine_bytes(fault: Fault) -> Verdict {
@@ -7337,8 +7343,8 @@ fn neg_prop_siphash_every_key_nine_bytes(fault: Fault) -> Verdict {
     prop_siphash_every_key_nine_bytes(fault).0
 }
 
-fn neg_fuz_siphash_every_key_nine_bytes(fault: Fault) -> Verdict {
-    fuz_siphash_every_key_nine_bytes(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_siphash_every_key_nine_bytes(fault: Fault) -> (Verdict, Stats) {
+    fuz_siphash_every_key_nine_bytes(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -8250,8 +8256,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "fuzz".into(), ..Meta::new("warrant/hash_functions/negctl/fuzz/djb2/flip-result-bit", "negctl", "djb2", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("djb2_one_byte_matches_both_models", neg_fuz_djb2_one_byte_matches_both_models), ("djb2_two_bytes_match_both_models", neg_fuz_djb2_two_bytes_match_both_models), ("djb2_three_bytes_match_the_model", neg_fuz_djb2_three_bytes_match_the_model), ("djb2_append_is_one_step", neg_fuz_djb2_append_is_one_step), ("djb2_step_is_times_33", neg_fuz_djb2_step_is_times_33)];
-        let caught: Vec<&str> = attacking("djb2", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 5] = [("djb2_one_byte_matches_both_models", neg_fuz_djb2_one_byte_matches_both_models), ("djb2_two_bytes_match_both_models", neg_fuz_djb2_two_bytes_match_both_models), ("djb2_three_bytes_match_the_model", neg_fuz_djb2_three_bytes_match_the_model), ("djb2_append_is_one_step", neg_fuz_djb2_append_is_one_step), ("djb2_step_is_times_33", neg_fuz_djb2_step_is_times_33)];
+        let caught: Vec<&str> = attacking("djb2", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "example".into(), ..Meta::new("warrant/hash_functions/negctl/example/fnv1a_32/flip-result-bit", "negctl", "fnv1a_32", "") }, || {
@@ -8270,8 +8276,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "fuzz".into(), ..Meta::new("warrant/hash_functions/negctl/fuzz/fnv1a_32/flip-result-bit", "negctl", "fnv1a_32", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("fnv1a_32_one_byte_matches_both_models", neg_fuz_fnv1a_32_one_byte_matches_both_models), ("fnv1a_32_two_bytes_match_both_models", neg_fuz_fnv1a_32_two_bytes_match_both_models), ("fnv1a_32_three_bytes_match_the_model", neg_fuz_fnv1a_32_three_bytes_match_the_model), ("fnv1a_32_append_is_one_step", neg_fuz_fnv1a_32_append_is_one_step)];
-        let caught: Vec<&str> = attacking("fnv1a_32", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 4] = [("fnv1a_32_one_byte_matches_both_models", neg_fuz_fnv1a_32_one_byte_matches_both_models), ("fnv1a_32_two_bytes_match_both_models", neg_fuz_fnv1a_32_two_bytes_match_both_models), ("fnv1a_32_three_bytes_match_the_model", neg_fuz_fnv1a_32_three_bytes_match_the_model), ("fnv1a_32_append_is_one_step", neg_fuz_fnv1a_32_append_is_one_step)];
+        let caught: Vec<&str> = attacking("fnv1a_32", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "example".into(), ..Meta::new("warrant/hash_functions/negctl/example/fnv1a_64/flip-result-bit", "negctl", "fnv1a_64", "") }, || {
@@ -8290,8 +8296,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "fuzz".into(), ..Meta::new("warrant/hash_functions/negctl/fuzz/fnv1a_64/flip-result-bit", "negctl", "fnv1a_64", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("fnv1a_64_one_byte_matches_both_models", neg_fuz_fnv1a_64_one_byte_matches_both_models), ("fnv1a_64_two_bytes_match_both_models", neg_fuz_fnv1a_64_two_bytes_match_both_models), ("fnv1a_64_three_bytes_match_the_model", neg_fuz_fnv1a_64_three_bytes_match_the_model), ("fnv1a_64_append_is_one_step", neg_fuz_fnv1a_64_append_is_one_step)];
-        let caught: Vec<&str> = attacking("fnv1a_64", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 4] = [("fnv1a_64_one_byte_matches_both_models", neg_fuz_fnv1a_64_one_byte_matches_both_models), ("fnv1a_64_two_bytes_match_both_models", neg_fuz_fnv1a_64_two_bytes_match_both_models), ("fnv1a_64_three_bytes_match_the_model", neg_fuz_fnv1a_64_three_bytes_match_the_model), ("fnv1a_64_append_is_one_step", neg_fuz_fnv1a_64_append_is_one_step)];
+        let caught: Vec<&str> = attacking("fnv1a_64", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "example".into(), ..Meta::new("warrant/hash_functions/negctl/example/murmur3_32/flip-result-bit", "negctl", "murmur3_32", "") }, || {
@@ -8310,8 +8316,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "fuzz".into(), ..Meta::new("warrant/hash_functions/negctl/fuzz/murmur3_32/flip-result-bit", "negctl", "murmur3_32", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("murmur3_32_is_seed_zero", neg_fuz_murmur3_32_is_seed_zero), ("murmur3_32_one_byte_matches_the_model", neg_fuz_murmur3_32_one_byte_matches_the_model), ("murmur3_32_two_bytes_match_the_model", neg_fuz_murmur3_32_two_bytes_match_the_model), ("murmur3_32_one_word_matches_the_model", neg_fuz_murmur3_32_one_word_matches_the_model), ("murmur3_32_two_words_match_the_model", neg_fuz_murmur3_32_two_words_match_the_model)];
-        let caught: Vec<&str> = attacking("murmur3_32", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 5] = [("murmur3_32_is_seed_zero", neg_fuz_murmur3_32_is_seed_zero), ("murmur3_32_one_byte_matches_the_model", neg_fuz_murmur3_32_one_byte_matches_the_model), ("murmur3_32_two_bytes_match_the_model", neg_fuz_murmur3_32_two_bytes_match_the_model), ("murmur3_32_one_word_matches_the_model", neg_fuz_murmur3_32_one_word_matches_the_model), ("murmur3_32_two_words_match_the_model", neg_fuz_murmur3_32_two_words_match_the_model)];
+        let caught: Vec<&str> = attacking("murmur3_32", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "example".into(), ..Meta::new("warrant/hash_functions/negctl/example/murmur3_32_with_seed/flip-result-bit", "negctl", "murmur3_32_with_seed", "") }, || {
@@ -8330,8 +8336,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "fuzz".into(), ..Meta::new("warrant/hash_functions/negctl/fuzz/murmur3_32_with_seed/flip-result-bit", "negctl", "murmur3_32_with_seed", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 11] = [("murmur3_seed_len_0", neg_fuz_murmur3_seed_len_0), ("murmur3_seed_len_1", neg_fuz_murmur3_seed_len_1), ("murmur3_seed_len_2", neg_fuz_murmur3_seed_len_2), ("murmur3_seed_len_3", neg_fuz_murmur3_seed_len_3), ("murmur3_seed_len_4", neg_fuz_murmur3_seed_len_4), ("murmur3_seed_len_5", neg_fuz_murmur3_seed_len_5), ("murmur3_seed_len_6", neg_fuz_murmur3_seed_len_6), ("murmur3_seed_len_7", neg_fuz_murmur3_seed_len_7), ("murmur3_seed_len_8", neg_fuz_murmur3_seed_len_8), ("murmur3_seed_len_11", neg_fuz_murmur3_seed_len_11), ("murmur3_32_is_seed_zero", neg_fuz_murmur3_32_is_seed_zero)];
-        let caught: Vec<&str> = attacking("murmur3_32_with_seed", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 11] = [("murmur3_seed_len_0", neg_fuz_murmur3_seed_len_0), ("murmur3_seed_len_1", neg_fuz_murmur3_seed_len_1), ("murmur3_seed_len_2", neg_fuz_murmur3_seed_len_2), ("murmur3_seed_len_3", neg_fuz_murmur3_seed_len_3), ("murmur3_seed_len_4", neg_fuz_murmur3_seed_len_4), ("murmur3_seed_len_5", neg_fuz_murmur3_seed_len_5), ("murmur3_seed_len_6", neg_fuz_murmur3_seed_len_6), ("murmur3_seed_len_7", neg_fuz_murmur3_seed_len_7), ("murmur3_seed_len_8", neg_fuz_murmur3_seed_len_8), ("murmur3_seed_len_11", neg_fuz_murmur3_seed_len_11), ("murmur3_32_is_seed_zero", neg_fuz_murmur3_32_is_seed_zero)];
+        let caught: Vec<&str> = attacking("murmur3_32_with_seed", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "example".into(), ..Meta::new("warrant/hash_functions/negctl/example/polynomial_rolling/flip-result-bit", "negctl", "polynomial_rolling", "") }, || {
@@ -8350,8 +8356,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "fuzz".into(), ..Meta::new("warrant/hash_functions/negctl/fuzz/polynomial_rolling/flip-result-bit", "negctl", "polynomial_rolling", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("polynomial_rolling_one_byte_is_the_byte", neg_fuz_polynomial_rolling_one_byte_is_the_byte), ("polynomial_rolling_two_bytes_are_base_31", neg_fuz_polynomial_rolling_two_bytes_are_base_31), ("polynomial_rolling_append_is_one_step", neg_fuz_polynomial_rolling_append_is_one_step), ("polynomial_params_default_is_polynomial_rolling", neg_fuz_polynomial_params_default_is_polynomial_rolling)];
-        let caught: Vec<&str> = attacking("polynomial_rolling", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 4] = [("polynomial_rolling_one_byte_is_the_byte", neg_fuz_polynomial_rolling_one_byte_is_the_byte), ("polynomial_rolling_two_bytes_are_base_31", neg_fuz_polynomial_rolling_two_bytes_are_base_31), ("polynomial_rolling_append_is_one_step", neg_fuz_polynomial_rolling_append_is_one_step), ("polynomial_params_default_is_polynomial_rolling", neg_fuz_polynomial_params_default_is_polynomial_rolling)];
+        let caught: Vec<&str> = attacking("polynomial_rolling", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "example".into(), ..Meta::new("warrant/hash_functions/negctl/example/polynomial_rolling_with_params/missing-error", "negctl", "polynomial_rolling_with_params", "") }, || {
@@ -8385,13 +8391,13 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/hash_functions/negctl/fuzz/polynomial_rolling_with_params/missing-error", "negctl", "polynomial_rolling_with_params", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 6] = [("polynomial_params_default_is_polynomial_rolling", neg_fuz_polynomial_params_default_is_polynomial_rolling), ("polynomial_params_append_is_one_step_small_modulus", neg_fuz_polynomial_params_append_is_one_step_small_modulus), ("polynomial_params_append_is_one_step_large_base", neg_fuz_polynomial_params_append_is_one_step_large_base), ("polynomial_params_abc_every_parameter_pair", neg_fuz_polynomial_params_abc_every_parameter_pair), ("polynomial_params_zero_modulus_is_rejected", neg_fuz_polynomial_params_zero_modulus_is_rejected), ("polynomial_params_modulus_one_is_zero", neg_fuz_polynomial_params_modulus_one_is_zero)];
-        let caught: Vec<&str> = attacking("polynomial_rolling_with_params", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 6] = [("polynomial_params_default_is_polynomial_rolling", neg_fuz_polynomial_params_default_is_polynomial_rolling), ("polynomial_params_append_is_one_step_small_modulus", neg_fuz_polynomial_params_append_is_one_step_small_modulus), ("polynomial_params_append_is_one_step_large_base", neg_fuz_polynomial_params_append_is_one_step_large_base), ("polynomial_params_abc_every_parameter_pair", neg_fuz_polynomial_params_abc_every_parameter_pair), ("polynomial_params_zero_modulus_is_rejected", neg_fuz_polynomial_params_zero_modulus_is_rejected), ("polynomial_params_modulus_one_is_zero", neg_fuz_polynomial_params_modulus_one_is_zero)];
+        let caught: Vec<&str> = attacking("polynomial_rolling_with_params", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "fuzz".into(), ..Meta::new("warrant/hash_functions/negctl/fuzz/polynomial_rolling_with_params/flip-result-bit", "negctl", "polynomial_rolling_with_params", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 6] = [("polynomial_params_default_is_polynomial_rolling", neg_fuz_polynomial_params_default_is_polynomial_rolling), ("polynomial_params_append_is_one_step_small_modulus", neg_fuz_polynomial_params_append_is_one_step_small_modulus), ("polynomial_params_append_is_one_step_large_base", neg_fuz_polynomial_params_append_is_one_step_large_base), ("polynomial_params_abc_every_parameter_pair", neg_fuz_polynomial_params_abc_every_parameter_pair), ("polynomial_params_zero_modulus_is_rejected", neg_fuz_polynomial_params_zero_modulus_is_rejected), ("polynomial_params_modulus_one_is_zero", neg_fuz_polynomial_params_modulus_one_is_zero)];
-        let caught: Vec<&str> = attacking("polynomial_rolling_with_params", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 6] = [("polynomial_params_default_is_polynomial_rolling", neg_fuz_polynomial_params_default_is_polynomial_rolling), ("polynomial_params_append_is_one_step_small_modulus", neg_fuz_polynomial_params_append_is_one_step_small_modulus), ("polynomial_params_append_is_one_step_large_base", neg_fuz_polynomial_params_append_is_one_step_large_base), ("polynomial_params_abc_every_parameter_pair", neg_fuz_polynomial_params_abc_every_parameter_pair), ("polynomial_params_zero_modulus_is_rejected", neg_fuz_polynomial_params_zero_modulus_is_rejected), ("polynomial_params_modulus_one_is_zero", neg_fuz_polynomial_params_modulus_one_is_zero)];
+        let caught: Vec<&str> = attacking("polynomial_rolling_with_params", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "example".into(), ..Meta::new("warrant/hash_functions/negctl/example/siphash_2_4/flip-result-bit", "negctl", "siphash_2_4", "") }, || {
@@ -8410,8 +8416,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "fuzz".into(), ..Meta::new("warrant/hash_functions/negctl/fuzz/siphash_2_4/flip-result-bit", "negctl", "siphash_2_4", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 19] = [("siphash_len_0", neg_fuz_siphash_len_0), ("siphash_len_1", neg_fuz_siphash_len_1), ("siphash_len_2", neg_fuz_siphash_len_2), ("siphash_len_3", neg_fuz_siphash_len_3), ("siphash_len_4", neg_fuz_siphash_len_4), ("siphash_len_5", neg_fuz_siphash_len_5), ("siphash_len_6", neg_fuz_siphash_len_6), ("siphash_len_7", neg_fuz_siphash_len_7), ("siphash_len_8", neg_fuz_siphash_len_8), ("siphash_len_9", neg_fuz_siphash_len_9), ("siphash_len_10", neg_fuz_siphash_len_10), ("siphash_len_11", neg_fuz_siphash_len_11), ("siphash_len_12", neg_fuz_siphash_len_12), ("siphash_len_13", neg_fuz_siphash_len_13), ("siphash_len_14", neg_fuz_siphash_len_14), ("siphash_len_15", neg_fuz_siphash_len_15), ("siphash_len_16", neg_fuz_siphash_len_16), ("siphash_every_key_empty_input", neg_fuz_siphash_every_key_empty_input), ("siphash_every_key_nine_bytes", neg_fuz_siphash_every_key_nine_bytes)];
-        let caught: Vec<&str> = attacking("siphash_2_4", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 19] = [("siphash_len_0", neg_fuz_siphash_len_0), ("siphash_len_1", neg_fuz_siphash_len_1), ("siphash_len_2", neg_fuz_siphash_len_2), ("siphash_len_3", neg_fuz_siphash_len_3), ("siphash_len_4", neg_fuz_siphash_len_4), ("siphash_len_5", neg_fuz_siphash_len_5), ("siphash_len_6", neg_fuz_siphash_len_6), ("siphash_len_7", neg_fuz_siphash_len_7), ("siphash_len_8", neg_fuz_siphash_len_8), ("siphash_len_9", neg_fuz_siphash_len_9), ("siphash_len_10", neg_fuz_siphash_len_10), ("siphash_len_11", neg_fuz_siphash_len_11), ("siphash_len_12", neg_fuz_siphash_len_12), ("siphash_len_13", neg_fuz_siphash_len_13), ("siphash_len_14", neg_fuz_siphash_len_14), ("siphash_len_15", neg_fuz_siphash_len_15), ("siphash_len_16", neg_fuz_siphash_len_16), ("siphash_every_key_empty_input", neg_fuz_siphash_every_key_empty_input), ("siphash_every_key_nine_bytes", neg_fuz_siphash_every_key_nine_bytes)];
+        let caught: Vec<&str> = attacking("siphash_2_4", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     suite
