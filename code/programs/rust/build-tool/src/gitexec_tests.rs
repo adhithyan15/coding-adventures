@@ -1380,10 +1380,15 @@ struct Forgery {
 impl Forgery {
     fn new() -> Self {
         // The build tool's helpers run in this process, so their git
-        // inherits these two. Inherited, either one would stand in for the
-        // hardened environment's own entry, and removing that entry would go
+        // inherits these. Inherited, any one would stand in for the hardened
+        // environment's own entry (GIT_REPLACE_REF_BASE by pointing the
+        // replace refs elsewhere), and removing that entry would go
         // unnoticed. A test cannot unset them safely while other tests run.
-        for name in ["GIT_GRAFT_FILE", "GIT_NO_REPLACE_OBJECTS"] {
+        for name in [
+            "GIT_GRAFT_FILE",
+            "GIT_NO_REPLACE_OBJECTS",
+            "GIT_REPLACE_REF_BASE",
+        ] {
             assert!(
                 std::env::var_os(name).is_none(),
                 "unset {name} before running this test: inherited, it hides a missing defence"
