@@ -4,3 +4,5 @@
   its secure channel only after that, and the broker's deadline is capped by
   the host's. A missed deadline, wrong `Ready` or early exit is reported by a
   later `inspect` as `BrokerLaunch`, a launch failure, instead of by `start`.
+  A `stop` before the handshake is no longer reported by `launch_failed` as a
+  launch failure.

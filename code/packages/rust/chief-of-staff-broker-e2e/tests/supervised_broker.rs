@@ -678,6 +678,12 @@ fn a_silent_broker_does_not_hold_the_supervisors_lock() {
     assert!(!alive(broker), "the broker was left behind");
     assert!(!alive(host), "the host was left behind");
     assert_eq!(supervisor.running_host_pumps(), 0);
+    // Asked for, so not a failed launch.
+    assert!(!supervisor.launch_failed(registration.host_name()));
+    assert!(matches!(
+        supervisor.inspect(&registration).unwrap(),
+        SupervisorObservation::Instance(instance) if exited(instance.phase())
+    ));
 }
 
 #[test]

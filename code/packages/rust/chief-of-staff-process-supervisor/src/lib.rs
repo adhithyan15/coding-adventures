@@ -1053,7 +1053,8 @@ struct OwnedInstance {
     requests: Option<TokenBucket>,
     /// The secure bootstrap still to do, until the pump owns it.
     handshake: Option<Handshake>,
-    /// When a host still `Stopping` is killed. Set by `stop`.
+    /// When a host still `Stopping` is killed. Set by `stop`, and so also the
+    /// record that a stop was asked for.
     stop_deadline: Option<Instant>,
     /// The host ended while its launch was still under way: it never said it
     /// was ready, and nobody had asked it to stop.
@@ -1139,7 +1140,10 @@ impl OwnedInstance {
                 .unwrap_or_else(PoisonError::into_inner)
                 .ready
         });
-        self.ended_before_ready = self.phase == InstancePhase::Starting && !said_ready;
+        // A stop before the handshake ends the host while it is still
+        // `Starting`; that was asked for, so it is not a failed launch.
+        self.ended_before_ready =
+            self.phase == InstancePhase::Starting && !said_ready && self.stop_deadline.is_none();
         let failed_launch = self.phase == InstancePhase::Starting && !bootstrapped;
         self.phase = InstancePhase::Exited {
             exit_code: status.code().filter(|_| !failed_launch),
@@ -1266,6 +1270,7 @@ impl OwnedInstance {
         // Before the handshake there is no channel to ask through, and the
         // host has done nothing to wind down.
         if lock(&self.link)?.control.is_none() {
+            self.stop_deadline = Some(Instant::now());
             return self.hard_kill_and_reap();
         }
         self.phase = InstancePhase::Stopping;
