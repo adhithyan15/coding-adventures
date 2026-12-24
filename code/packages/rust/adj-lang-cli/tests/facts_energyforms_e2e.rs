@@ -113,24 +113,17 @@ fn an_unknown_subject_abstains() {
 
 #[test]
 fn rows_without_a_replacement_source_are_gone() {
-    for query in ["energy_form_token(mechanical, $V0)"] {
-        let out = ask(&[query]);
-        assert!(
-            out.contains("\"abstained\":true"),
-            "{query} abstains: {out}"
-        );
-    }
+    let out = ask(&["energy_form_token(mechanical, $V0)"]);
+    assert!(
+        out.contains("\"abstained\":true"),
+        "mechanical abstains: {out}"
+    );
 }
 
 #[test]
 fn reverse_recall_binds_exactly_the_tabled_rows() {
     let out = ask(&["energy_form_token($F, heat)"]);
-    for value in ["thermal"] {
-        assert!(
-            out.contains(&format!("\"F\":\"{value}\"")),
-            "binds {value}: {out}"
-        );
-    }
+    assert!(out.contains("\"F\":\"thermal\""), "binds thermal: {out}");
     assert_eq!(
         out.matches("\"citations\":[").count(),
         1,

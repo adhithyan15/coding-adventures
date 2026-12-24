@@ -98,12 +98,10 @@ fn rows_without_a_replacement_source_are_gone() {
 #[test]
 fn reverse_recall_binds_exactly_the_tabled_rows() {
     let out = ask(&["energy_conversion_example($P, chemical, $Out)"]);
-    for value in ["car_engine_burning_gasoline"] {
-        assert!(
-            out.contains(&format!("\"P\":\"{value}\"")),
-            "binds {value}: {out}"
-        );
-    }
+    assert!(
+        out.contains("\"P\":\"car_engine_burning_gasoline\""),
+        "binds car_engine_burning_gasoline: {out}"
+    );
     assert_eq!(
         out.matches("\"citations\":[").count(),
         1,

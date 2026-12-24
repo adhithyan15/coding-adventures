@@ -102,12 +102,7 @@ fn an_unknown_subject_abstains() {
 #[test]
 fn reverse_recall_binds_exactly_the_tabled_rows() {
     let out = ask(&["precip_form($P, balls_of_ice)"]);
-    for value in ["hail"] {
-        assert!(
-            out.contains(&format!("\"P\":\"{value}\"")),
-            "binds {value}: {out}"
-        );
-    }
+    assert!(out.contains("\"P\":\"hail\""), "binds hail: {out}");
     assert_eq!(
         out.matches("\"citations\":[").count(),
         1,

@@ -40,9 +40,19 @@ fn citation(cites: &[(&str, &str); 2]) -> String {
     )
 }
 
+/// One tabled row and the evidence it must carry: the form (`chemical`), the
+/// family it belongs to (`potential`), and its two corroborations as
+/// `(sentence, URL)` pairs, first the one opening the family's list, then the
+/// form's definition.
+type FormCase = (
+    &'static str,
+    &'static str,
+    [(&'static str, &'static str); 2],
+);
+
 #[test]
 fn every_row_cites_its_family_list_and_its_definition() {
-    let cases: &[(&str, &str, [(&str, &str); 2])] = &[
+    let cases: &[FormCase] = &[
         (
             "chemical",
             "potential",
