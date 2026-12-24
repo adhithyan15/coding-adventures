@@ -32,7 +32,6 @@ package legacy
 import (
 	"crypto/sha256"
 	"errors"
-	"fmt"
 	"io"
 	"path"
 	"path/filepath"
@@ -181,7 +180,11 @@ const TracedSemantics uint64 = 2
 // dropped; a successful read-only open or openat with no -y annotation is
 // recorded against the walked path.  The accept set grows, so every weak key
 // changes.  (20 is D46a, #19908.)
-const RecorderVersion = 21
+//
+// Version 22: io_uring_setup is printed without its parameter block (strace
+// -e verbose=!io_uring_setup), so a line split between threads keeps a shape
+// the parser accepts.  The trace text changes, so every weak key changes.
+const RecorderVersion = 22
 
 // Names of the weak key's Kiln-owned env entries.  A ':' makes a name reserved
 // for Kiln (env.json may not list one), so none can collide with a real
@@ -267,11 +270,11 @@ func CanonicalExecutorArgs(flags []string) (string, error) {
 	names := map[string]bool{}
 	for _, f := range toks {
 		if !utf8.ValidString(f) || len(f) < 2 || f[0] != '-' {
-			return "", fmt.Errorf("executor flag %q is not a -name[=value] token", short(f))
+			return "", errExecutorFlag(short(f), msgNotNameToken)
 		}
 		name, _, _ := strings.Cut(strings.TrimLeft(f, "-"), "=")
 		if name == "" || names[name] {
-			return "", fmt.Errorf("executor flag %q is empty or given twice", short(f))
+			return "", errExecutorFlag(short(f), msgEmptyOrTwice)
 		}
 		names[name] = true
 	}
@@ -288,17 +291,17 @@ func CanonicalExecutorArgs(flags []string) (string, error) {
 // the scrubbed environment is derived from.
 func NewTraced(g *Graph, opt Options, root string, flags []string) (*Traced, error) {
 	if opt.Source == nil || opt.Host == nil {
-		return nil, fmt.Errorf("traced key: source and host are required")
+		return nil, errors.New(msgTracedSrcHost)
 	}
 	known := false
 	for _, o := range OSes {
 		known = known || o == opt.OS
 	}
 	if !known {
-		return nil, fmt.Errorf("traced key: unknown os %q", short(opt.OS))
+		return nil, errUnknownOS(msgTracedKeyP, short(opt.OS), "")
 	}
 	if opt.Arch != "x64" && opt.Arch != "arm64" {
-		return nil, fmt.Errorf("traced key: unknown arch %q", short(opt.Arch))
+		return nil, errUnknownArch(msgTracedKeyP, short(opt.Arch))
 	}
 	args, err := checkRootAndArgs(root, flags)
 	if err != nil {
@@ -324,7 +327,7 @@ func NewTraced(g *Graph, opt Options, root string, flags []string) (*Traced, err
 // checkRootAndArgs validates `kiln:root` and canonicalises the executor flags.
 func checkRootAndArgs(root string, flags []string) (string, error) {
 	if !filepath.IsAbs(root) || !utf8.ValidString(root) || strings.ContainsFunc(root, unicode.IsControl) {
-		return "", fmt.Errorf("traced key: checkout root %q must be an absolute path", short(root))
+		return "", errCheckoutRoot(short(root))
 	}
 	return CanonicalExecutorArgs(flags)
 }
@@ -341,7 +344,7 @@ func (pl *planner) checkGraphMatchesSource() error {
 	for _, p := range pl.g.Packages {
 		for _, os := range OSes {
 			if bf := p.BuildFiles[os]; bf != nil && !pl.fileSet[p.RelPath+"/"+*bf] {
-				return fmt.Errorf("traced key: graph package %s names %s, which is not in the tree (stale graph?)", short(p.Name), short(*bf))
+				return errGraphNamesMissing(short(p.Name), short(*bf))
 			}
 		}
 	}
@@ -397,10 +400,10 @@ func ScrubbedEnv(pol *EnvPolicy, tc *Toolchains, tools []key.Tool, environ []str
 	out := make([]key.EnvVar, 0, len(vars))
 	for _, v := range vars {
 		if strings.Contains(v.Name, ":") {
-			return nil, fmt.Errorf("scrubbed env: name %q contains ':', which is reserved for Kiln", short(v.Name))
+			return nil, errEnvReservedName(msgScrubbedP, short(v.Name))
 		}
 		if !utf8.ValidString(v.Value) {
-			return nil, fmt.Errorf("scrubbed env: variable %q holds a value that is not valid UTF-8", short(v.Name))
+			return nil, errEnvValueNotUTF8(msgScrubbedP, short(v.Name))
 		}
 		out = append(out, v)
 	}
@@ -428,7 +431,7 @@ func (t *Traced) pkgAt(rel string) (int, bool) {
 func (t *Traced) WeakKey(rel string) (*WeakKey, error) {
 	p, ok := t.pkgAt(rel)
 	if !ok {
-		return nil, fmt.Errorf("traced key: no package at %q", short(rel))
+		return nil, errNoPackageAt(short(rel))
 	}
 	w, err := t.weak.get(rel, func() (*WeakKey, error) { return t.weakKey(p) })
 	if err != nil {
@@ -581,7 +584,7 @@ func (t *Traced) packageDigest(rel string) ([32]byte, error) {
 	}
 	own, err := t.ownDigest(q)
 	if err != nil {
-		return [32]byte{}, fmt.Errorf("package %s: %w", short(rel), err)
+		return [32]byte{}, errPackage(short(rel), err)
 	}
 	var nested []string
 	for _, j := range t.pl.nested[q] {
@@ -626,7 +629,7 @@ func (t *Traced) contentDigest(rel string) ([32]byte, error) {
 	defer rc.Close()
 	h := sha256.New()
 	if _, err := io.Copy(h, rc); err != nil {
-		return [32]byte{}, fmt.Errorf("%s: %w", short(rel), err)
+		return [32]byte{}, wrap(short(rel), err)
 	}
 	var d [32]byte
 	copy(d[:], h.Sum(nil))

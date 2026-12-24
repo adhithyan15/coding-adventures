@@ -262,7 +262,7 @@ func runStracedAttempt(t *testing.T, script string, setup func(f *sandboxFixture
 	}
 	defer fh.Close()
 	probeTraceWall(t, "signals", r.trf, r.elapsed)
-	r.tr, err = trace.ParseOptions(fh, f.pkg, trace.Options{HelperRoot: true, HelperExe: f.exe})
+	r.tr, err = trace.ParseOptions(fh, f.pkg, traceDiff(trace.Options{HelperRoot: true, HelperExe: f.exe}))
 	if err != nil {
 		raw, _ := os.ReadFile(r.trf)
 		lines := strings.Split(string(raw), "\n")

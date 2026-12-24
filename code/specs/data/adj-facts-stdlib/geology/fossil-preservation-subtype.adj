@@ -8,16 +8,16 @@
 % preservation structures: mold, cast, trace_fossil): a new
 % `fossil_preservation_subtype(subtype, parent_type, description)` table
 % names a SPECIFIC KIND of one of those three structures, decoded from a
-% span already sitting unused inside that table's own header — no new
-% WebFetch. `fossil-preservation-type.adj`'s header already quotes, in full,
-% the National Park Service's own definition of a `steinkern`, but
-% deliberately does not table it as a fourth peer-level row: the SAME source
-% page frames a steinkern as a SPECIFIC KIND of `cast` (an internal cast),
-% not a fourth preservation structure standing alongside mold/cast/
-% trace_fossil. That is a classificatory/scope decision, not a correctness
-% one — the fact is fully grounded, it just does not fit that table's
-% single-axis schema. This table gives it its own axis: subtype → parent
-% type.
+% span already sitting unused inside that table's own header — copied, not
+% re-checked against the page at authoring. `fossil-preservation-type.adj`'s
+% header already quotes, in full, the National Park Service's own definition of
+% a `steinkern`, but deliberately does not table it as a fourth peer-level row:
+% the SAME source page frames a steinkern as a SPECIFIC KIND of `cast` (an
+% internal cast), not a fourth preservation structure standing alongside
+% mold/cast/trace_fossil. That is a classificatory/scope decision, not a
+% correctness one — the fact is fully grounded, it just does not fit that
+% table's single-axis schema. This table gives it its own axis: subtype →
+% parent type.
 %
 % Recall is a binding query:
 %
@@ -47,11 +47,11 @@
 % Provenance: reproduces, byte-for-byte, the SAME steinkern definition
 % already quoted inside `fossil-preservation-type.adj`'s own header, from
 % the SAME National Park Service "Mold Casts and Steinkerns" article that
-% table already cites — no new WebFetch, only a different schema for a fact
-% that table's own header had already verified but structurally excluded.
-% `trust authoritative` — the same tier `fossil-preservation-type.adj`
-% already carries (National Park Service, a primary U.S. government
-% source).
+% table already cites — copied and not re-checked against the page at
+% authoring; only the schema differs, for a fact that table's own header had
+% already verified but structurally excluded. `trust authoritative` — the same
+% tier `fossil-preservation-type.adj` already carries (National Park Service, a
+% primary U.S. government source).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

@@ -4,6 +4,9 @@ All notable changes to the `hnl-verilog-votes` program will be documented in thi
 
 ## [Unreleased]
 
+### Documentation
+- README: the sky130 vote is a logic-equivalence check and records no slew or timing result (A5, #22228).
+
 ### Added
 - First version: slice 2 of the HNL-to-Verilog writer (issue #20809), the independent external vote of `code/specs/hnl-verilog.md` section 11.
 - `gen`, `record`, `check` and `list` commands; `votes.sh` orchestrates Yosys, Icarus Verilog and Verilator.

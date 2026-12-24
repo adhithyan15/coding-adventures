@@ -1,0 +1,4 @@
+-- expect: ok
+-- row: VER04y 3.5 set is reserved only in hardware and machine documents
+warrant t v1
+  model set(a: Bool) -> Bool = a

@@ -60,8 +60,9 @@
 %                       on the back of the note."
 %       https://www.uscurrency.gov/sites/default/files/downloadable-materials/files/en/100-2013-present-features-en.pdf
 %
-% ADJ `table` carries ONE provenance envelope per table (per-row provenance is a
-% documented future extension — ADJ-TABLES §6), so the `source`/`locator` below
+% An ADJ `table` has one envelope `source`, and a row may also carry its own
+% `{ … }` block (ADJ-TABLES RS-5e). This table's rows carry none, so the
+% `source`/`locator` below
 % pin the SET of denominations to the Currency Education Program's "Dollars in
 % Detail" guide, which enumerates exactly these seven banknotes; the per-row
 % byte-quotes above pin each individual portrait to its own note's feature sheet.

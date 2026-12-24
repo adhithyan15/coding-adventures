@@ -1,0 +1,1017 @@
+{
+  "schema": "bounded-gcov-json-reader-cases-v1",
+  "status": "DEFINITIONS-ONLY; reader/control/producer executions UNRUN",
+  "columns": [
+    "id",
+    "entry",
+    "recipe",
+    "outside_expected",
+    "healthy_premise"
+  ],
+  "context": {
+    "gcc_version": "14.2.0",
+    "data_file": "literal.c",
+    "cwd": {
+      "present": true,
+      "value": "/literal"
+    },
+    "allowed_files": [
+      "literal.c",
+      "literal.h"
+    ],
+    "required_files": [
+      "literal.c",
+      "literal.h"
+    ]
+  },
+  "B_utf8": "{\"format_version\":\"2\",\"gcc_version\":\"14.2.0\",\"current_working_directory\":\"/literal\",\"data_file\":\"literal.c\",\"files\":[{\"file\":\"literal.c\",\"functions\":[{\"name\":\"f\",\"demangled_name\":\"f\",\"start_line\":1,\"start_column\":1,\"end_line\":2,\"end_column\":1,\"blocks\":2,\"blocks_executed\":1,\"execution_count\":1}],\"lines\":[{\"line_number\":1,\"count\":9007199254740993,\"unexecuted_block\":true,\"block_ids\":[2,3],\"branches\":[{\"count\":9007199254740992,\"source_block_id\":2,\"destination_block_id\":3,\"fallthrough\":true,\"throw\":false}],\"calls\":[{\"source_block_id\":3,\"destination_block_id\":4,\"returned\":1}],\"conditions\":[],\"function_name\":\"f\"}]},{\"file\":\"literal.h\",\"functions\":[],\"lines\":[{\"line_number\":1,\"count\":0,\"unexecuted_block\":true,\"block_ids\":[7],\"branches\":[],\"calls\":[],\"conditions\":[]}]}]}",
+  "B_oracle": {
+    "files": 2,
+    "functions": 1,
+    "line_records": 2,
+    "branch_records": 1,
+    "call_records": 1,
+    "line_count_decimal": "9007199254740993",
+    "branch_count_decimal": "9007199254740992",
+    "header_zero": 0,
+    "nodes": 54,
+    "depth": 8
+  },
+  "R_append": {
+    "function": {
+      "blocks": 1,
+      "blocks_executed": 0,
+      "demangled_name": "f.group",
+      "end_column": 1,
+      "end_line": 1,
+      "execution_count": 0,
+      "name": "f.group",
+      "start_column": 1,
+      "start_line": 1
+    },
+    "line": {
+      "block_ids": [
+        8
+      ],
+      "branches": [],
+      "calls": [],
+      "conditions": [],
+      "count": 0,
+      "function_name": "f.group",
+      "line_number": 1,
+      "unexecuted_block": true
+    },
+    "oracle": {
+      "branch_records": 1,
+      "call_records": 1,
+      "contexts": [
+        "f",
+        "f.group"
+      ],
+      "files": 2,
+      "functions": 2,
+      "header_zero": 0,
+      "line_records": 3
+    },
+    "target_file": "literal.c"
+  },
+  "K_replace_conditions": [
+    {
+      "count": 4,
+      "covered": 2,
+      "not_covered_true": [
+        1
+      ],
+      "not_covered_false": [
+        0
+      ]
+    }
+  ],
+  "K_oracle": {
+    "files": 2,
+    "functions": 1,
+    "line_records": 2,
+    "condition_records": 1,
+    "count": 4,
+    "covered": 2,
+    "not_covered_true": [
+      1
+    ],
+    "not_covered_false": [
+      0
+    ]
+  },
+  "Q_recipe": "Append exact copy of B.files[1] to files; canonical-serialize.",
+  "Q_oracle": {
+    "files": 3,
+    "functions": 1,
+    "line_records": 3,
+    "branch_records": 1,
+    "call_records": 1,
+    "header_zero_records": 2
+  },
+  "H_recipe": "Delete B.files[1]; canonical-serialize; no other changes.",
+  "H_oracle": {
+    "files": 1,
+    "functions": 1,
+    "line_records": 1,
+    "branch_records": 1,
+    "call_records": 1,
+    "line_count_decimal": "9007199254740993",
+    "branch_count_decimal": "9007199254740992"
+  },
+  "H_context": {
+    "gcc_version": "14.2.0",
+    "data_file": "literal.c",
+    "cwd": {
+      "present": true,
+      "value": "/literal"
+    },
+    "allowed_files": [
+      "literal.c",
+      "literal.h"
+    ],
+    "required_files": [
+      "literal.c"
+    ]
+  },
+  "L_recipe": "Replace B.files[0].lines[0].count and its branches[0].count with integer1; canonical-serialize; no other changes.",
+  "L_oracle": {
+    "files": 2,
+    "functions": 1,
+    "line_records": 2,
+    "branch_records": 1,
+    "call_records": 1,
+    "line_count_decimal": "1",
+    "branch_count_decimal": "1",
+    "header_zero": 0
+  },
+  "context_schema": {
+    "keys": [
+      "gcc_version",
+      "data_file",
+      "cwd",
+      "allowed_files",
+      "required_files"
+    ],
+    "strings": "Scalar Unicode, exact string type",
+    "cwd": "Exactly {present:false} or {present:true,value:scalar-string}; bool tag; no extra keys",
+    "names": "Unique scalar-string lists; required subset allowed; no defaults",
+    "error": "CONTEXT_INVALID"
+  },
+  "premise_aliases": {
+    "B": "F_VALID",
+    "R": "F_REPEAT",
+    "K": "F_CONDITIONS",
+    "Q": "F_DUP_FILE",
+    "H": "F_H",
+    "L": "F_L"
+  },
+  "case_contexts": {
+    "F_H": "H_context"
+  },
+  "wiring_input_refs": {
+    "W_DEPTH_OVER": "J_DEPTH_OVER",
+    "W_NODES_OVER": "J_NODES_OVER"
+  },
+  "recipes": {
+    "grammar": "A requires the outside complete-tree literal oracle, not an ACCEPT flag. Paths are JSON pointers. Bare set/add/delete/rename/count/token act on B. count targets only /files/0/lines/0/count. token/count splice exact raw JSON tokens, never binary64. AST transforms use exact integers and canonical ASCII serialization: sorted keys, comma/colon separators, no whitespace or final LF. Raw targets must occur exactly once or setup HOLD. intN is integerN; stringN or string N is the literal suffix; quoted1 is JSON string 1; emptyarray is []; null is JSON null. concat concatenates bytes; xor/byte/or use signed byte indices. Context operations below start from context and override shorthand; set_token parses its exact token without normalizing Unicode. F_H uses H_context. Premise aliases refer only to healthy positive cases. F_VALID has none. wiring_input_refs are negative-input references, not healthy premises.",
+    "R": "Parse B exactly; append R_append.function and .line to files[0]; canonical-serialize. Its literal oracle is R_append.oracle.",
+    "K": "Replace B.files[0].lines[0].conditions with K_replace_conditions; canonical-serialize.",
+    "PAD": "PAD(x,n)=x plus exactly n-len(x) ASCII spaces, requiring n>=len(x); padding stays inside gzip.",
+    "S": "Header hex1f8b08000000000000ff. Split payload into max65535-byte chunks, at least one. Each stored-DEFLATE block: byte00 except last01, u16le LEN, u16le(LEN xor65535), chunk. Trailer:u32le IEEE CRC32(payload),u32le(len mod2^32). Positive n total=n+5*ceil(n/65535)+18. n262106/262107 use4blocks and yield262144/262145rawbytes.",
+    "Z": "Stdlib gzip,compresslevel9,mtime0. Pin generator/runtime and freeze actual bytes/digests before implementation; fixture setup requires raw<=262144. Do not assume compressed length.",
+    "O": "Use S(B) body/trailer, header FLG decimal30=0x1e; after fixedheader append u16le3+ASCII xyz,ASCII fixture+NUL(FNAME),ASCII note+NUL(FCOMMENT),u16le(CRC32(all preceding header bytes) bitand65535)(FHCRC), then DEFLATE/trailer. First FHCRC byte offset28.",
+    "D": "D(d)='[' repeated(d-1),ASCII0,']' repeated(d-1); D64/65 have depth and nodes64/65.",
+    "N": "N(n)='['+(n-1) comma-separated ASCII0 values+']'; N65536/65537 expandedbytes131071/131073,depth2,nodes65536/65537.",
+    "materialization": "Before implementation freeze every actual raw length/SHA256, complete expanded length/SHA256 where available, generator commit/runtime and parameters. Observed hashes are custody, not expected outcomes. No generated digest or execution is claimed here."
+  },
+  "cases": [
+    [
+      "F_VALID",
+      "report",
+      "S(B)",
+      "A:B",
+      null
+    ],
+    [
+      "F_REPEAT",
+      "report",
+      "S(R)",
+      "A:R",
+      "B"
+    ],
+    [
+      "F_CONDITIONS",
+      "report",
+      "S(K)",
+      "A:K",
+      "B"
+    ],
+    [
+      "F_DUP_FILE",
+      "report",
+      "S(Q)",
+      "A:Q",
+      "B"
+    ],
+    [
+      "F_OPTIONAL",
+      "report",
+      "O(B)",
+      "A:B",
+      "B"
+    ],
+    [
+      "F_EMPTY",
+      "frame",
+      "emptybytes",
+      "GZIP_TRUNCATED",
+      "B"
+    ],
+    [
+      "F_SHORT_HEADER",
+      "report",
+      "S(B)[:9]",
+      "GZIP_TRUNCATED",
+      "B"
+    ],
+    [
+      "F_MAGIC",
+      "report",
+      "xor(S(B),0,1)",
+      "GZIP_HEADER",
+      "B"
+    ],
+    [
+      "F_METHOD",
+      "report",
+      "byte(S(B),2,0)",
+      "GZIP_HEADER",
+      "B"
+    ],
+    [
+      "F_RESERVED",
+      "report",
+      "or(S(B),3,32)",
+      "GZIP_HEADER",
+      "B"
+    ],
+    [
+      "F_SHORT_TRAILER",
+      "report",
+      "S(B)[:-1]",
+      "GZIP_TRUNCATED",
+      "B"
+    ],
+    [
+      "F_CRC",
+      "report",
+      "xor(S(B),-8,1)",
+      "GZIP_INTEGRITY",
+      "B"
+    ],
+    [
+      "F_ISIZE",
+      "report",
+      "xor(S(B),-4,1)",
+      "GZIP_INTEGRITY",
+      "B"
+    ],
+    [
+      "F_FHCRC",
+      "report",
+      "xor first FHCRC byte of O(B) with1",
+      "GZIP_INTEGRITY",
+      "F_OPTIONAL"
+    ],
+    [
+      "F_CONCAT",
+      "report",
+      "concat(S(B),S(B))",
+      "GZIP_TRAILING",
+      "B"
+    ],
+    [
+      "F_TRAILING",
+      "report",
+      "concat(S(B),ASCII X)",
+      "GZIP_TRAILING",
+      "B"
+    ],
+    [
+      "F_RAW_AT",
+      "report",
+      "S(PAD(B,262106))",
+      "A:B;raw262144",
+      "B"
+    ],
+    [
+      "F_RAW_OVER",
+      "report",
+      "S(PAD(B,262107))",
+      "RAW_LIMIT;raw262145",
+      "F_RAW_AT"
+    ],
+    [
+      "F_EXPANDED_AT",
+      "report",
+      "Z(PAD(B,1048576))",
+      "A:B;expanded1048576",
+      "B"
+    ],
+    [
+      "F_EXPANDED_OVER",
+      "report",
+      "Z(PAD(B,1048577))",
+      "EXPANDED_LIMIT",
+      "F_EXPANDED_AT"
+    ],
+    [
+      "F_INPUT_TYPE",
+      "frame",
+      "text(B),notbytes",
+      "INPUT_TYPE",
+      "B"
+    ],
+    [
+      "J_SYNTAX",
+      "report",
+      "S(remove comma before files in B)",
+      "JSON_SYNTAX",
+      "B"
+    ],
+    [
+      "J_DUPLICATE",
+      "report",
+      "S(insert duplicate format_version pair after B openingbrace)",
+      "JSON_DUPLICATE",
+      "B"
+    ],
+    [
+      "J_UTF8",
+      "report",
+      "S(replace quoted demangled f with quoted byte255)",
+      "UTF8_ENCODING",
+      "B"
+    ],
+    [
+      "J_BOM",
+      "report",
+      "S(concat(hexEFBBBF,B))",
+      "UTF8_BOM",
+      "B"
+    ],
+    [
+      "J_HIGH_SURROGATE",
+      "report",
+      "S(token(/files/0/functions/0/demangled_name,quoted escape uD800))",
+      "JSON_UNICODE",
+      "B"
+    ],
+    [
+      "J_LOW_SURROGATE",
+      "report",
+      "S(token(/files/0/functions/0/demangled_name,quoted escape uDFFF))",
+      "JSON_UNICODE",
+      "B"
+    ],
+    [
+      "J_UNICODE",
+      "report",
+      "S(token(/files/0/functions/0/demangled_name,quoted escapes uD83D uDE00))",
+      "A:B with demangled U+1F600",
+      "B"
+    ],
+    [
+      "J_NAN",
+      "report",
+      "S(count(NaN))",
+      "JSON_NONFINITE",
+      "B"
+    ],
+    [
+      "J_INF",
+      "report",
+      "S(count(Infinity))",
+      "JSON_NONFINITE",
+      "B"
+    ],
+    [
+      "J_NEG_INF",
+      "report",
+      "S(count(-Infinity))",
+      "JSON_NONFINITE",
+      "B"
+    ],
+    [
+      "J_FRACTION",
+      "report",
+      "S(count(1.0))",
+      "JSON_NONINTEGER",
+      "B"
+    ],
+    [
+      "J_EXPONENT",
+      "report",
+      "S(count(1e0))",
+      "JSON_NONINTEGER",
+      "B"
+    ],
+    [
+      "J_NEG_ZERO",
+      "report",
+      "S(count(-0))",
+      "JSON_INTEGER_TOKEN",
+      "B"
+    ],
+    [
+      "J_SECOND_VALUE",
+      "report",
+      "S(concat(B,ASCII0))",
+      "JSON_SYNTAX",
+      "B"
+    ],
+    [
+      "J_DEPTH_AT",
+      "frame",
+      "S(D(64))",
+      "A:D64;depth64,nodes64",
+      "B"
+    ],
+    [
+      "J_DEPTH_OVER",
+      "frame",
+      "S(D(65))",
+      "JSON_DEPTH",
+      "J_DEPTH_AT"
+    ],
+    [
+      "J_NODES_AT",
+      "frame",
+      "S(N(65536))",
+      "A:N65536;depth2,nodes65536",
+      "B"
+    ],
+    [
+      "J_NODES_OVER",
+      "frame",
+      "S(N(65537))",
+      "JSON_NODES",
+      "J_NODES_AT"
+    ],
+    [
+      "W_DEPTH_AT",
+      "report",
+      "S(D(64))",
+      "SCHEMA_ROOT",
+      "J_DEPTH_AT"
+    ],
+    [
+      "W_DEPTH_OVER",
+      "report",
+      "S(D(65))",
+      "JSON_DEPTH",
+      "J_DEPTH_AT"
+    ],
+    [
+      "W_NODES_AT",
+      "report",
+      "S(N(65536))",
+      "SCHEMA_ROOT",
+      "J_NODES_AT"
+    ],
+    [
+      "W_NODES_OVER",
+      "report",
+      "S(N(65537))",
+      "JSON_NODES",
+      "J_NODES_AT"
+    ],
+    [
+      "S_VERSION",
+      "report",
+      "S(set(/format_version,string3))",
+      "FORMAT_VERSION",
+      "B"
+    ],
+    [
+      "S_FILE_KEY",
+      "report",
+      "S(rename(/files/0,file,file_name))",
+      "SCHEMA_KEYS",
+      "B"
+    ],
+    [
+      "S_REQUIRED",
+      "report",
+      "S(delete(/files/0/functions))",
+      "SCHEMA_KEYS",
+      "B"
+    ],
+    [
+      "S_UNKNOWN_METRIC",
+      "report",
+      "S(add(/files/0/lines/0/coverage_percent,int100))",
+      "SCHEMA_KEYS",
+      "B"
+    ],
+    [
+      "S_UNKNOWN_ROOT",
+      "report",
+      "S(add(/extra,int0))",
+      "SCHEMA_KEYS",
+      "B"
+    ],
+    [
+      "S_FILES_TYPE",
+      "report",
+      "S(set(/files,null))",
+      "SCHEMA_TYPE",
+      "B"
+    ],
+    [
+      "S_BOOL_COUNT",
+      "report",
+      "S(count(false))",
+      "SCHEMA_COUNTER_TYPE",
+      "B"
+    ],
+    [
+      "S_STRING_COUNT",
+      "report",
+      "S(count(quoted1))",
+      "SCHEMA_COUNTER_TYPE",
+      "B"
+    ],
+    [
+      "S_NEG_COUNT",
+      "report",
+      "S(count(-1))",
+      "SCHEMA_COUNTER_RANGE",
+      "B"
+    ],
+    [
+      "S_BIG_COUNT",
+      "report",
+      "S(count(9223372036854775808))",
+      "SCHEMA_COUNTER_RANGE",
+      "B"
+    ],
+    [
+      "S_ZERO_COUNT",
+      "report",
+      "S(count(0))",
+      "A:B with linecount0",
+      "B"
+    ],
+    [
+      "S_53_COUNT",
+      "report",
+      "S(count(9007199254740992))",
+      "A:B with linecount9007199254740992",
+      "B"
+    ],
+    [
+      "S_53P1_COUNT",
+      "report",
+      "S(count(9007199254740993))",
+      "A:B",
+      "B"
+    ],
+    [
+      "S_MAX_COUNT",
+      "report",
+      "S(count(9223372036854775807))",
+      "A:B with linecount9223372036854775807",
+      "B"
+    ],
+    [
+      "S_BOOL_FIELD",
+      "report",
+      "S(set(/files/0/lines/0/unexecuted_block,int1))",
+      "SCHEMA_TYPE",
+      "B"
+    ],
+    [
+      "S_VERSION_TYPE",
+      "report",
+      "S(set(/gcc_version,int14))",
+      "SCHEMA_TYPE",
+      "B"
+    ],
+    [
+      "S_BLOCK_RANGE",
+      "report",
+      "S(set(/files/0/lines/0/block_ids/0,int-1))",
+      "SCHEMA_COUNTER_RANGE",
+      "B"
+    ],
+    [
+      "S_POSITION_RANGE",
+      "report",
+      "S(set(/files/0/functions/0/start_line,int-1))",
+      "SCHEMA_COUNTER_RANGE",
+      "B"
+    ],
+    [
+      "C_CONTEXT",
+      "report",
+      "S(B);context_operations",
+      "CONTEXT_INVALID",
+      "B"
+    ],
+    [
+      "C_VERSION",
+      "report",
+      "S(set(/gcc_version,string other))",
+      "BINDING_GCC_VERSION",
+      "B"
+    ],
+    [
+      "C_DATA",
+      "report",
+      "S(set(/data_file,string other.c))",
+      "BINDING_DATA_FILE",
+      "B"
+    ],
+    [
+      "C_CWD",
+      "report",
+      "S(set(/current_working_directory,string /else))",
+      "BINDING_CWD",
+      "B"
+    ],
+    [
+      "C_CWD_ABSENT",
+      "report",
+      "S(delete(/current_working_directory))",
+      "BINDING_CWD",
+      "B"
+    ],
+    [
+      "C_UNBOUND_FILE",
+      "report",
+      "S(set(/files/1/file,string other.h))",
+      "BINDING_FILE",
+      "B"
+    ],
+    [
+      "C_REQUIRED_FILE",
+      "report",
+      "S(delete(/files/1))",
+      "BINDING_REQUIRED_FILE",
+      "B"
+    ],
+    [
+      "C_NO_FILES",
+      "report",
+      "S(set(/files,emptyarray))",
+      "BINDING_REQUIRED_FILE",
+      "B"
+    ],
+    [
+      "S_LINE_ZERO",
+      "report",
+      "S(set(/files/0/lines/0/line_number,int0))",
+      "SCHEMA_COUNTER_RANGE",
+      "B"
+    ],
+    [
+      "F_H",
+      "report",
+      "S(H);H_context",
+      "A:H",
+      "B"
+    ],
+    [
+      "F_L",
+      "report",
+      "S(L)",
+      "A:L",
+      "B"
+    ],
+    [
+      "C_CTX_EXTRA",
+      "report",
+      "S(B);context_operations",
+      "CONTEXT_INVALID",
+      "B"
+    ],
+    [
+      "C_CTX_MISSING",
+      "report",
+      "S(B);context_operations",
+      "CONTEXT_INVALID",
+      "B"
+    ],
+    [
+      "C_CTX_TYPE",
+      "report",
+      "S(B);context_operations",
+      "CONTEXT_INVALID",
+      "B"
+    ],
+    [
+      "C_CTX_CWD_TAG",
+      "report",
+      "S(B);context_operations",
+      "CONTEXT_INVALID",
+      "B"
+    ],
+    [
+      "C_CTX_CWD_VALUE",
+      "report",
+      "S(B);context_operations",
+      "CONTEXT_INVALID",
+      "B"
+    ],
+    [
+      "C_CTX_FALSE_EXTRA",
+      "report",
+      "S(B);context_operations",
+      "CONTEXT_INVALID",
+      "B"
+    ],
+    [
+      "C_CTX_ALLOWED_DUP",
+      "report",
+      "S(B);context_operations",
+      "CONTEXT_INVALID",
+      "B"
+    ],
+    [
+      "C_CTX_REQUIRED_DUP",
+      "report",
+      "S(B);context_operations",
+      "CONTEXT_INVALID",
+      "B"
+    ],
+    [
+      "C_CTX_SCALAR",
+      "report",
+      "S(B);context_operations",
+      "CONTEXT_INVALID",
+      "B"
+    ],
+    [
+      "C_CWD_ABSENT_OK",
+      "report",
+      "S(delete(/current_working_directory));context_operations",
+      "A:B without cwd",
+      "B"
+    ],
+    [
+      "C_CWD_UNEXPECTED",
+      "report",
+      "S(B);context_operations",
+      "BINDING_CWD",
+      "C_CWD_ABSENT_OK"
+    ]
+  ],
+  "context_operations": {
+    "C_CONTEXT": [
+      {
+        "op": "append",
+        "path": "/required_files",
+        "value": "other.c"
+      }
+    ],
+    "C_CTX_EXTRA": [
+      {
+        "op": "add",
+        "path": "/extra",
+        "value": 0
+      }
+    ],
+    "C_CTX_MISSING": [
+      {
+        "op": "delete",
+        "path": "/data_file"
+      }
+    ],
+    "C_CTX_TYPE": [
+      {
+        "op": "set",
+        "path": "/allowed_files",
+        "value": "literal.c"
+      }
+    ],
+    "C_CTX_CWD_TAG": [
+      {
+        "op": "set",
+        "path": "/cwd/present",
+        "value": "true"
+      }
+    ],
+    "C_CTX_CWD_VALUE": [
+      {
+        "op": "set",
+        "path": "/cwd",
+        "value": {
+          "present": true
+        }
+      }
+    ],
+    "C_CTX_FALSE_EXTRA": [
+      {
+        "op": "set",
+        "path": "/cwd",
+        "value": {
+          "present": false,
+          "value": "/literal"
+        }
+      }
+    ],
+    "C_CTX_ALLOWED_DUP": [
+      {
+        "op": "append",
+        "path": "/allowed_files",
+        "value": "literal.c"
+      }
+    ],
+    "C_CTX_REQUIRED_DUP": [
+      {
+        "op": "append",
+        "path": "/required_files",
+        "value": "literal.h"
+      }
+    ],
+    "C_CTX_SCALAR": [
+      {
+        "op": "set_token",
+        "path": "/gcc_version",
+        "token": "\"\\ud800\""
+      }
+    ],
+    "C_CWD_ABSENT_OK": [
+      {
+        "op": "set",
+        "path": "/cwd",
+        "value": {
+          "present": false
+        }
+      }
+    ],
+    "C_CWD_UNEXPECTED": [
+      {
+        "op": "set",
+        "path": "/cwd",
+        "value": {
+          "present": false
+        }
+      }
+    ]
+  },
+  "numeric_matrix": {
+    "id": "I{selector_index:02d}-{variant}",
+    "entry": "report",
+    "healthy_premise": "K",
+    "recipe": "Replace only selected K integer with exact literal token; canonical-serialize using arbitrary precision, then S. Setup HOLD unless selector selects exactly one existing integer. A:K@selector=token compares complete outside K oracle with exactly that field changed.",
+    "selectors": [
+      "/files/0/functions/0/start_line",
+      "/files/0/functions/0/start_column",
+      "/files/0/functions/0/end_line",
+      "/files/0/functions/0/end_column",
+      "/files/0/functions/0/blocks",
+      "/files/0/functions/0/blocks_executed",
+      "/files/0/functions/0/execution_count",
+      "/files/0/lines/0/line_number",
+      "/files/0/lines/0/count",
+      "/files/0/lines/0/block_ids/0",
+      "/files/0/lines/0/branches/0/count",
+      "/files/0/lines/0/branches/0/source_block_id",
+      "/files/0/lines/0/branches/0/destination_block_id",
+      "/files/0/lines/0/calls/0/source_block_id",
+      "/files/0/lines/0/calls/0/destination_block_id",
+      "/files/0/lines/0/calls/0/returned",
+      "/files/0/lines/0/conditions/0/count",
+      "/files/0/lines/0/conditions/0/covered",
+      "/files/0/lines/0/conditions/0/not_covered_true/0",
+      "/files/0/lines/0/conditions/0/not_covered_false/0"
+    ],
+    "variants": [
+      [
+        "bool",
+        "false",
+        "SCHEMA_COUNTER_TYPE"
+      ],
+      [
+        "string",
+        "\"1\"",
+        "SCHEMA_COUNTER_TYPE"
+      ],
+      [
+        "null",
+        "null",
+        "SCHEMA_COUNTER_TYPE"
+      ],
+      [
+        "negative",
+        "-1",
+        "SCHEMA_COUNTER_RANGE"
+      ],
+      [
+        "overflow",
+        "9223372036854775808",
+        "SCHEMA_COUNTER_RANGE"
+      ],
+      [
+        "wide",
+        "9007199254740993",
+        "A:K@selector=token"
+      ],
+      [
+        "max",
+        "9223372036854775807",
+        "A:K@selector=token"
+      ]
+    ]
+  },
+  "result_controls": [
+    {
+      "id": "M_HEADER_DROP",
+      "own_healthy": {
+        "input": "S(H)",
+        "context": "H_context",
+        "outside": "A:H"
+      },
+      "target": {
+        "input": "unchanged S(B)",
+        "context": "context"
+      },
+      "variant": "After successful read_report admission omit header records from the accepted result; do not alter admission/schema/bindings.",
+      "outside_failure": {
+        "code": "RESULT_LITERAL_MISMATCH",
+        "fingerprint": "Accepted tree exactly B with files[1] omitted; every other field unchanged. Not an early BINDING_REQUIRED_FILE."
+      }
+    },
+    {
+      "id": "M_ROUND_COUNT",
+      "own_healthy": {
+        "input": "S(L)",
+        "context": "context",
+        "outside": "A:L"
+      },
+      "target": {
+        "input": "unchanged S(B)",
+        "context": "context"
+      },
+      "variant": "After admission apply int(float(n)) to integer result values only, excluding bool; preserve integer types.",
+      "outside_failure": {
+        "code": "RESULT_LITERAL_MISMATCH",
+        "fingerprint": "Accepted tree equals B except linecount integer9007199254740992 replaces9007199254740993. No SCHEMA_COUNTER_TYPE refusal."
+      }
+    },
+    {
+      "id": "M_LINE_COLLAPSE",
+      "own_healthy": {
+        "input": "S(B)",
+        "context": "context",
+        "outside": "A:B"
+      },
+      "target": {
+        "input": "unchanged S(R)",
+        "context": "context"
+      },
+      "variant": "After admission, within EACH file keep first line record per line_number; do not merge files/functions.",
+      "outside_failure": {
+        "code": "RESULT_LITERAL_MISMATCH",
+        "fingerprint": "Accepted tree equals R except files[0] f.group line record omitted; both functions and header remain."
+      }
+    },
+    {
+      "id": "M_BYPASS_DECODER",
+      "own_healthy": {
+        "input": "S(B)",
+        "context": "context",
+        "outside": "A:B"
+      },
+      "target": {
+        "inputs": [
+          "unchanged S(D(65))",
+          "unchanged S(N(65537))"
+        ],
+        "context": "context"
+      },
+      "variant": "Owned source copy bypasses bounded decode_frame in read_report.",
+      "outside_failure": {
+        "code": "FAULT_LITERAL_MISMATCH",
+        "fingerprint": "Outside JSON_DEPTH/JSON_NODES assertion fails for SCHEMA_ROOT or ACCEPT; generic errors/resource failures invalid."
+      }
+    }
+  ],
+  "control_rules": "Each future control needs its OWN exact variant/source identity and healthy positive receipt, never an original-reader substitute. No monkeypatch/imported-state mutation. Baseline and variant inputs/context/source/output identities remain frozen. Outside complete oracle requires precise intended fingerprint; generic nonzero, crash, timeout, RESOURCE_HOLD or unrelated refusal is invalid. Operations are counted separately from product runs.",
+  "case_counts": {
+    "named_inputs": 83,
+    "numeric_selectors": 20,
+    "numeric_variants": 7,
+    "numeric_instances": 140,
+    "total_input_cases": 223,
+    "result_or_source_controls": 4,
+    "variant_healthy_calls": 4,
+    "variant_target_calls": 5,
+    "consumer_calls_including_variants": 232,
+    "all_execution_status": "UNRUN"
+  }
+}

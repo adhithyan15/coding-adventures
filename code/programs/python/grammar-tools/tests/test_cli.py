@@ -10,7 +10,7 @@ from pathlib import Path
 # Allow importing main.py from the parent directory.
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from main import (  # noqa: E402
+from main import (
     ROOT,
     compile_grammar_command,
     compile_tokens_command,
@@ -282,3 +282,74 @@ class TestCompileGrammarCommand:
             assert "PARSER_GRAMMAR" in namespace
         finally:
             os.unlink(out_path)
+
+
+# ---------------------------------------------------------------------------
+# F12 phase 2: `relex:` sections (issue #21952)
+# ---------------------------------------------------------------------------
+#
+# The commands read `relex:` sections through the grammar-tools library:
+# `validate` checks each rule against the token grammar (cross-validation),
+# and `compile-grammar` carries the rules into the generated module. Python
+# has no Twig command, so there is nothing to refuse (the Go program's
+# `compile-grammar-twig` refuses a grammar with the section).
+
+_RELEX_TOKENS = """NAME = /[a-z]+/
+REGEX = /\\/[^\\/\\n]+\\//
+SLASH = /\\//
+skip:
+  WS = /[ \\t]+/
+group div:
+  SLASH = /\\//
+"""
+
+
+def _write_pair(grammar_text: str) -> tuple[str, str]:
+    folder = Path(tempfile.mkdtemp())
+    tokens = folder / "toy.tokens"
+    grammar = folder / "toy.grammar"
+    tokens.write_text(_RELEX_TOKENS)
+    grammar.write_text(grammar_text)
+    return str(tokens), str(grammar)
+
+
+class TestRelexSections:
+    def test_validate_accepts_a_relex_section(self) -> None:
+        tokens, grammar = _write_pair(
+            "relex:\n  SLASH from REGEX in mode div\n\n"
+            "expr = NAME { SLASH NAME } [ REGEX ] ;\n"
+        )
+        assert validate_command(tokens, grammar) == 0
+        assert validate_grammar_only(grammar) == 0
+
+    def test_validate_reports_a_rule_naming_an_undefined_token(self) -> None:
+        tokens, grammar = _write_pair(
+            "relex:\n  SLASH from NOPE in mode div\n\nexpr = NAME { SLASH NAME } ;\n"
+        )
+        assert validate_command(tokens, grammar) == 1
+
+    def test_validate_reports_an_unknown_mode(self) -> None:
+        tokens, grammar = _write_pair(
+            "relex:\n  SLASH from REGEX in mode nope\n\n"
+            "expr = NAME { SLASH NAME } [ REGEX ] ;\n"
+        )
+        assert validate_command(tokens, grammar) == 1
+
+    def test_a_malformed_section_is_a_parse_error(self) -> None:
+        tokens, grammar = _write_pair("relex:\n  SLASH REGEX div\n\nexpr = NAME ;\n")
+        assert validate_command(tokens, grammar) == 1
+        assert compile_grammar_command(grammar, None) == 1
+
+    def test_compile_grammar_carries_the_rules(self) -> None:
+        _, grammar = _write_pair(
+            "relex:\n  SLASH from REGEX in mode div\n\n"
+            "expr = NAME { SLASH NAME } [ REGEX ] ;\n"
+        )
+        out = Path(tempfile.mkdtemp()) / "toy_grammar.py"
+        assert compile_grammar_command(grammar, str(out)) == 0
+        namespace: dict = {}
+        exec(out.read_text(), namespace)  # noqa: S102
+        relex = namespace["PARSER_GRAMMAR"].relex
+        assert [(r.target, r.sources, r.mode) for r in relex] == [
+            ("SLASH", ("REGEX",), "div")
+        ]

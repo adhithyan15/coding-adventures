@@ -11,9 +11,10 @@ use chief_of_staff_channel_crypto::ChannelId;
 use chief_of_staff_service_registry::{
     DesiredState, HostEntry, HostName, HostObservation, HostRegistration, HostStatus, LoadedHost,
     QuarantineDeadline, RegistryError, RegistryListEntry, RestartLedger, RestartPolicy,
-    RestartWindow, ServiceRegistry,
+    RestartWindow, ServiceRegistry, MAX_DIAGNOSTIC_BYTES,
 };
 use core::fmt::{self, Display, Formatter};
+use std::collections::{BTreeMap, BTreeSet};
 
 const RESTART_COUNTER_EXHAUSTED: &str = "restart counter exhausted";
 const RESTART_INTENSITY_EXCEEDED: &str = "restart intensity exceeded";
@@ -240,6 +241,17 @@ pub trait HostSupervisor {
 
     /// Idempotently begin stopping the named host.
     fn stop(&mut self, host_name: &HostName) -> Result<(), Self::Error>;
+
+    /// Whether the error `inspect` just returned for this host is its launch
+    /// failing: the host was ended before it was ever ready.
+    ///
+    /// A supervisor whose `start` does not wait for the host learns of a
+    /// failed launch only later, from `inspect`. It is still a start failure,
+    /// and is reported and treated as one. The default suits a supervisor
+    /// whose `start` reports every launch failure itself.
+    fn launch_failed(&self, _host_name: &HostName) -> bool {
+        false
+    }
 }
 
 /// Validated health configuration for one reconciliation tick.
@@ -431,6 +443,39 @@ pub enum ReconcileAction {
     Failed,
 }
 
+/// Which part of reconciling a host failed.
+///
+/// A small closed vocabulary: an observer uses it to tell "the same failure
+/// again" from "something new went wrong" without comparing message text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FailureClass {
+    /// The supervisor could not report on the host.
+    Inspect,
+    /// The supervisor could not launch the host. Charged to the R2 ledger.
+    Start,
+    /// The supervisor could not stop the host.
+    Stop,
+    /// The supervisor's evidence was from the future.
+    FutureObservation,
+    /// The durable registry refused a read or a write.
+    Registry,
+    /// The host's registry record could not be decoded.
+    CorruptRecord,
+}
+
+impl Display for FailureClass {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::Inspect => "inspect",
+            Self::Start => "start",
+            Self::Stop => "stop",
+            Self::FutureObservation => "future-observation",
+            Self::Registry => "registry",
+            Self::CorruptRecord => "corrupt-record",
+        })
+    }
+}
+
 /// Outcome for one host in a full reconciliation tick.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HostReconcileOutcome {
@@ -438,6 +483,7 @@ pub struct HostReconcileOutcome {
     action: ReconcileAction,
     status: Option<HostStatus>,
     failure: Option<String>,
+    cause: Option<(FailureClass, String)>,
 }
 
 impl HostReconcileOutcome {
@@ -447,15 +493,23 @@ impl HostReconcileOutcome {
             action,
             status: Some(status),
             failure: None,
+            cause: None,
         }
     }
 
-    fn failed(host_name: HostName, status: HostStatus, failure: String) -> Self {
+    fn failed(
+        host_name: HostName,
+        status: HostStatus,
+        failure: String,
+        class: FailureClass,
+        cause: &str,
+    ) -> Self {
         Self {
             host_name,
             action: ReconcileAction::Failed,
             status: Some(status),
             failure: Some(failure),
+            cause: Some((class, bounded_cause(cause))),
         }
     }
 
@@ -471,6 +525,7 @@ impl HostReconcileOutcome {
             action: ReconcileAction::Failed,
             status: None,
             failure: Some(failure),
+            cause: Some((FailureClass::CorruptRecord, bounded_cause(diagnostic))),
         }
     }
 
@@ -507,6 +562,20 @@ impl HostReconcileOutcome {
     pub fn failure(&self) -> Option<&str> {
         self.failure.as_deref()
     }
+
+    /// Return the class of the failure, if there was one.
+    pub fn failure_class(&self) -> Option<FailureClass> {
+        self.cause.as_ref().map(|(class, _)| *class)
+    }
+
+    /// Return the underlying reason without the host name, safe to log.
+    ///
+    /// At most [`MAX_DIAGNOSTIC_BYTES`] long and free of control characters.
+    /// The host and class are separate accessors, so none of the bound is
+    /// spent repeating them.
+    pub fn diagnostic(&self) -> Option<&str> {
+        self.cause.as_ref().map(|(_, cause)| cause.as_str())
+    }
 }
 
 /// Stable host-name-ordered outcomes for one full registry pass.
@@ -514,6 +583,7 @@ impl HostReconcileOutcome {
 pub struct ReconcileReport {
     outcomes: Vec<HostReconcileOutcome>,
     unreadable: Vec<UnreadableRecord>,
+    backed_off: Vec<HostName>,
 }
 
 /// A registry record whose key is itself unusable, so it cannot be attributed
@@ -541,6 +611,7 @@ impl ReconcileReport {
         Self {
             outcomes: Vec::new(),
             unreadable: Vec::new(),
+            backed_off: Vec::new(),
         }
     }
 
@@ -555,6 +626,14 @@ impl ReconcileReport {
     /// a non-empty one here means the registry is damaged, not empty.
     pub fn unreadable_records(&self) -> &[UnreadableRecord] {
         &self.unreadable
+    }
+
+    /// Borrow the hosts this tick skipped because they keep failing.
+    ///
+    /// They have no outcome: nothing was inspected or changed. Listing them
+    /// keeps a skipped host from reading as recovered or deregistered.
+    pub fn backed_off(&self) -> &[HostName] {
+        &self.backed_off
     }
 }
 
@@ -630,6 +709,116 @@ impl<E> From<RegistryError> for ReconcileError<E> {
     }
 }
 
+/// Consecutive failures a host is allowed at the full tick rate.
+///
+/// A host that trips once or twice is usually a transient: a broker still
+/// finishing, a CAS race with an operator.
+const BACKOFF_THRESHOLD: u32 = 3;
+
+/// The longest a failing host is skipped: five minutes at a five-second tick.
+///
+/// It is also how long an exit or fault in a backed-off host can go unnoticed,
+/// which is why it is not longer.
+const MAX_BACKOFF_TICKS: u32 = 60;
+
+/// One host's run of consecutive failures.
+#[derive(Debug)]
+struct HostBackoff {
+    /// The registration that failed. A different one deserves a fresh try.
+    registration: HostRegistration,
+    failures: u32,
+    skip: u32,
+}
+
+/// Per-host memory of repeated failures (D18R R2c).
+///
+/// The reconciler is stateless and built afresh for every tick, so the caller
+/// owns this and passes it in. It counts scheduled ticks rather than reading a
+/// clock: "double from one tick up to a maximum" then scales with whatever
+/// interval the daemon was configured with, and there is no time to get wrong.
+///
+/// Backoff lives here, not in the scheduler, because only the walk can skip one
+/// host and only the walk knows the two things that exempt a host: its desired
+/// state and its durable status.
+///
+/// ```text
+/// failures: 1  2  3  4  5  6   7   8+
+/// skips:    0  0  1  2  4  8  16  32, then 60
+/// ```
+#[derive(Debug, Default)]
+pub struct FailureBackoff {
+    hosts: BTreeMap<HostName, HostBackoff>,
+}
+
+impl FailureBackoff {
+    /// Forget one host, so the next tick attempts it.
+    pub fn forget(&mut self, host_name: &HostName) {
+        self.hosts.remove(host_name);
+    }
+
+    /// Forget every host.
+    pub fn clear(&mut self) {
+        self.hosts.clear();
+    }
+
+    /// Spend one skipped tick for this host, or say it is due.
+    fn should_skip(&mut self, entry: &HostEntry) -> bool {
+        let registration = entry.registration();
+        let host_name = registration.host_name();
+        // Two hosts are never delayed. One the operator wants stopped: that
+        // request must not wait out a backoff earned while it was running.
+        // One in quarantine: stopping it is containment.
+        if entry.desired_state() == DesiredState::Stopped
+            || matches!(entry.observation().status(), HostStatus::Quarantined { .. })
+            || self
+                .hosts
+                .get(host_name)
+                .is_some_and(|host| &host.registration != registration)
+        {
+            self.hosts.remove(host_name);
+            return false;
+        }
+        match self.hosts.get_mut(host_name) {
+            Some(host) if host.skip > 0 => {
+                host.skip -= 1;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn record_failure(&mut self, registration: HostRegistration, class: FailureClass) {
+        // A failed start is already charged to the R2 restart ledger. Spacing
+        // starts out here would slide them past the intensity window, so a
+        // crash-on-launch host would never be quarantined. A failed stop is
+        // containment (a stale or wrong-package host still running), and
+        // skipping it would also skip the inspect that reaps and kills.
+        if matches!(class, FailureClass::Start | FailureClass::Stop) {
+            self.forget(registration.host_name());
+            return;
+        }
+        let host = self
+            .hosts
+            .entry(registration.host_name().clone())
+            .or_insert(HostBackoff {
+                registration,
+                failures: 0,
+                skip: 0,
+            });
+        host.failures = host.failures.saturating_add(1);
+        if let Some(doublings) = host.failures.checked_sub(BACKOFF_THRESHOLD) {
+            host.skip = 1_u32
+                .checked_shl(doublings)
+                .map_or(MAX_BACKOFF_TICKS, |ticks| ticks.min(MAX_BACKOFF_TICKS));
+        }
+    }
+
+    /// Drop hosts the registry no longer lists, so the map stays bounded.
+    fn retain(&mut self, listed: &BTreeSet<HostName>) {
+        self.hosts.retain(|host_name, _| listed.contains(host_name));
+    }
+}
+
 /// Stateless registry-to-supervisor reconciliation kernel.
 pub struct ServiceReconciler<'a> {
     registry: ServiceRegistry<'a>,
@@ -648,12 +837,34 @@ impl<'a> ServiceReconciler<'a> {
         supervisor: &mut S,
         now_ns: u64,
     ) -> Result<ReconcileReport, ReconcileError<S::Error>> {
+        self.walk(supervisor, now_ns, None)
+    }
+
+    /// The scheduled form of [`Self::reconcile_all`]: skip hosts that keep
+    /// failing, as D18R R2c describes.
+    pub fn reconcile_due<S: HostSupervisor>(
+        &self,
+        supervisor: &mut S,
+        now_ns: u64,
+        backoff: &mut FailureBackoff,
+    ) -> Result<ReconcileReport, ReconcileError<S::Error>> {
+        self.walk(supervisor, now_ns, Some(backoff))
+    }
+
+    fn walk<S: HostSupervisor>(
+        &self,
+        supervisor: &mut S,
+        now_ns: u64,
+        mut backoff: Option<&mut FailureBackoff>,
+    ) -> Result<ReconcileReport, ReconcileError<S::Error>> {
         // Per-record listing, not the strict `list`: one undecodable record must
         // not stop the daemon from coming up (D18R R2a, #12137). Only a
         // store-wide failure ends the tick.
         let entries = self.registry.list_entries()?;
         let mut outcomes = Vec::with_capacity(entries.len());
         let mut unreadable = Vec::new();
+        let mut backed_off = Vec::new();
+        let mut listed = BTreeSet::new();
         for entry in entries {
             let host = match entry {
                 RegistryListEntry::Loaded(host) => *host,
@@ -678,8 +889,21 @@ impl<'a> ServiceReconciler<'a> {
             // still be attributed.
             let host_name = host.entry().registration().host_name().clone();
             let status = host.entry().observation().status().clone();
+            listed.insert(host_name.clone());
+            if let Some(backoff) = backoff.as_deref_mut() {
+                if backoff.should_skip(host.entry()) {
+                    backed_off.push(host_name);
+                    continue;
+                }
+            }
+            let registration = host.entry().registration().clone();
             match self.reconcile_one(supervisor, host, now_ns) {
-                Ok(outcome) => outcomes.push(outcome),
+                Ok(outcome) => {
+                    if let Some(backoff) = backoff.as_deref_mut() {
+                        backoff.forget(&host_name);
+                    }
+                    outcomes.push(outcome);
+                }
                 Err(error) => {
                     // Re-read only when a write could have landed. A failed
                     // start has already written its claim and then its crash
@@ -706,17 +930,27 @@ impl<'a> ServiceReconciler<'a> {
                     } else {
                         status
                     };
+                    let (class, cause) = classify(&error);
+                    if let Some(backoff) = backoff.as_deref_mut() {
+                        backoff.record_failure(registration, class);
+                    }
                     outcomes.push(HostReconcileOutcome::failed(
                         host_name,
                         status,
                         error.to_string(),
+                        class,
+                        &cause,
                     ));
                 }
             }
         }
+        if let Some(backoff) = backoff {
+            backoff.retain(&listed);
+        }
         Ok(ReconcileReport {
             outcomes,
             unreadable,
+            backed_off,
         })
     }
 
@@ -728,15 +962,27 @@ impl<'a> ServiceReconciler<'a> {
     ) -> Result<HostReconcileOutcome, ReconcileError<S::Error>> {
         let registration = loaded.entry().registration();
         let host_name = registration.host_name().clone();
-        let observed =
-            supervisor
-                .inspect(registration)
-                .map_err(|source| ReconcileError::Supervisor {
-                    host_name: host_name.clone(),
-                    operation: SupervisorOperation::Inspect,
+        let observed = match supervisor.inspect(registration) {
+            Ok(observed) => observed,
+            Err(source) => {
+                let operation = if supervisor.launch_failed(&host_name) {
+                    SupervisorOperation::Start
+                } else {
+                    SupervisorOperation::Inspect
+                };
+                return Err(ReconcileError::Supervisor {
+                    host_name,
+                    operation,
                     source,
-                })?;
-        validate_time(&host_name, &observed, now_ns)?;
+                });
+            }
+        };
+        validate_time(
+            &host_name,
+            &observed,
+            now_ns,
+            self.config.max_heartbeat_age_ns,
+        )?;
         match loaded.entry().desired_state() {
             DesiredState::Stopped => self.reconcile_stopped(supervisor, loaded, observed, now_ns),
             DesiredState::Running => self.reconcile_running(supervisor, loaded, observed, now_ns),
@@ -835,17 +1081,23 @@ impl<'a> ServiceReconciler<'a> {
                     HostStatus::Starting,
                     ReconcileAction::Observed,
                 ),
-                SupervisorPhase::Stopping => self.persist_instance(
-                    &loaded,
-                    &instance,
-                    HostStatus::Stopping,
-                    ReconcileAction::Deferred,
-                ),
+                SupervisorPhase::Stopping => {
+                    // A supervisor may take more than one tick to stop a
+                    // host. A stop issued so that the host would be
+                    // relaunched must keep saying so until it has exited,
+                    // or a clean exit would leave it down (see below).
+                    let status = if stopped_for_relaunch(loaded.entry()) {
+                        HostStatus::Restarting
+                    } else {
+                        HostStatus::Stopping
+                    };
+                    self.persist_instance(&loaded, &instance, status, ReconcileAction::Deferred)
+                }
                 SupervisorPhase::Running => {
                     let heartbeat = instance
                         .last_heartbeat_ns()
                         .expect("running observation validation requires a heartbeat");
-                    if now_ns - heartbeat > self.config.max_heartbeat_age_ns {
+                    if now_ns.saturating_sub(heartbeat) > self.config.max_heartbeat_age_ns {
                         if restart_after_failure(loaded.entry().registration().restart_policy()) {
                             self.stop_instance(
                                 supervisor,
@@ -866,7 +1118,22 @@ impl<'a> ServiceReconciler<'a> {
                     }
                 }
                 SupervisorPhase::Exited { exit_code } => {
-                    if restart_after_exit(loaded.entry().registration().restart_policy(), exit_code)
+                    // `Restarting` with a process still recorded is the marker
+                    // `stop_instance` wrote when it stopped this host *so that
+                    // it would be relaunched* (a stale heartbeat, D18R R2b).
+                    // A host that honours Terminate exits with code 0, which
+                    // `restart_after_exit` reads as a deliberate exit under
+                    // `on-failure`, stranding a host whose desired state is
+                    // still Running. The exit was our own doing, so relaunch
+                    // whatever the code. `start_instance` still charges the
+                    // restart budget, once, here. `start_instance` also writes
+                    // `Restarting`, but with no process, so it is not mistaken
+                    // for this.
+                    if stopped_for_relaunch(loaded.entry())
+                        || restart_after_exit(
+                            loaded.entry().registration().restart_policy(),
+                            exit_code,
+                        )
                     {
                         self.start_instance(supervisor, loaded, now_ns, true)
                     } else {
@@ -1136,10 +1403,20 @@ impl<'a> ServiceReconciler<'a> {
     }
 }
 
+/// Reject an observation from the future: a clock that went backwards, or a
+/// reading from another run.
+///
+/// The start time must not be after `now_ns`. A liveness reading may be a
+/// little later: `now_ns` is sampled once for the whole tick, but a host's
+/// request pump runs concurrently with it and stamps each frame as it
+/// arrives (and reports "now" while a request is in flight). So a heartbeat
+/// is accepted up to `heartbeat_slack_ns` ahead of `now_ns` (one maximum
+/// heartbeat age); more than that is still a `FutureObservation`.
 fn validate_time<E>(
     host_name: &HostName,
     observed: &SupervisorObservation,
     now_ns: u64,
+    heartbeat_slack_ns: u64,
 ) -> Result<(), ReconcileError<E>> {
     let SupervisorObservation::Instance(instance) = observed else {
         return Ok(());
@@ -1147,13 +1424,20 @@ fn validate_time<E>(
     if instance.started_at_ns().is_some_and(|time| time > now_ns)
         || instance
             .last_heartbeat_ns()
-            .is_some_and(|time| time > now_ns)
+            .is_some_and(|time| time > now_ns.saturating_add(heartbeat_slack_ns))
     {
         return Err(ReconcileError::FutureObservation {
             host_name: host_name.clone(),
         });
     }
     Ok(())
+}
+
+/// Whether this record says the reconciler stopped the host in order to
+/// launch it again: `Restarting` with the stopped process still recorded.
+fn stopped_for_relaunch(entry: &HostEntry) -> bool {
+    matches!(entry.observation().status(), HostStatus::Restarting)
+        && entry.observation().process_id().is_some()
 }
 
 fn should_start_absent(entry: &HostEntry, boot_id: u64, now_ns: u64) -> bool {
@@ -1191,10 +1475,58 @@ fn deferred_status(observation: &HostObservation, boot_id: u64, now_ns: u64) -> 
     }
 }
 
+/// Split a per-host failure into its class and its bare reason.
+fn classify<E: Display>(error: &ReconcileError<E>) -> (FailureClass, String) {
+    match error {
+        ReconcileError::Registry(error) => (FailureClass::Registry, error.to_string()),
+        ReconcileError::FutureObservation { .. } => (
+            FailureClass::FutureObservation,
+            "supervisor observation is in the future".to_string(),
+        ),
+        ReconcileError::Supervisor {
+            operation, source, ..
+        } => (
+            match operation {
+                SupervisorOperation::Inspect => FailureClass::Inspect,
+                SupervisorOperation::Start => FailureClass::Start,
+                SupervisorOperation::Stop => FailureClass::Stop,
+            },
+            source.to_string(),
+        ),
+    }
+}
+
+/// Make a reason safe to hand to a log: no control characters (a newline would
+/// let it forge a second line), and at most [`MAX_DIAGNOSTIC_BYTES`], cut on a
+/// character boundary.
+fn bounded_cause(cause: &str) -> String {
+    let mut bounded = String::new();
+    for character in cause.chars() {
+        // Besides the controls: the two Unicode line separators, and the
+        // bidirectional overrides that make a line read as something else.
+        let character = if character.is_control()
+            || matches!(
+                character,
+                '\u{2028}' | '\u{2029}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+            ) {
+            ' '
+        } else {
+            character
+        };
+        if bounded.len() + character.len_utf8() > MAX_DIAGNOSTIC_BYTES {
+            break;
+        }
+        bounded.push(character);
+    }
+    bounded
+}
+
 /// Whether this failure could have left a durable write behind it.
 ///
 /// A start or stop claims its transition before it calls the supervisor, so a
-/// supervisor failure on either means the record has already moved. Everything
+/// supervisor failure on either means the record has already moved (a launch
+/// failure reported by `inspect` counts as a start, and re-reading is merely
+/// redundant there, bounded by the restart budget). Everything
 /// else fails before writing: an `inspect` failure never reaches a write, a
 /// future observation is rejected at validation, and a registry error *is* the
 /// write failing.
@@ -1351,8 +1683,13 @@ mod tests {
         starts: Vec<String>,
         stops: Vec<String>,
         fail_inspect: bool,
+        fail_inspect_for: Option<String>,
         fail_start: bool,
         fail_stop: bool,
+        /// Each `start` returns at once, and the next `inspect` reports that
+        /// the launch failed, leaving the host exited.
+        fail_launch_later: bool,
+        launch_failed: bool,
     }
 
     impl FakeSupervisor {
@@ -1373,8 +1710,26 @@ mod tests {
             &mut self,
             registration: &HostRegistration,
         ) -> Result<SupervisorObservation, Self::Error> {
-            if self.fail_inspect {
+            if self.fail_inspect
+                || self.fail_inspect_for.as_deref() == Some(registration.host_name().as_str())
+            {
                 return Err(FakeError("inspect failed"));
+            }
+            let host = registration.host_name().as_str();
+            self.launch_failed = false;
+            if self.fail_launch_later
+                && matches!(
+                    self.observations.get(host),
+                    Some(SupervisorObservation::Instance(instance))
+                        if instance.phase() == SupervisorPhase::Starting
+                )
+            {
+                self.launch_failed = true;
+                self.observations.insert(
+                    host.to_string(),
+                    SupervisorObservation::exited([7; 32], None, Some(700), None).unwrap(),
+                );
+                return Err(FakeError("bootstrap timed out"));
             }
             Ok(self
                 .observations
@@ -1389,6 +1744,12 @@ mod tests {
             }
             self.starts
                 .push(registration.host_name().as_str().to_string());
+            if self.fail_launch_later {
+                self.observations.insert(
+                    registration.host_name().as_str().to_string(),
+                    SupervisorObservation::starting([7; 32], 42, 700, None, None).unwrap(),
+                );
+            }
             Ok(())
         }
 
@@ -1398,6 +1759,10 @@ mod tests {
             }
             self.stops.push(host_name.as_str().to_string());
             Ok(())
+        }
+
+        fn launch_failed(&self, _host_name: &HostName) -> bool {
+            self.launch_failed
         }
     }
 
@@ -1634,6 +1999,229 @@ mod tests {
         }
     }
 
+    /// One stale-heartbeat tick: the supervisor reports a running host whose
+    /// last heartbeat is older than the 100ns allowance.
+    fn stale_tick(
+        backend: &InMemoryStorageBackend,
+        config: ReconcileConfig,
+        now_ns: u64,
+    ) -> (FakeSupervisor, ReconcileAction) {
+        let observed =
+            SupervisorObservation::running([7; 32], 42, 700, now_ns - 101, channel(1)).unwrap();
+        let mut supervisor = FakeSupervisor::with("mail-host", observed);
+        let report = ServiceReconciler::new(ServiceRegistry::new(backend), config)
+            .reconcile_all(&mut supervisor, now_ns)
+            .unwrap();
+        (supervisor, only_outcome(&report).action())
+    }
+
+    /// The tick after a stop: the host has exited with `exit_code`.
+    fn exit_tick(
+        backend: &InMemoryStorageBackend,
+        config: ReconcileConfig,
+        now_ns: u64,
+        exit_code: Option<i32>,
+    ) -> (FakeSupervisor, ReconcileAction) {
+        let observed =
+            SupervisorObservation::exited([7; 32], exit_code, Some(700), Some(now_ns - 101))
+                .unwrap();
+        let mut supervisor = FakeSupervisor::with("mail-host", observed);
+        let report = ServiceReconciler::new(ServiceRegistry::new(backend), config)
+            .reconcile_all(&mut supervisor, now_ns)
+            .unwrap();
+        (supervisor, only_outcome(&report).action())
+    }
+
+    fn default_config() -> ReconcileConfig {
+        ReconcileConfig::new(BOOT_ID, 100).unwrap()
+    }
+
+    /// The stop issued for a stale heartbeat is the reconciler's own request to
+    /// relaunch, so the clean exit it provokes must be relaunched under every
+    /// policy that asked for one -- including `on-failure`, whose exit-code test
+    /// alone would call a code-0 exit deliberate and leave a host that is still
+    /// meant to be running stopped for good.
+    #[test]
+    fn a_host_stopped_for_a_stale_heartbeat_is_relaunched_after_it_exits() {
+        for policy in [RestartPolicy::OnFailure, RestartPolicy::Always] {
+            for exit_code in [Some(0), Some(9), None] {
+                let backend = InMemoryStorageBackend::new();
+                register(
+                    &backend,
+                    "mail-host",
+                    policy,
+                    DesiredState::Running,
+                    HostObservation::stopped(),
+                );
+                let (supervisor, action) = stale_tick(&backend, default_config(), NOW);
+                assert_eq!(action, ReconcileAction::Stopped);
+                assert_eq!(supervisor.stops, vec!["mail-host"]);
+                assert_eq!(
+                    load(&backend, "mail-host").observation().status(),
+                    &HostStatus::Restarting
+                );
+                // The stale stop charges nothing.
+                assert_eq!(load(&backend, "mail-host").observation().restart_count(), 0);
+
+                let (supervisor, action) =
+                    exit_tick(&backend, default_config(), NOW + 1, exit_code);
+                assert_eq!(action, ReconcileAction::Started, "{policy:?} {exit_code:?}");
+                assert_eq!(supervisor.starts, vec!["mail-host"]);
+                // Charged exactly once, at the relaunch.
+                let persisted = load(&backend, "mail-host");
+                assert_eq!(persisted.observation().restart_count(), 1);
+                assert_eq!(persisted.observation().last_restart_ns(), Some(NOW + 1));
+            }
+        }
+    }
+
+    /// A host that goes stale on every launch is relaunched until its restart
+    /// budget is spent and then quarantined -- not relaunched forever.
+    #[test]
+    fn a_host_that_keeps_going_stale_is_quarantined_by_the_restart_budget() {
+        let backend = InMemoryStorageBackend::new();
+        register(
+            &backend,
+            "mail-host",
+            RestartPolicy::OnFailure,
+            DesiredState::Running,
+            HostObservation::stopped(),
+        );
+        let config = default_config()
+            .with_restart_intensity(1_000_000, 2)
+            .unwrap();
+        let mut starts = 0;
+        for cycle in 0..6u64 {
+            let now = NOW + cycle * 10;
+            stale_tick(&backend, config, now);
+            let (supervisor, _) = exit_tick(&backend, config, now + 1, Some(0));
+            starts += supervisor.starts.len();
+        }
+        assert_eq!(starts, 2, "the budget bounds stale-driven relaunches");
+        assert!(matches!(
+            load(&backend, "mail-host").observation().status(),
+            HostStatus::Quarantined { reason, .. } if reason.as_str() == RESTART_INTENSITY_EXCEEDED
+        ));
+    }
+
+    /// An operator who stopped a host must not have it relaunched because the
+    /// record still said `Restarting` when it exited.
+    #[test]
+    fn an_operator_stop_that_exits_cleanly_is_not_relaunched() {
+        let backend = InMemoryStorageBackend::new();
+        register(
+            &backend,
+            "mail-host",
+            RestartPolicy::OnFailure,
+            DesiredState::Running,
+            HostObservation::stopped(),
+        );
+        stale_tick(&backend, default_config(), NOW);
+        // The operator now asks for the host to stay down.
+        let registry = ServiceRegistry::new(&backend);
+        let loaded = registry.load(&name("mail-host")).unwrap().unwrap();
+        let mut entry = loaded.entry().clone();
+        entry = HostEntry::new(
+            entry.registration().clone(),
+            DesiredState::Stopped,
+            entry.observation().clone(),
+        );
+        registry.update(&loaded, &entry).unwrap();
+
+        let (supervisor, _) = exit_tick(&backend, default_config(), NOW + 1, Some(0));
+        assert!(supervisor.starts.is_empty());
+        assert_eq!(
+            load(&backend, "mail-host").observation().status(),
+            &HostStatus::Stopped
+        );
+    }
+
+    /// A stop does not finish within the tick that asked for it. The ticks
+    /// that see the host still stopping must keep the relaunch request, or the
+    /// clean exit that follows would leave an `on-failure` host down.
+    #[test]
+    fn a_stale_host_still_stopping_is_relaunched_once_it_exits() {
+        let backend = InMemoryStorageBackend::new();
+        register(
+            &backend,
+            "mail-host",
+            RestartPolicy::OnFailure,
+            DesiredState::Running,
+            HostObservation::stopped(),
+        );
+        stale_tick(&backend, default_config(), NOW);
+        for tick in 1..3 {
+            let observed =
+                SupervisorObservation::stopping([7; 32], 42, 700, Some(NOW), Some(channel(1)))
+                    .unwrap();
+            let mut supervisor = FakeSupervisor::with("mail-host", observed);
+            let report = reconciler(&backend)
+                .reconcile_all(&mut supervisor, NOW + tick)
+                .unwrap();
+            assert_eq!(only_outcome(&report).action(), ReconcileAction::Deferred);
+            assert!(supervisor.starts.is_empty() && supervisor.stops.is_empty());
+            assert_eq!(
+                load(&backend, "mail-host").observation().status(),
+                &HostStatus::Restarting
+            );
+        }
+        let (supervisor, action) = exit_tick(&backend, default_config(), NOW + 3, Some(0));
+        assert_eq!(action, ReconcileAction::Started);
+        assert_eq!(supervisor.starts, vec!["mail-host"]);
+        assert_eq!(load(&backend, "mail-host").observation().restart_count(), 1);
+    }
+
+    /// `never` drains a stale host to `Stopping`, not `Restarting`, so its clean
+    /// exit is not a relaunch request and it stays down, as it always has.
+    #[test]
+    fn a_stale_host_under_never_stays_stopped_after_it_exits() {
+        let backend = InMemoryStorageBackend::new();
+        register(
+            &backend,
+            "mail-host",
+            RestartPolicy::Never,
+            DesiredState::Running,
+            HostObservation::stopped(),
+        );
+        stale_tick(&backend, default_config(), NOW);
+        assert_eq!(
+            load(&backend, "mail-host").observation().status(),
+            &HostStatus::Stopping
+        );
+        let (supervisor, _) = exit_tick(&backend, default_config(), NOW + 1, Some(0));
+        assert!(supervisor.starts.is_empty());
+        assert_eq!(
+            load(&backend, "mail-host").observation().status(),
+            &HostStatus::Stopped
+        );
+    }
+
+    /// `Restarting` with no process is the *other* writer of that status: a
+    /// relaunch is in flight. An exit seen then is an ordinary exit and obeys
+    /// the policy; only a stop the reconciler issued (process still recorded)
+    /// is a relaunch request.
+    #[test]
+    fn restarting_without_a_recorded_process_is_not_a_relaunch_request() {
+        let backend = InMemoryStorageBackend::new();
+        register(
+            &backend,
+            "mail-host",
+            RestartPolicy::OnFailure,
+            DesiredState::Running,
+            HostObservation::new(
+                HostStatus::Restarting,
+                None,
+                None,
+                None,
+                None,
+                ledger(1, Some(600)),
+            )
+            .unwrap(),
+        );
+        let (supervisor, _) = exit_tick(&backend, default_config(), NOW, Some(0));
+        assert!(supervisor.starts.is_empty());
+    }
+
     #[test]
     fn future_observation_and_inspect_failure_are_explicit() {
         let backend = InMemoryStorageBackend::new();
@@ -1644,8 +2232,9 @@ mod tests {
             DesiredState::Running,
             HostObservation::stopped(),
         );
+        // Beyond one maximum heartbeat age (100) ahead of the tick.
         let observed =
-            SupervisorObservation::running([7; 32], 42, NOW, NOW + 1, channel(1)).unwrap();
+            SupervisorObservation::running([7; 32], 42, NOW, NOW + 101, channel(1)).unwrap();
         let mut supervisor = FakeSupervisor::with("mail-host", observed);
         let report = reconciler(&backend)
             .reconcile_all(&mut supervisor, NOW)
@@ -1760,6 +2349,29 @@ mod tests {
         assert_eq!(unreadable.len(), 1);
         assert!(!unreadable[0].diagnostic().is_empty());
         assert!(!unreadable[0].diagnostic().contains("leak"));
+    }
+
+    #[test]
+    fn a_liveness_reading_just_after_the_tick_started_is_not_an_error() {
+        // A host's request pump stamps frames while the tick runs, and
+        // reports "now" while a request is in flight, so a reading can be a
+        // little ahead of the tick's own sample (issue 22136).
+        let backend = InMemoryStorageBackend::new();
+        register(
+            &backend,
+            "mail-host",
+            RestartPolicy::Always,
+            DesiredState::Running,
+            HostObservation::stopped(),
+        );
+        let observed =
+            SupervisorObservation::running([7; 32], 42, NOW, NOW + 100, channel(1)).unwrap();
+        let mut supervisor = FakeSupervisor::with("mail-host", observed);
+        let report = reconciler(&backend)
+            .reconcile_all(&mut supervisor, NOW)
+            .unwrap();
+        assert_ne!(only_outcome(&report).action(), ReconcileAction::Failed);
+        assert!(supervisor.stops.is_empty(), "a live host was stopped");
     }
 
     #[test]
@@ -2905,7 +3517,7 @@ mod tests {
             RestartPolicy::Never,
             DesiredState::Running,
             HostObservation::new(
-                HostStatus::Restarting,
+                HostStatus::Stopping,
                 Some(42),
                 Some(700),
                 Some(800),
@@ -2977,5 +3589,294 @@ mod tests {
         assert!(!wrote_before_failing(&ReconcileError::<&str>::Registry(
             RegistryError::CorruptRecord("boom".to_string())
         )));
+    }
+
+    // ---- D18R R2c: failure classes and per-host backoff ----
+
+    /// One scheduled tick over `backend`, sharing `backoff` with earlier ticks.
+    fn due(
+        backend: &InMemoryStorageBackend,
+        supervisor: &mut FakeSupervisor,
+        backoff: &mut FailureBackoff,
+    ) -> ReconcileReport {
+        reconciler(backend)
+            .reconcile_due(supervisor, NOW, backoff)
+            .unwrap()
+    }
+
+    /// Which of the next `ticks` scheduled ticks actually attempted the one
+    /// registered host, numbering from 1.
+    fn attempted_ticks(
+        backend: &InMemoryStorageBackend,
+        supervisor: &mut FakeSupervisor,
+        backoff: &mut FailureBackoff,
+        ticks: usize,
+    ) -> Vec<usize> {
+        (1..=ticks)
+            .filter(|_| {
+                let report = due(backend, supervisor, backoff);
+                assert_eq!(report.outcomes().len() + report.backed_off().len(), 1);
+                report.backed_off().is_empty()
+            })
+            .collect()
+    }
+
+    fn register_running(backend: &InMemoryStorageBackend) {
+        register(
+            backend,
+            "mail-host",
+            RestartPolicy::OnFailure,
+            DesiredState::Running,
+            HostObservation::stopped(),
+        );
+    }
+
+    /// Change one host's desired state the way an external writer would.
+    fn write_desired(backend: &InMemoryStorageBackend, desired: DesiredState) {
+        let registry = ServiceRegistry::new(backend);
+        let loaded = registry.load(&name("mail-host")).unwrap().unwrap();
+        let replacement = loaded.entry().clone().with_desired_state(desired);
+        registry.update(&loaded, &replacement).unwrap();
+    }
+
+    fn failing_inspect() -> FakeSupervisor {
+        FakeSupervisor {
+            fail_inspect: true,
+            ..FakeSupervisor::default()
+        }
+    }
+
+    #[test]
+    fn a_failed_outcome_carries_its_class_and_a_bounded_diagnostic() {
+        let backend = InMemoryStorageBackend::new();
+        register_running(&backend);
+        let report = reconciler(&backend)
+            .reconcile_all(&mut failing_inspect(), NOW)
+            .unwrap();
+        let outcome = only_outcome(&report);
+        assert_eq!(outcome.failure_class(), Some(FailureClass::Inspect));
+        assert_eq!(outcome.diagnostic(), Some("inspect failed"));
+        let long = bounded_cause(&format!("a\nb{}", "x".repeat(500)));
+        assert_eq!(long.len(), MAX_DIAGNOSTIC_BYTES);
+        assert!(long.starts_with("a b"));
+    }
+
+    #[test]
+    fn a_repeatedly_failing_host_is_backed_off_exponentially_up_to_a_cap() {
+        let backend = InMemoryStorageBackend::new();
+        register_running(&backend);
+        let mut backoff = FailureBackoff::default();
+        let attempted = attempted_ticks(&backend, &mut failing_inspect(), &mut backoff, 260);
+        // Three at full rate, then 1, 2, 4, 8, 16, 32 and 60 skipped ticks.
+        assert_eq!(attempted, [1, 2, 3, 5, 8, 13, 22, 39, 72, 133, 194, 255]);
+    }
+
+    #[test]
+    fn a_success_resets_the_backoff() {
+        let backend = InMemoryStorageBackend::new();
+        register_running(&backend);
+        let mut backoff = FailureBackoff::default();
+        let mut supervisor = failing_inspect();
+        attempted_ticks(&backend, &mut supervisor, &mut backoff, 4);
+        supervisor.fail_inspect = false;
+        // Tick 5 is the next attempt, and it succeeds.
+        assert!(due(&backend, &mut supervisor, &mut backoff)
+            .backed_off()
+            .is_empty());
+        supervisor.fail_inspect = true;
+        assert_eq!(
+            attempted_ticks(&backend, &mut supervisor, &mut backoff, 5),
+            [1, 2, 3, 5]
+        );
+    }
+
+    #[test]
+    fn a_stop_the_operator_asked_for_is_never_backed_off() {
+        let backend = InMemoryStorageBackend::new();
+        register_running(&backend);
+        let mut backoff = FailureBackoff::default();
+        let mut supervisor = failing_inspect();
+        attempted_ticks(&backend, &mut supervisor, &mut backoff, 40);
+        assert_eq!(
+            due(&backend, &mut supervisor, &mut backoff)
+                .backed_off()
+                .len(),
+            1
+        );
+
+        write_desired(&backend, DesiredState::Stopped);
+        // Attempted on the very next tick, and on every tick while it fails.
+        for _ in 0..10 {
+            let report = due(&backend, &mut supervisor, &mut backoff);
+            assert_eq!(
+                only_outcome(&report).failure_class(),
+                Some(FailureClass::Inspect)
+            );
+        }
+    }
+
+    #[test]
+    fn a_changed_desired_state_or_a_forgotten_host_is_attempted_at_once() {
+        let backend = InMemoryStorageBackend::new();
+        register_running(&backend);
+        let mut backoff = FailureBackoff::default();
+        let mut supervisor = failing_inspect();
+        attempted_ticks(&backend, &mut supervisor, &mut backoff, 40);
+
+        backoff.forget(&name("mail-host"));
+        assert!(due(&backend, &mut supervisor, &mut backoff)
+            .backed_off()
+            .is_empty());
+
+        attempted_ticks(&backend, &mut supervisor, &mut backoff, 40);
+        backoff.clear();
+        assert!(due(&backend, &mut supervisor, &mut backoff)
+            .backed_off()
+            .is_empty());
+    }
+
+    #[test]
+    fn a_quarantined_hosts_containment_stop_is_never_backed_off() {
+        let backend = InMemoryStorageBackend::new();
+        register(
+            &backend,
+            "mail-host",
+            RestartPolicy::OnFailure,
+            DesiredState::Running,
+            HostObservation::new(
+                HostStatus::Quarantined {
+                    until: QuarantineDeadline::Permanent,
+                    reason: "test".to_string(),
+                },
+                None,
+                None,
+                None,
+                None,
+                ledger(0, None),
+            )
+            .unwrap(),
+        );
+        let mut backoff = FailureBackoff::default();
+        let mut supervisor = FakeSupervisor::with(
+            "mail-host",
+            SupervisorObservation::running([7; 32], 42, 800, 950, channel(1)).unwrap(),
+        );
+        supervisor.fail_inspect = true;
+        for _ in 0..10 {
+            let report = due(&backend, &mut supervisor, &mut backoff);
+            assert_eq!(
+                only_outcome(&report).failure_class(),
+                Some(FailureClass::Inspect)
+            );
+        }
+    }
+
+    #[test]
+    fn a_failed_stop_of_a_running_host_is_never_backed_off() {
+        // A stale heartbeat (R2b) and a wrong package: both stops contain a
+        // host that should not keep running.
+        for observed in [
+            SupervisorObservation::running([7; 32], 42, 700, 899, channel(1)).unwrap(),
+            SupervisorObservation::running([8; 32], 42, 800, 950, channel(1)).unwrap(),
+        ] {
+            let backend = InMemoryStorageBackend::new();
+            register_running(&backend);
+            let mut backoff = FailureBackoff::default();
+            let mut supervisor = FakeSupervisor::with("mail-host", observed);
+            supervisor.fail_stop = true;
+            for _ in 0..10 {
+                let report = due(&backend, &mut supervisor, &mut backoff);
+                assert_eq!(
+                    only_outcome(&report).failure_class(),
+                    Some(FailureClass::Stop)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_diagnostic_cannot_break_or_reorder_a_log_line() {
+        let hostile = "a\u{2028}b\u{2029}c\u{202a}d\u{202e}e\u{2066}f\u{2069}g";
+        assert_eq!(bounded_cause(hostile), "a b c d e f g");
+    }
+
+    #[test]
+    fn start_failures_are_left_to_the_restart_bound() {
+        let backend = InMemoryStorageBackend::new();
+        register_running(&backend);
+        let mut backoff = FailureBackoff::default();
+        let mut supervisor = FakeSupervisor {
+            fail_start: true,
+            ..FakeSupervisor::default()
+        };
+        for _ in 0..20 {
+            assert!(due(&backend, &mut supervisor, &mut backoff)
+                .backed_off()
+                .is_empty());
+        }
+        // R2 still trips, which spaced-out starts would have prevented.
+        assert!(matches!(
+            load(&backend, "mail-host").observation().status(),
+            HostStatus::Quarantined { .. }
+        ));
+    }
+
+    /// A launch that fails after `start` returned (a host that never says
+    /// hello, issue 22138) is a start failure like any other: left to the
+    /// restart budget, never spaced out past it.
+    #[test]
+    fn a_launch_failing_after_start_returns_is_a_start_failure() {
+        let backend = InMemoryStorageBackend::new();
+        register_running(&backend);
+        let mut backoff = FailureBackoff::default();
+        let mut supervisor = FakeSupervisor {
+            fail_launch_later: true,
+            ..FakeSupervisor::default()
+        };
+        let mut failures = 0;
+        for _ in 0..20 {
+            let report = due(&backend, &mut supervisor, &mut backoff);
+            assert!(report.backed_off().is_empty());
+            let outcome = only_outcome(&report);
+            if outcome.action() == ReconcileAction::Failed {
+                assert_eq!(outcome.failure_class(), Some(FailureClass::Start));
+                assert_eq!(outcome.diagnostic(), Some("bootstrap timed out"));
+                failures += 1;
+            }
+        }
+        // The first launch and the five restarts the budget allows.
+        assert_eq!((supervisor.starts.len(), failures), (6, 6));
+        assert!(matches!(
+            load(&backend, "mail-host").observation().status(),
+            HostStatus::Quarantined { reason, .. } if reason.as_str() == RESTART_INTENSITY_EXCEEDED
+        ));
+    }
+
+    #[test]
+    fn a_healthy_host_is_never_skipped_beside_a_failing_one() {
+        let backend = InMemoryStorageBackend::new();
+        register_running(&backend);
+        register(
+            &backend,
+            "web-host",
+            RestartPolicy::OnFailure,
+            DesiredState::Running,
+            HostObservation::stopped(),
+        );
+        let mut backoff = FailureBackoff::default();
+        let mut supervisor = FakeSupervisor::with(
+            "web-host",
+            SupervisorObservation::running([7; 32], 42, 800, 950, channel(1)).unwrap(),
+        );
+        supervisor.fail_inspect_for = Some("mail-host".to_string());
+        for _ in 0..30 {
+            let report = due(&backend, &mut supervisor, &mut backoff);
+            assert!(report
+                .outcomes()
+                .iter()
+                .any(|outcome| outcome.host_name().as_str() == "web-host"
+                    && outcome.action() == ReconcileAction::Observed));
+            assert!(!report.backed_off().contains(&name("web-host")));
+        }
     }
 }

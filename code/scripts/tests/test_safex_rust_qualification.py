@@ -46,6 +46,7 @@ def target_log(
         "safex_source_language": "     Running tests/safex_source_language.rs (target/debug/deps/safex_source_language-test)",
         "safex_language_conformance": "     Running tests/safex_language_conformance.rs (target/debug/deps/safex_language_conformance-test)",
         "safex_unicode_qualification": "     Running tests/safex_unicode_qualification.rs (target/debug/deps/safex_unicode_qualification-test)",
+        "safex_diagnostic_compatibility": "     Running tests/safex_diagnostic_compatibility.rs (target/debug/deps/safex_diagnostic_compatibility-test)",
     }[target]
     return (
         f"{running}\nrunning {len(names)} tests\n"
@@ -61,14 +62,14 @@ def valid_source_log() -> str:
         "invalid=18874, valid_but_resource_limited=0, recognizer_limits=0, "
         "compiler_comparisons=65641, semantic_comparisons=479256"
     )
-    return target_log("safex_source_language", profile.SOURCE_TESTS, 11) + (
+    return target_log("safex_source_language", profile.SOURCE_TESTS, 13) + (
         f"SafeX source domain: {values}, "
         "rejection_counts={UnsupportedConstruct: 42563, InvalidSyntax: 18874}\n"
     )
 
 
 def valid_api_log() -> str:
-    return target_log("safex_language_conformance", profile.API_TESTS, 10)
+    return target_log("safex_language_conformance", profile.API_TESTS, 13)
 
 
 def valid_ordinary_unicode_log() -> str:
@@ -96,6 +97,12 @@ def valid_full_unicode_log() -> str:
         f"test {profile.UNICODE_FULL} ... ok\n"
         "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.01s\n"
         + report
+    )
+
+
+def valid_compatibility_log() -> str:
+    return target_log(
+        "safex_diagnostic_compatibility", profile.COMPATIBILITY_TESTS, 1
     )
 
 
@@ -145,7 +152,12 @@ def write_valid_run(root: Path, env: dict[str, str]) -> Path:
     )
     logs = {
         "1": valid_program_log(),
-        "2": valid_source_log() + valid_api_log() + valid_ordinary_unicode_log(),
+        "2": (
+            valid_source_log()
+            + valid_api_log()
+            + valid_ordinary_unicode_log()
+            + valid_compatibility_log()
+        ),
         "3": valid_full_unicode_log(),
     }
     for command_id, log in logs.items():
@@ -160,6 +172,47 @@ def write_valid_run(root: Path, env: dict[str, str]) -> Path:
 
 
 class SafeXProfileTests(unittest.TestCase):
+    def test_receipt_inputs_and_complete_test_inventories_are_closed(self) -> None:
+        receipt_inputs = {
+            "code/packages/rust/regex-engine/tests/support/safex_receipt.rs",
+            "code/specs/SAFEX12-bounded-conformance-run-receipts.md",
+        }
+        self.assertEqual(len(profile.PROFILE_INPUTS), 48)
+        self.assertTrue(receipt_inputs.issubset(profile.PROFILE_INPUTS))
+        self.assertEqual(len(profile.SOURCE_TESTS), 13)
+        self.assertEqual(len(profile.API_TESTS), 13)
+        self.assertEqual(len(profile.COMPATIBILITY_TESTS), 1)
+        self.assertIn(
+            "code/packages/rust/regex-engine/tests/safex_diagnostic_compatibility.rs",
+            profile.PROFILE_INPUTS,
+        )
+        self.assertIn(
+            "code/packages/rust/regex-engine/tests/safex_scalar_receipt.rs",
+            profile.PROFILE_INPUTS,
+        )
+        self.assertIn(
+            "code/specs/SAFEX09-source-bound-helper-receipts.md",
+            profile.PROFILE_INPUTS,
+        )
+        self.assertEqual(len(profile.EXPECTED_INPUT_IDENTITIES), 14)
+        helper_tests = {
+            "safex_receipt::tests::bounded_json_rejects_duplicate_keys_and_limits",
+            "safex_receipt::tests::row_identity_and_outcome_digests_are_separate_domains",
+        }
+        self.assertTrue(helper_tests.issubset(profile.SOURCE_TESTS))
+        self.assertTrue(helper_tests.issubset(profile.API_TESTS))
+        self.assertIn(
+            "fixed_semantic_mutants_have_public_api_discriminators", profile.API_TESTS
+        )
+        self.assertTrue(
+            (
+                REPO / "code/packages/rust/regex-engine/tests/support/safex_receipt.rs"
+            ).is_file()
+        )
+        self.assertTrue(
+            (REPO / "code/specs/SAFEX12-bounded-conformance-run-receipts.md").is_file()
+        )
+
     def test_all_tracked_engine_rust_sources_are_profile_inputs(self) -> None:
         tracked, errors = profile.tracked_regex_engine_sources(REPO)
         self.assertEqual(errors, [])
@@ -210,12 +263,24 @@ class SafeXProfileTests(unittest.TestCase):
         self.assertIn("safex_source_language", second)
         self.assertIn("safex_language_conformance", second)
         self.assertIn("safex_unicode_qualification", second)
+        self.assertIn("safex_diagnostic_compatibility", second)
+        self.assertEqual(second.count("safex_diagnostic_compatibility"), 1)
         self.assertEqual(second[-1], "--show-output")
         self.assertNotIn("--ignored", second)
         self.assertIn("--ignored", third)
         self.assertIn("--exact", third)
         self.assertEqual(third[-1], "--show-output")
         self.assertEqual(third.count(profile.UNICODE_FULL), 1)
+        self.assertEqual(
+            profile.TARGETS_BY_COMMAND["2"]["safex_diagnostic_compatibility"],
+            {
+                "curated_diagnostics_follow_the_public_safex13_discriminators"
+            },
+        )
+        self.assertNotIn(
+            "curated_diagnostics_follow_the_public_safex13_discriminators",
+            profile.SOURCE_TESTS | profile.API_TESTS,
+        )
 
     def test_ansi_target_heading_is_not_normalized(self) -> None:
         colored = valid_program_log().replace(
@@ -319,7 +384,11 @@ class SafeXProfileTests(unittest.TestCase):
 
     def test_bounded_source_and_api_target_inventories_and_provenance(self) -> None:
         source, source_errors = profile.parse_log_text(
-            "2", valid_source_log() + valid_api_log() + valid_ordinary_unicode_log()
+            "2",
+            valid_source_log()
+            + valid_api_log()
+            + valid_ordinary_unicode_log()
+            + valid_compatibility_log(),
         )
         self.assertEqual(source_errors, [])
         self.assertEqual(source["observed_source"]["attempts"], 65641)
@@ -328,6 +397,15 @@ class SafeXProfileTests(unittest.TestCase):
             {"value": 4329, "provenance": "asserted_by_test"},
         )
         self.assertEqual(source["api_miter"]["status"], "passed")
+        self.assertEqual(
+            source["safex_diagnostic_compatibility"]["tests"],
+            [
+                {
+                    "name": "curated_diagnostics_follow_the_public_safex13_discriminators",
+                    "status": "ok",
+                }
+            ],
+        )
         self.assertEqual(
             source["api_miter"]["constructor_id_counts"]["provenance"],
             "asserted_by_test",
@@ -625,10 +703,32 @@ class SafeXProfileTests(unittest.TestCase):
         self.assertTrue(any("inventory mismatch" in item for item in errors))
         wrong_count = valid_source_log().replace("accepted=4204", "accepted=4203")
         _, errors = profile.parse_log_text(
-            "2", wrong_count + valid_api_log() + valid_ordinary_unicode_log()
+            "2",
+            wrong_count
+            + valid_api_log()
+            + valid_ordinary_unicode_log()
+            + valid_compatibility_log(),
         )
         self.assertTrue(
             any("source-language domain summary mismatch" in item for item in errors)
+        )
+        wrong_compatibility = valid_compatibility_log().replace(
+            "curated_diagnostics_follow_the_public_safex13_discriminators",
+            "unexpected_compatibility_test",
+        )
+        _, errors = profile.parse_log_text(
+            "2",
+            valid_source_log()
+            + valid_api_log()
+            + valid_ordinary_unicode_log()
+            + wrong_compatibility,
+        )
+        self.assertTrue(
+            any(
+                "inventory mismatch for safex_diagnostic_compatibility" in item
+                for item in errors
+            ),
+            errors,
         )
 
     def test_failed_job_status_and_missing_command_are_not_a_profile_pass(self) -> None:
@@ -715,6 +815,7 @@ class SafeXProfileTests(unittest.TestCase):
             "code/specs/SAFEX04-rust-boolean-execution.md",
             "code/specs/SAFEX05-rust-language-evidence.md",
             "code/specs/SAFEX10-independent-source-language-oracle.md",
+            "code/specs/SAFEX12-bounded-conformance-run-receipts.md",
             "code/specs/SAFEX13-rust-compile-diagnostics.md",
             "code/specs/SAFEX14-rust-unicode-scalar-qualification.md",
             "code/specs/SAFEX15-rust-bounded-vm-model-checks.md",
@@ -722,6 +823,7 @@ class SafeXProfileTests(unittest.TestCase):
             "code/specs/SAFEX16-rust-qualification-ci-profiles.md",
             "code/packages/rust/regex-engine/tests/support/safex_source.rs",
             "code/packages/rust/regex-engine/tests/support/safex_model.rs",
+            "code/packages/rust/regex-engine/tests/support/safex_receipt.rs",
             "code/packages/rust/regex-engine/tests/safex_source_language.rs",
             "code/packages/rust/regex-engine/tests/safex_language_conformance.rs",
             "code/packages/rust/regex-engine/tests/safex_unicode_qualification.rs",

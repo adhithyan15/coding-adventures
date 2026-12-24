@@ -10,10 +10,10 @@
 % standardized_by_period)` table names WHEN the Euclidean alphabet the
 % letter-position table is built from became the standard, decoded from a
 % clause already sitting unused inside that table's own `source` field --
-% no new WebFetch. That table's schema has room for only a letter and its
-% position; the already-quoted sentence also names the historical period
-% by which the alphabet had become standard, which never made it into a
-% row:
+% copied, not re-checked against the page at authoring. That table's schema has
+% room for only a letter and its position; the already-quoted sentence also
+% names the historical period by which the alphabet had become standard, which
+% never made it into a row:
 %
 %   euclidean_alphabet → fourth_century_bc
 %     "by the end of the 4th century BC, the Ionic-based Euclidean
@@ -45,10 +45,10 @@
 %
 % Provenance: reproduces, byte-for-byte, the SAME span already quoted
 % inside `greek-alphabet.adj`'s own `source` field, from the SAME
-% Wikipedia "Greek alphabet" article that table already cites -- no new
-% WebFetch, only a different schema decoding a part of that
-% already-verified quote. `trust consensus` -- the same tier the parent
-% table already carries (an encyclopedia is a secondary reference, not a
+% Wikipedia "Greek alphabet" article that table already cites -- copied and not
+% re-checked against the page at authoring; only the schema differs, decoding a
+% part of that already-verified quote. `trust consensus` -- the same tier the
+% parent table already carries (an encyclopedia is a secondary reference, not a
 % primary standards body).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)

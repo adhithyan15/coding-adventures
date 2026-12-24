@@ -2,6 +2,27 @@
 
 ## 0.6.0 — Unreleased
 
+### Curated SafeX diagnostic compatibility
+
+- Added a small public-API fixture for the SAFEX13 named-backreference
+  discriminator and the distinction between `\0` and literal U+0000. The
+  fixture asserts normative IDs and UTF-8 byte spans and remains partial; it
+  does not classify the full SAFEX10 source domain or close issue #21175.
+- Named-backreference diagnostics now stop at the public `\k<` discriminator,
+  without scanning the optional name or closing `>` in checked compilation.
+- Updated the existing checked diagnostic regression assertion to pin that
+  three-byte discriminator span directly.
+- Refreshed the source-bound scalar receipt pins for the checked-profile AST
+  and test-only checked diagnostic span assertion.
+
+### Bounded SafeX run receipts
+
+- Gate the Linux-only process capture imports and helper type to Linux so Windows Clippy no longer treats unused runner internals as errors; non-Linux bounded runs still refuse with `Unknown`.
+- Added source-linked, bounded fragments to the live SafeX source and API loops and a fixed local runner/verifier for the two targets. Receipts bind selected source, Cargo artifacts, actual process results and bounded output sidecars. The outcome digest remains an unsigned local harness observation, not an independent semantic proof or attestation.
+- Corrected the 13-test API inventory and CI path selection for the receipt contract. Runner-created temporary and staging directories now use owner-only permissions on Unix, and source-mutant cleanup aggregates restoration and non-forcing worktree-removal errors.
+- Source-linked outcome rows now encode `CompilerInvariant` as a distinct unexpected compiler error while retaining mismatch handling; it is never folded into a supported rejection or successful outcome.
+- Source-oracle fragments now record unsupported and invalid-syntax counts from the live rejection branches and assert their completed report counters and row total before optional emission.
+
 ### Bounded checked VM model tests
 
 - Added finite model comparisons for three checked-compiler-produced VM graphs over 15 short ASCII inputs in `FullMatch` and `Search`, including exact and one-under work-budget checks. This regression evidence does not establish compiler correctness or source-language semantics.

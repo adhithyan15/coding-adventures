@@ -38,7 +38,10 @@ import (
 
 // ValidateBuildFrontInvocations returns an error naming each BUILD line or
 // script line that runs a BUILD front without naming the package it runs.
-func ValidateBuildFrontInvocations(repoRoot string, packages []discovery.Package) error {
+//
+// git is the program and environment the composer resolved (issue #22197),
+// so the build tool's own environment cannot redirect the index it reads.
+func ValidateBuildFrontInvocations(git gitexec.Git, repoRoot string, packages []discovery.Package) error {
 	fronts := make([]pkgmeta.PackageFronts, 0, len(packages))
 	for _, pkg := range packages {
 		entry := pkgmeta.PackageFronts{Name: pkg.Name, Dir: filepath.Base(pkg.Path), Fronts: map[string]string{}}
@@ -55,7 +58,7 @@ func ValidateBuildFrontInvocations(repoRoot string, packages []discovery.Package
 		findings = append(findings, fmt.Sprintf("%s/%s:%d: %s", item.Package, item.Front, item.Line, item.Text))
 	}
 
-	cmd := gitexec.Command(repoRoot, "ls-files", "-z", "--", "code")
+	cmd := git.Command(repoRoot, "ls-files", "-z", "--", "code")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	output, err := cmd.Output()

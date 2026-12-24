@@ -41,9 +41,23 @@ const List<String> supportedPythonParserVersions = [
 /// reference's `MAX_RULE_DEPTH` vs `max_rule_depth`.)
 const int pythonMaxRuleDepth = 190;
 
-/// Clamps a requested depth to the crate's measured safe cap.
-int _clampDepth(int requested) =>
-    requested < pythonMaxRuleDepth ? requested : pythonMaxRuleDepth;
+/// Clamps a requested depth into `1..pythonMaxRuleDepth`.
+///
+/// The upper bound is the crate's measured safe cap. The lower bound
+/// exists because the shared [GrammarParser] refuses a `maxDepth`
+/// below 1 with a [RangeError] (#22210): a caller who asks for 0 or a
+/// negative depth would otherwise get a raw `RangeError` instead of the
+/// documented [PythonFrontendError]. Depth 1 refuses every parse as a
+/// [PythonBudgetExceeded], which is what 0 used to do.
+///
+///     requested   depth used
+///     ---------   ----------
+///       <= 0           1
+///      1..190      requested
+///       > 190         190
+int _clampDepth(int requested) => requested < 1
+    ? 1
+    : (requested < pythonMaxRuleDepth ? requested : pythonMaxRuleDepth);
 
 /// Byte cap on the caller-supplied version echoed into the
 /// [ArgumentError] message: real versions are a few bytes, so

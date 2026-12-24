@@ -32,10 +32,19 @@ monotonic clock. A request over budget is answered at once with
 It is never queued or dispatched. `with_request_budget` sets the budget, and
 `rate_limited_requests` reports how many of a host's requests were refused.
 
+Neither `start` nor `stop` waits for a host, because the daemon calls them
+while holding its control-plane lock (issue 22138). `start` returns with the
+host `Starting`; its pump does the secure bootstrap, and a launch that fails
+is returned by `inspect` (`launch_failed` then says so). `stop` returns with it
+`Stopping`; a later `inspect` reaps it, or kills it once the graceful-stop
+timeout has passed. So keep calling `inspect` (the reconcile tick does) until
+the host is `Running` or `Exited`. Dropping the supervisor kills and reaps
+every host at once.
+
 When a host is ended for cause, the call that noticed it returns that error
 once: `inspect`, `start` or the data-plane calls. The causes are a framing
-or control error, a full write queue, or a host still `Starting` past the
-bootstrap timeout. The host is already `Exited` by then. The next `start`
+or control error (the bootstrap's included), a full write queue, or a host
+still `Starting` past the bootstrap timeout. The host is already `Exited` by then. The next `start`
 spawns a fresh instance. Ending a host also kills its process group, which
 it leads. The kill always runs before the host is reaped.
 
@@ -52,6 +61,16 @@ membership before every spawn. A fail-closed provider remains available to
 compositions that intentionally have no durable pipeline wiring.
 Channel endpoint and LLM service implementations remain injected behind
 `chief-of-staff-host-data-plane` rather than entering this process-authority crate.
+
+### Host-request pump (D18R)
+
+Each running host has a `host-pump` thread that reads its records, applies the
+request budget and hands requests to the broker relay or the dispatch worker,
+so a request is served as soon as it arrives rather than at the next reconcile
+tick. `inspect` only reports state. While a request is in flight the host is
+reported alive (it is blocked on the supervisor and cannot heartbeat), so a
+slow completion does not make a healthy host stale. The pump ends with its
+host; `running_host_pumps()` counts live ones.
 
 ### Per-agent channel brokers (D18S P2.6d-2b)
 

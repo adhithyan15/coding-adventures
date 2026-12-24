@@ -1,0 +1,73 @@
+-- expect: W0816
+-- row: VER04y 5.4 obs index outside 1..K
+-- phase: check
+-- message: `obs 3` is outside 1..=2
+warrant acc_two_clock v1 profile machine
+  record AccState(acc: Bits<4>, cy: Bool)
+  record AccIn(add: Bool, b: Bits<4>)
+
+  -- 4 + 4 + carry fits in 5 bits, 15 + 15 + 1 = 31 < 32: the sum cannot wrap.
+  model acc_sum(s: AccState, e: AccIn) -> Bits<5> = (
+    zext<5>(s.acc) + zext<5>(e.b) + (if s.cy then bits<5>(1) else bits<5>(0)))
+
+  model acc_step(s: AccState, e: AccIn) -> AccState = (
+    if e.add then AccState(extract<3,0>(acc_sum(s, e)), bit(acc_sum(s, e), 4)) else s)
+
+  model acc_init(s: AccState) -> Bool = s == AccState(bits<4>(0), false)
+
+  machine AccCarry:
+    state  AccState
+    inputs AccIn
+    init   acc_init
+    step   acc_step
+
+  record Acc2State(acc: Bits<4>, cy: Bool, phase: Bool, lo: Bits<2>, c2: Bool, hib: Bits<2>)
+  record Acc2Out(phase: Bool, acc: Bits<4>)
+
+  -- clock 1 (phase = false): add the low halves, latch their carry and the high half of b.
+  model low_t(s: Acc2State, e: AccIn) -> Bits<3> = (
+    zext<3>(extract<1,0>(s.acc)) + zext<3>(extract<1,0>(e.b)) + (if s.cy then bits<3>(1) else bits<3>(0)))
+  -- clock 2 (phase = true): add the high halves with the latched carry; write acc and cy.
+  model high_t(s: Acc2State) -> Bits<3> = (
+    zext<3>(extract<3,2>(s.acc)) + zext<3>(s.hib) + (if s.c2 then bits<3>(1) else bits<3>(0)))
+
+  model acc2_step(s: Acc2State, e: AccIn) -> Acc2State = (
+    if s.phase
+    then Acc2State(concat(extract<1,0>(high_t(s)), s.lo), bit(high_t(s), 2), false, s.lo, s.c2, s.hib)
+    else if e.add
+    then Acc2State(s.acc, s.cy, true, extract<1,0>(low_t(s, e)), bit(low_t(s, e), 2), extract<3,2>(e.b))
+    else s)
+
+  model acc2_init(s: Acc2State) -> Bool = (not s.phase) and (not s.cy) and s.acc == bits<4>(0)
+  model acc2_out(s: Acc2State) -> Acc2Out = Acc2Out(s.phase, s.acc)
+
+  machine AccCarry2:
+    state Acc2State
+    inputs AccIn
+    init acc2_init
+    step acc2_step
+    out acc2_out
+
+  model acc2_abs(s: Acc2State) -> AccState = AccState(s.acc, s.cy)           -- wiring
+  model not_phase(s: Acc2State) -> Bool = not s.phase
+  model no_add(a: AccState, i1: AccIn) -> Bool = not i1.add                    -- done 1
+  model always2(a: AccState, i1: AccIn, i2: AccIn) -> Bool = true             -- done 2
+  model ext1(i1: AccIn) -> AccIn = i1
+  model ext2(i1: AccIn, i2: AccIn) -> AccIn = i1       -- the spec sees the FIRST clock's operand
+  model obs1(a: AccState) -> Acc2Out = Acc2Out(false, a.acc)
+  model obs2(a: AccState, i1: AccIn) -> Acc2Out = Acc2Out(true, a.acc)
+
+  refines acc_two_clock:
+    impl     AccCarry2
+    spec     AccCarry
+    abs      acc2_abs
+    steps    2
+    boundary not_phase
+    control  phase lo c2 hib
+    ext 1 ext1
+    ext 2 ext2
+    done 1 no_add
+    done 2 always2
+    obs 3 obs1
+    obs 1 obs1
+    obs 2 obs2

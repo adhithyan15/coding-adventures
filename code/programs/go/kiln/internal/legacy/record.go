@@ -18,7 +18,6 @@ package legacy
 //	                     read-only roots are made
 
 import (
-	"fmt"
 	"sort"
 	"strings"
 
@@ -55,7 +54,7 @@ func RecordEnviron(src Source, environ []string, tmpdir string) ([]string, error
 	}
 	pol, err := ParseEnvPolicy(data)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", EnvPath, err)
+		return nil, wrap(EnvPath, err)
 	}
 	vars, err := pol.EnvFor(environ)
 	if err != nil {
@@ -110,7 +109,7 @@ func (t *Traced) Pinned() []string {
 func (t *Traced) RecordEnv(rel string) ([]key.EnvVar, []key.Tool, error) {
 	p, ok := t.pkgAt(rel)
 	if !ok {
-		return nil, nil, fmt.Errorf("traced key: no package at %q", short(rel))
+		return nil, nil, errNoPackageAt(short(rel))
 	}
 	pl := t.pl
 	tools, _ := pl.pol.tc.ToolsFor(pl.closureNames(pl.closure(p)), pl.opt.OS, pl.opt.Host.ImageID())

@@ -42,11 +42,11 @@
 %
 % Provenance: reproduces, byte-for-byte, the SAME NASA sentence
 % `space-rock-stage.adj`'s own header already quotes for the meteor row —
-% no new WebFetch, only a different schema decoding the two everyday
-% synonyms that sentence's own compound clause already names, rather than
-% folding them into one description atom. `trust authoritative` — the same
-% tier `space-rock-stage.adj` already carries (NASA Science, a primary U.S.
-% government resource).
+% copied and not re-checked against the page at authoring; only the schema
+% differs, decoding the two everyday synonyms that sentence's own compound
+% clause already names, rather than folding them into one description atom.
+% `trust authoritative` — the same tier `space-rock-stage.adj` already carries
+% (NASA Science, a primary U.S. government resource).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

@@ -1110,15 +1110,94 @@ fn counterexample_message(what: &str, env: &[V]) -> String {
 type Admit = fn(&[V]) -> bool;
 type Holds = fn(&[V], Fault) -> bool;
 
-/// Bounded-exhaustive enumeration of the Cartesian product of binder domains.
-pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+/// The result of the one evaluation used by a D202b ordinary exhaustive case.
+/// Only an actual `V::Bool(false)` is a semantic refutation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CaseEvaluation {
+    Satisfied,
+    Refuted,
+    Skipped,
+    Unavailable,
+}
+
+impl CaseEvaluation {
+    fn positive(self) -> bool {
+        matches!(self, Self::Satisfied | Self::Skipped)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MemberDetection {
+    Detected,
+    NoDetection,
+    Inconclusive,
+}
+
+#[derive(Default)]
+struct FirstFailureOrigin(std::sync::OnceLock<MemberDetection>);
+
+impl FirstFailureOrigin {
+    fn observe(&self, evaluation: CaseEvaluation) -> bool {
+        match evaluation {
+            CaseEvaluation::Satisfied | CaseEvaluation::Skipped => true,
+            CaseEvaluation::Refuted => {
+                let _ = self.0.set(MemberDetection::Detected);
+                false
+            }
+            CaseEvaluation::Unavailable => {
+                let _ = self.0.set(MemberDetection::Inconclusive);
+                false
+            }
+        }
+    }
+
+    fn record_crash(&self, detection: MemberDetection) {
+        let _ = self.0.set(detection);
+    }
+
+    fn after_failure(&self) -> MemberDetection {
+        self.0.get().copied().unwrap_or(MemberDetection::Inconclusive)
+    }
+}
+
+fn is_detected_member(result: &MemberDetection) -> bool {
+    matches!(result, MemberDetection::Detected)
+}
+
+fn legacy_member_detection(verdict: &Verdict) -> MemberDetection {
+    if is_detected(verdict) {
+        MemberDetection::Detected
+    } else {
+        MemberDetection::NoDetection
+    }
+}
+
+fn legacy_member_detection_fuzz(result: &(Verdict, Stats)) -> MemberDetection {
+    if is_detected_fuzz(result) {
+        MemberDetection::Detected
+    } else {
+        MemberDetection::NoDetection
+    }
+}
+
+/// D202b's bounded first slice: retain the public exhaustive verdict and stats
+/// while privately attributing only an observed Bool(false) from an admitted
+/// case to a negative-control member.
+fn exhaustive_core<Evaluate>(
+    tys: &[Ty],
+    admit: Admit,
+    mut evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: FnMut(&[V], Fault) -> CaseEvaluation,
+{
     let mut stats = Stats::default();
-    // Check the budget BEFORE materialising any domain: a hostile width would
-    // otherwise allocate gigabytes first and be refused afterwards.
     if !within_budget(tys) {
         return (
             Verdict::fail("corpus-malformed", "exhaustive domain exceeds the budget"),
             stats,
+            MemberDetection::Inconclusive,
         );
     }
     let domains: Vec<Vec<V>> = tys.iter().map(|t| domain(*t)).collect();
@@ -1127,14 +1206,28 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
         let env: Vec<V> = idx.iter().zip(&domains).map(|(i, d)| d[*i].clone()).collect();
         if admit(&env) {
             stats.cases += 1;
-            if !holds(&env, fault) {
-                return (
-                    Verdict::fail(
-                        "property-counterexample",
-                        counterexample_message("exhaustive suite falsified the claim", &env),
-                    ),
-                    stats,
-                );
+            match evaluate(&env, fault) {
+                CaseEvaluation::Satisfied | CaseEvaluation::Skipped => {}
+                CaseEvaluation::Refuted => {
+                    return (
+                        Verdict::fail(
+                            "property-counterexample",
+                            counterexample_message("exhaustive suite falsified the claim", &env),
+                        ),
+                        stats,
+                        MemberDetection::Detected,
+                    );
+                }
+                CaseEvaluation::Unavailable => {
+                    return (
+                        Verdict::fail(
+                            "property-counterexample",
+                            counterexample_message("exhaustive suite falsified the claim", &env),
+                        ),
+                        stats,
+                        MemberDetection::Inconclusive,
+                    );
+                }
             }
         } else {
             stats.discarded += 1;
@@ -1146,9 +1239,10 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
                     return (
                         Verdict::fail("property-exhausted", "refinement admitted no case"),
                         stats,
+                        MemberDetection::Inconclusive,
                     );
                 }
-                return (Verdict::Pass, stats);
+                return (Verdict::Pass, stats, MemberDetection::NoDetection);
             }
             pos -= 1;
             idx[pos] += 1;
@@ -1157,6 +1251,33 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
             }
             idx[pos] = 0;
         }
+    }
+}
+
+impl V {
+    /// `Some(false)` is Detected, `Some(true)` is NoDetection, and `None`
+    /// is Inconclusive. The public example still uses `truthy()` directly.
+    fn __warrant_d202_example_classify(value: V) -> ::std::option::Option<bool> {
+        match value {
+            V::Bool(false) => ::std::option::Option::Some(false),
+            V::Bool(true) => ::std::option::Option::Some(true),
+            _ => ::std::option::Option::None,
+        }
+    }
+}
+/// Bounded-exhaustive enumeration of the Cartesian product of binder domains.
+pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+    let (verdict, stats, _) = exhaustive_core(tys, admit, |env, fault| exhaustive_bool_case(holds, env, fault), fault);
+    (verdict, stats)
+}
+
+/// The public boolean runner shares the typed campaign loop but discards its
+/// private origin classification, preserving the established API and rows.
+fn exhaustive_bool_case(holds: Holds, env: &[V], fault: Fault) -> CaseEvaluation {
+    if holds(env, fault) {
+        CaseEvaluation::Satisfied
+    } else {
+        CaseEvaluation::Refuted
     }
 }
 
@@ -1657,8 +1778,19 @@ fn acceptance_probe(seed: u64, tys: &[Ty], admit: Admit) -> Result<(), String> {
     acceptance_verdict(admitted, ACCEPT_PROBE)
 }
 
-/// L2 property suite over relation-biased generators.
-pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+// D202b ordinary-profile negative controls use this same property campaign
+// with a typed result from each predicate invocation. The public runner above
+// remains the compatibility path for every other profile.
+fn property_core<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation + std::panic::RefUnwindSafe,
+{
     let seed = SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64();
     let options = PbtOptions {
         num_tests: PROPERTY_CASES as usize,
@@ -1669,6 +1801,7 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
     let cases = Cell::new(0u64);
     let discarded = Cell::new(0u64);
     let equal = Cell::new(0u64);
+    let origin = FirstFailureOrigin::default();
     let rescue = tys.iter().all(|t| exact_support(*t)) && within_budget(tys);
     let pool: std::cell::RefCell<Option<Vec<Vec<V>>>> = std::cell::RefCell::new(None);
     let probed = Cell::new(false);
@@ -1692,8 +1825,6 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
             let mut slot = pool.borrow_mut();
             let set = slot.get_or_insert_with(|| {
                 let set = admissible_set(tys, admit);
-                // Rescued cases repeat members of a small set: say how small, so
-                // the case count is not read as that many distinct cases.
                 eprintln!(
                     "# property {tag}: rescued by enumeration, {} distinct admissible case(s)",
                     set.len()
@@ -1715,7 +1846,7 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
         seed,
         &options,
         gen,
-        move |env: &Vec<V>| holds(env, fault),
+        |env: &Vec<V>| origin.observe(evaluate(env, fault)),
         |c: Vec<V>, p: &dyn Fn(&Vec<V>) -> bool| shrink_comp(tys, c, p),
     );
     let stats = Stats {
@@ -1724,7 +1855,30 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
         equal: equal.get(),
         ..Stats::default()
     };
+    let detection = match &verdict {
+        Verdict::Pass => MemberDetection::NoDetection,
+        Verdict::Fail { .. } => origin.after_failure(),
+    };
+    (verdict, stats, detection)
+}
+pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+    let (verdict, stats, _) = property_core(tag, tys, admit, |env, fault| {
+        if holds(env, fault) { CaseEvaluation::Satisfied } else { CaseEvaluation::Refuted }
+    }, fault);
     (verdict, stats)
+}
+
+fn property_member<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation + std::panic::RefUnwindSafe,
+{
+    property_core(tag, tys, admit, evaluate, fault)
 }
 
 fn cover(cov: &mut CoverageBitmap, env: &[V]) {
@@ -1756,15 +1910,21 @@ fn cover(cov: &mut CoverageBitmap, env: &[V]) {
     }
 }
 
-/// Coverage-guided fuzz campaign; the claim body is the oracle.
-pub fn fuzz_claim(
+// D202b ordinary-profile fuzz controls preserve the existing campaign and
+// minimizer calls while retaining only the first original crash's typed
+// source. Probe callbacks remain observable to the public counters, but cannot
+// replace the campaign's first failure origin.
+fn fuzz_claim_core<Evaluate>(
     tag: &str,
     tys: &[Ty],
     admit: Admit,
-    holds: Holds,
+    evaluate: Evaluate,
     fault: Fault,
     iterations: u64,
-) -> (Verdict, Stats) {
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation,
+{
     let opts = FuzzOptions {
         max_iterations: iterations as usize,
         seed: SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64(),
@@ -1779,6 +1939,7 @@ pub fn fuzz_claim(
         })
         .collect();
     let admitted = Cell::new(0u64);
+    let first_origin = FirstFailureOrigin::default();
     let report = fuzz::fuzz_target(&corpus, &opts, |input, cov| {
         let env = decode(input, tys);
         cover(cov, &env);
@@ -1787,16 +1948,30 @@ pub fn fuzz_claim(
             return FuzzOutcome::Pass;
         }
         admitted.set(admitted.get() + 1);
-        match catch_unwind(AssertUnwindSafe(|| holds(&env, fault))) {
-            Ok(true) => FuzzOutcome::Pass,
-            Ok(false) => FuzzOutcome::Crash {
-                kind: "claim-violated".into(),
-                frames: vec![tag.to_string()],
-            },
-            Err(_) => FuzzOutcome::Crash {
-                kind: "panic".into(),
-                frames: vec![tag.to_string()],
-            },
+        let result = catch_unwind(AssertUnwindSafe(|| evaluate(&env, fault)));
+        match result {
+            Ok(CaseEvaluation::Satisfied | CaseEvaluation::Skipped) => FuzzOutcome::Pass,
+            Ok(CaseEvaluation::Refuted) => {
+                first_origin.record_crash(MemberDetection::Detected);
+                FuzzOutcome::Crash {
+                    kind: "claim-violated".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
+            Ok(CaseEvaluation::Unavailable) => {
+                first_origin.record_crash(MemberDetection::Inconclusive);
+                FuzzOutcome::Crash {
+                    kind: "claim-violated".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
+            Err(_) => {
+                first_origin.record_crash(MemberDetection::Inconclusive);
+                FuzzOutcome::Crash {
+                    kind: "panic".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
         }
     });
     let stats = Stats {
@@ -1808,12 +1983,45 @@ pub fn fuzz_claim(
         return (
             Verdict::fail(FID_FUZZ_CRASH, format!("fuzz campaign found {} ({} hits)", c.kind, c.hits)),
             stats,
+            first_origin.after_failure(),
         );
     }
     if stats.admitted == 0 {
-        return (Verdict::fail("corpus-mismatch", "fuzz campaign admitted no input"), stats);
+        return (
+            Verdict::fail("corpus-mismatch", "fuzz campaign admitted no input"),
+            stats,
+            MemberDetection::Inconclusive,
+        );
     }
-    (Verdict::Pass, stats)
+    (Verdict::Pass, stats, MemberDetection::NoDetection)
+}
+
+pub fn fuzz_claim(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    holds: Holds,
+    fault: Fault,
+    iterations: u64,
+) -> (Verdict, Stats) {
+    let (verdict, stats, _) = fuzz_claim_core(tag, tys, admit, |env, fault| {
+        if holds(env, fault) { CaseEvaluation::Satisfied } else { CaseEvaluation::Refuted }
+    }, fault, iterations);
+    (verdict, stats)
+}
+
+fn fuzz_claim_member<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+    iterations: u64,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation,
+{
+    fuzz_claim_core(tag, tys, admit, evaluate, fault, iterations)
 }
 
 // ----- manifest recording ---------------------------------------------------
@@ -1870,6 +2078,12 @@ fn is_detected(v: &Verdict) -> bool {
         }
         Verdict::Pass => false,
     }
+}
+
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
 }
 
 fn seed_of(tag: &str) -> u64 {
@@ -2001,7 +2215,6 @@ pub fn run_main(src_dir: &std::path::Path) -> i32 {
             return 2;
         }
     }
-    std::panic::set_hook(Box::new(|_| ()));
     let fault_var = std::env::var("WARRANT_EVIDENCE_FAULT").ok();
     let filter_var = std::env::var("WARRANT_EVIDENCE_FILTER").ok();
     let fault = match resolve_sabotage(fault_var.as_deref(), filter_var.as_deref()) {
@@ -2257,133 +2470,757 @@ fn model_split_clip_bounds_model(b_clip_start: V, b_clip_duration: V, b_source_o
 }
 
 #[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_ticks_to_samples_quarter_120bpm_48k(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_ticks_to_samples_quarter_120bpm_48k(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_ticks_to_samples_quarter_120bpm_48k("ticks_to_sample_count", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_ticks_to_sample_count(&[], &[V::Fixed(F::U64, 480i128), V::Fixed(F::U16, 480i128), V::Fixed(F::U32, 12000i128), V::Fixed(F::U32, 48000i128)], fault)) == V::Ok(Box::new(V::Con("SampleCount", 0, "SampleCount", vec![V::Fixed(F::U64, 24000i128)]))))
+    }
+}
+
+#[allow(unused_variables)]
 pub fn example_ticks_to_samples_quarter_120bpm_48k(fault: Fault) -> bool {
-    V::Bool(op_ticks_to_sample_count(&[], &[V::Fixed(F::U64, 480i128), V::Fixed(F::U16, 480i128), V::Fixed(F::U32, 12000i128), V::Fixed(F::U32, 48000i128)], fault) == V::Ok(Box::new(V::Con("SampleCount", 0, "SampleCount", vec![V::Fixed(F::U64, 24000i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_ticks_to_samples_quarter_120bpm_48k(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_ticks_to_samples_zero_ppqn_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_ticks_to_samples_zero_ppqn_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_ticks_to_samples_zero_ppqn_rejected("ticks_to_sample_count", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_ticks_to_sample_count(&[], &[V::Fixed(F::U64, 480i128), V::Fixed(F::U16, 0i128), V::Fixed(F::U32, 12000i128), V::Fixed(F::U32, 48000i128)], fault)) == V::err_of(V::Name("INVALID_PARAMETER".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_ticks_to_samples_zero_ppqn_rejected(fault: Fault) -> bool {
-    V::Bool(op_ticks_to_sample_count(&[], &[V::Fixed(F::U64, 480i128), V::Fixed(F::U16, 0i128), V::Fixed(F::U32, 12000i128), V::Fixed(F::U32, 48000i128)], fault) == V::err_of(V::Name("INVALID_PARAMETER".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_ticks_to_samples_zero_ppqn_rejected(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_ticks_to_samples_low_bpm_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_ticks_to_samples_low_bpm_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_ticks_to_samples_low_bpm_rejected("ticks_to_sample_count", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_ticks_to_sample_count(&[], &[V::Fixed(F::U64, 480i128), V::Fixed(F::U16, 480i128), V::Fixed(F::U32, 1999i128), V::Fixed(F::U32, 48000i128)], fault)) == V::err_of(V::Name("INVALID_PARAMETER".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_ticks_to_samples_low_bpm_rejected(fault: Fault) -> bool {
-    V::Bool(op_ticks_to_sample_count(&[], &[V::Fixed(F::U64, 480i128), V::Fixed(F::U16, 480i128), V::Fixed(F::U32, 1999i128), V::Fixed(F::U32, 48000i128)], fault) == V::err_of(V::Name("INVALID_PARAMETER".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_ticks_to_samples_low_bpm_rejected(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_ticks_to_samples_high_bpm_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_ticks_to_samples_high_bpm_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_ticks_to_samples_high_bpm_rejected("ticks_to_sample_count", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_ticks_to_sample_count(&[], &[V::Fixed(F::U64, 480i128), V::Fixed(F::U16, 480i128), V::Fixed(F::U32, 40001i128), V::Fixed(F::U32, 48000i128)], fault)) == V::err_of(V::Name("INVALID_PARAMETER".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_ticks_to_samples_high_bpm_rejected(fault: Fault) -> bool {
-    V::Bool(op_ticks_to_sample_count(&[], &[V::Fixed(F::U64, 480i128), V::Fixed(F::U16, 480i128), V::Fixed(F::U32, 40001i128), V::Fixed(F::U32, 48000i128)], fault) == V::err_of(V::Name("INVALID_PARAMETER".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_ticks_to_samples_high_bpm_rejected(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_ticks_to_samples_low_sr_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_ticks_to_samples_low_sr_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_ticks_to_samples_low_sr_rejected("ticks_to_sample_count", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_ticks_to_sample_count(&[], &[V::Fixed(F::U64, 480i128), V::Fixed(F::U16, 480i128), V::Fixed(F::U32, 12000i128), V::Fixed(F::U32, 7999i128)], fault)) == V::err_of(V::Name("INVALID_PARAMETER".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_ticks_to_samples_low_sr_rejected(fault: Fault) -> bool {
-    V::Bool(op_ticks_to_sample_count(&[], &[V::Fixed(F::U64, 480i128), V::Fixed(F::U16, 480i128), V::Fixed(F::U32, 12000i128), V::Fixed(F::U32, 7999i128)], fault) == V::err_of(V::Name("INVALID_PARAMETER".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_ticks_to_samples_low_sr_rejected(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_ticks_to_samples_overflow_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_ticks_to_samples_overflow_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_ticks_to_samples_overflow_rejected("ticks_to_sample_count", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_ticks_to_sample_count(&[], &[V::Fixed(F::U64, 18446744073709551615i128), V::Fixed(F::U16, 1i128), V::Fixed(F::U32, 2000i128), V::Fixed(F::U32, 384000i128)], fault)) == V::err_of(V::Name("ARITHMETIC_OVERFLOW".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_ticks_to_samples_overflow_rejected(fault: Fault) -> bool {
-    V::Bool(op_ticks_to_sample_count(&[], &[V::Fixed(F::U64, 18446744073709551615i128), V::Fixed(F::U16, 1i128), V::Fixed(F::U32, 2000i128), V::Fixed(F::U32, 384000i128)], fault) == V::err_of(V::Name("ARITHMETIC_OVERFLOW".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_ticks_to_samples_overflow_rejected(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_bar_beat_tick_origin_4_4(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_bar_beat_tick_origin_4_4(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_bar_beat_tick_origin_4_4("tick_to_bar_beat_tick", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_tick_to_bar_beat_tick(&[], &[V::Fixed(F::U64, 0i128), V::Fixed(F::U16, 480i128), V::Fixed(F::U8, 4i128), V::Fixed(F::U8, 4i128)], fault)) == V::Ok(Box::new(V::Con("BarBeatTick", 0, "BarBeatTick", vec![V::Fixed(F::U64, 1i128), V::Fixed(F::U64, 1i128), V::Fixed(F::U64, 0i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_bar_beat_tick_origin_4_4(fault: Fault) -> bool {
-    V::Bool(op_tick_to_bar_beat_tick(&[], &[V::Fixed(F::U64, 0i128), V::Fixed(F::U16, 480i128), V::Fixed(F::U8, 4i128), V::Fixed(F::U8, 4i128)], fault) == V::Ok(Box::new(V::Con("BarBeatTick", 0, "BarBeatTick", vec![V::Fixed(F::U64, 1i128), V::Fixed(F::U64, 1i128), V::Fixed(F::U64, 0i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_bar_beat_tick_origin_4_4(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_bar_beat_tick_bar2_beat3(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_bar_beat_tick_bar2_beat3(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_bar_beat_tick_bar2_beat3("tick_to_bar_beat_tick", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_tick_to_bar_beat_tick(&[], &[V::Fixed(F::U64, 2880i128), V::Fixed(F::U16, 480i128), V::Fixed(F::U8, 4i128), V::Fixed(F::U8, 4i128)], fault)) == V::Ok(Box::new(V::Con("BarBeatTick", 0, "BarBeatTick", vec![V::Fixed(F::U64, 2i128), V::Fixed(F::U64, 3i128), V::Fixed(F::U64, 0i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_bar_beat_tick_bar2_beat3(fault: Fault) -> bool {
-    V::Bool(op_tick_to_bar_beat_tick(&[], &[V::Fixed(F::U64, 2880i128), V::Fixed(F::U16, 480i128), V::Fixed(F::U8, 4i128), V::Fixed(F::U8, 4i128)], fault) == V::Ok(Box::new(V::Con("BarBeatTick", 0, "BarBeatTick", vec![V::Fixed(F::U64, 2i128), V::Fixed(F::U64, 3i128), V::Fixed(F::U64, 0i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_bar_beat_tick_bar2_beat3(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_bar_beat_tick_7_8_bar2(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_bar_beat_tick_7_8_bar2(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_bar_beat_tick_7_8_bar2("tick_to_bar_beat_tick", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_tick_to_bar_beat_tick(&[], &[V::Fixed(F::U64, 1680i128), V::Fixed(F::U16, 480i128), V::Fixed(F::U8, 7i128), V::Fixed(F::U8, 8i128)], fault)) == V::Ok(Box::new(V::Con("BarBeatTick", 0, "BarBeatTick", vec![V::Fixed(F::U64, 2i128), V::Fixed(F::U64, 1i128), V::Fixed(F::U64, 0i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_bar_beat_tick_7_8_bar2(fault: Fault) -> bool {
-    V::Bool(op_tick_to_bar_beat_tick(&[], &[V::Fixed(F::U64, 1680i128), V::Fixed(F::U16, 480i128), V::Fixed(F::U8, 7i128), V::Fixed(F::U8, 8i128)], fault) == V::Ok(Box::new(V::Con("BarBeatTick", 0, "BarBeatTick", vec![V::Fixed(F::U64, 2i128), V::Fixed(F::U64, 1i128), V::Fixed(F::U64, 0i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_bar_beat_tick_7_8_bar2(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_bar_beat_tick_bad_den_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_bar_beat_tick_bad_den_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_bar_beat_tick_bad_den_rejected("tick_to_bar_beat_tick", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_tick_to_bar_beat_tick(&[], &[V::Fixed(F::U64, 0i128), V::Fixed(F::U16, 480i128), V::Fixed(F::U8, 4i128), V::Fixed(F::U8, 3i128)], fault)) == V::err_of(V::Name("INVALID_PARAMETER".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_bar_beat_tick_bad_den_rejected(fault: Fault) -> bool {
-    V::Bool(op_tick_to_bar_beat_tick(&[], &[V::Fixed(F::U64, 0i128), V::Fixed(F::U16, 480i128), V::Fixed(F::U8, 4i128), V::Fixed(F::U8, 3i128)], fault) == V::err_of(V::Name("INVALID_PARAMETER".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_bar_beat_tick_bad_den_rejected(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_bar_beat_tick_zero_tpb_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_bar_beat_tick_zero_tpb_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_bar_beat_tick_zero_tpb_rejected("tick_to_bar_beat_tick", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_tick_to_bar_beat_tick(&[], &[V::Fixed(F::U64, 0i128), V::Fixed(F::U16, 1i128), V::Fixed(F::U8, 4i128), V::Fixed(F::U8, 8i128)], fault)) == V::err_of(V::Name("INVALID_PARAMETER".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_bar_beat_tick_zero_tpb_rejected(fault: Fault) -> bool {
-    V::Bool(op_tick_to_bar_beat_tick(&[], &[V::Fixed(F::U64, 0i128), V::Fixed(F::U16, 1i128), V::Fixed(F::U8, 4i128), V::Fixed(F::U8, 8i128)], fault) == V::err_of(V::Name("INVALID_PARAMETER".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_bar_beat_tick_zero_tpb_rejected(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_bar_beat_tick_u64_max_bar_overflow_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_bar_beat_tick_u64_max_bar_overflow_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_bar_beat_tick_u64_max_bar_overflow_rejected("tick_to_bar_beat_tick", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_tick_to_bar_beat_tick(&[], &[V::Fixed(F::U64, 18446744073709551615i128), V::Fixed(F::U16, 8i128), V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 32i128)], fault)) == V::err_of(V::Name("ARITHMETIC_OVERFLOW".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_bar_beat_tick_u64_max_bar_overflow_rejected(fault: Fault) -> bool {
-    V::Bool(op_tick_to_bar_beat_tick(&[], &[V::Fixed(F::U64, 18446744073709551615i128), V::Fixed(F::U16, 8i128), V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 32i128)], fault) == V::err_of(V::Name("ARITHMETIC_OVERFLOW".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_bar_beat_tick_u64_max_bar_overflow_rejected(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_tala_teental_sam(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_tala_teental_sam(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_tala_teental_sam("tala_position_at_tick", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_tala_position_at_tick(&[], &[V::Fixed(F::U64, 0i128), V::Fixed(F::U64, 480i128), V::Fixed(F::U8, 16i128)], fault)) == V::Ok(Box::new(V::Con("TalaStep", 0, "TalaStep", vec![V::Fixed(F::U64, 1i128), V::Fixed(F::U8, 1i128), V::Fixed(F::U64, 0i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_tala_teental_sam(fault: Fault) -> bool {
-    V::Bool(op_tala_position_at_tick(&[], &[V::Fixed(F::U64, 0i128), V::Fixed(F::U64, 480i128), V::Fixed(F::U8, 16i128)], fault) == V::Ok(Box::new(V::Con("TalaStep", 0, "TalaStep", vec![V::Fixed(F::U64, 1i128), V::Fixed(F::U8, 1i128), V::Fixed(F::U64, 0i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_tala_teental_sam(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_tala_teental_khali_matra9(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_tala_teental_khali_matra9(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_tala_teental_khali_matra9("tala_position_at_tick", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_tala_position_at_tick(&[], &[V::Fixed(F::U64, 3840i128), V::Fixed(F::U64, 480i128), V::Fixed(F::U8, 16i128)], fault)) == V::Ok(Box::new(V::Con("TalaStep", 0, "TalaStep", vec![V::Fixed(F::U64, 1i128), V::Fixed(F::U8, 9i128), V::Fixed(F::U64, 0i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_tala_teental_khali_matra9(fault: Fault) -> bool {
-    V::Bool(op_tala_position_at_tick(&[], &[V::Fixed(F::U64, 3840i128), V::Fixed(F::U64, 480i128), V::Fixed(F::U8, 16i128)], fault) == V::Ok(Box::new(V::Con("TalaStep", 0, "TalaStep", vec![V::Fixed(F::U64, 1i128), V::Fixed(F::U8, 9i128), V::Fixed(F::U64, 0i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_tala_teental_khali_matra9(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_tala_jhaptaal_avartan2(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_tala_jhaptaal_avartan2(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_tala_jhaptaal_avartan2("tala_position_at_tick", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_tala_position_at_tick(&[], &[V::Fixed(F::U64, 4800i128), V::Fixed(F::U64, 480i128), V::Fixed(F::U8, 10i128)], fault)) == V::Ok(Box::new(V::Con("TalaStep", 0, "TalaStep", vec![V::Fixed(F::U64, 2i128), V::Fixed(F::U8, 1i128), V::Fixed(F::U64, 0i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_tala_jhaptaal_avartan2(fault: Fault) -> bool {
-    V::Bool(op_tala_position_at_tick(&[], &[V::Fixed(F::U64, 4800i128), V::Fixed(F::U64, 480i128), V::Fixed(F::U8, 10i128)], fault) == V::Ok(Box::new(V::Con("TalaStep", 0, "TalaStep", vec![V::Fixed(F::U64, 2i128), V::Fixed(F::U8, 1i128), V::Fixed(F::U64, 0i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_tala_jhaptaal_avartan2(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_tala_zero_matra_ticks_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_tala_zero_matra_ticks_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_tala_zero_matra_ticks_rejected("tala_position_at_tick", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_tala_position_at_tick(&[], &[V::Fixed(F::U64, 0i128), V::Fixed(F::U64, 0i128), V::Fixed(F::U8, 16i128)], fault)) == V::err_of(V::Name("INVALID_PARAMETER".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_tala_zero_matra_ticks_rejected(fault: Fault) -> bool {
-    V::Bool(op_tala_position_at_tick(&[], &[V::Fixed(F::U64, 0i128), V::Fixed(F::U64, 0i128), V::Fixed(F::U8, 16i128)], fault) == V::err_of(V::Name("INVALID_PARAMETER".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_tala_zero_matra_ticks_rejected(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_tala_u64_max_avartan_overflow_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_tala_u64_max_avartan_overflow_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_tala_u64_max_avartan_overflow_rejected("tala_position_at_tick", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_tala_position_at_tick(&[], &[V::Fixed(F::U64, 18446744073709551615i128), V::Fixed(F::U64, 1i128), V::Fixed(F::U8, 1i128)], fault)) == V::err_of(V::Name("ARITHMETIC_OVERFLOW".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_tala_u64_max_avartan_overflow_rejected(fault: Fault) -> bool {
-    V::Bool(op_tala_position_at_tick(&[], &[V::Fixed(F::U64, 18446744073709551615i128), V::Fixed(F::U64, 1i128), V::Fixed(F::U8, 1i128)], fault) == V::err_of(V::Name("ARITHMETIC_OVERFLOW".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_tala_u64_max_avartan_overflow_rejected(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_quantize_straight_full_strength(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_quantize_straight_full_strength(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_quantize_straight_full_strength("quantize_tick_swung_checked", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_quantize_tick_swung_checked(&[], &[V::Fixed(F::U64, 130i128), V::Fixed(F::U64, 120i128), V::Fixed(F::U16, 1000i128), V::Fixed(F::U16, 0i128)], fault)) == V::Ok(Box::new(V::Tup(vec![V::Fixed(F::U64, 120i128), V::Fixed(F::U64, 1i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_quantize_straight_full_strength(fault: Fault) -> bool {
-    V::Bool(op_quantize_tick_swung_checked(&[], &[V::Fixed(F::U64, 130i128), V::Fixed(F::U64, 120i128), V::Fixed(F::U16, 1000i128), V::Fixed(F::U16, 0i128)], fault) == V::Ok(Box::new(V::Tup(vec![V::Fixed(F::U64, 120i128), V::Fixed(F::U64, 1i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_quantize_straight_full_strength(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_quantize_swing_500_odd_step(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_quantize_swing_500_odd_step(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_quantize_swing_500_odd_step("quantize_tick_swung_checked", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_quantize_tick_swung_checked(&[], &[V::Fixed(F::U64, 170i128), V::Fixed(F::U64, 120i128), V::Fixed(F::U16, 1000i128), V::Fixed(F::U16, 500i128)], fault)) == V::Ok(Box::new(V::Tup(vec![V::Fixed(F::U64, 180i128), V::Fixed(F::U64, 1i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_quantize_swing_500_odd_step(fault: Fault) -> bool {
-    V::Bool(op_quantize_tick_swung_checked(&[], &[V::Fixed(F::U64, 170i128), V::Fixed(F::U64, 120i128), V::Fixed(F::U16, 1000i128), V::Fixed(F::U16, 500i128)], fault) == V::Ok(Box::new(V::Tup(vec![V::Fixed(F::U64, 180i128), V::Fixed(F::U64, 1i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_quantize_swing_500_odd_step(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_quantize_half_strength(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_quantize_half_strength(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_quantize_half_strength("quantize_tick_swung_checked", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_quantize_tick_swung_checked(&[], &[V::Fixed(F::U64, 140i128), V::Fixed(F::U64, 120i128), V::Fixed(F::U16, 500i128), V::Fixed(F::U16, 0i128)], fault)) == V::Ok(Box::new(V::Tup(vec![V::Fixed(F::U64, 130i128), V::Fixed(F::U64, 1i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_quantize_half_strength(fault: Fault) -> bool {
-    V::Bool(op_quantize_tick_swung_checked(&[], &[V::Fixed(F::U64, 140i128), V::Fixed(F::U64, 120i128), V::Fixed(F::U16, 500i128), V::Fixed(F::U16, 0i128)], fault) == V::Ok(Box::new(V::Tup(vec![V::Fixed(F::U64, 130i128), V::Fixed(F::U64, 1i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_quantize_half_strength(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_quantize_bad_swing_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_quantize_bad_swing_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_quantize_bad_swing_rejected("quantize_tick_swung_checked", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_quantize_tick_swung_checked(&[], &[V::Fixed(F::U64, 120i128), V::Fixed(F::U64, 120i128), V::Fixed(F::U16, 1000i128), V::Fixed(F::U16, 751i128)], fault)) == V::err_of(V::Name("INVALID_PARAMETER".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_quantize_bad_swing_rejected(fault: Fault) -> bool {
-    V::Bool(op_quantize_tick_swung_checked(&[], &[V::Fixed(F::U64, 120i128), V::Fixed(F::U64, 120i128), V::Fixed(F::U16, 1000i128), V::Fixed(F::U16, 751i128)], fault) == V::err_of(V::Name("INVALID_PARAMETER".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_quantize_bad_swing_rejected(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_quantize_u64_max_grid_idx_overflow_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_quantize_u64_max_grid_idx_overflow_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_quantize_u64_max_grid_idx_overflow_rejected("quantize_tick_swung_checked", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_quantize_tick_swung_checked(&[], &[V::Fixed(F::U64, 18446744073709551615i128), V::Fixed(F::U64, 1i128), V::Fixed(F::U16, 0i128), V::Fixed(F::U16, 750i128)], fault)) == V::err_of(V::Name("ARITHMETIC_OVERFLOW".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_quantize_u64_max_grid_idx_overflow_rejected(fault: Fault) -> bool {
-    V::Bool(op_quantize_tick_swung_checked(&[], &[V::Fixed(F::U64, 18446744073709551615i128), V::Fixed(F::U64, 1i128), V::Fixed(F::U16, 0i128), V::Fixed(F::U16, 750i128)], fault) == V::err_of(V::Name("ARITHMETIC_OVERFLOW".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_quantize_u64_max_grid_idx_overflow_rejected(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_split_clip_valid(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_split_clip_valid(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_split_clip_valid("split_clip_bounds", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_split_clip_bounds(&[], &[V::Fixed(F::U64, 480i128), V::Fixed(F::U64, 960i128), V::Fixed(F::U64, 120i128), V::Fixed(F::U64, 720i128)], fault)) == V::Ok(Box::new(V::Tup(vec![V::Fixed(F::U64, 240i128), V::Fixed(F::U64, 360i128)]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_split_clip_valid(fault: Fault) -> bool {
-    V::Bool(op_split_clip_bounds(&[], &[V::Fixed(F::U64, 480i128), V::Fixed(F::U64, 960i128), V::Fixed(F::U64, 120i128), V::Fixed(F::U64, 720i128)], fault) == V::Ok(Box::new(V::Tup(vec![V::Fixed(F::U64, 240i128), V::Fixed(F::U64, 360i128)])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_split_clip_valid(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_split_clip_at_start_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_split_clip_at_start_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_split_clip_at_start_rejected("split_clip_bounds", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_split_clip_bounds(&[], &[V::Fixed(F::U64, 480i128), V::Fixed(F::U64, 960i128), V::Fixed(F::U64, 0i128), V::Fixed(F::U64, 480i128)], fault)) == V::err_of(V::Name("INVALID_PARAMETER".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_split_clip_at_start_rejected(fault: Fault) -> bool {
-    V::Bool(op_split_clip_bounds(&[], &[V::Fixed(F::U64, 480i128), V::Fixed(F::U64, 960i128), V::Fixed(F::U64, 0i128), V::Fixed(F::U64, 480i128)], fault) == V::err_of(V::Name("INVALID_PARAMETER".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_split_clip_at_start_rejected(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_split_clip_at_end_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_split_clip_at_end_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_split_clip_at_end_rejected("split_clip_bounds", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_split_clip_bounds(&[], &[V::Fixed(F::U64, 480i128), V::Fixed(F::U64, 960i128), V::Fixed(F::U64, 0i128), V::Fixed(F::U64, 1440i128)], fault)) == V::err_of(V::Name("INVALID_PARAMETER".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_split_clip_at_end_rejected(fault: Fault) -> bool {
-    V::Bool(op_split_clip_bounds(&[], &[V::Fixed(F::U64, 480i128), V::Fixed(F::U64, 960i128), V::Fixed(F::U64, 0i128), V::Fixed(F::U64, 1440i128)], fault) == V::err_of(V::Name("INVALID_PARAMETER".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_split_clip_at_end_rejected(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_split_clip_zero_duration_rejected(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_split_clip_zero_duration_rejected(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_split_clip_zero_duration_rejected("split_clip_bounds", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_split_clip_bounds(&[], &[V::Fixed(F::U64, 480i128), V::Fixed(F::U64, 0i128), V::Fixed(F::U64, 0i128), V::Fixed(F::U64, 500i128)], fault)) == V::err_of(V::Name("INVALID_PARAMETER".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_split_clip_zero_duration_rejected(fault: Fault) -> bool {
-    V::Bool(op_split_clip_bounds(&[], &[V::Fixed(F::U64, 480i128), V::Fixed(F::U64, 0i128), V::Fixed(F::U64, 0i128), V::Fixed(F::U64, 500i128)], fault) == V::err_of(V::Name("INVALID_PARAMETER".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_split_clip_zero_duration_rejected(fault, ::std::option::Option::None, &completed).truthy()
 }
 
 const CLAIM_TICKS_TO_SAMPLES_MATCHES_MODEL_NAMES: &[&str] = &["ticks", "ppqn"];
@@ -2399,38 +3236,84 @@ fn claim_ticks_to_samples_matches_model_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_ticks_to_samples_matches_model_holds(env: &[V], fault: Fault) -> bool {
-    let b_ticks = env[0].clone();
-    let b_ppqn = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_ticks_to_sample_count(&[], &[b_ticks.clone(), b_ppqn.clone(), V::Fixed(F::U32, 12000i128), V::Fixed(F::U32, 48000i128)], fault) == model_ticks_to_samples_model(b_ticks.clone(), b_ppqn.clone(), V::Fixed(F::U32, 12000i128), V::Fixed(F::U32, 48000i128))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_ticks_to_samples_matches_model(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_ticks_to_samples_matches_model(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_ticks_to_samples_matches_model(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_ticks = env[0].clone();
+    let b_ppqn = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_ticks_to_samples_matches_model("ticks_to_sample_count", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_ticks_to_sample_count(&[], &[b_ticks.clone(), b_ppqn.clone(), V::Fixed(F::U32, 12000i128), V::Fixed(F::U32, 48000i128)], fault)) == model_ticks_to_samples_model(b_ticks.clone(), b_ppqn.clone(), V::Fixed(F::U32, 12000i128), V::Fixed(F::U32, 48000i128))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_ticks_to_samples_matches_model_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_ticks_to_samples_matches_model(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_ticks_to_samples_matches_model_holds(env: &[V], fault: Fault) -> bool {
+    claim_ticks_to_samples_matches_model_exh_case(env, fault).positive()
+}
+
+fn exh_ticks_to_samples_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_TICKS_TO_SAMPLES_MATCHES_MODEL_TYS, claim_ticks_to_samples_matches_model_admit, claim_ticks_to_samples_matches_model_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_TICKS_TO_SAMPLES_MATCHES_MODEL_TYS, claim_ticks_to_samples_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_ticks_to_samples_matches_model(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_ticks_to_samples_matches_model(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_ticks_to_samples_matches_model_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_ticks_to_samples_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/daw_timeline/ticks_to_samples_matches_model", CLAIM_TICKS_TO_SAMPLES_MATCHES_MODEL_TYS, claim_ticks_to_samples_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_ticks_to_samples_matches_model(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_ticks_to_samples_matches_model(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/daw_timeline/ticks_to_samples_matches_model", CLAIM_TICKS_TO_SAMPLES_MATCHES_MODEL_TYS, claim_ticks_to_samples_matches_model_admit, claim_ticks_to_samples_matches_model_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_ticks_to_samples_matches_model_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_ticks_to_samples_matches_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_ticks_to_samples_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/daw_timeline/ticks_to_samples_matches_model", CLAIM_TICKS_TO_SAMPLES_MATCHES_MODEL_TYS, claim_ticks_to_samples_matches_model_admit, claim_ticks_to_samples_matches_model_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/daw_timeline/ticks_to_samples_matches_model", CLAIM_TICKS_TO_SAMPLES_MATCHES_MODEL_TYS, claim_ticks_to_samples_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_ticks_to_samples_matches_model(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_ticks_to_samples_matches_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_ticks_to_samples_matches_model_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2446,37 +3329,83 @@ fn claim_ticks_to_samples_bpm_sweep_matches_model_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_ticks_to_samples_bpm_sweep_matches_model_holds(env: &[V], fault: Fault) -> bool {
-    let b_bpm_x100 = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_ticks_to_sample_count(&[], &[V::Fixed(F::U64, 960i128), V::Fixed(F::U16, 480i128), b_bpm_x100.clone(), V::Fixed(F::U32, 48000i128)], fault) == model_ticks_to_samples_model(V::Fixed(F::U64, 960i128), V::Fixed(F::U16, 480i128), b_bpm_x100.clone(), V::Fixed(F::U32, 48000i128))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_ticks_to_samples_bpm_sweep_matches_model(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_ticks_to_samples_bpm_sweep_matches_model(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_ticks_to_samples_bpm_sweep_matches_model(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_bpm_x100 = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_ticks_to_samples_bpm_sweep_matches_model("ticks_to_sample_count", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_ticks_to_sample_count(&[], &[V::Fixed(F::U64, 960i128), V::Fixed(F::U16, 480i128), b_bpm_x100.clone(), V::Fixed(F::U32, 48000i128)], fault)) == model_ticks_to_samples_model(V::Fixed(F::U64, 960i128), V::Fixed(F::U16, 480i128), b_bpm_x100.clone(), V::Fixed(F::U32, 48000i128))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_ticks_to_samples_bpm_sweep_matches_model_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_ticks_to_samples_bpm_sweep_matches_model(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_ticks_to_samples_bpm_sweep_matches_model_holds(env: &[V], fault: Fault) -> bool {
+    claim_ticks_to_samples_bpm_sweep_matches_model_exh_case(env, fault).positive()
+}
+
+fn exh_ticks_to_samples_bpm_sweep_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_TICKS_TO_SAMPLES_BPM_SWEEP_MATCHES_MODEL_TYS, claim_ticks_to_samples_bpm_sweep_matches_model_admit, claim_ticks_to_samples_bpm_sweep_matches_model_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_TICKS_TO_SAMPLES_BPM_SWEEP_MATCHES_MODEL_TYS, claim_ticks_to_samples_bpm_sweep_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_ticks_to_samples_bpm_sweep_matches_model(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_ticks_to_samples_bpm_sweep_matches_model(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_ticks_to_samples_bpm_sweep_matches_model_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_ticks_to_samples_bpm_sweep_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/daw_timeline/ticks_to_samples_bpm_sweep_matches_model", CLAIM_TICKS_TO_SAMPLES_BPM_SWEEP_MATCHES_MODEL_TYS, claim_ticks_to_samples_bpm_sweep_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_ticks_to_samples_bpm_sweep_matches_model(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_ticks_to_samples_bpm_sweep_matches_model(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/daw_timeline/ticks_to_samples_bpm_sweep_matches_model", CLAIM_TICKS_TO_SAMPLES_BPM_SWEEP_MATCHES_MODEL_TYS, claim_ticks_to_samples_bpm_sweep_matches_model_admit, claim_ticks_to_samples_bpm_sweep_matches_model_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_ticks_to_samples_bpm_sweep_matches_model_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_ticks_to_samples_bpm_sweep_matches_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_ticks_to_samples_bpm_sweep_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/daw_timeline/ticks_to_samples_bpm_sweep_matches_model", CLAIM_TICKS_TO_SAMPLES_BPM_SWEEP_MATCHES_MODEL_TYS, claim_ticks_to_samples_bpm_sweep_matches_model_admit, claim_ticks_to_samples_bpm_sweep_matches_model_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/daw_timeline/ticks_to_samples_bpm_sweep_matches_model", CLAIM_TICKS_TO_SAMPLES_BPM_SWEEP_MATCHES_MODEL_TYS, claim_ticks_to_samples_bpm_sweep_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_ticks_to_samples_bpm_sweep_matches_model(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_ticks_to_samples_bpm_sweep_matches_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_ticks_to_samples_bpm_sweep_matches_model_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2492,37 +3421,83 @@ fn claim_ticks_to_samples_rejects_bad_ppqn_admit(env: &[V]) -> bool {
     true && V::Bool(V::Bool(b_ppqn.clone() == V::Fixed(F::U16, 0i128)).truthy() || V::compare(&b_ppqn.clone(), &V::Fixed(F::U16, 32767i128), ">").truthy()).truthy()
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_ticks_to_samples_rejects_bad_ppqn_holds(env: &[V], fault: Fault) -> bool {
-    let b_ppqn = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_ticks_to_sample_count(&[], &[V::Fixed(F::U64, 480i128), b_ppqn.clone(), V::Fixed(F::U32, 12000i128), V::Fixed(F::U32, 48000i128)], fault) == V::err_of(V::Name("INVALID_PARAMETER".into()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_ticks_to_samples_rejects_bad_ppqn(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_ticks_to_samples_rejects_bad_ppqn(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_ticks_to_samples_rejects_bad_ppqn(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_ppqn = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_ticks_to_samples_rejects_bad_ppqn("ticks_to_sample_count", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_ticks_to_sample_count(&[], &[V::Fixed(F::U64, 480i128), b_ppqn.clone(), V::Fixed(F::U32, 12000i128), V::Fixed(F::U32, 48000i128)], fault)) == V::err_of(V::Name("INVALID_PARAMETER".into()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_ticks_to_samples_rejects_bad_ppqn_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_ticks_to_samples_rejects_bad_ppqn(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_ticks_to_samples_rejects_bad_ppqn_holds(env: &[V], fault: Fault) -> bool {
+    claim_ticks_to_samples_rejects_bad_ppqn_exh_case(env, fault).positive()
+}
+
+fn exh_ticks_to_samples_rejects_bad_ppqn_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_TICKS_TO_SAMPLES_REJECTS_BAD_PPQN_TYS, claim_ticks_to_samples_rejects_bad_ppqn_admit, claim_ticks_to_samples_rejects_bad_ppqn_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_TICKS_TO_SAMPLES_REJECTS_BAD_PPQN_TYS, claim_ticks_to_samples_rejects_bad_ppqn_admit, |env, case_fault| V::__warrant_d202_claim_eval_ticks_to_samples_rejects_bad_ppqn(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_ticks_to_samples_rejects_bad_ppqn(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_ticks_to_samples_rejects_bad_ppqn_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_ticks_to_samples_rejects_bad_ppqn_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/daw_timeline/ticks_to_samples_rejects_bad_ppqn", CLAIM_TICKS_TO_SAMPLES_REJECTS_BAD_PPQN_TYS, claim_ticks_to_samples_rejects_bad_ppqn_admit, |env, case_fault| V::__warrant_d202_claim_eval_ticks_to_samples_rejects_bad_ppqn(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_ticks_to_samples_rejects_bad_ppqn(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/daw_timeline/ticks_to_samples_rejects_bad_ppqn", CLAIM_TICKS_TO_SAMPLES_REJECTS_BAD_PPQN_TYS, claim_ticks_to_samples_rejects_bad_ppqn_admit, claim_ticks_to_samples_rejects_bad_ppqn_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_ticks_to_samples_rejects_bad_ppqn_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_ticks_to_samples_rejects_bad_ppqn(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_ticks_to_samples_rejects_bad_ppqn_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/daw_timeline/ticks_to_samples_rejects_bad_ppqn", CLAIM_TICKS_TO_SAMPLES_REJECTS_BAD_PPQN_TYS, claim_ticks_to_samples_rejects_bad_ppqn_admit, claim_ticks_to_samples_rejects_bad_ppqn_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/daw_timeline/ticks_to_samples_rejects_bad_ppqn", CLAIM_TICKS_TO_SAMPLES_REJECTS_BAD_PPQN_TYS, claim_ticks_to_samples_rejects_bad_ppqn_admit, |env, case_fault| V::__warrant_d202_claim_eval_ticks_to_samples_rejects_bad_ppqn(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_ticks_to_samples_rejects_bad_ppqn(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_ticks_to_samples_rejects_bad_ppqn_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2538,37 +3513,83 @@ fn claim_ticks_to_samples_rejects_bad_sr_admit(env: &[V]) -> bool {
     true && V::Bool(V::compare(&b_sr.clone(), &V::Fixed(F::U32, 8000i128), "<").truthy() || V::compare(&b_sr.clone(), &V::Fixed(F::U32, 384000i128), ">").truthy()).truthy()
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_ticks_to_samples_rejects_bad_sr_holds(env: &[V], fault: Fault) -> bool {
-    let b_sr = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_ticks_to_sample_count(&[], &[V::Fixed(F::U64, 480i128), V::Fixed(F::U16, 480i128), V::Fixed(F::U32, 12000i128), b_sr.clone()], fault) == V::err_of(V::Name("INVALID_PARAMETER".into()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_ticks_to_samples_rejects_bad_sr(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_ticks_to_samples_rejects_bad_sr(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_ticks_to_samples_rejects_bad_sr(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_sr = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_ticks_to_samples_rejects_bad_sr("ticks_to_sample_count", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_ticks_to_sample_count(&[], &[V::Fixed(F::U64, 480i128), V::Fixed(F::U16, 480i128), V::Fixed(F::U32, 12000i128), b_sr.clone()], fault)) == V::err_of(V::Name("INVALID_PARAMETER".into()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_ticks_to_samples_rejects_bad_sr_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_ticks_to_samples_rejects_bad_sr(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_ticks_to_samples_rejects_bad_sr_holds(env: &[V], fault: Fault) -> bool {
+    claim_ticks_to_samples_rejects_bad_sr_exh_case(env, fault).positive()
+}
+
+fn exh_ticks_to_samples_rejects_bad_sr_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_TICKS_TO_SAMPLES_REJECTS_BAD_SR_TYS, claim_ticks_to_samples_rejects_bad_sr_admit, claim_ticks_to_samples_rejects_bad_sr_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_TICKS_TO_SAMPLES_REJECTS_BAD_SR_TYS, claim_ticks_to_samples_rejects_bad_sr_admit, |env, case_fault| V::__warrant_d202_claim_eval_ticks_to_samples_rejects_bad_sr(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_ticks_to_samples_rejects_bad_sr(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_ticks_to_samples_rejects_bad_sr_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_ticks_to_samples_rejects_bad_sr_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/daw_timeline/ticks_to_samples_rejects_bad_sr", CLAIM_TICKS_TO_SAMPLES_REJECTS_BAD_SR_TYS, claim_ticks_to_samples_rejects_bad_sr_admit, |env, case_fault| V::__warrant_d202_claim_eval_ticks_to_samples_rejects_bad_sr(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_ticks_to_samples_rejects_bad_sr(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/daw_timeline/ticks_to_samples_rejects_bad_sr", CLAIM_TICKS_TO_SAMPLES_REJECTS_BAD_SR_TYS, claim_ticks_to_samples_rejects_bad_sr_admit, claim_ticks_to_samples_rejects_bad_sr_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_ticks_to_samples_rejects_bad_sr_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_ticks_to_samples_rejects_bad_sr(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_ticks_to_samples_rejects_bad_sr_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/daw_timeline/ticks_to_samples_rejects_bad_sr", CLAIM_TICKS_TO_SAMPLES_REJECTS_BAD_SR_TYS, claim_ticks_to_samples_rejects_bad_sr_admit, claim_ticks_to_samples_rejects_bad_sr_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/daw_timeline/ticks_to_samples_rejects_bad_sr", CLAIM_TICKS_TO_SAMPLES_REJECTS_BAD_SR_TYS, claim_ticks_to_samples_rejects_bad_sr_admit, |env, case_fault| V::__warrant_d202_claim_eval_ticks_to_samples_rejects_bad_sr(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_ticks_to_samples_rejects_bad_sr(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_ticks_to_samples_rejects_bad_sr_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2585,38 +3606,84 @@ fn claim_bar_beat_tick_all_sigs_match_model_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_bar_beat_tick_all_sigs_match_model_holds(env: &[V], fault: Fault) -> bool {
-    let b_num = env[0].clone();
-    let b_den = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_tick_to_bar_beat_tick(&[], &[V::Fixed(F::U64, 3840i128), V::Fixed(F::U16, 480i128), b_num.clone(), b_den.clone()], fault) == model_bar_beat_tick_model(V::Fixed(F::U64, 3840i128), V::Fixed(F::U16, 480i128), b_num.clone(), b_den.clone())).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_bar_beat_tick_all_sigs_match_model(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_bar_beat_tick_all_sigs_match_model(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_bar_beat_tick_all_sigs_match_model(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_num = env[0].clone();
+    let b_den = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_bar_beat_tick_all_sigs_match_model("tick_to_bar_beat_tick", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_tick_to_bar_beat_tick(&[], &[V::Fixed(F::U64, 3840i128), V::Fixed(F::U16, 480i128), b_num.clone(), b_den.clone()], fault)) == model_bar_beat_tick_model(V::Fixed(F::U64, 3840i128), V::Fixed(F::U16, 480i128), b_num.clone(), b_den.clone())))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_bar_beat_tick_all_sigs_match_model_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_bar_beat_tick_all_sigs_match_model(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_bar_beat_tick_all_sigs_match_model_holds(env: &[V], fault: Fault) -> bool {
+    claim_bar_beat_tick_all_sigs_match_model_exh_case(env, fault).positive()
+}
+
+fn exh_bar_beat_tick_all_sigs_match_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_BAR_BEAT_TICK_ALL_SIGS_MATCH_MODEL_TYS, claim_bar_beat_tick_all_sigs_match_model_admit, claim_bar_beat_tick_all_sigs_match_model_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_BAR_BEAT_TICK_ALL_SIGS_MATCH_MODEL_TYS, claim_bar_beat_tick_all_sigs_match_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_bar_beat_tick_all_sigs_match_model(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_bar_beat_tick_all_sigs_match_model(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_bar_beat_tick_all_sigs_match_model_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_bar_beat_tick_all_sigs_match_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/daw_timeline/bar_beat_tick_all_sigs_match_model", CLAIM_BAR_BEAT_TICK_ALL_SIGS_MATCH_MODEL_TYS, claim_bar_beat_tick_all_sigs_match_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_bar_beat_tick_all_sigs_match_model(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_bar_beat_tick_all_sigs_match_model(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/daw_timeline/bar_beat_tick_all_sigs_match_model", CLAIM_BAR_BEAT_TICK_ALL_SIGS_MATCH_MODEL_TYS, claim_bar_beat_tick_all_sigs_match_model_admit, claim_bar_beat_tick_all_sigs_match_model_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_bar_beat_tick_all_sigs_match_model_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_bar_beat_tick_all_sigs_match_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_bar_beat_tick_all_sigs_match_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/daw_timeline/bar_beat_tick_all_sigs_match_model", CLAIM_BAR_BEAT_TICK_ALL_SIGS_MATCH_MODEL_TYS, claim_bar_beat_tick_all_sigs_match_model_admit, claim_bar_beat_tick_all_sigs_match_model_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/daw_timeline/bar_beat_tick_all_sigs_match_model", CLAIM_BAR_BEAT_TICK_ALL_SIGS_MATCH_MODEL_TYS, claim_bar_beat_tick_all_sigs_match_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_bar_beat_tick_all_sigs_match_model(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_bar_beat_tick_all_sigs_match_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_bar_beat_tick_all_sigs_match_model_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2633,38 +3700,84 @@ fn claim_bar_beat_tick_ticks_match_model_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_bar_beat_tick_ticks_match_model_holds(env: &[V], fault: Fault) -> bool {
-    let b_t = env[0].clone();
-    let b_num = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_tick_to_bar_beat_tick(&[], &[b_t.clone(), V::Fixed(F::U16, 480i128), b_num.clone(), V::Fixed(F::U8, 4i128)], fault) == model_bar_beat_tick_model(b_t.clone(), V::Fixed(F::U16, 480i128), b_num.clone(), V::Fixed(F::U8, 4i128))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_bar_beat_tick_ticks_match_model(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_bar_beat_tick_ticks_match_model(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_bar_beat_tick_ticks_match_model(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_t = env[0].clone();
+    let b_num = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_bar_beat_tick_ticks_match_model("tick_to_bar_beat_tick", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_tick_to_bar_beat_tick(&[], &[b_t.clone(), V::Fixed(F::U16, 480i128), b_num.clone(), V::Fixed(F::U8, 4i128)], fault)) == model_bar_beat_tick_model(b_t.clone(), V::Fixed(F::U16, 480i128), b_num.clone(), V::Fixed(F::U8, 4i128))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_bar_beat_tick_ticks_match_model_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_bar_beat_tick_ticks_match_model(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_bar_beat_tick_ticks_match_model_holds(env: &[V], fault: Fault) -> bool {
+    claim_bar_beat_tick_ticks_match_model_exh_case(env, fault).positive()
+}
+
+fn exh_bar_beat_tick_ticks_match_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_BAR_BEAT_TICK_TICKS_MATCH_MODEL_TYS, claim_bar_beat_tick_ticks_match_model_admit, claim_bar_beat_tick_ticks_match_model_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_BAR_BEAT_TICK_TICKS_MATCH_MODEL_TYS, claim_bar_beat_tick_ticks_match_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_bar_beat_tick_ticks_match_model(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_bar_beat_tick_ticks_match_model(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_bar_beat_tick_ticks_match_model_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_bar_beat_tick_ticks_match_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/daw_timeline/bar_beat_tick_ticks_match_model", CLAIM_BAR_BEAT_TICK_TICKS_MATCH_MODEL_TYS, claim_bar_beat_tick_ticks_match_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_bar_beat_tick_ticks_match_model(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_bar_beat_tick_ticks_match_model(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/daw_timeline/bar_beat_tick_ticks_match_model", CLAIM_BAR_BEAT_TICK_TICKS_MATCH_MODEL_TYS, claim_bar_beat_tick_ticks_match_model_admit, claim_bar_beat_tick_ticks_match_model_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_bar_beat_tick_ticks_match_model_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_bar_beat_tick_ticks_match_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_bar_beat_tick_ticks_match_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/daw_timeline/bar_beat_tick_ticks_match_model", CLAIM_BAR_BEAT_TICK_TICKS_MATCH_MODEL_TYS, claim_bar_beat_tick_ticks_match_model_admit, claim_bar_beat_tick_ticks_match_model_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/daw_timeline/bar_beat_tick_ticks_match_model", CLAIM_BAR_BEAT_TICK_TICKS_MATCH_MODEL_TYS, claim_bar_beat_tick_ticks_match_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_bar_beat_tick_ticks_match_model(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_bar_beat_tick_ticks_match_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_bar_beat_tick_ticks_match_model_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2680,37 +3793,83 @@ fn claim_bar_beat_tick_rejects_bad_ppqn_admit(env: &[V]) -> bool {
     true && V::Bool(V::Bool(b_ppqn.clone() == V::Fixed(F::U16, 0i128)).truthy() || V::compare(&b_ppqn.clone(), &V::Fixed(F::U16, 32767i128), ">").truthy()).truthy()
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_bar_beat_tick_rejects_bad_ppqn_holds(env: &[V], fault: Fault) -> bool {
-    let b_ppqn = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_tick_to_bar_beat_tick(&[], &[V::Fixed(F::U64, 0i128), b_ppqn.clone(), V::Fixed(F::U8, 4i128), V::Fixed(F::U8, 4i128)], fault) == V::err_of(V::Name("INVALID_PARAMETER".into()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_bar_beat_tick_rejects_bad_ppqn(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_bar_beat_tick_rejects_bad_ppqn(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_bar_beat_tick_rejects_bad_ppqn(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_ppqn = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_bar_beat_tick_rejects_bad_ppqn("tick_to_bar_beat_tick", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_tick_to_bar_beat_tick(&[], &[V::Fixed(F::U64, 0i128), b_ppqn.clone(), V::Fixed(F::U8, 4i128), V::Fixed(F::U8, 4i128)], fault)) == V::err_of(V::Name("INVALID_PARAMETER".into()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_bar_beat_tick_rejects_bad_ppqn_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_bar_beat_tick_rejects_bad_ppqn(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_bar_beat_tick_rejects_bad_ppqn_holds(env: &[V], fault: Fault) -> bool {
+    claim_bar_beat_tick_rejects_bad_ppqn_exh_case(env, fault).positive()
+}
+
+fn exh_bar_beat_tick_rejects_bad_ppqn_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_BAR_BEAT_TICK_REJECTS_BAD_PPQN_TYS, claim_bar_beat_tick_rejects_bad_ppqn_admit, claim_bar_beat_tick_rejects_bad_ppqn_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_BAR_BEAT_TICK_REJECTS_BAD_PPQN_TYS, claim_bar_beat_tick_rejects_bad_ppqn_admit, |env, case_fault| V::__warrant_d202_claim_eval_bar_beat_tick_rejects_bad_ppqn(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_bar_beat_tick_rejects_bad_ppqn(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_bar_beat_tick_rejects_bad_ppqn_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_bar_beat_tick_rejects_bad_ppqn_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/daw_timeline/bar_beat_tick_rejects_bad_ppqn", CLAIM_BAR_BEAT_TICK_REJECTS_BAD_PPQN_TYS, claim_bar_beat_tick_rejects_bad_ppqn_admit, |env, case_fault| V::__warrant_d202_claim_eval_bar_beat_tick_rejects_bad_ppqn(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_bar_beat_tick_rejects_bad_ppqn(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/daw_timeline/bar_beat_tick_rejects_bad_ppqn", CLAIM_BAR_BEAT_TICK_REJECTS_BAD_PPQN_TYS, claim_bar_beat_tick_rejects_bad_ppqn_admit, claim_bar_beat_tick_rejects_bad_ppqn_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_bar_beat_tick_rejects_bad_ppqn_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_bar_beat_tick_rejects_bad_ppqn(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_bar_beat_tick_rejects_bad_ppqn_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/daw_timeline/bar_beat_tick_rejects_bad_ppqn", CLAIM_BAR_BEAT_TICK_REJECTS_BAD_PPQN_TYS, claim_bar_beat_tick_rejects_bad_ppqn_admit, claim_bar_beat_tick_rejects_bad_ppqn_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/daw_timeline/bar_beat_tick_rejects_bad_ppqn", CLAIM_BAR_BEAT_TICK_REJECTS_BAD_PPQN_TYS, claim_bar_beat_tick_rejects_bad_ppqn_admit, |env, case_fault| V::__warrant_d202_claim_eval_bar_beat_tick_rejects_bad_ppqn(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_bar_beat_tick_rejects_bad_ppqn(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_bar_beat_tick_rejects_bad_ppqn_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2727,38 +3886,84 @@ fn claim_tala_step_all_matras_match_model_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_tala_step_all_matras_match_model_holds(env: &[V], fault: Fault) -> bool {
-    let b_t = env[0].clone();
-    let b_matras = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_tala_position_at_tick(&[], &[b_t.clone(), V::Fixed(F::U64, 480i128), b_matras.clone()], fault) == model_tala_step_model(b_t.clone(), V::Fixed(F::U64, 480i128), b_matras.clone())).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_tala_step_all_matras_match_model(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_tala_step_all_matras_match_model(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_tala_step_all_matras_match_model(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_t = env[0].clone();
+    let b_matras = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_tala_step_all_matras_match_model("tala_position_at_tick", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_tala_position_at_tick(&[], &[b_t.clone(), V::Fixed(F::U64, 480i128), b_matras.clone()], fault)) == model_tala_step_model(b_t.clone(), V::Fixed(F::U64, 480i128), b_matras.clone())))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_tala_step_all_matras_match_model_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_tala_step_all_matras_match_model(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_tala_step_all_matras_match_model_holds(env: &[V], fault: Fault) -> bool {
+    claim_tala_step_all_matras_match_model_exh_case(env, fault).positive()
+}
+
+fn exh_tala_step_all_matras_match_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_TALA_STEP_ALL_MATRAS_MATCH_MODEL_TYS, claim_tala_step_all_matras_match_model_admit, claim_tala_step_all_matras_match_model_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_TALA_STEP_ALL_MATRAS_MATCH_MODEL_TYS, claim_tala_step_all_matras_match_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_tala_step_all_matras_match_model(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_tala_step_all_matras_match_model(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_tala_step_all_matras_match_model_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_tala_step_all_matras_match_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/daw_timeline/tala_step_all_matras_match_model", CLAIM_TALA_STEP_ALL_MATRAS_MATCH_MODEL_TYS, claim_tala_step_all_matras_match_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_tala_step_all_matras_match_model(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_tala_step_all_matras_match_model(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/daw_timeline/tala_step_all_matras_match_model", CLAIM_TALA_STEP_ALL_MATRAS_MATCH_MODEL_TYS, claim_tala_step_all_matras_match_model_admit, claim_tala_step_all_matras_match_model_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_tala_step_all_matras_match_model_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_tala_step_all_matras_match_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_tala_step_all_matras_match_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/daw_timeline/tala_step_all_matras_match_model", CLAIM_TALA_STEP_ALL_MATRAS_MATCH_MODEL_TYS, claim_tala_step_all_matras_match_model_admit, claim_tala_step_all_matras_match_model_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/daw_timeline/tala_step_all_matras_match_model", CLAIM_TALA_STEP_ALL_MATRAS_MATCH_MODEL_TYS, claim_tala_step_all_matras_match_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_tala_step_all_matras_match_model(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_tala_step_all_matras_match_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_tala_step_all_matras_match_model_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2774,37 +3979,83 @@ fn claim_tala_step_rejects_zero_matra_ticks_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_tala_step_rejects_zero_matra_ticks_holds(env: &[V], fault: Fault) -> bool {
-    let b_matras = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_tala_position_at_tick(&[], &[V::Fixed(F::U64, 480i128), V::Fixed(F::U64, 0i128), b_matras.clone()], fault) == V::err_of(V::Name("INVALID_PARAMETER".into()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_tala_step_rejects_zero_matra_ticks(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_tala_step_rejects_zero_matra_ticks(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_tala_step_rejects_zero_matra_ticks(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_matras = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_tala_step_rejects_zero_matra_ticks("tala_position_at_tick", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_tala_position_at_tick(&[], &[V::Fixed(F::U64, 480i128), V::Fixed(F::U64, 0i128), b_matras.clone()], fault)) == V::err_of(V::Name("INVALID_PARAMETER".into()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_tala_step_rejects_zero_matra_ticks_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_tala_step_rejects_zero_matra_ticks(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_tala_step_rejects_zero_matra_ticks_holds(env: &[V], fault: Fault) -> bool {
+    claim_tala_step_rejects_zero_matra_ticks_exh_case(env, fault).positive()
+}
+
+fn exh_tala_step_rejects_zero_matra_ticks_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_TALA_STEP_REJECTS_ZERO_MATRA_TICKS_TYS, claim_tala_step_rejects_zero_matra_ticks_admit, claim_tala_step_rejects_zero_matra_ticks_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_TALA_STEP_REJECTS_ZERO_MATRA_TICKS_TYS, claim_tala_step_rejects_zero_matra_ticks_admit, |env, case_fault| V::__warrant_d202_claim_eval_tala_step_rejects_zero_matra_ticks(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_tala_step_rejects_zero_matra_ticks(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_tala_step_rejects_zero_matra_ticks_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_tala_step_rejects_zero_matra_ticks_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/daw_timeline/tala_step_rejects_zero_matra_ticks", CLAIM_TALA_STEP_REJECTS_ZERO_MATRA_TICKS_TYS, claim_tala_step_rejects_zero_matra_ticks_admit, |env, case_fault| V::__warrant_d202_claim_eval_tala_step_rejects_zero_matra_ticks(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_tala_step_rejects_zero_matra_ticks(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/daw_timeline/tala_step_rejects_zero_matra_ticks", CLAIM_TALA_STEP_REJECTS_ZERO_MATRA_TICKS_TYS, claim_tala_step_rejects_zero_matra_ticks_admit, claim_tala_step_rejects_zero_matra_ticks_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_tala_step_rejects_zero_matra_ticks_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_tala_step_rejects_zero_matra_ticks(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_tala_step_rejects_zero_matra_ticks_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/daw_timeline/tala_step_rejects_zero_matra_ticks", CLAIM_TALA_STEP_REJECTS_ZERO_MATRA_TICKS_TYS, claim_tala_step_rejects_zero_matra_ticks_admit, claim_tala_step_rejects_zero_matra_ticks_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/daw_timeline/tala_step_rejects_zero_matra_ticks", CLAIM_TALA_STEP_REJECTS_ZERO_MATRA_TICKS_TYS, claim_tala_step_rejects_zero_matra_ticks_admit, |env, case_fault| V::__warrant_d202_claim_eval_tala_step_rejects_zero_matra_ticks(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_tala_step_rejects_zero_matra_ticks(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_tala_step_rejects_zero_matra_ticks_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2821,38 +4072,84 @@ fn claim_quantize_swung_matches_model_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_quantize_swung_matches_model_holds(env: &[V], fault: Fault) -> bool {
-    let b_t = env[0].clone();
-    let b_swing = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_quantize_tick_swung_checked(&[], &[b_t.clone(), V::Fixed(F::U64, 120i128), V::Fixed(F::U16, 1000i128), b_swing.clone()], fault) == model_quantize_swung_model(b_t.clone(), V::Fixed(F::U64, 120i128), V::Fixed(F::U16, 1000i128), b_swing.clone())).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_quantize_swung_matches_model(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_quantize_swung_matches_model(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_quantize_swung_matches_model(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_t = env[0].clone();
+    let b_swing = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_quantize_swung_matches_model("quantize_tick_swung_checked", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_quantize_tick_swung_checked(&[], &[b_t.clone(), V::Fixed(F::U64, 120i128), V::Fixed(F::U16, 1000i128), b_swing.clone()], fault)) == model_quantize_swung_model(b_t.clone(), V::Fixed(F::U64, 120i128), V::Fixed(F::U16, 1000i128), b_swing.clone())))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_quantize_swung_matches_model_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_quantize_swung_matches_model(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_quantize_swung_matches_model_holds(env: &[V], fault: Fault) -> bool {
+    claim_quantize_swung_matches_model_exh_case(env, fault).positive()
+}
+
+fn exh_quantize_swung_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_QUANTIZE_SWUNG_MATCHES_MODEL_TYS, claim_quantize_swung_matches_model_admit, claim_quantize_swung_matches_model_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_QUANTIZE_SWUNG_MATCHES_MODEL_TYS, claim_quantize_swung_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_quantize_swung_matches_model(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_quantize_swung_matches_model(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_quantize_swung_matches_model_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_quantize_swung_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/daw_timeline/quantize_swung_matches_model", CLAIM_QUANTIZE_SWUNG_MATCHES_MODEL_TYS, claim_quantize_swung_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_quantize_swung_matches_model(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_quantize_swung_matches_model(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/daw_timeline/quantize_swung_matches_model", CLAIM_QUANTIZE_SWUNG_MATCHES_MODEL_TYS, claim_quantize_swung_matches_model_admit, claim_quantize_swung_matches_model_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_quantize_swung_matches_model_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_quantize_swung_matches_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_quantize_swung_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/daw_timeline/quantize_swung_matches_model", CLAIM_QUANTIZE_SWUNG_MATCHES_MODEL_TYS, claim_quantize_swung_matches_model_admit, claim_quantize_swung_matches_model_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/daw_timeline/quantize_swung_matches_model", CLAIM_QUANTIZE_SWUNG_MATCHES_MODEL_TYS, claim_quantize_swung_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_quantize_swung_matches_model(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_quantize_swung_matches_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_quantize_swung_matches_model_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2869,38 +4166,84 @@ fn claim_quantize_strength_sweep_matches_model_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_quantize_strength_sweep_matches_model_holds(env: &[V], fault: Fault) -> bool {
-    let b_t = env[0].clone();
-    let b_strength = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_quantize_tick_swung_checked(&[], &[b_t.clone(), V::Fixed(F::U64, 120i128), b_strength.clone(), V::Fixed(F::U16, 333i128)], fault) == model_quantize_swung_model(b_t.clone(), V::Fixed(F::U64, 120i128), b_strength.clone(), V::Fixed(F::U16, 333i128))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_quantize_strength_sweep_matches_model(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_quantize_strength_sweep_matches_model(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_quantize_strength_sweep_matches_model(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_t = env[0].clone();
+    let b_strength = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_quantize_strength_sweep_matches_model("quantize_tick_swung_checked", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_quantize_tick_swung_checked(&[], &[b_t.clone(), V::Fixed(F::U64, 120i128), b_strength.clone(), V::Fixed(F::U16, 333i128)], fault)) == model_quantize_swung_model(b_t.clone(), V::Fixed(F::U64, 120i128), b_strength.clone(), V::Fixed(F::U16, 333i128))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_quantize_strength_sweep_matches_model_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_quantize_strength_sweep_matches_model(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_quantize_strength_sweep_matches_model_holds(env: &[V], fault: Fault) -> bool {
+    claim_quantize_strength_sweep_matches_model_exh_case(env, fault).positive()
+}
+
+fn exh_quantize_strength_sweep_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_QUANTIZE_STRENGTH_SWEEP_MATCHES_MODEL_TYS, claim_quantize_strength_sweep_matches_model_admit, claim_quantize_strength_sweep_matches_model_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_QUANTIZE_STRENGTH_SWEEP_MATCHES_MODEL_TYS, claim_quantize_strength_sweep_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_quantize_strength_sweep_matches_model(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_quantize_strength_sweep_matches_model(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_quantize_strength_sweep_matches_model_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_quantize_strength_sweep_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/daw_timeline/quantize_strength_sweep_matches_model", CLAIM_QUANTIZE_STRENGTH_SWEEP_MATCHES_MODEL_TYS, claim_quantize_strength_sweep_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_quantize_strength_sweep_matches_model(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_quantize_strength_sweep_matches_model(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/daw_timeline/quantize_strength_sweep_matches_model", CLAIM_QUANTIZE_STRENGTH_SWEEP_MATCHES_MODEL_TYS, claim_quantize_strength_sweep_matches_model_admit, claim_quantize_strength_sweep_matches_model_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_quantize_strength_sweep_matches_model_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_quantize_strength_sweep_matches_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_quantize_strength_sweep_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/daw_timeline/quantize_strength_sweep_matches_model", CLAIM_QUANTIZE_STRENGTH_SWEEP_MATCHES_MODEL_TYS, claim_quantize_strength_sweep_matches_model_admit, claim_quantize_strength_sweep_matches_model_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/daw_timeline/quantize_strength_sweep_matches_model", CLAIM_QUANTIZE_STRENGTH_SWEEP_MATCHES_MODEL_TYS, claim_quantize_strength_sweep_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_quantize_strength_sweep_matches_model(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_quantize_strength_sweep_matches_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_quantize_strength_sweep_matches_model_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2916,37 +4259,83 @@ fn claim_quantize_rejects_zero_grid_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_quantize_rejects_zero_grid_holds(env: &[V], fault: Fault) -> bool {
-    let b_t = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_quantize_tick_swung_checked(&[], &[b_t.clone(), V::Fixed(F::U64, 0i128), V::Fixed(F::U16, 1000i128), V::Fixed(F::U16, 0i128)], fault) == V::err_of(V::Name("INVALID_PARAMETER".into()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_quantize_rejects_zero_grid(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_quantize_rejects_zero_grid(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_quantize_rejects_zero_grid(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_t = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_quantize_rejects_zero_grid("quantize_tick_swung_checked", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_quantize_tick_swung_checked(&[], &[b_t.clone(), V::Fixed(F::U64, 0i128), V::Fixed(F::U16, 1000i128), V::Fixed(F::U16, 0i128)], fault)) == V::err_of(V::Name("INVALID_PARAMETER".into()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_quantize_rejects_zero_grid_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_quantize_rejects_zero_grid(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_quantize_rejects_zero_grid_holds(env: &[V], fault: Fault) -> bool {
+    claim_quantize_rejects_zero_grid_exh_case(env, fault).positive()
+}
+
+fn exh_quantize_rejects_zero_grid_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_QUANTIZE_REJECTS_ZERO_GRID_TYS, claim_quantize_rejects_zero_grid_admit, claim_quantize_rejects_zero_grid_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_QUANTIZE_REJECTS_ZERO_GRID_TYS, claim_quantize_rejects_zero_grid_admit, |env, case_fault| V::__warrant_d202_claim_eval_quantize_rejects_zero_grid(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_quantize_rejects_zero_grid(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_quantize_rejects_zero_grid_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_quantize_rejects_zero_grid_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/daw_timeline/quantize_rejects_zero_grid", CLAIM_QUANTIZE_REJECTS_ZERO_GRID_TYS, claim_quantize_rejects_zero_grid_admit, |env, case_fault| V::__warrant_d202_claim_eval_quantize_rejects_zero_grid(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_quantize_rejects_zero_grid(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/daw_timeline/quantize_rejects_zero_grid", CLAIM_QUANTIZE_REJECTS_ZERO_GRID_TYS, claim_quantize_rejects_zero_grid_admit, claim_quantize_rejects_zero_grid_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_quantize_rejects_zero_grid_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_quantize_rejects_zero_grid(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_quantize_rejects_zero_grid_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/daw_timeline/quantize_rejects_zero_grid", CLAIM_QUANTIZE_REJECTS_ZERO_GRID_TYS, claim_quantize_rejects_zero_grid_admit, claim_quantize_rejects_zero_grid_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/daw_timeline/quantize_rejects_zero_grid", CLAIM_QUANTIZE_REJECTS_ZERO_GRID_TYS, claim_quantize_rejects_zero_grid_admit, |env, case_fault| V::__warrant_d202_claim_eval_quantize_rejects_zero_grid(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_quantize_rejects_zero_grid(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_quantize_rejects_zero_grid_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2963,38 +4352,84 @@ fn claim_split_clip_matches_model_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_split_clip_matches_model_holds(env: &[V], fault: Fault) -> bool {
-    let b_dur = env[0].clone();
-    let b_split = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_split_clip_bounds(&[], &[V::Fixed(F::U64, 100i128), V::widen(F::U64, &b_dur.clone()), V::Fixed(F::U64, 50i128), V::arith(&V::Fixed(F::U64, 100i128), &V::widen(F::U64, &b_split.clone()), '+')], fault) == model_split_clip_bounds_model(V::Fixed(F::U64, 100i128), V::widen(F::U64, &b_dur.clone()), V::Fixed(F::U64, 50i128), V::arith(&V::Fixed(F::U64, 100i128), &V::widen(F::U64, &b_split.clone()), '+'))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_split_clip_matches_model(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_split_clip_matches_model(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_split_clip_matches_model(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_dur = env[0].clone();
+    let b_split = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_split_clip_matches_model("split_clip_bounds", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_split_clip_bounds(&[], &[V::Fixed(F::U64, 100i128), V::widen(F::U64, &b_dur.clone()), V::Fixed(F::U64, 50i128), V::arith(&V::Fixed(F::U64, 100i128), &V::widen(F::U64, &b_split.clone()), '+')], fault)) == model_split_clip_bounds_model(V::Fixed(F::U64, 100i128), V::widen(F::U64, &b_dur.clone()), V::Fixed(F::U64, 50i128), V::arith(&V::Fixed(F::U64, 100i128), &V::widen(F::U64, &b_split.clone()), '+'))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_split_clip_matches_model_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_split_clip_matches_model(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_split_clip_matches_model_holds(env: &[V], fault: Fault) -> bool {
+    claim_split_clip_matches_model_exh_case(env, fault).positive()
+}
+
+fn exh_split_clip_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_SPLIT_CLIP_MATCHES_MODEL_TYS, claim_split_clip_matches_model_admit, claim_split_clip_matches_model_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_SPLIT_CLIP_MATCHES_MODEL_TYS, claim_split_clip_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_split_clip_matches_model(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_split_clip_matches_model(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_split_clip_matches_model_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_split_clip_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/daw_timeline/split_clip_matches_model", CLAIM_SPLIT_CLIP_MATCHES_MODEL_TYS, claim_split_clip_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_split_clip_matches_model(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_split_clip_matches_model(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/daw_timeline/split_clip_matches_model", CLAIM_SPLIT_CLIP_MATCHES_MODEL_TYS, claim_split_clip_matches_model_admit, claim_split_clip_matches_model_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_split_clip_matches_model_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_split_clip_matches_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_split_clip_matches_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/daw_timeline/split_clip_matches_model", CLAIM_SPLIT_CLIP_MATCHES_MODEL_TYS, claim_split_clip_matches_model_admit, claim_split_clip_matches_model_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/daw_timeline/split_clip_matches_model", CLAIM_SPLIT_CLIP_MATCHES_MODEL_TYS, claim_split_clip_matches_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_split_clip_matches_model(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_split_clip_matches_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_split_clip_matches_model_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -3011,38 +4446,84 @@ fn claim_split_clip_rejects_zero_duration_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_split_clip_rejects_zero_duration_holds(env: &[V], fault: Fault) -> bool {
-    let b_start = env[0].clone();
-    let b_split = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_split_clip_bounds(&[], &[V::widen(F::U64, &b_start.clone()), V::Fixed(F::U64, 0i128), V::Fixed(F::U64, 0i128), V::widen(F::U64, &b_split.clone())], fault) == V::err_of(V::Name("INVALID_PARAMETER".into()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_split_clip_rejects_zero_duration(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_split_clip_rejects_zero_duration(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_split_clip_rejects_zero_duration(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_start = env[0].clone();
+    let b_split = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_split_clip_rejects_zero_duration("split_clip_bounds", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_split_clip_bounds(&[], &[V::widen(F::U64, &b_start.clone()), V::Fixed(F::U64, 0i128), V::Fixed(F::U64, 0i128), V::widen(F::U64, &b_split.clone())], fault)) == V::err_of(V::Name("INVALID_PARAMETER".into()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_split_clip_rejects_zero_duration_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_split_clip_rejects_zero_duration(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_split_clip_rejects_zero_duration_holds(env: &[V], fault: Fault) -> bool {
+    claim_split_clip_rejects_zero_duration_exh_case(env, fault).positive()
+}
+
+fn exh_split_clip_rejects_zero_duration_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_SPLIT_CLIP_REJECTS_ZERO_DURATION_TYS, claim_split_clip_rejects_zero_duration_admit, claim_split_clip_rejects_zero_duration_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_SPLIT_CLIP_REJECTS_ZERO_DURATION_TYS, claim_split_clip_rejects_zero_duration_admit, |env, case_fault| V::__warrant_d202_claim_eval_split_clip_rejects_zero_duration(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_split_clip_rejects_zero_duration(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_split_clip_rejects_zero_duration_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_split_clip_rejects_zero_duration_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/daw_timeline/split_clip_rejects_zero_duration", CLAIM_SPLIT_CLIP_REJECTS_ZERO_DURATION_TYS, claim_split_clip_rejects_zero_duration_admit, |env, case_fault| V::__warrant_d202_claim_eval_split_clip_rejects_zero_duration(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_split_clip_rejects_zero_duration(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/daw_timeline/split_clip_rejects_zero_duration", CLAIM_SPLIT_CLIP_REJECTS_ZERO_DURATION_TYS, claim_split_clip_rejects_zero_duration_admit, claim_split_clip_rejects_zero_duration_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_split_clip_rejects_zero_duration_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_split_clip_rejects_zero_duration(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_split_clip_rejects_zero_duration_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/daw_timeline/split_clip_rejects_zero_duration", CLAIM_SPLIT_CLIP_REJECTS_ZERO_DURATION_TYS, claim_split_clip_rejects_zero_duration_admit, claim_split_clip_rejects_zero_duration_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/daw_timeline/split_clip_rejects_zero_duration", CLAIM_SPLIT_CLIP_REJECTS_ZERO_DURATION_TYS, claim_split_clip_rejects_zero_duration_admit, |env, case_fault| V::__warrant_d202_claim_eval_split_clip_rejects_zero_duration(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_split_clip_rejects_zero_duration(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_split_clip_rejects_zero_duration_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -3200,276 +4681,484 @@ fn op_split_clip_bounds(_w: &[u64], args: &[V], fault: Fault) -> V {
     }
 }
 
-fn neg_ex_ticks_to_samples_quarter_120bpm_48k(fault: Fault) -> Verdict {
-    example_verdict(example_ticks_to_samples_quarter_120bpm_48k(fault))
+fn neg_ex_ticks_to_samples_quarter_120bpm_48k(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_ticks_to_samples_quarter_120bpm_48k(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_ticks_to_samples_zero_ppqn_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_ticks_to_samples_zero_ppqn_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_ticks_to_samples_low_bpm_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_ticks_to_samples_low_bpm_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_ticks_to_samples_high_bpm_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_ticks_to_samples_high_bpm_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_ticks_to_samples_low_sr_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_ticks_to_samples_low_sr_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_ticks_to_samples_overflow_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_ticks_to_samples_overflow_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_bar_beat_tick_origin_4_4(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_bar_beat_tick_origin_4_4(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_bar_beat_tick_bar2_beat3(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_bar_beat_tick_bar2_beat3(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_bar_beat_tick_7_8_bar2(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_bar_beat_tick_7_8_bar2(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_bar_beat_tick_bad_den_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_bar_beat_tick_bad_den_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_bar_beat_tick_zero_tpb_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_bar_beat_tick_zero_tpb_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_bar_beat_tick_u64_max_bar_overflow_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_bar_beat_tick_u64_max_bar_overflow_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_tala_teental_sam(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_tala_teental_sam(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_tala_teental_khali_matra9(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_tala_teental_khali_matra9(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_tala_jhaptaal_avartan2(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_tala_jhaptaal_avartan2(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_tala_zero_matra_ticks_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_tala_zero_matra_ticks_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_tala_u64_max_avartan_overflow_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_tala_u64_max_avartan_overflow_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_quantize_straight_full_strength(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_quantize_straight_full_strength(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_quantize_swing_500_odd_step(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_quantize_swing_500_odd_step(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_quantize_half_strength(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_quantize_half_strength(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_quantize_bad_swing_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_quantize_bad_swing_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_quantize_u64_max_grid_idx_overflow_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_quantize_u64_max_grid_idx_overflow_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_split_clip_valid(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_split_clip_valid(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
+}
+
+fn neg_ex_split_clip_at_start_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_split_clip_at_start_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_ticks_to_samples_zero_ppqn_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_ticks_to_samples_zero_ppqn_rejected(fault))
+fn neg_ex_split_clip_at_end_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_split_clip_at_end_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_ticks_to_samples_low_bpm_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_ticks_to_samples_low_bpm_rejected(fault))
+fn neg_ex_split_clip_zero_duration_rejected(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_split_clip_zero_duration_rejected(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_ticks_to_samples_high_bpm_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_ticks_to_samples_high_bpm_rejected(fault))
+fn neg_exh_ticks_to_samples_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_ticks_to_samples_matches_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_ex_ticks_to_samples_low_sr_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_ticks_to_samples_low_sr_rejected(fault))
+fn neg_prop_ticks_to_samples_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_ticks_to_samples_matches_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_ex_ticks_to_samples_overflow_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_ticks_to_samples_overflow_rejected(fault))
+fn neg_fuz_ticks_to_samples_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_ticks_to_samples_matches_model_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_ex_bar_beat_tick_origin_4_4(fault: Fault) -> Verdict {
-    example_verdict(example_bar_beat_tick_origin_4_4(fault))
+fn neg_exh_ticks_to_samples_bpm_sweep_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_ticks_to_samples_bpm_sweep_matches_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_ex_bar_beat_tick_bar2_beat3(fault: Fault) -> Verdict {
-    example_verdict(example_bar_beat_tick_bar2_beat3(fault))
+fn neg_prop_ticks_to_samples_bpm_sweep_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_ticks_to_samples_bpm_sweep_matches_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_ex_bar_beat_tick_7_8_bar2(fault: Fault) -> Verdict {
-    example_verdict(example_bar_beat_tick_7_8_bar2(fault))
+fn neg_fuz_ticks_to_samples_bpm_sweep_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_ticks_to_samples_bpm_sweep_matches_model_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_ex_bar_beat_tick_bad_den_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_bar_beat_tick_bad_den_rejected(fault))
+fn neg_exh_ticks_to_samples_rejects_bad_ppqn(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_ticks_to_samples_rejects_bad_ppqn_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_ex_bar_beat_tick_zero_tpb_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_bar_beat_tick_zero_tpb_rejected(fault))
+fn neg_prop_ticks_to_samples_rejects_bad_ppqn(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_ticks_to_samples_rejects_bad_ppqn_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_ex_bar_beat_tick_u64_max_bar_overflow_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_bar_beat_tick_u64_max_bar_overflow_rejected(fault))
+fn neg_fuz_ticks_to_samples_rejects_bad_ppqn(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_ticks_to_samples_rejects_bad_ppqn_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_ex_tala_teental_sam(fault: Fault) -> Verdict {
-    example_verdict(example_tala_teental_sam(fault))
+fn neg_exh_ticks_to_samples_rejects_bad_sr(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_ticks_to_samples_rejects_bad_sr_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_ex_tala_teental_khali_matra9(fault: Fault) -> Verdict {
-    example_verdict(example_tala_teental_khali_matra9(fault))
+fn neg_prop_ticks_to_samples_rejects_bad_sr(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_ticks_to_samples_rejects_bad_sr_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_ex_tala_jhaptaal_avartan2(fault: Fault) -> Verdict {
-    example_verdict(example_tala_jhaptaal_avartan2(fault))
+fn neg_fuz_ticks_to_samples_rejects_bad_sr(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_ticks_to_samples_rejects_bad_sr_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_ex_tala_zero_matra_ticks_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_tala_zero_matra_ticks_rejected(fault))
+fn neg_exh_bar_beat_tick_all_sigs_match_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_bar_beat_tick_all_sigs_match_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_ex_tala_u64_max_avartan_overflow_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_tala_u64_max_avartan_overflow_rejected(fault))
+fn neg_prop_bar_beat_tick_all_sigs_match_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_bar_beat_tick_all_sigs_match_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_ex_quantize_straight_full_strength(fault: Fault) -> Verdict {
-    example_verdict(example_quantize_straight_full_strength(fault))
+fn neg_fuz_bar_beat_tick_all_sigs_match_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_bar_beat_tick_all_sigs_match_model_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_ex_quantize_swing_500_odd_step(fault: Fault) -> Verdict {
-    example_verdict(example_quantize_swing_500_odd_step(fault))
+fn neg_exh_bar_beat_tick_ticks_match_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_bar_beat_tick_ticks_match_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_ex_quantize_half_strength(fault: Fault) -> Verdict {
-    example_verdict(example_quantize_half_strength(fault))
+fn neg_prop_bar_beat_tick_ticks_match_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_bar_beat_tick_ticks_match_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_ex_quantize_bad_swing_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_quantize_bad_swing_rejected(fault))
+fn neg_fuz_bar_beat_tick_ticks_match_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_bar_beat_tick_ticks_match_model_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_ex_quantize_u64_max_grid_idx_overflow_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_quantize_u64_max_grid_idx_overflow_rejected(fault))
+fn neg_exh_bar_beat_tick_rejects_bad_ppqn(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_bar_beat_tick_rejects_bad_ppqn_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_ex_split_clip_valid(fault: Fault) -> Verdict {
-    example_verdict(example_split_clip_valid(fault))
+fn neg_prop_bar_beat_tick_rejects_bad_ppqn(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_bar_beat_tick_rejects_bad_ppqn_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_ex_split_clip_at_start_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_split_clip_at_start_rejected(fault))
+fn neg_fuz_bar_beat_tick_rejects_bad_ppqn(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_bar_beat_tick_rejects_bad_ppqn_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_ex_split_clip_at_end_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_split_clip_at_end_rejected(fault))
+fn neg_exh_tala_step_all_matras_match_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_tala_step_all_matras_match_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_ex_split_clip_zero_duration_rejected(fault: Fault) -> Verdict {
-    example_verdict(example_split_clip_zero_duration_rejected(fault))
+fn neg_prop_tala_step_all_matras_match_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_tala_step_all_matras_match_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_exh_ticks_to_samples_matches_model(fault: Fault) -> Verdict {
-    exh_ticks_to_samples_matches_model(fault).0
+fn neg_fuz_tala_step_all_matras_match_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_tala_step_all_matras_match_model_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_prop_ticks_to_samples_matches_model(fault: Fault) -> Verdict {
-    prop_ticks_to_samples_matches_model(fault).0
+fn neg_exh_tala_step_rejects_zero_matra_ticks(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_tala_step_rejects_zero_matra_ticks_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_ticks_to_samples_matches_model(fault: Fault) -> Verdict {
-    fuz_ticks_to_samples_matches_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_prop_tala_step_rejects_zero_matra_ticks(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_tala_step_rejects_zero_matra_ticks_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_exh_ticks_to_samples_bpm_sweep_matches_model(fault: Fault) -> Verdict {
-    exh_ticks_to_samples_bpm_sweep_matches_model(fault).0
+fn neg_fuz_tala_step_rejects_zero_matra_ticks(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_tala_step_rejects_zero_matra_ticks_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_prop_ticks_to_samples_bpm_sweep_matches_model(fault: Fault) -> Verdict {
-    prop_ticks_to_samples_bpm_sweep_matches_model(fault).0
+fn neg_exh_quantize_swung_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_quantize_swung_matches_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_ticks_to_samples_bpm_sweep_matches_model(fault: Fault) -> Verdict {
-    fuz_ticks_to_samples_bpm_sweep_matches_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_prop_quantize_swung_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_quantize_swung_matches_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_exh_ticks_to_samples_rejects_bad_ppqn(fault: Fault) -> Verdict {
-    exh_ticks_to_samples_rejects_bad_ppqn(fault).0
+fn neg_fuz_quantize_swung_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_quantize_swung_matches_model_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_prop_ticks_to_samples_rejects_bad_ppqn(fault: Fault) -> Verdict {
-    prop_ticks_to_samples_rejects_bad_ppqn(fault).0
+fn neg_exh_quantize_strength_sweep_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_quantize_strength_sweep_matches_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_ticks_to_samples_rejects_bad_ppqn(fault: Fault) -> Verdict {
-    fuz_ticks_to_samples_rejects_bad_ppqn(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_prop_quantize_strength_sweep_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_quantize_strength_sweep_matches_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_exh_ticks_to_samples_rejects_bad_sr(fault: Fault) -> Verdict {
-    exh_ticks_to_samples_rejects_bad_sr(fault).0
+fn neg_fuz_quantize_strength_sweep_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_quantize_strength_sweep_matches_model_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_prop_ticks_to_samples_rejects_bad_sr(fault: Fault) -> Verdict {
-    prop_ticks_to_samples_rejects_bad_sr(fault).0
+fn neg_exh_quantize_rejects_zero_grid(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_quantize_rejects_zero_grid_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_ticks_to_samples_rejects_bad_sr(fault: Fault) -> Verdict {
-    fuz_ticks_to_samples_rejects_bad_sr(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_prop_quantize_rejects_zero_grid(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_quantize_rejects_zero_grid_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_exh_bar_beat_tick_all_sigs_match_model(fault: Fault) -> Verdict {
-    exh_bar_beat_tick_all_sigs_match_model(fault).0
+fn neg_fuz_quantize_rejects_zero_grid(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_quantize_rejects_zero_grid_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_prop_bar_beat_tick_all_sigs_match_model(fault: Fault) -> Verdict {
-    prop_bar_beat_tick_all_sigs_match_model(fault).0
+fn neg_exh_split_clip_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_split_clip_matches_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_bar_beat_tick_all_sigs_match_model(fault: Fault) -> Verdict {
-    fuz_bar_beat_tick_all_sigs_match_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_prop_split_clip_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_split_clip_matches_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_exh_bar_beat_tick_ticks_match_model(fault: Fault) -> Verdict {
-    exh_bar_beat_tick_ticks_match_model(fault).0
+fn neg_fuz_split_clip_matches_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_split_clip_matches_model_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_prop_bar_beat_tick_ticks_match_model(fault: Fault) -> Verdict {
-    prop_bar_beat_tick_ticks_match_model(fault).0
+fn neg_exh_split_clip_rejects_zero_duration(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_split_clip_rejects_zero_duration_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_bar_beat_tick_ticks_match_model(fault: Fault) -> Verdict {
-    fuz_bar_beat_tick_ticks_match_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_prop_split_clip_rejects_zero_duration(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_split_clip_rejects_zero_duration_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_exh_bar_beat_tick_rejects_bad_ppqn(fault: Fault) -> Verdict {
-    exh_bar_beat_tick_rejects_bad_ppqn(fault).0
-}
-
-fn neg_prop_bar_beat_tick_rejects_bad_ppqn(fault: Fault) -> Verdict {
-    prop_bar_beat_tick_rejects_bad_ppqn(fault).0
-}
-
-fn neg_fuz_bar_beat_tick_rejects_bad_ppqn(fault: Fault) -> Verdict {
-    fuz_bar_beat_tick_rejects_bad_ppqn(fault, NEGCTL_FUZZ_ITERATIONS).0
-}
-
-fn neg_exh_tala_step_all_matras_match_model(fault: Fault) -> Verdict {
-    exh_tala_step_all_matras_match_model(fault).0
-}
-
-fn neg_prop_tala_step_all_matras_match_model(fault: Fault) -> Verdict {
-    prop_tala_step_all_matras_match_model(fault).0
-}
-
-fn neg_fuz_tala_step_all_matras_match_model(fault: Fault) -> Verdict {
-    fuz_tala_step_all_matras_match_model(fault, NEGCTL_FUZZ_ITERATIONS).0
-}
-
-fn neg_exh_tala_step_rejects_zero_matra_ticks(fault: Fault) -> Verdict {
-    exh_tala_step_rejects_zero_matra_ticks(fault).0
-}
-
-fn neg_prop_tala_step_rejects_zero_matra_ticks(fault: Fault) -> Verdict {
-    prop_tala_step_rejects_zero_matra_ticks(fault).0
-}
-
-fn neg_fuz_tala_step_rejects_zero_matra_ticks(fault: Fault) -> Verdict {
-    fuz_tala_step_rejects_zero_matra_ticks(fault, NEGCTL_FUZZ_ITERATIONS).0
-}
-
-fn neg_exh_quantize_swung_matches_model(fault: Fault) -> Verdict {
-    exh_quantize_swung_matches_model(fault).0
-}
-
-fn neg_prop_quantize_swung_matches_model(fault: Fault) -> Verdict {
-    prop_quantize_swung_matches_model(fault).0
-}
-
-fn neg_fuz_quantize_swung_matches_model(fault: Fault) -> Verdict {
-    fuz_quantize_swung_matches_model(fault, NEGCTL_FUZZ_ITERATIONS).0
-}
-
-fn neg_exh_quantize_strength_sweep_matches_model(fault: Fault) -> Verdict {
-    exh_quantize_strength_sweep_matches_model(fault).0
-}
-
-fn neg_prop_quantize_strength_sweep_matches_model(fault: Fault) -> Verdict {
-    prop_quantize_strength_sweep_matches_model(fault).0
-}
-
-fn neg_fuz_quantize_strength_sweep_matches_model(fault: Fault) -> Verdict {
-    fuz_quantize_strength_sweep_matches_model(fault, NEGCTL_FUZZ_ITERATIONS).0
-}
-
-fn neg_exh_quantize_rejects_zero_grid(fault: Fault) -> Verdict {
-    exh_quantize_rejects_zero_grid(fault).0
-}
-
-fn neg_prop_quantize_rejects_zero_grid(fault: Fault) -> Verdict {
-    prop_quantize_rejects_zero_grid(fault).0
-}
-
-fn neg_fuz_quantize_rejects_zero_grid(fault: Fault) -> Verdict {
-    fuz_quantize_rejects_zero_grid(fault, NEGCTL_FUZZ_ITERATIONS).0
-}
-
-fn neg_exh_split_clip_matches_model(fault: Fault) -> Verdict {
-    exh_split_clip_matches_model(fault).0
-}
-
-fn neg_prop_split_clip_matches_model(fault: Fault) -> Verdict {
-    prop_split_clip_matches_model(fault).0
-}
-
-fn neg_fuz_split_clip_matches_model(fault: Fault) -> Verdict {
-    fuz_split_clip_matches_model(fault, NEGCTL_FUZZ_ITERATIONS).0
-}
-
-fn neg_exh_split_clip_rejects_zero_duration(fault: Fault) -> Verdict {
-    exh_split_clip_rejects_zero_duration(fault).0
-}
-
-fn neg_prop_split_clip_rejects_zero_duration(fault: Fault) -> Verdict {
-    prop_split_clip_rejects_zero_duration(fault).0
-}
-
-fn neg_fuz_split_clip_rejects_zero_duration(fault: Fault) -> Verdict {
-    fuz_split_clip_rejects_zero_duration(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_split_clip_rejects_zero_duration(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_split_clip_rejects_zero_duration_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -3721,323 +5410,323 @@ pub fn build_suite(fault: Fault) -> Suite {
         (v, s, String::new())
     });
     reg(&mut suite, Meta { fault: "drop-consumed".into(), target: "example".into(), ..Meta::new("warrant/daw_timeline/negctl/example/quantize_tick_swung_checked/drop-consumed", "negctl", "quantize_tick_swung_checked", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("quantize_straight_full_strength", neg_ex_quantize_straight_full_strength), ("quantize_swing_500_odd_step", neg_ex_quantize_swing_500_odd_step), ("quantize_half_strength", neg_ex_quantize_half_strength), ("quantize_bad_swing_rejected", neg_ex_quantize_bad_swing_rejected), ("quantize_u64_max_grid_idx_overflow_rejected", neg_ex_quantize_u64_max_grid_idx_overflow_rejected)];
-        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 5] = [("quantize_straight_full_strength", neg_ex_quantize_straight_full_strength), ("quantize_swing_500_odd_step", neg_ex_quantize_swing_500_odd_step), ("quantize_half_strength", neg_ex_quantize_half_strength), ("quantize_bad_swing_rejected", neg_ex_quantize_bad_swing_rejected), ("quantize_u64_max_grid_idx_overflow_rejected", neg_ex_quantize_u64_max_grid_idx_overflow_rejected)];
+        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("quantize_tick_swung_checked", Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-consumed")
     });
     reg(&mut suite, Meta { fault: "off-by-one-consumed".into(), target: "example".into(), ..Meta::new("warrant/daw_timeline/negctl/example/quantize_tick_swung_checked/off-by-one-consumed", "negctl", "quantize_tick_swung_checked", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("quantize_straight_full_strength", neg_ex_quantize_straight_full_strength), ("quantize_swing_500_odd_step", neg_ex_quantize_swing_500_odd_step), ("quantize_half_strength", neg_ex_quantize_half_strength), ("quantize_bad_swing_rejected", neg_ex_quantize_bad_swing_rejected), ("quantize_u64_max_grid_idx_overflow_rejected", neg_ex_quantize_u64_max_grid_idx_overflow_rejected)];
-        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 5] = [("quantize_straight_full_strength", neg_ex_quantize_straight_full_strength), ("quantize_swing_500_odd_step", neg_ex_quantize_swing_500_odd_step), ("quantize_half_strength", neg_ex_quantize_half_strength), ("quantize_bad_swing_rejected", neg_ex_quantize_bad_swing_rejected), ("quantize_u64_max_grid_idx_overflow_rejected", neg_ex_quantize_u64_max_grid_idx_overflow_rejected)];
+        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("quantize_tick_swung_checked", Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "off-by-one-consumed")
     });
     reg(&mut suite, Meta { fault: "swap-components".into(), target: "example".into(), ..Meta::new("warrant/daw_timeline/negctl/example/quantize_tick_swung_checked/swap-components", "negctl", "quantize_tick_swung_checked", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("quantize_straight_full_strength", neg_ex_quantize_straight_full_strength), ("quantize_swing_500_odd_step", neg_ex_quantize_swing_500_odd_step), ("quantize_half_strength", neg_ex_quantize_half_strength), ("quantize_bad_swing_rejected", neg_ex_quantize_bad_swing_rejected), ("quantize_u64_max_grid_idx_overflow_rejected", neg_ex_quantize_u64_max_grid_idx_overflow_rejected)];
-        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SwapComponents))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 5] = [("quantize_straight_full_strength", neg_ex_quantize_straight_full_strength), ("quantize_swing_500_odd_step", neg_ex_quantize_swing_500_odd_step), ("quantize_half_strength", neg_ex_quantize_half_strength), ("quantize_bad_swing_rejected", neg_ex_quantize_bad_swing_rejected), ("quantize_u64_max_grid_idx_overflow_rejected", neg_ex_quantize_u64_max_grid_idx_overflow_rejected)];
+        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("quantize_tick_swung_checked", Fault::SwapComponents))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "swap-components")
     });
     reg(&mut suite, Meta { fault: "ok-as-err".into(), target: "example".into(), ..Meta::new("warrant/daw_timeline/negctl/example/quantize_tick_swung_checked/ok-as-err", "negctl", "quantize_tick_swung_checked", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("quantize_straight_full_strength", neg_ex_quantize_straight_full_strength), ("quantize_swing_500_odd_step", neg_ex_quantize_swing_500_odd_step), ("quantize_half_strength", neg_ex_quantize_half_strength), ("quantize_bad_swing_rejected", neg_ex_quantize_bad_swing_rejected), ("quantize_u64_max_grid_idx_overflow_rejected", neg_ex_quantize_u64_max_grid_idx_overflow_rejected)];
-        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 5] = [("quantize_straight_full_strength", neg_ex_quantize_straight_full_strength), ("quantize_swing_500_odd_step", neg_ex_quantize_swing_500_odd_step), ("quantize_half_strength", neg_ex_quantize_half_strength), ("quantize_bad_swing_rejected", neg_ex_quantize_bad_swing_rejected), ("quantize_u64_max_grid_idx_overflow_rejected", neg_ex_quantize_u64_max_grid_idx_overflow_rejected)];
+        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("quantize_tick_swung_checked", Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "ok-as-err")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "example".into(), ..Meta::new("warrant/daw_timeline/negctl/example/quantize_tick_swung_checked/missing-error", "negctl", "quantize_tick_swung_checked", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("quantize_straight_full_strength", neg_ex_quantize_straight_full_strength), ("quantize_swing_500_odd_step", neg_ex_quantize_swing_500_odd_step), ("quantize_half_strength", neg_ex_quantize_half_strength), ("quantize_bad_swing_rejected", neg_ex_quantize_bad_swing_rejected), ("quantize_u64_max_grid_idx_overflow_rejected", neg_ex_quantize_u64_max_grid_idx_overflow_rejected)];
-        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 5] = [("quantize_straight_full_strength", neg_ex_quantize_straight_full_strength), ("quantize_swing_500_odd_step", neg_ex_quantize_swing_500_odd_step), ("quantize_half_strength", neg_ex_quantize_half_strength), ("quantize_bad_swing_rejected", neg_ex_quantize_bad_swing_rejected), ("quantize_u64_max_grid_idx_overflow_rejected", neg_ex_quantize_u64_max_grid_idx_overflow_rejected)];
+        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("quantize_tick_swung_checked", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "drop-consumed".into(), target: "exhaustive".into(), ..Meta::new("warrant/daw_timeline/negctl/exhaustive/quantize_tick_swung_checked/drop-consumed", "negctl", "quantize_tick_swung_checked", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("quantize_swung_matches_model", neg_exh_quantize_swung_matches_model), ("quantize_strength_sweep_matches_model", neg_exh_quantize_strength_sweep_matches_model), ("quantize_rejects_zero_grid", neg_exh_quantize_rejects_zero_grid)];
-        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("quantize_swung_matches_model", neg_exh_quantize_swung_matches_model), ("quantize_strength_sweep_matches_model", neg_exh_quantize_strength_sweep_matches_model), ("quantize_rejects_zero_grid", neg_exh_quantize_rejects_zero_grid)];
+        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| is_detected_member(&f("quantize_tick_swung_checked", Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-consumed")
     });
     reg(&mut suite, Meta { fault: "off-by-one-consumed".into(), target: "exhaustive".into(), ..Meta::new("warrant/daw_timeline/negctl/exhaustive/quantize_tick_swung_checked/off-by-one-consumed", "negctl", "quantize_tick_swung_checked", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("quantize_swung_matches_model", neg_exh_quantize_swung_matches_model), ("quantize_strength_sweep_matches_model", neg_exh_quantize_strength_sweep_matches_model), ("quantize_rejects_zero_grid", neg_exh_quantize_rejects_zero_grid)];
-        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("quantize_swung_matches_model", neg_exh_quantize_swung_matches_model), ("quantize_strength_sweep_matches_model", neg_exh_quantize_strength_sweep_matches_model), ("quantize_rejects_zero_grid", neg_exh_quantize_rejects_zero_grid)];
+        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| is_detected_member(&f("quantize_tick_swung_checked", Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "off-by-one-consumed")
     });
     reg(&mut suite, Meta { fault: "swap-components".into(), target: "exhaustive".into(), ..Meta::new("warrant/daw_timeline/negctl/exhaustive/quantize_tick_swung_checked/swap-components", "negctl", "quantize_tick_swung_checked", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("quantize_swung_matches_model", neg_exh_quantize_swung_matches_model), ("quantize_strength_sweep_matches_model", neg_exh_quantize_strength_sweep_matches_model), ("quantize_rejects_zero_grid", neg_exh_quantize_rejects_zero_grid)];
-        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SwapComponents))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("quantize_swung_matches_model", neg_exh_quantize_swung_matches_model), ("quantize_strength_sweep_matches_model", neg_exh_quantize_strength_sweep_matches_model), ("quantize_rejects_zero_grid", neg_exh_quantize_rejects_zero_grid)];
+        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| is_detected_member(&f("quantize_tick_swung_checked", Fault::SwapComponents))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "swap-components")
     });
     reg(&mut suite, Meta { fault: "ok-as-err".into(), target: "exhaustive".into(), ..Meta::new("warrant/daw_timeline/negctl/exhaustive/quantize_tick_swung_checked/ok-as-err", "negctl", "quantize_tick_swung_checked", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("quantize_swung_matches_model", neg_exh_quantize_swung_matches_model), ("quantize_strength_sweep_matches_model", neg_exh_quantize_strength_sweep_matches_model), ("quantize_rejects_zero_grid", neg_exh_quantize_rejects_zero_grid)];
-        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("quantize_swung_matches_model", neg_exh_quantize_swung_matches_model), ("quantize_strength_sweep_matches_model", neg_exh_quantize_strength_sweep_matches_model), ("quantize_rejects_zero_grid", neg_exh_quantize_rejects_zero_grid)];
+        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| is_detected_member(&f("quantize_tick_swung_checked", Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "ok-as-err")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "exhaustive".into(), ..Meta::new("warrant/daw_timeline/negctl/exhaustive/quantize_tick_swung_checked/missing-error", "negctl", "quantize_tick_swung_checked", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("quantize_swung_matches_model", neg_exh_quantize_swung_matches_model), ("quantize_strength_sweep_matches_model", neg_exh_quantize_strength_sweep_matches_model), ("quantize_rejects_zero_grid", neg_exh_quantize_rejects_zero_grid)];
-        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("quantize_swung_matches_model", neg_exh_quantize_swung_matches_model), ("quantize_strength_sweep_matches_model", neg_exh_quantize_strength_sweep_matches_model), ("quantize_rejects_zero_grid", neg_exh_quantize_rejects_zero_grid)];
+        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| is_detected_member(&f("quantize_tick_swung_checked", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "drop-consumed".into(), target: "property".into(), ..Meta::new("warrant/daw_timeline/negctl/property/quantize_tick_swung_checked/drop-consumed", "negctl", "quantize_tick_swung_checked", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("quantize_swung_matches_model", neg_prop_quantize_swung_matches_model), ("quantize_strength_sweep_matches_model", neg_prop_quantize_strength_sweep_matches_model), ("quantize_rejects_zero_grid", neg_prop_quantize_rejects_zero_grid)];
-        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("quantize_swung_matches_model", neg_prop_quantize_swung_matches_model), ("quantize_strength_sweep_matches_model", neg_prop_quantize_strength_sweep_matches_model), ("quantize_rejects_zero_grid", neg_prop_quantize_rejects_zero_grid)];
+        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| is_detected_member(&f("quantize_tick_swung_checked", Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-consumed")
     });
     reg(&mut suite, Meta { fault: "off-by-one-consumed".into(), target: "property".into(), ..Meta::new("warrant/daw_timeline/negctl/property/quantize_tick_swung_checked/off-by-one-consumed", "negctl", "quantize_tick_swung_checked", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("quantize_swung_matches_model", neg_prop_quantize_swung_matches_model), ("quantize_strength_sweep_matches_model", neg_prop_quantize_strength_sweep_matches_model), ("quantize_rejects_zero_grid", neg_prop_quantize_rejects_zero_grid)];
-        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("quantize_swung_matches_model", neg_prop_quantize_swung_matches_model), ("quantize_strength_sweep_matches_model", neg_prop_quantize_strength_sweep_matches_model), ("quantize_rejects_zero_grid", neg_prop_quantize_rejects_zero_grid)];
+        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| is_detected_member(&f("quantize_tick_swung_checked", Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "off-by-one-consumed")
     });
     reg(&mut suite, Meta { fault: "swap-components".into(), target: "property".into(), ..Meta::new("warrant/daw_timeline/negctl/property/quantize_tick_swung_checked/swap-components", "negctl", "quantize_tick_swung_checked", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("quantize_swung_matches_model", neg_prop_quantize_swung_matches_model), ("quantize_strength_sweep_matches_model", neg_prop_quantize_strength_sweep_matches_model), ("quantize_rejects_zero_grid", neg_prop_quantize_rejects_zero_grid)];
-        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SwapComponents))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("quantize_swung_matches_model", neg_prop_quantize_swung_matches_model), ("quantize_strength_sweep_matches_model", neg_prop_quantize_strength_sweep_matches_model), ("quantize_rejects_zero_grid", neg_prop_quantize_rejects_zero_grid)];
+        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| is_detected_member(&f("quantize_tick_swung_checked", Fault::SwapComponents))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "swap-components")
     });
     reg(&mut suite, Meta { fault: "ok-as-err".into(), target: "property".into(), ..Meta::new("warrant/daw_timeline/negctl/property/quantize_tick_swung_checked/ok-as-err", "negctl", "quantize_tick_swung_checked", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("quantize_swung_matches_model", neg_prop_quantize_swung_matches_model), ("quantize_strength_sweep_matches_model", neg_prop_quantize_strength_sweep_matches_model), ("quantize_rejects_zero_grid", neg_prop_quantize_rejects_zero_grid)];
-        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("quantize_swung_matches_model", neg_prop_quantize_swung_matches_model), ("quantize_strength_sweep_matches_model", neg_prop_quantize_strength_sweep_matches_model), ("quantize_rejects_zero_grid", neg_prop_quantize_rejects_zero_grid)];
+        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| is_detected_member(&f("quantize_tick_swung_checked", Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "ok-as-err")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "property".into(), ..Meta::new("warrant/daw_timeline/negctl/property/quantize_tick_swung_checked/missing-error", "negctl", "quantize_tick_swung_checked", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("quantize_swung_matches_model", neg_prop_quantize_swung_matches_model), ("quantize_strength_sweep_matches_model", neg_prop_quantize_strength_sweep_matches_model), ("quantize_rejects_zero_grid", neg_prop_quantize_rejects_zero_grid)];
-        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("quantize_swung_matches_model", neg_prop_quantize_swung_matches_model), ("quantize_strength_sweep_matches_model", neg_prop_quantize_strength_sweep_matches_model), ("quantize_rejects_zero_grid", neg_prop_quantize_rejects_zero_grid)];
+        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| is_detected_member(&f("quantize_tick_swung_checked", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "drop-consumed".into(), target: "fuzz".into(), ..Meta::new("warrant/daw_timeline/negctl/fuzz/quantize_tick_swung_checked/drop-consumed", "negctl", "quantize_tick_swung_checked", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("quantize_swung_matches_model", neg_fuz_quantize_swung_matches_model), ("quantize_strength_sweep_matches_model", neg_fuz_quantize_strength_sweep_matches_model), ("quantize_rejects_zero_grid", neg_fuz_quantize_rejects_zero_grid)];
-        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("quantize_swung_matches_model", neg_fuz_quantize_swung_matches_model), ("quantize_strength_sweep_matches_model", neg_fuz_quantize_strength_sweep_matches_model), ("quantize_rejects_zero_grid", neg_fuz_quantize_rejects_zero_grid)];
+        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| is_detected_member(&f("quantize_tick_swung_checked", Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-consumed")
     });
     reg(&mut suite, Meta { fault: "off-by-one-consumed".into(), target: "fuzz".into(), ..Meta::new("warrant/daw_timeline/negctl/fuzz/quantize_tick_swung_checked/off-by-one-consumed", "negctl", "quantize_tick_swung_checked", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("quantize_swung_matches_model", neg_fuz_quantize_swung_matches_model), ("quantize_strength_sweep_matches_model", neg_fuz_quantize_strength_sweep_matches_model), ("quantize_rejects_zero_grid", neg_fuz_quantize_rejects_zero_grid)];
-        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("quantize_swung_matches_model", neg_fuz_quantize_swung_matches_model), ("quantize_strength_sweep_matches_model", neg_fuz_quantize_strength_sweep_matches_model), ("quantize_rejects_zero_grid", neg_fuz_quantize_rejects_zero_grid)];
+        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| is_detected_member(&f("quantize_tick_swung_checked", Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "off-by-one-consumed")
     });
     reg(&mut suite, Meta { fault: "swap-components".into(), target: "fuzz".into(), ..Meta::new("warrant/daw_timeline/negctl/fuzz/quantize_tick_swung_checked/swap-components", "negctl", "quantize_tick_swung_checked", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("quantize_swung_matches_model", neg_fuz_quantize_swung_matches_model), ("quantize_strength_sweep_matches_model", neg_fuz_quantize_strength_sweep_matches_model), ("quantize_rejects_zero_grid", neg_fuz_quantize_rejects_zero_grid)];
-        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SwapComponents))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("quantize_swung_matches_model", neg_fuz_quantize_swung_matches_model), ("quantize_strength_sweep_matches_model", neg_fuz_quantize_strength_sweep_matches_model), ("quantize_rejects_zero_grid", neg_fuz_quantize_rejects_zero_grid)];
+        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| is_detected_member(&f("quantize_tick_swung_checked", Fault::SwapComponents))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "swap-components")
     });
     reg(&mut suite, Meta { fault: "ok-as-err".into(), target: "fuzz".into(), ..Meta::new("warrant/daw_timeline/negctl/fuzz/quantize_tick_swung_checked/ok-as-err", "negctl", "quantize_tick_swung_checked", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("quantize_swung_matches_model", neg_fuz_quantize_swung_matches_model), ("quantize_strength_sweep_matches_model", neg_fuz_quantize_strength_sweep_matches_model), ("quantize_rejects_zero_grid", neg_fuz_quantize_rejects_zero_grid)];
-        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("quantize_swung_matches_model", neg_fuz_quantize_swung_matches_model), ("quantize_strength_sweep_matches_model", neg_fuz_quantize_strength_sweep_matches_model), ("quantize_rejects_zero_grid", neg_fuz_quantize_rejects_zero_grid)];
+        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| is_detected_member(&f("quantize_tick_swung_checked", Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "ok-as-err")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/daw_timeline/negctl/fuzz/quantize_tick_swung_checked/missing-error", "negctl", "quantize_tick_swung_checked", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("quantize_swung_matches_model", neg_fuz_quantize_swung_matches_model), ("quantize_strength_sweep_matches_model", neg_fuz_quantize_strength_sweep_matches_model), ("quantize_rejects_zero_grid", neg_fuz_quantize_rejects_zero_grid)];
-        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("quantize_swung_matches_model", neg_fuz_quantize_swung_matches_model), ("quantize_strength_sweep_matches_model", neg_fuz_quantize_strength_sweep_matches_model), ("quantize_rejects_zero_grid", neg_fuz_quantize_rejects_zero_grid)];
+        let caught: Vec<&str> = attacking("quantize_tick_swung_checked", || runs.iter().find(|(_, f)| is_detected_member(&f("quantize_tick_swung_checked", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "drop-consumed".into(), target: "example".into(), ..Meta::new("warrant/daw_timeline/negctl/example/split_clip_bounds/drop-consumed", "negctl", "split_clip_bounds", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("split_clip_valid", neg_ex_split_clip_valid), ("split_clip_at_start_rejected", neg_ex_split_clip_at_start_rejected), ("split_clip_at_end_rejected", neg_ex_split_clip_at_end_rejected), ("split_clip_zero_duration_rejected", neg_ex_split_clip_zero_duration_rejected)];
-        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 4] = [("split_clip_valid", neg_ex_split_clip_valid), ("split_clip_at_start_rejected", neg_ex_split_clip_at_start_rejected), ("split_clip_at_end_rejected", neg_ex_split_clip_at_end_rejected), ("split_clip_zero_duration_rejected", neg_ex_split_clip_zero_duration_rejected)];
+        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("split_clip_bounds", Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-consumed")
     });
     reg(&mut suite, Meta { fault: "off-by-one-consumed".into(), target: "example".into(), ..Meta::new("warrant/daw_timeline/negctl/example/split_clip_bounds/off-by-one-consumed", "negctl", "split_clip_bounds", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("split_clip_valid", neg_ex_split_clip_valid), ("split_clip_at_start_rejected", neg_ex_split_clip_at_start_rejected), ("split_clip_at_end_rejected", neg_ex_split_clip_at_end_rejected), ("split_clip_zero_duration_rejected", neg_ex_split_clip_zero_duration_rejected)];
-        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 4] = [("split_clip_valid", neg_ex_split_clip_valid), ("split_clip_at_start_rejected", neg_ex_split_clip_at_start_rejected), ("split_clip_at_end_rejected", neg_ex_split_clip_at_end_rejected), ("split_clip_zero_duration_rejected", neg_ex_split_clip_zero_duration_rejected)];
+        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("split_clip_bounds", Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "off-by-one-consumed")
     });
     reg(&mut suite, Meta { fault: "swap-components".into(), target: "example".into(), ..Meta::new("warrant/daw_timeline/negctl/example/split_clip_bounds/swap-components", "negctl", "split_clip_bounds", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("split_clip_valid", neg_ex_split_clip_valid), ("split_clip_at_start_rejected", neg_ex_split_clip_at_start_rejected), ("split_clip_at_end_rejected", neg_ex_split_clip_at_end_rejected), ("split_clip_zero_duration_rejected", neg_ex_split_clip_zero_duration_rejected)];
-        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SwapComponents))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 4] = [("split_clip_valid", neg_ex_split_clip_valid), ("split_clip_at_start_rejected", neg_ex_split_clip_at_start_rejected), ("split_clip_at_end_rejected", neg_ex_split_clip_at_end_rejected), ("split_clip_zero_duration_rejected", neg_ex_split_clip_zero_duration_rejected)];
+        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("split_clip_bounds", Fault::SwapComponents))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "swap-components")
     });
     reg(&mut suite, Meta { fault: "ok-as-err".into(), target: "example".into(), ..Meta::new("warrant/daw_timeline/negctl/example/split_clip_bounds/ok-as-err", "negctl", "split_clip_bounds", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("split_clip_valid", neg_ex_split_clip_valid), ("split_clip_at_start_rejected", neg_ex_split_clip_at_start_rejected), ("split_clip_at_end_rejected", neg_ex_split_clip_at_end_rejected), ("split_clip_zero_duration_rejected", neg_ex_split_clip_zero_duration_rejected)];
-        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 4] = [("split_clip_valid", neg_ex_split_clip_valid), ("split_clip_at_start_rejected", neg_ex_split_clip_at_start_rejected), ("split_clip_at_end_rejected", neg_ex_split_clip_at_end_rejected), ("split_clip_zero_duration_rejected", neg_ex_split_clip_zero_duration_rejected)];
+        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("split_clip_bounds", Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "ok-as-err")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "example".into(), ..Meta::new("warrant/daw_timeline/negctl/example/split_clip_bounds/missing-error", "negctl", "split_clip_bounds", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("split_clip_valid", neg_ex_split_clip_valid), ("split_clip_at_start_rejected", neg_ex_split_clip_at_start_rejected), ("split_clip_at_end_rejected", neg_ex_split_clip_at_end_rejected), ("split_clip_zero_duration_rejected", neg_ex_split_clip_zero_duration_rejected)];
-        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 4] = [("split_clip_valid", neg_ex_split_clip_valid), ("split_clip_at_start_rejected", neg_ex_split_clip_at_start_rejected), ("split_clip_at_end_rejected", neg_ex_split_clip_at_end_rejected), ("split_clip_zero_duration_rejected", neg_ex_split_clip_zero_duration_rejected)];
+        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("split_clip_bounds", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "drop-consumed".into(), target: "exhaustive".into(), ..Meta::new("warrant/daw_timeline/negctl/exhaustive/split_clip_bounds/drop-consumed", "negctl", "split_clip_bounds", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("split_clip_matches_model", neg_exh_split_clip_matches_model), ("split_clip_rejects_zero_duration", neg_exh_split_clip_rejects_zero_duration)];
-        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("split_clip_matches_model", neg_exh_split_clip_matches_model), ("split_clip_rejects_zero_duration", neg_exh_split_clip_rejects_zero_duration)];
+        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| is_detected_member(&f("split_clip_bounds", Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-consumed")
     });
     reg(&mut suite, Meta { fault: "off-by-one-consumed".into(), target: "exhaustive".into(), ..Meta::new("warrant/daw_timeline/negctl/exhaustive/split_clip_bounds/off-by-one-consumed", "negctl", "split_clip_bounds", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("split_clip_matches_model", neg_exh_split_clip_matches_model), ("split_clip_rejects_zero_duration", neg_exh_split_clip_rejects_zero_duration)];
-        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("split_clip_matches_model", neg_exh_split_clip_matches_model), ("split_clip_rejects_zero_duration", neg_exh_split_clip_rejects_zero_duration)];
+        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| is_detected_member(&f("split_clip_bounds", Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "off-by-one-consumed")
     });
     reg(&mut suite, Meta { fault: "swap-components".into(), target: "exhaustive".into(), ..Meta::new("warrant/daw_timeline/negctl/exhaustive/split_clip_bounds/swap-components", "negctl", "split_clip_bounds", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("split_clip_matches_model", neg_exh_split_clip_matches_model), ("split_clip_rejects_zero_duration", neg_exh_split_clip_rejects_zero_duration)];
-        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SwapComponents))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("split_clip_matches_model", neg_exh_split_clip_matches_model), ("split_clip_rejects_zero_duration", neg_exh_split_clip_rejects_zero_duration)];
+        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| is_detected_member(&f("split_clip_bounds", Fault::SwapComponents))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "swap-components")
     });
     reg(&mut suite, Meta { fault: "ok-as-err".into(), target: "exhaustive".into(), ..Meta::new("warrant/daw_timeline/negctl/exhaustive/split_clip_bounds/ok-as-err", "negctl", "split_clip_bounds", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("split_clip_matches_model", neg_exh_split_clip_matches_model), ("split_clip_rejects_zero_duration", neg_exh_split_clip_rejects_zero_duration)];
-        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("split_clip_matches_model", neg_exh_split_clip_matches_model), ("split_clip_rejects_zero_duration", neg_exh_split_clip_rejects_zero_duration)];
+        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| is_detected_member(&f("split_clip_bounds", Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "ok-as-err")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "exhaustive".into(), ..Meta::new("warrant/daw_timeline/negctl/exhaustive/split_clip_bounds/missing-error", "negctl", "split_clip_bounds", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("split_clip_matches_model", neg_exh_split_clip_matches_model), ("split_clip_rejects_zero_duration", neg_exh_split_clip_rejects_zero_duration)];
-        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("split_clip_matches_model", neg_exh_split_clip_matches_model), ("split_clip_rejects_zero_duration", neg_exh_split_clip_rejects_zero_duration)];
+        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| is_detected_member(&f("split_clip_bounds", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "drop-consumed".into(), target: "property".into(), ..Meta::new("warrant/daw_timeline/negctl/property/split_clip_bounds/drop-consumed", "negctl", "split_clip_bounds", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("split_clip_matches_model", neg_prop_split_clip_matches_model), ("split_clip_rejects_zero_duration", neg_prop_split_clip_rejects_zero_duration)];
-        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("split_clip_matches_model", neg_prop_split_clip_matches_model), ("split_clip_rejects_zero_duration", neg_prop_split_clip_rejects_zero_duration)];
+        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| is_detected_member(&f("split_clip_bounds", Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-consumed")
     });
     reg(&mut suite, Meta { fault: "off-by-one-consumed".into(), target: "property".into(), ..Meta::new("warrant/daw_timeline/negctl/property/split_clip_bounds/off-by-one-consumed", "negctl", "split_clip_bounds", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("split_clip_matches_model", neg_prop_split_clip_matches_model), ("split_clip_rejects_zero_duration", neg_prop_split_clip_rejects_zero_duration)];
-        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("split_clip_matches_model", neg_prop_split_clip_matches_model), ("split_clip_rejects_zero_duration", neg_prop_split_clip_rejects_zero_duration)];
+        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| is_detected_member(&f("split_clip_bounds", Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "off-by-one-consumed")
     });
     reg(&mut suite, Meta { fault: "swap-components".into(), target: "property".into(), ..Meta::new("warrant/daw_timeline/negctl/property/split_clip_bounds/swap-components", "negctl", "split_clip_bounds", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("split_clip_matches_model", neg_prop_split_clip_matches_model), ("split_clip_rejects_zero_duration", neg_prop_split_clip_rejects_zero_duration)];
-        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SwapComponents))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("split_clip_matches_model", neg_prop_split_clip_matches_model), ("split_clip_rejects_zero_duration", neg_prop_split_clip_rejects_zero_duration)];
+        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| is_detected_member(&f("split_clip_bounds", Fault::SwapComponents))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "swap-components")
     });
     reg(&mut suite, Meta { fault: "ok-as-err".into(), target: "property".into(), ..Meta::new("warrant/daw_timeline/negctl/property/split_clip_bounds/ok-as-err", "negctl", "split_clip_bounds", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("split_clip_matches_model", neg_prop_split_clip_matches_model), ("split_clip_rejects_zero_duration", neg_prop_split_clip_rejects_zero_duration)];
-        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("split_clip_matches_model", neg_prop_split_clip_matches_model), ("split_clip_rejects_zero_duration", neg_prop_split_clip_rejects_zero_duration)];
+        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| is_detected_member(&f("split_clip_bounds", Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "ok-as-err")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "property".into(), ..Meta::new("warrant/daw_timeline/negctl/property/split_clip_bounds/missing-error", "negctl", "split_clip_bounds", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("split_clip_matches_model", neg_prop_split_clip_matches_model), ("split_clip_rejects_zero_duration", neg_prop_split_clip_rejects_zero_duration)];
-        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("split_clip_matches_model", neg_prop_split_clip_matches_model), ("split_clip_rejects_zero_duration", neg_prop_split_clip_rejects_zero_duration)];
+        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| is_detected_member(&f("split_clip_bounds", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "drop-consumed".into(), target: "fuzz".into(), ..Meta::new("warrant/daw_timeline/negctl/fuzz/split_clip_bounds/drop-consumed", "negctl", "split_clip_bounds", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("split_clip_matches_model", neg_fuz_split_clip_matches_model), ("split_clip_rejects_zero_duration", neg_fuz_split_clip_rejects_zero_duration)];
-        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("split_clip_matches_model", neg_fuz_split_clip_matches_model), ("split_clip_rejects_zero_duration", neg_fuz_split_clip_rejects_zero_duration)];
+        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| is_detected_member(&f("split_clip_bounds", Fault::DropConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-consumed")
     });
     reg(&mut suite, Meta { fault: "off-by-one-consumed".into(), target: "fuzz".into(), ..Meta::new("warrant/daw_timeline/negctl/fuzz/split_clip_bounds/off-by-one-consumed", "negctl", "split_clip_bounds", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("split_clip_matches_model", neg_fuz_split_clip_matches_model), ("split_clip_rejects_zero_duration", neg_fuz_split_clip_rejects_zero_duration)];
-        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("split_clip_matches_model", neg_fuz_split_clip_matches_model), ("split_clip_rejects_zero_duration", neg_fuz_split_clip_rejects_zero_duration)];
+        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| is_detected_member(&f("split_clip_bounds", Fault::OffByOneConsumed))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "off-by-one-consumed")
     });
     reg(&mut suite, Meta { fault: "swap-components".into(), target: "fuzz".into(), ..Meta::new("warrant/daw_timeline/negctl/fuzz/split_clip_bounds/swap-components", "negctl", "split_clip_bounds", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("split_clip_matches_model", neg_fuz_split_clip_matches_model), ("split_clip_rejects_zero_duration", neg_fuz_split_clip_rejects_zero_duration)];
-        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SwapComponents))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("split_clip_matches_model", neg_fuz_split_clip_matches_model), ("split_clip_rejects_zero_duration", neg_fuz_split_clip_rejects_zero_duration)];
+        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| is_detected_member(&f("split_clip_bounds", Fault::SwapComponents))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "swap-components")
     });
     reg(&mut suite, Meta { fault: "ok-as-err".into(), target: "fuzz".into(), ..Meta::new("warrant/daw_timeline/negctl/fuzz/split_clip_bounds/ok-as-err", "negctl", "split_clip_bounds", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("split_clip_matches_model", neg_fuz_split_clip_matches_model), ("split_clip_rejects_zero_duration", neg_fuz_split_clip_rejects_zero_duration)];
-        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("split_clip_matches_model", neg_fuz_split_clip_matches_model), ("split_clip_rejects_zero_duration", neg_fuz_split_clip_rejects_zero_duration)];
+        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| is_detected_member(&f("split_clip_bounds", Fault::OkAsErr))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "ok-as-err")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/daw_timeline/negctl/fuzz/split_clip_bounds/missing-error", "negctl", "split_clip_bounds", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("split_clip_matches_model", neg_fuz_split_clip_matches_model), ("split_clip_rejects_zero_duration", neg_fuz_split_clip_rejects_zero_duration)];
-        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("split_clip_matches_model", neg_fuz_split_clip_matches_model), ("split_clip_rejects_zero_duration", neg_fuz_split_clip_rejects_zero_duration)];
+        let caught: Vec<&str> = attacking("split_clip_bounds", || runs.iter().find(|(_, f)| is_detected_member(&f("split_clip_bounds", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "example".into(), ..Meta::new("warrant/daw_timeline/negctl/example/tala_position_at_tick/field-zero", "negctl", "tala_position_at_tick", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("tala_teental_sam", neg_ex_tala_teental_sam), ("tala_teental_khali_matra9", neg_ex_tala_teental_khali_matra9), ("tala_jhaptaal_avartan2", neg_ex_tala_jhaptaal_avartan2), ("tala_zero_matra_ticks_rejected", neg_ex_tala_zero_matra_ticks_rejected), ("tala_u64_max_avartan_overflow_rejected", neg_ex_tala_u64_max_avartan_overflow_rejected)];
-        let caught: Vec<&str> = attacking("tala_position_at_tick", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 5] = [("tala_teental_sam", neg_ex_tala_teental_sam), ("tala_teental_khali_matra9", neg_ex_tala_teental_khali_matra9), ("tala_jhaptaal_avartan2", neg_ex_tala_jhaptaal_avartan2), ("tala_zero_matra_ticks_rejected", neg_ex_tala_zero_matra_ticks_rejected), ("tala_u64_max_avartan_overflow_rejected", neg_ex_tala_u64_max_avartan_overflow_rejected)];
+        let caught: Vec<&str> = attacking("tala_position_at_tick", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("tala_position_at_tick", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "example".into(), ..Meta::new("warrant/daw_timeline/negctl/example/tala_position_at_tick/missing-error", "negctl", "tala_position_at_tick", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("tala_teental_sam", neg_ex_tala_teental_sam), ("tala_teental_khali_matra9", neg_ex_tala_teental_khali_matra9), ("tala_jhaptaal_avartan2", neg_ex_tala_jhaptaal_avartan2), ("tala_zero_matra_ticks_rejected", neg_ex_tala_zero_matra_ticks_rejected), ("tala_u64_max_avartan_overflow_rejected", neg_ex_tala_u64_max_avartan_overflow_rejected)];
-        let caught: Vec<&str> = attacking("tala_position_at_tick", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 5] = [("tala_teental_sam", neg_ex_tala_teental_sam), ("tala_teental_khali_matra9", neg_ex_tala_teental_khali_matra9), ("tala_jhaptaal_avartan2", neg_ex_tala_jhaptaal_avartan2), ("tala_zero_matra_ticks_rejected", neg_ex_tala_zero_matra_ticks_rejected), ("tala_u64_max_avartan_overflow_rejected", neg_ex_tala_u64_max_avartan_overflow_rejected)];
+        let caught: Vec<&str> = attacking("tala_position_at_tick", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("tala_position_at_tick", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "exhaustive".into(), ..Meta::new("warrant/daw_timeline/negctl/exhaustive/tala_position_at_tick/field-zero", "negctl", "tala_position_at_tick", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("tala_step_all_matras_match_model", neg_exh_tala_step_all_matras_match_model), ("tala_step_rejects_zero_matra_ticks", neg_exh_tala_step_rejects_zero_matra_ticks)];
-        let caught: Vec<&str> = attacking("tala_position_at_tick", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("tala_step_all_matras_match_model", neg_exh_tala_step_all_matras_match_model), ("tala_step_rejects_zero_matra_ticks", neg_exh_tala_step_rejects_zero_matra_ticks)];
+        let caught: Vec<&str> = attacking("tala_position_at_tick", || runs.iter().find(|(_, f)| is_detected_member(&f("tala_position_at_tick", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "exhaustive".into(), ..Meta::new("warrant/daw_timeline/negctl/exhaustive/tala_position_at_tick/missing-error", "negctl", "tala_position_at_tick", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("tala_step_all_matras_match_model", neg_exh_tala_step_all_matras_match_model), ("tala_step_rejects_zero_matra_ticks", neg_exh_tala_step_rejects_zero_matra_ticks)];
-        let caught: Vec<&str> = attacking("tala_position_at_tick", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("tala_step_all_matras_match_model", neg_exh_tala_step_all_matras_match_model), ("tala_step_rejects_zero_matra_ticks", neg_exh_tala_step_rejects_zero_matra_ticks)];
+        let caught: Vec<&str> = attacking("tala_position_at_tick", || runs.iter().find(|(_, f)| is_detected_member(&f("tala_position_at_tick", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "property".into(), ..Meta::new("warrant/daw_timeline/negctl/property/tala_position_at_tick/field-zero", "negctl", "tala_position_at_tick", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("tala_step_all_matras_match_model", neg_prop_tala_step_all_matras_match_model), ("tala_step_rejects_zero_matra_ticks", neg_prop_tala_step_rejects_zero_matra_ticks)];
-        let caught: Vec<&str> = attacking("tala_position_at_tick", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("tala_step_all_matras_match_model", neg_prop_tala_step_all_matras_match_model), ("tala_step_rejects_zero_matra_ticks", neg_prop_tala_step_rejects_zero_matra_ticks)];
+        let caught: Vec<&str> = attacking("tala_position_at_tick", || runs.iter().find(|(_, f)| is_detected_member(&f("tala_position_at_tick", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "property".into(), ..Meta::new("warrant/daw_timeline/negctl/property/tala_position_at_tick/missing-error", "negctl", "tala_position_at_tick", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("tala_step_all_matras_match_model", neg_prop_tala_step_all_matras_match_model), ("tala_step_rejects_zero_matra_ticks", neg_prop_tala_step_rejects_zero_matra_ticks)];
-        let caught: Vec<&str> = attacking("tala_position_at_tick", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("tala_step_all_matras_match_model", neg_prop_tala_step_all_matras_match_model), ("tala_step_rejects_zero_matra_ticks", neg_prop_tala_step_rejects_zero_matra_ticks)];
+        let caught: Vec<&str> = attacking("tala_position_at_tick", || runs.iter().find(|(_, f)| is_detected_member(&f("tala_position_at_tick", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "fuzz".into(), ..Meta::new("warrant/daw_timeline/negctl/fuzz/tala_position_at_tick/field-zero", "negctl", "tala_position_at_tick", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("tala_step_all_matras_match_model", neg_fuz_tala_step_all_matras_match_model), ("tala_step_rejects_zero_matra_ticks", neg_fuz_tala_step_rejects_zero_matra_ticks)];
-        let caught: Vec<&str> = attacking("tala_position_at_tick", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("tala_step_all_matras_match_model", neg_fuz_tala_step_all_matras_match_model), ("tala_step_rejects_zero_matra_ticks", neg_fuz_tala_step_rejects_zero_matra_ticks)];
+        let caught: Vec<&str> = attacking("tala_position_at_tick", || runs.iter().find(|(_, f)| is_detected_member(&f("tala_position_at_tick", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/daw_timeline/negctl/fuzz/tala_position_at_tick/missing-error", "negctl", "tala_position_at_tick", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("tala_step_all_matras_match_model", neg_fuz_tala_step_all_matras_match_model), ("tala_step_rejects_zero_matra_ticks", neg_fuz_tala_step_rejects_zero_matra_ticks)];
-        let caught: Vec<&str> = attacking("tala_position_at_tick", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("tala_step_all_matras_match_model", neg_fuz_tala_step_all_matras_match_model), ("tala_step_rejects_zero_matra_ticks", neg_fuz_tala_step_rejects_zero_matra_ticks)];
+        let caught: Vec<&str> = attacking("tala_position_at_tick", || runs.iter().find(|(_, f)| is_detected_member(&f("tala_position_at_tick", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "example".into(), ..Meta::new("warrant/daw_timeline/negctl/example/tick_to_bar_beat_tick/field-zero", "negctl", "tick_to_bar_beat_tick", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 6] = [("bar_beat_tick_origin_4_4", neg_ex_bar_beat_tick_origin_4_4), ("bar_beat_tick_bar2_beat3", neg_ex_bar_beat_tick_bar2_beat3), ("bar_beat_tick_7_8_bar2", neg_ex_bar_beat_tick_7_8_bar2), ("bar_beat_tick_bad_den_rejected", neg_ex_bar_beat_tick_bad_den_rejected), ("bar_beat_tick_zero_tpb_rejected", neg_ex_bar_beat_tick_zero_tpb_rejected), ("bar_beat_tick_u64_max_bar_overflow_rejected", neg_ex_bar_beat_tick_u64_max_bar_overflow_rejected)];
-        let caught: Vec<&str> = attacking("tick_to_bar_beat_tick", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 6] = [("bar_beat_tick_origin_4_4", neg_ex_bar_beat_tick_origin_4_4), ("bar_beat_tick_bar2_beat3", neg_ex_bar_beat_tick_bar2_beat3), ("bar_beat_tick_7_8_bar2", neg_ex_bar_beat_tick_7_8_bar2), ("bar_beat_tick_bad_den_rejected", neg_ex_bar_beat_tick_bad_den_rejected), ("bar_beat_tick_zero_tpb_rejected", neg_ex_bar_beat_tick_zero_tpb_rejected), ("bar_beat_tick_u64_max_bar_overflow_rejected", neg_ex_bar_beat_tick_u64_max_bar_overflow_rejected)];
+        let caught: Vec<&str> = attacking("tick_to_bar_beat_tick", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("tick_to_bar_beat_tick", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "example".into(), ..Meta::new("warrant/daw_timeline/negctl/example/tick_to_bar_beat_tick/missing-error", "negctl", "tick_to_bar_beat_tick", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 6] = [("bar_beat_tick_origin_4_4", neg_ex_bar_beat_tick_origin_4_4), ("bar_beat_tick_bar2_beat3", neg_ex_bar_beat_tick_bar2_beat3), ("bar_beat_tick_7_8_bar2", neg_ex_bar_beat_tick_7_8_bar2), ("bar_beat_tick_bad_den_rejected", neg_ex_bar_beat_tick_bad_den_rejected), ("bar_beat_tick_zero_tpb_rejected", neg_ex_bar_beat_tick_zero_tpb_rejected), ("bar_beat_tick_u64_max_bar_overflow_rejected", neg_ex_bar_beat_tick_u64_max_bar_overflow_rejected)];
-        let caught: Vec<&str> = attacking("tick_to_bar_beat_tick", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 6] = [("bar_beat_tick_origin_4_4", neg_ex_bar_beat_tick_origin_4_4), ("bar_beat_tick_bar2_beat3", neg_ex_bar_beat_tick_bar2_beat3), ("bar_beat_tick_7_8_bar2", neg_ex_bar_beat_tick_7_8_bar2), ("bar_beat_tick_bad_den_rejected", neg_ex_bar_beat_tick_bad_den_rejected), ("bar_beat_tick_zero_tpb_rejected", neg_ex_bar_beat_tick_zero_tpb_rejected), ("bar_beat_tick_u64_max_bar_overflow_rejected", neg_ex_bar_beat_tick_u64_max_bar_overflow_rejected)];
+        let caught: Vec<&str> = attacking("tick_to_bar_beat_tick", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("tick_to_bar_beat_tick", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "exhaustive".into(), ..Meta::new("warrant/daw_timeline/negctl/exhaustive/tick_to_bar_beat_tick/field-zero", "negctl", "tick_to_bar_beat_tick", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("bar_beat_tick_all_sigs_match_model", neg_exh_bar_beat_tick_all_sigs_match_model), ("bar_beat_tick_ticks_match_model", neg_exh_bar_beat_tick_ticks_match_model), ("bar_beat_tick_rejects_bad_ppqn", neg_exh_bar_beat_tick_rejects_bad_ppqn)];
-        let caught: Vec<&str> = attacking("tick_to_bar_beat_tick", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("bar_beat_tick_all_sigs_match_model", neg_exh_bar_beat_tick_all_sigs_match_model), ("bar_beat_tick_ticks_match_model", neg_exh_bar_beat_tick_ticks_match_model), ("bar_beat_tick_rejects_bad_ppqn", neg_exh_bar_beat_tick_rejects_bad_ppqn)];
+        let caught: Vec<&str> = attacking("tick_to_bar_beat_tick", || runs.iter().find(|(_, f)| is_detected_member(&f("tick_to_bar_beat_tick", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "exhaustive".into(), ..Meta::new("warrant/daw_timeline/negctl/exhaustive/tick_to_bar_beat_tick/missing-error", "negctl", "tick_to_bar_beat_tick", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("bar_beat_tick_all_sigs_match_model", neg_exh_bar_beat_tick_all_sigs_match_model), ("bar_beat_tick_ticks_match_model", neg_exh_bar_beat_tick_ticks_match_model), ("bar_beat_tick_rejects_bad_ppqn", neg_exh_bar_beat_tick_rejects_bad_ppqn)];
-        let caught: Vec<&str> = attacking("tick_to_bar_beat_tick", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("bar_beat_tick_all_sigs_match_model", neg_exh_bar_beat_tick_all_sigs_match_model), ("bar_beat_tick_ticks_match_model", neg_exh_bar_beat_tick_ticks_match_model), ("bar_beat_tick_rejects_bad_ppqn", neg_exh_bar_beat_tick_rejects_bad_ppqn)];
+        let caught: Vec<&str> = attacking("tick_to_bar_beat_tick", || runs.iter().find(|(_, f)| is_detected_member(&f("tick_to_bar_beat_tick", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "property".into(), ..Meta::new("warrant/daw_timeline/negctl/property/tick_to_bar_beat_tick/field-zero", "negctl", "tick_to_bar_beat_tick", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("bar_beat_tick_all_sigs_match_model", neg_prop_bar_beat_tick_all_sigs_match_model), ("bar_beat_tick_ticks_match_model", neg_prop_bar_beat_tick_ticks_match_model), ("bar_beat_tick_rejects_bad_ppqn", neg_prop_bar_beat_tick_rejects_bad_ppqn)];
-        let caught: Vec<&str> = attacking("tick_to_bar_beat_tick", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("bar_beat_tick_all_sigs_match_model", neg_prop_bar_beat_tick_all_sigs_match_model), ("bar_beat_tick_ticks_match_model", neg_prop_bar_beat_tick_ticks_match_model), ("bar_beat_tick_rejects_bad_ppqn", neg_prop_bar_beat_tick_rejects_bad_ppqn)];
+        let caught: Vec<&str> = attacking("tick_to_bar_beat_tick", || runs.iter().find(|(_, f)| is_detected_member(&f("tick_to_bar_beat_tick", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "property".into(), ..Meta::new("warrant/daw_timeline/negctl/property/tick_to_bar_beat_tick/missing-error", "negctl", "tick_to_bar_beat_tick", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("bar_beat_tick_all_sigs_match_model", neg_prop_bar_beat_tick_all_sigs_match_model), ("bar_beat_tick_ticks_match_model", neg_prop_bar_beat_tick_ticks_match_model), ("bar_beat_tick_rejects_bad_ppqn", neg_prop_bar_beat_tick_rejects_bad_ppqn)];
-        let caught: Vec<&str> = attacking("tick_to_bar_beat_tick", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("bar_beat_tick_all_sigs_match_model", neg_prop_bar_beat_tick_all_sigs_match_model), ("bar_beat_tick_ticks_match_model", neg_prop_bar_beat_tick_ticks_match_model), ("bar_beat_tick_rejects_bad_ppqn", neg_prop_bar_beat_tick_rejects_bad_ppqn)];
+        let caught: Vec<&str> = attacking("tick_to_bar_beat_tick", || runs.iter().find(|(_, f)| is_detected_member(&f("tick_to_bar_beat_tick", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "fuzz".into(), ..Meta::new("warrant/daw_timeline/negctl/fuzz/tick_to_bar_beat_tick/field-zero", "negctl", "tick_to_bar_beat_tick", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("bar_beat_tick_all_sigs_match_model", neg_fuz_bar_beat_tick_all_sigs_match_model), ("bar_beat_tick_ticks_match_model", neg_fuz_bar_beat_tick_ticks_match_model), ("bar_beat_tick_rejects_bad_ppqn", neg_fuz_bar_beat_tick_rejects_bad_ppqn)];
-        let caught: Vec<&str> = attacking("tick_to_bar_beat_tick", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("bar_beat_tick_all_sigs_match_model", neg_fuz_bar_beat_tick_all_sigs_match_model), ("bar_beat_tick_ticks_match_model", neg_fuz_bar_beat_tick_ticks_match_model), ("bar_beat_tick_rejects_bad_ppqn", neg_fuz_bar_beat_tick_rejects_bad_ppqn)];
+        let caught: Vec<&str> = attacking("tick_to_bar_beat_tick", || runs.iter().find(|(_, f)| is_detected_member(&f("tick_to_bar_beat_tick", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/daw_timeline/negctl/fuzz/tick_to_bar_beat_tick/missing-error", "negctl", "tick_to_bar_beat_tick", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("bar_beat_tick_all_sigs_match_model", neg_fuz_bar_beat_tick_all_sigs_match_model), ("bar_beat_tick_ticks_match_model", neg_fuz_bar_beat_tick_ticks_match_model), ("bar_beat_tick_rejects_bad_ppqn", neg_fuz_bar_beat_tick_rejects_bad_ppqn)];
-        let caught: Vec<&str> = attacking("tick_to_bar_beat_tick", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 3] = [("bar_beat_tick_all_sigs_match_model", neg_fuz_bar_beat_tick_all_sigs_match_model), ("bar_beat_tick_ticks_match_model", neg_fuz_bar_beat_tick_ticks_match_model), ("bar_beat_tick_rejects_bad_ppqn", neg_fuz_bar_beat_tick_rejects_bad_ppqn)];
+        let caught: Vec<&str> = attacking("tick_to_bar_beat_tick", || runs.iter().find(|(_, f)| is_detected_member(&f("tick_to_bar_beat_tick", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "example".into(), ..Meta::new("warrant/daw_timeline/negctl/example/ticks_to_sample_count/field-zero", "negctl", "ticks_to_sample_count", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 6] = [("ticks_to_samples_quarter_120bpm_48k", neg_ex_ticks_to_samples_quarter_120bpm_48k), ("ticks_to_samples_zero_ppqn_rejected", neg_ex_ticks_to_samples_zero_ppqn_rejected), ("ticks_to_samples_low_bpm_rejected", neg_ex_ticks_to_samples_low_bpm_rejected), ("ticks_to_samples_high_bpm_rejected", neg_ex_ticks_to_samples_high_bpm_rejected), ("ticks_to_samples_low_sr_rejected", neg_ex_ticks_to_samples_low_sr_rejected), ("ticks_to_samples_overflow_rejected", neg_ex_ticks_to_samples_overflow_rejected)];
-        let caught: Vec<&str> = attacking("ticks_to_sample_count", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 6] = [("ticks_to_samples_quarter_120bpm_48k", neg_ex_ticks_to_samples_quarter_120bpm_48k), ("ticks_to_samples_zero_ppqn_rejected", neg_ex_ticks_to_samples_zero_ppqn_rejected), ("ticks_to_samples_low_bpm_rejected", neg_ex_ticks_to_samples_low_bpm_rejected), ("ticks_to_samples_high_bpm_rejected", neg_ex_ticks_to_samples_high_bpm_rejected), ("ticks_to_samples_low_sr_rejected", neg_ex_ticks_to_samples_low_sr_rejected), ("ticks_to_samples_overflow_rejected", neg_ex_ticks_to_samples_overflow_rejected)];
+        let caught: Vec<&str> = attacking("ticks_to_sample_count", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("ticks_to_sample_count", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "example".into(), ..Meta::new("warrant/daw_timeline/negctl/example/ticks_to_sample_count/missing-error", "negctl", "ticks_to_sample_count", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 6] = [("ticks_to_samples_quarter_120bpm_48k", neg_ex_ticks_to_samples_quarter_120bpm_48k), ("ticks_to_samples_zero_ppqn_rejected", neg_ex_ticks_to_samples_zero_ppqn_rejected), ("ticks_to_samples_low_bpm_rejected", neg_ex_ticks_to_samples_low_bpm_rejected), ("ticks_to_samples_high_bpm_rejected", neg_ex_ticks_to_samples_high_bpm_rejected), ("ticks_to_samples_low_sr_rejected", neg_ex_ticks_to_samples_low_sr_rejected), ("ticks_to_samples_overflow_rejected", neg_ex_ticks_to_samples_overflow_rejected)];
-        let caught: Vec<&str> = attacking("ticks_to_sample_count", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 6] = [("ticks_to_samples_quarter_120bpm_48k", neg_ex_ticks_to_samples_quarter_120bpm_48k), ("ticks_to_samples_zero_ppqn_rejected", neg_ex_ticks_to_samples_zero_ppqn_rejected), ("ticks_to_samples_low_bpm_rejected", neg_ex_ticks_to_samples_low_bpm_rejected), ("ticks_to_samples_high_bpm_rejected", neg_ex_ticks_to_samples_high_bpm_rejected), ("ticks_to_samples_low_sr_rejected", neg_ex_ticks_to_samples_low_sr_rejected), ("ticks_to_samples_overflow_rejected", neg_ex_ticks_to_samples_overflow_rejected)];
+        let caught: Vec<&str> = attacking("ticks_to_sample_count", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("ticks_to_sample_count", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "exhaustive".into(), ..Meta::new("warrant/daw_timeline/negctl/exhaustive/ticks_to_sample_count/field-zero", "negctl", "ticks_to_sample_count", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("ticks_to_samples_matches_model", neg_exh_ticks_to_samples_matches_model), ("ticks_to_samples_bpm_sweep_matches_model", neg_exh_ticks_to_samples_bpm_sweep_matches_model), ("ticks_to_samples_rejects_bad_ppqn", neg_exh_ticks_to_samples_rejects_bad_ppqn), ("ticks_to_samples_rejects_bad_sr", neg_exh_ticks_to_samples_rejects_bad_sr)];
-        let caught: Vec<&str> = attacking("ticks_to_sample_count", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 4] = [("ticks_to_samples_matches_model", neg_exh_ticks_to_samples_matches_model), ("ticks_to_samples_bpm_sweep_matches_model", neg_exh_ticks_to_samples_bpm_sweep_matches_model), ("ticks_to_samples_rejects_bad_ppqn", neg_exh_ticks_to_samples_rejects_bad_ppqn), ("ticks_to_samples_rejects_bad_sr", neg_exh_ticks_to_samples_rejects_bad_sr)];
+        let caught: Vec<&str> = attacking("ticks_to_sample_count", || runs.iter().find(|(_, f)| is_detected_member(&f("ticks_to_sample_count", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "exhaustive".into(), ..Meta::new("warrant/daw_timeline/negctl/exhaustive/ticks_to_sample_count/missing-error", "negctl", "ticks_to_sample_count", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("ticks_to_samples_matches_model", neg_exh_ticks_to_samples_matches_model), ("ticks_to_samples_bpm_sweep_matches_model", neg_exh_ticks_to_samples_bpm_sweep_matches_model), ("ticks_to_samples_rejects_bad_ppqn", neg_exh_ticks_to_samples_rejects_bad_ppqn), ("ticks_to_samples_rejects_bad_sr", neg_exh_ticks_to_samples_rejects_bad_sr)];
-        let caught: Vec<&str> = attacking("ticks_to_sample_count", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 4] = [("ticks_to_samples_matches_model", neg_exh_ticks_to_samples_matches_model), ("ticks_to_samples_bpm_sweep_matches_model", neg_exh_ticks_to_samples_bpm_sweep_matches_model), ("ticks_to_samples_rejects_bad_ppqn", neg_exh_ticks_to_samples_rejects_bad_ppqn), ("ticks_to_samples_rejects_bad_sr", neg_exh_ticks_to_samples_rejects_bad_sr)];
+        let caught: Vec<&str> = attacking("ticks_to_sample_count", || runs.iter().find(|(_, f)| is_detected_member(&f("ticks_to_sample_count", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "property".into(), ..Meta::new("warrant/daw_timeline/negctl/property/ticks_to_sample_count/field-zero", "negctl", "ticks_to_sample_count", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("ticks_to_samples_matches_model", neg_prop_ticks_to_samples_matches_model), ("ticks_to_samples_bpm_sweep_matches_model", neg_prop_ticks_to_samples_bpm_sweep_matches_model), ("ticks_to_samples_rejects_bad_ppqn", neg_prop_ticks_to_samples_rejects_bad_ppqn), ("ticks_to_samples_rejects_bad_sr", neg_prop_ticks_to_samples_rejects_bad_sr)];
-        let caught: Vec<&str> = attacking("ticks_to_sample_count", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 4] = [("ticks_to_samples_matches_model", neg_prop_ticks_to_samples_matches_model), ("ticks_to_samples_bpm_sweep_matches_model", neg_prop_ticks_to_samples_bpm_sweep_matches_model), ("ticks_to_samples_rejects_bad_ppqn", neg_prop_ticks_to_samples_rejects_bad_ppqn), ("ticks_to_samples_rejects_bad_sr", neg_prop_ticks_to_samples_rejects_bad_sr)];
+        let caught: Vec<&str> = attacking("ticks_to_sample_count", || runs.iter().find(|(_, f)| is_detected_member(&f("ticks_to_sample_count", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "property".into(), ..Meta::new("warrant/daw_timeline/negctl/property/ticks_to_sample_count/missing-error", "negctl", "ticks_to_sample_count", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("ticks_to_samples_matches_model", neg_prop_ticks_to_samples_matches_model), ("ticks_to_samples_bpm_sweep_matches_model", neg_prop_ticks_to_samples_bpm_sweep_matches_model), ("ticks_to_samples_rejects_bad_ppqn", neg_prop_ticks_to_samples_rejects_bad_ppqn), ("ticks_to_samples_rejects_bad_sr", neg_prop_ticks_to_samples_rejects_bad_sr)];
-        let caught: Vec<&str> = attacking("ticks_to_sample_count", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 4] = [("ticks_to_samples_matches_model", neg_prop_ticks_to_samples_matches_model), ("ticks_to_samples_bpm_sweep_matches_model", neg_prop_ticks_to_samples_bpm_sweep_matches_model), ("ticks_to_samples_rejects_bad_ppqn", neg_prop_ticks_to_samples_rejects_bad_ppqn), ("ticks_to_samples_rejects_bad_sr", neg_prop_ticks_to_samples_rejects_bad_sr)];
+        let caught: Vec<&str> = attacking("ticks_to_sample_count", || runs.iter().find(|(_, f)| is_detected_member(&f("ticks_to_sample_count", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "fuzz".into(), ..Meta::new("warrant/daw_timeline/negctl/fuzz/ticks_to_sample_count/field-zero", "negctl", "ticks_to_sample_count", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("ticks_to_samples_matches_model", neg_fuz_ticks_to_samples_matches_model), ("ticks_to_samples_bpm_sweep_matches_model", neg_fuz_ticks_to_samples_bpm_sweep_matches_model), ("ticks_to_samples_rejects_bad_ppqn", neg_fuz_ticks_to_samples_rejects_bad_ppqn), ("ticks_to_samples_rejects_bad_sr", neg_fuz_ticks_to_samples_rejects_bad_sr)];
-        let caught: Vec<&str> = attacking("ticks_to_sample_count", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 4] = [("ticks_to_samples_matches_model", neg_fuz_ticks_to_samples_matches_model), ("ticks_to_samples_bpm_sweep_matches_model", neg_fuz_ticks_to_samples_bpm_sweep_matches_model), ("ticks_to_samples_rejects_bad_ppqn", neg_fuz_ticks_to_samples_rejects_bad_ppqn), ("ticks_to_samples_rejects_bad_sr", neg_fuz_ticks_to_samples_rejects_bad_sr)];
+        let caught: Vec<&str> = attacking("ticks_to_sample_count", || runs.iter().find(|(_, f)| is_detected_member(&f("ticks_to_sample_count", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/daw_timeline/negctl/fuzz/ticks_to_sample_count/missing-error", "negctl", "ticks_to_sample_count", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("ticks_to_samples_matches_model", neg_fuz_ticks_to_samples_matches_model), ("ticks_to_samples_bpm_sweep_matches_model", neg_fuz_ticks_to_samples_bpm_sweep_matches_model), ("ticks_to_samples_rejects_bad_ppqn", neg_fuz_ticks_to_samples_rejects_bad_ppqn), ("ticks_to_samples_rejects_bad_sr", neg_fuz_ticks_to_samples_rejects_bad_sr)];
-        let caught: Vec<&str> = attacking("ticks_to_sample_count", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 4] = [("ticks_to_samples_matches_model", neg_fuz_ticks_to_samples_matches_model), ("ticks_to_samples_bpm_sweep_matches_model", neg_fuz_ticks_to_samples_bpm_sweep_matches_model), ("ticks_to_samples_rejects_bad_ppqn", neg_fuz_ticks_to_samples_rejects_bad_ppqn), ("ticks_to_samples_rejects_bad_sr", neg_fuz_ticks_to_samples_rejects_bad_sr)];
+        let caught: Vec<&str> = attacking("ticks_to_sample_count", || runs.iter().find(|(_, f)| is_detected_member(&f("ticks_to_sample_count", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     suite

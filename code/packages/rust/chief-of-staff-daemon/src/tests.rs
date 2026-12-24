@@ -242,6 +242,13 @@ impl TestDir {
             NEXT_DIR.fetch_add(1, Ordering::Relaxed)
         ));
         fs::create_dir(&path).unwrap();
+        // Tests keep KEKs here, and every vault opener requires the KEK's
+        // directory to be its user's alone (VLT01 F11), whatever the umask.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        }
         // On macOS the temporary directory is reached through the
         // `/var` symlink, and the Seatbelt applier refuses a
         // non-canonical executable path (D18S P2.7b).
@@ -324,6 +331,99 @@ fn a_restored_pairing_vault_snapshot_is_refused_after_a_restart() {
     ));
 }
 
+#[cfg(unix)]
+#[test]
+fn a_vault_kek_in_a_directory_others_can_use_is_refused() {
+    // The anchor is kept next to the KEK. Whoever can write that directory
+    // can rename the anchor away and put their own there (VLT01 F11).
+    use std::os::unix::fs::PermissionsExt;
+    let directory = TestDir::new();
+    let keys = directory.0.join("secrets");
+    fs::create_dir(&keys).unwrap();
+    let kek_path = keys.join("vault.kek");
+    fs::write(&kek_path, [0x5A; SMART_HOME_PAIRING_KEK_BYTES]).unwrap();
+    fs::set_permissions(&kek_path, fs::Permissions::from_mode(0o600)).unwrap();
+    let config = parse_config(&VALID_CONFIG.replace(
+        "[vault]\nstorage_path = \"~/.chief-of-staff/vault/\"",
+        "[vault]\nstorage_path = \"~/vault/\"\nkek_path = \"~/secrets/vault.kek\"",
+    ))
+    .unwrap();
+    assert!(
+        config.vault().kek_path().is_some(),
+        "fixture substitution missed"
+    );
+    let chmod = |mode| fs::set_permissions(&keys, fs::Permissions::from_mode(mode)).unwrap();
+    for mode in [0o777, 0o770, 0o702, 0o755] {
+        chmod(mode);
+        assert!(
+            matches!(
+                open_chief_vault(&config, &directory.0),
+                Err(ChiefDaemonError::ChiefVaultKekDirectory(
+                    SecretFileError::InsecurePermissions
+                ))
+            ),
+            "{mode:o}"
+        );
+        // Refused before the KEK is used: nothing is left on disk.
+        assert!(!keys.join("vault.kek.freshness").exists());
+        assert!(!directory.0.join("vault").exists());
+    }
+    // Negative control: owner-only, the same layout opens.
+    chmod(0o700);
+    assert!(open_chief_vault(&config, &directory.0).unwrap().is_some());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_pairing_kek_in_a_directory_others_can_use_is_refused() {
+    // The pairing vaults keep their anchors next to their KEKs too, so their
+    // openers need the same rule as the Chief vault's.
+    use std::os::unix::fs::PermissionsExt;
+    let directory = TestDir::new();
+    let keys = directory.0.join("secrets");
+    fs::create_dir(&keys).unwrap();
+    let kek_path = keys.join("pairing.kek");
+    fs::write(&kek_path, [0x5A; SMART_HOME_PAIRING_KEK_BYTES]).unwrap();
+    fs::set_permissions(&kek_path, fs::Permissions::from_mode(0o600)).unwrap();
+    let state_dir = directory.0.join("state");
+    let vault_dir = directory.0.join("vault");
+    let controller =
+        SmartHomeControllerRuntime::restore(FsStorageBackend::new(&state_dir)).unwrap();
+    controller
+        .transaction(1_500, |_, _| Ok::<(), Infallible>(()))
+        .unwrap();
+    let configure = || {
+        configure_hue_pairing_service(
+            controller.clone(),
+            &state_dir,
+            &vault_dir,
+            &kek_path,
+            "Chief Test Home",
+            Arc::new(TestUnixTimeClock::new(2_000)),
+        )
+    };
+    let chmod = |mode| fs::set_permissions(&keys, fs::Permissions::from_mode(mode)).unwrap();
+    for mode in [0o777, 0o770, 0o702, 0o755] {
+        chmod(mode);
+        assert!(
+            matches!(
+                configure(),
+                Err(ChiefDaemonError::ChiefVaultKekDirectory(
+                    SecretFileError::InsecurePermissions
+                ))
+            ),
+            "{mode:o}"
+        );
+        assert!(!keys.join("pairing.kek.freshness").exists());
+        assert!(!vault_dir.exists());
+    }
+    // Negative control: owner-only, the same layout opens.
+    chmod(0o700);
+    if let Err(error) = configure() {
+        panic!("owner-only KEK directory refused: {error:?}");
+    }
+}
+
 #[test]
 fn a_vault_anchor_inside_the_storage_directory_is_refused() {
     let directory = TestDir::new();
@@ -343,6 +443,11 @@ fn a_symlinked_storage_path_cannot_hide_the_anchor_inside_it() {
     let directory = TestDir::new();
     let real = directory.0.join("real");
     fs::create_dir(&real).unwrap();
+    // A KEK's directory, so owner-only.
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&real, fs::Permissions::from_mode(0o700)).unwrap();
+    }
     let link = directory.0.join("link");
     std::os::unix::fs::symlink(&real, &link).unwrap();
     assert!(matches!(
@@ -889,6 +994,65 @@ fn production_model_catalog_uses_host_identity_and_current_request_time() {
         tools.execute(&binding, &unknown),
         Err(DataPlaneFailure::Unauthorized)
     );
+}
+
+#[test]
+fn production_model_tools_hold_tier2_pairing_tools_for_approval() {
+    let controller = SmartHomeControllerRuntime::restore(InMemoryStorageBackend::new()).unwrap();
+    controller
+        .transaction(1_000, |runtime, _| {
+            for tool in [SmartHomeTool::PairBridge, SmartHomeTool::CompletePairing] {
+                runtime.registry_mut().upsert_capability_grant(
+                    CapabilityGrant::for_tool(
+                        CapabilityGrantId::trusted(format!("grant-{tool:?}")),
+                        AgentId::trusted("home-host"),
+                        tool,
+                        "user:test",
+                        1_000,
+                    )
+                    .with_expiry(5_000),
+                );
+            }
+            Ok::<(), Infallible>(())
+        })
+        .unwrap();
+    let tools = D18dSmartHomeModelTools {
+        bridge: production_smart_home_bridge(controller),
+        clock: Arc::new(TestUnixTimeClock::new(1_500)),
+        offered: OnceLock::new(),
+    };
+    let binding = test_model_binding();
+
+    for (name, arguments) in [
+        (
+            SMART_HOME_PAIR_BRIDGE_TOOL_ID,
+            serde_json::json!({
+                "session_id": "pairing-1",
+                "bridge_id": "bridge-1",
+                "ttl_ms": 2_500,
+            }),
+        ),
+        (
+            SMART_HOME_COMPLETE_PAIRING_TOOL_ID,
+            serde_json::json!({ "session_id": "pairing-1" }),
+        ),
+    ] {
+        let result = tools
+            .execute(
+                &binding,
+                &ModelToolCall {
+                    call_id: format!("call-{name}"),
+                    name: name.to_string(),
+                    arguments,
+                },
+            )
+            .unwrap();
+        assert!(result.is_error, "{name} ran without an approval");
+        assert_eq!(
+            result.output["kind"], "ToolApprovalRequired",
+            "{name} was not held for approval"
+        );
+    }
 }
 
 #[test]
@@ -2761,4 +2925,48 @@ fn restart_intensity_defaults_match_the_reconciler() {
         defaults.max_restarts_per_window(),
         chief_of_staff_daemon_config::default_max_restarts_per_window()
     );
+}
+
+/// The config names the trusted keys, so whoever can rewrite it chooses what
+/// the daemon trusts. It may be read by others, never written by them.
+#[cfg(unix)]
+#[test]
+fn only_a_config_that_other_users_cannot_change_is_loaded() {
+    use std::os::unix::fs::PermissionsExt;
+    let chmod = |path: &Path, mode: u32| {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    };
+    let directory = TestDir::new();
+    // The loader follows no links, and macOS reaches `/var` through one.
+    let root = fs::canonicalize(&directory.0).unwrap();
+    let inner = root.join("chief");
+    fs::create_dir(&inner).unwrap();
+    let config = inner.join("config.toml");
+    fs::write(&config, VALID_CONFIG).unwrap();
+    chmod(&root, 0o755);
+    chmod(&inner, 0o755);
+    chmod(&config, 0o644);
+    assert!(load_config_file(&config).is_ok());
+
+    for mode in [0o666, 0o664, 0o646] {
+        chmod(&config, mode);
+        assert!(
+            matches!(
+                load_config_file(&config),
+                Err(ChiefDaemonError::ConfigFileInsecure)
+            ),
+            "file {mode:o}"
+        );
+    }
+    chmod(&config, 0o644);
+    for mode in [0o777, 0o775, 0o1777] {
+        chmod(&inner, mode);
+        assert!(
+            matches!(
+                load_config_file(&config),
+                Err(ChiefDaemonError::ConfigFileInsecure)
+            ),
+            "directory {mode:o}"
+        );
+    }
 }
