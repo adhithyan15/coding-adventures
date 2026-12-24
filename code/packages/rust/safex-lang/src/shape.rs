@@ -372,8 +372,16 @@ impl Reader<'_> {
         let mut stack = vec![seq];
         while let Some(seq) = stack.pop() {
             self.budget.step(seq.len())?;
-            // Repetitions already counted into an earlier list here.
-            let mut counted = vec![false; seq.len()];
+            // **Every** repetition is judged from its own side, also one an
+            // earlier repetition counted as more of the same. What stands
+            // beside a later one is not what stands beside the first:
+            //
+            //   R(X S), R(X S), X, S      only the second one touches `X, S`,
+            //                             so only its view shows the cut
+            //                             that splits
+            //
+            // Skipping it hid lists that split two ways. The cost is one
+            // more look per repetition, all paid from the budget.
             for (i, el) in seq.iter().enumerate() {
                 match &el.kind {
                     Kind::Choice(branches) => stack.extend(branches.iter().map(Vec::as_slice)),
@@ -384,8 +392,8 @@ impl Reader<'_> {
                     Kind::Repeat { body, .. } => {
                         stack.push(body);
                         let extended = self.extended(seq, i, found)?;
-                        if !extended && !counted[i] && body.len() > 1 {
-                            self.around(seq, i, &mut counted, found)?;
+                        if !extended && body.len() > 1 {
+                            self.around(seq, i, found)?;
                         }
                     }
                     _ => {}
@@ -459,13 +467,7 @@ impl Reader<'_> {
 
     /// Is the repetition at `seq[i]` the tail of a list? Every reading of
     /// it as one is added to `found`, the one to name first.
-    fn around(
-        &mut self,
-        seq: &[El],
-        i: usize,
-        counted: &mut [bool],
-        found: &mut Vec<Found>,
-    ) -> Done<()> {
+    fn around(&mut self, seq: &[El], i: usize, found: &mut Vec<Found>) -> Done<()> {
         let Kind::Repeat { body, .. } = &seq[i].kind else {
             return Ok(());
         };
@@ -544,10 +546,10 @@ impl Reader<'_> {
         readings.sort_by_key(|r| -r.0);
         let mut lists = Vec::with_capacity(readings.len());
         for (_, flip, k) in readings {
-            self.list(seq, i, k, flip, counted, &mut lists)?;
+            self.list(seq, i, k, flip, &mut lists)?;
         }
         // After them, so that a list the body itself shows is named first.
-        self.region(seq, i, counted, &mut lists)?;
+        self.region(seq, i, &mut lists)?;
         let mut named = None;
         for mut list in lists {
             if list.fills_between_two() {
@@ -589,13 +591,7 @@ impl Reader<'_> {
     /// When `r` is 0 (a terminator, or a separator before the first item) it
     /// does not, and this adds nothing: the runs of [`Reader::around`] judge
     /// the cuts that fall where the steps were written.
-    fn region(
-        &mut self,
-        seq: &[El],
-        i: usize,
-        counted: &mut [bool],
-        found: &mut Vec<Found>,
-    ) -> Done<()> {
+    fn region(&mut self, seq: &[El], i: usize, found: &mut Vec<Found>) -> Done<()> {
         let Kind::Repeat { min, max, body } = &seq[i].kind else {
             return Ok(());
         };
@@ -616,8 +612,7 @@ impl Reader<'_> {
         };
         // How many elements go on in step before the repetition, and after.
         let (mut before, mut after) = (0usize, 0usize);
-        let mut start = i;
-        for (from, el) in seq[..i].iter().enumerate().rev() {
+        for el in seq[..i].iter().rev() {
             self.budget.step(cost)?;
             let at = before % n;
             if let Some(times) = again(el).filter(|_| at == 0) {
@@ -627,21 +622,18 @@ impl Reader<'_> {
             } else {
                 break;
             }
-            start = from;
         }
-        for (to, el) in seq.iter().enumerate().skip(i + 1) {
+        for el in &seq[i + 1..] {
             self.budget.step(cost)?;
             let at = after % n;
             if let Some(times) = again(el).filter(|_| at == 0) {
                 count(times);
-                counted[to] = true;
             } else if *el == body[at] {
                 after += 1;
             } else {
                 break;
             }
         }
-        counted[start..i].fill(true);
         let written = before + after;
         let rest = written % n;
         if rest == 0 {
@@ -671,7 +663,6 @@ impl Reader<'_> {
         i: usize,
         h: usize,
         mirrored: bool,
-        counted: &mut [bool],
         found: &mut Vec<Found>,
     ) -> Done<()> {
         let Kind::Repeat { min, max, body } = &seq[i].kind else {
@@ -703,7 +694,6 @@ impl Reader<'_> {
             if let Some(times) = again(from - 1).filter(|_| mirrored) {
                 from -= 1;
                 count(times);
-                counted[from] = true;
             } else {
                 let Some(start) = from.checked_sub(n) else {
                     break;
@@ -723,7 +713,6 @@ impl Reader<'_> {
             // Forward, a later repetition is one more of `S H`.
             if let Some(times) = again(to).filter(|_| !mirrored) {
                 count(times);
-                counted[to] = true;
                 to += 1;
             } else {
                 // Mirrored, an item must still follow the copy.

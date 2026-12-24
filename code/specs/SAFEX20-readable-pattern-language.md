@@ -682,6 +682,21 @@ exactly the run, the run is X. Otherwise something else stands beyond it, and
 the run may have taken the end of S with it (`S, X, any number of (S, X)`), so
 **every** shorter run is judged too. All these readings must split one way.
 
+**Every repetition is judged from its own side.** Where two repetitions of
+one body stand together, `any number of (X, S), any number of (X, S), X, S`,
+only the second stands beside `X, S`, and only its view shows the cut that
+splits. An earlier version judged the first and skipped a later one it had
+already counted, and so accepted lists that split two ways. Judging all of
+them refuses more: on 8,000 random written-out forms with two or three
+repetitions, accepts fell from 1,227 to 816. Of the 411 newly refused, 281
+split one way and 130 split two ways (they had been accepted wrongly); none
+was refused for want of budget. A second sample, 120,000 forms with one to
+three repetitions compared with every text of up to six characters over `a`,
+`b` and `,`: accepts fell from 16,870 to 13,303; no form with one repetition
+changed; of the 3,567 newly refused, 2,495 split one way and 1,072 split two
+ways; none was refused for want of budget. One accepted form splits two ways
+as written, before and after (see "Not recognized").
+
 **Where the repetition was written does not matter** for these two:
 
 - *A list with no terminator.* Take the repetition with everything beside it
@@ -777,7 +792,10 @@ kinds of repetition, and compares with every reading of every text of up to
 **six** characters: 447,444 writings, none accepted that splits two ways (the
 two accepted shapes above excepted). It says nothing about longer witnesses,
 larger stocks, items that may be nothing, items of three steps, or text beside
-the list. The brute forces above are random samples with the same limits, and
+the list. A second law writes the body **twice**, each repetition any number
+of, optional or at least 1, adjacent or with a written round between, over a
+stock of eight steps that includes the literals `"a,"` and `";"` and `either
+"k;" or "j"`. The brute forces above are random samples with the same limits, and
 none found an accepted list that splits. This is evidence, not a proof: the
 check chooses candidates by shape, and successive reviews have found shapes
 it had missed.
@@ -795,7 +813,9 @@ warning):
   repeated body begins **inside** X or S: with X `"a", ","` and S `","`,
   `"a", ",", ",", "a", any number of (",", ",", "a"), ",", ","` is the refused
   list `("a", ","), repeated, separated by ","` and a terminator, and is
-  accepted. No written part says where X ends there;
+  accepted. No written part says where X ends there. This family is not rare
+  among forms written that way: of 8,000 random ones, 436 were accepted, and
+  142 of those split two ways;
 - the two copies of the item match the same text but are not the same steps:
   `digit, any number of digit` written for `digits` on one side, a literal
   cut differently (`"ab"` beside `"a", "b"`), or an item that differs at all in
@@ -804,6 +824,11 @@ warning):
   reads nothing (`X, before ";", any number of (S, X)`, or an optional step);
 - the repeated body is a choice (`any number of (either (",", X) or
   (";", X))`), or the item is beside the choice that holds the repetition;
+- X itself ends in an optional round of S and more of itself, as with X
+  `"a", optional (",", "a")` and S `","`, written out as `X, S, X, optional
+  (S, X)`. An optional round beside one more copy of it is read as more rounds
+  (the canonical form above), so the whole is judged as a list of `"a"` by
+  `","`, which splits one way. With `separated by` it is refused;
 - the repeated body holds two or more rounds (`X, any number of (S, X, S, X)`),
   or a separator that is only copies of the item (`X, any number of (X, X)`);
 - the repetition of the rounds is itself repeated with a minimum above one;

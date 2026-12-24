@@ -32,6 +32,15 @@
 //! Turning is asked only of the unterminated list. A terminated list whose
 //! body is cut inside an item is not read as that list (SAFEX20 §7.5).
 //!
+//! # Two repetitions of one body
+//!
+//! A second law writes the body **twice**, `R1` and `R2` each any number of,
+//! optional or at least 1 (nine pairs), with the two adjacent (`R1, R2`) or
+//! with one round written out between them. Judging only the first of them
+//! hid lists that split two ways, so each must be judged from its own side.
+//! Its stock also has literals of two characters (`"a,"`, `"k;"`) and a
+//! choice of literals, which are one step each and not a set of characters.
+//!
 //! Two shapes are accepted on purpose, and the oracle knows them:
 //!
 //! - `S` that is only copies of `X`, or a run of the one character class `X`
@@ -45,23 +54,41 @@
 
 mod support;
 
-use safex_lang::{compile, Options, Parameters};
+use safex_lang::{compile, Code, Options, Parameters};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use support::Rng;
 
 /// The longest list text the oracle writes out.
 const LENGTH: usize = 6;
 
-/// One step: between `min` and `max` characters of `set`.
+/// One step: between `min` and `max` times one of the things it names.
 #[derive(Clone, Copy, PartialEq)]
 struct Step {
     min: usize,
     max: Option<usize>,
+    /// The characters of a set, when `literals` is empty.
     set: &'static str,
+    /// Or whole literals: one is a literal, several are `either`.
+    literals: &'static [&'static str],
 }
 
 const fn step(min: usize, max: Option<usize>, set: &'static str) -> Step {
-    Step { min, max, set }
+    Step {
+        min,
+        max,
+        set,
+        literals: &[],
+    }
+}
+
+/// Exactly one of the literals, each kept whole.
+const fn literals(literals: &'static [&'static str]) -> Step {
+    Step {
+        min: 1,
+        max: Some(1),
+        set: "",
+        literals,
+    }
 }
 
 const STOCK: [Step; 10] = [
@@ -78,11 +105,21 @@ const STOCK: [Step; 10] = [
 ];
 
 impl Step {
+    /// The texts one time through the step may be.
+    fn choices(&self) -> Vec<String> {
+        if self.literals.is_empty() {
+            self.set.chars().map(String::from).collect()
+        } else {
+            self.literals.iter().map(|&l| l.to_owned()).collect()
+        }
+    }
+
     fn source(&self) -> String {
-        let quoted: Vec<String> = self.set.chars().map(|c| format!("\"{c}\"")).collect();
+        let quoted: Vec<String> = self.choices().iter().map(|c| format!("\"{c}\"")).collect();
         let set = match quoted.as_slice() {
             [one] => one.clone(),
-            many => format!("({})", many.join(" or ")),
+            many if self.literals.is_empty() => format!("({})", many.join(" or ")),
+            many => format!("(either {})", many.join(" or ")),
         };
         match (self.min, self.max) {
             (1, Some(1)) => set,
@@ -116,7 +153,7 @@ fn words(steps: &[Step]) -> BTreeSet<String> {
             }
             run = run
                 .iter()
-                .flat_map(|w| step.set.chars().map(move |c| format!("{w}{c}")))
+                .flat_map(|w| step.choices().into_iter().map(move |c| format!("{w}{c}")))
                 .filter(|w| w.len() <= LENGTH)
                 .collect();
         }
@@ -191,7 +228,13 @@ struct Writing {
 
 const REPETITIONS: [&str; 4] = ["any number of", "optional", "at most 2 of", "at least 1 of"];
 
-fn writings(item: &[Step], separator: &[Step]) -> Vec<Writing> {
+/// A list written out: its steps before the repetition, the repeated body,
+/// the steps after, and how many items are written outside the body.
+type Shape = (String, Vec<Step>, Vec<Step>, Vec<Step>, usize);
+
+/// The ways of writing a list of `item` by `separator` (see the module
+/// documentation).
+fn shapes(item: &[Step], separator: &[Step]) -> Vec<Shape> {
     let (x, s) = (item.to_vec(), separator.to_vec());
     let cat = |parts: &[&Vec<Step>]| -> Vec<Step> {
         parts.iter().flat_map(|p| p.iter().copied()).collect()
@@ -225,26 +268,77 @@ fn writings(item: &[Step], separator: &[Step]) -> Vec<Writing> {
             2,
         ));
     }
+    shapes
+}
+
+/// The steps before, one repetition and the steps after, as source. An empty
+/// part is left out.
+fn joined(parts: &[String]) -> String {
+    let parts: Vec<&str> = parts
+        .iter()
+        .map(String::as_str)
+        .filter(|p| !p.is_empty())
+        .collect();
+    parts.join(", ")
+}
+
+fn writings(item: &[Step], separator: &[Step]) -> Vec<Writing> {
     let mut made = Vec::new();
-    for (name, before, body, after, written) in shapes {
+    for (name, before, body, after, written) in shapes(item, separator) {
         for count in REPETITIONS {
-            let bounds = match count {
-                "optional" => (written, Some(written + 1)),
-                "at most 2 of" => (written, Some(written + 2)),
-                "at least 1 of" => (written + 1, None),
-                _ => (written, None),
-            };
+            let (low, high) = count_bounds(count);
+            let bounds = (written + low, high.map(|h| written + h));
             let middle = format!("{count} ({})", source(&body));
-            let parts: Vec<String> = [source(&before), middle, source(&after)]
-                .into_iter()
-                .filter(|p| !p.is_empty())
-                .collect();
             made.push(Writing {
                 name: name.clone(),
-                body: parts.join(", "),
+                body: joined(&[source(&before), middle, source(&after)]),
                 bounds,
                 two_at_most: count == "optional" && matches!(name.as_str(), "forward" | "mirrored"),
             });
+        }
+    }
+    made
+}
+
+/// The least and most rounds one repetition adds.
+fn count_bounds(count: &str) -> Bounds {
+    match count {
+        "optional" => (0, Some(1)),
+        "at most 2 of" => (0, Some(2)),
+        "at least 1 of" => (1, None),
+        _ => (0, None),
+    }
+}
+
+/// The repetitions the two-repetition law writes, in every pair.
+const PAIRED: [&str; 3] = ["any number of", "optional", "at least 1 of"];
+
+/// Every writing with **two** repetitions of the body: adjacent, or with one
+/// round written out between them. That round is one more item.
+fn twice_writings(item: &[Step], separator: &[Step]) -> Vec<Writing> {
+    let mut made = Vec::new();
+    for (name, before, body, after, written) in shapes(item, separator) {
+        for first in PAIRED {
+            for second in PAIRED {
+                for apart in [false, true] {
+                    let ((a, b), (c, d)) = (count_bounds(first), count_bounds(second));
+                    let written = written + usize::from(apart);
+                    let between = if apart { source(&body) } else { String::new() };
+                    let round = source(&body);
+                    made.push(Writing {
+                        name: format!("{name}{}", if apart { ", apart" } else { ", twice" }),
+                        body: joined(&[
+                            source(&before),
+                            format!("{first} ({round})"),
+                            between,
+                            format!("{second} ({round})"),
+                            source(&after),
+                        ]),
+                        bounds: (written + a + c, b.zip(d).map(|(b, d)| written + b + d)),
+                        two_at_most: false,
+                    });
+                }
+            }
         }
     }
     made
@@ -255,7 +349,7 @@ fn fills(separator: &[Step], item: &[Step]) -> bool {
     matches!(separator, [run] if run.min == 0
         && run.max != Some(1)
         && item.iter().all(|x| x.min == 1 && x.max == Some(1)
-            && x.set.chars().all(|c| run.set.contains(c))))
+            && x.choices().iter().all(|w| w.chars().all(|c| run.set.contains(c)))))
 }
 
 #[derive(Default)]
@@ -273,7 +367,13 @@ struct Law {
 }
 
 impl Law {
-    fn pair(&mut self, item: &[Step], separator: &[Step]) {
+    /// Ask the law of every writing `written` makes of this list.
+    fn pair(
+        &mut self,
+        item: &[Step],
+        separator: &[Step],
+        written: fn(&[Step], &[Step]) -> Vec<Writing>,
+    ) {
         // An item that can be nothing is its own case (SAFEX20 §7.5).
         if words(item).contains("") {
             return;
@@ -287,14 +387,14 @@ impl Law {
         // copies of it, so `X, optional (S, X)` is one repetition in steps
         // (`at most 4 of "a"`) before any list is looked for.
         if let ([x], [s]) = (item, separator) {
-            if x.set == s.set {
+            if x.literals.is_empty() && s.literals.is_empty() && x.set == s.set {
                 return;
             }
         }
         let (items, separators) = (words(item), words(separator));
         let options = Options::default();
         let mut truths: HashMap<Bounds, Truth> = HashMap::new();
-        for writing in writings(item, separator) {
+        for writing in written(item, separator) {
             let truth = *truths
                 .entry(writing.bounds)
                 .or_insert_with(|| oracle(&items, &separators, writing.bounds));
@@ -352,13 +452,18 @@ impl Law {
     }
 }
 
-/// Every sequence of one or two steps of the stock.
-fn sequences() -> Vec<Vec<Step>> {
-    let mut made: Vec<Vec<Step>> = STOCK.iter().map(|&a| vec![a]).collect();
-    for a in STOCK {
-        made.extend(STOCK.iter().map(|&b| vec![a, b]));
+/// Every sequence of one or two steps of a stock.
+fn sequences_of(stock: &[Step]) -> Vec<Vec<Step>> {
+    let mut made: Vec<Vec<Step>> = stock.iter().map(|&a| vec![a]).collect();
+    for &a in stock {
+        made.extend(stock.iter().map(|&b| vec![a, b]));
     }
     made
+}
+
+/// Every sequence of one or two steps of the first law's stock.
+fn sequences() -> Vec<Vec<Step>> {
+    sequences_of(&STOCK)
 }
 
 /// Pairs that have been accepted wrongly before, and a fixed random sample.
@@ -378,14 +483,14 @@ fn no_writing_of_a_splitting_list_is_accepted() {
         (vec![a, comma], vec![opt_comma]),
         (vec![a, either], vec![comma]),
     ] {
-        law.pair(&item, &separator);
+        law.pair(&item, &separator, writings);
     }
     let all = sequences();
     let mut rng = Rng::new(1);
     for _ in 0..150 {
         let item = rng.pick(&all).clone();
         let separator = rng.pick(&all).clone();
-        law.pair(&item, &separator);
+        law.pair(&item, &separator, writings);
     }
     law.judge();
 }
@@ -398,8 +503,116 @@ fn no_writing_of_a_splitting_list_is_accepted_at_length() {
     let mut law = Law::default();
     for item in &all {
         for separator in &all {
-            law.pair(item, separator);
+            law.pair(item, separator, writings);
         }
+    }
+    law.judge();
+}
+
+/// The stock of the two-repetition law: single characters, an optional one, a
+/// run, a two-character literal and a choice of literals.
+const TWICE_STOCK: [Step; 8] = [
+    step(1, Some(1), "a"),
+    step(1, Some(1), ","),
+    step(1, Some(1), "a,"),
+    step(0, Some(1), ","),
+    step(1, None, "a"),
+    literals(&["a,"]),
+    literals(&["k;", "j"]),
+    literals(&[";"]),
+];
+
+/// Lists with the body written twice that were once accepted though they
+/// split two ways, each as the source that was accepted.
+fn refused_as_split(body: &str) {
+    let source = format!("pattern p:\n    whole text\n    {body}\n");
+    let Err(found) = compile(&source, None, &Parameters::new(), &Options::default()) else {
+        panic!("accepted, but it splits two ways: {body}");
+    };
+    assert_eq!(
+        found.0[0].code,
+        Code::AmbiguousSeparator,
+        "{body}: {found:?}"
+    );
+}
+
+/// `R(X S), R(X S), X, S`: only the second repetition stands beside `X, S`.
+#[test]
+fn a_second_repetition_before_a_terminated_list_is_judged() {
+    refused_as_split(
+        "any number of ((\"a\" or \",\"), \",\"), any number of ((\"a\" or \",\"), \",\"), \
+         \"a\" or \",\", \",\"",
+    );
+}
+
+/// An `optional` round, then any number of the same one.
+#[test]
+fn a_repetition_after_an_optional_one_is_judged() {
+    let x = "(at least 1 of (\"a\" or \";\"))";
+    refused_as_split(&format!(
+        "optional ({x}, \";\"), any number of ({x}, \";\"), {x}, \";\""
+    ));
+}
+
+/// The same with an `optional` round second, over every letter.
+#[test]
+fn an_optional_repetition_after_another_is_judged() {
+    let x = "(at least 1 of (letter or \",\"))";
+    refused_as_split(&format!(
+        "any number of ({x}, \",\"), optional ({x}, \",\"), {x}, \",\""
+    ));
+}
+
+/// Led by its separator, with an item that is a choice of literals.
+#[test]
+fn a_second_repetition_of_a_led_list_is_judged() {
+    let x = "(either \"k;\" or \"j\")";
+    refused_as_split(&format!(
+        "\";\", any number of ({x}, \";\"), any number of ({x}, \";\"), {x}"
+    ));
+}
+
+/// Led by its separator, with a literal item that ends in it.
+#[test]
+fn a_second_repetition_of_a_literal_item_is_judged() {
+    refused_as_split("\",\", any number of (\"a,\", \",\"), any number of (\"a,\", \",\"), \"a,\"");
+}
+
+/// The lists behind the named cases, and a fixed random sample.
+#[test]
+fn no_writing_of_a_splitting_list_with_two_repetitions_is_accepted() {
+    let [a, comma, either, _opt_comma, _run, a_comma, kj, semi] = TWICE_STOCK;
+    let mut law = Law::default();
+    for (item, separator) in [
+        (vec![either], vec![comma]),
+        (vec![a_comma], vec![comma]),
+        (vec![kj], vec![semi]),
+        (vec![a, comma], vec![comma]),
+    ] {
+        law.pair(&item, &separator, twice_writings);
+    }
+    let all = sequences_of(&TWICE_STOCK);
+    let mut rng = Rng::new(2);
+    for _ in 0..30 {
+        let item = rng.pick(&all).clone();
+        let separator = rng.pick(&all).clone();
+        law.pair(&item, &separator, twice_writings);
+    }
+    law.judge();
+}
+
+/// Many more pairs of the two-repetition stock. All of them are 5,184 pairs
+/// of about 200 writings each, too slow for a gate, so this is a fixed sample.
+#[test]
+#[ignore = "long: run in release"]
+fn no_writing_of_a_splitting_list_with_two_repetitions_is_accepted_at_length() {
+    let all = sequences_of(&TWICE_STOCK);
+    let mut rng = Rng::new(3);
+    let mut law = Law::default();
+    for _ in 0..600 {
+        let item = rng.pick(&all).clone();
+        let separator = rng.pick(&all).clone();
+        law.pair(&item, &separator, twice_writings);
     }
     law.judge();
 }
