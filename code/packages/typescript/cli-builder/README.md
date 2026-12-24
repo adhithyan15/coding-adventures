@@ -390,12 +390,32 @@ optional `suggestion` (fuzzy match for typos), and `context` (command_path).
 
 ---
 
+## Source files
+
+`tsconfig.json` lists every source file by name under `"files"`. There is no
+`include` glob: a new file is added to the list by hand, and a removed one is
+taken out. `BUILD` runs `code/scripts/check_source_list.py`, which fails on a
+file in `src/` that is not listed and on a listed file that is not there.
+
+This hand-written list is interim. When the package joins Kiln (KILN22 slice 2
+onward), its Kiln change-log declarations take the list over, as Kiln's input
+record, with a tombstone for each removed file.
+
 ## Development
 
 ```bash
-npm install
-npm test
-npm run test:coverage
+npm ci
+npm run build   # type-check
 ```
 
-Tests use [Vitest](https://vitest.dev/) with V8 coverage. Target: 90%+ line coverage.
+The tests live in
+[`code/programs/typescript/cli-builder-test-cli`](../../../programs/typescript/cli-builder-test-cli);
+this package's `BUILD` only builds and type-checks. See that program's `README.md`.
+
+Warrant contract: pending (`code/specs/contracts/cli-builder/`).
+
+### Known gap: direct host calls
+
+`spec-loader.ts` calls `readFileSync` and `positional-resolver.ts` calls `statSync`, instead of receiving
+injected interfaces. `required_capabilities.json` declares these reads for now.
+Moving them behind narrow host interfaces belongs to spec VER38.
