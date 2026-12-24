@@ -173,9 +173,13 @@ rule { head: support($C, echo_abn, $F)  when: counts($C, $F, $T), echo_abn_type(
        source "MMWR 2021;70(27) Table 1: abnormal function or wall motion on echocardiogram." trust authoritative }
 rule { head: echo_abn($C)  when: support($C, echo_abn, $F) }
 
-rule { head: support($C, mri_myo, $F)  when: counts($C, $F, mri_consistent)
+% mri_myo and alternative have predicates of their own because a support rule
+% below negates them. support/3 may not sit underneath a negation of something it
+% helps define (Adj-Lang rejects a cycle through `not`).
+rule { head: mri_myo_finding($C, $F)  when: counts($C, $F, mri_consistent)
        source "MMWR 2021;70(27) Table 1: cardiac MRI consistent with myocarditis (Lake Louise)." trust authoritative }
-rule { head: mri_myo($C)  when: support($C, mri_myo, $F) }
+rule { head: support($C, mri_myo, $F)  when: mri_myo_finding($C, $F) }
+rule { head: mri_myo($C)  when: mri_myo_finding($C, $F) }
 
 rule { head: support($C, mri_unclear, $F)  when: counts($C, $F, $T), mri_unclear_type($T), not mri_myo($C)
        source "ADJ110 README 6.3: a bare LGE or edema finding waits for the clinicians." trust inferred }
@@ -192,9 +196,10 @@ rule { head: histology($C)  when: support($C, histology, $F) }
 rule { head: support($C, autopsy, $F)  when: counts($C, $F, autopsy) }
 rule { head: autopsy($C)  when: support($C, autopsy, $F) }
 
-rule { head: support($C, alternative, $F)  when: counts($C, $F, $T), alt_type($T)
+rule { head: alternative_finding($C, $F)  when: counts($C, $F, $T), alt_type($T)
        source "MMWR 2021;70(27) Table 1: no other identifiable cause of the symptoms and findings." trust authoritative }
-rule { head: alternative($C)  when: support($C, alternative, $F) }
+rule { head: support($C, alternative, $F)  when: alternative_finding($C, $F) }
+rule { head: alternative($C)  when: alternative_finding($C, $F) }
 rule { head: support($C, alternative_uncertain, $F)
        when: node($C, $F, $T, uncertain, present, $O), alt_type($T), not other_subject($C, $F), not alternative($C)
        source "ADJ110 README 6.3: an alternative cause stated as uncertain." trust inferred }

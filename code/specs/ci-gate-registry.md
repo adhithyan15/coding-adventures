@@ -664,17 +664,26 @@ rollup behavior, including false-green mutations. They must cover Windows
 override/fallback, empty/unbounded/malformed selections, an unrelated Rust
 package, and preservation of the two/three-shard adaptive Linux matrix.
 
-### Go capability analyzer native macOS tests
+### Go capability analyzer native macOS tests (daily only)
 
-The `build-macos-os-suites` gate MUST include `go/ca-capability-analyzer`.
-Its package tests exercise path and architecture behavior that differs on macOS,
-including physical test-owned temporary roots and the native architecture
-selector. An affected analyzer package MUST set `RUN_MACOS_OS_SUITES`, which
-retains `macos-latest` in the PR build matrix; the normal affected-package build
-then runs the module tests on that runner. This is package-specific: unrelated
-Go-only changes MUST NOT add the macOS leg. The real registry evaluator MUST
-have a positive analyzer-package case and an unrelated-Go negative case, and
-the production build-matrix planner MUST replay both selections.
+No registry gate may add a macOS row to a pull-request build matrix. The
+`build-macos-os-suites` gate that used to do so (for `go/ca-capability-analyzer`,
+`typescript/forme-sandbox-core`, `typescript/forme-sandbox-macos`, the ADJ
+containment script and FM02) was removed: GitHub-hosted macOS runners are scarce
+enough that PR macOS legs queued for hours and were mostly cancelled before a
+runner picked them up, so they held pull requests without producing evidence.
+
+The analyzer's package tests still exercise path and architecture behavior that
+differs on macOS, including physical test-owned temporary roots and the native
+architecture selector, and the Forme and ADJ suites remain gated on
+`runner.os == 'macOS'`. They run in the daily cross-OS full build
+(`cross_os_full`), which repeats every Linux shard on `macos-latest`. A
+macOS-only regression therefore reaches main and is caught by that run, up to a
+day later, and is fixed forward. The real registry evaluator MUST show that no
+gate id names macOS and that analyzer, Forme-sandbox and ADJ-containment changes
+fire no such gate, and the production build-matrix planner MUST emit no
+`macos-latest` row for a pull request, even with a stale `RUN_MACOS_OS_SUITES`
+flag in its environment.
 
 ### Portable evaluation boundary
 

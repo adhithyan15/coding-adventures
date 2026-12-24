@@ -19,15 +19,24 @@ touched a "platform-sensitive" language (Rust, Swift, C, .NET, OCaml), any
 on top of the daily cross-OS full build's own 15 macOS shards. So the
 required `CI gate` waited on a queue, not on code.
 
-The fix: pull requests and main pushes no longer get macOS rows, except the
-narrow `build-macos-os-suites` registry gate whose suites run only on a Mac.
-The daily cross-OS full build (`cross_os_full`, 00:00 UTC) is where macOS
-coverage lives, and a macOS-only regression is fixed forward from it.
+The fix: no pull request, merge-queue run or main push waits on a hosted macOS
+runner, with no exceptions. `ci.yml` emits no macOS row for a pull request
+(the `build-macos-os-suites` gate that used to add one is gone; its suites are
+gated on `runner.os` and run in the daily shards). Every other workflow that
+used to run on a Mac per change now does so only on its daily schedule or a
+manual dispatch (Swift apps, the Rust napi/Python bindings, the books Bash
+check, the OCaml rows), or only for a real release (the Engram and TaskApp
+macOS payloads). The daily cross-OS full build (`cross_os_full`, 00:00 UTC) is
+where macOS coverage lives, and a macOS-only regression is fixed forward from
+it. `code/scripts/tests/test_macos_daily_only_ci.py` reads every workflow and
+fails when a job can reach a macOS runner from a change-driven event.
 
 What to do differently: before adding a per-change job or matrix row on a
 scarce runner class (macOS, arm, GPU), measure that class's queue time with
 `gh api .../actions/runs/<id>/jobs` (`created_at` versus `started_at`, and
-`runner_name` empty on cancelled jobs), and prefer a scheduled lane unless
-the code under test can run nowhere else. Keep the exceptions path-narrow,
-and keep the steps gated only on `runner.os` covered (see the lesson on the
-macOS and Windows legs being PR-only).
+`runner_name` empty on cancelled jobs), and put it on a schedule instead. A
+narrow per-PR exception still holds the PR for hours when it fires, so do not
+add one. When a matrix row must move to a schedule, prefer a separate
+daily-only job with literal YAML rows (plus a test that its steps match) over
+a `fromJSON` string, if the rows carry toolchain versions: `toolchain_pins.py`
+checks literal matrix values and cannot see inside a JSON string.
