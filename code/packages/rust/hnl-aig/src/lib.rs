@@ -84,4 +84,4 @@ pub use cut::{CutAig, FlopCut, Port, Step64};
 pub use error::{ClockSite, ControlPin, ImportError, ShapeError};
 pub use import::{import, import_with};
 pub use limits::ImportLimits;
-pub use symbols::{state_index, StateSymbols};
+pub use symbols::{state_index, StateSymbols, SymbolCost, SymbolMeter};

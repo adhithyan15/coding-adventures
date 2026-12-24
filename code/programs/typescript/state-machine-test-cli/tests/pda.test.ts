@@ -3,8 +3,8 @@
  */
 
 import { describe, expect, it } from "@coding-adventures/test-bootstrap";
-import { PushdownAutomaton } from "../src/pda.js";
-import type { PDATransition } from "../src/pda.js";
+import { PushdownAutomaton } from "@coding-adventures/state-machine/src/pda.js";
+import type { PDATransition } from "@coding-adventures/state-machine/src/pda.js";
 
 // ============================================================
 // Helpers — reusable PDA definitions
