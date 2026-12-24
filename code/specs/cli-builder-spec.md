@@ -313,8 +313,8 @@ The following types are valid for flag values and positional arguments.
 |---|---|---|
 | `boolean` | Flag presence = `true`, absence = `false`. No value token is consumed. | N/A |
 | `string` | Any non-empty string. | Must be non-empty. |
-| `integer` | A whole number in base 10. | Must parse as a signed integer. |
-| `float` | A floating-point number. | Must parse as an IEEE 754 double. |
+| `integer` | A whole number in base 10. | Must be `[+-]` then decimal digits. Empty, blank, `0x10`, `1e3` and `1.0` are refused. |
+| `float` | A floating-point number. | Must be a decimal number (optional point and exponent) that fits a finite IEEE 754 double. Empty, blank, `0x1`, `Infinity` and `NaN` are refused. |
 | `path` | A filesystem path (file or directory). | Must be syntactically valid. Existence is **not** checked at parse time. Use for output paths or paths that may not exist yet. |
 | `file` | Path to an existing file. | Must refer to an existing, readable file at parse time. |
 | `directory` | Path to an existing directory. | Must refer to an existing directory at parse time. |
@@ -490,6 +490,17 @@ If `parsing_mode` is `"traditional"`, check `argv[1]`. Apply the traditional-mod
 classifier (§5.3) if applicable, then proceed.
 
 ### 6.2 Phase 1 — Routing (Directed Graph)
+
+Phases 1 and 2 are described separately below, but an implementation must give each argument
+exactly one reading, so it routes and scans in **one left-to-right pass**. Two passes that
+disagree about which arguments are flag values can use one argument twice (`-vm sub` setting
+`m="sub"` and also running `sub`). In that pass:
+
+- a flag is looked up in the scope where it stands: the global flags plus the flags of the
+  commands already named;
+- commands are recognised only before the first positional;
+- a flag given before a command that does not have it (a root flag, or a global flag the command
+  does not inherit) is `unknown_flag`.
 
 ```
 current_node = ProgramNode
@@ -704,7 +715,11 @@ When loading a spec, before any argv is parsed:
 7. Verify `enum_values` is present and non-empty when `type` is `"enum"`.
 8. Verify at most one argument per scope has `variadic: true`.
 9. Build G_flag for each scope and call `has_cycle?`. If a cycle exists, report
-   a spec error: circular `requires` dependency.
+   a spec error: circular `requires` dependency. A flag requiring itself is a cycle, and the
+   root scope includes the global flags.
+10. In each effective scope (global flags if inherited, the flags of every command on the path,
+    or the root flags, plus enabled built-ins) no two flags share an `id` or a spelling.
+11. No id, long name, long alias or command name is `__proto__`, `prototype` or `constructor`.
 
 Spec validation errors are fatal. The library must surface them before attempting
 any parse.
@@ -779,6 +794,7 @@ Each `ParseError` contains:
 | `exclusive_group_violation` | Multiple flags in a mutually exclusive group are present | `Only one of -E/--extended-regexp, -F/--fixed-strings, -P/--perl-regexp may be used` |
 | `missing_exclusive_group` | A `required: true` group has no flags present | `One of -E/--extended-regexp, -F/--fixed-strings, -P/--perl-regexp is required` |
 | `duplicate_flag` | A non-repeatable flag appears more than once | `--verbose specified more than once` |
+| `unexpected_value` | A `boolean` or `count` flag (or `--version`) has an attached value | `--verbose does not take a value` |
 | `invalid_stack` | A stacked flag sequence contains an unknown character or a non-boolean flag in the wrong position | `Unknown flag '-X' in stack '-lXh'` |
 | `spec_error` | The JSON spec itself is invalid (cycle in requires, duplicate IDs, etc.) | `Circular requires dependency: verbose → quiet → verbose` |
 

@@ -93,6 +93,7 @@ PER_ROW_WINDOWS_STEPS = (
     "Set up .NET",
     "Restore selected Ruby to Windows PATH",
     "Normalize Windows PATH before build steps",
+    "Verify the Windows C toolchain for cgo",
     "Diagnose tracked root Cargo config after setup (Windows)",
     "Diagnose tracked root Cargo config before Go tests (Windows)",
 )
