@@ -79,6 +79,27 @@ export interface PDATransition {
 }
 
 /**
+ * The most end-of-input moves one run may make (the ceiling of the Warrant
+ * contract, `max_epsilon_steps`).
+ */
+export const MAX_EPSILON_STEPS = 65_536;
+
+/**
+ * The end-of-input moves of a run do not finish.
+ *
+ * The contract calls this EPSILON_LIMIT_EXCEEDED. It is an error and never a
+ * verdict: a machine that is still moving has neither accepted nor rejected.
+ * The message is fixed and repeats nothing from the input.
+ */
+export class EpsilonLimitError extends Error {
+  override name = "EpsilonLimitError";
+
+  constructor(reason: string) {
+    super(`EPSILON_LIMIT_EXCEEDED: ${reason}`);
+  }
+}
+
+/**
  * One step in a PDA's execution trace.
  *
  * Captures the full state of the PDA at each transition: which rule
@@ -296,17 +317,77 @@ export class PushdownAutomaton {
     this._current = transition.target;
   }
 
+  // === End-of-input moves ===
+  //
+  // Epsilon rules consume no input, so nothing outside the machine forces them
+  // to stop. Because the PDA is deterministic, we can tell *exactly* when they
+  // never will. A rule is chosen by (state, top of stack) alone. So suppose we
+  // meet the same pair twice, and in between the stack was never shorter than
+  // it was the first time:
+  //
+  //     first visit      [ ... untouched ... | X ]            state q
+  //     later visit      [ ... untouched ... | ... | X ]      state q
+  //
+  // Nothing below that first X was ever read, so the moves that led from the
+  // first visit to the second will repeat for ever -- with the same stack (a
+  // plain loop) or a taller one (a loop that pushes). And every endless run
+  // contains such a pair, so no divergence escapes.
+  //
+  // If the stack did become shorter in between, the pair is forgotten: the
+  // machine may see it again while working its way down, which is progress.
+  //
+  // A run can also be finite but astronomically long (each symbol expanding
+  // into many others), so there is a budget as well: MAX_EPSILON_STEPS.
+
   /**
-   * Try to take an epsilon transition.
-   * @returns True if one was taken.
+   * Work out the end-of-input moves from a configuration, without touching
+   * this machine.
+   *
+   * @param state - The state to start from.
+   * @param stack - A scratch stack; it is left as the moves leave it.
+   * @returns The final state and the rules fired, in order.
+   * @throws EpsilonLimitError if the moves never finish or exceed the budget.
    */
-  private tryEpsilon(): boolean {
-    const t = this.findTransition(null);
-    if (t !== undefined) {
-      this.applyTransition(t);
-      return true;
+  private planEpsilon(
+    state: string,
+    stack: string[],
+  ): { state: string; rules: PDATransition[] } {
+    const rules: PDATransition[] = [];
+    // Pairs that could still prove a loop, with heights that never decrease.
+    const open: Array<{ height: number; pair: string }> = [];
+    const openPairs = new Set<string>();
+
+    while (stack.length > 0) {
+      const top = stack[stack.length - 1];
+      const rule = this._transitionIndex.get(
+        pdaTransitionKey(state, null, top),
+      );
+      if (rule === undefined) {
+        break;
+      }
+      // The stack dropped below these visits, so they prove nothing now.
+      while (open.length > 0 && open[open.length - 1].height > stack.length) {
+        openPairs.delete(open.pop()!.pair);
+      }
+      const pair = JSON.stringify([state, top]);
+      if (openPairs.has(pair)) {
+        throw new EpsilonLimitError("the end-of-input moves form a loop");
+      }
+      if (rules.length === MAX_EPSILON_STEPS) {
+        throw new EpsilonLimitError("too many end-of-input moves");
+      }
+      open.push({ height: stack.length, pair });
+      openPairs.add(pair);
+
+      stack.pop();
+      for (const symbol of rule.stackPush) {
+        stack.push(symbol);
+      }
+      state = rule.target;
+      rules.push(rule);
     }
-    return false;
+
+    return { state, rules };
   }
 
   /**
@@ -337,17 +418,23 @@ export class PushdownAutomaton {
    * none are available (this handles acceptance transitions that
    * fire at end-of-input).
    *
+   * The end-of-input moves are worked out in full before any is applied, so
+   * if they never finish the machine is left as it was after the last input
+   * symbol.
+   *
    * @param events - List of input symbols.
    * @returns The trace entries generated during processing.
+   * @throws Error if a symbol has no rule.
+   * @throws EpsilonLimitError if the end-of-input moves do not finish.
    */
   processSequence(events: string[]): PDATraceEntry[] {
     const traceStart = this._trace.length;
     for (const event of events) {
       this.process(event);
     }
-    // Try epsilon transitions at end of input
-    while (this.tryEpsilon()) {
-      // keep going
+    // Epsilon transitions at end of input
+    for (const rule of this.planEpsilon(this._current, [...this._stack]).rules) {
+      this.applyTransition(rule);
     }
     return this._trace.slice(traceStart);
   }
@@ -362,6 +449,8 @@ export class PushdownAutomaton {
    *
    * @param events - List of input symbols.
    * @returns True if the PDA accepts.
+   * @throws EpsilonLimitError if the end-of-input moves do not finish. The
+   *   same rule as processSequence: there is no verdict for such a run.
    */
   accepts(events: string[]): boolean {
     // Simulate on copies of the mutable state
@@ -386,25 +475,8 @@ export class PushdownAutomaton {
       state = t.target;
     }
 
-    // Try epsilon transitions at end of input
-    const maxEpsilon = this._transitions.length + 1; // bound to prevent infinite loops
-    for (let i = 0; i < maxEpsilon; i++) {
-      if (stack.length === 0) {
-        break;
-      }
-      const top = stack[stack.length - 1];
-      const t = this._transitionIndex.get(
-        pdaTransitionKey(state, null, top),
-      );
-      if (t === undefined) {
-        break;
-      }
-      stack.pop();
-      for (const symbol of t.stackPush) {
-        stack.push(symbol);
-      }
-      state = t.target;
-    }
+    // Epsilon transitions at end of input, by the same planner
+    state = this.planEpsilon(state, stack).state;
 
     return this._accepting.has(state);
   }

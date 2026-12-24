@@ -37,6 +37,10 @@ export { ModalStateMachine } from "./modal.js";
 export type { ModeTransitionRecord } from "./modal.js";
 export { EPSILON, NFA, stateSetName } from "./nfa.js";
 export type { PDATraceEntry, PDATransition } from "./pda.js";
-export { PushdownAutomaton } from "./pda.js";
+export {
+  EpsilonLimitError,
+  MAX_EPSILON_STEPS,
+  PushdownAutomaton,
+} from "./pda.js";
 export type { Action, Event, State, TransitionRecord } from "./types.js";
 export { transitionKey } from "./types.js";
