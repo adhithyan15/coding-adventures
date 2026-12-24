@@ -50,9 +50,21 @@ const dfa = nfa.toDfa();
 const minimal = minimize(dfa);
 ```
 
+## Source files
+
+`tsconfig.json` lists every source file by name under `"files"`. There is no
+`include` glob: a new file is added to the list by hand, and a removed one is
+taken out. `BUILD` runs `code/scripts/check_source_list.py`, which fails on a
+file in `src/` that is not listed and on a listed file that is not there.
+
+This hand-written list is interim. When the package joins Kiln (KILN22 slice 2
+onward), its Kiln change-log declarations take the list over, as Kiln's input
+record, with a tombstone for each removed file.
+
 ## Running tests
 
-```bash
-npm ci
-npx vitest run --coverage
-```
+The tests live in
+[`code/programs/typescript/state-machine-test-cli`](../../../programs/typescript/state-machine-test-cli);
+this package's `BUILD` only builds and type-checks. See that program's `README.md`.
+
+Warrant contract: pending (`code/specs/contracts/state-machine/`).

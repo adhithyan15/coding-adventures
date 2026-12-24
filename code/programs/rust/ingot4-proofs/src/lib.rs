@@ -51,6 +51,7 @@ pub mod cpu_frame;
 pub mod cpu_spec;
 pub mod decoder_spec;
 pub mod evidence;
+pub mod flatcheck;
 pub mod jcn_spec;
 pub mod mutation;
 pub mod pc_spec;

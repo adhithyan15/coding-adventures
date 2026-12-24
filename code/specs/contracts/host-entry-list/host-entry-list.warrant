@@ -1,0 +1,73 @@
+-- host-entry-list (VER38): listing directories granted in advance, without following links.
+--
+-- The composer binds an EntryList to exact directories, each under a key.  `list` names one of
+-- them.  `open` gives a NARROWER EntryList for one child directory: the child is named by a
+-- single entry name, so a consumer walks down one step at a time and can never walk up.
+--
+-- HOW TO READ THIS FILE.  The `--|` lines are the interface, in PROPOSED SYNTAX THAT NO
+-- WARRANT CHECKER READS YET (VER38 section 3).  The rest is checked today.
+--
+--| host port EntryList
+--|   grant roots: exact_dirs
+--|   op list(dir: Key<roots>) -> Result<List<Entry>, EntryListError> async
+--|     needs fs.list(roots)
+--|     errors NOT_GRANTED, NOT_FOUND, NOT_A_DIRECTORY, TOO_MANY_ENTRIES, LIST_FAILED
+--|   op open(dir: Key<roots>, name: EntryName) -> Result<EntryList, EntryListError> async
+--|     attenuates roots
+--|     errors NOT_GRANTED, INVALID_NAME, NOT_FOUND, NOT_A_DIRECTORY, LIST_FAILED
+--
+-- The list returned by `open` has one root, under the key ".".  The order of entries is
+-- UNSPECIFIED: a consumer that needs an order sorts.
+--
+-- ERRORS.  None carries a key or an entry name (CWE-209).
+--     HDIR-001  NOT_GRANTED       the key is not one of this list's roots
+--     HDIR-002  NOT_FOUND         no such directory or child
+--     HDIR-003  NOT_A_DIRECTORY   it is a file, or a symlink (links are never followed)
+--     HDIR-004  INVALID_NAME      a child name that is empty, ".", "..", over 255 bytes, or
+--                                 holds "/", "\" or NUL (CWE-22)
+--     HDIR-005  TOO_MANY_ENTRIES  more than 10000 entries; nothing is returned
+--     HDIR-006  LIST_FAILED       any other failure, including a name that is not UTF-8
+--
+-- KINDS come from the entry itself, never from what a link points at (CWE-59).  A symlink to
+-- a directory is Symlink, and `open` refuses it.
+warrant host_entry_list v1
+  error EntryListError = NOT_GRANTED | NOT_FOUND | NOT_A_DIRECTORY | INVALID_NAME | TOO_MANY_ENTRIES | LIST_FAILED
+  variant EntryKind = File | Dir | Symlink | Other
+  record Entry(name: Bytes, kind: EntryKind)
+
+  model max_entries() -> Nat = 10000
+  model max_name_bytes() -> Nat = 255
+  model is_separator(b: U8) -> Bool = b == 47u8 or b == 92u8 or b == 0u8
+  model is_dot_name(name: Bytes) -> Bool = name == b"2e" or name == b"2e2e"
+
+  example dot_is_refused:
+    is_dot_name(b"2e")
+  example dot_dot_is_refused:
+    is_dot_name(b"2e2e")
+  example a_hidden_file_name_is_allowed:
+    not is_dot_name(b"2e61")
+  example slash_is_a_separator:
+    is_separator(47u8)
+
+  -- Stand-ins: `Bytes` for Key and EntryName, `Bool` (always true) for a narrowed EntryList.
+  op list(dir: Bytes) -> Result<List<Entry>, EntryListError>
+  op open(dir: Bytes, name: Bytes) -> Result<Bool, EntryListError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+  labels list:
+    dir public
+  labels open:
+    dir public
+    name public
+  input open.name:
+    hostile
+    rejects len(name) == 0 with EntryListError.INVALID_NAME
+    rejects len(name) > 255 with EntryListError.INVALID_NAME
+    rejects is_dot_name(name) with EntryListError.INVALID_NAME
+    ensures no_panic, terminates
+  input list.dir:
+    hostile
+    ensures no_panic, terminates

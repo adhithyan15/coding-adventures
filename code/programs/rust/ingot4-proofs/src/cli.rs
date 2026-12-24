@@ -7,6 +7,7 @@
 //! ingot4-proofs check-cpu [--receipt <path>]
 //! ingot4-proofs gen-evidence   [--manifest <path>]  receipts -> evidence/hw-claims.json (evidence.rs)
 //! ingot4-proofs check-evidence [--manifest <path>]  regenerate from the receipts, compare byte for byte
+//! ingot4-proofs check-flatten                       every cited flat netlist is the flattening of its source (flatcheck.rs)
 //! ingot4-proofs gen-cpu-frame / check-cpu-frame [--receipt <path>]   the first-byte frame claims (`cpu_frame.rs`)
 //! ingot4-proofs gen-mutation / check-mutation [--sample] [--receipt <path>]   the mutation audit (`mutation.rs`)
 //! ingot4-proofs gen-adequacy-evidence / check-adequacy-evidence [--manifest <path>]   receipts/mutation.txt -> evidence/hw-adequacy.json
@@ -35,7 +36,7 @@
 use crate::cpu::{self, CpuSpecs, Cpus};
 use crate::cpu_frame::{self, FrameSpecs};
 use crate::mutation::{self, Mode};
-use crate::{check_bytes, evidence, generate, Blocks, Specs};
+use crate::{check_bytes, evidence, flatcheck, generate, Blocks, Specs};
 use hw_proof::{Failure, Generated};
 use std::fs;
 use std::io::{Read, Write};
@@ -61,6 +62,9 @@ pub enum Cmd {
     GenEvidence(PathBuf),
     /// Translate the committed receipts and compare with the committed manifest.
     CheckEvidence(PathBuf),
+    /// Hold every cited flat netlist against its hierarchical source, and bind the committed
+    /// receipts to them (`flatcheck.rs`).
+    CheckFlatten,
     /// Run the first-byte frame claims of the CPU and write their receipt (`cpu_frame.rs`).
     GenCpuFrame(PathBuf),
     /// Run the first-byte frame claims and compare with the committed receipt.
@@ -78,6 +82,9 @@ pub enum Cmd {
 /// Parse the arguments after the program name; `None` is a usage error.
 pub fn parse(args: &[String]) -> Option<Cmd> {
     let (verb, rest) = args.split_first()?;
+    if verb == "check-flatten" {
+        return rest.is_empty().then_some(Cmd::CheckFlatten);
+    }
     if let "gen-mutation" | "check-mutation" = verb.as_str() {
         let (mode, rest) = match rest.split_first() {
             Some((f, r)) if f == "--sample" => (Mode::SAMPLE, r),
@@ -278,6 +285,10 @@ pub fn report(g: &Generated) -> Vec<String> {
 
 /// Run a command on the real blocks. Returns `(exit code, stdout lines, stderr lines)`.
 pub fn run(cmd: &Cmd) -> (u8, Vec<String>, Vec<String>) {
+    if let Cmd::CheckFlatten = cmd {
+        let receipts: Vec<PathBuf> = flatcheck::RECEIPTS.iter().map(PathBuf::from).collect();
+        return run_flatten(flatcheck::items(), &receipts);
+    }
     if let Cmd::GenMutation(..) | Cmd::CheckMutation(..) = cmd {
         return run_mutation(cmd);
     }
@@ -332,6 +343,11 @@ pub fn run_with(cmd: &Cmd, blocks: &Blocks, specs: &Specs) -> (u8, Vec<String>, 
             2,
             vec![],
             vec!["an evidence command needs run_evidence".to_string()],
+        ),
+        Cmd::CheckFlatten => (
+            2,
+            vec![],
+            vec!["check-flatten needs run_flatten".to_string()],
         ),
         Cmd::GenMutation(..)
         | Cmd::CheckMutation(..)
@@ -557,6 +573,41 @@ pub fn run_evidence(cmd: &Cmd, receipts: &[PathBuf]) -> (u8, Vec<String>, Vec<St
     }
 }
 
+/// `check-flatten` on given items and receipt files: every item must be the flattening of its
+/// source, and every identity the receipts cite must be one of them.  Exit 0: both hold. Exit 1:
+/// a refusal (the reason names the netlist and the part that differs). Exit 2: the items did
+/// not build, or a receipt is unreadable or not UTF-8.
+pub fn run_flatten(
+    built: Result<Vec<flatcheck::Item>, String>,
+    receipts: &[PathBuf],
+) -> (u8, Vec<String>, Vec<String>) {
+    let items = match built {
+        Ok(i) => i,
+        Err(e) => return (2, vec![], vec![format!("cannot build the netlists: {e}")]),
+    };
+    let mut cited = Vec::new();
+    for p in receipts {
+        let text = match read_receipt(p).and_then(|b| {
+            String::from_utf8(b).map_err(|_| format!("the receipt {} is not UTF-8", show(p)))
+        }) {
+            Ok(t) => t,
+            Err(e) => return (2, vec![], vec![e]),
+        };
+        match flatcheck::citations(&text) {
+            Ok(mut c) => cited.append(&mut c),
+            Err(e) => return (1, vec![], vec![format!("{}: {e}", show(p))]),
+        }
+    }
+    let rows = match flatcheck::check_items(&items) {
+        Ok(r) => r,
+        Err(e) => return (1, vec![], vec![e]),
+    };
+    match flatcheck::bind(&rows, &cited) {
+        Ok(b) => (0, flatcheck::report(&rows, &b), vec![]),
+        Err(e) => (1, vec![], vec![e]),
+    }
+}
+
 /// The summary lines of an audit: one per netlist, then the verdict.
 fn mutation_summary(a: &mutation::Audit) -> Vec<String> {
     let mut out = Vec::new();
@@ -711,7 +762,7 @@ pub fn main_with(args: &[Option<String>], out: &mut dyn Write, err: &mut dyn Wri
     let Some(cmd) = text.as_deref().and_then(parse) else {
         let _ = writeln!(
             err,
-            "usage: ingot4-proofs <gen|check|gen-cpu|check-cpu|gen-cpu-frame|check-cpu-frame> [--receipt <path>] | <gen-evidence|check-evidence|gen-adequacy-evidence|check-adequacy-evidence> [--manifest <path>] | <gen-mutation|check-mutation> [--sample] [--receipt <path>]"
+            "usage: ingot4-proofs <gen|check|gen-cpu|check-cpu|gen-cpu-frame|check-cpu-frame> [--receipt <path>] | <gen-evidence|check-evidence|gen-adequacy-evidence|check-adequacy-evidence> [--manifest <path>] | <gen-mutation|check-mutation> [--sample] [--receipt <path>] | check-flatten"
         );
         return 2;
     };
