@@ -8,10 +8,16 @@
 //! ingot4-proofs gen-evidence   [--manifest <path>]  receipts -> evidence/hw-claims.json (evidence.rs)
 //! ingot4-proofs check-evidence [--manifest <path>]  regenerate from the receipts, compare byte for byte
 //! ingot4-proofs check-flatten                       every cited flat netlist is the flattening of its source (flatcheck.rs)
+//! ingot4-proofs gen-boundary   [--receipt <path>]   clock/reset structural checks (boundary.rs)
+//! ingot4-proofs check-boundary [--receipt <path>]   run them again, compare byte for byte
 //! ingot4-proofs gen-cpu-frame / check-cpu-frame [--receipt <path>]   the first-byte frame claims (`cpu_frame.rs`)
 //! ingot4-proofs gen-mutation / check-mutation [--sample] [--receipt <path>]   the mutation audit (`mutation.rs`)
 //! ingot4-proofs gen-adequacy-evidence / check-adequacy-evidence [--manifest <path>]   receipts/mutation.txt -> evidence/hw-adequacy.json
 //! ```
+//!
+//! The two boundary verbs run `hw_proof::boundary` on every netlist the proof receipts cite,
+//! and `check-boundary` also requires the cited set (read from `receipts/blocks.txt` and
+//! `receipts/cpu.txt`) to equal the checked set. Run them after `check` and `check-cpu`.
 //!
 //! The two evidence verbs read `receipts/blocks.txt` and `receipts/cpu.txt` and prove nothing
 //! themselves: they translate what `check` and `check-cpu` establish into the claim rows the
@@ -33,6 +39,7 @@
 //! process is followed (without `libc`, and no `unsafe`, there is no `O_NOFOLLOW`); the handle
 //! check and the size cap bound what such a swap can do, they do not prevent it.
 
+use crate::boundary;
 use crate::cpu::{self, CpuSpecs, Cpus};
 use crate::cpu_frame::{self, FrameSpecs};
 use crate::mutation::{self, Mode};
@@ -65,6 +72,10 @@ pub enum Cmd {
     /// Hold every cited flat netlist against its hierarchical source, and bind the committed
     /// receipts to them (`flatcheck.rs`).
     CheckFlatten,
+    /// Check the clock and reset structure of every cited netlist and write the receipt.
+    GenBoundary(PathBuf),
+    /// The same, compared with the committed receipt.
+    CheckBoundary(PathBuf),
     /// Run the first-byte frame claims of the CPU and write their receipt (`cpu_frame.rs`).
     GenCpuFrame(PathBuf),
     /// Run the first-byte frame claims and compare with the committed receipt.
@@ -118,6 +129,7 @@ pub fn parse(args: &[String]) -> Option<Cmd> {
         "gen-cpu" | "check-cpu" => (cpu::DEFAULT_RECEIPT, "--receipt"),
         "gen-cpu-frame" | "check-cpu-frame" => (cpu_frame::DEFAULT_RECEIPT, "--receipt"),
         "gen-evidence" | "check-evidence" => (evidence::DEFAULT_MANIFEST, "--manifest"),
+        "gen-boundary" | "check-boundary" => (boundary::DEFAULT_RECEIPT, "--receipt"),
         _ => return None,
     };
     let path = match rest {
@@ -133,6 +145,8 @@ pub fn parse(args: &[String]) -> Option<Cmd> {
         "gen-cpu-frame" => Some(Cmd::GenCpuFrame(path)),
         "check-cpu-frame" => Some(Cmd::CheckCpuFrame(path)),
         "gen-evidence" => Some(Cmd::GenEvidence(path)),
+        "gen-boundary" => Some(Cmd::GenBoundary(path)),
+        "check-boundary" => Some(Cmd::CheckBoundary(path)),
         _ => Some(Cmd::CheckEvidence(path)),
     }
 }
@@ -299,6 +313,15 @@ pub fn run(cmd: &Cmd) -> (u8, Vec<String>, Vec<String>) {
         let receipts: Vec<PathBuf> = evidence::RECEIPTS.iter().map(PathBuf::from).collect();
         return run_evidence(cmd, &receipts);
     }
+    if let Cmd::GenBoundary(_) | Cmd::CheckBoundary(_) = cmd {
+        let proofs: Vec<PathBuf> = evidence::RECEIPTS.iter().map(PathBuf::from).collect();
+        return match (Blocks::build(), Cpus::build()) {
+            (Ok(b), Ok(c)) => run_boundary(cmd, &boundary::netlists(&b, &c), &proofs),
+            (Err(e), _) | (_, Err(e)) => {
+                (2, vec![], vec![format!("cannot build the netlists: {e}")])
+            }
+        };
+    }
     if let Cmd::GenCpuFrame(_) | Cmd::CheckCpuFrame(_) = cmd {
         return match Cpus::build().and_then(|c| CpuSpecs::new(&c).map(|s| (c, s))) {
             Ok((cpus, specs)) => match FrameSpecs::new([&specs.w8, &specs.w12]) {
@@ -348,6 +371,11 @@ pub fn run_with(cmd: &Cmd, blocks: &Blocks, specs: &Specs) -> (u8, Vec<String>, 
             2,
             vec![],
             vec!["check-flatten needs run_flatten".to_string()],
+        ),
+        Cmd::GenBoundary(_) | Cmd::CheckBoundary(_) => (
+            2,
+            vec![],
+            vec!["a boundary command needs run_boundary".to_string()],
         ),
         Cmd::GenMutation(..)
         | Cmd::CheckMutation(..)
@@ -608,6 +636,72 @@ pub fn run_flatten(
     }
 }
 
+/// Run a boundary command (`gen-boundary`, `check-boundary`) on given netlists, against the proof
+/// receipts at `proofs` (the committed ones in [`evidence::RECEIPTS`] order). Exit 0: the receipt
+/// was written or is current; 1: a finding (a netlist is refused, the cited and checked sets
+/// differ, or the committed receipt is stale); 2: a bad path or an unreadable or unwritable file.
+/// The structural check is deterministic and cheap, so `check` simply regenerates and compares.
+pub fn run_boundary(
+    cmd: &Cmd,
+    nets: &[boundary::Labelled<'_>],
+    proofs: &[PathBuf],
+) -> (u8, Vec<String>, Vec<String>) {
+    let (Cmd::GenBoundary(path) | Cmd::CheckBoundary(path)) = cmd else {
+        return (
+            2,
+            vec![],
+            vec!["a proof command needs run_with or run_cpu_with".to_string()],
+        );
+    };
+    if let Err(e) = validate_path(path) {
+        return (2, vec![], vec![e]);
+    }
+    let mut texts = Vec::new();
+    for p in proofs {
+        match read_receipt(p).map(String::from_utf8) {
+            Ok(Ok(t)) => texts.push(t),
+            Ok(Err(_)) => {
+                return (
+                    2,
+                    vec![],
+                    vec![format!("the receipt {} is not UTF-8", show(p))],
+                )
+            }
+            Err(e) => return (2, vec![], vec![e]),
+        }
+    }
+    let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
+    let text = match boundary::generate_covering(nets, &refs) {
+        Ok(t) => t,
+        Err(e) => return (1, vec![], vec![e]),
+    };
+    let rows = text.matches("\nclaim ").count();
+    if let Cmd::GenBoundary(_) = cmd {
+        return match write_receipt(path, &text) {
+            Ok(()) => (
+                0,
+                vec![format!("wrote {} ({rows} claim rows)", show(path))],
+                vec![],
+            ),
+            Err(e) => (2, vec![], vec![e]),
+        };
+    }
+    let committed = match read_receipt(path).and_then(|b| {
+        String::from_utf8(b).map_err(|_| "the boundary receipt is not UTF-8".to_string())
+    }) {
+        Ok(t) => t,
+        Err(e) => return (2, vec![], vec![e]),
+    };
+    match evidence::compare_named("boundary receipt", "gen-boundary", &committed, &text) {
+        Ok(()) => (
+            0,
+            vec![format!("{} is current ({rows} claim rows)", show(path))],
+            vec![],
+        ),
+        Err(e) => (1, vec![], vec![e]),
+    }
+}
+
 /// The summary lines of an audit: one per netlist, then the verdict.
 fn mutation_summary(a: &mutation::Audit) -> Vec<String> {
     let mut out = Vec::new();
@@ -762,7 +856,7 @@ pub fn main_with(args: &[Option<String>], out: &mut dyn Write, err: &mut dyn Wri
     let Some(cmd) = text.as_deref().and_then(parse) else {
         let _ = writeln!(
             err,
-            "usage: ingot4-proofs <gen|check|gen-cpu|check-cpu|gen-cpu-frame|check-cpu-frame> [--receipt <path>] | <gen-evidence|check-evidence|gen-adequacy-evidence|check-adequacy-evidence> [--manifest <path>] | <gen-mutation|check-mutation> [--sample] [--receipt <path>] | check-flatten"
+            "usage: ingot4-proofs <gen|check|gen-cpu|check-cpu|gen-cpu-frame|check-cpu-frame> [--receipt <path>] | <gen-evidence|check-evidence|gen-adequacy-evidence|check-adequacy-evidence> [--manifest <path>] | <gen-mutation|check-mutation> [--sample] [--receipt <path>] | check-flatten | <gen-boundary|check-boundary> [--receipt <path>]"
         );
         return 2;
     };

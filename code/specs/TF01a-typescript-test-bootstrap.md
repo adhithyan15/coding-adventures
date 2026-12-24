@@ -122,6 +122,50 @@ Every harness must prove it detects failures. Running with `--sabotage` intentio
 2. The exit code is strictly non-zero (1).
 3. The failure ID matches the closed failure vocabulary.
 
+### 6.1 `never-pass` for real test files
+
+The corpus sabotage above says nothing about a package's own test files. For
+those, the preload
+`node --import @coding-adventures/test-bootstrap/never-pass --test ...` makes
+every assertion helper of this package fail (KILN22 §4.2, decision P19). The
+library reads no environment variable: the preload injects the mode, which can
+be set only once and not after the first test definition or assertion. This
+replaces the `TF_SABOTAGE` variable KILN22 §4.2 names. The CLI adds the preload
+for `--sabotage never-pass` with test files and rejects every other mode there
+(exit 2). `Suite.run` writes TAP only to an
+injected `HostTapOut` and other diagnostics only to a `HostReport`
+(`src/host-ports.ts`); with neither, the report is in `Summary.tapOutput`. Ids
+and messages are escaped as `host-tap-out` (VER38) fixes, so none can forge a
+TAP line. A failing property reports only a
+digest, with no input and no thrown text, unless its caller passes
+`revealCounterexamples: true`; no `CI` variable is read. Assertions in this package's hooks and in `describe` bodies keep their real
+verdict.
+
+Each test defined with this package's `it`/`test` reports whether its own body
+reached an assertion. Assertions made by subtests or subtest hooks do not count.
+A test declared or marked `todo` or `skip` is never reported as asserted. A
+judge requires for every test name: `not ok`, no `TODO`/`SKIP`/cancellation, and
+an `asserted` line. A missing line is a failure. A `t.todo()` or `t.skip()`
+written after an assertion never runs under sabotage (the assertion throws
+first), so the judge must also reject `TODO` and `SKIP` in the normal run.
+
+**Marker grammar.** The marker is a node:test diagnostic:
+
+```text
+marker  = "tf-never-pass: " kind " " name
+kind    = "asserted" | "no-assertion"
+name    = JSON string of the full test name ("suite > test"), with U+2028 and
+          U+2029 also written as \u2028 and \u2029
+wire    = indent "# " tap-escape(marker)
+```
+
+`tap-escape` is node's TAP reporter escaping: every `\` is written `\\` and every
+`#` is written `\#` (this includes the backslashes of the JSON escapes). A reader
+strips the indent and `# `, replaces `\\` with `\` and `\#` with `#` in one
+left-to-right pass, then parses the name as JSON. Test output on stdout also
+appears as `#` lines, so the marker is evidence against mistakes, not against a
+test that forges it. The package README lists the other limits.
+
 ---
 
 ## 7. Migration Pilot: `code/packages/typescript/bitset`

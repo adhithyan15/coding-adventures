@@ -1968,6 +1968,12 @@ fn is_detected(v: &Verdict) -> bool {
     }
 }
 
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
+}
+
 fn seed_of(tag: &str) -> u64 {
     SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64()
 }
@@ -2662,8 +2668,8 @@ fn neg_prop_one_shot_agrees(fault: Fault) -> Verdict {
     prop_one_shot_agrees(fault).0
 }
 
-fn neg_fuz_one_shot_agrees(fault: Fault) -> Verdict {
-    fuz_one_shot_agrees(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_one_shot_agrees(fault: Fault) -> (Verdict, Stats) {
+    fuz_one_shot_agrees(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_split_independent(fault: Fault) -> Verdict {
@@ -2674,8 +2680,8 @@ fn neg_prop_split_independent(fault: Fault) -> Verdict {
     prop_split_independent(fault).0
 }
 
-fn neg_fuz_split_independent(fault: Fault) -> Verdict {
-    fuz_split_independent(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_split_independent(fault: Fault) -> (Verdict, Stats) {
+    fuz_split_independent(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_any_two_way_split(fault: Fault) -> Verdict {
@@ -2686,8 +2692,8 @@ fn neg_prop_any_two_way_split(fault: Fault) -> Verdict {
     prop_any_two_way_split(fault).0
 }
 
-fn neg_fuz_any_two_way_split(fault: Fault) -> Verdict {
-    fuz_any_two_way_split(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_any_two_way_split(fault: Fault) -> (Verdict, Stats) {
+    fuz_any_two_way_split(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -2853,31 +2859,31 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result_driver(caught, "reset-per-step", driver_take_max_driven("digest_chunks"))
     });
     reg(&mut suite, Meta { fault: "drop-last-chunk".into(), target: "fuzz".into(), ..Meta::new("warrant/sha1/negctl/fuzz/digest_chunks/drop-last-chunk", "negctl", "digest_chunks", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("one_shot_agrees", neg_fuz_one_shot_agrees), ("split_independent", neg_fuz_split_independent), ("any_two_way_split", neg_fuz_any_two_way_split)];
-        let caught: Vec<&str> = attacking("digest_chunks", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropLastChunk))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 3] = [("one_shot_agrees", neg_fuz_one_shot_agrees), ("split_independent", neg_fuz_split_independent), ("any_two_way_split", neg_fuz_any_two_way_split)];
+        let caught: Vec<&str> = attacking("digest_chunks", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::DropLastChunk))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-last-chunk")
     });
     reg(&mut suite, Meta { fault: "reorder-chunks".into(), target: "fuzz".into(), ..Meta::new("warrant/sha1/negctl/fuzz/digest_chunks/reorder-chunks", "negctl", "digest_chunks", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("one_shot_agrees", neg_fuz_one_shot_agrees), ("split_independent", neg_fuz_split_independent), ("any_two_way_split", neg_fuz_any_two_way_split)];
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 3] = [("one_shot_agrees", neg_fuz_one_shot_agrees), ("split_independent", neg_fuz_split_independent), ("any_two_way_split", neg_fuz_any_two_way_split)];
         driver_take_max_driven("digest_chunks");
-        let caught: Vec<&str> = attacking("digest_chunks", || runs.iter().find(|(_, f)| is_detected(&f(Fault::ReorderChunks))).map(|(n, _)| *n).into_iter().collect());
+        let caught: Vec<&str> = attacking("digest_chunks", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::ReorderChunks))).map(|(n, _)| *n).into_iter().collect());
         negctl_result_driver(caught, "reorder-chunks", driver_take_max_driven("digest_chunks"))
     });
     reg(&mut suite, Meta { fault: "duplicate-last-chunk".into(), target: "fuzz".into(), ..Meta::new("warrant/sha1/negctl/fuzz/digest_chunks/duplicate-last-chunk", "negctl", "digest_chunks", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("one_shot_agrees", neg_fuz_one_shot_agrees), ("split_independent", neg_fuz_split_independent), ("any_two_way_split", neg_fuz_any_two_way_split)];
-        let caught: Vec<&str> = attacking("digest_chunks", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DuplicateLastChunk))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 3] = [("one_shot_agrees", neg_fuz_one_shot_agrees), ("split_independent", neg_fuz_split_independent), ("any_two_way_split", neg_fuz_any_two_way_split)];
+        let caught: Vec<&str> = attacking("digest_chunks", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::DuplicateLastChunk))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "duplicate-last-chunk")
     });
     reg(&mut suite, Meta { fault: "early-finish".into(), target: "fuzz".into(), ..Meta::new("warrant/sha1/negctl/fuzz/digest_chunks/early-finish", "negctl", "digest_chunks", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("one_shot_agrees", neg_fuz_one_shot_agrees), ("split_independent", neg_fuz_split_independent), ("any_two_way_split", neg_fuz_any_two_way_split)];
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 3] = [("one_shot_agrees", neg_fuz_one_shot_agrees), ("split_independent", neg_fuz_split_independent), ("any_two_way_split", neg_fuz_any_two_way_split)];
         driver_take_max_driven("digest_chunks");
-        let caught: Vec<&str> = attacking("digest_chunks", || runs.iter().find(|(_, f)| is_detected(&f(Fault::EarlyFinish))).map(|(n, _)| *n).into_iter().collect());
+        let caught: Vec<&str> = attacking("digest_chunks", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::EarlyFinish))).map(|(n, _)| *n).into_iter().collect());
         negctl_result_driver(caught, "early-finish", driver_take_max_driven("digest_chunks"))
     });
     reg(&mut suite, Meta { fault: "reset-per-step".into(), target: "fuzz".into(), ..Meta::new("warrant/sha1/negctl/fuzz/digest_chunks/reset-per-step", "negctl", "digest_chunks", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("one_shot_agrees", neg_fuz_one_shot_agrees), ("split_independent", neg_fuz_split_independent), ("any_two_way_split", neg_fuz_any_two_way_split)];
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 3] = [("one_shot_agrees", neg_fuz_one_shot_agrees), ("split_independent", neg_fuz_split_independent), ("any_two_way_split", neg_fuz_any_two_way_split)];
         driver_take_max_driven("digest_chunks");
-        let caught: Vec<&str> = attacking("digest_chunks", || runs.iter().find(|(_, f)| is_detected(&f(Fault::ResetPerStep))).map(|(n, _)| *n).into_iter().collect());
+        let caught: Vec<&str> = attacking("digest_chunks", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::ResetPerStep))).map(|(n, _)| *n).into_iter().collect());
         negctl_result_driver(caught, "reset-per-step", driver_take_max_driven("digest_chunks"))
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "example".into(), ..Meta::new("warrant/sha1/negctl/example/sum1/flip-result-bit", "negctl", "sum1", "") }, || {
@@ -2911,13 +2917,13 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "drop-last-result-byte")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "fuzz".into(), ..Meta::new("warrant/sha1/negctl/fuzz/sum1/flip-result-bit", "negctl", "sum1", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("one_shot_agrees", neg_fuz_one_shot_agrees), ("any_two_way_split", neg_fuz_any_two_way_split)];
-        let caught: Vec<&str> = attacking("sum1", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("one_shot_agrees", neg_fuz_one_shot_agrees), ("any_two_way_split", neg_fuz_any_two_way_split)];
+        let caught: Vec<&str> = attacking("sum1", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "drop-last-result-byte".into(), target: "fuzz".into(), ..Meta::new("warrant/sha1/negctl/fuzz/sum1/drop-last-result-byte", "negctl", "sum1", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("one_shot_agrees", neg_fuz_one_shot_agrees), ("any_two_way_split", neg_fuz_any_two_way_split)];
-        let caught: Vec<&str> = attacking("sum1", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("one_shot_agrees", neg_fuz_one_shot_agrees), ("any_two_way_split", neg_fuz_any_two_way_split)];
+        let caught: Vec<&str> = attacking("sum1", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-last-result-byte")
     });
     suite

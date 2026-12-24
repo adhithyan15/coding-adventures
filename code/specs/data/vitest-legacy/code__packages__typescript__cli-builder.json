@@ -1,7 +1,0 @@
-{
-  "manifest": "code/packages/typescript/cli-builder/package.json",
-  "legacy_names": [
-    "@vitest/coverage-v8",
-    "vitest"
-  ]
-}

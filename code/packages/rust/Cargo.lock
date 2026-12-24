@@ -16686,6 +16686,16 @@ name = "udp-client"
 version = "0.1.0"
 
 [[package]]
+name = "ui2d-hud-layout"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "game-render-list",
+]
+
+[[package]]
 name = "unescaper"
 version = "0.1.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"

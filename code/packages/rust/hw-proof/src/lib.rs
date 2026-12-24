@@ -86,6 +86,7 @@
 #![forbid(unsafe_code)]
 
 pub mod adequacy;
+pub mod boundary;
 pub mod brick;
 pub mod capabilities;
 pub mod claim;
@@ -111,6 +112,9 @@ pub mod vacuity;
 pub use adequacy::{
     judge_mutant, justify, sample, ClaimDetector, Counts, Detector, Full, Justification,
     JustifyCtx, KillMethod, LockstepCfg, MutantResult, Outcome, Quick, TargetReport,
+};
+pub use boundary::{
+    check_async_controls, check_boundary, check_single_clock, BoundaryRefusal, BoundaryReport,
 };
 pub use brick::{BrickError, BrickKind, BrickSpec, BrickTag, CiteLine, ClaimLine};
 pub use capabilities::PureCapabilities;

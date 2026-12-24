@@ -131,6 +131,15 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     entryShape: "bullet",
   },
   {
+    // Store history is also a compact Unreleased bullet list. Its five existing
+    // entries are enough for an explicit package owner, not the global size
+    // threshold or a contention-ranking claim.
+    path: "code/packages/go/storage-lsm-run-store/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+    entryShape: "bullet",
+  },
+  {
     // 107 `##` sections, newest at the top. One of them is not an `HL-` entry
     // (`## Three rules this work keeps re-deriving`), which is why the shard
     // name is derived from the heading text rather than from an id pattern —
@@ -616,6 +625,7 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
       ["code/packages/rust/chief-of-staff-vault-secret-store/CHANGELOG.md", true],
       ["code/packages/rust/chief-of-staff-windows-sandbox/CHANGELOG.md", true],
       ["code/packages/rust/embeddable-tcp-server/CHANGELOG.md", true],
+      ["code/packages/rust/smart-home-runtime/CHANGELOG.md", false],
       ["code/packages/rust/tls-platform/CHANGELOG.md", true],
       ["code/packages/rust/vault-leases/CHANGELOG.md", true],
       ["code/packages/rust/vault-sealed-store/CHANGELOG.md", true],

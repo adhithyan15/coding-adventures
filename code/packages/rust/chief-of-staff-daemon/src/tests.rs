@@ -997,6 +997,65 @@ fn production_model_catalog_uses_host_identity_and_current_request_time() {
 }
 
 #[test]
+fn production_model_tools_hold_tier2_pairing_tools_for_approval() {
+    let controller = SmartHomeControllerRuntime::restore(InMemoryStorageBackend::new()).unwrap();
+    controller
+        .transaction(1_000, |runtime, _| {
+            for tool in [SmartHomeTool::PairBridge, SmartHomeTool::CompletePairing] {
+                runtime.registry_mut().upsert_capability_grant(
+                    CapabilityGrant::for_tool(
+                        CapabilityGrantId::trusted(format!("grant-{tool:?}")),
+                        AgentId::trusted("home-host"),
+                        tool,
+                        "user:test",
+                        1_000,
+                    )
+                    .with_expiry(5_000),
+                );
+            }
+            Ok::<(), Infallible>(())
+        })
+        .unwrap();
+    let tools = D18dSmartHomeModelTools {
+        bridge: production_smart_home_bridge(controller),
+        clock: Arc::new(TestUnixTimeClock::new(1_500)),
+        offered: OnceLock::new(),
+    };
+    let binding = test_model_binding();
+
+    for (name, arguments) in [
+        (
+            SMART_HOME_PAIR_BRIDGE_TOOL_ID,
+            serde_json::json!({
+                "session_id": "pairing-1",
+                "bridge_id": "bridge-1",
+                "ttl_ms": 2_500,
+            }),
+        ),
+        (
+            SMART_HOME_COMPLETE_PAIRING_TOOL_ID,
+            serde_json::json!({ "session_id": "pairing-1" }),
+        ),
+    ] {
+        let result = tools
+            .execute(
+                &binding,
+                &ModelToolCall {
+                    call_id: format!("call-{name}"),
+                    name: name.to_string(),
+                    arguments,
+                },
+            )
+            .unwrap();
+        assert!(result.is_error, "{name} ran without an approval");
+        assert_eq!(
+            result.output["kind"], "ToolApprovalRequired",
+            "{name} was not held for approval"
+        );
+    }
+}
+
+#[test]
 fn production_model_tools_fail_closed_when_unix_time_is_unavailable() {
     let controller =
         SmartHomeControllerRuntime::restore(InMemoryStorageBackend::new()).unwrap();

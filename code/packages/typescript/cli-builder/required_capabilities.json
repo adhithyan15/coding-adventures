@@ -2,6 +2,13 @@
   "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
   "version": 1,
   "package": "typescript/cli-builder",
-  "capabilities": [],
-  "justification": "Pure computation. No filesystem, network, process, or environment access needed."
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "*",
+      "justification": "SpecLoader reads the spec file whose path the caller supplies (also reached through validateSpec), and PositionalResolver stats user-typed arguments of type file or directory. Neither path is known in advance."
+    }
+  ],
+  "justification": "Interim declaration of today's direct host reads. VER38 replaces them with injected interfaces, after which this list should shrink. No write, network, process or environment access."
 }
