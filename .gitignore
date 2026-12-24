@@ -267,6 +267,8 @@ build_output.txt
 /code/packages/rust/chief-of-staff-vault-secret-store/CHANGELOG.md
 /code/packages/rust/chief-of-staff-windows-sandbox/CHANGELOG.md
 /code/packages/rust/embeddable-tcp-server/CHANGELOG.md
+/code/packages/rust/smart-home-core/CHANGELOG.md
+/code/packages/rust/smart-home-platform-http/CHANGELOG.md
 /code/packages/rust/smart-home-runtime/CHANGELOG.md
 /code/packages/rust/stream-reactor/CHANGELOG.md
 /code/packages/rust/tls-platform/CHANGELOG.md
