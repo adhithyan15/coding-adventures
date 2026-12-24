@@ -27,6 +27,13 @@ package reporter
 //
 // Everything the build tool wants the runner to obey (its own ::error
 // annotations) is written after the closing line, never inside a block.
+//
+// What the quote does NOT do. It stops workflow COMMANDS only. Problem
+// matchers that setup steps registered (Go, tsc, eslint, .NET, ...) still
+// scan every line, quoted or not, so a package can still raise a file
+// annotation by printing a line in a matcher's format. It cannot add masks,
+// mute commands or set outputs. Nor is this a sandbox: a build step running
+// as the same user can write to the tool's own stdout directly.
 
 import (
 	"encoding/hex"
