@@ -9,6 +9,11 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+- `BUILD` no longer installs `test-bootstrap`: `directed-graph` stopped
+  naming it as a dev dependency, so it is no longer a prerequisite and the
+  build tool rejected the reference as undeclared. The README setup steps
+  no longer install it either.
+
 - Add a source-checkout walkthrough using the real TypeScript `head` and `wc`
   consumers, with the JSON contract, setup commands, generated help, successful
   output, invalid-flag diagnostic and recorded exit statuses.
