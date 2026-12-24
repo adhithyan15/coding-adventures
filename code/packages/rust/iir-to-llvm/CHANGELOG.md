@@ -1,5 +1,50 @@
 # Changelog — iir-to-llvm
 
+## Unreleased - 2026-12-21 (#21479: a narrow `main` result is a whole C `int` exit status)
+
+- The program's C entry `main` with a result narrower than a C `int` (`bool`, `u4`,
+  `u8`, `u16`, `i8`, `i16`) now has its body emitted as an internal
+  `@__iir_c_entry_main`, and the exported `main` is an `i32` wrapper that calls it
+  and widens the result with an explicit `zext` (`bool` and the unsigned widths) or
+  `sext` (the signed widths). The C start-up code reads all 32 bits of `main`'s
+  result as the exit status, and x86-64 does not make a callee extend a narrow
+  result, so `define i1 @main() { ret i1 true }` was `movb $1, %al` with whatever
+  was left in the upper bits of `eax`. Linux keeps only the low 8 bits of an exit
+  status, so it passed there; Windows reported all 32 bits.
+- A `zeroext`/`signext` return attribute (this entry's first version) is not
+  enough: off Darwin, LLVM's x86 back end widens such a result only to 8 bits, so
+  Windows still saw garbage (`got 1827912449`). The wrapper widens in IR instead.
+- A call to `main` from inside the program goes to the body (new `FnSig::symbol`),
+  so it still sees the narrow value. Only the C entry changes: an entry under
+  another name, a `main` that is not the entry (it is `internal`), and a library
+  (no entry point) keep their declared ABI. New helpers `is_c_entry` and
+  `c_main_return_extension`; `lower_function` takes a `c_entry` flag.
+- Tests (`tests/test_backend.rs`): `c_entry_main_zero_extends_a_bool_or_unsigned_result`,
+  `c_entry_main_sign_extends_a_signed_narrow_result`,
+  `c_entry_main_of_c_int_width_or_wider_is_not_wrapped`,
+  `a_call_to_a_wrapped_main_targets_the_body`, `only_the_c_entry_main_is_wrapped`,
+  and `wrapped_main_widens_eax_in_windows_machine_code` (compiles for
+  `x86_64-pc-windows-msvc` with `llc` and checks the exported `main` widens `eax`;
+  skipped if `llc` is absent).
+
+## Unreleased - 2026-12-17 (#21478: `bool` values at function and global boundaries)
+
+- A `bool` return, a `bool` parameter and a `bool` module global are LLVM `i1`, but a
+  comparison also keeps a word-width `i64` 0/1 (the `zext`), and `ret`, `call`
+  arguments and `global_store` used that `i64`. clang rejected `ret i1 %v` of an
+  `i64` ("value doesn't match function result type 'i1'"). New helper
+  `bool_operand_as_i1` hands each of those boundaries the `i1` twin (`env_i1`), or,
+  for a plain `i64`, an `icmp ne i64 v, 0`.
+- `global_load` of an `i1` global now records its `i1` form, so a branch on it is
+  `br i1 %g` rather than the invalid `icmp ne i64 %g, 0`.
+- A word-width `mov` of a bare `i1` (a `bool` call result as a short-circuit `&&`
+  operand) widens it with `zext i1 .. to i64` before it reaches an `i64` slot.
+- Tests (`tests/test_backend.rs`): `bool_return_of_a_comparison_returns_the_i1_form`,
+  `bool_return_of_a_plain_i64_value_is_compared_against_zero`,
+  `bool_parameter_receives_the_i1_form_of_a_comparison_argument`,
+  `bool_global_is_loaded_and_stored_as_i1`,
+  `word_width_mov_of_a_bool_call_result_widens_the_i1`.
+
 ## Unreleased — Nib `<<` and `>>` lower on LLVM (#21477)
 
 - `shl` and `shr` join the supported ops (validator list and `lower_instr`), through

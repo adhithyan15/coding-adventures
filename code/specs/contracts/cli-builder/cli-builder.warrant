@@ -1,0 +1,788 @@
+-- CLI Builder, the language-neutral contract.
+--
+-- Every CLI Builder implementation, in any language, is checked against THIS file.  The format of
+-- the spec it loads is defined by ../../cli-builder-spec.md and ../../cli-builder-v1.1-spec.md;
+-- where this contract is stricter than those documents or than the TypeScript package, README.md
+-- beside this file lists the difference.
+--
+-- ============================================================================================
+-- 1. CLI BUILDER IN FIVE MINUTES
+-- ============================================================================================
+--
+-- A program describes its command line once, as JSON:
+--
+--     {"cli_builder_spec_version":"1.0", "name":"t", "description":"d",
+--      "flags":[{"id":"count","long":"count","description":"d","type":"integer"}]}
+--
+-- and the library does the rest.  There are three steps, and each is a separate operation:
+--
+--        spec text --load--> LoadedSpec --parse(args)--> an Outcome
+--                                      \--help(path)---> help text
+--
+-- An Outcome is one of four things: the parsed values, help text, the version string, or a list
+-- of diagnostics saying what the person typed wrong.
+--
+-- NOTHING HERE TOUCHES THE HOST.  `load` takes the spec TEXT, never a file name: the composer
+-- reads the file.  `parse` takes the arguments as a list of byte strings, never the process's
+-- own argv.  To judge `file` and `directory` values the composer injects a function,
+-- pathKind(path) -> file | dir | missing (owner decision P28).  Without one, such a value is
+-- refused: CliError.PATH_CHECK_UNAVAILABLE.  The library never looks for itself.  Printing and exiting
+-- are the composer's job too (CLAUDE.md rules 16 to 18; VER38; owner decision P22).
+--
+-- ============================================================================================
+-- 2. THE ARGUMENTS
+-- ============================================================================================
+--
+-- `args` holds what the person typed AFTER the program name.  There is no guessing about an
+-- interpreter or a script path: the composer strips them.  Each argument is read exactly once,
+-- left to right, and gets exactly one meaning:
+--
+--     --            every later argument is positional
+--     --name        a long flag            --name=value   the same with its value attached
+--     -name         a single_dash_long flag, if `name` matches one exactly (tried first)
+--     -x -xVALUE    a short flag, alone or with its value attached
+--     -abc          stacked short flags; the first one that takes a value takes the rest
+--     -             positional (by convention, standard input)
+--     anything else a command name, a positional argument, or the value of the flag before it
+--
+-- A flag that takes a value and has none attached takes the NEXT argument, whatever it looks
+-- like (GNU behaviour: `grep -e -x` searches for "-x").  An argument used as a value is never
+-- also a command name.  A flag with default_when_present takes the next argument only if that
+-- argument is one of its enum_values.  In a single-dash token it never takes an attached value:
+-- the characters after it are more stacked flags (`-cl`), as cli-builder-v1.1 section 2.5 says.
+--
+-- Commands are recognised only before the first positional argument.  A flag is looked up in
+-- the scope where it stands: the global flags, plus the flags of the commands already named.
+-- Root `flags` belong to the root scope only.
+--
+-- Parsing modes: gnu (default) lets flags follow positionals.  posix makes everything after the
+-- first positional positional.  subcommand_first makes the first non-flag argument a command
+-- name or an error.  traditional lets the FIRST argument omit its "-" (`tar xvf`), when it is
+-- not a command name and every character of it is a declared short flag, even one character.
+--
+-- Positionals fill the declared arguments in order; a variadic one takes what the arguments
+-- before and after it leave.  An argument whose required_unless_flag is satisfied takes no
+-- value at all (`grep -e PATTERN FILE`).  An unset optional argument holds its default, or
+-- nothing.
+--
+-- Help wins: --help, or -h (unless the spec declares its own short h, which then takes its
+-- place), standing anywhere it would be read as a flag, alone or in a stack, yields HelpText,
+-- whatever else is wrong.  --version yields VersionText when the spec has a version.
+--
+-- ============================================================================================
+-- 3. ERRORS
+-- ============================================================================================
+--
+-- Three families, none of which carries text taken from the arguments (CWE-209).
+--
+-- SpecError: the spec itself is bad.  A developer's mistake; load returns exactly one.
+--   SPEC_TOO_LARGE          more than 262144 bytes
+--   SPEC_NOT_JSON           not UTF-8, or not one JSON object
+--   SPEC_TOO_DEEP           JSON nesting above 32, or commands nested above 8
+--   SPEC_DUPLICATE_KEY      an object names a key twice
+--   SPEC_UNSUPPORTED_VERSION cli_builder_spec_version is not "1.0"
+--   SPEC_UNKNOWN_FIELD      a key the format does not define (this includes "__proto__")
+--   SPEC_MISSING_FIELD      a required field is absent or empty
+--   SPEC_WRONG_TYPE         a field or list element has the wrong JSON type or an unknown word
+--   SPEC_BAD_NAME           an id, flag name or command name outside its alphabet, or reserved
+--   SPEC_UNSAFE_TEXT        a string holds a control or text-direction character; the one
+--                           exception is TAB, LF and CR inside a `default` value (real specs
+--                           use "\t" and "\n" as separators), which help shows as \t \n \r
+--   SPEC_LIMIT_EXCEEDED     a count or a string length above its limit (section 4)
+--   SPEC_DUPLICATE_ID       two flags, arguments or commands of one scope share an id
+--   SPEC_AMBIGUOUS_FLAG     two flags in one effective scope share a spelling, or a long name
+--                           collides with an enabled built-in (help, version)
+--   SPEC_DUPLICATE_COMMAND  two sibling commands share a name or alias
+--   SPEC_UNKNOWN_REFERENCE  requires, conflicts_with, required_unless, required_unless_flag or
+--                           flag_ids names no flag of the effective scope
+--   SPEC_REQUIRES_CYCLE     requires has a cycle, a flag requiring itself included
+--   SPEC_CONTRADICTION      a flag both requires and conflicts with another, or conflicts with
+--                           itself; a group with fewer than 2 distinct members
+--   SPEC_BAD_ENUM           enum_values missing, empty or repeated, or default_when_present
+--                           not a member or on a non-enum flag
+--   SPEC_BAD_DEFAULT        a default that is not a value of its type (a list when repeatable)
+--   SPEC_BAD_ARGUMENTS      two variadic arguments, variadic_min > variadic_max, or
+--                           variadic bounds on a non-variadic argument
+-- With several defects, size is judged first, then JSON (syntax, depth, duplicate keys), then
+-- the version; which of the remaining errors is reported is UNSPECIFIED.
+--
+-- CliError: the call cannot be judged at all.
+--   ARGV_LIMIT_EXCEEDED     more than 4096 arguments, one above 32768 bytes, or above
+--                           1048576 bytes in all
+--   INVALID_ENCODING        an argument is not UTF-8
+--   UNKNOWN_COMMAND_PATH    help was asked for a command path the spec does not have
+--   PATH_CHECK_UNAVAILABLE  an argument supplies a `file` or `directory` value and no pathKind
+--                           function was injected; help and version still win, and a spec
+--                           that merely declares such a type loads and parses
+--
+-- Problem: what the person typed wrong.  These are data in Outcome.Rejected, not failures of
+-- the call.  Every problem found is listed, scan problems in argument order first, then
+-- constraint problems in spec declaration order, at most 16; `truncated` says more were found.
+-- A conflict is one diagnostic per pair: subject is the flag that declares it (the earlier one
+-- when both do).  A suggestion is the closest declared spelling at edit distance 2 or less, the
+-- first declared on a tie.
+--
+-- PATH VALUES.  pathKind is called once for each non-empty `file` or `directory` value taken
+-- from the arguments, in argument order, with the value unchanged, and for nothing else (not
+-- for `path` values, not for defaults).  `missing` gives PATH_NOT_FOUND; the other kind than
+-- the type asks for gives PATH_WRONG_KIND.  A function that throws counts as `missing`, and
+-- its exception text goes nowhere.  Whatever is neither a file nor a directory is for the
+-- composer to report as one of the three.  Warrant has no function types, so here the function
+-- is modelled as DATA: None is "not injected"; Some(entries) is a function that answers from
+-- the table and says `missing` for every path the table does not list.
+--
+-- ============================================================================================
+-- 4. LIMITS
+-- ============================================================================================
+--
+--     spec bytes 262144      JSON nesting 32        command depth 8      commands in all 512
+--     flags per effective scope 256                 flags in all 2048
+--     arguments per scope 32     enum_values 64     aliases 16           id references 64
+--     exclusive groups 32        name bytes 64      description bytes 1024
+--     argv 4096 arguments, 32768 bytes each, 1048576 in all
+--     diagnostics 16             help text 1048576 bytes
+--
+-- They are far above the repository's real specs (353 surveyed: the largest is 25143 bytes,
+-- 113 flags in one list, commands nested once).
+--
+-- Names: an id is [A-Za-z0-9_-]+ not starting with "__"; a long, single_dash_long, long alias or
+-- command name is [A-Za-z0-9][A-Za-z0-9_.-]*; a short is one printable ASCII byte other than
+-- space, "-" and "=".  "__proto__", "prototype" and "constructor" are never an id, a long name
+-- or a command name (CWE-1321).  Lanes still keep parsed values in maps with no prototype.
+--
+-- A spec never supplies a pattern: no regular expression is built from spec or argument text
+-- (CWE-1333).  A future `pattern` constraint needs a new contract version with a linear engine.
+--
+-- ============================================================================================
+-- 5. PORTS AND FACTORY (VER37)
+-- ============================================================================================
+--
+-- The language on main has no `port` declaration yet, so the split is recorded here.  Three
+-- ports, one operation each: SpecLoader (load), ArgumentParser (parse) and HelpRenderer (help).
+-- One factory port creates them.  pathKind is a plain function, not a host port (P28); a lane
+-- may take it when the parser is created instead of on each call.  Token classification, positional resolution and flag validation are NOT public:
+-- they appear below only as reference models.
+--
+-- ============================================================================================
+-- 6. CWE MAP AND STATUS
+-- ============================================================================================
+--
+--     cwe: <id> | <what addresses it> | <status or what is NOT covered>
+--
+-- STATUS RULE (P9).  CWE-400, CWE-409, CWE-190, CWE-704 and CWE-681 are "open, tested,
+-- exempted until TypeScript E5 proof tooling lands".  Nothing here is bound to a lane yet.
+--
+-- cwe: CWE-20   | load and parse rejection rules; examples per error | declared and exemplified; no lane bound
+-- cwe: CWE-22   | the library opens no path; path values are only handed to the injected pathKind | containment of paths is the consumer's job
+-- cwe: CWE-88   | one reading per argument; `--` ends flags; claim value_is_never_a_command | a consumer that forwards values to another program must itself use `--`
+-- cwe: CWE-150  | SPEC_UNSAFE_TEXT; claim help_output_is_terminal_safe | parsed values are returned raw: a consumer that prints them must escape them
+-- cwe: CWE-209  | errors are bare cases; diagnostics hold spec ids and positions only; non-interference claims | lane exception text and stack traces: review
+-- cwe: CWE-367  | pathKind gives one observation | open: a file can change after it was observed; open with no-follow handles at use
+-- cwe: CWE-400  | section 4 limits; bound rows; examples at the limits | open, tested, exempted until TypeScript E5 proof tooling lands
+-- cwe: CWE-407  | one pass; lookups by map; suggestions only for short names | open, part of CWE-400
+-- cwe: CWE-674  | depth limits 32 and 8; cycle search without recursion | declared, not proved
+-- cwe: CWE-681  | integers only in the safe range; decimal grammar | open, tested, exempted until TypeScript E5 proof tooling lands
+-- cwe: CWE-704  | typed Scalar results; defaults checked at load | open, tested, exempted until TypeScript E5 proof tooling lands
+-- cwe: CWE-835  | every loop walks a bounded list once | declared, not proved
+-- cwe: CWE-1321 | SPEC_BAD_NAME, SPEC_UNKNOWN_FIELD; results are lists, not keyed objects | a lane that builds objects from results must use null prototypes or Map
+-- cwe: CWE-1333 | no regular expression comes from a spec or argument | holds by construction of this contract
+--
+-- ============================================================================================
+-- 7. NOT EXPRESSIBLE TODAY (recorded, not faked)
+-- ============================================================================================
+--
+--   G1  no fold, map or recursion in models, so there is no reference tokeniser, loader or help
+--       renderer; they are pinned by examples and claims.
+--   G2  no text type and no string literals: JSON specs in examples are hex, with the JSON in the
+--       comment above each.
+--   G3  no `port`, `promise` or `refine` declarations.
+--   G4  an error enum cannot be a record field, so Problem is a variant.
+--   G5  a variant cannot be taken apart with `match`, so claims compare whole outcomes.
+--   G6  `bound` cannot measure the total bytes of a list; section 4 caps them instead.
+warrant cli_builder v1
+  error SpecError = SPEC_TOO_LARGE | SPEC_NOT_JSON | SPEC_TOO_DEEP | SPEC_DUPLICATE_KEY | SPEC_UNSUPPORTED_VERSION | SPEC_UNKNOWN_FIELD | SPEC_MISSING_FIELD | SPEC_WRONG_TYPE | SPEC_BAD_NAME | SPEC_UNSAFE_TEXT | SPEC_LIMIT_EXCEEDED | SPEC_DUPLICATE_ID | SPEC_AMBIGUOUS_FLAG | SPEC_DUPLICATE_COMMAND | SPEC_UNKNOWN_REFERENCE | SPEC_REQUIRES_CYCLE | SPEC_CONTRADICTION | SPEC_BAD_ENUM | SPEC_BAD_DEFAULT | SPEC_BAD_ARGUMENTS
+  error CliError = ARGV_LIMIT_EXCEEDED | INVALID_ENCODING | UNKNOWN_COMMAND_PATH | PATH_CHECK_UNAVAILABLE
+
+  -- ---- what the person typed wrong ---------------------------------------------------------
+  variant Problem = UNKNOWN_COMMAND | UNKNOWN_FLAG | MISSING_VALUE | UNEXPECTED_VALUE | INVALID_VALUE | INVALID_ENUM_VALUE | DUPLICATE_FLAG | MISSING_REQUIRED_FLAG | MISSING_REQUIRED_ARGUMENT | CONFLICTING_FLAGS | MISSING_DEPENDENCY_FLAG | EXCLUSIVE_GROUP_VIOLATION | MISSING_EXCLUSIVE_GROUP | TOO_FEW_ARGUMENTS | TOO_MANY_ARGUMENTS | PATH_NOT_FOUND | PATH_WRONG_KIND
+  -- arg_index: which argument, when one is to blame.  subject and other: ids DECLARED BY THE
+  -- SPEC.  suggestion: a spelling declared by the spec.  Nothing else: the person's text stays
+  -- in the person's hands, and the composer may quote args[arg_index] after escaping it.
+  record Diagnostic(problem: Problem, arg_index: Option<Nat>, subject: Option<Bytes>, other: Option<Bytes>, suggestion: Option<Bytes>)
+
+  -- ---- results ----------------------------------------------------------------------------
+  variant Scalar = SBool(value: Bool) | SInt(number: Int) | SText(text: Bytes) | SFloat(decimal: Bytes)
+  -- One per declared flag or argument of the resolved scope, in declaration order (globals
+  -- first), present or not.  An unset boolean is [SBool(false)], an unset count [SInt(0)];
+  -- another unset one holds its default, or nothing.  Built-in help and version never appear.
+  record Binding(id: Bytes, values: List<Scalar>)
+  -- explicit_flags: ids the person typed, each once, in order of first appearance.
+  record Parsed(program: Bytes, command_path: List<Bytes>, flags: List<Binding>, arguments: List<Binding>, explicit_flags: List<Bytes>)
+  variant Outcome = Success(result: Parsed) | HelpText(text: Bytes, help_path: List<Bytes>) | VersionText(version: Bytes) | Rejected(diagnostics: List<Diagnostic>, truncated: Bool)
+  -- Opaque to callers: `canonical` is the lane's own normal form of a spec that passed load.
+  record LoadedSpec(canonical: Bytes)
+  -- What the injected pathKind function answers, and the table that stands for the function.
+  variant PathKind = Missing | RegularFile | DirectoryEntry
+  record PathEntry(path: Bytes, kind: PathKind)
+
+  -- ---- limits -----------------------------------------------------------------------------
+  model max_spec_bytes() -> Nat = 262144
+  model max_json_depth() -> Nat = 32
+  model max_command_depth() -> Nat = 8
+  model max_args() -> Nat = 4096
+  model max_arg_bytes() -> Nat = 32768
+  model max_argv_bytes() -> Nat = 1048576
+  model max_diagnostics() -> Nat = 16
+  model max_name_bytes() -> Nat = 64
+  model max_safe_integer() -> Int = 9007199254740991
+
+  -- ---- reference models -------------------------------------------------------------------
+  -- Order of judgement for a whole argument list.
+  model admit_argv(n_args: Nat, longest: Nat, total: Nat) -> Result<Nat, CliError> = if n_args > 4096 or longest > 32768 or total > 1048576 then Err(CliError.ARGV_LIMIT_EXCEEDED) else Ok(n_args)
+
+  -- The first look at one argument, before any flag table is consulted.
+  variant Shape = EndOfFlags | LongShape | DashShape | PlainShape
+  model token_shape(t: Bytes) -> Shape = if t == b"2d2d" then EndOfFlags else (if len(t) > 2 and take(t, 2) == b"2d2d" then LongShape else (if len(t) > 1 and take(t, 1) == b"2d" then DashShape else PlainShape))
+
+  -- Positional partition around one variadic argument.  When the answer is TooFew, the
+  -- arguments before are filled first, then the variadic up to its minimum, and each required
+  -- argument left without a value is reported.  `lead` and `tail` count the arguments
+  -- before and after it; `vmax` is None when unlimited.  The answer says how many values the
+  -- variadic one receives.
+  variant Split = Takes(values: Int) | TooFew | TooMany
+  model split(n: Nat, lead: Nat, tail: Nat, vmin: Nat, vmax: Option<Nat>) -> Split = if n < lead + tail + vmin then TooFew else (match vmax with None -> Takes(n - lead - tail) | Some(m) -> (if n > lead + tail + m then TooMany else Takes(n - lead - tail)))
+
+  -- Text that must never reach a terminal from a spec (CWE-150): C0 and DEL (one byte), C1 (two
+  -- bytes, c2 80..9f) and the direction controls U+200E U+200F U+202A..U+202E U+2066..U+2069.
+  -- Help text may contain the newline its own layout adds; a spec string may not.
+  model control_byte(c: U8) -> Bool = c < 32u8 or c == 127u8
+  model c1_control(a: U8, b: U8) -> Bool = a == 194u8 and b >= 128u8 and b <= 159u8
+  model direction_control(a: U8, b: U8, c: U8) -> Bool = a == 226u8 and ((b == 128u8 and (c == 142u8 or c == 143u8 or (c >= 170u8 and c <= 174u8))) or (b == 129u8 and c >= 166u8 and c <= 169u8))
+
+  model integer_in_range(i: Int) -> Bool = i >= 0 - 9007199254740991 and i <= 9007199254740991
+  -- A suggestion is searched only for an unknown name of at most name_bytes + 2 bytes.
+  model may_suggest(token_bytes: Nat) -> Bool = token_bytes <= 66
+
+  -- Long inputs built by doubling.
+  model rep2(x: U8) -> Bytes = concat(be_bytes(x), be_bytes(x))
+  model twice(b: Bytes) -> Bytes = concat(b, b)
+  model kib(x: U8) -> Bytes = twice(twice(twice(twice(twice(twice(twice(twice(twice(rep2(x))))))))))
+  model bytes32k(x: U8) -> Bytes = twice(twice(twice(twice(twice(kib(x))))))
+  model bytes256k(x: U8) -> Bytes = twice(twice(twice(bytes32k(x))))
+
+  -- ---- operations -------------------------------------------------------------------------
+  op load(spec_json: Bytes) -> Result<LoadedSpec, SpecError>
+  op parse(spec: LoadedSpec, args: List<Bytes>, path_kind: Option<List<PathEntry>>) -> Result<Outcome, CliError>
+  -- command_path: command names or aliases, without the program name; [] is the root.
+  op help(spec: LoadedSpec, command_path: List<Bytes>) -> Result<Bytes, CliError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  -- Arguments may hold secrets (a --password value).  They are not labelled secret, because
+  -- the contract claims no constant-time behaviour; the protection is that no error or
+  -- diagnostic repeats them.
+  labels load:
+    spec_json public
+  labels parse:
+    spec public
+    args public
+    path_kind public
+  labels help:
+    spec public
+    command_path public
+
+  input load.spec_json:
+    hostile
+    rejects len(spec_json) > 262144 with SpecError.SPEC_TOO_LARGE
+    ensures no_panic, terminates
+  input parse.args:
+    hostile
+    rejects len(args) > 4096 with CliError.ARGV_LIMIT_EXCEEDED
+    ensures no_panic, terminates
+  input parse.spec:
+    hostile
+    ensures no_panic, terminates
+  input help.command_path:
+    hostile
+    ensures no_panic, terminates
+  input parse.path_kind:
+    hostile
+    ensures no_panic, terminates
+
+  -- `output` counts elements or bytes.  Constants come from the limits of section 4.  Every row
+  -- is a declaration until a prover or a lane harness checks it.
+  bound load:
+    steps <= 64 * len(spec_json) + 65536
+    heap <= 64 * len(spec_json) + 65536
+    depth <= 64
+  bound parse:
+    steps <= 4096 * len(args) + 33554432
+    heap <= 512 * len(args) + 16777216
+    depth <= 16
+  bound help:
+    output <= 1048576
+    steps <= 8388608
+    heap <= 8388608
+    depth <= 16
+
+  -- ======================================================================================
+  -- EXAMPLES OF THE MODELS (these need no implementation)
+  -- ======================================================================================
+  example argv_at_the_limits:
+    admit_argv(4096, 32768, 1048576) == Ok(4096)
+  example argv_one_too_many:
+    admit_argv(4097, 1, 4097) == Err(CliError.ARGV_LIMIT_EXCEEDED)
+  example argv_one_long_argument:
+    admit_argv(1, 32769, 32769) == Err(CliError.ARGV_LIMIT_EXCEEDED)
+  example argv_total_over:
+    admit_argv(33, 32768, 1048577) == Err(CliError.ARGV_LIMIT_EXCEEDED)
+  example shape_end_of_flags:
+    token_shape(b"2d2d") == EndOfFlags
+  example shape_long:
+    token_shape(b"2d2d61") == LongShape
+  example shape_single_dash:
+    token_shape(b"2d61") == DashShape
+  example shape_lone_dash:
+    token_shape(b"2d") == PlainShape
+  example shape_empty:
+    token_shape(b"") == PlainShape
+  example split_copy_three_sources:
+    split(4, 0, 1, 1, None) == Takes(3)
+  example split_copy_missing_source:
+    split(1, 0, 1, 1, None) == TooFew
+  example split_at_maximum:
+    split(3, 1, 0, 0, Some(2)) == Takes(2)
+  example split_over_maximum:
+    split(4, 1, 0, 0, Some(2)) == TooMany
+  example escape_is_a_control:
+    control_byte(27u8) == true
+  example space_is_not_a_control:
+    control_byte(32u8) == false
+  example csi_is_a_control:
+    c1_control(194u8, 155u8) == true
+  example right_to_left_override:
+    direction_control(226u8, 128u8, 174u8) == true
+  example en_dash_is_allowed:
+    direction_control(226u8, 128u8, 147u8) == false
+  example largest_safe_integer:
+    integer_in_range(9007199254740991) == true
+  example one_past_the_safe_integer:
+    integer_in_range(9007199254740992) == false
+  example long_token_gets_no_suggestion:
+    may_suggest(67) == false
+
+  -- ======================================================================================
+  -- LOADING
+  -- ======================================================================================
+  -- loads: {"cli_builder_spec_version":"1.0","name":"t","description":"d"}
+  example minimal_spec_loads:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264227d") with Ok(s) -> true | Err(e) -> false
+  example spec_one_byte_over_the_limit:
+    load(concat(bytes256k(32u8), b"20")) == Err(SpecError.SPEC_TOO_LARGE)
+  -- (empty)
+  example spec_is_empty:
+    load(b"") == Err(SpecError.SPEC_NOT_JSON)
+  -- {
+  example spec_is_not_json:
+    load(b"7b") == Err(SpecError.SPEC_NOT_JSON)
+  -- null
+  example spec_is_null:
+    load(b"6e756c6c") == Err(SpecError.SPEC_NOT_JSON)
+  -- []
+  example spec_is_an_array:
+    load(b"5b5d") == Err(SpecError.SPEC_NOT_JSON)
+  -- 33 nested arrays
+  example spec_nested_too_deep:
+    load(b"5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d") == Err(SpecError.SPEC_TOO_DEEP)
+  -- {"cli_builder_spec_version":"1.0","name":"t","name":"u","description":"d"}
+  example duplicate_key:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226e616d65223a2275222c226465736372697074696f6e223a2264227d") == Err(SpecError.SPEC_DUPLICATE_KEY)
+  -- {"cli_builder_spec_version":"2.0","name":"t","description":"d"}
+  example wrong_version:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22322e30222c226e616d65223a2274222c226465736372697074696f6e223a2264227d") == Err(SpecError.SPEC_UNSUPPORTED_VERSION)
+  -- {"cli_builder_spec_version":"1.0","name":"t","description":"d","flgs":[]}
+  example misspelled_field:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c6773223a5b5d7d") == Err(SpecError.SPEC_UNKNOWN_FIELD)
+  -- {"cli_builder_spec_version":"1.0","name":"t","description":"d","__proto__":{}}
+  example proto_key:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c225f5f70726f746f5f5f223a7b7d7d") == Err(SpecError.SPEC_UNKNOWN_FIELD)
+  -- {"cli_builder_spec_version":"1.0","name":"t","description":"d","arguments":[{"id":"x","display_name":"X","description":"d","type":"string","variadic":true,"min":1}]}
+  example argument_min_is_not_a_field:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22617267756d656e7473223a5b7b226964223a2278222c22646973706c61795f6e616d65223a2258222c226465736372697074696f6e223a2264222c2274797065223a22737472696e67222c227661726961646963223a747275652c226d696e223a317d5d7d") == Err(SpecError.SPEC_UNKNOWN_FIELD)
+  -- {"cli_builder_spec_version":"1.0","description":"d"}
+  example missing_name:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226465736372697074696f6e223a2264227d") == Err(SpecError.SPEC_MISSING_FIELD)
+  -- {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[null]}
+  example flag_is_null:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b6e756c6c5d7d") == Err(SpecError.SPEC_WRONG_TYPE)
+  -- {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"x","description":"d","type":"boolean"}]}
+  example flag_without_a_spelling:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a2278222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e227d5d7d") == Err(SpecError.SPEC_MISSING_FIELD)
+  -- {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"x","long":"x","description":"d","type":"boolean","conflicts_with":"y"}]}
+  example conflicts_with_not_a_list:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a2278222c226c6f6e67223a2278222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e222c22636f6e666c696374735f77697468223a2279227d5d7d") == Err(SpecError.SPEC_WRONG_TYPE)
+  -- {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"x","long":"x","description":"d","type":"enum","enum_values":[1,2]}]}
+  example enum_values_not_strings:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a2278222c226c6f6e67223a2278222c226465736372697074696f6e223a2264222c2274797065223a22656e756d222c22656e756d5f76616c756573223a5b312c325d7d5d7d") == Err(SpecError.SPEC_WRONG_TYPE)
+  -- {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"__proto__","long":"__proto__","description":"d","type":"boolean"}]}
+  example proto_flag_id:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a225f5f70726f746f5f5f222c226c6f6e67223a225f5f70726f746f5f5f222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e227d5d7d") == Err(SpecError.SPEC_BAD_NAME)
+  -- {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"constructor","long":"constructor","description":"d","type":"boolean"}]}
+  example constructor_flag_id:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a22636f6e7374727563746f72222c226c6f6e67223a22636f6e7374727563746f72222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e227d5d7d") == Err(SpecError.SPEC_BAD_NAME)
+  -- {"cli_builder_spec_version":"1.0","name":"t","description":"d","arguments":[{"id":"constructor","display_name":"CONSTRUCTOR","description":"d","type":"string"}]}
+  example constructor_argument_id:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22617267756d656e7473223a5b7b226964223a22636f6e7374727563746f72222c22646973706c61795f6e616d65223a22434f4e5354525543544f52222c226465736372697074696f6e223a2264222c2274797065223a22737472696e67227d5d7d") == Err(SpecError.SPEC_BAD_NAME)
+  -- {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"x","long":"x","description":"d","type":"boolean","short":"ab"}]}
+  example short_of_two_characters:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a2278222c226c6f6e67223a2278222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e222c2273686f7274223a226162227d5d7d") == Err(SpecError.SPEC_BAD_NAME)
+  -- {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"x","long":"a=b","description":"d","type":"boolean"}]}
+  example long_name_with_equals:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a2278222c226c6f6e67223a22613d62222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e227d5d7d") == Err(SpecError.SPEC_BAD_NAME)
+  -- {"cli_builder_spec_version":"1.0","name":"t","description":"d","commands":[{"id":"-x","name":"-x","description":"d"}]}
+  example command_name_with_a_dash_first:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22636f6d6d616e6473223a5b7b226964223a222d78222c226e616d65223a222d78222c226465736372697074696f6e223a2264227d5d7d") == Err(SpecError.SPEC_BAD_NAME)
+  -- {"cli_builder_spec_version":"1.0","name":"t","description":"\u001b]0;x\u0007"}
+  example escape_in_description:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a225c75303031625d303b785c7530303037227d") == Err(SpecError.SPEC_UNSAFE_TEXT)
+  -- {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"x","long":"x","description":"d","type":"string","value_name":"\u202e"}]}
+  example direction_override_in_value_name:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a2278222c226c6f6e67223a2278222c226465736372697074696f6e223a2264222c2274797065223a22737472696e67222c2276616c75655f6e616d65223a225c7532303265227d5d7d") == Err(SpecError.SPEC_UNSAFE_TEXT)
+  -- {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"x","long":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","description":"d","type":"boolean"}]}
+  example flag_name_too_long:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a2278222c226c6f6e67223a226161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e227d5d7d") == Err(SpecError.SPEC_LIMIT_EXCEEDED)
+  -- {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"x","long":"x","description":"d","type":"boolean"},{"id":"x","long":"y","description":"d","type":"boolean"}]}
+  example duplicate_flag_id:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a2278222c226c6f6e67223a2278222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e227d2c7b226964223a2278222c226c6f6e67223a2279222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e227d5d7d") == Err(SpecError.SPEC_DUPLICATE_ID)
+  -- {"cli_builder_spec_version":"1.0","name":"t","description":"d","global_flags":[{"id":"x","long":"x","description":"d","type":"boolean"}],"flags":[{"id":"x","long":"y","description":"d","type":"boolean"}]}
+  example local_flag_reuses_a_global_id:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22676c6f62616c5f666c616773223a5b7b226964223a2278222c226c6f6e67223a2278222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e227d5d2c22666c616773223a5b7b226964223a2278222c226c6f6e67223a2279222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e227d5d7d") == Err(SpecError.SPEC_DUPLICATE_ID)
+  -- {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"x","long":"x","description":"d","type":"boolean"},{"id":"y","long":"x","description":"d","type":"boolean"}]}
+  example two_flags_one_long_name:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a2278222c226c6f6e67223a2278222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e227d2c7b226964223a2279222c226c6f6e67223a2278222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e227d5d7d") == Err(SpecError.SPEC_AMBIGUOUS_FLAG)
+  -- {"cli_builder_spec_version":"1.0","name":"t","description":"d","global_flags":[{"id":"x","long":"x","description":"d","type":"boolean","short":"q"}],"flags":[{"id":"y","long":"y","description":"d","type":"boolean","short":"q"}]}
+  example global_and_local_share_a_short:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22676c6f62616c5f666c616773223a5b7b226964223a2278222c226c6f6e67223a2278222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e222c2273686f7274223a2271227d5d2c22666c616773223a5b7b226964223a2279222c226c6f6e67223a2279222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e222c2273686f7274223a2271227d5d7d") == Err(SpecError.SPEC_AMBIGUOUS_FLAG)
+  -- {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"x","long":"x","description":"d","type":"boolean"},{"id":"y","long":"y","description":"d","type":"boolean","long_aliases":["x"]}]}
+  example long_alias_collides:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a2278222c226c6f6e67223a2278222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e227d2c7b226964223a2279222c226c6f6e67223a2279222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e222c226c6f6e675f616c6961736573223a5b2278225d7d5d7d") == Err(SpecError.SPEC_AMBIGUOUS_FLAG)
+  -- {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"x","long":"help","description":"d","type":"boolean"}]}
+  example flag_named_help:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a2278222c226c6f6e67223a2268656c70222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e227d5d7d") == Err(SpecError.SPEC_AMBIGUOUS_FLAG)
+  -- {"cli_builder_spec_version":"1.0","name":"t","description":"d","commands":[{"id":"a","name":"a","description":"d"},{"id":"b","name":"b","description":"d","aliases":["a"]}]}
+  example two_commands_one_alias:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22636f6d6d616e6473223a5b7b226964223a2261222c226e616d65223a2261222c226465736372697074696f6e223a2264227d2c7b226964223a2262222c226e616d65223a2262222c226465736372697074696f6e223a2264222c22616c6961736573223a5b2261225d7d5d7d") == Err(SpecError.SPEC_DUPLICATE_COMMAND)
+  -- {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"x","long":"x","description":"d","type":"boolean","requires":["z"]}]}
+  example requires_unknown_flag:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a2278222c226c6f6e67223a2278222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e222c227265717569726573223a5b227a225d7d5d7d") == Err(SpecError.SPEC_UNKNOWN_REFERENCE)
+  -- {"cli_builder_spec_version":"1.0","name":"t","description":"d","arguments":[{"id":"p","display_name":"P","description":"d","type":"string","required_unless_flag":["z"]}]}
+  example argument_exempted_by_unknown_flag:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22617267756d656e7473223a5b7b226964223a2270222c22646973706c61795f6e616d65223a2250222c226465736372697074696f6e223a2264222c2274797065223a22737472696e67222c2272657175697265645f756e6c6573735f666c6167223a5b227a225d7d5d7d") == Err(SpecError.SPEC_UNKNOWN_REFERENCE)
+  -- {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"x","long":"x","description":"d","type":"boolean","requires":["x"]}]}
+  example flag_requires_itself:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a2278222c226c6f6e67223a2278222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e222c227265717569726573223a5b2278225d7d5d7d") == Err(SpecError.SPEC_REQUIRES_CYCLE)
+  -- {"cli_builder_spec_version":"1.0","name":"t","description":"d","global_flags":[{"id":"x","long":"x","description":"d","type":"boolean","requires":["y"]},{"id":"y","long":"y","description":"d","type":"boolean","requires":["x"]}]}
+  example global_flags_require_each_other:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22676c6f62616c5f666c616773223a5b7b226964223a2278222c226c6f6e67223a2278222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e222c227265717569726573223a5b2279225d7d2c7b226964223a2279222c226c6f6e67223a2279222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e222c227265717569726573223a5b2278225d7d5d7d") == Err(SpecError.SPEC_REQUIRES_CYCLE)
+  -- {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"x","long":"x","description":"d","type":"boolean","requires":["y"],"conflicts_with":["y"]},{"id":"y","long":"y","description":"d","type":"boolean"}]}
+  example flag_requires_and_conflicts:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a2278222c226c6f6e67223a2278222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e222c227265717569726573223a5b2279225d2c22636f6e666c696374735f77697468223a5b2279225d7d2c7b226964223a2279222c226c6f6e67223a2279222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e227d5d7d") == Err(SpecError.SPEC_CONTRADICTION)
+  -- {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"x","long":"x","description":"d","type":"boolean","conflicts_with":["x"]}]}
+  example flag_conflicts_with_itself:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a2278222c226c6f6e67223a2278222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e222c22636f6e666c696374735f77697468223a5b2278225d7d5d7d") == Err(SpecError.SPEC_CONTRADICTION)
+  -- {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"x","long":"x","description":"d","type":"boolean"}],"mutually_exclusive_groups":[{"id":"g","flag_ids":["x","x"]}]}
+  example group_repeats_one_member:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a2278222c226c6f6e67223a2278222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e227d5d2c226d757475616c6c795f6578636c75736976655f67726f757073223a5b7b226964223a2267222c22666c61675f696473223a5b2278222c2278225d7d5d7d") == Err(SpecError.SPEC_CONTRADICTION)
+  -- {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"x","long":"x","description":"d","type":"enum"}]}
+  example enum_without_values:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a2278222c226c6f6e67223a2278222c226465736372697074696f6e223a2264222c2274797065223a22656e756d227d5d7d") == Err(SpecError.SPEC_BAD_ENUM)
+  -- {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"x","long":"x","description":"d","type":"enum","enum_values":["a"],"default_when_present":"b"}]}
+  example default_when_present_not_a_member:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a2278222c226c6f6e67223a2278222c226465736372697074696f6e223a2264222c2274797065223a22656e756d222c22656e756d5f76616c756573223a5b2261225d2c2264656661756c745f7768656e5f70726573656e74223a2262227d5d7d") == Err(SpecError.SPEC_BAD_ENUM)
+  -- {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"x","long":"x","description":"d","type":"integer","default":"zz"}]}
+  example integer_default_is_text:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a2278222c226c6f6e67223a2278222c226465736372697074696f6e223a2264222c2274797065223a22696e7465676572222c2264656661756c74223a227a7a227d5d7d") == Err(SpecError.SPEC_BAD_DEFAULT)
+  -- {"cli_builder_spec_version":"1.0","name":"t","description":"d","arguments":[{"id":"x","display_name":"X","description":"d","type":"string","variadic":true},{"id":"y","display_name":"Y","description":"d","type":"string","variadic":true}]}
+  example two_variadic_arguments:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22617267756d656e7473223a5b7b226964223a2278222c22646973706c61795f6e616d65223a2258222c226465736372697074696f6e223a2264222c2274797065223a22737472696e67222c227661726961646963223a747275657d2c7b226964223a2279222c22646973706c61795f6e616d65223a2259222c226465736372697074696f6e223a2264222c2274797065223a22737472696e67222c227661726961646963223a747275657d5d7d") == Err(SpecError.SPEC_BAD_ARGUMENTS)
+  -- {"cli_builder_spec_version":"1.0","name":"t","description":"d","arguments":[{"id":"x","display_name":"X","description":"d","type":"string","variadic":true,"variadic_min":2,"variadic_max":1}]}
+  example variadic_minimum_above_maximum:
+    load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22617267756d656e7473223a5b7b226964223a2278222c22646973706c61795f6e616d65223a2258222c226465736372697074696f6e223a2264222c2274797065223a22737472696e67222c227661726961646963223a747275652c2276617269616469635f6d696e223a322c2276617269616469635f6d6178223a317d5d7d") == Err(SpecError.SPEC_BAD_ARGUMENTS)
+  -- loads: {"cli_builder_spec_version":"1.0","name":"t","description":"d","global_flags":[{"id":"g","long":"g","description":"d","type":"boolean"}],"flags":[{"id":"x","long":"x","description":"d","type":"boolean"}],"mutually_exclusive_groups":[{"id":"m","flag_ids":["g","x"]}]}
+  example group_may_name_a_global_flag:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22676c6f62616c5f666c616773223a5b7b226964223a2267222c226c6f6e67223a2267222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e227d5d2c22666c616773223a5b7b226964223a2278222c226c6f6e67223a2278222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e227d5d2c226d757475616c6c795f6578636c75736976655f67726f757073223a5b7b226964223a226d222c22666c61675f696473223a5b2267222c2278225d7d5d7d") with Ok(s) -> true | Err(e) -> false
+  -- loads: {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"sep","long":"sep","description":"d","type":"string","default":"\t"}]}
+  example tab_separator_default_is_legal:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a22736570222c226c6f6e67223a22736570222c226465736372697074696f6e223a2264222c2274797065223a22737472696e67222c2264656661756c74223a225c74227d5d7d") with Ok(s) -> true | Err(e) -> false
+  -- loads: {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"human","long":"human","description":"d","type":"boolean","short":"h"}]}
+  example own_short_h_is_legal:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a2268756d616e222c226c6f6e67223a2268756d616e222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e222c2273686f7274223a2268227d5d7d") with Ok(s) -> true | Err(e) -> false
+
+  -- ======================================================================================
+  -- PARSING
+  -- ======================================================================================
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d"}
+  -- args: 
+  example no_arguments:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264227d") with Ok(s) -> parse(s, [], None) == Ok(Success(Parsed(b"74", [b"74"], [], [], []))) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"n","long":"n","description":"d","type":"integer"}]}
+  -- args: "--n" "42"
+  example integer_flag:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a226e222c226c6f6e67223a226e222c226465736372697074696f6e223a2264222c2274797065223a22696e7465676572227d5d7d") with Ok(s) -> parse(s, [b"2d2d6e", b"3432"], None) == Ok(Success(Parsed(b"74", [b"74"], [Binding(b"6e", [SInt(42)])], [], [b"6e"]))) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"n","long":"n","description":"d","type":"integer"}]}
+  -- args: "--n=-5"
+  example integer_attached_negative:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a226e222c226c6f6e67223a226e222c226465736372697074696f6e223a2264222c2274797065223a22696e7465676572227d5d7d") with Ok(s) -> parse(s, [b"2d2d6e3d2d35"], None) == Ok(Success(Parsed(b"74", [b"74"], [Binding(b"6e", [SInt(-5)])], [], [b"6e"]))) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"n","long":"n","description":"d","type":"integer"}]}
+  -- args: "--n="
+  example integer_empty_is_invalid:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a226e222c226c6f6e67223a226e222c226465736372697074696f6e223a2264222c2274797065223a22696e7465676572227d5d7d") with Ok(s) -> parse(s, [b"2d2d6e3d"], None) == Ok(Rejected([Diagnostic(INVALID_VALUE, Some(0), Some(b"6e"), None, None)], false)) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"n","long":"n","description":"d","type":"integer"}]}
+  -- args: "--n=  "
+  example integer_blank_is_invalid:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a226e222c226c6f6e67223a226e222c226465736372697074696f6e223a2264222c2274797065223a22696e7465676572227d5d7d") with Ok(s) -> parse(s, [b"2d2d6e3d2020"], None) == Ok(Rejected([Diagnostic(INVALID_VALUE, Some(0), Some(b"6e"), None, None)], false)) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"n","long":"n","description":"d","type":"integer"}]}
+  -- args: "--n=0x10"
+  example integer_hexadecimal_is_invalid:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a226e222c226c6f6e67223a226e222c226465736372697074696f6e223a2264222c2274797065223a22696e7465676572227d5d7d") with Ok(s) -> parse(s, [b"2d2d6e3d30783130"], None) == Ok(Rejected([Diagnostic(INVALID_VALUE, Some(0), Some(b"6e"), None, None)], false)) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"n","long":"n","description":"d","type":"integer"}]}
+  -- args: "--n=1e3"
+  example integer_exponent_is_invalid:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a226e222c226c6f6e67223a226e222c226465736372697074696f6e223a2264222c2274797065223a22696e7465676572227d5d7d") with Ok(s) -> parse(s, [b"2d2d6e3d316533"], None) == Ok(Rejected([Diagnostic(INVALID_VALUE, Some(0), Some(b"6e"), None, None)], false)) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"n","long":"n","description":"d","type":"integer"}]}
+  -- args: "--n=9007199254740992"
+  example integer_too_big_is_invalid:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a226e222c226c6f6e67223a226e222c226465736372697074696f6e223a2264222c2274797065223a22696e7465676572227d5d7d") with Ok(s) -> parse(s, [b"2d2d6e3d39303037313939323534373430393932"], None) == Ok(Rejected([Diagnostic(INVALID_VALUE, Some(0), Some(b"6e"), None, None)], false)) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"n","long":"n","description":"d","type":"float"}]}
+  -- args: "--n" "Infinity"
+  example float_infinity_is_invalid:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a226e222c226c6f6e67223a226e222c226465736372697074696f6e223a2264222c2274797065223a22666c6f6174227d5d7d") with Ok(s) -> parse(s, [b"2d2d6e", b"496e66696e697479"], None) == Ok(Rejected([Diagnostic(INVALID_VALUE, Some(1), Some(b"6e"), None, None)], false)) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"n","long":"n","description":"d","type":"float"}]}
+  -- args: "--n="
+  example float_empty_is_invalid:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a226e222c226c6f6e67223a226e222c226465736372697074696f6e223a2264222c2274797065223a22666c6f6174227d5d7d") with Ok(s) -> parse(s, [b"2d2d6e3d"], None) == Ok(Rejected([Diagnostic(INVALID_VALUE, Some(0), Some(b"6e"), None, None)], false)) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"b","long":"b","description":"d","type":"boolean"}]}
+  -- args: "--b=false"
+  example boolean_takes_no_attached_value:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a2262222c226c6f6e67223a2262222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e227d5d7d") with Ok(s) -> parse(s, [b"2d2d623d66616c7365"], None) == Ok(Rejected([Diagnostic(UNEXPECTED_VALUE, Some(0), Some(b"62"), None, None)], false)) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"v","long":"v","description":"d","type":"count","short":"v"}]}
+  -- args: "--v=abc"
+  example count_takes_no_attached_value:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a2276222c226c6f6e67223a2276222c226465736372697074696f6e223a2264222c2274797065223a22636f756e74222c2273686f7274223a2276227d5d7d") with Ok(s) -> parse(s, [b"2d2d763d616263"], None) == Ok(Rejected([Diagnostic(UNEXPECTED_VALUE, Some(0), Some(b"76"), None, None)], false)) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"v","long":"v","description":"d","type":"count","short":"v"}]}
+  -- args: "-vv" "-v"
+  example count_stacked_and_repeated:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a2276222c226c6f6e67223a2276222c226465736372697074696f6e223a2264222c2274797065223a22636f756e74222c2273686f7274223a2276227d5d7d") with Ok(s) -> parse(s, [b"2d7676", b"2d76"], None) == Ok(Success(Parsed(b"74", [b"74"], [Binding(b"76", [SInt(3)])], [], [b"76"]))) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"c","long":"c","description":"d","type":"count","conflicts_with":["b"],"repeatable":true},{"id":"b","long":"b","description":"d","type":"boolean"}]}
+  -- args: "--c" "--b"
+  example conflicting_count_flag_is_present:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a2263222c226c6f6e67223a2263222c226465736372697074696f6e223a2264222c2274797065223a22636f756e74222c22636f6e666c696374735f77697468223a5b2262225d2c2272657065617461626c65223a747275657d2c7b226964223a2262222c226c6f6e67223a2262222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e227d5d7d") with Ok(s) -> parse(s, [b"2d2d63", b"2d2d62"], None) == Ok(Rejected([Diagnostic(CONFLICTING_FLAGS, None, Some(b"63"), Some(b"62"), None)], false)) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"x","long":"x","description":"d","type":"boolean"},{"id":"y","long":"y","description":"d","type":"boolean","conflicts_with":["x"]}]}
+  -- args: "--x" "--y"
+  example conflict_is_symmetric:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a2278222c226c6f6e67223a2278222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e227d2c7b226964223a2279222c226c6f6e67223a2279222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e222c22636f6e666c696374735f77697468223a5b2278225d7d5d7d") with Ok(s) -> parse(s, [b"2d2d78", b"2d2d79"], None) == Ok(Rejected([Diagnostic(CONFLICTING_FLAGS, None, Some(b"79"), Some(b"78"), None)], false)) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"x","long":"x","description":"d","type":"boolean","requires":["y"]},{"id":"y","long":"y","description":"d","type":"boolean","requires":["z"]},{"id":"z","long":"z","description":"d","type":"boolean"}]}
+  -- args: "--x" "--y"
+  example transitive_requirement:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a2278222c226c6f6e67223a2278222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e222c227265717569726573223a5b2279225d7d2c7b226964223a2279222c226c6f6e67223a2279222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e222c227265717569726573223a5b227a225d7d2c7b226964223a227a222c226c6f6e67223a227a222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e227d5d7d") with Ok(s) -> parse(s, [b"2d2d78", b"2d2d79"], None) == Ok(Rejected([Diagnostic(MISSING_DEPENDENCY_FLAG, None, Some(b"78"), Some(b"7a"), None), Diagnostic(MISSING_DEPENDENCY_FLAG, None, Some(b"79"), Some(b"7a"), None)], false)) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"r","long":"r","description":"d","type":"string","repeatable":true,"default":["z"]}]}
+  -- args: 
+  example repeatable_default_applies:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a2272222c226c6f6e67223a2272222c226465736372697074696f6e223a2264222c2274797065223a22737472696e67222c2272657065617461626c65223a747275652c2264656661756c74223a5b227a225d7d5d7d") with Ok(s) -> parse(s, [], None) == Ok(Success(Parsed(b"74", [b"74"], [Binding(b"72", [SText(b"7a")])], [], []))) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"b","long":"b","description":"d","type":"boolean"}]}
+  -- args: "--b" "--b"
+  example duplicate_boolean:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a2262222c226c6f6e67223a2262222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e227d5d7d") with Ok(s) -> parse(s, [b"2d2d62", b"2d2d62"], None) == Ok(Rejected([Diagnostic(DUPLICATE_FLAG, Some(1), Some(b"62"), None, None)], false)) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"m","long":"m","description":"d","type":"string"}]}
+  -- args: "--m"
+  example missing_value:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a226d222c226c6f6e67223a226d222c226465736372697074696f6e223a2264222c2274797065223a22737472696e67227d5d7d") with Ok(s) -> parse(s, [b"2d2d6d"], None) == Ok(Rejected([Diagnostic(MISSING_VALUE, Some(0), Some(b"6d"), None, None)], false)) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"m","long":"m","description":"d","type":"string"},{"id":"b","long":"b","description":"d","type":"boolean"}]}
+  -- args: "--m" "--b"
+  example value_may_start_with_a_dash:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a226d222c226c6f6e67223a226d222c226465736372697074696f6e223a2264222c2274797065223a22737472696e67227d2c7b226964223a2262222c226c6f6e67223a2262222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e227d5d7d") with Ok(s) -> parse(s, [b"2d2d6d", b"2d2d62"], None) == Ok(Success(Parsed(b"74", [b"74"], [Binding(b"6d", [SText(b"2d2d62")]), Binding(b"62", [SBool(false)])], [], [b"6d"]))) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"m","long":"m","description":"d","type":"string","short":"m"}]}
+  -- args: "-m=x"
+  example short_attached_value_keeps_the_equals_sign:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a226d222c226c6f6e67223a226d222c226465736372697074696f6e223a2264222c2274797065223a22737472696e67222c2273686f7274223a226d227d5d7d") with Ok(s) -> parse(s, [b"2d6d3d78"], None) == Ok(Success(Parsed(b"74", [b"74"], [Binding(b"6d", [SText(b"3d78")])], [], [b"6d"]))) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"color","long":"color","description":"d","type":"boolean","long_aliases":["colour"]}]}
+  -- args: "--colour"
+  example long_alias_resolves:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a22636f6c6f72222c226c6f6e67223a22636f6c6f72222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e222c226c6f6e675f616c6961736573223a5b22636f6c6f7572225d7d5d7d") with Ok(s) -> parse(s, [b"2d2d636f6c6f7572"], None) == Ok(Success(Parsed(b"74", [b"74"], [Binding(b"636f6c6f72", [SBool(true)])], [], [b"636f6c6f72"]))) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","global_flags":[{"id":"v","long":"v","description":"d","type":"boolean","short":"v"},{"id":"m","long":"m","description":"d","type":"string","short":"m"}],"commands":[{"id":"sub","name":"sub","description":"d"}]}
+  -- args: "-vm" "sub"
+  example value_is_not_a_command:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22676c6f62616c5f666c616773223a5b7b226964223a2276222c226c6f6e67223a2276222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e222c2273686f7274223a2276227d2c7b226964223a226d222c226c6f6e67223a226d222c226465736372697074696f6e223a2264222c2274797065223a22737472696e67222c2273686f7274223a226d227d5d2c22636f6d6d616e6473223a5b7b226964223a22737562222c226e616d65223a22737562222c226465736372697074696f6e223a2264227d5d7d") with Ok(s) -> parse(s, [b"2d766d", b"737562"], None) == Ok(Success(Parsed(b"74", [b"74"], [Binding(b"76", [SBool(true)]), Binding(b"6d", [SText(b"737562")])], [], [b"76", b"6d"]))) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","global_flags":[{"id":"v","long":"v","description":"d","type":"boolean","short":"v"},{"id":"m","long":"m","description":"d","type":"string","short":"m"}],"commands":[{"id":"sub","name":"sub","description":"d"}]}
+  -- args: "--m" "sub" "sub"
+  example command_after_a_value:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22676c6f62616c5f666c616773223a5b7b226964223a2276222c226c6f6e67223a2276222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e222c2273686f7274223a2276227d2c7b226964223a226d222c226c6f6e67223a226d222c226465736372697074696f6e223a2264222c2274797065223a22737472696e67222c2273686f7274223a226d227d5d2c22636f6d6d616e6473223a5b7b226964223a22737562222c226e616d65223a22737562222c226465736372697074696f6e223a2264227d5d7d") with Ok(s) -> parse(s, [b"2d2d6d", b"737562", b"737562"], None) == Ok(Success(Parsed(b"74", [b"74", b"737562"], [Binding(b"76", [SBool(false)]), Binding(b"6d", [SText(b"737562")])], [], [b"6d"]))) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","global_flags":[{"id":"c","long":"c","description":"d","type":"enum","short":"c","enum_values":["on","off"],"default_when_present":"on"}],"commands":[{"id":"sub","name":"sub","description":"d"}]}
+  -- args: "-c" "sub"
+  example command_after_bare_optional_enum:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22676c6f62616c5f666c616773223a5b7b226964223a2263222c226c6f6e67223a2263222c226465736372697074696f6e223a2264222c2274797065223a22656e756d222c2273686f7274223a2263222c22656e756d5f76616c756573223a5b226f6e222c226f6666225d2c2264656661756c745f7768656e5f70726573656e74223a226f6e227d5d2c22636f6d6d616e6473223a5b7b226964223a22737562222c226e616d65223a22737562222c226465736372697074696f6e223a2264227d5d7d") with Ok(s) -> parse(s, [b"2d63", b"737562"], None) == Ok(Success(Parsed(b"74", [b"74", b"737562"], [Binding(b"63", [SText(b"6f6e")])], [], [b"63"]))) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","global_flags":[{"id":"c","long":"c","description":"d","type":"enum","short":"c","enum_values":["on","off"],"default_when_present":"on"}],"commands":[{"id":"sub","name":"sub","description":"d"}]}
+  -- args: "--c" "off" "sub"
+  example command_after_optional_enum_value:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22676c6f62616c5f666c616773223a5b7b226964223a2263222c226c6f6e67223a2263222c226465736372697074696f6e223a2264222c2274797065223a22656e756d222c2273686f7274223a2263222c22656e756d5f76616c756573223a5b226f6e222c226f6666225d2c2264656661756c745f7768656e5f70726573656e74223a226f6e227d5d2c22636f6d6d616e6473223a5b7b226964223a22737562222c226e616d65223a22737562222c226465736372697074696f6e223a2264227d5d7d") with Ok(s) -> parse(s, [b"2d2d63", b"6f6666", b"737562"], None) == Ok(Success(Parsed(b"74", [b"74", b"737562"], [Binding(b"63", [SText(b"6f6666")])], [], [b"63"]))) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"c","long":"c","description":"d","type":"enum","short":"c","enum_values":["on","off"],"default_when_present":"on"},{"id":"l","long":"l","description":"d","type":"boolean","short":"l"}]}
+  -- args: "-cl"
+  example optional_enum_in_a_stack_takes_its_default:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a2263222c226c6f6e67223a2263222c226465736372697074696f6e223a2264222c2274797065223a22656e756d222c2273686f7274223a2263222c22656e756d5f76616c756573223a5b226f6e222c226f6666225d2c2264656661756c745f7768656e5f70726573656e74223a226f6e227d2c7b226964223a226c222c226c6f6e67223a226c222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e222c2273686f7274223a226c227d5d7d") with Ok(s) -> parse(s, [b"2d636c"], None) == Ok(Success(Parsed(b"74", [b"74"], [Binding(b"63", [SText(b"6f6e")]), Binding(b"6c", [SBool(true)])], [], [b"63", b"6c"]))) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","parsing_mode":"subcommand_first","commands":[{"id":"commit","name":"commit","description":"d"}]}
+  -- args: "comit"
+  example unknown_command_is_named:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c2270617273696e675f6d6f6465223a22737562636f6d6d616e645f6669727374222c22636f6d6d616e6473223a5b7b226964223a22636f6d6d6974222c226e616d65223a22636f6d6d6974222c226465736372697074696f6e223a2264227d5d7d") with Ok(s) -> parse(s, [b"636f6d6974"], None) == Ok(Rejected([Diagnostic(UNKNOWN_COMMAND, Some(0), None, None, Some(b"636f6d6d6974"))], false)) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","parsing_mode":"traditional","flags":[{"id":"x","long":"x","description":"d","type":"boolean","short":"x"}]}
+  -- args: "x"
+  example traditional_single_character:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c2270617273696e675f6d6f6465223a22747261646974696f6e616c222c22666c616773223a5b7b226964223a2278222c226c6f6e67223a2278222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e222c2273686f7274223a2278227d5d7d") with Ok(s) -> parse(s, [b"78"], None) == Ok(Success(Parsed(b"74", [b"74"], [Binding(b"78", [SBool(true)])], [], [b"78"]))) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"message","long":"message","description":"d","type":"boolean"}]}
+  -- args: "--mesage"
+  example unknown_long_flag_suggests:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a226d657373616765222c226c6f6e67223a226d657373616765222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e227d5d7d") with Ok(s) -> parse(s, [b"2d2d6d6573616765"], None) == Ok(Rejected([Diagnostic(UNKNOWN_FLAG, Some(0), None, None, Some(b"2d2d6d657373616765"))], false)) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"message","long":"message","description":"d","type":"boolean"}]}
+  -- args: -- followed by 1024 a
+  example long_unknown_token_has_no_suggestion:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a226d657373616765222c226c6f6e67223a226d657373616765222c226465736372697074696f6e223a2264222c2274797065223a22626f6f6c65616e227d5d7d") with Ok(s) -> parse(s, [concat(b"2d2d", kib(97u8))], None) == Ok(Rejected([Diagnostic(UNKNOWN_FLAG, Some(0), None, None, None)], false)) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","arguments":[{"id":"src","display_name":"SRC","description":"d","type":"string","variadic":true},{"id":"dst","display_name":"DST","description":"d","type":"string"}]}
+  -- args: "a" "b" "c"
+  example variadic_then_required:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22617267756d656e7473223a5b7b226964223a22737263222c22646973706c61795f6e616d65223a22535243222c226465736372697074696f6e223a2264222c2274797065223a22737472696e67222c227661726961646963223a747275657d2c7b226964223a22647374222c22646973706c61795f6e616d65223a22445354222c226465736372697074696f6e223a2264222c2274797065223a22737472696e67227d5d7d") with Ok(s) -> parse(s, [b"61", b"62", b"63"], None) == Ok(Success(Parsed(b"74", [b"74"], [], [Binding(b"737263", [SText(b"61"), SText(b"62")]), Binding(b"647374", [SText(b"63")])], []))) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","arguments":[{"id":"src","display_name":"SRC","description":"d","type":"string","variadic":true},{"id":"dst","display_name":"DST","description":"d","type":"string"}]}
+  -- args: "a"
+  example variadic_shortage:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22617267756d656e7473223a5b7b226964223a22737263222c22646973706c61795f6e616d65223a22535243222c226465736372697074696f6e223a2264222c2274797065223a22737472696e67222c227661726961646963223a747275657d2c7b226964223a22647374222c22646973706c61795f6e616d65223a22445354222c226465736372697074696f6e223a2264222c2274797065223a22737472696e67227d5d7d") with Ok(s) -> parse(s, [b"61"], None) == Ok(Rejected([Diagnostic(MISSING_REQUIRED_ARGUMENT, None, Some(b"647374"), None, None)], false)) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","arguments":[{"id":"p","display_name":"P","description":"d","type":"string","variadic":true,"required":false,"default":["."]}]}
+  -- args: 
+  example variadic_list_default_is_not_nested:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22617267756d656e7473223a5b7b226964223a2270222c22646973706c61795f6e616d65223a2250222c226465736372697074696f6e223a2264222c2274797065223a22737472696e67222c227661726961646963223a747275652c227265717569726564223a66616c73652c2264656661756c74223a5b222e225d7d5d7d") with Ok(s) -> parse(s, [], None) == Ok(Success(Parsed(b"74", [b"74"], [], [Binding(b"70", [SText(b"2e")])], []))) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","arguments":[{"id":"p","display_name":"P","description":"d","type":"string","variadic":true,"required":false}]}
+  -- args: "--" "--help" "-x"
+  example after_double_dash_all_is_positional:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22617267756d656e7473223a5b7b226964223a2270222c22646973706c61795f6e616d65223a2250222c226465736372697074696f6e223a2264222c2274797065223a22737472696e67222c227661726961646963223a747275652c227265717569726564223a66616c73657d5d7d") with Ok(s) -> parse(s, [b"2d2d", b"2d2d68656c70", b"2d78"], None) == Ok(Success(Parsed(b"74", [b"74"], [], [Binding(b"70", [SText(b"2d2d68656c70"), SText(b"2d78")])], []))) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"e","long":"e","description":"d","type":"string","short":"e","repeatable":true}],"arguments":[{"id":"pattern","display_name":"PATTERN","description":"d","type":"string","required_unless_flag":["e"]},{"id":"files","display_name":"FILES","description":"d","type":"string","variadic":true,"required":false}]}
+  -- args: "-e" "x" "f"
+  example exempted_argument_takes_no_value:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a2265222c226c6f6e67223a2265222c226465736372697074696f6e223a2264222c2274797065223a22737472696e67222c2273686f7274223a2265222c2272657065617461626c65223a747275657d5d2c22617267756d656e7473223a5b7b226964223a227061747465726e222c22646973706c61795f6e616d65223a225041545445524e222c226465736372697074696f6e223a2264222c2274797065223a22737472696e67222c2272657175697265645f756e6c6573735f666c6167223a5b2265225d7d2c7b226964223a2266696c6573222c22646973706c61795f6e616d65223a2246494c4553222c226465736372697074696f6e223a2264222c2274797065223a22737472696e67222c227661726961646963223a747275652c227265717569726564223a66616c73657d5d7d") with Ok(s) -> parse(s, [b"2d65", b"78", b"66"], None) == Ok(Success(Parsed(b"74", [b"74"], [Binding(b"65", [SText(b"78")])], [Binding(b"7061747465726e", []), Binding(b"66696c6573", [SText(b"66")])], [b"65"]))) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"i","long":"i","description":"d","type":"file","short":"i"}]}
+  -- args: "-i" "in"   pathKind: not injected
+  example file_flag_without_path_kind_is_refused:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a2269222c226c6f6e67223a2269222c226465736372697074696f6e223a2264222c2274797065223a2266696c65222c2273686f7274223a2269227d5d7d") with Ok(s) -> parse(s, [b"2d69", b"696e"], None) == Err(CliError.PATH_CHECK_UNAVAILABLE) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","arguments":[{"id":"out","display_name":"OUT","description":"d","type":"directory"}]}
+  -- args: "out"   pathKind: not injected
+  example directory_argument_without_path_kind_is_refused:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22617267756d656e7473223a5b7b226964223a226f7574222c22646973706c61795f6e616d65223a224f5554222c226465736372697074696f6e223a2264222c2274797065223a226469726563746f7279227d5d7d") with Ok(s) -> parse(s, [b"6f7574"], None) == Err(CliError.PATH_CHECK_UNAVAILABLE) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"i","long":"i","description":"d","type":"file","short":"i"}]}
+  -- args:    pathKind: not injected
+  example no_path_value_needs_no_path_kind:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a2269222c226c6f6e67223a2269222c226465736372697074696f6e223a2264222c2274797065223a2266696c65222c2273686f7274223a2269227d5d7d") with Ok(s) -> parse(s, [], None) == Ok(Success(Parsed(b"74", [b"74"], [Binding(b"69", [])], [], []))) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"i","long":"i","description":"d","type":"file","short":"i"}]}
+  -- args: "-i" "in"   pathKind: {"in": "Missing"}
+  example missing_file_by_path_kind:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a2269222c226c6f6e67223a2269222c226465736372697074696f6e223a2264222c2274797065223a2266696c65222c2273686f7274223a2269227d5d7d") with Ok(s) -> parse(s, [b"2d69", b"696e"], Some([PathEntry(b"696e", Missing)])) == Ok(Rejected([Diagnostic(PATH_NOT_FOUND, Some(1), Some(b"69"), None, None)], false)) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","arguments":[{"id":"out","display_name":"OUT","description":"d","type":"directory"}]}
+  -- args: "out"   pathKind: {}
+  example unlisted_path_is_missing_for_path_kind:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22617267756d656e7473223a5b7b226964223a226f7574222c22646973706c61795f6e616d65223a224f5554222c226465736372697074696f6e223a2264222c2274797065223a226469726563746f7279227d5d7d") with Ok(s) -> parse(s, [b"6f7574"], Some([])) == Ok(Rejected([Diagnostic(PATH_NOT_FOUND, Some(0), Some(b"6f7574"), None, None)], false)) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"i","long":"i","description":"d","type":"file","short":"i"}]}
+  -- args: "-i" "in"   pathKind: {"in": "DirectoryEntry"}
+  example wrong_path_kind_directory_for_file:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a2269222c226c6f6e67223a2269222c226465736372697074696f6e223a2264222c2274797065223a2266696c65222c2273686f7274223a2269227d5d7d") with Ok(s) -> parse(s, [b"2d69", b"696e"], Some([PathEntry(b"696e", DirectoryEntry)])) == Ok(Rejected([Diagnostic(PATH_WRONG_KIND, Some(1), Some(b"69"), None, None)], false)) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","arguments":[{"id":"out","display_name":"OUT","description":"d","type":"directory"}]}
+  -- args: "out"   pathKind: {"out": "RegularFile"}
+  example wrong_path_kind_file_for_directory:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22617267756d656e7473223a5b7b226964223a226f7574222c22646973706c61795f6e616d65223a224f5554222c226465736372697074696f6e223a2264222c2274797065223a226469726563746f7279227d5d7d") with Ok(s) -> parse(s, [b"6f7574"], Some([PathEntry(b"6f7574", RegularFile)])) == Ok(Rejected([Diagnostic(PATH_WRONG_KIND, Some(0), Some(b"6f7574"), None, None)], false)) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","flags":[{"id":"i","long":"i","description":"d","type":"file","short":"i"}]}
+  -- args: "-i" "in"   pathKind: {"in": "RegularFile"}
+  example matching_path_kind_file:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a2269222c226c6f6e67223a2269222c226465736372697074696f6e223a2264222c2274797065223a2266696c65222c2273686f7274223a2269227d5d7d") with Ok(s) -> parse(s, [b"2d69", b"696e"], Some([PathEntry(b"696e", RegularFile)])) == Ok(Success(Parsed(b"74", [b"74"], [Binding(b"69", [SText(b"696e")])], [], [b"69"]))) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","arguments":[{"id":"out","display_name":"OUT","description":"d","type":"directory"}]}
+  -- args: "out"   pathKind: {"out": "DirectoryEntry"}
+  example matching_path_kind_directory:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22617267756d656e7473223a5b7b226964223a226f7574222c22646973706c61795f6e616d65223a224f5554222c226465736372697074696f6e223a2264222c2274797065223a226469726563746f7279227d5d7d") with Ok(s) -> parse(s, [b"6f7574"], Some([PathEntry(b"6f7574", DirectoryEntry)])) == Ok(Success(Parsed(b"74", [b"74"], [], [Binding(b"6f7574", [SText(b"6f7574")])], []))) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d"}
+  -- args: "a" "b"
+  example too_many_arguments_is_one_diagnostic:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264227d") with Ok(s) -> parse(s, [b"61", b"62"], None) == Ok(Rejected([Diagnostic(TOO_MANY_ARGUMENTS, Some(0), None, None, None)], false)) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d"}
+  -- args: --z, 17 times
+  example diagnostics_stop_at_sixteen:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264227d") with Ok(s) -> parse(s, [b"2d2d7a", b"2d2d7a", b"2d2d7a", b"2d2d7a", b"2d2d7a", b"2d2d7a", b"2d2d7a", b"2d2d7a", b"2d2d7a", b"2d2d7a", b"2d2d7a", b"2d2d7a", b"2d2d7a", b"2d2d7a", b"2d2d7a", b"2d2d7a", b"2d2d7a"], None) == Ok(Rejected([Diagnostic(UNKNOWN_FLAG, Some(0), None, None, None), Diagnostic(UNKNOWN_FLAG, Some(1), None, None, None), Diagnostic(UNKNOWN_FLAG, Some(2), None, None, None), Diagnostic(UNKNOWN_FLAG, Some(3), None, None, None), Diagnostic(UNKNOWN_FLAG, Some(4), None, None, None), Diagnostic(UNKNOWN_FLAG, Some(5), None, None, None), Diagnostic(UNKNOWN_FLAG, Some(6), None, None, None), Diagnostic(UNKNOWN_FLAG, Some(7), None, None, None), Diagnostic(UNKNOWN_FLAG, Some(8), None, None, None), Diagnostic(UNKNOWN_FLAG, Some(9), None, None, None), Diagnostic(UNKNOWN_FLAG, Some(10), None, None, None), Diagnostic(UNKNOWN_FLAG, Some(11), None, None, None), Diagnostic(UNKNOWN_FLAG, Some(12), None, None, None), Diagnostic(UNKNOWN_FLAG, Some(13), None, None, None), Diagnostic(UNKNOWN_FLAG, Some(14), None, None, None), Diagnostic(UNKNOWN_FLAG, Some(15), None, None, None)], true)) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d"}
+  -- args: 32769 bytes of a
+  example one_argument_too_long:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264227d") with Ok(s) -> parse(s, [concat(bytes32k(97u8), b"61")], None) == Err(CliError.ARGV_LIMIT_EXCEEDED) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d"}
+  -- args: the byte ff
+  example argument_is_not_utf8:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264227d") with Ok(s) -> parse(s, [b"ff"], None) == Err(CliError.INVALID_ENCODING) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d"}
+  -- args: "--help"
+  example help_long:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264227d") with Ok(s) -> parse(s, [b"2d2d68656c70"], None) == Ok(HelpText(b"55534147450a202074205b4f5054494f4e535d0a0a4445534352495054494f4e0a2020640a0a474c4f42414c204f5054494f4e530a20202d682c202d2d68656c702020202053686f7720746869732068656c70206d65737361676520616e6420657869742e", [b"74"])) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d"}
+  -- args: "-h"
+  example help_short:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264227d") with Ok(s) -> parse(s, [b"2d68"], None) == Ok(HelpText(b"55534147450a202074205b4f5054494f4e535d0a0a4445534352495054494f4e0a2020640a0a474c4f42414c204f5054494f4e530a20202d682c202d2d68656c702020202053686f7720746869732068656c70206d65737361676520616e6420657869742e", [b"74"])) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d"}
+  -- args: "--nope" "--help"
+  example help_wins_over_errors:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264227d") with Ok(s) -> parse(s, [b"2d2d6e6f7065", b"2d2d68656c70"], None) == Ok(HelpText(b"55534147450a202074205b4f5054494f4e535d0a0a4445534352495054494f4e0a2020640a0a474c4f42414c204f5054494f4e530a20202d682c202d2d68656c702020202053686f7720746869732068656c70206d65737361676520616e6420657869742e", [b"74"])) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","version":"1.2.3","builtin_flags":{"help":false}}
+  -- args: "--version"
+  example version_flag:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c2276657273696f6e223a22312e322e33222c226275696c74696e5f666c616773223a7b2268656c70223a66616c73657d7d") with Ok(s) -> parse(s, [b"2d2d76657273696f6e"], None) == Ok(VersionText(b"312e322e33")) | Err(e) -> false
+  -- spec: {"cli_builder_spec_version":"1.0","name":"t","description":"d","version":"1"}
+  -- args: "--version=x"
+  example version_takes_no_value:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c2276657273696f6e223a2231227d") with Ok(s) -> parse(s, [b"2d2d76657273696f6e3d78"], None) == Ok(Rejected([Diagnostic(UNEXPECTED_VALUE, Some(0), None, None, None)], false)) | Err(e) -> false
+  -- help takes the command path WITHOUT the program name; [] is the root
+  example help_of_the_root:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264227d") with Ok(s) -> help(s, []) == Ok(b"55534147450a202074205b4f5054494f4e535d0a0a4445534352495054494f4e0a2020640a0a474c4f42414c204f5054494f4e530a20202d682c202d2d68656c702020202053686f7720746869732068656c70206d65737361676520616e6420657869742e") | Err(e) -> false
+  -- help for a command that does not exist
+  example help_for_an_unknown_path:
+    match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264227d") with Ok(s) -> help(s, [b"6e6f7065"]) == Err(CliError.UNKNOWN_COMMAND_PATH) | Err(e) -> false
+
+  -- ======================================================================================
+  -- CLAIMS
+  -- ======================================================================================
+  -- One spec text, one answer.
+  claim load_is_deterministic:
+    forall j: Bytes. load(j) == load(j)
+  -- Judged before the text is parsed.
+  claim oversized_spec_is_refused:
+    forall j: Bytes | len(j) > 262144. load(j) == Err(SpecError.SPEC_TOO_LARGE)
+  -- No hidden state between calls (and load never caches another spec).
+  claim parse_is_deterministic:
+    forall j: Bytes, a: List<Bytes>, p: Option<List<PathEntry>>. match load(j) with Ok(s) -> parse(s, a, p) == parse(s, a, p) | Err(e) -> true
+  -- The argument count limit.
+  claim too_many_arguments_refused:
+    forall j: Bytes, a: List<Bytes> | len(a) > 4096. match load(j) with Ok(s) -> parse(s, a, None) == Err(CliError.ARGV_LIMIT_EXCEEDED) | Err(e) -> true
+  -- Non-interference (CWE-209): two different bad values give the same answer.
+  claim invalid_value_reveals_nothing:
+    forall x: U8, y: U8 | x >= 97u8 and x <= 122u8 and y >= 97u8 and y <= 122u8. match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a226e222c226c6f6e67223a226e222c226465736372697074696f6e223a2264222c2274797065223a22696e7465676572227d5d7d") with Ok(s) -> parse(s, [b"2d2d6e", concat(b"78", be_bytes(x))], None) == parse(s, [b"2d2d6e", concat(b"78", be_bytes(y))], None) | Err(e) -> false
+  -- A long unknown flag is not echoed, not even through a suggestion.
+  claim unknown_long_flag_reveals_nothing:
+    forall x: U8, y: U8 | x >= 97u8 and x <= 122u8 and y >= 97u8 and y <= 122u8. match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264227d") with Ok(s) -> parse(s, [concat(b"2d2d", kib(x))], None) == parse(s, [concat(b"2d2d", kib(y))], None) | Err(e) -> false
+  -- An argument consumed as a value routes nowhere (CWE-88).
+  claim value_is_never_a_command:
+    forall j: U8. match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22676c6f62616c5f666c616773223a5b7b226964223a226d222c226c6f6e67223a226d222c226465736372697074696f6e223a2264222c2274797065223a22737472696e67227d5d2c22636f6d6d616e6473223a5b7b226964223a22737562222c226e616d65223a22737562222c226465736372697074696f6e223a2264227d5d7d") with Ok(s) -> parse(s, [b"2d2d6d", b"737562"], None) == Ok(Success(Parsed(b"74", [b"74"], [Binding(b"6d", [SText(b"737562")])], [], [b"6d"]))) | Err(e) -> false
+  -- Values are returned byte for byte.
+  claim attached_text_value_is_kept:
+    forall v: Bytes | len(v) >= 1 and len(v) <= 16. match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a226d222c226c6f6e67223a226d222c226465736372697074696f6e223a2264222c2274797065223a22737472696e67227d5d7d") with Ok(s) -> parse(s, [concat(b"2d2d6d3d78", v)], None) == Ok(Success(Parsed(b"74", [b"74"], [Binding(b"6d", [SText(concat(b"78", v))])], [], [b"6d"]))) or parse(s, [concat(b"2d2d6d3d78", v)], None) == Err(CliError.INVALID_ENCODING) | Err(e) -> false
+  -- The root command path is empty, and every loaded spec has help that fits its limit.
+  claim root_help_is_total:
+    forall j: Bytes. match load(j) with Ok(s) -> (match help(s, []) with Ok(h) -> len(h) <= 1048576 | Err(f) -> false) | Err(e) -> true
+  -- No injected function, no path value (P28).
+  claim path_value_without_path_kind_is_refused:
+    forall x: U8 | x >= 97u8 and x <= 122u8. match load(b"7b22636c695f6275696c6465725f737065635f76657273696f6e223a22312e30222c226e616d65223a2274222c226465736372697074696f6e223a2264222c22666c616773223a5b7b226964223a2269222c226c6f6e67223a2269222c226465736372697074696f6e223a2264222c2274797065223a2266696c65222c2273686f7274223a2269227d5d7d") with Ok(s) -> parse(s, [b"2d69", be_bytes(x)], None) == Err(CliError.PATH_CHECK_UNAVAILABLE) | Err(e) -> false
+  -- No control byte but the newline, whatever the spec says (CWE-150).
+  claim help_output_is_terminal_safe:
+    forall j: Bytes, i: Nat. match load(j) with Ok(s) -> (match help(s, []) with Ok(h) -> (match at(h, i) with None -> true | Some(c) -> c == 10u8 or not control_byte(c)) | Err(f) -> true) | Err(e) -> true
+  -- The variadic argument takes exactly what the fixed ones leave.
+  claim split_accounts_for_every_value:
+    forall n: Nat, l: Nat, t: Nat, m: Nat | n >= l + t + m. split(n, l, t, m, None) == Takes(n - l - t)

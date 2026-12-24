@@ -22,9 +22,9 @@ Test categories:
   12. from_list class method
 """
 
-import pytest
-from immutable_list_native import ImmutableList, ImmutableListError
+from coding_adventures_test_bootstrap import Suite, raises, register_namespace, run_main
 
+from immutable_list_native import ImmutableList, ImmutableListError
 
 # =========================================================================
 # 1. Construction and basic operations
@@ -190,7 +190,7 @@ class TestSet:
     def test_set_out_of_bounds_raises(self):
         """set() with an out-of-bounds index should raise."""
         lst = ImmutableList.from_list(["a"])
-        with pytest.raises(Exception):
+        with raises(Exception):
             lst.set(5, "oops")
 
     def test_set_negative_index(self):
@@ -240,7 +240,7 @@ class TestPop:
     def test_pop_empty_raises(self):
         """pop() on an empty list should raise ImmutableListError."""
         lst = ImmutableList()
-        with pytest.raises(ImmutableListError):
+        with raises(ImmutableListError):
             lst.pop()
 
 
@@ -354,12 +354,12 @@ class TestGetItem:
     def test_getitem_out_of_bounds_raises(self):
         """Out-of-bounds access via [] should raise IndexError."""
         lst = ImmutableList.from_list(["a"])
-        with pytest.raises(IndexError):
+        with raises(IndexError):
             _ = lst[5]
 
     def test_getitem_negative_out_of_bounds_raises(self):
         lst = ImmutableList.from_list(["a", "b"])
-        with pytest.raises(IndexError):
+        with raises(IndexError):
             _ = lst[-3]
 
 
@@ -490,3 +490,14 @@ class TestFromList:
         """from_list -> to_list should be identity."""
         items = ["one", "two", "three"]
         assert ImmutableList.from_list(items).to_list() == items
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every test in this module into ``suite``."""
+    register_namespace(suite, "immutable-list-native", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

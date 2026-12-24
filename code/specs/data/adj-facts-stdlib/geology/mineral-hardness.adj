@@ -73,10 +73,11 @@
 % source names the hardness-6 mineral "Orthoclase", the specific feldspar Mohs
 % used, so the key is `orthoclase`.)
 %
-% An ADJ `table` carries ONE provenance envelope, so the `source`/`locator`/
-% `trust` below hold that single sentence — the one NPS span that fixes every
-% row. The source is a primary U.S. government NPS page (nps.gov), so `trust
-% authoritative`.
+% An ADJ `table` has one envelope `source`; further sentences belong in `cites`
+% clauses, and a row may carry its own `{ … }` block (ADJ-TABLES RS-5e). Here,
+% the `source`/`locator`/`trust` below hold that single sentence — the one NPS
+% span that fixes every row. The source is a primary U.S. government NPS page
+% (nps.gov), so `trust authoritative`.
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts, feedback_no_byte_arithmetic_for_llm.)
 % ============================================================================

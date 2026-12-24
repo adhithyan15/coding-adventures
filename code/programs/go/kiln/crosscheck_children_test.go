@@ -24,8 +24,10 @@ import (
 // # The gap it closes
 //
 // The kiln-sandbox CI job sets KILN_TRACE_DIFF=1 for the `go test` process, and
-// that makes trace.ParseOptions run BOTH readers (the grammar path and the old
-// scanner) and demand that they agree.  But the real recordings are made by
+// that makes this process's own trace.ParseOptions calls run BOTH readers (the
+// grammar path and the old scanner) and demand that they agree: traceDiff below
+// reads the variable and sets trace.Options.CrossCheck, since internal/trace
+// reads no environment itself (#22392).  But the real recordings are made by
 // CHILD processes: `kiln record prepare` (its structure probes), `kiln record
 // step`, the classify child and `collect`.  A test starts each with a hand-built
 // environment, and that environment must not carry KILN_TRACE_DIFF: recordcmd.go
@@ -53,6 +55,19 @@ import (
 // kiln-sandbox CI job sets KILN_TRACE_DIFF=1; a local run does not, and stays
 // fast.
 func crossCheckEnabled() bool { return os.Getenv("KILN_TRACE_DIFF") == "1" }
+
+// traceDiff turns on, in o, what KILN_TRACE_DIFF=1 asks for in this process:
+// both readers (the panic on a mismatch) and the sanitised window on standard
+// error.  internal/trace reads no environment and writes to no stream itself
+// (#22392), so this test process, the boundary, reads the switch and passes it
+// in.  Off, o is unchanged.
+func traceDiff(o trace.Options) trace.Options {
+	if crossCheckEnabled() {
+		o.CrossCheck = true
+		o.DiffLog = os.Stderr
+	}
+	return o
+}
 
 // crossCheckParse is the parse the check runs.  A variable so a unit test can
 // stand in a mismatch, which no real trace is known to produce.

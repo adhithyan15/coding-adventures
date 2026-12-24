@@ -19,20 +19,20 @@ package main
 import (
 	"bytes"
 	"flag"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/gitdiff"
 )
 
-// mustChangedFiles is gitdiff.GetChangedFiles for fixtures whose diff must
-// succeed: a Git failure fails the test instead of reading as "no change".
+// mustChangedFiles is change detection, wired exactly as main wires it
+// (change_source.go), for fixtures whose diff must succeed: a failure fails
+// the test instead of reading as "no change".
 func mustChangedFiles(t *testing.T, root, base string) []string {
 	t.Helper()
-	changed, err := gitdiff.GetChangedFiles(root, base)
+	changed, _, err := detectChanges(newChangeSource(newHostGit(root), root, io.Discard), root, base)
 	if err != nil {
 		t.Fatalf("GetChangedFiles(%s): %v", base, err)
 	}

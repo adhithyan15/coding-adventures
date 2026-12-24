@@ -14,7 +14,7 @@ import (
 
 var (
 	bareOpenatUnknownResume = regexp.MustCompile(`^([0-9]+) +<\.\.\. openat resumed>\)( +)= \?$`)
-	bareGetdentsUnknown     = regexp.MustCompile(`^([0-9]+) +getdents64\(.*\) = \? <unavailable>$`)
+	bareUnavailableRead     = regexp.MustCompile(`^([0-9]+) +(?:openat|newfstatat|getdents64)\(.*\) = \? <unavailable>$`)
 	traceSpawnResult        = regexp.MustCompile(`^([0-9]+) +(clone3?|fork|vfork)\(.*\) += ([0-9]+)(?: /\* ([0-9]+) in strace's PID NS \*/)?$`)
 	traceSpawnStart         = regexp.MustCompile(`^([0-9]+) +(clone3?|fork|vfork)\(.* <unfinished \.\.\.>$`)
 	traceSpawnResume        = regexp.MustCompile(`^([0-9]+) +<\.\.\. (clone3?|fork|vfork) resumed>(.*)$`)
@@ -30,12 +30,62 @@ func laterBareOpenatExit(raw []byte, refusal *trace.Error) int {
 	return laterUnknownCallExit(raw, refusal, bareOpenatUnknownResume)
 }
 
-// laterBareGetdentsExit returns the line number of a parsed terminal exit for
-// the exact refused getdents64 PID. This is a test oracle only: directory
-// reads remain refused by the production parser because the trace omits their
-// result and directory contents affect the package's observed inputs.
-func laterBareGetdentsExit(raw []byte, refusal *trace.Error) int {
-	return laterUnknownCallExit(raw, refusal, bareGetdentsUnknown)
+// laterUnavailableReadExit is the oracle for the other spelling of a thread
+// that died inside a call that reads: strace printed the WHOLE call on one
+// line, with "= ? <unavailable>" for its result.  It returns the line number of
+// the pid's exit, or zero if the trace does not prove the thread died there.
+// Like the function above it is for tests only.  The production parser still
+// refuses the trace (a read whose result is lost cannot be dropped).
+//
+// # Which calls, and why not any call
+//
+// The names in bareUnavailableRead are the three calls the dying probe's
+// workers block in that the parser refuses to drop.  Each was seen in CI:
+//
+//	call         the probe's source of it     first tolerated here for
+//	----------   --------------------------   ------------------------------
+//	openat       os.Open                      job 158311934324
+//	newfstatat   os.Stat                      job 157251948430
+//	getdents64   File.ReadDir                 the first whole-call sighting
+//
+// The workers' only other calls (close and the runtime's own) are ones the
+// parser already drops.  read, fstat, statx or openat2 would be as plausible in
+// another program, but this one does not make them, so a refusal on one of them
+// would be news, and news should fail the test.  A rule for "any syscall" would
+// also wave through writes, exec and network calls.
+//
+// # What proves the thread died
+//
+//	202 openat(...) = ? <unavailable>     the refused line
+//	303 close(3) = 0                      other pids may interleave
+//	202 +++ exited with 0 +++             202's NEXT line must be its exit
+//
+// Three things are required: the refusal is unresumed-call (the line parsed,
+// and the call was left dying at the exit; any other reason on such a line is a
+// shape we do not know); a parsed exit of the same PID generation follows
+// (laterUnknownCallExit); and the pid prints nothing in between, because a
+// thread that goes on running did not die inside the call.
+func laterUnavailableReadExit(raw []byte, refusal *trace.Error) int {
+	if refusal == nil || refusal.Reason != "unresumed-call" {
+		return 0
+	}
+	exitLine := laterUnknownCallExit(raw, refusal, bareUnavailableRead)
+	if exitLine == 0 {
+		return 0
+	}
+	pid := linePID(traceLineAt(raw, refusal.Line))
+	silent := true
+	visitTraceLines(raw, refusal.Line+1, func(lineNo int, line []byte) bool {
+		if lineNo >= exitLine {
+			return false
+		}
+		silent = linePID(line) != pid
+		return silent
+	})
+	if !silent {
+		return 0
+	}
+	return exitLine
 }
 
 // laterUnknownCallExit returns a later parsed terminal event only when it
@@ -187,7 +237,7 @@ func parsedRefusedClone3(start, resumed []byte) bool {
 		mini = append(mini, '\n')
 		wantLine = 2
 	}
-	_, err := trace.Parse(bytes.NewReader(mini), "/", trace.Limits{})
+	_, err := trace.ParseOptions(bytes.NewReader(mini), "/", traceDiff(trace.Options{}))
 	refusal, ok := err.(*trace.Error)
 	return ok && refusal.Reason == "refused:clone3" && refusal.Line == wantLine
 }
@@ -205,7 +255,7 @@ func parsedSpawnPID(start, resumed []byte, parent, expected int) int {
 		mini = append(mini, []byte(fmt.Sprintf("%d +++ exited with 0 +++\n", expected))...)
 	}
 	mini = append(mini, []byte(fmt.Sprintf("%d +++ exited with 0 +++\n", parent))...)
-	parsed, err := trace.Parse(bytes.NewReader(mini), "/", trace.Limits{})
+	parsed, err := trace.ParseOptions(bytes.NewReader(mini), "/", traceDiff(trace.Options{}))
 	if err != nil || parsed == nil {
 		return 0
 	}
@@ -219,7 +269,7 @@ func parsedSpawnPID(start, resumed []byte, parent, expected int) int {
 // terminal record, so arbitrary lines containing an exit-looking substring do
 // not become evidence for the test oracle.
 func parsedTerminalTracePID(line []byte) int {
-	parsed, err := trace.Parse(bytes.NewReader(append(bytes.Clone(line), '\n')), "/", trace.Limits{})
+	parsed, err := trace.ParseOptions(bytes.NewReader(append(bytes.Clone(line), '\n')), "/", traceDiff(trace.Options{}))
 	if err != nil || parsed == nil || len(parsed.Exits) != 1 {
 		return 0
 	}
@@ -836,7 +886,7 @@ func TestColumnAlignedBareOpenatUnknownStillFailsClosedInProductionReader(t *tes
 	}
 }
 
-func TestLaterBareGetdentsExitRequiresExactRefusalAndPID(t *testing.T) {
+func TestLaterUnavailableGetdentsExitRequiresExactRefusalAndPID(t *testing.T) {
 	const (
 		pid      = 202
 		otherPID = 303
@@ -865,9 +915,9 @@ func TestLaterBareGetdentsExitRequiresExactRefusalAndPID(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := laterBareGetdentsExit([]byte(tc.raw), &trace.Error{Reason: tc.reason, Line: tc.line})
+			got := laterUnavailableReadExit([]byte(tc.raw), &trace.Error{Reason: tc.reason, Line: tc.line})
 			if got != tc.wantLine {
-				t.Fatalf("laterBareGetdentsExit() = %d, want %d", got, tc.wantLine)
+				t.Fatalf("laterUnavailableReadExit() = %d, want %d", got, tc.wantLine)
 			}
 		})
 	}
@@ -876,12 +926,110 @@ func TestLaterBareGetdentsExitRequiresExactRefusalAndPID(t *testing.T) {
 func TestUnavailableGetdentsStillFailsClosedInProductionParser(t *testing.T) {
 	const pid = 202
 	raw := []byte(fmt.Sprintf("%d getdents64(9</tmp/pkg>) = ? <unavailable>\n%d +++ exited with 0 +++\n", pid, pid))
-	_, err := trace.Parse(bytes.NewReader(raw), "/", trace.Limits{})
+	_, err := trace.ParseOptions(bytes.NewReader(raw), "/", traceDiff(trace.Options{}))
 	refusal, ok := err.(*trace.Error)
 	if !ok || refusal.Reason != "unresumed-call" || refusal.Line != 1 {
 		t.Fatalf("production parser error = %#v, want unresumed-call at line 1", err)
 	}
-	if got := laterBareGetdentsExit(raw, refusal); got != 2 {
+	if got := laterUnavailableReadExit(raw, refusal); got != 2 {
 		t.Fatalf("test-only same-PID oracle = %d, want parsed terminal line 2", got)
+	}
+}
+
+// The whole-call dying shape, "name(...) = ? <unavailable>", for each call the
+// oracle accepts.  The lines are shaped like the ones strace printed in CI
+// (openat: job 158311934324; newfstatat: job 157251948430; getdents64: the
+// first sighting), with made-up paths and addresses.
+var unavailableReadCalls = []struct{ name, call string }{
+	{"openat", `openat(AT_FDCWD</tmp/pkg>, "data.txt", O_RDONLY|O_CLOEXEC) = ? <unavailable>`},
+	{"newfstatat", `newfstatat(AT_FDCWD</tmp/pkg>, "data.txt", 0xc000012345, 0) = ? <unavailable>`},
+	{"getdents64", `getdents64(9</tmp/pkg>) = ? <unavailable>`},
+}
+
+// Each row is a trace in which {CALL} is the refused line's text and pid 202
+// made it.  wantLine 0 means the oracle must refuse to vouch for it.
+func TestLaterUnavailableReadExit(t *testing.T) {
+	cases := []struct {
+		name     string
+		trace    string
+		reason   string
+		line     int
+		wantLine int
+	}{
+		{name: "same-generation exit", trace: "202 {CALL}\n202 +++ exited with 0 +++\n", line: 1, wantLine: 2},
+		{name: "same-generation kill, other pids between", trace: "202 {CALL}\n303 close(3) = 0\n202 +++ killed by SIGKILL +++\n", line: 1, wantLine: 3},
+		{name: "exit of an earlier generation does not spoil a later one", trace: "202 +++ exited with 0 +++\n101 fork() = 202\n202 {CALL}\n202 +++ exited with 0 +++\n", line: 3, wantLine: 4},
+		// Negative controls: no later exit.
+		{name: "no later exit", trace: "202 {CALL}\n", line: 1},
+		{name: "only an earlier exit", trace: "202 +++ exited with 0 +++\n202 {CALL}\n", line: 2},
+		{name: "another pid's exit", trace: "202 {CALL}\n303 +++ exited with 0 +++\n", line: 1},
+		{name: "malformed exit", trace: "202 {CALL}\n202 +++ exited with nonsense +++\n", line: 1},
+		{name: "exit with trailing text", trace: "202 {CALL}\n202 +++ exited with 0 +++ extra\n", line: 1},
+		// Negative controls: the exit is another generation's.
+		{name: "pid reused before the exit", trace: "202 {CALL}\n101 fork() = 202\n202 +++ exited with 0 +++\n", line: 1},
+		{name: "pid reused by a split spawn", trace: "202 {CALL}\n101 fork( <unfinished ...>\n101 <... fork resumed>) = 202\n202 +++ exited with 0 +++\n", line: 1},
+		// Negative controls: the pid did not die inside the call.
+		{name: "the pid makes another call before its exit", trace: "202 {CALL}\n202 close(3) = 0\n202 +++ exited with 0 +++\n", line: 1},
+		{name: "the pid takes a signal before its exit", trace: "202 {CALL}\n202 --- SIGURG {si_signo=SIGURG} ---\n202 +++ exited with 0 +++\n", line: 1},
+		{name: "text after the result", trace: "202 {CALL} extra\n202 +++ exited with 0 +++\n", line: 1},
+		// Negative controls: not the refusal this shape produces.
+		{name: "unparsable-line", trace: "202 {CALL}\n202 +++ exited with 0 +++\n", reason: "unparsable-line", line: 1},
+		{name: "result", trace: "202 {CALL}\n202 +++ exited with 0 +++\n", reason: "result", line: 1},
+		{name: "another reason", trace: "202 {CALL}\n202 +++ exited with 0 +++\n", reason: "size", line: 1},
+		{name: "line out of range", trace: "202 {CALL}\n202 +++ exited with 0 +++\n", line: 0},
+	}
+	for _, c := range unavailableReadCalls {
+		for _, tc := range cases {
+			t.Run(c.name+"/"+tc.name, func(t *testing.T) {
+				reason := tc.reason
+				if reason == "" {
+					reason = "unresumed-call"
+				}
+				raw := []byte(strings.ReplaceAll(tc.trace, "{CALL}", c.call))
+				got := laterUnavailableReadExit(raw, &trace.Error{Reason: reason, Line: tc.line})
+				if got != tc.wantLine {
+					t.Fatalf("laterUnavailableReadExit() = %d, want %d", got, tc.wantLine)
+				}
+			})
+		}
+	}
+}
+
+// Only the calls the dying workers were seen in are accepted.  Each of these
+// has the same whole-call spelling and a same-generation exit, and stays an
+// unrecognised shape.
+func TestLaterUnavailableReadExitRejectsOtherCalls(t *testing.T) {
+	for _, call := range []string{
+		`read(3</tmp/pkg/data.txt>, 0xc000012345, 512) = ? <unavailable>`,
+		`fstat(3</tmp/pkg/data.txt>, 0xc000012345) = ? <unavailable>`,
+		`statx(AT_FDCWD</tmp/pkg>, "data.txt", 0, STATX_ALL, 0xc000012345) = ? <unavailable>`,
+		`openat2(AT_FDCWD</tmp/pkg>, "data.txt", 0xc000012345, 24) = ? <unavailable>`,
+		`write(1, "x", 1) = ? <unavailable>`,
+		`execve("/bin/true", ["true"], 0x7ffd00000000) = ? <unavailable>`,
+		`<... openat resumed>) = ? <unavailable>`,
+		`<... newfstatat resumed>) = ? <unavailable>`,
+	} {
+		raw := []byte("202 " + call + "\n202 +++ exited with 0 +++\n")
+		if got := laterUnavailableReadExit(raw, &trace.Error{Reason: "unresumed-call", Line: 1}); got != 0 {
+			t.Errorf("%s: laterUnavailableReadExit() = %d, want 0", call, got)
+		}
+	}
+}
+
+// The oracle is test-only.  The production parser must go on refusing every
+// accepted shape, and it is that very refusal the oracle is asked about.
+func TestUnavailableReadStillFailsClosedInProductionParser(t *testing.T) {
+	for _, c := range unavailableReadCalls {
+		t.Run(c.name, func(t *testing.T) {
+			raw := []byte("202 " + c.call + "\n202 +++ exited with 0 +++\n")
+			_, err := trace.ParseOptions(bytes.NewReader(raw), "/", traceDiff(trace.Options{}))
+			refusal, ok := err.(*trace.Error)
+			if !ok || refusal.Reason != "unresumed-call" || refusal.Line != 1 {
+				t.Fatalf("production parser error = %v, want unresumed-call at line 1", err)
+			}
+			if got := laterUnavailableReadExit(raw, refusal); got != 2 {
+				t.Fatalf("laterUnavailableReadExit() = %d, want parsed terminal line 2", got)
+			}
+		})
 	}
 }

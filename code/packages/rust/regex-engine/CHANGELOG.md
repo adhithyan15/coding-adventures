@@ -2,6 +2,14 @@
 
 ## 0.6.0 — Unreleased
 
+### Bounded SafeX run receipts
+
+- Gate the Linux-only process capture imports and helper type to Linux so Windows Clippy no longer treats unused runner internals as errors; non-Linux bounded runs still refuse with `Unknown`.
+- Added source-linked, bounded fragments to the live SafeX source and API loops and a fixed local runner/verifier for the two targets. Receipts bind selected source, Cargo artifacts, actual process results and bounded output sidecars. The outcome digest remains an unsigned local harness observation, not an independent semantic proof or attestation.
+- Corrected the 13-test API inventory and CI path selection for the receipt contract. Runner-created temporary and staging directories now use owner-only permissions on Unix, and source-mutant cleanup aggregates restoration and non-forcing worktree-removal errors.
+- Source-linked outcome rows now encode `CompilerInvariant` as a distinct unexpected compiler error while retaining mismatch handling; it is never folded into a supported rejection or successful outcome.
+- Source-oracle fragments now record unsupported and invalid-syntax counts from the live rejection branches and assert their completed report counters and row total before optional emission.
+
 ### Bounded checked VM model tests
 
 - Added finite model comparisons for three checked-compiler-produced VM graphs over 15 short ASCII inputs in `FullMatch` and `Search`, including exact and one-under work-budget checks. This regression evidence does not establish compiler correctness or source-language semantics.

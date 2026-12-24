@@ -81,6 +81,49 @@ Things to know:
   working as before and share the compiled engine. The grammar's `errors:`
   section is not honoured in Go.
 
+## Resumable lexing for parser-driven goals (F12)
+
+Some tokens depend on context the lexer cannot see: is `/` a regular
+expression or a division? A grammar's F10 transitions make a first guess, and
+F12 lets the parser correct it by re-reading one token in another mode. The
+one-token-at-a-time API:
+
+```go
+compiled, _ := lexer.Compile(tg)
+l := compiled.NewLexer("a / b / c")
+
+tok, err := l.NextTokenInMode("")   // NAME a ("" = the active mode)
+s, err := l.Snapshot()              // everything the next token depends on
+tok, err = l.NextTokenInMode("")    // the guess, e.g. REGEX "/ b /"
+err = l.Restore(s)                  // back to before it
+tok, err = l.NextTokenInMode("div") // re-read in mode div: SLASH "/"
+offset := l.Offset()                // byte offset of the cursor
+```
+
+- Pulling `NextTokenInMode("")` until EOF yields exactly `Tokenize`'s tokens:
+  both run the same step function. A mode override lasts one token.
+- Text that matches nothing is not an error here: it comes back as one token
+  of type `TokenLexError` (`TypeName` `"LEX_ERROR"`), one character or a whole
+  reserved word, and **the stream ends there**: every later call returns EOF
+  until a `Restore`. The parser package never consumes a LEX_ERROR.
+- Snapshots are O(1) and immutable. The group stack is a persistent linked
+  list (`mode_stack.go`) that snapshots share; a parser can keep one per
+  token. A snapshot only restores on the lexer that issued it.
+- Any error (`ErrUnknownMode`, a refusal, a rule matching the empty string)
+  leaves the lexer exactly where it was.
+- Standard mode only: indentation and layout modes, on-token callbacks and
+  post-tokenize hooks are refused with `ErrIncrementalUnsupported`. One lexer
+  either uses this API or `Tokenize`, not both. The `Compiled.Tokenize` fast
+  path is unchanged.
+- **Rewinding never rescans.** A pattern can read far past the text it
+  matches (`/"[a-z]*"/` over a long run with no closing quote). The F12 parser
+  rewinds and re-lexes after every re-read, and it can only charge what a
+  token consumed, so this API remembers what each scan found, keyed by byte
+  position and the dispatch table tried (`grammar_lexer_f12_scan.go`). Each
+  position is scanned at most once per pattern list however often `Restore`
+  rewinds over it. `ScanCount()` reports the scans actually run, for
+  deterministic tests. `Tokenize` never uses the cache.
+
 ## Testing
 
 `compiled_diff_test.go` runs the compiled engine and a frozen copy of the
@@ -89,3 +132,10 @@ every prefix of the samples, random mutations, and fuzz inputs
 (`go test -fuzz FuzzCompiledMatchesLegacy`). `matcher_test.go` checks the
 deterministic matchers and first-byte sets against `regexp`
 (`go test -fuzz FuzzMatcherMatchesRegexp`).
+
+The F12 suites (`f12_incremental_test.go`, `f12_alldiff_test.go`,
+`f12_scan_cache_test.go`, `mode_stack_test.go`) check that pulling tokens one at a time equals
+`Tokenize` on every standard-mode grammar under `code/grammars` (with random
+restore points), and cover the stopped stream, rollback, refusals, snapshot
+sharing, the scan cache and concurrency. `go test -bench F12` compares `Tokenize` throughput
+on the F10 grammars.

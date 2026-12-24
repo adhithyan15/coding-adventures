@@ -42,6 +42,25 @@
  * rule's `from` list) and for tokens that already were, so memory grows
  * with those tokens, not with the file.
  *
+ * ## One lexer, one parser
+ *
+ * The source must be the only thing that moves its lexer. Two ways around
+ * that let a parse succeed on a suffix of the input (the Python port's
+ * security review, #22360; this port, #22384): a lexer already partway
+ * through its input (say, left there by an earlier parse that failed), and
+ * a lexer moved by someone else between tokens. The constructor refuses the
+ * first (`LexerInUseError`): the lexer's offset must be 0, and the source
+ * claims it (`ResumableLexer.claim`), so no second source can take it. The
+ * claim does not stop the caller, who still holds the lexer, so the source
+ * also tracks where the lexer should be: an expected offset, 0 at the
+ * start, the token's end after each token lexed, and the saved offset
+ * whenever it restores a state (every saved state is kept with its
+ * offset). Before it lexes or saves a state it checks the lexer is there,
+ * and throws `LexerMovedError` when it is not. The check is by offset: a
+ * state moved and put back to the same offset is not detected, and needs
+ * no detecting, since every token is re-lexed from a state the source
+ * restored itself.
+ *
  * ## Dependencies
  *
  * The source drives any lexer with `snapshot`, `restore` and `nextToken`;
@@ -67,6 +86,40 @@ export interface ResumableLexer<S> {
    * Token sources charge each token by how far it moved.
    */
   offset(): number;
+  /**
+   * Mark the lexer as owned by one token source, for good: true the first
+   * time, false ever after. A source refuses a lexer it cannot claim, so
+   * two parsers never share one lexer.
+   */
+  claim(): boolean;
+}
+
+/**
+ * Thrown when a token source is given a lexer that is not at the start of
+ * its input, or that another source has already claimed.
+ */
+export class LexerInUseError extends Error {
+  constructor(detail: string) {
+    super(`The lexer is in use: a parser needs a fresh lexer of its own, at the start of its input (${detail})`);
+    this.name = "LexerInUseError";
+  }
+}
+
+/**
+ * Thrown when the lexer is not at the offset where the token source left
+ * it: something else moved it.
+ */
+export class LexerMovedError extends Error {
+  constructor(at: number, expected: number) {
+    super(`The lexer is not where the parser left it; something else moved it (offset ${at}, expected ${expected})`);
+    this.name = "LexerMovedError";
+  }
+}
+
+/** A lexer state the source saved, with the lexer's offset there. */
+interface Saved<S> {
+  readonly state: S;
+  readonly at: number;
 }
 
 /** What undoing one accepted re-read needs: the index and the old overrides. */
@@ -123,7 +176,7 @@ export class LexerTokenSource<S> implements TokenSource {
    * Lexer state before token i, for tokens that may be re-read; a sparse
    * array, so dropping everything from i on is `length = i`.
    */
-  private readonly snapshots: Array<S | undefined> = [];
+  private readonly snapshots: Array<Saved<S> | undefined> = [];
   /**
    * The override map as two parallel arrays sorted by token index, so
    * "the overrides from i on" is a binary search and a slice. (A Map plus
@@ -146,7 +199,17 @@ export class LexerTokenSource<S> implements TokenSource {
    * to the end of the input and failing, for one unit of work each
    * (fifth security review: 24 s for 1 MB at 7% of the budget).
    */
-  private readonly readings: Array<Map<string | null, { token: Token; after: S }> | undefined> = [];
+  private readonly readings: Array<Map<string | null, { token: Token; after: Saved<S> }> | undefined> = [];
+  /** The offset the lexer must be at: where this source left it. */
+  private expected = 0;
+  /**
+   * The first error any call threw, kept: the source is then unusable. An
+   * error can leave the lexer, the buffer and the overrides out of step
+   * (say, a lexer that throws in the middle of a peek), and a caller that
+   * caught it must not go on reading a stream that no longer matches the
+   * input.
+   */
+  private broken: unknown = null;
   /** Index of the EOF token in the buffer, or -1 if not reached. */
   private eofIndex = -1;
   /** One past the highest index ever lexed; refills below it are not new. */
@@ -155,21 +218,33 @@ export class LexerTokenSource<S> implements TokenSource {
   private relexableSeen = 0;
 
   /**
-   * @param lexer - A lexer positioned at the start of its input.
+   * @param lexer - A lexer at the start of its input (offset 0) that no
+   *   other source has claimed. The source claims it for good.
    * @param relexableKinds - Token types that relex rules may re-read (the
    *   union of every rule's `from` list).
+   * @throws LexerInUseError when the lexer is not at offset 0 (checked
+   *   first, so a refused lexer stays unclaimed) or is already claimed.
    */
   constructor(lexer: ResumableLexer<S>, relexableKinds: Iterable<string>) {
     this.lexer = lexer;
+    const at = this.offset();
+    if (at !== 0) throw new LexerInUseError(`offset ${at}`);
+    if (lexer.claim() !== true) throw new LexerInUseError("another parser claimed it");
     this.relexable = new Set(relexableKinds);
   }
 
   tokenAt(index: number): Token {
-    this.fill(index);
-    return this.buffer[Math.min(index, this.buffer.length - 1)];
+    return this.guard(() => {
+      this.fill(index);
+      return this.buffer[Math.min(index, this.buffer.length - 1)];
+    });
   }
 
   relexAt(index: number, mode: string): { token: Token; undo: RelexUndo } {
+    return this.guard(() => this.relexAtUnguarded(index, mode));
+  }
+
+  private relexAtUnguarded(index: number, mode: string): { token: Token; undo: RelexUndo } {
     this.fill(index);
     if (index >= this.buffer.length || this.snapshots[index] === undefined) {
       throw new Error(`relexAt: token ${index} cannot be re-read`);
@@ -182,6 +257,10 @@ export class LexerTokenSource<S> implements TokenSource {
   }
 
   peekAt(index: number, mode: string): Token {
+    return this.guard(() => this.peekAtUnguarded(index, mode));
+  }
+
+  private peekAtUnguarded(index: number, mode: string): Token {
     this.fill(index);
     const before = this.snapshots[index];
     if (index >= this.buffer.length || before === undefined) {
@@ -190,14 +269,20 @@ export class LexerTokenSource<S> implements TokenSource {
     // Lex the one token from the state before it, then put the lexer back
     // where filling left it. Snapshots are plain values, so this changes
     // nothing the next fill depends on.
-    const resume = this.lexer.snapshot();
-    this.lexer.restore(before);
-    const token = this.lex(index, mode, true);
-    this.lexer.restore(resume);
-    return token;
+    const resume = this.save();
+    this.restore(before);
+    try {
+      return this.lex(index, mode, true);
+    } finally {
+      this.restore(resume);
+    }
   }
 
   undo(record: RelexUndo): void {
+    this.guard(() => this.undoUnguarded(record));
+  }
+
+  private undoUnguarded(record: RelexUndo): void {
     this.cutOverridesFrom(record.index);
     this.work += record.saved.length;
     for (const [k, mode] of record.saved) {
@@ -232,16 +317,17 @@ export class LexerTokenSource<S> implements TokenSource {
   private lex(at: number, mode: string | null, cache: boolean): Token {
     const known = this.readings[at]?.get(mode);
     if (known !== undefined) {
-      this.lexer.restore(known.after);
+      this.restore(known.after);
       this.work += 1;
       return known.token;
     }
-    const start = this.offset();
+    const start = this.place();
     const token = this.lexer.nextToken(mode);
     const end = this.offset();
     if (end < start) {
       throw new Error(`ResumableLexer.offset() moved backwards (${start} -> ${end})`);
     }
+    this.expected = end;
     this.work += 1 + (end - start);
     if (end > this.charHigh) this.charHigh = end;
     if (cache || this.relexable.has(token.type)) {
@@ -250,7 +336,7 @@ export class LexerTokenSource<S> implements TokenSource {
         byMode = new Map();
         this.readings[at] = byMode;
       }
-      byMode.set(mode, { token, after: this.lexer.snapshot() });
+      byMode.set(mode, { token, after: { state: this.lexer.snapshot(), at: end } });
     }
     return token;
   }
@@ -264,11 +350,44 @@ export class LexerTokenSource<S> implements TokenSource {
     return at;
   }
 
+  /**
+   * Run one public operation. After any error the source is broken for
+   * good: every later call throws that first error again.
+   */
+  private guard<T>(operation: () => T): T {
+    if (this.broken !== null) throw this.broken;
+    try {
+      return operation();
+    } catch (error) {
+      this.broken = error;
+      throw error;
+    }
+  }
+
+  /** The lexer's offset, which must be where this source left it. */
+  private place(): number {
+    const at = this.offset();
+    if (at !== this.expected) throw new LexerMovedError(at, this.expected);
+    return at;
+  }
+
+  /** The lexer's state now, which must be where this source left it. */
+  private save(): Saved<S> {
+    const at = this.place();
+    return { state: this.lexer.snapshot(), at };
+  }
+
+  /** Put the lexer back in a state this source saved. */
+  private restore(saved: Saved<S>): void {
+    this.lexer.restore(saved.state);
+    this.expected = saved.at;
+  }
+
   /** Lex until the buffer holds `index` or EOF. */
   private fill(index: number): void {
     while (this.buffer.length <= index && this.eofIndex < 0) {
       const at = this.buffer.length;
-      const before = this.lexer.snapshot();
+      const before = this.save();
       const mode = this.modeAt(at);
       const token = this.lex(at, mode, mode !== null);
       this.buffer.push(token);
@@ -295,7 +414,7 @@ export class LexerTokenSource<S> implements TokenSource {
     if (before === undefined) {
       throw new Error(`relex: no lexer state recorded before token ${index}`);
     }
-    this.lexer.restore(before);
+    this.restore(before);
     this.buffer.length = index;
     if (this.snapshots.length > index) this.snapshots.length = index;
     // Readings at `index` are still valid: the state before it is unchanged.

@@ -18,7 +18,6 @@ build-backend = "hatchling.build"
 [tool.hatch.build]
 exclude = [
     "/.coverage",
-    "/.pytest_cache",
     "/.ruff_cache",
     "/.venv*",
     "/dist",

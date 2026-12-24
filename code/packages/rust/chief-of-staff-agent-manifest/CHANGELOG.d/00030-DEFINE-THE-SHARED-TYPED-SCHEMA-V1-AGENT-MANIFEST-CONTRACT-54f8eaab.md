@@ -1,0 +1,1 @@
+- Define the shared typed schema-v1 agent manifest contract.

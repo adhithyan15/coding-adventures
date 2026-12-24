@@ -16,6 +16,11 @@ code/packages/rust/html-parser/tests/fixtures/html5lib-tree-construction-smoke.d
 # ordered concatenation remains byte-identical to the authored monolith.
 code/learning/human-languages/BACKLOG.d/*.md whitespace=-blank-at-eof
 code/learning/human-languages/hindi/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/*/chief-of-staff-*/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/vault-sealed-store/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/capability-os-sandbox/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/embeddable-tcp-server/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/vault-leases/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/learning/human-languages/malayalam/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/learning/human-languages/japanese/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/learning/human-languages/bengali/CHANGELOG.d/*.md whitespace=-blank-at-eof
@@ -49,6 +54,12 @@ code/specs/data/adj-stdlib-provenance/cas/objects/** binary
 # manifest; no checkout may rewrite a line ending or normalise a file.
 code/specs/fixtures/trig-reference-v1/** -text whitespace=-trailing-space,-blank-at-eof
 
+# Licensed clinical evidence is hashed and addressed by original UTF-8 bytes.
+# Upstream canonical tables retain empty trailing cells; stripping their spaces
+# would change source identities and invalidate all paragraph maps.
+code/specs/data/medical-shorthand/evidence/clinical-review-pilot-v1/** -text
+code/specs/data/medical-shorthand/evidence/clinical-review-pilot-v1/articles/*.txt whitespace=-trailing-space
+
 # PF-005: mark generated content so GitHub language statistics and diffs reflect
 # hand-written source. linguist-generated collapses these files in PR diffs and
 # excludes them from the language bar; it does not change checkout or merge
@@ -80,6 +91,16 @@ code/learning/human-languages/core/generated-*-hashes/** linguist-generated=true
 **/pubspec.lock linguist-generated=true
 **/mix.lock linguist-generated=true
 
+# ING05 K3: the generated brick indexes list one line per brick; two branches that each add a brick
+# add lines at the same place.  `union` keeps both sides' lines, so the merge needs no hand work
+# (`brick-proofs index` sorts the result again).
+code/programs/rust/brick-proofs/src/bricks/mod.rs merge=union
+code/packages/rust/brick-models/src/models/mod.rs merge=union
 # VER04z: Warrant layout fixtures are byte-exact inputs (CRLF, bare CR, NUL,
 # invalid UTF-8, trailing spaces). Normalizing any of them would test nothing.
 code/specs/fixtures/warrant-layout-v1/inputs/** binary
+
+# Saved draft-rulebook evidence is byte-addressed; label excerpt whitespace is retained.
+code/specs/data/medical-shorthand/evidence/model-knowledge-v1/** -text
+code/specs/data/medical-shorthand/evidence/model-knowledge-v1/corroboration/*-excerpt.txt whitespace=-trailing-space
+code/specs/data/medical-shorthand/evidence/synthetic-bootstrap-v1/** -text

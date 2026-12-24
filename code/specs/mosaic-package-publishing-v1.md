@@ -1786,7 +1786,9 @@ network fetch.
 - If wanted: npm or GHCR mirrors of the same bytes, `pkg vendor`, and
   pre-compiled per-backend bundles (§11 Q9).
 
-Each of these gets its own item in `MOSAIC-BACKLOG.md`.
+Each of these gets its own GitHub issue labelled `mosaic` (the Mosaic
+backlog moved from `MOSAIC-BACKLOG.md` to GitHub Issues on 2026-12-21; see
+issue #22260).
 
 ---
 

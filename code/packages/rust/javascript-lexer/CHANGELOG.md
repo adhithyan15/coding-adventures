@@ -12,6 +12,30 @@ All notable changes to the `coding-adventures-javascript-lexer` crate will be do
   (`[^\n\r\u2028\u2029]*`). Previously, `[^\n\r]*` allowed line comments and
   hashbangs to swallow following source code across U+2028/U+2029 until the next
   `\r` or `\n` (#17887).
+- Regenerated `_grammar.rs` after es2015–es2025 gained `on RBRACE in template
+  -> set-mode div` and `on RBRACE in template_div -> set-mode div` (#21923). A
+  `}` that is neither TEMPLATE_MIDDLE nor TEMPLATE_TAIL means an unterminated
+  template; leaving the template modes there stops every later `}` from
+  rescanning to the end of the input. `` {`${ `` + 100,000 braces now lexes in
+  about 2 s in a debug build; before, 40,000 alone took 33 s. Valid templates
+  lex exactly as before (29-input corpus, all 11 editions).
+- **Still quadratic here (issue #22200):** the generic lexer's
+  template-depth stack forces the `template`/`template_div` group whenever a
+  `}` arrives at a recorded entry depth, whatever the mode, and it keeps stale
+  entries (a failed close does not pop, TEMPLATE_MIDDLE pushes without
+  popping, depth saturates at 0). So `` `${ `` + n braces at depth 0,
+  `` {`${} `` + n `{}` pairs, and a terminated `` `${a}${b}`; `` followed by
+  n braces all still get both forward scans per brace. Only a substitution
+  whose entry depth the input never returns to, such as `` {`${ `` + n braces,
+  is linear here. The fix belongs in the shared lexer, not the grammar, and
+  adds tests for each shape.
+
+### Added
+
+- `tests/template_rbrace_linear.rs`: the mode after a bare RBRACE (`/x/` must
+  lex as SLASH NAME SLASH, not REGEX) in all 11 editions, a positive control
+  of valid templates (nested templates, object literals and arrow bodies in
+  substitutions included), and a linear-time test for `` {`${ `` + 100,000 braces.
 
 ## 0.10.1 — Unreleased — LANG84 phase 6d: pair headers cite their releases
 

@@ -172,9 +172,9 @@ The detect job opts into this policy only for `pull_request` events. It runs
 once after all platform overrides have been computed and before the plan is
 written. Other events, forced builds, CI-gate fallback-to-force plans, and
 plans with a null or empty Linux affected set keep their existing routing.
-macOS and Windows legs also keep their existing unsharded affected-package
-plans; at most three extra Linux rows are added, so the matrix has at most five
-rows while those legs remain enabled.
+Windows and, when the macOS-only suites gate selects it, macOS legs also keep
+their existing unsharded affected-package plans; at most three extra Linux rows
+are added, so the matrix has at most five rows while those legs remain enabled.
 
 The pilot uses the existing measured-weight platform sharder with the Linux
 platform state only. It considers at most two shards first, then three, and
@@ -272,6 +272,41 @@ the serial-plan negative mutation at its current command site, and run the
 matrix, bootstrap, consumer-split, selected-output, S0 worker/matrix, and
 actual-shell roll-up contracts after a workflow merge.
 
+### Scheduled full builds: one concurrency group each
+
+The daily cross-OS run (next section) and the 6-hourly Linux run are in
+**different workflow concurrency groups**. Both run on `main`, where
+`cancel-in-progress` is false, and GitHub keeps only the newest *pending* run
+per group and cancels older pending ones. While they shared one group, a
+cross-OS run that waited most of a day for macOS arm64 runners held the group,
+so each 6-hourly Linux run queued behind it and was then cancelled by the next
+one. No scheduled Linux full build finished after 2026-12-21 (tracking issue
+#22497). The Linux safety net must never wait on macOS capacity.
+
+| Event | Group suffix (after `CI-<ref>-`) | `cancel-in-progress` |
+|---|---|---|
+| `schedule`, cron `0 0 * * *` (daily cross-OS) | `schedule-cross-os` | false (main) |
+| `schedule`, any other cron (6-hourly Linux) | `schedule-linux` | false (main) |
+| `workflow_dispatch` | `dispatch` | `ref != main` |
+| `push`, `pull_request` | `head` | `ref != main` |
+
+The group selects the cross-OS queue with the **same literal comparison** that
+`detect-main` uses to set `cross_os_full`: `github.event.schedule` (the cron
+string of the scheduled event) equal to `0 0 * * *`. The `on.schedule` entry,
+the group expression and `detect-main` must name the same string, and
+`code/scripts/tests/test_ci_schedule_concurrency.py` fails if they drift apart,
+if the two schedules resolve to one group, or if the push, pull-request or
+dispatch groups change. If a scheduled event ever arrives without a cron string,
+both checks fall through to the Linux-only path, so the group and the build
+still agree.
+
+A manual dispatch with `cross_os_full` stays in the `dispatch` group, unchanged.
+
+A stuck cross-OS run is bounded only by GitHub itself: `timeout-minutes` starts
+when a job gets a runner, so it does not limit time spent queued. Inside its own
+group a stalled cross-OS run still delays the next day's cross-OS run, but at
+most one waits: a newer pending run replaces an older pending one.
+
 ### Cross-OS daily full build
 
 The 6-hourly and `ci-full-build` runs are Linux-only. One scheduled run a day
@@ -282,8 +317,10 @@ once, on Linux, and every OS runs the same `-shard-index` values against the sam
 `build-plan.json`; each entry's label is prefixed with its OS
 (`windows-2025 shard-3-of-15`). The macOS and Windows legs use a 300-minute step
 ceiling instead of Linux's 150. This is the only per-`main` cross-OS coverage, so a
-platform-only regression can take up to a day to surface; pull requests keep their
-per-change macOS and Windows legs.
+platform-only regression can take up to a day to surface. Pull requests keep their
+Windows leg. They get a macOS leg only when the `build-macos-os-suites` registry gate
+selects the macOS-only suites (`needs_macos` in the `Plan build matrix` step); per-change
+macOS build legs are no longer run on pull requests (#22552).
 
 ## Scaling Notes
 
