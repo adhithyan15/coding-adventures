@@ -878,3 +878,124 @@ fn with_base_odd_n_check_is_accepted_unlike_the_b1_wrapper() {
     let recovered = decode_with_base(&corrupted, n_check, 0).unwrap();
     assert_eq!(recovered.as_slice(), message.as_slice());
 }
+
+// ============================================================================
+// correct_in_field: the same pipeline over a caller-chosen field
+// ============================================================================
+
+mod in_field {
+    use gf256::Field;
+    use reed_solomon::{correct_in_field, RSError};
+
+    /// Systematic encoding over `field` with roots alpha^b.., written here by
+    /// long division so the test does not lean on the code under test.
+    fn encode(field: &Field, message: &[u8], n_check: usize, b: u32) -> Vec<u8> {
+        let mut g = vec![1u8]; // big-endian, monic
+        for i in b..b + n_check as u32 {
+            let root = field.power(2, i);
+            let mut next = g.clone();
+            next.push(0);
+            for (j, &c) in g.iter().enumerate() {
+                next[j + 1] ^= field.multiply(c, root);
+            }
+            g = next;
+        }
+        let mut rem = vec![0u8; n_check];
+        for &byte in message {
+            let feedback = byte ^ rem[0];
+            rem.rotate_left(1);
+            rem[n_check - 1] = 0;
+            for (r, &c) in rem.iter_mut().zip(&g[1..]) {
+                *r ^= field.multiply(c, feedback);
+            }
+        }
+        [message, &rem].concat()
+    }
+
+    fn message(len: usize, seed: u32) -> Vec<u8> {
+        (0..len as u32)
+            .map(|i| (i.wrapping_mul(seed).wrapping_add(seed >> 3) % 251) as u8)
+            .collect()
+    }
+
+    #[test]
+    fn corrects_up_to_capacity_in_the_data_matrix_field() {
+        let field = Field::new(0x12D);
+        // Odd and even check counts, both root bases, up to a full block.
+        for (len, n_check, b) in [(3, 5, 1), (5, 7, 1), (44, 28, 1), (175, 68, 1), (30, 10, 0)] {
+            let clean = encode(&field, &message(len, 77 + len as u32), n_check, b);
+            for errors in 0..=n_check / 2 {
+                let mut word = clean.clone();
+                for e in 0..errors {
+                    let at = (e * 7919 + 3) % word.len();
+                    word[at] ^= 1 + (e % 200) as u8;
+                }
+                assert_eq!(correct_in_field(&mut word, n_check, b, &field), Ok(errors));
+                assert_eq!(word, clean, "{len}+{n_check}, {errors} errors");
+            }
+        }
+    }
+
+    #[test]
+    fn beyond_capacity_fails_and_leaves_the_word_alone() {
+        let field = Field::new(0x12D);
+        let clean = encode(&field, &message(44, 9), 28, 1);
+        for extra in 1..=30 {
+            let mut word = clean.clone();
+            for (e, byte) in word.iter_mut().take(14 + extra).enumerate() {
+                *byte ^= 1 + (e * 5 % 250) as u8;
+            }
+            let damaged = word.clone();
+            assert_eq!(
+                correct_in_field(&mut word, 28, 1, &field),
+                Err(RSError::TooManyErrors)
+            );
+            assert_eq!(word, damaged);
+        }
+    }
+
+    #[test]
+    fn a_claimed_success_is_always_a_codeword() {
+        // Arbitrary words: mostly refused, and anything accepted re-checks.
+        let field = Field::new(0x12D);
+        for seed in 0..3000u32 {
+            let mut word = message(8, seed.wrapping_mul(2_654_435_761) | 1);
+            if let Ok(changed) = correct_in_field(&mut word, 5, 1, &field) {
+                assert!(changed <= 2);
+                assert_eq!(correct_in_field(&mut word, 5, 1, &field), Ok(0));
+            }
+        }
+    }
+
+    #[test]
+    fn matches_the_default_field_decoder() {
+        let field = Field::new(0x11D);
+        let mut word = reed_solomon::encode(b"hello", 8).unwrap();
+        word[1] ^= 0x40;
+        word[6] ^= 0x02;
+        let expected = reed_solomon::decode(&word, 8).unwrap();
+        assert_eq!(correct_in_field(&mut word, 8, 1, &field), Ok(2));
+        assert_eq!(&word[..5], expected.as_slice());
+    }
+
+    #[test]
+    fn hostile_arguments_are_errors_not_panics() {
+        let field = Field::new(0x12D);
+        let invalid = |r| matches!(r, Err(RSError::InvalidInput(_)));
+        assert!(invalid(correct_in_field(&mut [0; 4], 0, 1, &field)));
+        assert!(invalid(correct_in_field(&mut [0; 4], 5, 1, &field)));
+        assert!(invalid(correct_in_field(&mut [0; 256], 8, 1, &field)));
+        assert!(invalid(correct_in_field(&mut [0; 8], 4, u32::MAX, &field)));
+        // 0x11B is the AES polynomial: 2 has order 51 there.
+        assert!(invalid(correct_in_field(
+            &mut [0; 8],
+            4,
+            1,
+            &Field::new(0x11B)
+        )));
+        assert_eq!(
+            correct_in_field(&mut [7; 1], 1, 1, &field),
+            Err(RSError::TooManyErrors)
+        );
+    }
+}

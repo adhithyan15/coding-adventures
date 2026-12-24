@@ -156,3 +156,17 @@ derivative of Λ.
 
 See `code/specs/MA02-reed-solomon.md` for the full specification including
 worked examples, algorithm derivations, and test vectors.
+
+## Other fields
+
+`decode` and `encode` work in GF(256) over `0x11D`. For a format with another
+field, `correct_in_field` runs the same pipeline over a `gf256::Field`:
+
+```rust
+use gf256::Field;
+use reed_solomon::correct_in_field;
+
+let field = Field::new(0x12D); // Data Matrix
+let mut word = [0u8, 0, 0x5A, 0, 0, 0, 0, 0];
+assert_eq!(correct_in_field(&mut word, 5, 1, &field), Ok(1));
+```

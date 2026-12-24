@@ -86,7 +86,7 @@
 //! | Data | Representation | Why |
 //! |------|----------------|-----|
 //! | Codeword byte array | Big-endian (BE) | Public API; index = physical byte position |
-//! | Syndrome evaluation | `poly_eval_be` on BE codeword | Gives `C(αⁱ)` directly |
+//! | Syndrome evaluation | Horner on the BE codeword | Gives `C(αⁱ)` directly |
 //! | Generator g(x) | Little-endian (LE) in `build_generator`; reversed to BE for division | LE is natural for convolution; BE for long division |
 //! | Berlekamp-Massey / Λ(x) / Ω(x) | Little-endian (LE) | LE is natural for LFSR polynomials |
 //!
@@ -110,7 +110,7 @@
 //!
 //! This formula is used consistently in both Chien search and Forney.
 
-use gf256::{add, divide, multiply, power};
+use gf256::{add, divide, multiply, power, Field};
 
 // =============================================================================
 // Error type
@@ -137,6 +137,50 @@ impl std::fmt::Display for RSError {
 }
 
 impl std::error::Error for RSError {}
+
+// =============================================================================
+// Field arithmetic used by the decoder
+// =============================================================================
+
+/// The three operations the decoding pipeline needs from a field.
+///
+/// The pipeline (syndromes, Berlekamp-Massey, Chien, Forney) is the same for
+/// every GF(2^8); only these differ. Addition is XOR in all of them.
+trait Arithmetic {
+    fn mul(&self, a: u8, b: u8) -> u8;
+    /// `a / b`. Callers never pass `b == 0`.
+    fn div(&self, a: u8, b: u8) -> u8;
+    /// `alpha^exponent`, where `alpha = 2`.
+    fn alpha(&self, exponent: u32) -> u8;
+}
+
+/// This crate's own field, GF(256) over `0x11D`.
+struct Default11d;
+
+impl Arithmetic for Default11d {
+    fn mul(&self, a: u8, b: u8) -> u8 {
+        multiply(a, b)
+    }
+    fn div(&self, a: u8, b: u8) -> u8 {
+        divide(a, b)
+    }
+    fn alpha(&self, exponent: u32) -> u8 {
+        power(2, exponent)
+    }
+}
+
+/// A caller-chosen field, for formats such as Data Matrix (`0x12D`).
+impl Arithmetic for Field {
+    fn mul(&self, a: u8, b: u8) -> u8 {
+        self.multiply(a, b)
+    }
+    fn div(&self, a: u8, b: u8) -> u8 {
+        self.divide(a, b)
+    }
+    fn alpha(&self, exponent: u32) -> u8 {
+        self.power(2, exponent)
+    }
+}
 
 // =============================================================================
 // Generator Polynomial
@@ -243,23 +287,6 @@ pub fn build_generator_with_base(n_check: usize, b: u32) -> Result<Vec<u8>, RSEr
 // GF(256) Polynomial Helpers
 // =============================================================================
 
-/// Evaluate a **big-endian** GF(256) polynomial at field element `x`.
-///
-/// In the big-endian representation, `p[0]` is the *highest-degree* coefficient.
-/// Horner's method reads left-to-right:
-///
-/// ```text
-/// acc = 0
-/// for each byte b in the array (highest degree first):
-///     acc = acc · x + b
-/// ```
-///
-/// This is the convention used for codeword bytes and syndrome evaluation:
-/// `S_j = poly_eval_be(codeword, α^j) = C(α^j)`.
-fn poly_eval_be(p: &[u8], x: u8) -> u8 {
-    p.iter().fold(0u8, |acc, &c| add(multiply(acc, x), c))
-}
-
 /// Evaluate a **little-endian** GF(256) polynomial at `x`.
 ///
 /// `p[i]` is the coefficient of `xⁱ`. Horner iterates from high to low degree:
@@ -267,24 +294,8 @@ fn poly_eval_be(p: &[u8], x: u8) -> u8 {
 /// ```text
 /// acc = p[n], then: acc = acc·x + p[n-1], …, acc = acc·x + p[0]
 /// ```
-fn poly_eval_le(p: &[u8], x: u8) -> u8 {
-    p.iter().rev().fold(0u8, |acc, &c| add(multiply(acc, x), c))
-}
-
-/// Multiply two **little-endian** GF(256) polynomials (convolution).
-///
-/// `result[i+j] XOR= a[i] · b[j]`
-fn poly_mul_le(a: &[u8], b: &[u8]) -> Vec<u8> {
-    if a.is_empty() || b.is_empty() {
-        return vec![];
-    }
-    let mut result = vec![0u8; a.len() + b.len() - 1];
-    for (i, &ai) in a.iter().enumerate() {
-        for (j, &bj) in b.iter().enumerate() {
-            result[i + j] ^= multiply(ai, bj);
-        }
-    }
-    result
+fn eval_le<A: Arithmetic>(f: &A, p: &[u8], x: u8) -> u8 {
+    p.iter().rev().fold(0u8, |acc, &c| add(f.mul(acc, x), c))
 }
 
 /// Compute the remainder of **big-endian** polynomial division in GF(256).
@@ -458,10 +469,15 @@ pub fn syndromes(received: &[u8], n_check: usize) -> Vec<u8> {
 /// convention needs `syndromes_with_base(received, n_check, 0)`, matching the
 /// root base its own `build_generator` uses (`for i in 0..n`).
 pub fn syndromes_with_base(received: &[u8], n_check: usize, b: u32) -> Vec<u8> {
+    syndromes_over(&Default11d, received, n_check, b)
+}
+
+fn syndromes_over<A: Arithmetic>(f: &A, received: &[u8], n_check: usize, b: u32) -> Vec<u8> {
     (b..(b + n_check as u32))
         .map(|i| {
-            let alpha_i = power(2, i);
-            poly_eval_be(received, alpha_i)
+            let x = f.alpha(i);
+            // Horner, big-endian: `received[0]` has the highest degree.
+            received.iter().fold(0u8, |acc, &c| add(f.mul(acc, x), c))
         })
         .collect()
 }
@@ -508,7 +524,7 @@ fn all_zero(s: &[u8]) -> bool {
 ///         C = C XOR (d/b) · x^{x_shift} · B
 ///         x_shift += 1
 /// ```
-fn berlekamp_massey(syndromes: &[u8]) -> (Vec<u8>, usize) {
+fn berlekamp_massey<A: Arithmetic>(f: &A, syndromes: &[u8]) -> (Vec<u8>, usize) {
     let two_t = syndromes.len();
 
     let mut c = vec![1u8]; // current locator (LE)
@@ -522,7 +538,7 @@ fn berlekamp_massey(syndromes: &[u8]) -> (Vec<u8>, usize) {
         let mut d = syndromes[n];
         for j in 1..=big_l {
             if j < c.len() && n >= j {
-                d ^= multiply(c[j], syndromes[n - j]);
+                d ^= f.mul(c[j], syndromes[n - j]);
             }
         }
 
@@ -531,13 +547,13 @@ fn berlekamp_massey(syndromes: &[u8]) -> (Vec<u8>, usize) {
         } else if 2 * big_l <= n {
             let t_save = c.clone();
 
-            let scale = divide(d, b_scale);
+            let scale = f.div(d, b_scale);
             let shifted_len = x + b.len();
             if c.len() < shifted_len {
                 c.resize(shifted_len, 0);
             }
             for (k, &bk) in b.iter().enumerate() {
-                c[x + k] ^= multiply(scale, bk);
+                c[x + k] ^= f.mul(scale, bk);
             }
 
             big_l = n + 1 - big_l;
@@ -545,13 +561,13 @@ fn berlekamp_massey(syndromes: &[u8]) -> (Vec<u8>, usize) {
             b_scale = d;
             x = 1;
         } else {
-            let scale = divide(d, b_scale);
+            let scale = f.div(d, b_scale);
             let shifted_len = x + b.len();
             if c.len() < shifted_len {
                 c.resize(shifted_len, 0);
             }
             for (k, &bk) in b.iter().enumerate() {
-                c[x + k] ^= multiply(scale, bk);
+                c[x + k] ^= f.mul(scale, bk);
             }
             x += 1;
         }
@@ -575,9 +591,9 @@ fn berlekamp_massey(syndromes: &[u8]) -> (Vec<u8>, usize) {
 ///
 /// This formula is used identically in both Chien search and Forney.
 #[inline]
-fn inv_locator(p: usize, n: usize) -> u8 {
+fn inv_locator<A: Arithmetic>(f: &A, p: usize, n: usize) -> u8 {
     let exp = (p + 256 - n) % 255;
-    power(2, exp as u32)
+    f.alpha(exp as u32)
 }
 
 /// Chien Search: find which positions are error locations.
@@ -590,12 +606,12 @@ fn inv_locator(p: usize, n: usize) -> u8 {
 /// Sorted list of error positions `p` (0-indexed, big-endian).
 /// If the count of found positions differs from `degree(Λ)`, the codeword is
 /// unrecoverable (Chien found fewer roots than expected).
-fn chien_search(lambda: &[u8], n: usize) -> Vec<usize> {
+fn chien_search<A: Arithmetic>(f: &A, lambda: &[u8], n: usize) -> Vec<usize> {
     let mut positions = Vec::new();
 
     for p in 0..n {
-        let xi_inv = inv_locator(p, n);
-        if poly_eval_le(lambda, xi_inv) == 0 {
+        let xi_inv = inv_locator(f, p, n);
+        if eval_le(f, lambda, xi_inv) == 0 {
             positions.push(p);
         }
     }
@@ -648,7 +664,8 @@ fn chien_search(lambda: &[u8], n: usize) -> Vec<usize> {
 /// ```
 ///
 /// So `Λ'[k] = Λ[k+1]` when `k+1` is odd (k is even), else `0`.
-fn forney(
+fn forney<A: Arithmetic>(
+    f: &A,
     lambda: &[u8],
     syndromes: &[u8],
     positions: &[usize],
@@ -661,7 +678,12 @@ fn forney(
     let s_poly: Vec<u8> = syndromes.to_vec();
 
     // Ω(x) = S(x) · Λ(x) mod x^{2t}: keep only the first 2t coefficients.
-    let omega_full = poly_mul_le(&s_poly, lambda);
+    let mut omega_full = vec![0u8; s_poly.len() + lambda.len()];
+    for (i, &si) in s_poly.iter().enumerate() {
+        for (j, &lj) in lambda.iter().enumerate() {
+            omega_full[i + j] ^= f.mul(si, lj);
+        }
+    }
     let omega: Vec<u8> = omega_full.into_iter().take(two_t).collect();
 
     // Formal derivative Λ'(x) in char 2.
@@ -680,16 +702,16 @@ fn forney(
     // Compute each error magnitude using the inverse locator.
     let mut magnitudes = Vec::with_capacity(positions.len());
     for &pos in positions {
-        let xi_inv = inv_locator(pos, n);
+        let xi_inv = inv_locator(f, pos, n);
 
-        let omega_val = poly_eval_le(&omega, xi_inv);
-        let lambda_prime_val = poly_eval_le(&lambda_prime, xi_inv);
+        let omega_val = eval_le(f, &omega, xi_inv);
+        let lambda_prime_val = eval_le(f, &lambda_prime, xi_inv);
 
         if lambda_prime_val == 0 {
             return Err(RSError::TooManyErrors);
         }
 
-        let mut mag = divide(omega_val, lambda_prime_val);
+        let mut mag = f.div(omega_val, lambda_prime_val);
 
         // General Forney correction factor Xₚ^{1-b}. At b=1 the exponent is 0
         // (Xₚ^0 = 1), a no-op that exactly reproduces this crate's original
@@ -698,8 +720,8 @@ fn forney(
         // NOT its inverse `xi_inv` computed above.
         if b != 1 {
             let exponent = (((n - 1 - pos) as i64) * (1i64 - b as i64)).rem_euclid(255) as u32;
-            let correction = power(2, exponent);
-            mag = multiply(mag, correction);
+            let correction = f.alpha(exponent);
+            mag = f.mul(mag, correction);
         }
 
         magnitudes.push(mag);
@@ -775,41 +797,110 @@ pub fn decode_with_base(received: &[u8], n_check: usize, b: u32) -> Result<Vec<u
         )));
     }
 
+    let mut corrected = received.to_vec();
+    correct_over(&Default11d, &mut corrected, n_check, b)?;
+    corrected.truncate(received.len() - n_check);
+    Ok(corrected)
+}
+
+/// Correct one codeword in place in a caller-chosen GF(2^8).
+///
+/// This is [`decode_with_base`] for formats whose field is not this crate's
+/// `0x11D`: Data Matrix uses `Field::new(0x12D)` with `b = 1`.
+///
+/// Returns the number of bytes changed (0 for a clean codeword). On success
+/// all `n_check` syndromes of `codeword` are zero: the result is checked, not
+/// assumed, because damage beyond `n_check / 2` errors can steer the pipeline
+/// to a result that is not a codeword at all. On failure `codeword` is left
+/// untouched. Damage beyond capacity can also land within reach of a
+/// *different* valid codeword; no Reed-Solomon decoder can detect that.
+///
+/// # Errors
+///
+/// [`RSError::InvalidInput`] if `n_check` is 0, `codeword` is shorter than
+/// `n_check` or longer than 255, `b > 255`, or 2 does not generate the field
+/// (for example `0x11B`); [`RSError::TooManyErrors`] if uncorrectable.
+///
+/// ```
+/// use gf256::Field;
+/// use reed_solomon::correct_in_field;
+///
+/// let field = Field::new(0x12D);
+/// // The all-zero word is a codeword of every Reed-Solomon code.
+/// let mut word = [0u8; 8];
+/// word[3] = 0x5A;
+/// assert_eq!(correct_in_field(&mut word, 5, 1, &field), Ok(1));
+/// assert_eq!(word, [0u8; 8]);
+/// ```
+pub fn correct_in_field(
+    codeword: &mut [u8],
+    n_check: usize,
+    b: u32,
+    field: &Field,
+) -> Result<usize, RSError> {
+    if n_check == 0 || codeword.len() < n_check || codeword.len() > 255 || b > 255 {
+        return Err(RSError::InvalidInput(format!(
+            "codeword length {} with n_check {n_check} and base {b} is out of range",
+            codeword.len()
+        )));
+    }
+    // The multiplicative group has order 255 = 3 * 5 * 17. The pipeline needs
+    // 2 to generate all of it, so no maximal proper divisor may give 1.
+    let generates =
+        field.power(2, 255) == 1 && [85, 51, 15].iter().all(|&e| field.power(2, e) != 1);
+    if !generates {
+        return Err(RSError::InvalidInput(format!(
+            "2 does not generate GF(256) over {:#x}",
+            field.primitive_polynomial
+        )));
+    }
+    correct_over(field, codeword, n_check, b)
+}
+
+/// The decoding pipeline, shared by every field.
+fn correct_over<A: Arithmetic>(
+    f: &A,
+    received: &mut [u8],
+    n_check: usize,
+    b: u32,
+) -> Result<usize, RSError> {
     let t = n_check / 2;
     let n = received.len();
-    let k = n - n_check;
 
     // --- Step 1: Syndromes ---
-    let synds = syndromes_with_base(received, n_check, b);
+    let synds = syndromes_over(f, received, n_check, b);
 
     if all_zero(&synds) {
-        return Ok(received[..k].to_vec());
+        return Ok(0);
     }
 
     // --- Step 2: Berlekamp-Massey ---
-    let (lambda, num_errors) = berlekamp_massey(&synds);
+    let (lambda, num_errors) = berlekamp_massey(f, &synds);
 
     if num_errors > t {
         return Err(RSError::TooManyErrors);
     }
 
     // --- Step 3: Chien Search ---
-    let positions = chien_search(&lambda, n);
+    let positions = chien_search(f, &lambda, n);
 
     if positions.len() != num_errors {
         return Err(RSError::TooManyErrors);
     }
 
     // --- Step 4: Forney ---
-    let magnitudes = forney(&lambda, &synds, &positions, n, b)?;
+    let magnitudes = forney(f, &lambda, &synds, &positions, n, b)?;
 
-    // --- Step 5: Apply corrections ---
+    // --- Step 5: Apply corrections, and believe them only if they check out ---
     let mut corrected = received.to_vec();
     for (&pos, &mag) in positions.iter().zip(magnitudes.iter()) {
         corrected[pos] ^= mag;
     }
-
-    Ok(corrected[..k].to_vec())
+    if !all_zero(&syndromes_over(f, &corrected, n_check, b)) {
+        return Err(RSError::TooManyErrors);
+    }
+    received.copy_from_slice(&corrected);
+    Ok(num_errors)
 }
 
 /// Compute the error locator polynomial directly from syndromes.
@@ -819,6 +910,6 @@ pub fn decode_with_base(received: &[u8], n_check: usize, b: u32) -> Result<Vec<u
 ///
 /// Returns `Λ(x)` in **little-endian** form, `Λ[0] = 1`.
 pub fn error_locator(syndromes: &[u8]) -> Vec<u8> {
-    let (lambda, _) = berlekamp_massey(syndromes);
+    let (lambda, _) = berlekamp_massey(&Default11d, syndromes);
     lambda
 }
