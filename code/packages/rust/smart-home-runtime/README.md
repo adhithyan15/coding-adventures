@@ -106,6 +106,8 @@ Included surfaces:
   reconciliation and full supervision ticks through runtime-owned mutation
   paths
 - accepted command results that remain separate from confirmed device state
+- `record_undispatched_command_tool` for callers with no integration: a
+  `NotDispatched` result and an untouched state cache
 - optimistic command state with expiry into stale snapshots
 - desired-state reconciliation that detects missing, stale, or drifted state
   and reissues corrective commands
