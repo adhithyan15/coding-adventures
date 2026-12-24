@@ -1248,6 +1248,8 @@ export function areWarrantValuesEqual(a: unknown, b: unknown): boolean {
 export interface WarrantTestSuiteOptions {
   seed?: bigint | number;
   claimSamples?: number;
+  /** Passed to the claim properties, see `PbtOptions.revealCounterexamples`. */
+  revealCounterexamples?: boolean;
 }
 
 export interface WarrantTestResult {
@@ -1407,6 +1409,7 @@ export function executeWarrantModule(
         {
           numTests: samples,
           seed: options.seed ?? 42,
+          revealCounterexamples: options.revealCounterexamples,
         }
       );
 

@@ -1,0 +1,247 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/ui2d-hud-layout",
+  "source_digest": "40f9d80454371e07abe265f2bb6265f6dfdfd1595f2cfd732153390b4bf65d71",
+  "manifest_digest": "397d004a4919e58782dfcfd1791bc475151b92513d49bbe39ed65e44efabb4fe",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "validate_viewport_dim",
+      "signature": "pub const fn validate_viewport_dim(dim: u16) -> Result<bool, HudError>",
+      "effects": []
+    },
+    {
+      "name": "validate_widget_count",
+      "signature": "pub const fn validate_widget_count(count: usize) -> Result<bool, HudError>",
+      "effects": []
+    },
+    {
+      "name": "validate_menu_item_count",
+      "signature": "pub const fn validate_menu_item_count(count: usize) -> Result<bool, HudError>",
+      "effects": []
+    },
+    {
+      "name": "validate_text_len",
+      "signature": "pub const fn validate_text_len(len: usize) -> Result<bool, HudError>",
+      "effects": []
+    },
+    {
+      "name": "validate_meter_segments",
+      "signature": "pub const fn validate_meter_segments(segments: u16) -> Result<bool, HudError>",
+      "effects": []
+    },
+    {
+      "name": "tag",
+      "signature": "pub const fn tag(self) -> u8",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub const fn new( anchor: Anchor, offset_x: i32, offset_y: i32, width: u16, height: u16, padding: u16, layer: i16, ) -> Self",
+      "effects": []
+    },
+    {
+      "name": "resolve_rect",
+      "signature": "pub const fn resolve_rect(self, viewport_w: u16, viewport_h: u16) -> Result<IntRect, HudError>",
+      "effects": []
+    },
+    {
+      "name": "inner_rect",
+      "signature": "pub const fn inner_rect(self, outer: IntRect) -> Result<IntRect, HudError>",
+      "effects": []
+    },
+    {
+      "name": "empty",
+      "signature": "pub const fn empty() -> Self",
+      "effects": []
+    },
+    {
+      "name": "from_bytes_sanitized",
+      "signature": "pub fn from_bytes_sanitized(input: &[u8]) -> Result<Self, HudError>",
+      "effects": []
+    },
+    {
+      "name": "from_bytes_strict",
+      "signature": "pub fn from_bytes_strict(input: &[u8]) -> Result<Self, HudError>",
+      "effects": []
+    },
+    {
+      "name": "as_bytes",
+      "signature": "pub fn as_bytes(&self) -> &[u8]",
+      "effects": []
+    },
+    {
+      "name": "len",
+      "signature": "pub const fn len(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "is_empty",
+      "signature": "pub const fn is_empty(&self) -> bool",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub const fn new( bg_color_rgba: u32, border_color_rgba: Option<u32>, clip_content: bool, ) -> Self",
+      "effects": []
+    },
+    {
+      "name": "emit",
+      "signature": "pub fn emit( &self, layout: LayoutBox, viewport_w: u16, viewport_h: u16, list: &mut RenderList, ) -> Result<usize, HudError>",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub const fn new( value: u32, max: u32, bg_color_rgba: u32, fill_color_rgba: u32, border_color_rgba: Option<u32>, segments: u16, ) -> Result<Self, HudError>",
+      "effects": []
+    },
+    {
+      "name": "compute_fill_width",
+      "signature": "pub const fn compute_fill_width(inner_w: u16, value: u32, max: u32) -> u16",
+      "effects": []
+    },
+    {
+      "name": "emit",
+      "signature": "pub fn emit( &self, layout: LayoutBox, viewport_w: u16, viewport_h: u16, list: &mut RenderList, ) -> Result<usize, HudError>",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub fn new( text: &[u8], font_sheet_id: u16, glyph_w: u8, glyph_h: u8, base_glyph_index: u16, palette_bank: u8, tint_rgba: u32, ) -> Result<Self, HudError>",
+      "effects": []
+    },
+    {
+      "name": "new_strict",
+      "signature": "pub fn new_strict( text: &[u8], font_sheet_id: u16, glyph_w: u8, glyph_h: u8, base_glyph_index: u16, palette_bank: u8, tint_rgba: u32, ) -> Result<Self, HudError>",
+      "effects": []
+    },
+    {
+      "name": "emit",
+      "signature": "pub fn emit( &self, layout: LayoutBox, viewport_w: u16, viewport_h: u16, list: &mut RenderList, ) -> Result<usize, HudError>",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub fn new(visible_rows: usize, wrap: bool, style: MenuStyle) -> Result<Self, HudError>",
+      "effects": []
+    },
+    {
+      "name": "add_item",
+      "signature": "pub fn add_item(&mut self, label: &[u8]) -> Result<usize, HudError>",
+      "effects": []
+    },
+    {
+      "name": "add_item_strict",
+      "signature": "pub fn add_item_strict(&mut self, label: &[u8]) -> Result<usize, HudError>",
+      "effects": []
+    },
+    {
+      "name": "len",
+      "signature": "pub fn len(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "is_empty",
+      "signature": "pub fn is_empty(&self) -> bool",
+      "effects": []
+    },
+    {
+      "name": "selected_index",
+      "signature": "pub const fn selected_index(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "scroll_offset",
+      "signature": "pub const fn scroll_offset(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "visible_rows",
+      "signature": "pub const fn visible_rows(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "item",
+      "signature": "pub fn item(&self, index: usize) -> Option<&FixedText>",
+      "effects": []
+    },
+    {
+      "name": "move_up",
+      "signature": "pub fn move_up(&mut self)",
+      "effects": []
+    },
+    {
+      "name": "move_down",
+      "signature": "pub fn move_down(&mut self)",
+      "effects": []
+    },
+    {
+      "name": "activate",
+      "signature": "pub fn activate(&self) -> Option<usize>",
+      "effects": []
+    },
+    {
+      "name": "emit",
+      "signature": "pub fn emit( &self, layout: LayoutBox, viewport_w: u16, viewport_h: u16, list: &mut RenderList, ) -> Result<usize, HudError>",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub fn new(viewport_w: u16, viewport_h: u16, max_widgets: usize) -> Result<Self, HudError>",
+      "effects": []
+    },
+    {
+      "name": "viewport",
+      "signature": "pub const fn viewport(&self) -> (u16, u16)",
+      "effects": []
+    },
+    {
+      "name": "max_widgets",
+      "signature": "pub const fn max_widgets(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "len",
+      "signature": "pub fn len(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "is_empty",
+      "signature": "pub fn is_empty(&self) -> bool",
+      "effects": []
+    },
+    {
+      "name": "set_viewport",
+      "signature": "pub fn set_viewport(&mut self, viewport_w: u16, viewport_h: u16) -> Result<(), HudError>",
+      "effects": []
+    },
+    {
+      "name": "push_widget",
+      "signature": "pub fn push_widget(&mut self, widget: HudWidget) -> Result<usize, HudError>",
+      "effects": []
+    },
+    {
+      "name": "widget_mut",
+      "signature": "pub fn widget_mut(&mut self, index: usize) -> Option<&mut HudWidget>",
+      "effects": []
+    },
+    {
+      "name": "clear",
+      "signature": "pub fn clear(&mut self)",
+      "effects": []
+    },
+    {
+      "name": "emit_to_render_list",
+      "signature": "pub fn emit_to_render_list(&self, list: &mut RenderList) -> Result<usize, HudError>",
+      "effects": []
+    },
+    {
+      "name": "layout_digest",
+      "signature": "pub fn layout_digest(&self) -> [u8; 32]",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}
