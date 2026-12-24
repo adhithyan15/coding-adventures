@@ -129,6 +129,10 @@
 -- href), written in ascending order of the DOT name.  The start marker is
 -- the node "", which no name can equal.
 --
+-- DOT and the ASCII table also write the zero-width characters (U+200B..U+200F, U+FEFF) and the
+-- bidirectional controls (U+202A..U+202E, U+2066..U+2069) as `\uXXXX`, so that a diagram cannot
+-- read differently from what it says.  Section 3 accepts them in names.
+--
 -- One arrow is drawn per (src, dst) pair.  A labeled pair's labels, in canonical order, are
 -- joined with ", " into that arrow's one label, which is then escaped as below.
 --

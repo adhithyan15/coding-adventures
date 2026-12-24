@@ -17,8 +17,12 @@
 - **Output text:** DOT identifiers are quoted; Mermaid uses ids `n0`, `n1`, ...
   with the names as labels.
 - `toDot` refuses attribute names outside a fixed list and an unknown
-  `rankdir`; `toMermaid` refuses an unknown `direction` and an `initial` that
-  names no node.
+  `rankdir`; `toMermaid` refuses an unknown `direction`.
+- Both refuse an `initial` that names no node, with a fixed message. `toDot`
+  also refuses `initial` when a node is named `""`.
+- DOT and the ASCII table show zero-width and bidirectional characters as
+  `\uXXXX`.
+- The ASCII table measures each name once and stops at the size limit.
 
 ### Added
 

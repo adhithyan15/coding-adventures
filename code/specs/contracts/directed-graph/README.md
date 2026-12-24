@@ -87,8 +87,8 @@ fix, in `typescript/directed-graph-test-cli` (`tests/hardening.test.ts` and
 
 | # | Current behaviour | Where (`src/`) | Contract |
 |---|---|---|---|
-| S1 | No limit on nodes, edges, name, label or property size, or on DOT and Mermaid output. The ASCII table alone has `maxOutputBytes` (default 16 MiB, hard maximum 256 MiB) | whole package | section 4 limits, chosen at construction |
-| S2 | Any string is a name or label, empty and control characters included (renderers escape them); a lone surrogate is accepted | `addNode`; labeled `addEdge` | `INVALID_NAME`, `INVALID_LABEL` |
+| S1 | No limit on nodes, edges, name, label or property size, and **no output size limit on DOT or Mermaid** (`dot_over_budget` fails). The ASCII table alone has `maxOutputBytes` (default 16 MiB, hard maximum 256 MiB) | whole package | section 4 limits, chosen at construction |
+| S2 | Any string is a name or label, empty and control characters included; a lone surrogate is accepted. Renderers escape controls, and `toDot` refuses `initial` on a graph with a node `""` (the start marker's id) | `addNode`; labeled `addEdge` | `INVALID_NAME`, `INVALID_LABEL` |
 | S3 | An infinite weight is accepted | `graph.ts` | `INVALID_WEIGHT` |
 | S4 | Errors interpolate names and the whole cycle path, and carry them as fields (CWE-209) | `graph.ts` | bare codes; `find_cycle` returns the path as data |
 | S5 | Self-loop and weight failures are plain `Error` | `graph.ts` | `SELF_LOOP`, `INVALID_WEIGHT` |
@@ -99,8 +99,8 @@ fix, in `typescript/directed-graph-test-cli` (`tests/hardening.test.ts` and
 | S10 | Sorting is by UTF-16 code unit (attribute order no longer reads the locale) | `graph.ts`; `visualization.ts` | bytewise (code point) order |
 | S11 | There is no way to ask for a cycle except by catching the sort's error | `graph.ts` | `find_cycle` |
 | S12 | Labeled `removeEdge` reports `NodeNotFoundError`; plain `removeEdge` reports `EdgeNotFoundError` for the same case | `labeled-graph.ts` | `EDGE_NOT_FOUND` for both |
-| S13 | `nodeAttrs` for an unknown node is ignored, and DOT's `initial` may name no node. Attribute keys are now a closed set, and Mermaid's `initial` must exist | `visualization.ts` | `NODE_NOT_FOUND` |
-| S14 | DOT and Mermaid output now follows section 7 for the contract's rendering examples, except the two under S1 and S13 | `visualization.ts` | section 7 |
+| S13 | `nodeAttrs` for an unknown node is ignored. Attribute keys are now a closed set, and `initial` must name a node in both DOT and Mermaid | `visualization.ts` | `NODE_NOT_FOUND` |
+| S14 | DOT and Mermaid output now follows section 7 for the contract's rendering examples, except the one under S1 | `visualization.ts` | section 7 |
 | S15 | Column widths count UTF-16 units | `visualization.ts` | code points |
 
 ## Running the examples against TypeScript
@@ -120,8 +120,8 @@ models and were evaluated by the checker (13 true, 0 false).
 | **total** | **46** | **39** |
 
 This run predates the fixes above. Every failure corresponded to a row above. The 15 rendering
-examples were run again after the fixes: 13 pass, and the two that do not are
-`dot_initial_must_exist` (S13) and `dot_over_budget` (S1). The adapter is not checked in, so **this is not
+examples were run again after the fixes: 14 pass, and the one that does not is
+`dot_over_budget` (S1). The adapter is not checked in, so **this is not
 evidence for any rung**. There is also no strict reference implementation yet, so the expected
 values of the failing examples have not been confirmed by running code.
 

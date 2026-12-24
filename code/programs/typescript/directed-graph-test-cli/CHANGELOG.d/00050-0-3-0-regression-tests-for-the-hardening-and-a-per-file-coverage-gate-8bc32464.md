@@ -4,3 +4,4 @@
 - The coverage guard holds each source file, not only the totals, to 95 % of
   lines and branches, and has its own tests.
 - Tests that asserted the old DOT and Mermaid spelling assert the new one.
+- A `node:coverage` comment in a package source fails the run.

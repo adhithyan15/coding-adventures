@@ -135,9 +135,12 @@ toMermaid(g);
 
 | Function | Escaping and limits |
 |---|---|
-| `toDot` | every identifier is a quoted string; `nodeAttrs` keys are limited to `shape`, `color`, `fillcolor`, `fontcolor`, `style`, `label`, `penwidth`, `peripheries` |
+| `toDot` | every identifier is a quoted string; `initial` must name a node, and is refused if a node is named `""`; `nodeAttrs` keys are limited to `shape`, `color`, `fillcolor`, `fontcolor`, `style`, `label`, `penwidth`, `peripheries` |
 | `toMermaid` | ids are `n0`, `n1`, ...; names appear only as entity-coded labels; `initial` must name a node |
 | `toAsciiTable` | `\`, `\|`, `,`, a lone `-` and control characters are escaped; `maxOutputBytes` defaults to 16 MiB |
+
+Control, zero-width and bidirectional characters are shown as `\uXXXX` in DOT
+and the table. A `node:coverage` comment in `src/` fails the test program.
 
 Escaping makes text safe as DOT, Mermaid or a table only. HTML-encode it before
 putting it in a page, and run Mermaid with `securityLevel: "strict"`.
