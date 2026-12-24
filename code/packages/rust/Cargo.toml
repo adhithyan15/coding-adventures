@@ -1670,6 +1670,7 @@ members = [
   "audio-edit-core",
   "game-render-list",
   "game-asset-pack",
+  "input2d-action-map",
   "lighting2d-visibility",
   "particles2d-pool",
   "ui2d-hud-layout",

@@ -9166,6 +9166,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "input2d-action-map"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "install-sandbox"
 version = "0.1.0"
 dependencies = [

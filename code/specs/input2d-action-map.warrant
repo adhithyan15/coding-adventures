@@ -1,0 +1,123 @@
+-- ITEM-45 -- Pure-Integer 2D Action-Binding Table, Frame-Accurate Edge/Buffer Semantics,
+-- and Canonical `GIN1` Binary Codec (`input2d-action-map`).
+--
+-- Warrant document for input2d-action-map (`v0`).
+-- Formal verification contract for action ID bounds (< 32), raw key/button code bounds
+-- (<= 4095), fixed-capacity binding table bounds (<= 64), canonical `GIN1` frame length
+-- bounds ([52, 4096]), and bounded stream frame counts (<= 4096)
+-- (CWE-20 / CWE-190 / CWE-400 / CWE-835).
+
+warrant input2d_action_map
+  error InputError = InvalidActionId | InvalidRawCode | BindingTableFull | InvalidFrameLength | FrameTooLarge | TooManyFrames
+
+  model Unit = Bool
+
+  -- ActionId is a logical action index bounded to [0, MAX_ACTIONS - 1] where MAX_ACTIONS = 32 (CWE-20 / CWE-125).
+  model valid_action_id(action: Nat) -> Bool = action < 32
+  -- Raw key/button code is bounded to [0, MAX_RAW_CODE] where MAX_RAW_CODE = 4095 (CWE-20).
+  model valid_raw_code(code: Nat) -> Bool = code <= 4095
+  -- Fixed-capacity binding table is bounded to [0, MAX_BINDINGS] where MAX_BINDINGS = 64 (CWE-400).
+  model valid_binding_count(count: Nat) -> Bool = count <= 64
+  -- Canonical GIN1 frame wire length is bounded to [52, MAX_FRAME_BYTES] where MAX_FRAME_BYTES = 4096 (CWE-20 / CWE-400).
+  model valid_frame_len(len: Nat) -> Bool = len >= 52 and len <= 4096
+  -- Bounded stream frame count is capped at MAX_STREAM_FRAMES = 4096 (CWE-400 / CWE-835).
+  model valid_stream_count(count: Nat) -> Bool = count <= 4096
+
+  op validate_action_id(action: Nat) -> Result<Unit, InputError>
+  op validate_raw_code(code: Nat) -> Result<Unit, InputError>
+  op validate_binding_count(count: Nat) -> Result<Unit, InputError>
+  op validate_frame_len(len: Nat) -> Result<Unit, InputError>
+  op validate_stream_count(count: Nat) -> Result<Unit, InputError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_action_id:
+    action public
+  labels validate_raw_code:
+    code public
+  labels validate_binding_count:
+    count public
+  labels validate_frame_len:
+    len public
+  labels validate_stream_count:
+    count public
+
+  input validate_action_id.action:
+    hostile
+    ensures no_panic, terminates
+  input validate_raw_code.code:
+    hostile
+    ensures no_panic, terminates
+  input validate_binding_count.count:
+    hostile
+    ensures no_panic, terminates
+  input validate_frame_len.len:
+    hostile
+    ensures no_panic, terminates
+  input validate_stream_count.count:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_action_id:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_raw_code:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_binding_count:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_frame_len:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_stream_count:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+
+  example action_min:
+    validate_action_id(0) == Ok(true)
+  example action_max:
+    validate_action_id(31) == Ok(true)
+  example action_over:
+    validate_action_id(32) == Err(InputError.InvalidActionId)
+  example code_min:
+    validate_raw_code(0) == Ok(true)
+  example code_max:
+    validate_raw_code(4095) == Ok(true)
+  example code_over:
+    validate_raw_code(4096) == Err(InputError.InvalidRawCode)
+  example bindings_max:
+    validate_binding_count(64) == Ok(true)
+  example bindings_over:
+    validate_binding_count(65) == Err(InputError.BindingTableFull)
+  example frame_min:
+    validate_frame_len(52) == Ok(true)
+  example frame_max:
+    validate_frame_len(4096) == Ok(true)
+  example frame_short:
+    validate_frame_len(51) == Err(InputError.InvalidFrameLength)
+  example frame_over:
+    validate_frame_len(4097) == Err(InputError.FrameTooLarge)
+  example stream_max:
+    validate_stream_count(4096) == Ok(true)
+  example stream_over:
+    validate_stream_count(4097) == Err(InputError.TooManyFrames)
+
+  claim validate_action_id_agrees:
+    forall a: Nat. validate_action_id(a) == (if valid_action_id(a) then Ok(true) else Err(InputError.InvalidActionId))
+  claim validate_raw_code_agrees:
+    forall c: Nat. validate_raw_code(c) == (if valid_raw_code(c) then Ok(true) else Err(InputError.InvalidRawCode))
+  claim validate_binding_count_agrees:
+    forall n: Nat. validate_binding_count(n) == (if valid_binding_count(n) then Ok(true) else Err(InputError.BindingTableFull))
+  claim validate_frame_len_agrees:
+    forall l: Nat. validate_frame_len(l) == (if valid_frame_len(l) then Ok(true) else if l < 52 then Err(InputError.InvalidFrameLength) else Err(InputError.FrameTooLarge))
+  claim validate_stream_count_agrees:
+    forall k: Nat. validate_stream_count(k) == (if valid_stream_count(k) then Ok(true) else Err(InputError.TooManyFrames))

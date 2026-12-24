@@ -1,0 +1,19 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "input2d-action-map",
+  "kind": "transform",
+  "rows": {
+    "326": {
+      "applicability": "excluded",
+      "reason": "no keys: the package takes and generates no key material; operands are bounded action IDs, raw key/button codes, integer tick counters, canonical GIN1 frames, and unkeyed FIPS 180-4 SHA-256 digests"
+    },
+    "327": {
+      "applicability": "excluded",
+      "reason": "pure deterministic 2D input mapping and GIN1 frame codec with SHA-256 integrity trailers: package uses FIPS 180-4 SHA-256 via coding_adventures_sha256, with no legacy hash, cipher, or MAC"
+    },
+    "407": {
+      "applicability": "excluded",
+      "reason": "bounded work per call: action count is capped at MAX_ACTIONS (32), bindings at MAX_BINDINGS (64), frame wire length at MAX_FRAME_BYTES (4096), and stream frames at MAX_STREAM_FRAMES (4096), with linear O(MAX_BINDINGS) step and O(1) edge/buffer queries"
+    }
+  }
+}

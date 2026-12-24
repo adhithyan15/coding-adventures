@@ -1,0 +1,182 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/input2d-action-map",
+  "source_digest": "67762d43846300a9df40b5eaefe3de7cb14273a2373e7ad9e27ab1638b538d15",
+  "manifest_digest": "7b60f54d7c86100bf7972ce031c8a7a3364db2ff3136ff5423e1f1814f327bf2",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "new",
+      "signature": "pub const fn new() -> Self",
+      "effects": []
+    },
+    {
+      "name": "codes",
+      "signature": "pub fn codes(&self) -> &[RawCode]",
+      "effects": []
+    },
+    {
+      "name": "set_codes",
+      "signature": "pub fn set_codes(&mut self, codes: &[RawCode]) -> Result<(), InputError>",
+      "effects": []
+    },
+    {
+      "name": "validate_action_id",
+      "signature": "pub const fn validate_action_id(action: ActionId) -> Result<bool, InputError>",
+      "effects": []
+    },
+    {
+      "name": "validate_raw_code",
+      "signature": "pub const fn validate_raw_code(code: RawCode) -> Result<bool, InputError>",
+      "effects": []
+    },
+    {
+      "name": "validate_binding_count",
+      "signature": "pub const fn validate_binding_count(count: usize) -> Result<bool, InputError>",
+      "effects": []
+    },
+    {
+      "name": "validate_frame_len",
+      "signature": "pub const fn validate_frame_len(len: usize) -> Result<bool, InputError>",
+      "effects": []
+    },
+    {
+      "name": "validate_stream_count",
+      "signature": "pub const fn validate_stream_count(count: usize) -> Result<bool, InputError>",
+      "effects": []
+    },
+    {
+      "name": "coyote_window",
+      "signature": "pub const fn coyote_window( grounded: bool, last_grounded_tick: u32, current_tick: u32, coyote_ticks: u32, ) -> bool",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub const fn new() -> Self",
+      "effects": []
+    },
+    {
+      "name": "clear_bindings",
+      "signature": "pub fn clear_bindings(&mut self)",
+      "effects": []
+    },
+    {
+      "name": "reset_state",
+      "signature": "pub fn reset_state(&mut self)",
+      "effects": []
+    },
+    {
+      "name": "binding_count",
+      "signature": "pub const fn binding_count(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "bindings",
+      "signature": "pub fn bindings(&self) -> &[Binding]",
+      "effects": []
+    },
+    {
+      "name": "bind",
+      "signature": "pub fn bind(&mut self, action: ActionId, code: RawCode) -> Result<(), InputError>",
+      "effects": []
+    },
+    {
+      "name": "unbind",
+      "signature": "pub fn unbind(&mut self, action: ActionId, code: RawCode) -> Result<bool, InputError>",
+      "effects": []
+    },
+    {
+      "name": "step",
+      "signature": "pub fn step(&mut self, pressed_codes: &[RawCode], tick: u32) -> Result<(), InputError>",
+      "effects": []
+    },
+    {
+      "name": "step_mask",
+      "signature": "pub fn step_mask(&mut self, raw_mask: u64, tick: u32)",
+      "effects": []
+    },
+    {
+      "name": "is_down",
+      "signature": "pub const fn is_down(&self, action: ActionId) -> Result<bool, InputError>",
+      "effects": []
+    },
+    {
+      "name": "just_pressed",
+      "signature": "pub const fn just_pressed(&self, action: ActionId) -> Result<bool, InputError>",
+      "effects": []
+    },
+    {
+      "name": "just_released",
+      "signature": "pub const fn just_released(&self, action: ActionId) -> Result<bool, InputError>",
+      "effects": []
+    },
+    {
+      "name": "held_ticks",
+      "signature": "pub const fn held_ticks(&self, action: ActionId) -> Result<u32, InputError>",
+      "effects": []
+    },
+    {
+      "name": "consume_buffered",
+      "signature": "pub fn consume_buffered( &mut self, action: ActionId, buffer_ticks: u32, ) -> Result<bool, InputError>",
+      "effects": []
+    },
+    {
+      "name": "axis8",
+      "signature": "pub fn axis8( &self, up: ActionId, down: ActionId, left: ActionId, right: ActionId, ) -> Result<Axis2D, InputError>",
+      "effects": []
+    },
+    {
+      "name": "axis4",
+      "signature": "pub fn axis4( &self, up: ActionId, down: ActionId, left: ActionId, right: ActionId, ) -> Result<Axis2D, InputError>",
+      "effects": []
+    },
+    {
+      "name": "current_tick",
+      "signature": "pub const fn current_tick(&self) -> u32",
+      "effects": []
+    },
+    {
+      "name": "curr_mask",
+      "signature": "pub const fn curr_mask(&self) -> u32",
+      "effects": []
+    },
+    {
+      "name": "prev_mask",
+      "signature": "pub const fn prev_mask(&self) -> u32",
+      "effects": []
+    },
+    {
+      "name": "to_frame",
+      "signature": "pub fn to_frame(&self, pressed_codes: &[RawCode]) -> Result<InputFrame, InputError>",
+      "effects": []
+    },
+    {
+      "name": "input_digest",
+      "signature": "pub fn input_digest(&self) -> [u8; 32]",
+      "effects": []
+    },
+    {
+      "name": "encode_frame",
+      "signature": "pub fn encode_frame(frame: &InputFrame, out: &mut [u8]) -> Result<usize, InputError>",
+      "effects": []
+    },
+    {
+      "name": "decode_frame",
+      "signature": "pub fn decode_frame(bytes: &[u8], dst: &mut InputFrame) -> Result<usize, InputError>",
+      "effects": []
+    },
+    {
+      "name": "encode_stream",
+      "signature": "pub fn encode_stream(frames: &[InputFrame], out: &mut [u8]) -> Result<usize, InputError>",
+      "effects": []
+    },
+    {
+      "name": "decode_stream",
+      "signature": "pub fn decode_stream(bytes: &[u8], dst: &mut [InputFrame]) -> Result<usize, InputError>",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}
