@@ -25,6 +25,7 @@ public enum Discovery {
         "twig",
         "starlark",
         "dotnet",
+        "adj",
     ]
 
     public static let skipDirectories: Set<String> = [
@@ -103,6 +104,15 @@ public enum Discovery {
             .replacingOccurrences(of: "\\", with: "/")
             .split(separator: "/")
             .map(String.init)
+        // ADJ rulebook packages (specs/ADJ-PACKAGES.md) are named by their whole path
+        // below packages/adj, so facts/physics and formulas/physics stay distinct.
+        if language == "adj",
+            // Same boundary that inferLanguage used: the first packages/programs.
+            let index = parts.firstIndex(where: { $0 == "packages" || $0 == "programs" }),
+            parts[index] == "packages", parts.count > index + 2
+        {
+            return "\(language)/\(parts[(index + 2)...].joined(separator: "/"))"
+        }
         let kind = parts.contains("programs") ? "/programs" : ""
         return "\(language)\(kind)/\((path as NSString).lastPathComponent)"
     }

@@ -332,7 +332,7 @@ public enum ToolchainDetection {
       return "cpp"
     case "csharp", "fsharp", "dotnet":
       return "dotnet"
-    case "wasm":
+    case "wasm", "adj":
       return "rust"
     default:
       return isCanonicalToolchain(language) ? language : nil
