@@ -885,7 +885,19 @@ func TestLanguageSourceInputRegistryGeneratorRoundTrip(t *testing.T) {
 	}
 
 	registry := cloneLanguageSourceInputRegistry(t)
-	registry.Languages[0].ScopedInputs[0].Reason += " reviewed A & B < C > D"
+	// The mutation needs a language that declares scoped inputs. Languages are
+	// ordered by name and not all of them have any (adj, the first, has none).
+	scopedIndex := -1
+	for index, language := range registry.Languages {
+		if len(language.ScopedInputs) > 0 {
+			scopedIndex = index
+			break
+		}
+	}
+	if scopedIndex < 0 {
+		t.Fatal("registry has no language with scoped inputs to mutate")
+	}
+	registry.Languages[scopedIndex].ScopedInputs[0].Reason += " reviewed A & B < C > D"
 	mutated, err := json.Marshal(registry)
 	if err != nil {
 		t.Fatal(err)
