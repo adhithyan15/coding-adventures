@@ -151,3 +151,32 @@ fn an_output_directory_outside_every_repository_is_accepted() {
     assert_eq!(bench(&bin, &scratch.0, "relative/new"), ACCEPTED);
     assert!(scratch.0.join("relative/new").is_dir());
 }
+
+/// `CDPATH` can send a relative `cd` somewhere else, so the script must not
+/// let it pick the directory that is checked or written to.
+#[test]
+fn cdpath_does_not_choose_the_directory() {
+    let scratch = Scratch::new("cdpath");
+    let bin = scratch.tools();
+    let repo = scratch.dir("repo");
+    scratch.dir("repo/.git");
+    let plain = scratch.dir("plain");
+    scratch.dir("plain/out");
+    scratch.dir("repo/out");
+    let run = |cwd: &Path, cdpath: &Path| {
+        Command::new("/bin/sh")
+            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("bench.sh"))
+            .args(["smoke", "out"])
+            .current_dir(cwd)
+            .env("PATH", &bin)
+            .env("CDPATH", cdpath)
+            .status()
+            .unwrap()
+            .code()
+            .unwrap()
+    };
+    // A decoy outside every repository must not make `repo/out` pass, and a
+    // decoy inside one must not stop `plain/out`.
+    assert_eq!(run(&repo, &plain), REFUSED);
+    assert_eq!(run(&plain, &repo), ACCEPTED);
+}
