@@ -1331,6 +1331,17 @@ fn counterexample_message(what: &str, env: &[V]) -> String {
 type Admit = fn(&[V]) -> bool;
 type Holds = fn(&[V], Fault) -> bool;
 
+impl V {
+    /// `Some(false)` is Detected, `Some(true)` is NoDetection, and `None`
+    /// is Inconclusive. The public example still uses `truthy()` directly.
+    fn __warrant_d202_example_classify(value: V) -> ::std::option::Option<bool> {
+        match value {
+            V::Bool(false) => ::std::option::Option::Some(false),
+            V::Bool(true) => ::std::option::Option::Some(true),
+            _ => ::std::option::Option::None,
+        }
+    }
+}
 /// Bounded-exhaustive enumeration of the Cartesian product of binder domains.
 pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
     let mut stats = Stats::default();
@@ -1966,6 +1977,12 @@ fn is_detected(v: &Verdict) -> bool {
     }
 }
 
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
+}
+
 fn seed_of(tag: &str) -> u64 {
     SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64()
 }
@@ -2193,98 +2210,554 @@ fn negctl_result(caught: Vec<&str>, fault: &str) -> (Verdict, Stats, String) {
 // ---------------------------------------------------------------------------
 
 #[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_none_halt(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_none_halt(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_none_halt("called_capability", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_called_capability(&[], &[V::Con("Op", 0, "Halt", vec![])], fault)) == V::Opt(None))
+    }
+}
+
+#[allow(unused_variables)]
 pub fn example_none_halt(fault: Fault) -> bool {
-    V::Bool(op_called_capability(&[], &[V::Con("Op", 0, "Halt", vec![])], fault) == V::Opt(None)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_none_halt(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_none_nop(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_none_nop(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_none_nop("called_capability", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_called_capability(&[], &[V::Con("Op", 1, "Nop", vec![])], fault)) == V::Opt(None))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_none_nop(fault: Fault) -> bool {
-    V::Bool(op_called_capability(&[], &[V::Con("Op", 1, "Nop", vec![])], fault) == V::Opt(None)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_none_nop(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_none_push_false(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_none_push_false(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_none_push_false("called_capability", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_called_capability(&[], &[V::Con("Op", 2, "PushFalse", vec![])], fault)) == V::Opt(None))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_none_push_false(fault: Fault) -> bool {
-    V::Bool(op_called_capability(&[], &[V::Con("Op", 2, "PushFalse", vec![])], fault) == V::Opt(None)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_none_push_false(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_none_push_true(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_none_push_true(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_none_push_true("called_capability", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_called_capability(&[], &[V::Con("Op", 3, "PushTrue", vec![])], fault)) == V::Opt(None))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_none_push_true(fault: Fault) -> bool {
-    V::Bool(op_called_capability(&[], &[V::Con("Op", 3, "PushTrue", vec![])], fault) == V::Opt(None)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_none_push_true(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_none_push_u8(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_none_push_u8(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_none_push_u8("called_capability", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_called_capability(&[], &[V::Con("Op", 4, "PushU8", vec![V::Fixed(F::U8, 255i128)])], fault)) == V::Opt(None))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_none_push_u8(fault: Fault) -> bool {
-    V::Bool(op_called_capability(&[], &[V::Con("Op", 4, "PushU8", vec![V::Fixed(F::U8, 255i128)])], fault) == V::Opt(None)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_none_push_u8(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_none_push_u16(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_none_push_u16(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_none_push_u16("called_capability", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_called_capability(&[], &[V::Con("Op", 5, "PushU16", vec![V::Fixed(F::U16, 65535i128)])], fault)) == V::Opt(None))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_none_push_u16(fault: Fault) -> bool {
-    V::Bool(op_called_capability(&[], &[V::Con("Op", 5, "PushU16", vec![V::Fixed(F::U16, 65535i128)])], fault) == V::Opt(None)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_none_push_u16(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_none_push_u32(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_none_push_u32(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_none_push_u32("called_capability", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_called_capability(&[], &[V::Con("Op", 6, "PushU32", vec![V::Fixed(F::U32, 4294967295i128)])], fault)) == V::Opt(None))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_none_push_u32(fault: Fault) -> bool {
-    V::Bool(op_called_capability(&[], &[V::Con("Op", 6, "PushU32", vec![V::Fixed(F::U32, 4294967295i128)])], fault) == V::Opt(None)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_none_push_u32(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_none_push_i16(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_none_push_i16(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_none_push_i16("called_capability", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_called_capability(&[], &[V::Con("Op", 7, "PushI16", vec![V::neg(&V::Fixed(F::I16, 123i128))])], fault)) == V::Opt(None))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_none_push_i16(fault: Fault) -> bool {
-    V::Bool(op_called_capability(&[], &[V::Con("Op", 7, "PushI16", vec![V::neg(&V::Fixed(F::I16, 123i128))])], fault) == V::Opt(None)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_none_push_i16(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_none_push_bytes(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_none_push_bytes(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_none_push_bytes("called_capability", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_called_capability(&[], &[V::Con("Op", 8, "PushBytes", vec![V::Fixed(F::U16, 65535i128), V::Fixed(F::U8, 255i128)])], fault)) == V::Opt(None))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_none_push_bytes(fault: Fault) -> bool {
-    V::Bool(op_called_capability(&[], &[V::Con("Op", 8, "PushBytes", vec![V::Fixed(F::U16, 65535i128), V::Fixed(F::U8, 255i128)])], fault) == V::Opt(None)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_none_push_bytes(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_none_dup(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_none_dup(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_none_dup("called_capability", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_called_capability(&[], &[V::Con("Op", 9, "Dup", vec![])], fault)) == V::Opt(None))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_none_dup(fault: Fault) -> bool {
-    V::Bool(op_called_capability(&[], &[V::Con("Op", 9, "Dup", vec![])], fault) == V::Opt(None)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_none_dup(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_none_drop(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_none_drop(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_none_drop("called_capability", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_called_capability(&[], &[V::Con("Op", 10, "Drop", vec![])], fault)) == V::Opt(None))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_none_drop(fault: Fault) -> bool {
-    V::Bool(op_called_capability(&[], &[V::Con("Op", 10, "Drop", vec![])], fault) == V::Opt(None)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_none_drop(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_none_swap(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_none_swap(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_none_swap("called_capability", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_called_capability(&[], &[V::Con("Op", 11, "Swap", vec![])], fault)) == V::Opt(None))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_none_swap(fault: Fault) -> bool {
-    V::Bool(op_called_capability(&[], &[V::Con("Op", 11, "Swap", vec![])], fault) == V::Opt(None)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_none_swap(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_none_over(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_none_over(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_none_over("called_capability", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_called_capability(&[], &[V::Con("Op", 12, "Over", vec![])], fault)) == V::Opt(None))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_none_over(fault: Fault) -> bool {
-    V::Bool(op_called_capability(&[], &[V::Con("Op", 12, "Over", vec![])], fault) == V::Opt(None)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_none_over(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_none_jump_s8(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_none_jump_s8(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_none_jump_s8("called_capability", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_called_capability(&[], &[V::Con("Op", 13, "JumpS8", vec![V::neg(&V::Fixed(F::I8, 12i128))])], fault)) == V::Opt(None))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_none_jump_s8(fault: Fault) -> bool {
-    V::Bool(op_called_capability(&[], &[V::Con("Op", 13, "JumpS8", vec![V::neg(&V::Fixed(F::I8, 12i128))])], fault) == V::Opt(None)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_none_jump_s8(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_none_jump_if_false(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_none_jump_if_false(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_none_jump_if_false("called_capability", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_called_capability(&[], &[V::Con("Op", 14, "JumpIfFalseS8", vec![V::Fixed(F::I8, 127i128)])], fault)) == V::Opt(None))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_none_jump_if_false(fault: Fault) -> bool {
-    V::Bool(op_called_capability(&[], &[V::Con("Op", 14, "JumpIfFalseS8", vec![V::Fixed(F::I8, 127i128)])], fault) == V::Opt(None)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_none_jump_if_false(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_none_jump_if_true(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_none_jump_if_true(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_none_jump_if_true("called_capability", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_called_capability(&[], &[V::Con("Op", 15, "JumpIfTrueS8", vec![V::neg(&V::Fixed(F::I8, 1i128))])], fault)) == V::Opt(None))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_none_jump_if_true(fault: Fault) -> bool {
-    V::Bool(op_called_capability(&[], &[V::Con("Op", 15, "JumpIfTrueS8", vec![V::neg(&V::Fixed(F::I8, 1i128))])], fault) == V::Opt(None)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_none_jump_if_true(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_none_return_top(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_none_return_top(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_none_return_top("called_capability", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_called_capability(&[], &[V::Con("Op", 18, "ReturnTop", vec![])], fault)) == V::Opt(None))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_none_return_top(fault: Fault) -> bool {
-    V::Bool(op_called_capability(&[], &[V::Con("Op", 18, "ReturnTop", vec![])], fault) == V::Opt(None)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_none_return_top(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_narrow_call(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_narrow_call(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_narrow_call("called_capability", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_called_capability(&[], &[V::Con("Op", 16, "CallU8", vec![V::Fixed(F::U8, 255i128)])], fault)) == V::Opt(Some(Box::new(V::Fixed(F::U16, 255i128)))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_narrow_call(fault: Fault) -> bool {
-    V::Bool(op_called_capability(&[], &[V::Con("Op", 16, "CallU8", vec![V::Fixed(F::U8, 255i128)])], fault) == V::Opt(Some(Box::new(V::Fixed(F::U16, 255i128))))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_narrow_call(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_wide_call(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_wide_call(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_wide_call("called_capability", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_called_capability(&[], &[V::Con("Op", 17, "CallU16", vec![V::Fixed(F::U16, 256i128)])], fault)) == V::Opt(Some(Box::new(V::Fixed(F::U16, 256i128)))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_wide_call(fault: Fault) -> bool {
-    V::Bool(op_called_capability(&[], &[V::Con("Op", 17, "CallU16", vec![V::Fixed(F::U16, 256i128)])], fault) == V::Opt(Some(Box::new(V::Fixed(F::U16, 256i128))))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_wide_call(fault, ::std::option::Option::None, &completed).truthy()
 }
 
 const CLAIM_U8_WIDEN_ROUNDTRIP_NAMES: &[&str] = &["id"];
@@ -2386,80 +2859,232 @@ fn neg_tab_call_u16(fault: Fault) -> Verdict {
     tab_call_u16(fault).0
 }
 
-fn neg_ex_none_halt(fault: Fault) -> Verdict {
-    example_verdict(example_none_halt(fault))
+fn neg_ex_none_halt(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_none_halt(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_none_nop(fault: Fault) -> Verdict {
-    example_verdict(example_none_nop(fault))
+fn neg_ex_none_nop(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_none_nop(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_none_push_false(fault: Fault) -> Verdict {
-    example_verdict(example_none_push_false(fault))
+fn neg_ex_none_push_false(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_none_push_false(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_none_push_true(fault: Fault) -> Verdict {
-    example_verdict(example_none_push_true(fault))
+fn neg_ex_none_push_true(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_none_push_true(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_none_push_u8(fault: Fault) -> Verdict {
-    example_verdict(example_none_push_u8(fault))
+fn neg_ex_none_push_u8(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_none_push_u8(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_none_push_u16(fault: Fault) -> Verdict {
-    example_verdict(example_none_push_u16(fault))
+fn neg_ex_none_push_u16(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_none_push_u16(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_none_push_u32(fault: Fault) -> Verdict {
-    example_verdict(example_none_push_u32(fault))
+fn neg_ex_none_push_u32(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_none_push_u32(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_none_push_i16(fault: Fault) -> Verdict {
-    example_verdict(example_none_push_i16(fault))
+fn neg_ex_none_push_i16(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_none_push_i16(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_none_push_bytes(fault: Fault) -> Verdict {
-    example_verdict(example_none_push_bytes(fault))
+fn neg_ex_none_push_bytes(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_none_push_bytes(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_none_dup(fault: Fault) -> Verdict {
-    example_verdict(example_none_dup(fault))
+fn neg_ex_none_dup(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_none_dup(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_none_drop(fault: Fault) -> Verdict {
-    example_verdict(example_none_drop(fault))
+fn neg_ex_none_drop(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_none_drop(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_none_swap(fault: Fault) -> Verdict {
-    example_verdict(example_none_swap(fault))
+fn neg_ex_none_swap(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_none_swap(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_none_over(fault: Fault) -> Verdict {
-    example_verdict(example_none_over(fault))
+fn neg_ex_none_over(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_none_over(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_none_jump_s8(fault: Fault) -> Verdict {
-    example_verdict(example_none_jump_s8(fault))
+fn neg_ex_none_jump_s8(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_none_jump_s8(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_none_jump_if_false(fault: Fault) -> Verdict {
-    example_verdict(example_none_jump_if_false(fault))
+fn neg_ex_none_jump_if_false(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_none_jump_if_false(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_none_jump_if_true(fault: Fault) -> Verdict {
-    example_verdict(example_none_jump_if_true(fault))
+fn neg_ex_none_jump_if_true(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_none_jump_if_true(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_none_return_top(fault: Fault) -> Verdict {
-    example_verdict(example_none_return_top(fault))
+fn neg_ex_none_return_top(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_none_return_top(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_narrow_call(fault: Fault) -> Verdict {
-    example_verdict(example_narrow_call(fault))
+fn neg_ex_narrow_call(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_narrow_call(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_wide_call(fault: Fault) -> Verdict {
-    example_verdict(example_wide_call(fault))
+fn neg_ex_wide_call(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_wide_call(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -2534,8 +3159,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         (v, Stats::default(), String::new())
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "example".into(), ..Meta::new("warrant/board_vm_ir/negctl/example/called_capability/flip-result-bit", "negctl", "called_capability", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 19] = [("none_halt", neg_ex_none_halt), ("none_nop", neg_ex_none_nop), ("none_push_false", neg_ex_none_push_false), ("none_push_true", neg_ex_none_push_true), ("none_push_u8", neg_ex_none_push_u8), ("none_push_u16", neg_ex_none_push_u16), ("none_push_u32", neg_ex_none_push_u32), ("none_push_i16", neg_ex_none_push_i16), ("none_push_bytes", neg_ex_none_push_bytes), ("none_dup", neg_ex_none_dup), ("none_drop", neg_ex_none_drop), ("none_swap", neg_ex_none_swap), ("none_over", neg_ex_none_over), ("none_jump_s8", neg_ex_none_jump_s8), ("none_jump_if_false", neg_ex_none_jump_if_false), ("none_jump_if_true", neg_ex_none_jump_if_true), ("none_return_top", neg_ex_none_return_top), ("narrow_call", neg_ex_narrow_call), ("wide_call", neg_ex_wide_call)];
-        let caught: Vec<&str> = attacking("called_capability", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 19] = [("none_halt", neg_ex_none_halt), ("none_nop", neg_ex_none_nop), ("none_push_false", neg_ex_none_push_false), ("none_push_true", neg_ex_none_push_true), ("none_push_u8", neg_ex_none_push_u8), ("none_push_u16", neg_ex_none_push_u16), ("none_push_u32", neg_ex_none_push_u32), ("none_push_i16", neg_ex_none_push_i16), ("none_push_bytes", neg_ex_none_push_bytes), ("none_dup", neg_ex_none_dup), ("none_drop", neg_ex_none_drop), ("none_swap", neg_ex_none_swap), ("none_over", neg_ex_none_over), ("none_jump_s8", neg_ex_none_jump_s8), ("none_jump_if_false", neg_ex_none_jump_if_false), ("none_jump_if_true", neg_ex_none_jump_if_true), ("none_return_top", neg_ex_none_return_top), ("narrow_call", neg_ex_narrow_call), ("wide_call", neg_ex_wide_call)];
+        let caught: Vec<&str> = attacking("called_capability", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("called_capability", Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "table".into(), ..Meta::new("warrant/board_vm_ir/negctl/table/called_capability/flip-result-bit", "negctl", "called_capability", "") }, || {

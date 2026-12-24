@@ -2606,11 +2606,18 @@
         "reason": "serde Phase 0: accept JsonNumber::UInteger in the finite_f64 fixture reader (f64 widening, same rule as Integer)"
       },
       {
+        "path": "code/packages/typescript/test-bootstrap/src/pbt.ts",
+        "historical_blob_oid": "ed9190c3961393d3a75adb54fa3cd3a2b29d521c",
+        "comparison_base_blob_oid": "ed9190c3961393d3a75adb54fa3cd3a2b29d521c",
+        "reviewed_current_blob_oid": "7a9be40ffc4a1d4823021eaef709fbffb1d8dfb7",
+        "reason": "PbtOptions.isCi replaced by revealCounterexamples: property failures redacted unless the caller opts in; assertProperty obeys the sabotage preload"
+      },
+      {
         "path": "code/packages/typescript/dsp-filters/tests/checked-properties.test.ts",
         "historical_blob_oid": "814be9be1251ff767859bfca847ad3da27968956",
         "comparison_base_blob_oid": "814be9be1251ff767859bfca847ad3da27968956",
-        "reviewed_current_blob_oid": "987974f57dfd8f9a4bf841c342babf03916b2127",
-        "reason": "AF-04c1 public DSP campaign ledger assertions"
+        "reviewed_current_blob_oid": "fb96a5b4523039b9caf54757d05ee8d692ba0b1a",
+        "reason": "AF-04c1 public DSP campaign ledger assertions; drop the removed isCi option (redaction is now the default)"
       },
       {
         "path": "code/packages/typescript/test-bootstrap/src/fuzz.ts",
@@ -2630,7 +2637,7 @@
         "path": "code/scripts/validate_dsp_filter_assurance_inventory.py",
         "historical_blob_oid": null,
         "comparison_base_blob_oid": "d209f13418af5fb17b582b7c78989dc5416a84f9",
-        "reviewed_current_blob_oid": "49b4543788e38fa3b9bcc91bac6d8b8003bb7ffc",
+        "reviewed_current_blob_oid": "ac5751f6631a21de72d7d8343dc3611e4545504a",
         "reason": "AF-04c1 committed-HEAD source-drift checker"
       }
     ]

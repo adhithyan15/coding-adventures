@@ -1764,8 +1764,8 @@ proposed in VER13's entry schema form; the text below is the content, not an edi
 | `tcb.warrant.lowering-agrees` | The lowering of VER04y (aggregates, wiring, `DomainBackend`) computes what the Warrant evaluator computes. Added by VER04y (#21626). | a `refine` of a Warrant machine (VER04y) | the agreement argument of VER04w 8.3 extended to aggregates by the differential of VER04y 14 |
 | `gate.isa-model.matches-oracles` | The Rust ISA model agrees with `intel4004-simulator` and `intel4004-gatelevel` on the corpus (PF46 section 10.1) | `refine` | lock-step differential, exhaustive per instruction footprint, sampled elsewhere (#20805) |
 | `gate.rom.latency-zero` | Program memory returns its byte in the same clock as the address, and answers every address. (Split out of `gate.memory.abstraction` for the ROM case.) | `refine` | declared model |
-| `gate.reset.async-controls-state-independent` | The asynchronous controls of every flip-flop are functions of primary inputs only (section 3.5) | `reset`, all sequential | structural check in `hnl-aig` (rejection `HW01`); discharged per netlist |
-| `gate.single-clock-domain` | one clock, rising edge only | all sequential | structural check in `hnl-aig`; discharged per netlist |
+| `gate.reset.async-controls-state-independent` | The asynchronous controls of every flip-flop are functions of primary inputs only (section 3.5) | `reset`, all sequential | structural check, `hw_proof::boundary::check_async_controls` (section 14.9; `hnl-aig` also rejects with `HW01`); checked per netlist (the id stays assumed) |
+| `gate.single-clock-domain` | one clock, rising edge only | all sequential | structural check, `hw_proof::boundary::check_single_clock` (section 14.9); checked per netlist (the id stays assumed) |
 | `tcb.hnl.from-netlist-correct` | `from_netlist` (including the `flatten()` it calls) preserves behaviour | any claim that relates an HNLF file to its HNL source, including composition condition 10 | lock-step differential of the HNLF file against the hierarchical HNL (HNLF section 5.3); a flattening path independent of `flatten()`, when one exists. Partial, rung tested: `hnl-flat-check` (section 14.8) |
 | `tcb.hw-proof.control-faithful` | the control uses the real pipeline (section 7.2 rule 3) | every row | a test: the control path and the claim path share the builder |
 
@@ -2664,6 +2664,101 @@ Readings taken where VER04y 7 is silent, all the conservative choice:
 * The VER04y 7.1 `iface` line and the Warrant labels of 7.5 belong to slice 6b; this slice adds only
   the labels `LABEL_REFINE_SYSTEM` and `LABEL_INIT_SYSTEM`, and `warrant:<hex64>` system ids.
 
+### 14.8 The flattener output check (slice A4, #22227)
+
+`tcb.hnl.from-netlist-correct` stays assumed. Slice A4 adds evidence at rung **tested** and one external vote.
+
+- **`hnl-flat-check`** (new crate) elaborates the hierarchical HNL a second time and compares the result
+  with a given `FlatNetlist`, refusing with a precise reason: source defect, top name, ports, missing or
+  extra cell or flip-flop, wrong kind at an id, crossed net, swapped pins, wrong output bit, symbol
+  mismatch, malformed primitive. It is a separate crate so that `hw-proof` stays free of
+  `gate-netlist-format`. Ports are compared as `(name, width)` lists, never as text.
+  Sabotage controls (dropped cell, extra cell, swapped binding, renamed path, crossed net) each have a
+  test, on both the flat side and the source side, plus single-id sweeps over every cell pin, flip-flop
+  `D`/`CLK`/`R`/`S` and output.
+- **What is independent, and what is shared.** Not shared: any *code* of `flatten` or `from_netlist`
+  (a test scans the sources for their names). The checker builds the instance tree first, derives every
+  name from the instance path against a set of taken names, and resolves each pin's wire by climbing up
+  through the ports its parents connected, where `flatten` pushes scopes down one walk with a counter
+  allocator. `tests/random.rs` holds the two against each other on 400 seeded random hierarchies (up to five module levels, instance depth four,
+  modules instantiated several times, name clashes that need `_1`, `_2` suffixes, reversed
+  bus bits, unconnected outputs, pass-throughs). Shared: the *text of the specification* (a misreading of
+  it would be made twice), the data models, and `CellKind::from_name` / `FlopKind::from_name`, whose
+  correctness falls under `gate.primitives.correct`. The checker is not a validity oracle for the source:
+  the clock and reset rules of HNLF 5.1 step 8 are not checked on it, but `check` ends with
+  `FlatNetlist::validate`, so an `Ok` is a valid flattening (a source that breaks the rules can only
+  match a flat file that `validate` refuses).
+- **`ingot4-proofs check-flatten`** runs it on every flattened netlist the receipts cite. Those netlists
+  are built in memory (no HNLF file is committed), so the verb rebuilds the hierarchical source of each,
+  checks it, and binds the `netlist hnlf-sha256:` citations of every file in its `receipts/` (claim and
+  mutation lines, including the frame claims, the mutation audit and the boundary rows of section 14.9, which
+  carry no `module-sha`) to the checked identities. 13
+  netlists are checked and 160 citations bound, with 8 more on the derived netlists below. **How much hierarchy that exercises:** only the two CPU tops
+  have any (one level deep, 670 and 718 primitives below a module instance); the eleven blocks are written
+  flat, so for them the flattener has nothing to rename or bind. The report prints the count per netlist.
+  The two `*_dbg_cut` netlists come from `cpu_dbg::dbg_cut`, not from `flatten()`: each is recomputed as
+  `dbg_cut` of the checked top and accepted as one exact `(identity, module)` pair (a receipt that cites
+  any other identity under a `*_dbg_cut` name is refused); `dbg_cut` itself is not covered.
+- **`hnl-flat-votes`** (new program, pattern of `hnl-verilog-votes`) writes the hierarchical HNL as
+  hierarchical Verilog and the flat netlist through `hnl-verilog`, and has Yosys flatten the first and
+  compare (`equiv_make`, `equiv_simple`, `equiv_induct`) with flip-flops paired by flat name. Result:
+  Yosys reports equivalent on 15 of 15 designs and rejects 72 of 72 mutants (six classes, two on
+  flip-flops). Records are committed; CI checks their binding fields (identity, hashes of the Verilog
+  and scripts including every mutant's) without Yosys. The vote is external and raises no rung.
+  *Independent:* the hierarchical writer and Yosys's own flattening. *Not independent:* the plan takes the
+  flip-flop order and paths from `hnl-flat-check`'s elaboration. *Not covered by the vote:* symbol names
+  (only `hnl-flat-check` compares them).
+- **Ties between the two.** The vote's netlists are built by the vote's own constructors. A test in each
+  of `ingot4-proofs` and `hnl-flat-votes` reads the other's committed files (records, receipts), so that
+  neither side can drift alone; the build tool cannot declare such a cross-package input.
+- **What this does not do.** The checker and the flattener read the same specification, so agreement is
+  a differential test, not a discharge of either. Per-netlist: it says nothing about a netlist it was
+  not run on.
+
+### 14.9 The physical boundary: structural clock and reset claims (A5, #22228)
+
+`gate.single-clock-domain` and `gate.reset.async-controls-state-independent` (section 9.2) were *declared*. They are now
+**checked per netlist**: `hw_proof::boundary` (`check_single_clock`, `check_async_controls`, `check_boundary`) decides them on
+the flat netlist, with no chip names in it (the chip supplies the port names of its clock and reset). The 9.2 plan said
+"a structural check in `hnl-aig`"; it lives in `hw-proof` instead, so that it is an independent second check of the HNLF
+validator and `hnl-aig`'s import (which already refuse a second clock, the clock as data and a state-dependent control) and so that a
+chip inherits it without a new crate.
+
+* **Single clock.** Every flop's `CLK` pin is the one-bit input port named as the clock, and nothing else reads that net. A gated
+  clock, a second clock input, a flop-driven (ripple) clock, a constant clock and the clock used as data are each refused with a
+  typed reason. Rising edge only is a property of HNLF, which has no other flop.
+* **Asynchronous controls.** Every `R` and `S` pin is the named reset input itself, a constant, or a chain of single-input `BUF`/`NOT`
+  cells that ends at one of those (the polarity of the chain is tracked inside the walk and not reported). Any cell with two or more
+  inputs on the path is refused, even when every input is the reset: `AND(rst, NOT rst)` is a function of the reset alone and still a
+  glitch generator, so it is not a reset (`AsyncNotAChain`). A flop in the cone (`AsyncFromFlop`) and any other input
+  (`AsyncFromOtherInput`) are refused with their own reasons. This is *stricter* than HNLF validation and `hnl-aig`, which accept a
+  control that depends on any non-clock input: a data input that can pulse a reset is a glitch hazard the cut model does not see.
+  `check_boundary` also refuses one port named as both clock and reset (`ClockIsReset`), and refuses a flop whose `R`/`S` pins do not
+  match its kind, or a cell with the wrong number of inputs, as `Malformed`.
+* **Evidence.** `ingot4-proofs` runs the check on the fifteen netlists its two receipts cite (eleven blocks, two CPUs, two
+  state-cut CPUs) and writes `receipts/boundary.txt` (`gen-boundary`; `check-boundary` regenerates it byte for byte and requires
+  the checked set of `hnlf-sha256` ids to equal the cited set). `check-flatten` (section 14.8) reads this
+  receipt too, so its rows are bound to checked flattenings like every other citation. Rows are `method structural`, rung `checked`, one per netlist and
+  claim, each with `label assumes-the-boundary-checker`. Vacuity is per claim: the clock row is vacuous iff the netlist has no flop
+  (the two state-cut CPUs and the three combinational blocks), the async row iff it has no `R` or `S` pin (a netlist of plain `DFF`s
+  is vacuous there only). Measured by reading the netlist cells directly: every flop of every real netlist is a `DFF_R` whose `R` pin
+  is the `rst` input id itself (113 flops in `cpu-w8`, 129 in `cpu-w12`), so the real receipts do not exercise the `BUF`/`NOT` chain
+  case.
+* **What the rung word means here.** `checked` on a boundary row is used in a *structural* sense, not the sense of section 2.4:
+  a total, deterministic decision by our own (uncertified) structural checker; no certificate and no independent checker; trust rests on `hw_proof::boundary` and its sabotage tests. The residual trust is the new assumption `tcb.hw-proof.boundary-check-correct`
+  (`code/assumptions/ingot4-ids.proposed.json`), discharged later by an independent second implementation or a Yosys/ABC vote on
+  the same two structural claims. It is the same kind of statement as the proof rows' "assumes the encoder and the checker".
+* **What it is not.** It is not a row of `evidence/hw-claims.json`: the reader's kind and minimum-assumption tables are closed, so the
+  manifest still lists both ids among each sequential row's open assumptions, and `ca-assurance-report` is unchanged. Teaching the
+  reader a `structural` kind that discharges them is follow-up work. The rung is about the *netlist value*; the clock tree, skew,
+  reset timing and the wrapper's reset synchroniser (hand-written Verilog, tested only) are the physical boundary and stay declared.
+* **`gate.rom.latency-zero`** stays a declared floor. The demo-board condition is written into its record
+  (`code/assumptions/ingot4-ids.proposed.json`): the board presents the byte for the address, then drives `clk`, holds the byte over the
+  edge and answers every address. It is documented, not enforced; it closes when board firmware enforces it.
+* **Timing.** No static-timing or slew evidence is committed. A Tiny Tapeout GDS run of `tt_um_ingot4` (sky130A, OpenLane 2, OpenROAD) reported
+  no setup and no hold violation, but a `Max Slew violations` warning in the ss and tt corners (see `ingot4-proofs/README.md`);
+  that belongs to the wrapper slice, not to this section.
+
 ## 15. Amendments to other specifications
 
 Proposals; made by the PRs that implement the corresponding slices. The review amendments to *this* document are listed in section 14.1.
@@ -2695,53 +2790,3 @@ Proposals; made by the PRs that implement the corresponding slices. The review a
 | [VOS31](VOS31-host-model-sat.md) | The pipeline copied: controls, committed-field rule, `gen`/`check`, labels, findings. |
 | [PF46](PF46-nibble-4-cpu.md) | The chip of the worked example. |
 | [gate-netlist-format](gate-netlist-format.md), [hardware-vm](hardware-vm.md) | The input format and the cycle simulator whose semantics section 3.5 fixes. |
-
-### 14.8 The flattener output check (slice A4, #22227)
-
-`tcb.hnl.from-netlist-correct` stays assumed. Slice A4 adds evidence at rung **tested** and one external vote.
-
-- **`hnl-flat-check`** (new crate) elaborates the hierarchical HNL a second time and compares the result
-  with a given `FlatNetlist`, refusing with a precise reason: source defect, top name, ports, missing or
-  extra cell or flip-flop, wrong kind at an id, crossed net, swapped pins, wrong output bit, symbol
-  mismatch, malformed primitive. It is a separate crate so that `hw-proof` stays free of
-  `gate-netlist-format`. Ports are compared as `(name, width)` lists, never as text.
-  Sabotage controls (dropped cell, extra cell, swapped binding, renamed path, crossed net) each have a
-  test, on both the flat side and the source side, plus single-id sweeps over every cell pin, flip-flop
-  `D`/`CLK`/`R`/`S` and output.
-- **What is independent, and what is shared.** Not shared: any *code* of `flatten` or `from_netlist`
-  (a test scans the sources for their names). The checker builds the instance tree first, derives every
-  name from the instance path against a set of taken names, and resolves each pin's wire by climbing up
-  through the ports its parents connected, where `flatten` pushes scopes down one walk with a counter
-  allocator. `tests/random.rs` holds the two against each other on 400 seeded random hierarchies (up to five module levels, instance depth four,
-  modules instantiated several times, name clashes that need `_1`, `_2` suffixes, reversed
-  bus bits, unconnected outputs, pass-throughs). Shared: the *text of the specification* (a misreading of
-  it would be made twice), the data models, and `CellKind::from_name` / `FlopKind::from_name`, whose
-  correctness falls under `gate.primitives.correct`. The checker is not a validity oracle for the source:
-  the clock and reset rules of HNLF 5.1 step 8 are not checked on it, but `check` ends with
-  `FlatNetlist::validate`, so an `Ok` is a valid flattening (a source that breaks the rules can only
-  match a flat file that `validate` refuses).
-- **`ingot4-proofs check-flatten`** runs it on every flattened netlist the receipts cite. Those netlists
-  are built in memory (no HNLF file is committed), so the verb rebuilds the hierarchical source of each,
-  checks it, and binds the `netlist hnlf-sha256:` citations of every file in its `receipts/` (claim and
-  mutation lines, including the frame claims and the mutation audit) to the checked identities. 13
-  netlists are checked and 134 citations bound. **How much hierarchy that exercises:** only the two CPU tops
-  have any (one level deep, 670 and 718 primitives below a module instance); the eleven blocks are written
-  flat, so for them the flattener has nothing to rename or bind. The report prints the count per netlist.
-  The two `*_dbg_cut` netlists come from `cpu_dbg::dbg_cut`, not from `flatten()`: each is recomputed as
-  `dbg_cut` of the checked top and accepted as one exact `(identity, module)` pair (a receipt that cites
-  any other identity under a `*_dbg_cut` name is refused); `dbg_cut` itself is not covered.
-- **`hnl-flat-votes`** (new program, pattern of `hnl-verilog-votes`) writes the hierarchical HNL as
-  hierarchical Verilog and the flat netlist through `hnl-verilog`, and has Yosys flatten the first and
-  compare (`equiv_make`, `equiv_simple`, `equiv_induct`) with flip-flops paired by flat name. Result:
-  Yosys reports equivalent on 15 of 15 designs and rejects 72 of 72 mutants (six classes, two on
-  flip-flops). Records are committed; CI checks their binding fields (identity, hashes of the Verilog
-  and scripts including every mutant's) without Yosys. The vote is external and raises no rung.
-  *Independent:* the hierarchical writer and Yosys's own flattening. *Not independent:* the plan takes the
-  flip-flop order and paths from `hnl-flat-check`'s elaboration. *Not covered by the vote:* symbol names
-  (only `hnl-flat-check` compares them).
-- **Ties between the two.** The vote's netlists are built by the vote's own constructors. A test in each
-  of `ingot4-proofs` and `hnl-flat-votes` reads the other's committed files (records, receipts), so that
-  neither side can drift alone; the build tool cannot declare such a cross-package input.
-- **What this does not do.** The checker and the flattener read the same specification, so agreement is
-  a differential test, not a discharge of either. Per-netlist: it says nothing about a netlist it was
-  not run on.

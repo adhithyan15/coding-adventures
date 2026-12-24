@@ -879,7 +879,8 @@ fn plain_relative_path(path: &str) -> bool {
 
 impl EvidenceBindingFile {
     /// Pin the file's `spec` and `output` to the package directory `package`
-    /// (the `<package>` argument): `spec` must be `code/specs/<package>.warrant`
+    /// (the `<package>` argument): `spec` must be `code/specs/<package>.warrant`,
+    /// or the contract `code/specs/contracts/<package>/<package>.warrant`,
     /// and `output` a single `.rs` file directly under
     /// `code/packages/rust/<package>/tests/generated/`.  A bindings file can
     /// therefore not make the generator read some other document or write
@@ -903,8 +904,12 @@ impl EvidenceBindingFile {
             ));
         }
         let want_spec = format!("code/specs/{package}.warrant");
-        if self.spec != want_spec {
-            return Err(format!("spec `{}` must be `{want_spec}`", self.spec));
+        let want_contract = format!("code/specs/contracts/{package}/{package}.warrant");
+        if self.spec != want_spec && self.spec != want_contract {
+            return Err(format!(
+                "spec `{}` must be `{want_spec}` or `{want_contract}`",
+                self.spec
+            ));
         }
         let dir = format!("code/packages/rust/{package}/tests/generated/");
         match self.output.strip_prefix(&dir) {

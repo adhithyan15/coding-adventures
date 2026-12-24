@@ -15,6 +15,7 @@
 import nodeTest from "node:test";
 import { formatTitle, templateRows } from "./each.js";
 import { fn, spyOn, vi } from "./mock.js";
+import { guardDescribeBody, guardHookBody, guardTestBody, neverPass } from "./sabotage.js";
 
 export { fn, spyOn, vi };
 export type { Mock, MockFn, MockState, MockResult, AnyFunction } from "./mock.js";
@@ -38,8 +39,30 @@ function normalise(a?: Body | TestOptions, b?: Body | Third): [TestOptions, Body
   return [a ?? {}, b as Body | undefined];
 }
 
-function invoke(base: Base, name: string, a?: Body | TestOptions, b?: Body | Third): void {
-  const [opts, body] = normalise(a, b);
+/** Whether a definition is a group (`describe`) or a single test (`it`, `test`). */
+type Kind = "suite" | "test";
+
+/** In normal mode the body is untouched; under `never-pass` see sabotage.ts. */
+function guard(kind: Kind, body: Body | undefined, optedOut: boolean): Body | undefined {
+  if (!neverPass()) return body;
+  if (kind === "suite") return body && (guardDescribeBody(body, optedOut) as Body);
+  // A test without a body passes in node:test; give it one so it gets reported.
+  return guardTestBody(body ?? (() => {}), optedOut) as Body;
+}
+
+/** node:test treats any `todo`/`skip` value but these two as set. */
+const isSet = (flag: unknown): boolean => flag !== undefined && flag !== false;
+
+function invoke(
+  kind: Kind,
+  base: Base,
+  name: string,
+  a?: Body | TestOptions,
+  b?: Body | Third,
+  declaredOut = false, // defined through `.skip` or `.todo`
+): void {
+  const [opts, given] = normalise(a, b);
+  const body = guard(kind, given, declaredOut || isSet(opts.todo) || isSet(opts.skip));
   if (body === undefined) base(name, opts);
   else base(name, opts, body);
 }
@@ -63,11 +86,11 @@ export interface Definer {
   };
 }
 
-function wrap(node: Base & { skip: Base; only: Base; todo: Base }): Definer {
-  const define = ((name, a, b) => invoke(node, name, a, b)) as Definer;
-  define.skip = (name, a, b) => invoke(node.skip, name, a, b);
-  define.only = (name, a, b) => invoke(node.only, name, a, b);
-  define.todo = (name, a, b) => invoke(node.todo, name, a, b);
+function wrap(kind: Kind, node: Base & { skip: Base; only: Base; todo: Base }): Definer {
+  const define = ((name, a, b) => invoke(kind, node, name, a, b)) as Definer;
+  define.skip = (name, a, b) => invoke(kind, node.skip, name, a, b, true);
+  define.only = (name, a, b) => invoke(kind, node.only, name, a, b);
+  define.todo = (name, a, b) => invoke(kind, node.todo, name, a, b, true);
   define.skipIf = (cond) => (cond ? define.skip : define);
   define.runIf = (cond) => (cond ? define : define.skip);
   define.each = ((tableOrStrings: readonly unknown[] | TemplateStringsArray, ...values: unknown[]): EachFn => {
@@ -78,19 +101,29 @@ function wrap(node: Base & { skip: Base; only: Base; todo: Base }): Definer {
     return (name, body, third) => {
       rows.forEach((row, i) => {
         const args = Array.isArray(row) ? row : [row];
-        invoke(node, formatTitle(name, row, i), () => body(...args), third);
+        invoke(kind, node, formatTitle(name, row, i), () => body(...args), third);
       });
     };
   }) as Definer["each"];
   return define;
 }
 
-export const describe: Definer = wrap(nodeTest.describe as unknown as Parameters<typeof wrap>[0]);
-export const it: Definer = wrap(nodeTest.it as unknown as Parameters<typeof wrap>[0]);
-export const test: Definer = wrap(nodeTest.test as unknown as Parameters<typeof wrap>[0]);
-export const beforeEach = nodeTest.beforeEach;
-export const afterEach = nodeTest.afterEach;
-export const before = nodeTest.before;
-export const after = nodeTest.after;
-export const beforeAll = nodeTest.before;
-export const afterAll = nodeTest.after;
+export const describe: Definer = wrap("suite", nodeTest.describe as unknown as Parameters<typeof wrap>[1]);
+export const it: Definer = wrap("test", nodeTest.it as unknown as Parameters<typeof wrap>[1]);
+export const test: Definer = wrap("test", nodeTest.test as unknown as Parameters<typeof wrap>[1]);
+// Hooks go straight to node:test in normal mode.  Under `never-pass` the body is
+// wrapped so that an assertion used as a setup check does not fail every test
+// beside it.  The mode is asked at registration, not at import.
+function hook<H extends (fn: () => void | Promise<void>) => void>(register: H): H {
+  const registerWith = register as unknown as (...args: unknown[]) => void;
+  const wrapped = (body: Body, ...rest: unknown[]): void =>
+    registerWith(neverPass() ? guardHookBody(body) : body, ...rest);
+  return wrapped as unknown as H;
+}
+
+export const beforeEach = hook(nodeTest.beforeEach);
+export const afterEach = hook(nodeTest.afterEach);
+export const before = hook(nodeTest.before);
+export const after = hook(nodeTest.after);
+export const beforeAll = before;
+export const afterAll = after;

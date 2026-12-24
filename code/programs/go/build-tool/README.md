@@ -320,6 +320,19 @@ PATH the tool falls back to killing only the shell, so descendants may linger
 (the wait for their pipes is still bounded). See
 `code/specs/12-build-system.md`, "Per-Command Timeout".
 
+### .NET coverage not collected
+
+A .NET package can fail coverlet's threshold with every test passing because
+vstest killed the test host before coverlet.msbuild wrote its hits file at
+exit. Every module then reads 0%. When a FAILED package's last coverlet
+module table reads 0% line and 0% method in every row (or coverlet logged
+`Hits file … not found`), the report prints a `COVERAGE NOT COLLECTED: …`
+line under its `--- FAILED:` header. Under GitHub Actions it also writes an
+`::error title=.NET coverage not collected::` annotation. This is a diagnosis
+only: the package still fails. CI raises `VSTEST_TESTHOST_SHUTDOWN_TIMEOUT`
+to make the race rare; see
+`lessons.d/coverlet-msbuild-flushes-hits-at-process-exit-and-vstest-s-shutdown-timeout.md`.
+
 ### Kiln legacy graph export
 
 `-emit-kiln-graph out.json` hands the repository's language knowledge to Kiln
@@ -744,6 +757,8 @@ below.
 
 The Go build-tool hash for `rust/warrant-grammar` also inventories the direct
 files read by its Warrant evidence tests: top-level `code/specs/*.warrant`,
+every `.warrant` under `code/specs/contracts/` (links there are refused, and any
+changed path under that directory selects the package),
 each immediate Rust package's `evidence.bindings`, and direct `.rs` files in
 the `tests/generated` directory of bound packages. It hashes the four exact
 recursive Warrant grammar/profile/vector trees and the BVMS-43/IR table files

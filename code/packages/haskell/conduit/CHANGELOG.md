@@ -4,6 +4,12 @@
 
 ### Fixed
 
+- `tools\run-tests.ps1` also drops every Cygwin directory (one holding
+  `cygwin1.dll`) from the Cabal process's PATH. CI's OCaml bootstrap puts
+  opam's Cygwin `bin` on PATH for every later step, and Cygwin's `sh.exe`
+  misreads the MSYS-style `/D/a/...` paths Cabal gives configure scripts.
+  The MSYS `sh` from Git for Windows (or GHCup's MSYS2) is used instead.
+
 - Windows now builds `conduit-capi` and runs the Cabal tests through
   `tools\run-tests.ps1` instead of skipping. The script stages the MSVC DLL and
   import library so GHC's MinGW-style link does not pick the static library.
