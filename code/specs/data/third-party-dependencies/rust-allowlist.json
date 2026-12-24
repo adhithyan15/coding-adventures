@@ -38,10 +38,13 @@
     "rayon",
     "rcgen",
     "regex",
+    "regex-automata",
+    "regex-syntax",
     "rfd",
     "ring",
     "rumqttc",
     "rusqlite",
+    "rustix",
     "rustls",
     "serde",
     "serde_json",
@@ -72,5 +75,10 @@
     "windows-sys",
     "zeroize",
     "zstd"
-  ]
+  ],
+  "approval_reasons": {
+    "regex-automata": "Benchmark baseline (PikeVM and lazy DFA) in safex-bench, an unpublished harness.",
+    "regex-syntax": "Dev-dependency of safex-lang: its tests use it as an oracle for the generated Unicode tables and the grammar's token patterns.",
+    "rustix": "Safe syscall wrappers for open, openat, statat and fstat in the safex-module-dir module loader (Unix only)."
+  }
 }
