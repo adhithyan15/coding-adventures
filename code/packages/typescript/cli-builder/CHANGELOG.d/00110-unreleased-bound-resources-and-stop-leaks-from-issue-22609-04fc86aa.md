@@ -1,0 +1,27 @@
+## Unreleased - bound resources and stop leaks from issue 22609
+
+### Security
+
+- Spec size, depth, counts and string lengths are limited, and so are the
+  number and length of arguments (CWE-400, CWE-674). Over a limit is a
+  `SpecLimitError`, or `ParseErrors` of type `argv_limit_exceeded`.
+- "Did you mean?" does a bounded amount of work, and at most 16 errors are
+  reported (`ParseErrors.truncated`).
+- Error messages no longer contain typed values (CWE-209); they are in the new
+  `ParseError.value`. Unknown flag and command names are quoted and escaped.
+- Spec strings with control, text-direction or zero-width characters are
+  refused at load, and help and version output are escaped (CWE-150).
+- The built-in help and version flag definitions are frozen.
+
+### Changed
+
+- The core takes spec text and an injected `pathKind` (P28). New `src/core.ts`
+  links no host access; the package root keeps the path-taking `Parser`,
+  `SpecLoader`, `PositionalResolver`, `coerceValue` and `validateSpec`.
+- `required_capabilities.json` names `src/node.host.ts` as the one reader.
+
+### May refuse what was accepted before
+
+- A spec over a limit, or with a newline or other control character in any
+  string but a `default`.
+- More than 4096 arguments, or one above 32768 bytes (raise with `limits`).
