@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use embeddable_tcp_server::{EmbeddableTcpServer, EmbeddableTcpServerOptions, TcpMailboxFrame};
 use generic_job_protocol::{JobRequest, JobResult};
-use http1::{parse_request_head, Http1ParseError};
+use http1::{parse_request_head, Http1ParseError, ParsedRequestHead};
 use http_core::{BodyKind, Header, RequestHead};
 pub use tcp_runtime::ConnectionPolicy;
 use tcp_runtime::{
@@ -200,8 +200,10 @@ pub struct HttpConnectionState {
     buffer: Vec<u8>,
     limits: HttpServerLimits,
     policy: HttpPolicy,
-    /// The head of the request now arriving has passed the policy.
-    head_accepted: bool,
+    /// The head of the request now arriving, once it has passed the policy.
+    /// It is kept so that a body arriving a byte at a time does not have the
+    /// head read and judged again for every byte.
+    accepted: Option<ParsedRequestHead>,
     /// The connection is being closed: ignore anything else.
     closing: bool,
 }
@@ -240,7 +242,7 @@ impl HttpConnectionState {
     pub fn with_policy(options: &HttpServerOptions, policy: HttpPolicy) -> Self {
         Self {
             policy,
-            head_accepted: false,
+            accepted: None,
             closing: false,
             buffer: Vec::new(),
             limits: HttpServerLimits {
@@ -304,58 +306,59 @@ impl HttpConnectionState {
     }
 
     fn pop_request(&mut self, connection: TcpConnectionInfo) -> Result<Popped, HttpServerError> {
-        if self.buffer.len() > self.limits.max_request_head_bytes
-            && !contains_head_terminator(&self.buffer)
-        {
-            return Err(HttpServerError::RequestHeadTooLarge);
-        }
-
-        let parsed = match parse_request_head(&self.buffer) {
-            Ok(parsed) => parsed,
-            Err(Http1ParseError::IncompleteHead) => return Ok(Popped::Wait { send: b"" }),
-            Err(error) => return Err(error.into()),
-        };
-
-        if parsed.body_offset > self.limits.max_request_head_bytes {
-            return Err(HttpServerError::RequestHeadTooLarge);
-        }
-        if self.policy.strict_framing {
-            check_framing(&self.buffer[..parsed.body_offset], &parsed.head)?;
-        }
-
-        let body_len = match parsed.body_kind {
-            BodyKind::None => 0,
-            BodyKind::ContentLength(length) => length,
-            BodyKind::Chunked => return Err(HttpServerError::UnsupportedChunkedRequestBody),
-            BodyKind::UntilEof => return Err(HttpServerError::UnsupportedUntilEofRequestBody),
-        };
-        if body_len > self.limits.max_request_body_bytes {
-            return Err(HttpServerError::RequestBodyTooLarge);
-        }
-        if self.policy.strict_framing {
-            check_host(&parsed.head)?;
-        }
-
         let mut send: &'static [u8] = b"";
-        if !self.head_accepted {
-            if let Some(check) = &self.policy.head_check {
-                if let Some(refusal) = check(&connection, &parsed.head) {
-                    return Ok(Popped::Refused(refusal));
+        let parsed = match self.accepted.take() {
+            Some(parsed) => parsed,
+            None => {
+                if self.buffer.len() > self.limits.max_request_head_bytes
+                    && !contains_head_terminator(&self.buffer)
+                {
+                    return Err(HttpServerError::RequestHeadTooLarge);
                 }
-            }
-            self.head_accepted = true;
-            let expects = parsed
-                .head
-                .header("Expect")
-                .is_some_and(|value| value.eq_ignore_ascii_case("100-continue"));
-            let version = (parsed.head.version.major, parsed.head.version.minor);
-            if self.policy.expect_continue && expects && version == (1, 1) && body_len > 0 {
-                send = b"HTTP/1.1 100 Continue\r\n\r\n";
-            }
-        }
 
-        let required = parsed.body_offset + body_len;
+                let parsed = match parse_request_head(&self.buffer) {
+                    Ok(parsed) => parsed,
+                    Err(Http1ParseError::IncompleteHead) => {
+                        return Ok(Popped::Wait { send: b"" })
+                    }
+                    Err(error) => return Err(error.into()),
+                };
+
+                if parsed.body_offset > self.limits.max_request_head_bytes {
+                    return Err(HttpServerError::RequestHeadTooLarge);
+                }
+                if self.policy.strict_framing {
+                    check_framing(&self.buffer[..parsed.body_offset], &parsed.head)?;
+                }
+
+                let body_len = body_length(&parsed.body_kind)?;
+                if body_len > self.limits.max_request_body_bytes {
+                    return Err(HttpServerError::RequestBodyTooLarge);
+                }
+                if self.policy.strict_framing {
+                    check_host(&parsed.head)?;
+                }
+
+                if let Some(check) = &self.policy.head_check {
+                    if let Some(refusal) = check(&connection, &parsed.head) {
+                        return Ok(Popped::Refused(refusal));
+                    }
+                }
+                let expects = parsed
+                    .head
+                    .header("Expect")
+                    .is_some_and(|value| value.eq_ignore_ascii_case("100-continue"));
+                let version = (parsed.head.version.major, parsed.head.version.minor);
+                if self.policy.expect_continue && expects && version == (1, 1) && body_len > 0 {
+                    send = b"HTTP/1.1 100 Continue\r\n\r\n";
+                }
+                parsed
+            }
+        };
+
+        let required = parsed.body_offset + body_length(&parsed.body_kind)?;
         if self.buffer.len() < required {
+            self.accepted = Some(parsed);
             return Ok(Popped::Wait { send });
         }
 
@@ -363,12 +366,20 @@ impl HttpConnectionState {
         // and it is dropped here by not being returned.
         let body = self.buffer[parsed.body_offset..required].to_vec();
         self.buffer.drain(..required);
-        self.head_accepted = false;
         Ok(Popped::Request(HttpRequest {
             connection,
             head: parsed.head,
             body,
         }))
+    }
+}
+
+fn body_length(kind: &BodyKind) -> Result<usize, HttpServerError> {
+    match kind {
+        BodyKind::None => Ok(0),
+        BodyKind::ContentLength(length) => Ok(*length),
+        BodyKind::Chunked => Err(HttpServerError::UnsupportedChunkedRequestBody),
+        BodyKind::UntilEof => Err(HttpServerError::UnsupportedUntilEofRequestBody),
     }
 }
 
@@ -1663,6 +1674,22 @@ mod policy_tests {
     fn an_oversized_body_is_called_that_before_the_host_is_judged() {
         let head = "POST / HTTP/1.1\r\nContent-Length: 999999999\r\n\r\n";
         assert!(run(strict(), &[head]).0.contains("too large"));
+    }
+
+    #[test]
+    fn the_head_is_judged_once_however_the_body_arrives() {
+        let checks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = Arc::clone(&checks);
+        let policy = HttpPolicy {
+            head_check: Some(Arc::new(move |_, _| {
+                count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                None
+            })),
+            ..strict()
+        };
+        let head = "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 4\r\n\r\n";
+        assert_eq!(run(policy, &[head, "b", "o", "d", "y"]).1, 1);
+        assert_eq!(checks.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 
     #[test]
