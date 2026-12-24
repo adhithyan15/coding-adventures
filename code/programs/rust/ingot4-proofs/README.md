@@ -524,6 +524,7 @@ run, in this order and from this directory, exactly what `BUILD` runs:
 ```bash
 cargo run --locked --release -q -- check            # re-proves; receipts/blocks.txt byte for byte
 cargo run --locked --release -q -- check-cpu        # re-proves; receipts/cpu.txt byte for byte
+cargo run --locked --release -q -- check-flatten    # flattener output check (hnl-flat-check), rung tested
 cargo run --locked --release -q -- check-evidence   # the manifest is the translation of those two files
 cargo run --locked -q --manifest-path ../../../packages/rust/Cargo.toml -p coding_adventures_ca_assurance_report -- \
   --check-hw-claims evidence/hw-claims.json --repo-root ../../../.. --package-dir . \
@@ -761,3 +762,23 @@ cargo test --locked --release     # about 3 s of tests, plus the 4004 oracle swe
 cargo clippy --locked --all-targets -- -D warnings
 cargo run --locked --release -- check
 ```
+
+## `check-flatten`: the flattener output check (A4, #22227)
+
+The flat netlists the receipts cite are built in memory by `from_netlist`, which calls `flatten()`. That
+is the open assumption `tcb.hnl.from-netlist-correct`. `check-flatten` rebuilds the hierarchical source of
+each, runs `hnl-flat-check` (its own elaboration, no call to `flatten()`; checks instance paths, cell for
+cell correspondence, port bindings and top ports) and binds every `netlist hnlf-sha256:` citation in all five
+files of `receipts/` (`claim` and `mutation` lines) to a checked identity. The rung is tested; the assumption stays open. The Yosys vote on the same
+flattener is `hnl-flat-votes`.
+
+* **13 netlists are checked.** Only 2 of them have any hierarchy (the CPU tops, one level deep); the
+  eleven blocks are written flat, so for them the check confirms the converter's numbering and naming
+  but gives the flattener nothing to rename or bind. The report line of each netlist prints the number
+  of primitives below a module instance. Deeper hierarchies are exercised by `hnl-flat-check`'s
+  randomized differential test, not by these netlists.
+* **The two `*_dbg_cut` netlists are not flattened and not checked as flattenings.** They are
+  recomputed as `dbg_cut` of the checked tops and accepted as exactly two `(identity, module)` pairs;
+  `dbg_cut` itself is covered by its own tests only.
+* **Tie to the Yosys vote.** `tests/flatten.rs` reads `../hnl-flat-votes/results/*.json`; the twin test
+  in that program reads `receipts/blocks.txt` and `receipts/cpu.txt` here. Neither side can drift alone.
