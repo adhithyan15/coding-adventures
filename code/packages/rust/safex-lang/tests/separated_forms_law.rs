@@ -278,7 +278,9 @@ impl Law {
         if words(item).contains("") {
             return;
         }
-        if separator.len() % item.len() == 0 && separator.chunks(item.len()).all(|c| c == item) {
+        if separator.len().is_multiple_of(item.len())
+            && separator.chunks(item.len()).all(|c| c == item)
+        {
             return;
         }
         // `"a", at most 3 of "a"`: a run of the item's own characters is more

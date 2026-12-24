@@ -745,9 +745,12 @@ the lists that split one way (and are judged) which are refused:
 | `R of (X, S), X` | 0% (0 of 1,245) |
 | `X, S, X, R of (S, X)` | 0% (0 of 568) |
 | `X, R of (S, X), S` | 29% (293 of 1,016) |
-| `R of (X, S), X, S` | 26% (262 of 1,024) |
+| `R of (X, S), X, S` | 43% (398 of 922) |
 | `S, R of (X, S), X` | 30% (307 of 1,030) |
-| `S, X, R of (S, X)` | 24% (245 of 1,014) |
+| `S, X, R of (S, X)` | 43% (405 of 942) |
+
+A refusal whose shortest witness is longer than the brute force writes out (up
+to about one case in eleven) is not counted either way.
 
 Text written beside the list adds readings. In a second brute force, of the
 2,581 lists that split one way: `"<", X, any number of (S, X), ">"` had 104
