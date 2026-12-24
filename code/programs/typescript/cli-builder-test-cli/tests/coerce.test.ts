@@ -26,7 +26,7 @@
 
 import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { fileURLToPath } from "node:url";
-import { coerceValue } from "@coding-adventures/cli-builder/src/positional-resolver.js";
+import { coerceValue } from "@coding-adventures/cli-builder/src/api.host.js";
 
 // ---------------------------------------------------------------------------
 // Test helpers

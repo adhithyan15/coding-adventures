@@ -38,8 +38,7 @@
  * @module positional-resolver
  */
 
-import { statSync } from "fs";
-import type { ArgDef } from "./types.js";
+import type { ArgDef, PathKind, PathKindFn } from "./types.js";
 import type { ParseError } from "./errors.js";
 
 // ---------------------------------------------------------------------------
@@ -63,13 +62,61 @@ const DECIMAL_INTEGER = /^[+-]?[0-9]+$/;
 const DECIMAL_FLOAT = /^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/;
 
 /**
+ * Judge a `file` or `directory` value by asking the injected function. With
+ * no function the value is refused: a check that could not be made must not
+ * read as a check that passed.
+ *
+ * | pathKind says | type "file" | type "directory" |
+ * |---------------|-------------|------------------|
+ * | "file"        | accepted    | not a directory  |
+ * | "directory"   | not a file  | accepted         |
+ * | "other"       | not a file  | not a directory  |
+ * | "missing"     | not found   | not found        |
+ */
+function checkPath(
+  raw: string,
+  wanted: "file" | "directory",
+  argId: string,
+  context: string[],
+  pathKind: PathKindFn | undefined,
+): { value: unknown } | { error: ParseError } {
+  const refuse = (errorType: string, message: string) => ({
+    error: { errorType, message, context },
+  });
+  const noun = wanted === "file" ? "File" : "Directory";
+  const notFound = () =>
+    refuse(
+      "invalid_value",
+      `${noun} not found or not accessible: "${raw}" (for argument "${argId}")`,
+    );
+
+  // The empty string names nothing, so there is nothing to ask about.
+  if (raw.length === 0) return notFound();
+  if (pathKind === undefined) {
+    return refuse(
+      "path_check_unavailable",
+      `Cannot check the ${wanted} for "${argId}": no pathKind function was provided`,
+    );
+  }
+
+  let kind: PathKind;
+  try {
+    kind = pathKind(raw);
+  } catch {
+    kind = "missing"; // the exception text goes nowhere (CWE-209)
+  }
+  if (kind === wanted) return { value: raw };
+  if (kind === "missing") return notFound();
+  return refuse("invalid_value", `"${raw}" is not a ${wanted} (for argument "${argId}")`);
+}
+
+/**
  * Coerce a string token to the native type specified by `type`.
  *
  * Returns the coerced value, or a ParseError if coercion fails.
  *
- * Filesystem existence checks (for `file` and `directory` types) are
- * performed here at parse time. Permission errors are treated as
- * invalid_value errors rather than crashes.
+ * `file` and `directory` values are judged by the injected `pathKind`; this
+ * module has no file system access of its own.
  */
 export function coerceValue(
   raw: string,
@@ -77,6 +124,7 @@ export function coerceValue(
   argId: string,
   context: string[],
   enumValues: string[] = [],
+  pathKind?: PathKindFn,
 ): { value: unknown } | { error: ParseError } {
   switch (type) {
     case "boolean":
@@ -166,55 +214,9 @@ export function coerceValue(
       }
       return { value: raw };
 
-    case "file": {
-      // Must refer to an existing, readable file at parse time.
-      // We use a try/catch to handle permission errors gracefully.
-      try {
-        const stat = statSync(raw);
-        if (!stat.isFile()) {
-          return {
-            error: {
-              errorType: "invalid_value",
-              message: `"${raw}" is not a file (for argument "${argId}")`,
-              context,
-            },
-          };
-        }
-      } catch {
-        return {
-          error: {
-            errorType: "invalid_value",
-            message: `File not found or not accessible: "${raw}" (for argument "${argId}")`,
-            context,
-          },
-        };
-      }
-      return { value: raw };
-    }
-
-    case "directory": {
-      try {
-        const stat = statSync(raw);
-        if (!stat.isDirectory()) {
-          return {
-            error: {
-              errorType: "invalid_value",
-              message: `"${raw}" is not a directory (for argument "${argId}")`,
-              context,
-            },
-          };
-        }
-      } catch {
-        return {
-          error: {
-            errorType: "invalid_value",
-            message: `Directory not found or not accessible: "${raw}" (for argument "${argId}")`,
-            context,
-          },
-        };
-      }
-      return { value: raw };
-    }
+    case "file":
+    case "directory":
+      return checkPath(raw, type, argId, context, pathKind);
 
     case "enum":
       if (!enumValues.includes(raw)) {
@@ -264,9 +266,11 @@ function isFlagSupplied(parsedFlags: Record<string, unknown>, id: string): boole
  */
 export class PositionalResolver {
   private readonly _argDefs: ArgDef[];
+  private readonly _pathKind: PathKindFn | undefined;
 
-  constructor(argDefs: ArgDef[]) {
+  constructor(argDefs: ArgDef[], options: { pathKind?: PathKindFn } = {}) {
     this._argDefs = argDefs;
+    this._pathKind = options.pathKind;
   }
 
   /**
@@ -331,6 +335,7 @@ export class PositionalResolver {
           def.id,
           context,
           def.enumValues,
+          this._pathKind,
         );
         if ("error" in coerced) {
           errors.push(coerced.error);
@@ -385,6 +390,7 @@ export class PositionalResolver {
           def.id,
           context,
           def.enumValues,
+          this._pathKind,
         );
         if ("error" in coerced) {
           errors.push(coerced.error);
@@ -439,6 +445,7 @@ export class PositionalResolver {
           def.id,
           context,
           def.enumValues,
+          this._pathKind,
         );
         if ("error" in coerced) {
           errors.push(coerced.error);
@@ -495,6 +502,7 @@ export class PositionalResolver {
         variadicDef.id,
         context,
         variadicDef.enumValues,
+        this._pathKind,
       );
       if ("error" in coerced) {
         errors.push(coerced.error);

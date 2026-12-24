@@ -63,6 +63,7 @@ import type {
   CliSpec,
   CommandDef,
   FlagDef,
+  PathKindFn,
   ParserResult,
   ParseResult,
   HelpResult,
@@ -174,49 +175,44 @@ function buildParseModeMachine(): ModalStateMachine {
 // Parser
 // ---------------------------------------------------------------------------
 
+/** What the composer hands to a parser besides the spec and the arguments. */
+export interface ParserOptions {
+  /**
+   * Judges `file` and `directory` values. Without it such a value is refused
+   * with `path_check_unavailable`.
+   */
+  pathKind?: PathKindFn;
+}
+
 /**
  * The main CLI argument parser.
  *
- * Loads the spec (via SpecLoader), then parses an argv array through the
- * three-phase algorithm. Returns a `ParserResult`, or throws `ParseErrors`
- * if the invocation is invalid, or `SpecError` if the spec itself is bad.
+ * Takes a loaded spec (or a `SpecLoader` over the spec's text), then parses an
+ * argv array through the three-phase algorithm. Returns a `ParserResult`, or
+ * throws `ParseErrors` if the invocation is invalid, or `SpecError` if the
+ * spec itself is bad. It reads no file and asks the operating system nothing;
+ * the path-taking `Parser` in `api.host.ts` is this class plus the adapters.
  *
  * @example
  * ```typescript
- * // Using a spec file path:
- * const parser = new Parser("./git-spec.json", process.argv);
+ * const parser = new Parser(new SpecLoader(specText), argv, { pathKind });
  * const result = parser.parse();
- *
- * // Using an embedded spec object (for testing):
- * const parser = new Parser(spec, ["git", "commit", "-m", "fix bug"]);
  * ```
  */
 export class Parser {
-  private readonly _specLoader: SpecLoader | null;
-  private readonly _inlineSpec: CliSpec | null;
+  private readonly _specSource: CliSpec | SpecLoader;
   private readonly _argv: string[];
+  private readonly _options: ParserOptions;
 
   /**
-   * Create a parser from a spec file path.
-   * @param specFilePath - Path to the JSON spec file.
-   * @param argv - The full argv array (process.argv), including argv[0] (program path).
+   * @param spec - A loaded spec, or a loader that will produce one.
+   * @param argv - The full argv array, including argv[0] (program path).
+   * @param options - Injected collaborators.
    */
-  constructor(specFilePath: string, argv: string[]);
-  /**
-   * Create a parser from a pre-loaded CliSpec (useful in tests).
-   * @param spec - The validated internal spec object.
-   * @param argv - The full argv array.
-   */
-  constructor(spec: CliSpec, argv: string[]);
-  constructor(specOrPath: string | CliSpec, argv: string[]) {
-    if (typeof specOrPath === "string") {
-      this._specLoader = new SpecLoader(specOrPath);
-      this._inlineSpec = null;
-    } else {
-      this._specLoader = null;
-      this._inlineSpec = specOrPath;
-    }
+  constructor(spec: CliSpec | SpecLoader, argv: string[], options: ParserOptions = {}) {
+    this._specSource = spec;
     this._argv = argv;
+    this._options = options;
   }
 
   /**
@@ -232,7 +228,8 @@ export class Parser {
    * - `ParseErrors` if one or more parse errors occurred
    */
   parse(): ParserResult {
-    const spec = this._inlineSpec ?? this._specLoader!.load();
+    const source = this._specSource;
+    const spec = source instanceof SpecLoader ? source.load() : source;
 
     // §6.1 Preprocessing: strip the program invocation prefix from argv.
     //
@@ -295,7 +292,7 @@ export class Parser {
 
     // 6.4.1: Positional argument resolution
     const argDefs = commandNode ? commandNode.arguments : spec.arguments;
-    const resolver = new PositionalResolver(argDefs);
+    const resolver = new PositionalResolver(argDefs, this._options);
     const { result: parsedArgs, errors: argErrors } = resolver.resolve(
       positionalTokens,
       Object.fromEntries(parsedFlags),
@@ -444,7 +441,14 @@ export class Parser {
         });
         return;
       }
-      const coerced = coerceValue(raw, flag.type, flag.id, fullPath(), flag.enumValues);
+      const coerced = coerceValue(
+        raw,
+        flag.type,
+        flag.id,
+        fullPath(),
+        flag.enumValues,
+        this._options.pathKind,
+      );
       if ("error" in coerced) {
         errors.push(coerced.error);
       } else {
@@ -535,6 +539,7 @@ export class Parser {
               pendingFlag.id,
               fullPath(),
               pendingFlag.enumValues,
+              this._options.pathKind,
             );
             if ("error" in coerced) {
               errors.push(coerced.error);

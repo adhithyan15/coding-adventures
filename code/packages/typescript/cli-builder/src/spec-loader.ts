@@ -6,7 +6,8 @@
  * The raw JSON spec is a flexible, human-friendly format with many optional
  * fields and defaults. SpecLoader performs four functions:
  *
- * 1. **Read** — Parse the file as UTF-8 JSON.
+ * 1. **Read** — Parse the spec TEXT as JSON. This module never opens a file;
+ *    `api.host.ts` has a loader that reads one first.
  * 2. **Validate** — Check all required fields, cross-references, and structural
  *    invariants per §13 of the spec.
  * 3. **Normalize** — Fill in defaults, canonicalize camelCase names, convert
@@ -38,7 +39,6 @@
  * @module spec-loader
  */
 
-import { readFileSync } from "fs";
 import { Graph } from "@coding-adventures/directed-graph";
 import { SpecError } from "./errors.js";
 import type {
@@ -80,33 +80,46 @@ function refuseReserved(name: string, what: string, path: string): void {
 // ---------------------------------------------------------------------------
 
 /**
- * Loads, validates, and normalizes a CLI Builder JSON spec file.
+ * Loads, validates, and normalizes a CLI Builder JSON spec.
  *
- * Construct with the path to the spec file. Call `load()` to get the
- * internal `CliSpec` object. Throws `SpecError` on any validation failure.
+ * Construct with the spec's text. Call `load()` to get the internal `CliSpec`
+ * object. Throws `SpecError` on any validation failure.
  *
- * The loader caches the result after the first call — spec files are
- * read-once at startup, not on every parse.
+ * The loader caches the result after the first call — a spec is read once at
+ * startup, not on every parse.
  *
  * @example
  * ```typescript
- * const loader = new SpecLoader("./git.json");
+ * const loader = new SpecLoader('{"cli_builder_spec_version":"1.0", ...}');
  * const spec = loader.load(); // throws SpecError if invalid
  * ```
  */
 export class SpecLoader {
-  private readonly _filePath: string;
+  private readonly _specText: string;
   private _cached: CliSpec | null = null;
 
-  constructor(specFilePath: string) {
-    this._filePath = specFilePath;
+  constructor(specText: string) {
+    this._specText = specText;
   }
 
   /**
-   * Load and validate the spec file, returning the internal CliSpec.
+   * Where the text comes from. A subclass that fetches the text from
+   * somewhere else (see `api.host.ts`) overrides this and `describeSource`.
+   */
+  protected readSpecText(): string {
+    return this._specText;
+  }
+
+  /** The source as error messages name it. */
+  protected describeSource(): string {
+    return "spec text";
+  }
+
+  /**
+   * Load and validate the spec, returning the internal CliSpec.
    *
    * Results are cached after the first call. Subsequent calls return the
-   * same object without re-reading the file.
+   * same object without reading the text again.
    *
    * @throws SpecError if the JSON is invalid or any validation check fails.
    */
@@ -115,15 +128,17 @@ export class SpecLoader {
       return this._cached;
     }
 
-    // --- Step 1: Read and parse the file ---
+    // --- Step 1: Get the text and parse it ---
+    const text = this.readSpecText();
     let raw: Record<string, unknown>;
     try {
-      const text = readFileSync(this._filePath, "utf-8");
       raw = JSON.parse(text) as Record<string, unknown>;
-    } catch (e) {
-      throw new SpecError(
-        `Failed to read spec file '${this._filePath}': ${(e as Error).message}`,
-      );
+    } catch {
+      // The JSON parser's own message quotes the text, so it is not repeated.
+      throw new SpecError(`Failed to read ${this.describeSource()}: not valid JSON`);
+    }
+    if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+      throw new SpecError(`Failed to read ${this.describeSource()}: not a JSON object`);
     }
 
     // --- Step 2: Validate and normalize ---
@@ -132,9 +147,9 @@ export class SpecLoader {
   }
 
   /**
-   * Load a spec from an already-parsed object (used in tests).
+   * Load a spec from an already-parsed object.
    *
-   * Skips file I/O. Useful for embedding spec JSON directly in test code.
+   * Skips JSON parsing. Useful for embedding a spec directly in code.
    * Results are cached after the first call — subsequent calls return the same object.
    */
   loadFromObject(raw: Record<string, unknown>): CliSpec {
