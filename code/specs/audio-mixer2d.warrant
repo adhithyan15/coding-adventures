@@ -1,0 +1,188 @@
+-- ITEM-46 -- Pure-Integer / Fixed-Point 2D Game Audio Mixer & Chiptune Synth (`audio-mixer2d`).
+--
+-- Warrant document for audio-mixer2d (v0, VER04j and VER04m: state=explicit).
+-- Formal verification contract for bounded sample rate, fixed voice capacity,
+-- PCM block size, square duty cycle, Q15 sustain level, stereo pan range,
+-- master gain, and Nyquist-bounded 32-bit phase increment
+-- (CWE-20 / CWE-190 / CWE-369 / CWE-400 / CWE-835).
+
+warrant audio_mixer2d
+  error MixerError = InvalidSampleRate | InvalidVoiceLimit | InvalidBlockSize | InvalidDutyCycle | InvalidSustain | InvalidPan | InvalidMasterGain | InvalidPhaseInc
+
+  model Unit = Bool
+
+  -- Sample rate bounded to [1, MAX_SAMPLE_RATE_HZ = 96_000] (CWE-369 / CWE-20).
+  model valid_sample_rate(sample_rate_hz: Nat) -> Bool = sample_rate_hz >= 1 and sample_rate_hz <= 96000
+  -- Voice pool capacity bounded to [1, MAX_VOICES = 16] (CWE-400 / CWE-20).
+  model valid_voice_limit(max_voices: Nat) -> Bool = max_voices >= 1 and max_voices <= 16
+  -- Block render frame count bounded to [1, MAX_BLOCK_SAMPLES = 2_048] (CWE-400 / CWE-20).
+  model valid_block_samples(samples: Nat) -> Bool = samples >= 1 and samples <= 2048
+  -- Square wave duty cycle bounded to [1, 255] in Q8 (CWE-20).
+  model valid_duty_cycle(duty_q8: Nat) -> Bool = duty_q8 >= 1 and duty_q8 <= 255
+  -- ADSR sustain level bounded to [0, Q15_ONE = 32_767] (CWE-20 / CWE-190).
+  model valid_sustain_q15(sustain_q15: Nat) -> Bool = sustain_q15 <= 32767
+  -- Stereo pan bounded to [-128, 127] (CWE-20).
+  model valid_pan(pan: Int) -> Bool = pan >= -128 and pan <= 127
+  -- Master gain bounded to [0, MAX_MASTER_GAIN_Q8 = 1_024] (CWE-190 / CWE-20).
+  model valid_master_gain_q8(gain_q8: Nat) -> Bool = gain_q8 <= 1024
+  -- 32-bit phase increment bounded to Nyquist [0, 2_147_483_647] (CWE-20).
+  model valid_phase_inc(phase_inc: Nat) -> Bool = phase_inc <= 2147483647
+
+  op validate_sample_rate(sample_rate_hz: Nat) -> Result<Unit, MixerError>
+  op validate_voice_limit(max_voices: Nat) -> Result<Unit, MixerError>
+  op validate_block_samples(samples: Nat) -> Result<Unit, MixerError>
+  op validate_duty_cycle(duty_q8: Nat) -> Result<Unit, MixerError>
+  op validate_sustain_q15(sustain_q15: Nat) -> Result<Unit, MixerError>
+  op validate_pan(pan: Int) -> Result<Unit, MixerError>
+  op validate_master_gain_q8(gain_q8: Nat) -> Result<Unit, MixerError>
+  op validate_phase_inc(phase_inc: Nat) -> Result<Unit, MixerError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_sample_rate:
+    sample_rate_hz public
+  labels validate_voice_limit:
+    max_voices public
+  labels validate_block_samples:
+    samples public
+  labels validate_duty_cycle:
+    duty_q8 public
+  labels validate_sustain_q15:
+    sustain_q15 public
+  labels validate_pan:
+    pan public
+  labels validate_master_gain_q8:
+    gain_q8 public
+  labels validate_phase_inc:
+    phase_inc public
+
+  input validate_sample_rate.sample_rate_hz:
+    hostile
+    ensures no_panic, terminates
+  input validate_voice_limit.max_voices:
+    hostile
+    ensures no_panic, terminates
+  input validate_block_samples.samples:
+    hostile
+    ensures no_panic, terminates
+  input validate_duty_cycle.duty_q8:
+    hostile
+    ensures no_panic, terminates
+  input validate_sustain_q15.sustain_q15:
+    hostile
+    ensures no_panic, terminates
+  input validate_pan.pan:
+    hostile
+    ensures no_panic, terminates
+  input validate_master_gain_q8.gain_q8:
+    hostile
+    ensures no_panic, terminates
+  input validate_phase_inc.phase_inc:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_sample_rate:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_voice_limit:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_block_samples:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_duty_cycle:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_sustain_q15:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_pan:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_master_gain_q8:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_phase_inc:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+
+  example sr_22050:
+    validate_sample_rate(22050) == Ok(true)
+  example sr_44100:
+    validate_sample_rate(44100) == Ok(true)
+  example sr_max:
+    validate_sample_rate(96000) == Ok(true)
+  example sr_zero:
+    validate_sample_rate(0) == Err(MixerError.InvalidSampleRate)
+  example sr_over:
+    validate_sample_rate(96001) == Err(MixerError.InvalidSampleRate)
+  example voices_min:
+    validate_voice_limit(1) == Ok(true)
+  example voices_max:
+    validate_voice_limit(16) == Ok(true)
+  example voices_zero:
+    validate_voice_limit(0) == Err(MixerError.InvalidVoiceLimit)
+  example voices_over:
+    validate_voice_limit(17) == Err(MixerError.InvalidVoiceLimit)
+  example block_min:
+    validate_block_samples(1) == Ok(true)
+  example block_max:
+    validate_block_samples(2048) == Ok(true)
+  example block_zero:
+    validate_block_samples(0) == Err(MixerError.InvalidBlockSize)
+  example block_over:
+    validate_block_samples(2049) == Err(MixerError.InvalidBlockSize)
+  example duty_mid:
+    validate_duty_cycle(128) == Ok(true)
+  example duty_zero:
+    validate_duty_cycle(0) == Err(MixerError.InvalidDutyCycle)
+  example duty_over:
+    validate_duty_cycle(256) == Err(MixerError.InvalidDutyCycle)
+  example sustain_max:
+    validate_sustain_q15(32767) == Ok(true)
+  example sustain_over:
+    validate_sustain_q15(32768) == Err(MixerError.InvalidSustain)
+  example pan_left:
+    validate_pan(-128) == Ok(true)
+  example pan_right:
+    validate_pan(127) == Ok(true)
+  example pan_under:
+    validate_pan(-129) == Err(MixerError.InvalidPan)
+  example pan_over:
+    validate_pan(128) == Err(MixerError.InvalidPan)
+  example gain_unity:
+    validate_master_gain_q8(256) == Ok(true)
+  example gain_over:
+    validate_master_gain_q8(1025) == Err(MixerError.InvalidMasterGain)
+  example phase_ok:
+    validate_phase_inc(2147483647) == Ok(true)
+  example phase_over:
+    validate_phase_inc(2147483648) == Err(MixerError.InvalidPhaseInc)
+
+  claim validate_sample_rate_agrees:
+    forall sr: Nat. validate_sample_rate(sr) == (if valid_sample_rate(sr) then Ok(true) else Err(MixerError.InvalidSampleRate))
+  claim validate_voice_limit_agrees:
+    forall v: Nat. validate_voice_limit(v) == (if valid_voice_limit(v) then Ok(true) else Err(MixerError.InvalidVoiceLimit))
+  claim validate_block_samples_agrees:
+    forall n: Nat. validate_block_samples(n) == (if valid_block_samples(n) then Ok(true) else Err(MixerError.InvalidBlockSize))
+  claim validate_duty_cycle_agrees:
+    forall d: Nat. validate_duty_cycle(d) == (if valid_duty_cycle(d) then Ok(true) else Err(MixerError.InvalidDutyCycle))
+  claim validate_sustain_q15_agrees:
+    forall s: Nat. validate_sustain_q15(s) == (if valid_sustain_q15(s) then Ok(true) else Err(MixerError.InvalidSustain))
+  claim validate_pan_agrees:
+    forall p: Int. validate_pan(p) == (if valid_pan(p) then Ok(true) else Err(MixerError.InvalidPan))
+  claim validate_master_gain_q8_agrees:
+    forall g: Nat. validate_master_gain_q8(g) == (if valid_master_gain_q8(g) then Ok(true) else Err(MixerError.InvalidMasterGain))
+  claim validate_phase_inc_agrees:
+    forall p: Nat. validate_phase_inc(p) == (if valid_phase_inc(p) then Ok(true) else Err(MixerError.InvalidPhaseInc))

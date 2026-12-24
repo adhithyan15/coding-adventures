@@ -1,0 +1,19 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "audio-mixer2d",
+  "kind": "transform",
+  "rows": {
+    "326": {
+      "applicability": "excluded",
+      "reason": "no keys: the package takes and generates no key material; operands are bounded audio sample rates, 32-bit phase increments, Q15 ADSR envelopes, 15-bit LFSR seeds, i16 PCM blocks, GAM1 binary patches, and unkeyed FIPS 180-4 SHA-256 state digests"
+    },
+    "327": {
+      "applicability": "excluded",
+      "reason": "pure deterministic 2D audio mixer transform with SHA-256 integrity/digest: package implements pure-integer waveform synthesis, Q15 ADSR envelopes, GAM1 binary patch framing, and FIPS 180-4 SHA-256 via coding_adventures_sha256, with no legacy hash, cipher, or MAC"
+    },
+    "407": {
+      "applicability": "excluded",
+      "reason": "bounded work per call: voice pool is capped at MAX_VOICES (16), sample rate at MAX_SAMPLE_RATE_HZ (96000), block render at MAX_BLOCK_SAMPLES (2048), and GAM1 patch at MAX_PATCH_BYTES (1024), with O(MAX_VOICES) per-sample synthesis and O(len) linear codec/digest"
+    }
+  }
+}

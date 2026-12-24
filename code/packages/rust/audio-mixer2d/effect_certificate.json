@@ -1,0 +1,177 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/audio-mixer2d",
+  "source_digest": "592296e48dd0152d6f671cb948e78dc3df4f3bf9922440fb6db9c93819923773",
+  "manifest_digest": "fb8508803064204017962e3cddd45ddada2ba54b4f79bff4e74dfece1f1cbbdb",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "validate_sample_rate",
+      "signature": "pub const fn validate_sample_rate(sample_rate_hz: u32) -> Result<bool, MixerError>",
+      "effects": []
+    },
+    {
+      "name": "validate_voice_limit",
+      "signature": "pub const fn validate_voice_limit(max_voices: u8) -> Result<bool, MixerError>",
+      "effects": []
+    },
+    {
+      "name": "validate_block_samples",
+      "signature": "pub const fn validate_block_samples(samples: u16) -> Result<bool, MixerError>",
+      "effects": []
+    },
+    {
+      "name": "validate_duty_cycle",
+      "signature": "pub const fn validate_duty_cycle(duty_q8: u8) -> Result<bool, MixerError>",
+      "effects": []
+    },
+    {
+      "name": "validate_sustain_q15",
+      "signature": "pub const fn validate_sustain_q15(sustain_q15: u16) -> Result<bool, MixerError>",
+      "effects": []
+    },
+    {
+      "name": "validate_pan",
+      "signature": "pub const fn validate_pan(pan: i16) -> Result<bool, MixerError>",
+      "effects": []
+    },
+    {
+      "name": "validate_master_gain_q8",
+      "signature": "pub const fn validate_master_gain_q8(gain_q8: u16) -> Result<bool, MixerError>",
+      "effects": []
+    },
+    {
+      "name": "validate_phase_inc",
+      "signature": "pub const fn validate_phase_inc(phase_inc: u32) -> Result<bool, MixerError>",
+      "effects": []
+    },
+    {
+      "name": "freq_to_phase_inc",
+      "signature": "pub const fn freq_to_phase_inc(freq_hz: u32, sample_rate_hz: u32) -> Result<u32, MixerError>",
+      "effects": []
+    },
+    {
+      "name": "validate",
+      "signature": "pub const fn validate(&self) -> Result<(), MixerError>",
+      "effects": []
+    },
+    {
+      "name": "validate",
+      "signature": "pub const fn validate(&self) -> Result<(), MixerError>",
+      "effects": []
+    },
+    {
+      "name": "validate",
+      "signature": "pub const fn validate(&self) -> Result<(), MixerError>",
+      "effects": []
+    },
+    {
+      "name": "slot_index",
+      "signature": "pub const fn slot_index(self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "generation",
+      "signature": "pub const fn generation(self) -> u32",
+      "effects": []
+    },
+    {
+      "name": "soft_clip_i16",
+      "signature": "pub const fn soft_clip_i16(acc: i64) -> i16",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub fn new(sample_rate_hz: u32, max_voices: u8) -> Result<Self, MixerError>",
+      "effects": []
+    },
+    {
+      "name": "sample_rate_hz",
+      "signature": "pub const fn sample_rate_hz(&self) -> u32",
+      "effects": []
+    },
+    {
+      "name": "max_voices",
+      "signature": "pub const fn max_voices(&self) -> u8",
+      "effects": []
+    },
+    {
+      "name": "master_gain_q8",
+      "signature": "pub const fn master_gain_q8(&self) -> u16",
+      "effects": []
+    },
+    {
+      "name": "set_master_gain_q8",
+      "signature": "pub fn set_master_gain_q8(&mut self, gain_q8: u16) -> Result<(), MixerError>",
+      "effects": []
+    },
+    {
+      "name": "total_samples_rendered",
+      "signature": "pub const fn total_samples_rendered(&self) -> u64",
+      "effects": []
+    },
+    {
+      "name": "stolen_voices",
+      "signature": "pub const fn stolen_voices(&self) -> u64",
+      "effects": []
+    },
+    {
+      "name": "active_voice_count",
+      "signature": "pub fn active_voice_count(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "trigger_voice",
+      "signature": "pub fn trigger_voice(&mut self, spec: &VoiceSpec) -> Result<VoiceHandle, MixerError>",
+      "effects": []
+    },
+    {
+      "name": "release_voice",
+      "signature": "pub fn release_voice(&mut self, handle: VoiceHandle) -> Result<(), MixerError>",
+      "effects": []
+    },
+    {
+      "name": "stop_all",
+      "signature": "pub fn stop_all(&mut self)",
+      "effects": []
+    },
+    {
+      "name": "render_block",
+      "signature": "pub fn render_block(&mut self, out: &mut [i16]) -> Result<usize, MixerError>",
+      "effects": []
+    },
+    {
+      "name": "render_stereo_block",
+      "signature": "pub fn render_stereo_block( &mut self, out_interleaved: &mut [i16], ) -> Result<usize, MixerError>",
+      "effects": []
+    },
+    {
+      "name": "mixer_digest",
+      "signature": "pub fn mixer_digest(&self) -> [u8; 32]",
+      "effects": []
+    },
+    {
+      "name": "validate",
+      "signature": "pub fn validate(&self) -> Result<(), MixerError>",
+      "effects": []
+    },
+    {
+      "name": "encoded_len",
+      "signature": "pub const fn encoded_len(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "encode_patch",
+      "signature": "pub fn encode_patch(patch: &AudioPatch, out: &mut [u8]) -> Result<usize, MixerError>",
+      "effects": []
+    },
+    {
+      "name": "decode_patch",
+      "signature": "pub fn decode_patch(bytes: &[u8], dest: &mut AudioPatch) -> Result<(), MixerError>",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}
