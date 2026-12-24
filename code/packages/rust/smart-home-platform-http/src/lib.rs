@@ -712,6 +712,7 @@ const DASHBOARD_HTML: &str = r##"<!doctype html>
               <option value="rejected">Rejected</option>
               <option value="timed_out">Timed out</option>
               <option value="failed">Failed</option>
+              <option value="not_dispatched">Not dispatched</option>
             </select>
           </label>
           <label>Command ID
@@ -6737,12 +6738,13 @@ fn command_result_summary_json(
     summary: &smart_home_runtime::RuntimeCommandResultSummary,
 ) -> String {
     format!(
-        "{{\"total_results\":{},\"accepted_results\":{},\"rejected_results\":{},\"timed_out_results\":{},\"failed_results\":{},\"first_sequence\":{},\"latest_sequence\":{},\"next_sequence\":{}}}",
+        "{{\"total_results\":{},\"accepted_results\":{},\"rejected_results\":{},\"timed_out_results\":{},\"failed_results\":{},\"not_dispatched_results\":{},\"first_sequence\":{},\"latest_sequence\":{},\"next_sequence\":{}}}",
         summary.total_results,
         summary.accepted_results,
         summary.rejected_results,
         summary.timed_out_results,
         summary.failed_results,
+        summary.not_dispatched_results,
         optional_u64_json(summary.first_sequence),
         optional_u64_json(summary.latest_sequence),
         summary.next_checkpoint.next_sequence(),
@@ -10226,6 +10228,7 @@ fn command_status_label(status: CommandStatus) -> &'static str {
         CommandStatus::Rejected => "rejected",
         CommandStatus::TimedOut => "timed_out",
         CommandStatus::Failed => "failed",
+        CommandStatus::NotDispatched => "not_dispatched",
     }
 }
 
@@ -10235,6 +10238,7 @@ fn command_status_from_label(status: &str) -> Result<CommandStatus, ApiError> {
         "rejected" => Ok(CommandStatus::Rejected),
         "timed_out" => Ok(CommandStatus::TimedOut),
         "failed" => Ok(CommandStatus::Failed),
+        "not_dispatched" => Ok(CommandStatus::NotDispatched),
         other => Err(ApiError::bad_request(format!(
             "unsupported command status `{other}`"
         ))),

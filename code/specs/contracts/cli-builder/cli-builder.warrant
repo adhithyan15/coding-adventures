@@ -53,11 +53,14 @@
 --
 -- Commands are recognised only before the first positional argument.  A flag is looked up in
 -- the scope where it stands: the global flags, plus the flags of the commands already named.
--- Root `flags` belong to the root scope only.
+-- Root `flags` belong to the root scope only.  A flag given before a command that does not have
+-- it (a root flag, or a global one the command does not inherit) is UNKNOWN_FLAG, even when the
+-- command declares another flag of the same spelling.
 --
 -- Parsing modes: gnu (default) lets flags follow positionals.  posix makes everything after the
 -- first positional positional.  subcommand_first makes the first non-flag argument a command
--- name or an error.  traditional lets the FIRST argument omit its "-" (`tar xvf`), when it is
+-- name or an error (an argument after `--` is never a command, so there it is an error).
+-- traditional lets the FIRST argument omit its "-" (`tar xvf`), when it is
 -- not a command name and every character of it is a declared short flag, even one character.
 --
 -- Positionals fill the declared arguments in order; a variadic one takes what the arguments
