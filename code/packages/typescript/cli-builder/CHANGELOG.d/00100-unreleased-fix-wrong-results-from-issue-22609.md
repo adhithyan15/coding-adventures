@@ -10,6 +10,9 @@
 - A repeatable `count` flag is present when counted, so its constraints apply.
 - `--n=` is no longer 0; numbers follow a decimal grammar.
 - A flag requiring itself is a `SpecError`, and so is a cycle among global flags.
+- In a stack, a flag that takes a value gets the rest of the token: `-vmfoo`
+  no longer drops `foo` and takes the next argument instead.
+- An optional-enum flag that is not last in a stack (`-cv`) takes its default.
 - `long_aliases` resolves, and `subcommand_first` reports `unknown_command`.
 
 ### Changed (may refuse what was accepted before)
@@ -20,5 +23,7 @@
   before the command, or a root flag typed before a command, is `unknown_flag`.
 - A boolean or count flag with an attached value (`--b=false`), and
   `--version=x`, are `unexpected_value`.
+- A flag with `default_when_present` takes no attached value in a single-dash
+  token (`-calways`): the characters are more flags. Use `--color=always`.
 - A lone `-` is a positional, so no command is recognised after it.
 - An absent repeatable `count` flag is `0`, not `[]`.

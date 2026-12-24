@@ -53,6 +53,7 @@
 import { ModalStateMachine, DFA, transitionKey } from "@coding-adventures/state-machine";
 import { SpecLoader } from "./spec-loader.js";
 import { TokenClassifier } from "./token-classifier.js";
+import type { StackedFlagsToken } from "./token-classifier.js";
 import { PositionalResolver, coerceValue } from "./positional-resolver.js";
 import { FlagValidator } from "./flag-validator.js";
 import { HelpGenerator } from "./help-generator.js";
@@ -442,6 +443,26 @@ export class Parser {
       }
     };
 
+    // A stack such as "-vvm": set each flag in turn. Only the last can take a
+    // value (the classifier ends the stack there): the text attached to it,
+    // or else the next argument. An optional-value flag that is not last takes
+    // its default, which is what `takeValue` does when offered no next token.
+    const handleStack = (stack: StackedFlagsToken, next: string | undefined): void => {
+      stack.chars.forEach((char, index) => {
+        // STACKED_FLAGS holds declared short flags only.
+        const flag = classifier.lookupByShort(char)!;
+        const last = index === stack.chars.length - 1;
+        if (flag.type === "boolean" || flag.type === "count") {
+          setSwitch(flag);
+        } else if (last && stack.value !== undefined) {
+          setAttached(flag, stack.value);
+        } else {
+          explicitFlags.push(flag.id);
+          takeValue(flag, last ? next : undefined);
+        }
+      });
+    };
+
     // The command path as error messages show it, program name first.
     const fullPath = (): string[] => [spec.name, ...commandPath];
 
@@ -487,17 +508,7 @@ export class Parser {
             const fakeToken = `-${token}`;
             const classified = classifier.classify(fakeToken);
             if (classified.type === "STACKED_FLAGS") {
-              const stackResult = this._handleStackedFlags(
-                classified.chars,
-                classifier,
-                errors,
-                fullPath(),
-                explicitFlags,
-                setSwitch,
-              );
-              if (stackResult.pendingFlag !== null) {
-                takeValue(stackResult.pendingFlag, argv[i + 1]);
-              }
+              handleStack(classified, argv[i + 1]);
               continue;
             }
             // Fall through to positional handling
@@ -671,19 +682,7 @@ export class Parser {
             }
 
             case "STACKED_FLAGS": {
-              const stackResult = this._handleStackedFlags(
-                classified.chars,
-                classifier,
-                errors,
-                fullPath(),
-                explicitFlags,
-                setSwitch,
-              );
-              // If the last char in the stack was a non-boolean flag, its
-              // value is the next token.
-              if (stackResult.pendingFlag !== null) {
-                takeValue(stackResult.pendingFlag, argv[i + 1]);
-              }
+              handleStack(classified, argv[i + 1]);
               break;
             }
 
@@ -794,41 +793,6 @@ export class Parser {
       suggestion,
       context,
     };
-  }
-
-  /**
-   * Handle a STACKED_FLAGS token — a sequence of short flag chars like "lah".
-   *
-   * Each char is looked up in the short flag map. Boolean and count flags are
-   * set as they are met. A flag that takes a value ends the walk and is
-   * returned as `pendingFlag`, for the caller to give it the next token.
-   */
-  private _handleStackedFlags(
-    chars: string[],
-    classifier: TokenClassifier,
-    errors: ParseError[],
-    context: string[],
-    explicitFlags: string[],
-    setSwitch: (flag: FlagDef) => void,
-  ): { pendingFlag: FlagDef | null } {
-    for (const c of chars) {
-      const flag = classifier.lookupByShort(c);
-      if (!flag) {
-        errors.push({
-          errorType: "invalid_stack",
-          message: `Unknown flag '-${c}' in stack`,
-          context,
-        });
-        continue;
-      }
-      if (flag.type === "boolean" || flag.type === "count") {
-        setSwitch(flag);
-      } else {
-        explicitFlags.push(flag.id);
-        return { pendingFlag: flag };
-      }
-    }
-    return { pendingFlag: null };
   }
 
   /**

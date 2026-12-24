@@ -89,10 +89,17 @@ export interface ShortFlagWithValueToken {
   value: string;
 }
 
-/** Token was "-lah" — all characters are valid boolean short flags. */
+/**
+ * Token was a stack of short flags, such as "-lah" or "-xfa.tar".
+ *
+ * Every entry of `chars` is a declared short flag. When the last of them takes
+ * a value and text followed it in the same token, that text is `value`.
+ */
 export interface StackedFlagsToken {
   type: "STACKED_FLAGS";
   chars: string[];
+  /** The attached value of the last flag in `chars`, if the token had one. */
+  value?: string;
 }
 
 /** Token was a positional value (doesn't start with -, or is exactly "-"). */
@@ -123,6 +130,18 @@ export type TokenEvent =
   | StackedFlagsToken
   | PositionalToken
   | UnknownFlagToken;
+
+/**
+ * Must this flag be given a value? Booleans and counts never take one, and a
+ * flag with default_when_present can do without.
+ */
+function needsValue(flag: FlagDef): boolean {
+  return (
+    flag.type !== "boolean" &&
+    flag.type !== "count" &&
+    flag.defaultWhenPresent === undefined
+  );
+}
 
 // ---------------------------------------------------------------------------
 // TokenClassifier
@@ -193,11 +212,10 @@ export class TokenClassifier {
    *    Apply longest-match-first (§5.2):
    *    a. Single_dash_long exact match → SINGLE_DASH_LONG
    *    b. First char is a known short flag:
-   *       - Boolean, rest is empty → SHORT_FLAG
-   *       - Boolean, rest is non-empty → classify rest recursively as possible stack
-   *       - Non-boolean, rest is non-empty → SHORT_FLAG_WITH_VALUE
-   *       - Non-boolean, rest is empty → SHORT_FLAG (value is next token)
-   *    c. All chars are boolean short flags → STACKED_FLAGS
+   *       - alone → SHORT_FLAG
+   *       - needs a value, with text after it → SHORT_FLAG_WITH_VALUE
+   *    c. Otherwise a stack of declared short flags → STACKED_FLAGS, with
+   *       `value` when a flag that needs one has text after it
    *    d. None of the above → UNKNOWN_FLAG
    * 5. Anything else → POSITIONAL
    */
@@ -255,69 +273,51 @@ export class TokenClassifier {
       return { type: "SINGLE_DASH_LONG", name: rest };
     }
 
-    // Rule 2: first character is a known short flag
+    // Rule 2: the first character is a short flag that takes a value and is
+    // alone, or has its value attached ("-n20"). A flag with
+    // default_when_present is not of this kind: it takes no attached value.
     const firstChar = rest[0];
     const firstFlag = this._shortMap.get(firstChar);
-
     if (firstFlag !== undefined) {
-      const remainder = rest.slice(1);
-
-      // v1.1: Count flags behave like booleans for token classification
-      // purposes — they consume no value token.
-      if (firstFlag.type === "boolean" || firstFlag.type === "count") {
-        if (remainder.length === 0) {
-          // "-x" where x is a boolean flag
-          return { type: "SHORT_FLAG", char: firstChar };
-        }
-        // "-xyz" where x is boolean: attempt to classify the rest as a stack
-        // Starting from remainder, check if all chars are boolean short flags.
-        const stackResult = this._tryStack(firstChar, remainder);
-        if (stackResult !== null) {
-          return stackResult;
-        }
-        // A later char is no declared flag: the whole token is unknown.
-        return { type: "UNKNOWN_FLAG", raw: token };
-      } else {
-        // Non-boolean flag: remainder (if any) is the inline value
-        if (remainder.length === 0) {
-          // "-x" — value will be the next token
-          return { type: "SHORT_FLAG", char: firstChar };
-        }
-        // "-xVALUE"
-        return { type: "SHORT_FLAG_WITH_VALUE", char: firstChar, value: remainder };
+      if (rest.length === 1) {
+        return { type: "SHORT_FLAG", char: firstChar };
+      }
+      if (needsValue(firstFlag)) {
+        return { type: "SHORT_FLAG_WITH_VALUE", char: firstChar, value: rest.slice(1) };
       }
     }
 
-    // Rule 3: a stack is read left to right, and its first char is already no
-    // declared short flag, so nothing else can match.
-    return { type: "UNKNOWN_FLAG", raw: token };
+    // Rule 3: a stack of flags.
+    return this._classifyStack(token);
   }
 
   /**
-   * Try to classify a run of chars as a stack, starting after firstChar.
-   * Returns STACKED_FLAGS([firstChar, ...rest]) if successful, null if not.
+   * Read a stack left to right. Each character must be a declared short flag:
+   *
+   *     -v v v      boolean and count flags take nothing, so the stack goes on
+   *     -c v        an optional-value flag (default_when_present) that is not
+   *                 last takes its default, so the stack goes on
+   *     -v m foo    a flag that needs a value takes the whole rest of the
+   *                 token; with nothing left, it takes the next argument
+   *
+   * An unknown character makes the whole token unknown.
    */
-  private _tryStack(
-    firstChar: string,
-    rest: string,
-  ): StackedFlagsToken | null {
-    const flagChars: string[] = [firstChar];
+  private _classifyStack(token: string): TokenEvent {
+    const chars: string[] = [];
 
-    for (let i = 0; i < rest.length; i++) {
-      const c = rest[i];
-      const flag = this._shortMap.get(c);
+    for (let i = 1; i < token.length; i++) {
+      const flag = this._shortMap.get(token[i]);
       if (flag === undefined) {
-        return null; // unknown char → not a valid stack
+        return { type: "UNKNOWN_FLAG", raw: token };
       }
-      flagChars.push(c);
-      if (flag.type !== "boolean" && flag.type !== "count") {
-        // Non-boolean/non-count at the end of a stack: valid (value is next token)
-        // Return what we have so far including this char.
-        break;
+      chars.push(token[i]);
+
+      if (needsValue(flag) && i + 1 < token.length) {
+        return { type: "STACKED_FLAGS", chars, value: token.slice(i + 1) };
       }
     }
 
-    return { type: "STACKED_FLAGS", chars: flagChars };
+    return { type: "STACKED_FLAGS", chars };
   }
 
   /**

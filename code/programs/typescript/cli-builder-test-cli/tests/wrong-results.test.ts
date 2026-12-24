@@ -546,3 +546,100 @@ describe("helpers cope with what a hand-built caller can pass", () => {
     expect(problems(spec, "-za")).toEqual(["unknown_flag"]);
   });
 });
+
+// ---------------------------------------------------------------------------
+// 9. Stacked short flags
+// ---------------------------------------------------------------------------
+
+/**
+ * Before: in a stack that started with a boolean, the characters after a flag
+ * that takes a value were dropped, and the NEXT argument became the value.
+ * `-vmfoo bar` gave m="bar" and "foo" vanished.
+ */
+describe("in a stack, the first flag that takes a value takes the rest (#22609)", () => {
+  const spec = load({
+    flags: [
+      flag("v", "boolean", { short: "v" }),
+      flag("m", "string", { short: "m" }),
+      flag("n", "integer", { short: "n" }),
+    ],
+    arguments: [argument("rest", { variadic: true })],
+  });
+
+  it("-vmfoo bar gives m the value foo and leaves bar positional", () => {
+    const r = parse(spec, "-vmfoo", "bar");
+    expect(r.flags["v"]).toBe(true);
+    expect(r.flags["m"]).toBe("foo");
+    expect(r.arguments["rest"]).toEqual(["bar"]);
+    expect(r.explicitFlags).toEqual(["v", "m"]);
+  });
+
+  it("the rest is the value even when it spells other flags", () => {
+    expect(parse(spec, "-vmvn").flags["m"]).toBe("vn");
+  });
+
+  it("the value is coerced like any attached value", () => {
+    expect(parse(spec, "-vn5").flags["n"]).toBe(5);
+    expect(problems(spec, "-vnx")).toEqual(["invalid_value"]);
+  });
+
+  it("a command can follow the stack", () => {
+    const git = load({
+      global_flags: [
+        flag("v", "boolean", { short: "v" }),
+        flag("m", "string", { short: "m" }),
+      ],
+      commands: [command("sub")],
+    });
+    const r = parse(git, "-vmfoo", "sub");
+    expect(r.commandPath).toEqual(["t", "sub"]);
+    expect(r.flags["m"]).toBe("foo");
+  });
+
+  it("traditional mode reads a dash-less first argument the same way", () => {
+    const tar = load({
+      parsing_mode: "traditional",
+      flags: [flag("x", "boolean", { short: "x" }), flag("f", "string", { short: "f" })],
+    });
+    expect(parse(tar, "xfa.tar").flags["f"]).toBe("a.tar");
+  });
+});
+
+/**
+ * Before: `-cv` took "v" as the value of the optional enum `c` and refused it.
+ * cli-builder-v1.1 §2.5: in a stack, a flag with default_when_present that is
+ * not last takes its default, and the stack goes on.
+ */
+describe("an optional-enum flag inside a stack takes its default (#22609)", () => {
+  const spec = load({
+    flags: [
+      flag("c", "enum", { short: "c", enum_values: ["on", "off"], default_when_present: "on" }),
+      flag("v", "boolean", { short: "v" }),
+      flag("m", "string", { short: "m" }),
+      flag("w", "boolean", { short: "w" }),
+    ],
+  });
+
+  for (const stack of ["-cv", "-wcv"]) {
+    it(`${stack} sets both`, () => {
+      const r = parse(spec, stack);
+      expect(r.flags["c"]).toBe("on");
+      expect(r.flags["v"]).toBe(true);
+    });
+  }
+
+  it("a value-taking flag after it still takes the rest", () => {
+    const r = parse(spec, "-cmfoo");
+    expect(r.flags["c"]).toBe("on");
+    expect(r.flags["m"]).toBe("foo");
+  });
+
+  it("last in a stack, it may take the next argument", () => {
+    expect(parse(spec, "-vc", "off").flags["c"]).toBe("off");
+  });
+
+  it("it takes no attached value: the characters are more flags", () => {
+    expect(problems(spec, "-coff")).toEqual(["unknown_flag"]);
+    expect(parse(spec, "--c=off").flags["c"]).toBe("off");
+  });
+});
