@@ -122,6 +122,16 @@ fn marginal(run: &impl Fn(usize, usize) -> Duration, slots: usize, calls: usize)
 /// the noise of subtracting two runs that each compile a 20,000-slot
 /// `.mil`; the old code exceeded every bound by 4× or more.
 ///
+/// The small and large measurements alternate, three rounds of each, and
+/// each keeps its fastest. Both runs behind a large measurement compile the
+/// same 20,000-slot `.mil`, so one run slowed by the machine (another
+/// process, a page-fault storm, a virus scanner) moves the difference by as
+/// much as it was slowed; the fastest round is the one the machine disturbed
+/// least, and alternating means a burst of load slows both shapes rather
+/// than only the one that happened to be running. A single sample of each
+/// failed on correct code on a loaded Windows runner: 3.77 s against a
+/// 1.87 s bound.
+///
 /// Every test in this file takes [`TIMING`], so none runs beside a
 /// measurement: a test sharing the machine with another would measure
 /// both.
@@ -134,13 +144,21 @@ fn assert_interface_size_does_not_matter(
     let _alone = TIMING
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let small = marginal(&run, 1, calls);
-    let large = marginal(&run, large_slots, calls);
+    let mut small = Duration::MAX;
+    let mut large = Duration::MAX;
+    for _ in 0..3 {
+        small = small.min(marginal(&run, 1, calls));
+        large = large.min(marginal(&run, large_slots, calls));
+    }
     let bound = small * 2 + Duration::from_millis(1_500);
+    eprintln!(
+        "{name}: {calls} call sites cost {large:?} against {large_slots} slots and \
+         {small:?} against 1, fastest of three (bound {bound:?})"
+    );
     assert!(
         large <= bound,
         "{name}: {calls} call sites cost {large:?} against {large_slots} slots and \
-         {small:?} against 1 (bound {bound:?})"
+         {small:?} against 1, fastest of three (bound {bound:?})"
     );
 }
 

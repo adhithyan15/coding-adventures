@@ -34,7 +34,10 @@ Tests: `tests/mount_cost.rs`.
   20,000- or 35,000-slot interface with what they cost against a
   one-slot interface. On the old code these cost 11.7 s against 0.14 s,
   55 s against 3.9 s, and 14 s against 3.2 s; they now cost about the
-  same.
+  same. Each side is the fastest of three alternating rounds: a single
+  sample of each failed on correct code on a loaded Windows runner
+  (3.77 s against a 1.87 s bound, where an idle machine measures
+  55 ms). Against the old code all three still fail by 3× or more.
 - Three equivalence tests pin the old output: every default the layout
   reads (by either spelling) bound, a call-site binding beating a
   default, and a string outside the `one-of` values staying a string.
