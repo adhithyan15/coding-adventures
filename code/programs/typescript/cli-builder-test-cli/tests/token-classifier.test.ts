@@ -11,9 +11,9 @@
  * 7. UNKNOWN_FLAG
  */
 
-import { describe, it, expect } from "vitest";
-import { TokenClassifier } from "../token-classifier.js";
-import type { FlagDef } from "../types.js";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+import { TokenClassifier } from "@coding-adventures/cli-builder/src/token-classifier.js";
+import type { FlagDef } from "@coding-adventures/cli-builder/src/types.js";
 
 // ---------------------------------------------------------------------------
 // Test fixtures: flag sets for various tool configurations

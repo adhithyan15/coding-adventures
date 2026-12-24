@@ -25,10 +25,10 @@
  * 18. Variadic argument shows "Repeatable." in ARGUMENTS section
  */
 
-import { describe, it, expect } from "vitest";
-import { HelpGenerator } from "../help-generator.js";
-import { SpecLoader } from "../spec-loader.js";
-import type { CliSpec } from "../types.js";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+import { HelpGenerator } from "@coding-adventures/cli-builder/src/help-generator.js";
+import { SpecLoader } from "@coding-adventures/cli-builder/src/spec-loader.js";
+import type { CliSpec } from "@coding-adventures/cli-builder/src/types.js";
 
 function loadSpec(raw: Record<string, unknown>): CliSpec {
   const loader = new SpecLoader("(test)");

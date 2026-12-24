@@ -30,9 +30,9 @@
  *    - Invalid enum value → invalid_enum_value error
  */
 
-import { describe, it, expect } from "vitest";
-import { PositionalResolver } from "../positional-resolver.js";
-import type { ArgDef } from "../types.js";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+import { PositionalResolver } from "@coding-adventures/cli-builder/src/positional-resolver.js";
+import type { ArgDef } from "@coding-adventures/cli-builder/src/types.js";
 
 // ---------------------------------------------------------------------------
 // Helpers
