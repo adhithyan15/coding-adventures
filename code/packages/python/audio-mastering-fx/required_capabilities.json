@@ -1,0 +1,7 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "python/audio-mastering-fx",
+  "capabilities": [],
+  "justification": "Pure computation. The package performs multiband LR4 compression, 4x true-peak lookahead limiting, 31-band ISO graphic/match/parametric/linear-phase equalization, mid-side stereo imaging, sidechain auto-ducking, partitioned FFT overlap-save convolution reverb, and TPDF/noise-shaped dithering on in-memory numerical arrays without filesystem, network, process, environment, or unsafe FFI access."
+}

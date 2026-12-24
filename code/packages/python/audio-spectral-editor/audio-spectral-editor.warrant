@@ -1,0 +1,285 @@
+-- AUD04 -- Audio Spectral Editor (2D Spectral Frequency Selection &
+-- Spot-Healing Brush, Silence/Sound/Clipping/Phase-Correlation/Onset Finders,
+-- Truncate Silence, and ITU-R BS.1770-4 Loudness Metering & Normalization).
+--
+-- Warrant specification for rust/audio-spectral-editor (VER04c / AUD04).
+-- Covers bounded resource limits (CWE-400), finite/range validation (CWE-20),
+-- zero-division / zero-dimension / overflow prevention (CWE-190 / CWE-369),
+-- iterative execution (CWE-674), and shared WorkBudget accounting (CWE-407).
+
+warrant audio_spectral_editor
+  error SpectralEditorError = NON_FINITE | INVALID_PARAMETER | ZERO_DIVISION | ZERO_DIMENSION | LIMIT_EXCEEDED | CHECKED_OVERFLOW | SHAPE_MISMATCH | UNSTABLE_FILTER | INSUFFICIENT_SIGNAL
+
+  model valid_rate(rate_hz: Int) -> Bool = rate_hz >= 8000 and rate_hz <= 384000
+  model valid_channels(channels: Int) -> Bool = channels >= 1 and channels <= 16
+  model valid_input_frames(frames: Int) -> Bool = frames >= 0 and frames <= 1048576
+  model valid_output_frames(frames: Int) -> Bool = frames >= 0 and frames <= 4194304
+  model valid_masks(masks: Int) -> Bool = masks >= 0 and masks <= 256
+  model valid_feather_bins(bins: Int) -> Bool = bins >= 0 and bins <= 64
+  model valid_feather_frames(frames: Int) -> Bool = frames >= 0 and frames <= 32
+  model valid_spot_radius(radius: Int) -> Bool = radius >= 1 and radius <= 16
+  model valid_gain_cdb(cdb: Int) -> Bool = cdb >= -9600 and cdb <= 2400
+  model valid_clip_thresh_milli(thresh: Int) -> Bool = thresh >= 100 and thresh <= 1000
+  model valid_min_run(run_len: Int) -> Bool = run_len >= 1 and run_len <= 1048576
+  model charge_budget_model(remaining: Nat, units: Nat) -> Result<Int, SpectralEditorError> = if units > remaining then Err(SpectralEditorError.LIMIT_EXCEEDED) else Ok(remaining - units)
+
+  op validate_sample_rate(rate_hz: Int) -> Result<Int, SpectralEditorError>
+  op validate_channels(channels: Int) -> Result<Int, SpectralEditorError>
+  op validate_input_frames(frames: Int) -> Result<Int, SpectralEditorError>
+  op validate_output_frames(frames: Int) -> Result<Int, SpectralEditorError>
+  op validate_mask_count(masks: Int) -> Result<Int, SpectralEditorError>
+  op validate_feather_bins(bins: Int) -> Result<Int, SpectralEditorError>
+  op validate_feather_frames(frames: Int) -> Result<Int, SpectralEditorError>
+  op validate_spot_radius(radius: Int) -> Result<Int, SpectralEditorError>
+  op validate_mask_gain_cdb(cdb: Int) -> Result<Int, SpectralEditorError>
+  op validate_clip_threshold_milli(thresh_milli: Int) -> Result<Int, SpectralEditorError>
+  op validate_min_run(run_len: Int) -> Result<Int, SpectralEditorError>
+  op validate_spectral_region_frames(start_frame: Int, end_frame: Int, total_frames: Int) -> Result<Int, SpectralEditorError>
+  op charge_work_budget(remaining: Nat, units: Nat) -> Result<Int, SpectralEditorError>
+  op flush_subnormal_abs(abs_scaled: Nat, threshold: Nat) -> Nat
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_sample_rate:
+    rate_hz public
+  labels validate_channels:
+    channels public
+  labels validate_input_frames:
+    frames public
+  labels validate_output_frames:
+    frames public
+  labels validate_mask_count:
+    masks public
+  labels validate_feather_bins:
+    bins public
+  labels validate_feather_frames:
+    frames public
+  labels validate_spot_radius:
+    radius public
+  labels validate_mask_gain_cdb:
+    cdb public
+  labels validate_clip_threshold_milli:
+    thresh_milli public
+  labels validate_min_run:
+    run_len public
+  labels validate_spectral_region_frames:
+    start_frame public
+    end_frame public
+    total_frames public
+  labels charge_work_budget:
+    remaining public
+    units public
+  labels flush_subnormal_abs:
+    abs_scaled public
+    threshold public
+
+  input validate_sample_rate.rate_hz:
+    hostile
+    rejects rate_hz == 0 with SpectralEditorError.ZERO_DIVISION
+    ensures no_panic, terminates
+
+  input validate_channels.channels:
+    hostile
+    rejects channels == 0 with SpectralEditorError.ZERO_DIMENSION
+    rejects channels > 16 with SpectralEditorError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_input_frames.frames:
+    hostile
+    rejects frames > 1048576 with SpectralEditorError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_output_frames.frames:
+    hostile
+    rejects frames > 4194304 with SpectralEditorError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_mask_count.masks:
+    hostile
+    rejects masks > 256 with SpectralEditorError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_feather_bins.bins:
+    hostile
+    rejects bins > 64 with SpectralEditorError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_feather_frames.frames:
+    hostile
+    rejects frames > 32 with SpectralEditorError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_spot_radius.radius:
+    hostile
+    rejects radius == 0 with SpectralEditorError.ZERO_DIMENSION
+    rejects radius > 16 with SpectralEditorError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_mask_gain_cdb.cdb:
+    hostile
+    rejects cdb < -9600 or cdb > 2400 with SpectralEditorError.INVALID_PARAMETER
+    ensures no_panic, terminates
+
+  input validate_clip_threshold_milli.thresh_milli:
+    hostile
+    rejects thresh_milli < 100 or thresh_milli > 1000 with SpectralEditorError.INVALID_PARAMETER
+    ensures no_panic, terminates
+
+  input validate_min_run.run_len:
+    hostile
+    rejects run_len == 0 with SpectralEditorError.ZERO_DIMENSION
+    rejects run_len > 1048576 with SpectralEditorError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_spectral_region_frames.start_frame:
+    hostile
+    ensures no_panic, terminates
+  input validate_spectral_region_frames.end_frame:
+    hostile
+    ensures no_panic, terminates
+  input validate_spectral_region_frames.total_frames:
+    hostile
+    rejects total_frames > 1048576 with SpectralEditorError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input charge_work_budget.remaining:
+    hostile
+    ensures no_panic, terminates
+  input charge_work_budget.units:
+    hostile
+    ensures no_panic, terminates
+
+  input flush_subnormal_abs.abs_scaled:
+    hostile
+    ensures no_panic, terminates
+  input flush_subnormal_abs.threshold:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_sample_rate:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_channels:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_input_frames:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_output_frames:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_mask_count:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_feather_bins:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_feather_frames:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_spot_radius:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_mask_gain_cdb:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_clip_threshold_milli:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_min_run:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_spectral_region_frames:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound charge_work_budget:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound flush_subnormal_abs:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+
+  example rate_48000_ok:
+    validate_sample_rate(48000) == Ok(48000)
+  example rate_zero_rejected:
+    validate_sample_rate(0) == Err(SpectralEditorError.ZERO_DIVISION)
+  example rate_below_8k_rejected:
+    validate_sample_rate(7999) == Err(SpectralEditorError.INVALID_PARAMETER)
+  example channels_2_ok:
+    validate_channels(2) == Ok(2)
+  example channels_zero_rejected:
+    validate_channels(0) == Err(SpectralEditorError.ZERO_DIMENSION)
+  example channels_17_rejected:
+    validate_channels(17) == Err(SpectralEditorError.LIMIT_EXCEEDED)
+  example input_frames_max_ok:
+    validate_input_frames(1048576) == Ok(1048576)
+  example input_frames_over_max_rejected:
+    validate_input_frames(1048577) == Err(SpectralEditorError.LIMIT_EXCEEDED)
+  example output_frames_max_ok:
+    validate_output_frames(4194304) == Ok(4194304)
+  example output_frames_over_max_rejected:
+    validate_output_frames(4194305) == Err(SpectralEditorError.LIMIT_EXCEEDED)
+  example masks_256_ok:
+    validate_mask_count(256) == Ok(256)
+  example masks_257_rejected:
+    validate_mask_count(257) == Err(SpectralEditorError.LIMIT_EXCEEDED)
+  example feather_bins_64_ok:
+    validate_feather_bins(64) == Ok(64)
+  example feather_bins_65_rejected:
+    validate_feather_bins(65) == Err(SpectralEditorError.LIMIT_EXCEEDED)
+  example feather_frames_32_ok:
+    validate_feather_frames(32) == Ok(32)
+  example feather_frames_33_rejected:
+    validate_feather_frames(33) == Err(SpectralEditorError.LIMIT_EXCEEDED)
+  example spot_radius_16_ok:
+    validate_spot_radius(16) == Ok(16)
+  example spot_radius_zero_rejected:
+    validate_spot_radius(0) == Err(SpectralEditorError.ZERO_DIMENSION)
+  example spot_radius_17_rejected:
+    validate_spot_radius(17) == Err(SpectralEditorError.LIMIT_EXCEEDED)
+  example mask_gain_neg96db_ok:
+    validate_mask_gain_cdb(-9600) == Ok(-9600)
+  example mask_gain_pos24db_ok:
+    validate_mask_gain_cdb(2400) == Ok(2400)
+  example mask_gain_over_24db_rejected:
+    validate_mask_gain_cdb(2401) == Err(SpectralEditorError.INVALID_PARAMETER)
+  example clip_thresh_950_ok:
+    validate_clip_threshold_milli(950) == Ok(950)
+  example clip_thresh_low_rejected:
+    validate_clip_threshold_milli(99) == Err(SpectralEditorError.INVALID_PARAMETER)
+  example min_run_1_ok:
+    validate_min_run(1) == Ok(1)
+  example min_run_zero_rejected:
+    validate_min_run(0) == Err(SpectralEditorError.ZERO_DIMENSION)
+  example region_valid:
+    validate_spectral_region_frames(100, 500, 1000) == Ok(400)
+  example region_inverted_rejected:
+    validate_spectral_region_frames(500, 500, 1000) == Err(SpectralEditorError.INVALID_PARAMETER)
+  example budget_charge_ok:
+    charge_work_budget(100, 25) == Ok(75)
+  example budget_exhausted_rejected:
+    charge_work_budget(10, 11) == Err(SpectralEditorError.LIMIT_EXCEEDED)
+  example ftz_flushes_below_threshold:
+    flush_subnormal_abs(5, 10) == 0
+
+  claim budget_monotonic:
+    forall rem: Nat, u: Nat | rem <= 256 and u <= 256. charge_work_budget(rem, u) == charge_budget_model(rem, u)
+  claim ftz_zero_stays_zero:
+    forall t: Nat. flush_subnormal_abs(0, t) == 0
