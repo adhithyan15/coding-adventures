@@ -1,5 +1,50 @@
 # Changelog
 
+## Unreleased (A4, #22227)
+
+- New verb `check-flatten` (BUILD and BUILD_windows run it after `check-cpu`). It rebuilds the hierarchical
+  HNL source of each flattened netlist the receipts cite, runs `hnl-flat-check` (an elaboration that never
+  calls `flatten()`) against the netlist `from_netlist` produced, and binds every `netlist hnlf-sha256:`
+  citation in `receipts/blocks.txt`, `cpu.txt`, `cpu-frame.txt`, `mutation.txt` and `mutation-sample.txt`
+  (`claim` and `mutation` lines; an identity on any other line is refused) to a checked identity. 13
+  netlists are checked, 134 citations bound. The `*_dbg_cut` netlists are derived by `dbg_cut`, not flattened: reported, not covered.
+  Exit 0 ok, 1 refusal, 2 build or file trouble. No byte of `receipts/` or `evidence/` changes.
+- `src/blocks.rs`, `src/cpu.rs`: the hierarchical source of each netlist is exposed (`Blocks::named`,
+  `cpu::top_source`); the flat netlists are byte-identical to before.
+- `src/flatcheck.rs`, `tests/flatten.rs`: the verb and 19 tests. New path dependencies:
+  `hnl-flat-check`, `gate-netlist-format`.
+- Evidence rung: tested. It narrows `tcb.hnl.from-netlist-correct` and does not discharge it.
+
+A4 round 3: no change of behaviour; `hnl-flat-check` now ends `check` with `validate` and bounds elaboration work.
+
+A4 round 2 (review fixes):
+
+- The two `*_dbg_cut` netlists are no longer excused by their name. They are items of their own
+  (`cpu/w8/dbg`, `cpu/w12/dbg`) recomputed as `dbg_cut` of the flat top that was just checked, and a
+  receipt is bound to them only by their exact `(identity, module)`; any other identity under a
+  `*_dbg_cut` name is refused. `dbg_cut` itself is still not covered by this check.
+- The report prints, per netlist, how many primitives sit below a module instance and the depth
+  (eleven netlists have none; only the two CPU tops nest, one level), and the summary says so.
+- A claim line with a repeated `netlist`, `module` or `module-sha` key, or a key with no value, is refused.
+- `tests/flatten.rs` reads `../hnl-flat-votes/results/*.json` and ties the records' identities to the
+  checked netlists (its twin in `hnl-flat-votes` reads this program's receipts).
+
+## Unreleased (assurance epic #22223, slice A3: #22226)
+
+- Review round 2: `cnf_composition` now asserts the obligation count (28), that every committed `cnf` digest is tied to
+  exactly one obligation, and that some obligation has constraint roots; a vacuous `contains` assertion was removed.
+
+- **The CNF composition test (VER18 6.7)**: `tests/cnf_composition.rs` re-derives, for each of the 28 SAT
+  obligations of `receipts/blocks.txt` (comb, step, reset and invariant rows; the three `refine` receipts are out
+  of scope), the CNF gate by gate from the AIG (`hw_proof::obligation_aigs`) and requires it to equal the
+  encoder's CNF as a multiset of clauses modulo the encoder's own node-to-variable map, which it first requires
+  to be a bijection of the cone onto the variables; every clause is owned by exactly one gate and mentions only
+  that gate's output and operand variables; the units are exactly the constant pin and the roots. The SHA-256 of
+  the replayed DIMACS equals the `cnf` field of the committed row, so the CNF analysed is the one solved. The
+  check is shown to refuse a missing, a duplicate, a cross-gate and a flipped clause (a manual one-clause mutation of
+  the real encoder also failed it; no committed test does that). Rung: `tested`. New dev-dependencies `bit-blaster` and `cdcl-sat` (in-repository).
+  No receipt, manifest or digest changed.
+
 ## Unreleased (assurance epic #22223, slice A1: #22224)
 
 - **Mutation adequacy and vacuity (VER18 7.6)**: `gen-mutation` / `check-mutation` run every single-gate

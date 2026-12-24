@@ -83,6 +83,21 @@ visible in the API. A future typed pattern builder may construct the same
 regular AST for generated patterns. It must not broaden the grammar or bypass
 resource accounting.
 
+**v1 source language.** [SAFEX20](SAFEX20-readable-pattern-language.md)
+specifies SafeX v1. Its readable, word-based source is the language's primary
+surface, and the regex-like notation above becomes the v0 compact notation.
+Both lower to one checked core under the budgets and failure rules of this
+spec. SAFEX20 adds its own construct and diagnostic IDs and budgets, and
+relaxes no budget or failure rule here. Its bounded context (`after`/`before`)
+and equality (`the same text as`) primitives are the "later profile" this spec
+anticipates below: they carry this spec's separate proof requirement, and
+their evidence status is in SAFEX21 §12. [SAFEX21](SAFEX21-pattern-vm.md) makes the
+engine a separate VM with a pattern IR that several front ends target. It
+declares the match policy per front end (SafeX uses leftmost-longest), which
+replaces the single leftmost-first rule above for v1 programs only.
+[SAFEX23](SAFEX23-snippets-and-modules.md) specifies snippets and modules. Every
+v1 guarantee carries the evidence status in SAFEX21 §12.
+
 ## Initial accepted profile
 
 The canonical source grammar is UTF-8. Literal Unicode characters represent

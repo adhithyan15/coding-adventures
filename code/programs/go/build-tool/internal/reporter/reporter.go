@@ -105,6 +105,12 @@ func FormatReport(results map[string]executor.BuildResult) string {
 		result := results[name]
 		if result.Status == "failed" && (result.Stderr != "" || result.Stdout != "") {
 			buf.WriteString(fmt.Sprintf("\n--- FAILED: %s ---\n", name))
+			// A .NET coverage failure with no hits recorded is a lost hits
+			// file far more often than missing tests; say so before the
+			// misleading "below the specified 80" (see coverage.go).
+			if coverageNotCollected(result) {
+				buf.WriteString(coverageNotCollectedMessage + "\n")
+			}
 			if result.Stderr != "" {
 				buf.WriteString(result.Stderr)
 				if !strings.HasSuffix(result.Stderr, "\n") {

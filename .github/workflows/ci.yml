@@ -44,8 +44,15 @@
 # Event strategy:
 # - Feature branches: one authoritative pull-request suite. A second push event
 #   for the same commit used to duplicate Linux work and pollute the PR rollup.
-# - Main pushes: repeat the committed squash with the full forced build.
-# - PRs to main: Linux + macOS + Windows (thorough validation).
+# - Main pushes: Linux-only incremental build of everything merged since the
+#   newest successful main push run, so merges whose queued runs GitHub
+#   dropped, or whose runs went red, are still built. Capped at 50 commits and
+#   never a forced full build; the 6-hourly scheduled full build covers the
+#   rest.
+#   See "Determine diff base" and code/specs/build-plan-sharding.md.
+# - PRs to main: Linux + Windows, never macOS. Every macOS leg runs in the
+#   daily cross-OS build, because hosted macOS runners are too scarce to gate
+#   any pull request or main push on.
 
 name: CI
 
@@ -58,7 +65,8 @@ on:
     # Full 15-shard Linux regression build every 6 hours. The 00:00 UTC run
     # is the daily one: it also runs the same shards on macOS and Windows
     # (see `cross_os_full` in the detect job). The cron string is matched
-    # literally in detect-main, so change both together.
+    # literally in detect-main and in `concurrency.group` below, so change
+    # all three together (test_ci_schedule_concurrency.py checks this).
     - cron: '0 0 * * *'
     - cron: '0 6,12,18 * * *'
   workflow_dispatch:
@@ -75,8 +83,15 @@ on:
 # One run per branch at a time. Superseded runs are cancelled everywhere but
 # main (below). Scheduled and dispatch runs on main use separate concurrency groups
 # so they do not block or cancel incremental push builds.
+#
+# The two schedules also get one group each. The daily cross-OS run can wait
+# most of a day for macOS runners; while it shared a group with the 6-hourly
+# Linux run, every Linux run queued behind it and was then cancelled by the
+# next one (GitHub keeps only the newest pending run per group), so main went
+# days with no Linux full build (#22497). `github.event.schedule` is the cron
+# string, compared to the same literal as detect-main's `cross_os_full`.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'schedule' && 'schedule' || (github.event_name == 'workflow_dispatch' && 'dispatch' || 'head') }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'schedule' && (github.event.schedule == '0 0 * * *' && 'schedule-cross-os' || 'schedule-linux') || (github.event_name == 'workflow_dispatch' && 'dispatch' || 'head') }}
   # A run on main always finishes, so main's state is always known; a
   # newer push queues behind it (GitHub keeps only the newest waiting).
   # Pull requests and other branches still cancel superseded runs.
@@ -120,6 +135,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      # Read-only, for "Determine diff base": it lists this workflow's
+      # successful main push runs to find the catch-up base.
+      actions: read
     outputs:
       needs_python: ${{ steps.toolchains.outputs.needs_python }}
       needs_ruby: ${{ steps.toolchains.outputs.needs_ruby }}
@@ -187,7 +205,6 @@ jobs:
       run_contracts_capability_cage: ${{ steps.detect.outputs.run_contracts_capability_cage }}
       run_ocaml_capability_gate: ${{ steps.detect.outputs.run_ocaml_capability_gate }}
       run_build_linux_os_suites: ${{ steps.detect.outputs.run_build_linux_os_suites }}
-      run_build_macos_os_suites: ${{ steps.detect.outputs.run_build_macos_os_suites }}
       run_build_windows_os_suites: ${{ steps.detect.outputs.run_build_windows_os_suites }}
       run_build_windows_recipes: ${{ steps.detect.outputs.run_build_windows_recipes }}
       run_human_language_corpus: ${{ steps.detect.outputs.run_human_language_corpus }}
@@ -213,6 +230,35 @@ jobs:
           go-version: '1.26.1'
           cache-dependency-path: 'code/**/go.sum'
 
+      # The diff base decides what an incremental build rebuilds.
+      #
+      # Pull requests diff against their base branch. A push to main diffs
+      # against the head of the newest *successful* main push run (the
+      # "catch-up base"), not against github.event.before. A run on main is
+      # never cancelled while it is in progress, but GitHub keeps only the
+      # newest waiting run in the concurrency group and drops the others, so
+      # when several merges land during one main run, the run that survives
+      # must also build the merges whose runs were dropped. Only a run whose
+      # conclusion is success counts: a cancelled (or timed-out, skipped, ...)
+      # run built nothing trustworthy, and a failed run must not move the base
+      # either. If merge M breaks package P and its run fails, a base at that
+      # run's head would drop M from the next range, P would not be rebuilt
+      # unless something else touched it, and main would turn green with P
+      # still broken. So a red streak keeps everything since the last green
+      # run in range until a run is green again or the cap below is reached.
+      #
+      # Everything the Actions API returns is untrusted. The candidate is used
+      # only if it is a 40-character lowercase hex SHA, present locally
+      # (fetched, bounded, here under the workflow's own authority if not: the
+      # build tool never fetches, issue #21793), an ancestor of both HEAD and
+      # github.event.before (so the range is never narrower than the push's
+      # own), 1 to 50 first-parent commits behind HEAD, and diffable against
+      # HEAD with lazy fetching disabled, as the build tool will diff it.
+      # Otherwise the step warns and keeps the old behaviour: event.before,
+      # then HEAD~1. It never selects -force or a full build; that is the
+      # owner's constraint (code/specs/build-plan-sharding.md, "Main push
+      # catch-up base"), and the 6-hourly scheduled full build covers a range
+      # over the cap. Schedule and dispatch runs on main keep HEAD~1.
       - name: Determine diff base
         id: diff-base
         shell: bash
@@ -221,7 +267,58 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           GIT_REF: ${{ github.ref }}
           BEFORE_SHA: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
         run: |
+          # Print the head SHA of the newest successful main push run of this
+          # workflow, from the Actions API response in $1, excluding run $2.
+          # Prints nothing when no run qualifies and "malformed" when the
+          # newest one carries a head SHA that is not 40 lowercase hex digits.
+          # Runs are ranked by run_number, never by their order in the page.
+          newest_successful_main_push_run() {
+            python3 -I - "$1" "$2" <<'PY'
+          import json
+          import re
+          import sys
+
+          LIMIT = 32 * 1024 * 1024
+          path, current = sys.argv[1], int(sys.argv[2])
+          with open(path, "rb") as handle:
+              raw = handle.read(LIMIT + 1)
+          if len(raw) > LIMIT:
+              sys.exit("Actions API response is larger than 32 MiB")
+          try:
+              data = json.loads(raw)
+          except ValueError:
+              sys.exit("Actions API response is not JSON")
+          runs = data.get("workflow_runs") if isinstance(data, dict) else None
+          if not isinstance(runs, list):
+              sys.exit("Actions API response has no workflow_runs list")
+          best = None
+          for run in runs:
+              if not isinstance(run, dict):
+                  continue
+              number, run_id = run.get("run_number"), run.get("id")
+              if type(number) is not int or type(run_id) is not int or run_id == current:
+                  continue
+              if (
+                  run.get("event") != "push"
+                  or run.get("head_branch") != "main"
+                  or run.get("path") != ".github/workflows/ci.yml"
+                  or run.get("status") != "completed"
+                  or run.get("conclusion") != "success"
+              ):
+                  continue
+              if best is None or number > best["run_number"]:
+                  best = run
+          if best is not None:
+              sha = best.get("head_sha")
+              ok = isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{40}", sha)
+              print(sha if ok else "malformed")
+          PY
+          }
+
           if [ "$EVENT_NAME" = "pull_request" ]; then
             # Validate the base ref before using it to prevent script injection.
             # Branch names may only contain alphanumerics, dots, hyphens, underscores,
@@ -233,11 +330,73 @@ jobs:
               exit 1
             fi
           elif [ "$GIT_REF" = "refs/heads/main" ]; then
-            if [[ "$BEFORE_SHA" =~ ^[0-9a-f]{40}$ ]] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BEFORE_SHA" 2>/dev/null; then
-              BASE="$BEFORE_SHA"
-            else
-              BASE="HEAD~1"
+            BASE=""
+            if [ "$EVENT_NAME" = "push" ]; then
+              MAX_CATCH_UP=50
+              CANDIDATE=""
+              REJECT=""
+              before_ok=false
+              if [[ "$BEFORE_SHA" =~ ^[0-9a-f]{40}$ ]] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] && GIT_NO_LAZY_FETCH=1 git cat-file -e "$BEFORE_SHA^{commit}" 2>/dev/null; then
+                before_ok=true
+              fi
+              runs_file="$(mktemp 2>/dev/null || true)"
+              if ! [[ "$REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || ! [[ "$RUN_ID" =~ ^[0-9]{1,20}$ ]]; then
+                REJECT="the repository or run id is not well formed"
+              elif [ -z "$runs_file" ]; then
+                REJECT="no temporary file for the Actions API response"
+              elif ! timeout 60 gh api "repos/$REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&exclude_pull_requests=true&per_page=100" > "$runs_file" 2>/dev/null; then
+                REJECT="the Actions API request for successful main push runs failed"
+              elif ! CANDIDATE="$(newest_successful_main_push_run "$runs_file" "$RUN_ID")"; then
+                CANDIDATE=""
+                REJECT="the Actions API response could not be read"
+              elif [ -z "$CANDIDATE" ]; then
+                REJECT="no successful main push run is on the newest page of runs"
+              elif ! [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]]; then
+                CANDIDATE=""
+                REJECT="the newest successful main push run has a malformed head SHA"
+              fi
+              if [ -n "$runs_file" ]; then rm -f "$runs_file"; fi
+              if [ -z "$REJECT" ] && ! GIT_NO_LAZY_FETCH=1 git cat-file -e "$CANDIDATE^{commit}" 2>/dev/null; then
+                timeout 120 git fetch --no-tags --no-recurse-submodules --quiet origin "$CANDIDATE" 2>/dev/null || true
+                if ! GIT_NO_LAZY_FETCH=1 git cat-file -e "$CANDIDATE^{commit}" 2>/dev/null; then
+                  REJECT="catch-up base $CANDIDATE is not available locally, even after a bounded fetch"
+                fi
+              fi
+              if [ -z "$REJECT" ] && ! git merge-base --is-ancestor "$CANDIDATE" HEAD 2>/dev/null; then
+                REJECT="catch-up base $CANDIDATE is not an ancestor of HEAD"
+              fi
+              if [ -z "$REJECT" ] && [ "$before_ok" = true ] && ! git merge-base --is-ancestor "$CANDIDATE" "$BEFORE_SHA" 2>/dev/null; then
+                REJECT="catch-up base $CANDIDATE is not an ancestor of github.event.before, so it would build less than this push"
+              fi
+              if [ -z "$REJECT" ]; then
+                CATCH_UP_LENGTH="$(git rev-list --first-parent --count "$CANDIDATE..HEAD" 2>/dev/null || true)"
+                if ! [[ "$CATCH_UP_LENGTH" =~ ^[0-9]+$ ]]; then
+                  REJECT="the range from catch-up base $CANDIDATE to HEAD could not be counted"
+                elif [ "$CATCH_UP_LENGTH" -lt 1 ]; then
+                  REJECT="catch-up base $CANDIDATE is HEAD itself"
+                elif [ "$CATCH_UP_LENGTH" -gt "$MAX_CATCH_UP" ]; then
+                  REJECT="the last successful main push run, $CANDIDATE, is $CATCH_UP_LENGTH first-parent commits behind HEAD, over the cap of $MAX_CATCH_UP; the 6-hourly scheduled Linux full build covers the remainder"
+                fi
+              fi
+              if [ -z "$REJECT" ] && ! GIT_NO_LAZY_FETCH=1 git diff --no-ext-diff --no-textconv --no-renames --name-only "$CANDIDATE...HEAD" >/dev/null 2>&1; then
+                REJECT="catch-up base $CANDIDATE cannot be diffed against HEAD without fetching"
+              fi
+              if [ -z "$REJECT" ]; then
+                BASE="$CANDIDATE"
+                echo "Catch-up base: head of the newest successful main push run"
+              else
+                echo "::warning::main catch-up diff base not used: $REJECT. Falling back to github.event.before, then HEAD~1."
+              fi
             fi
+            if [ -z "$BASE" ]; then
+              if [[ "$BEFORE_SHA" =~ ^[0-9a-f]{40}$ ]] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BEFORE_SHA" 2>/dev/null; then
+                BASE="$BEFORE_SHA"
+              else
+                BASE="HEAD~1"
+              fi
+            fi
+            RANGE_LENGTH="$(git rev-list --first-parent --count "$BASE..HEAD" 2>/dev/null || echo unknown)"
+            echo "Diff range: $RANGE_LENGTH first-parent commits from $BASE to HEAD"
           else
             git fetch origin main:refs/remotes/origin/main 2>/dev/null || true
             BASE="origin/main"
@@ -270,8 +429,9 @@ jobs:
       # cross_os_full additionally runs those shards on macOS and Windows. It is
       # set only by the 00:00 UTC schedule (once a day) and by a manual dispatch
       # with `cross_os_full`; the `ci-full-build` label stays Linux-only.
-      # Ordinary pushes to main run incremental change detection against the previous commit,
-      # giving fast feedback and preserving runner headroom.
+      # Ordinary pushes to main run incremental change detection against the
+      # catch-up base chosen above (the head of the newest successful main
+      # push run), giving fast feedback and preserving runner headroom.
       - name: Check if main branch
         id: detect-main
         shell: bash
@@ -573,8 +733,6 @@ jobs:
           NEEDS_LANG_WINDOWS: ${{ steps.lang-windows.outputs.required }}
           NEEDS_VENTURE_WINDOWS: ${{ steps.venture-windows.outputs.required }}
           NEEDS_MOSAIC_XAML_WINDOWS: ${{ steps.mosaic-xaml-windows.outputs.required }}
-          NEEDS_MOSAIC_SWIFT_RUNTIME: ${{ steps.mosaic-swift-runtime.outputs.required }}
-          RUN_MACOS_OS_SUITES: ${{ steps.detect.outputs.run_build_macos_os_suites }}
           RUN_WINDOWS_OS_SUITES: ${{ steps.detect.outputs.run_build_windows_os_suites }}
           RUN_WINDOWS_RECIPES: ${{ steps.detect.outputs.run_build_windows_recipes }}
         run: |
@@ -589,49 +747,11 @@ jobs:
           def flag(name):
             return os.environ.get(name, "") == "true"
 
-          # Languages whose behavior can genuinely differ between Linux and
-          # macOS: native compilation, platform cfgs, and platform-gated clippy
-          # lints. lessons.md records that Apple-gated dead code is only caught
-          # on one of the two legs, so a Rust/Swift/C/.NET change keeps macOS.
-          PLATFORM_SENSITIVE = {"rust", "wasm", "swift", "c", "cpp", "csharp", "fsharp", "dotnet", "ocaml"}
-
           def platform_state(plan, goos):
             override = (plan.get("platform_overrides") or {}).get(goos)
             if override is None:
               return plan.get("affected_packages")
             return override.get("affected_packages")
-
-          def needs_macos(plan):
-            """macOS re-runs the whole affected build. It earns its runner only
-            when the change could behave differently there.
-
-            These per-change legs exist ONLY on pull requests. main's only
-            cross-OS coverage is the daily full build (cross_os_full), which
-            can lag a regression by up to a day, so unlike the job gates there
-            is no per-merge safety net. Dropping a leg removes that coverage
-            from pull requests entirely, which is why the OS-only suites below
-            get an explicit gate."""
-            # The macOS leg carries one suite gated on runner.os alone, with no
-            # toolchain condition: the ADJ POSIX process-tree containment tests.
-            if flag("RUN_MACOS_OS_SUITES"):
-              return True
-            if flag("NEEDS_MOSAIC_SWIFT_RUNTIME") or flag("NEEDS_VENTURE_WINDOWS"):
-              return True
-            if plan is None:
-              return True
-            darwin = platform_state(plan, "darwin")
-            # null means "rebuild everything" — never trim on that.
-            if not isinstance(darwin, list):
-              return True
-            if not darwin:
-              return False
-            # A platform BUILD override changed the darwin closure, so the two
-            # legs are no longer building the same thing.
-            linux = platform_state(plan, "linux")
-            if not isinstance(linux, list) or set(darwin) != set(linux):
-              return True
-            language_of = {p["name"]: p.get("language", "") for p in plan.get("packages", [])}
-            return any(language_of.get(name, "") in PLATFORM_SENSITIVE for name in darwin)
 
           def needs_windows():
             """The Windows leg's *build* step is guarded to Swift/Elixir/.NET and its
@@ -884,8 +1004,12 @@ jobs:
                 raise SystemExit("build plan selected PR shards but detect did not report them")
               entries = [LINUX]
               pr_sharded = False
-            if needs_macos(plan):
-              entries.append(MACOS)
+            # No macOS row, ever: hosted macOS runners are too scarce to gate a
+            # pull request on (legs queued one to five hours and were mostly
+            # cancelled by a newer push before a runner picked them up). The
+            # daily cross-OS full build above repeats every shard on macOS, so
+            # a macOS-only regression is caught there, up to a day later, and
+            # fixed forward.
             if needs_windows():
               entries.append(WINDOWS)
             shard_count = 0
@@ -1461,10 +1585,10 @@ jobs:
           # the build tool selects the crate; this keeps it always on.
           python3 code/scripts/bootstrap_harness_conformance.py
           python3 -m unittest discover -s code/scripts/tests -p 'test_bootstrap_harness_conformance.py'
-          # VER05: the PBT property engine's conformance corpus (pbt-v1) and its
-          # independent reference.
-          python3 code/scripts/pbt_conformance.py
-          python3 -m unittest discover -s code/scripts/tests -p 'test_pbt_conformance.py'
+          # VER05 pbt-v1 conformance runs at package level from
+          # python/test-bootstrap's BUILD files; the build tool selects
+          # that package when the pbt-v1 corpus, the validator, its
+          # tests, or tfv.py change (issue #21974).
           # VER06: the coverage-guided fuzz engine's conformance corpus (fuzz-v1) and its
           # independent reference.
           python3 code/scripts/fuzz_conformance.py
@@ -1513,6 +1637,7 @@ jobs:
           python3 -m unittest discover -s code/scripts/tests -p 'test_ci_gate_registry.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_ci_ble_receipt_retention.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_ci_metadata_consumer_split.py'
+          python3 -m unittest discover -s code/scripts/tests -p 'test_ci_main_catch_up_diff_base.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_neural_framework_ci_gate.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_torch_embedding_warrant_ci_gate.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_tf_warrant_ci_gate.py'
@@ -2418,6 +2543,10 @@ jobs:
   # library exactly as a generated project gets it -- on a Mac (arm64), on
   # Windows and on Linux arm64. MOSAIC_REQUIRE_DART makes a runner without
   # Dart a failure rather than a skip.
+  #
+  # The Mac row runs only in the daily cross-OS full build (cross_os_full):
+  # hosted macOS runners are scarce, and this 2-minute job was waiting one to
+  # three hours for one on every selected PR and main push.
   mosaic-flutter-platform-library:
     name: Flutter platform library (${{ matrix.os }})
     needs: detect
@@ -2425,7 +2554,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-24.04-arm]
+        os: ${{ fromJSON(needs.detect.outputs.cross_os_full == 'true' && '["macos-latest", "windows-latest", "ubuntu-24.04-arm"]' || '["windows-latest", "ubuntu-24.04-arm"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     permissions:
@@ -4509,6 +4638,16 @@ jobs:
       # need golang.org/x/sys, neither of which has a local `replace`. Their
       # go.sum files are the reviewed record of those downloads.
       GOFLAGS: -mod=readonly
+      # Stopgap for #22497. coverlet.msbuild writes its hits file from the
+      # .NET testhost's ProcessExit handler, and vstest waits only this many
+      # milliseconds (default 100) for the testhost to exit before killing it.
+      # When the kill wins, the hits are lost and coverage reads 0%, failing
+      # "below the specified 80" with every test passing. A healthy testhost
+      # exits at once, so this costs nothing; a hung one is still killed after
+      # 30 s. The variable is read by vstest itself, so it covers every .NET
+      # BUILD on every OS row without touching the package BUILD files. See
+      # lessons.d/coverlet-msbuild-flushes-hits-at-process-exit-and-vstest-s-shutdown-timeout.md.
+      VSTEST_TESTHOST_SHUTDOWN_TIMEOUT: "30000"
 
     steps:
       - name: Checkout
@@ -5724,22 +5863,27 @@ jobs:
           if (-not $env:RUBY_PREFIX) {
             throw "ruby/setup-ruby did not report its installation prefix"
           }
-          @(
-            (Join-Path $env:RUBY_PREFIX 'bin')
-            (Join-Path $env:RUBY_PREFIX 'msys64\ucrt64\bin')
-            (Join-Path $env:RUBY_PREFIX 'msys64\usr\bin')
-          ) | ForEach-Object {
-            if (Test-Path $_) {
-              Add-Content -Path $env:GITHUB_PATH -Value $_
-            }
+          # Only Ruby's own bin, so the selected Ruby beats any other Ruby a
+          # later step puts back on PATH. Its MSYS2 devkit (msys64\ucrt64\bin,
+          # msys64\usr\bin) is not re-added: that made Ruby's UCRT64 gcc/cc and
+          # MSYS sh the build's first, and that gcc failed every compile with
+          # an empty stderr (#22497). RubyInstaller puts the devkit on Ruby's
+          # own PATH when a gem builds a native extension, and the build
+          # steps' PATH normalization drops the devkit entries setup-ruby adds
+          # itself (code/specs/CI-windows-mixed-toolchain-path.md).
+          $rubyBin = Join-Path $env:RUBY_PREFIX 'bin'
+          if (-not (Test-Path -LiteralPath (Join-Path $rubyBin 'ruby.exe') -PathType Leaf)) {
+            throw "ruby.exe is missing from $rubyBin"
           }
-          # Prepending msys64\usr\bin puts MSYS2's coreutils `link.exe` (the
-          # hard-link creator) ahead of MSVC's linker. rustc and cl then run it
-          # as a linker and every crate that links fails with "linking with
-          # `link.exe` failed": 33 wasm/* packages in the first Windows full
-          # build, the only run that installs Ruby and Rust together. Nothing in
-          # this job calls coreutils `link` (scripts use `ln`), so rename it and
-          # let the MSVC `link.exe` that the MSVC bootstrap put on PATH win.
+          Add-Content -Path $env:GITHUB_PATH -Value $rubyBin
+          # setup-ruby's own GITHUB_PATH entry still includes msys64\usr\bin.
+          # The bash build steps drop it when they normalize PATH, but every
+          # PowerShell step still sees it, and there MSYS2's coreutils
+          # `link.exe` (the hard-link creator) would shadow MSVC's linker. rustc and cl then run it as a linker and every crate
+          # that links fails with "linking with `link.exe` failed": 33 wasm/*
+          # packages in the first Windows full build. Nothing in this job calls
+          # coreutils `link` (scripts use `ln`), so rename it and let the MSVC
+          # `link.exe` that the MSVC bootstrap put on PATH win.
           $coreutilsLink = Join-Path $env:RUBY_PREFIX 'msys64\usr\bin\link.exe'
           if (Test-Path $coreutilsLink) {
             Rename-Item -LiteralPath $coreutilsLink -NewName 'link.exe.msys-coreutils'
@@ -5988,6 +6132,27 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: python code/scripts/setup_msvc_dev_cmd.py --arch x64 --normalize-windows-path
+
+      # Prove the build's C compiler works before any package builds, on the
+      # exact PATH the build steps below use (the same --print-posix-path
+      # export). MB09's PATH made Ruby's UCRT64 gcc the compiler; it exited 1
+      # with an empty stderr and 42 packages failed without naming gcc
+      # (#22497). This step instead fails once, names the check, and prints
+      # `where gcc`, `gcc -v`, `go env CC` and the PATH. It pins Go's CC to the
+      # verified absolute gcc with `go env -w` (Go only; a job-wide CC would
+      # also redirect cc-rs, CMake and Python builds), and its `go test -race`
+      # builds runtime/cgo with it. Pull-request jobs without Ruby, OCaml or
+      # MSVC have a different PATH, so check a change to this PATH handling
+      # with a dispatched cross-OS full build.
+      - name: Verify the Windows C toolchain for cgo
+        if: runner.os == 'Windows'
+        shell: bash
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          posix_path_export="$(python code/scripts/setup_msvc_dev_cmd.py --arch x64 --print-posix-path)"
+          eval "$posix_path_export"
+          python code/scripts/setup_msvc_dev_cmd.py --arch x64 --verify-c-toolchain --expect-gcc 'C:\mingw64\bin\gcc.exe' --pin-go-cc
 
       - name: Diagnose tracked root Cargo config after setup (Windows)
         if: runner.os == 'Windows' && needs.detect.outputs.full_build != 'true' && (needs.detect.outputs.needs_swift == 'true' || needs.detect.outputs.needs_elixir == 'true' || needs.detect.outputs.needs_dotnet == 'true' || needs.detect.outputs.needs_ocaml == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.run_build_windows_recipes == 'true')
@@ -7292,8 +7457,9 @@ jobs:
       # ── Force full build on main ──────────────────────────────
       # Same bounded-hang rationale as "Build and test affected packages"
       # above — this step runs the identical build-tool invocation, just
-      # forced and sharded, on every merge to main (and on a pull request
-      # labelled ci-full-build; see the detect job).
+      # forced and sharded, on the scheduled and dispatched full builds of
+      # main (and on a pull request labelled ci-full-build; see the detect
+      # job). Ordinary merges to main take the incremental step above.
       #
       # It used to pass `-jobs 1` whenever an OCaml switch was active. Sharding
       # v1 scattered the six OCaml packages over five shards, so five runners
@@ -7374,6 +7540,10 @@ jobs:
   # D199 narrows native coverage to the resolver whose path/manifest behavior
   # differs across operating systems. The Linux BUILD still runs the complete
   # Go build-tool suite; this lane does not expand every Go package natively.
+  # The macOS row runs only in the daily cross-OS full build (cross_os_full):
+  # hosted macOS runners are scarce, and this 3-minute job was waiting one to
+  # three hours for one on every selected PR and main push. Windows stays
+  # per-change.
   go-build-tool-native-resolver:
     name: Go build-tool resolver (${{ matrix.runner }})
     needs: detect
@@ -7385,7 +7555,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-latest, windows-2025]
+        runner: ${{ fromJSON(needs.detect.outputs.cross_os_full == 'true' && '["macos-latest", "windows-2025"]' || '["windows-2025"]') }}
     env:
       GOFLAGS: -mod=readonly
     steps:

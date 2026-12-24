@@ -175,6 +175,8 @@ engine's execution trace.**
 - **`adj-verify`** re-executes the whole trace offline — re-runs the state machine, re-resolves
   every rule, re-computes every formula, re-checks every citation — **with the model absent**.
   A trace that does not re-verify is a failed answer, abstained on.
+  (Target. The shipped binary does not re-run state machines and reports such a
+  program unverified: ADJ-REASON-MATH §E.5.1.)
 - **Abstention is a first-class trace outcome** (unresolved binding, `INFEASIBLE` constraint,
   `StepBudgetExceeded`, missing fact): a grounded *"stopped here, because …"*.
 
@@ -237,3 +239,51 @@ classification state machine, FL-6 synonym resolution, MLE apex.
   renders a trace that `adj-verify` re-checks offline with the model absent.
 - **Zero LLM arithmetic / reasoning-in-the-framework:** the model decomposes and binds; the
   engine recalls, computes, branches, loops, and explains.
+
+## 9. Static checks on rules
+
+Lowering rejects two shapes of `rule` for which negation-as-failure has no
+meaning. Both are decided without running the program.
+
+**Range restriction** (`LowerError::UnsafeVariable`). Every variable in a rule
+head appears in some positive body literal. Every variable in a negated literal
+appears in a positive body literal **written before it**. Order matters: the
+engine proves a body left to right, so in `not b($X), c($X)` the variable is
+still free when `not` is tried and the literal asks "is there no `b` at all?".
+
+**Stratification** (`LowerError::NegationCycle`). Over the graph with one node
+per predicate (name and arity) and an edge from each rule head to each body
+predicate, no cycle may pass through a negated edge. Constant arguments do not
+split a node: a rulebook that needs two meanings uses two predicate names.
+
+**Ground facts** (`LowerError::UnsafeVariable`, position `fact`). A `relate`
+edge, `observe` finding, argument premise or state-machine `assert` has no
+variables. A fact with one is true of
+everything, so a positive literal matching it would "bind" nothing.
+
+### 9.1 A search that gave up
+
+A ground query is decided by likelihood aggregation, which reads evidence whose
+search hit the resolver's limit as not observed. When the search for any
+evidence a ground query's clauses name did not finish, or, for a query with no
+prior or contribution clauses, the search for the query itself did not (those
+searches share 20,000,000 units of work; once spent, the rest report as not
+finished), `adj-lang-cli`
+adds `"truncated_queries":[…]` to its output, and a `determinate` or
+`indeterminate` decision is reported as `indeterminate` with reason
+`search_limit_exceeded` (a `kickback` keeps its shape and takes that reason).
+The exit status stays 0, as for a recall query that abstains with
+`search_limit_exceeded`. Output without truncation is unchanged.
+
+A `statemachine` presence guard whose search gave up ends the run with outcome
+`search_limit_exceeded`; it is never read as "does not hold".
+
+When the differential's own support search gives up (ADJ14, "The decision"),
+every query tied for the top posterior is listed.
+
+With `--explain`, a line names the ground queries whose search gave up. The
+searches behind its argument chains share one budget of the same size, which
+also covers writing each step's goal out under its bindings, and resolve
+precedence over at most 1,000 proofs of one query. A query whose chain could
+not be finished is named on a separate "Argument chain not rendered" line,
+which says nothing about its decision.

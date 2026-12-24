@@ -643,7 +643,9 @@ Further checks added by the security review (each has a falsification test in
 19. **Bindings are validated before use** (`warrant-grammar`): `package` and
     `export` are Rust identifiers, `exhaustive_budget` is at most 2^26, `spec`
     and `output` are plain relative paths pinned by `gen_evidence` to
-    `code/specs/<package>.warrant` and `code/packages/rust/<package>/tests/generated/*.rs`,
+    `code/specs/<package>.warrant` (or the contract
+    `code/specs/contracts/<package>/<package>.warrant`) and
+    `code/packages/rust/<package>/tests/generated/*.rs`,
     and the `<package>` argument is a plain directory name.  `--generate` reads the
     package version from the `[package]` table of `Cargo.toml` only.
 

@@ -5582,6 +5582,7 @@ version = "0.1.0"
 name = "coding_adventures_vault_sealed_store"
 version = "0.1.0"
 dependencies = [
+ "chief-of-staff-daemon-secret-file",
  "coding_adventures_argon2id",
  "coding_adventures_bounded_json",
  "coding_adventures_chacha20_poly1305",
@@ -7985,6 +7986,14 @@ dependencies = [
  "hardware-vm",
  "hnl-bricks-mem",
  "hnl-builder",
+]
+
+[[package]]
+name = "hnl-flat-check"
+version = "0.1.0"
+dependencies = [
+ "gate-netlist-format",
+ "hnl-flat",
 ]
 
 [[package]]
@@ -11909,6 +11918,15 @@ version = "0.4.5"
 dependencies = [
  "grammar-tools",
  "lexer",
+]
+
+[[package]]
+name = "particles2d-pool"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
 ]
 
 [[package]]
