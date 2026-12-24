@@ -1999,7 +1999,10 @@ through S-I3 before two weeks are spent on Windows.
               the system's.
 
         **2b, supervisor wiring, behind `[hosts.broker]`.**
-        - The broker launches before its host. The host's end ends the
+        - The broker launches before its host. The supervisor does not wait
+          for its Ready (issue 22645): the host's process is spawned at once
+          and is offered its secure channel only after Ready has passed
+          (D18R). The host's end ends the
           broker; the broker's end, or a violation, ends the host. Both are
           killed and reaped.
         - At most one live broker per agent: a relaunch waits until the old
