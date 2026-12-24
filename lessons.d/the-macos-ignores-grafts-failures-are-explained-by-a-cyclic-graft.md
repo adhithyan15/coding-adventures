@@ -2,14 +2,16 @@
 category: Testing & coverage
 ---
 
-# macOS git does read .git/info/grafts; the failures that said otherwise were a cyclic graft
+# The macOS 'ignores grafts' failures are explained by a cyclic graft
 
 **What went wrong.** #22505 concluded that the macOS runner's git 2.56.1
 "does not read `info/grafts`", and a lesson and tests were written around
 that: the negative control became conditional, so it could SKIP. The claim
-is in "A negative control must first observe that the attack works". It is
-wrong. The graft in those tests was `base X` with X a child of base, a
-cycle (see "A graft that makes two commits each other's ancestors").
+is in "A negative control must first observe that the attack works". The
+evidence did not support it. The graft in those tests was `base X` with X a
+child of base, a cycle (see "A graft that makes two commits each other's
+ancestors"), and the cycle explains the failures. It is not proven wrong:
+only a Linux build of 2.56.1 was tested, not the macOS binary.
 
 **Evidence (#22524).** Git 2.56.1 built from source on Linux, the history
 `P <- base <- X <- HEAD`, and every assignment of three commit timestamps to
@@ -26,7 +28,8 @@ symptom depends on both the git version and the second each commit landed
 in, which is why one macOS job passed and then failed the same test.
 
 **Not verified.** No macOS log after the DAG fix ran a grafts test. The
-evidence is the same git version on Linux, not the macOS binary.
+evidence is the same git version built on Linux, so a macOS build that does
+ignore grafts is still possible.
 
 **What to do differently.**
 - Before blaming a platform's tool, reproduce with the same version and pin
