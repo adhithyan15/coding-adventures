@@ -325,16 +325,17 @@ export class HelpGenerator {
 
     if (flag.short) parts.push(`-${flag.short}`);
     if (flag.long) {
-      if (noValueType) {
-        parts.push(`--${flag.long}`);
-      } else if (flag.defaultWhenPresent !== undefined) {
-        // v1.1: Enum with default_when_present — value is optional.
-        // Show as `--flag [=VALUE]` to indicate the value can be omitted.
-        const valName = flag.valueName ?? flag.type.toUpperCase();
-        parts.push(`--${flag.long} [=${valName}]`);
-      } else {
-        const valName = flag.valueName ?? flag.type.toUpperCase();
-        parts.push(`--${flag.long} <${valName}>`);
+      // What follows each `--` spelling: nothing, a value, or an optional one.
+      // v1.1: an enum with default_when_present shows `[=VALUE]`, because the
+      // value can be omitted.
+      const valName = flag.valueName ?? flag.type.toUpperCase();
+      const value = noValueType
+        ? ""
+        : flag.defaultWhenPresent !== undefined
+          ? ` [=${valName}]`
+          : ` <${valName}>`;
+      for (const name of [flag.long, ...(flag.longAliases ?? [])]) {
+        parts.push(`--${name}${value}`);
       }
     }
     if (flag.singleDashLong) {

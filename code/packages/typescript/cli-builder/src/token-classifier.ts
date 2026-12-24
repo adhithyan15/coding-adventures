@@ -167,8 +167,11 @@ export class TokenClassifier {
       if (flag.short !== undefined && !this._shortMap.has(flag.short)) {
         this._shortMap.set(flag.short, flag);
       }
-      if (flag.long !== undefined && !this._longMap.has(flag.long)) {
-        this._longMap.set(flag.long, flag);
+      // The canonical long name and its aliases all resolve to this flag.
+      for (const name of [flag.long, ...(flag.longAliases ?? [])]) {
+        if (name !== undefined && !this._longMap.has(name)) {
+          this._longMap.set(name, flag);
+        }
       }
       if (flag.singleDashLong !== undefined && !this._sdlMap.has(flag.singleDashLong)) {
         this._sdlMap.set(flag.singleDashLong, flag);
