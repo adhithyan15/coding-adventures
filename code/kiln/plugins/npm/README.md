@@ -208,8 +208,11 @@ An action that declares a `.warrant` file is held to it (`warrant-names`):
 one `warrant claim <name>` per `claim`, and no others.
 
 It fails closed. A block opening must be indented, `example name:` or
-`claim name:`, with nothing after the colon; any other line that starts with
-either word fails, as does a block or test name used twice. Only an action that
+`claim name:`, with nothing but a `--` comment after the colon; any other line that starts with
+either word, in any case, fails, as does a block or test name used twice.
+Before any `--`, a line that is not a comment may hold only printable ASCII,
+spaces and tabs, so a header cannot be disguised. A file reports at most 50
+failures and then how many more. Only an action that
 declares the file may have a `warrant ...` test, and once the package has one,
 `unit` and `property` must declare it. The check compares
 names only; it cannot tell whether a test's body says what its block says.

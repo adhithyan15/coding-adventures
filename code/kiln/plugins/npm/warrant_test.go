@@ -1,6 +1,8 @@
 package npm
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -141,4 +143,77 @@ func TestJudgeHoldsTestsToWarrantNames(t *testing.T) {
 	}
 	a.PackageWarrants = []string{"../x.warrant"}
 	refused(t, run(a), "warrant-names")
+}
+
+// A header can be disguised from a reader, and from a pattern.
+func TestWarrantDisguisedHeadersFail(t *testing.T) {
+	for label, more := range map[string]string{
+		"a zero-width space before":      "  \u200bexample two:\n",
+		"a byte order mark in indent":    "  \ufeffexample two:\n",
+		"a NUL in the indent":            "  \x00example two:\n",
+		"a form feed in the indent":      "\f example two:\n",
+		"a capital E":                    "  Example two:\n",
+		"capitals":                       "  CLAIM more:\n",
+		"a Cyrillic e":                   "  \u0435xample two:\n",
+		"a fullwidth e":                  "  \uff45xample two:\n",
+		"a zero-width space in the word": "  exam\u200bple two:\n",
+		"a NUL after the name":           "  example two\x00:\n",
+		"a hidden mark before a comment": "  \u200b-- example two:\n",
+	} {
+		t.Run(label, func(t *testing.T) {
+			refused(t, warrantVerdict("unit", fakeWarrant+more, "warrant example one"), "warrant-names")
+		})
+	}
+	// Anything may follow "--".
+	file := fakeWarrant + "  -- caf\u00e9 \u200b\n    f(1) == 1 -- \u00e9\n"
+	if v := warrantVerdict("unit", file, "warrant example one"); !v.Passed {
+		t.Error(v.Failures)
+	}
+}
+
+// "example x: -- why" is valid Warrant, and the block counts.
+func TestWarrantHeaderMayEndInAComment(t *testing.T) {
+	file := fakeWarrant + "  example two: -- why\n    f(2) == 2\n"
+	if v := warrantVerdict("unit", file, "warrant example one", "warrant example two"); !v.Passed {
+		t.Error(v.Failures)
+	}
+	refused(t, warrantVerdict("unit", file, "warrant example one"), "warrant-names")
+}
+
+// Failures come in one order, and no list of them is longer than fifty.
+func TestWarrantFailuresAreSortedAndCapped(t *testing.T) {
+	many := func(format string) (out []string) {
+		for i := 0; i < 60; i++ {
+			out = append(out, fmt.Sprintf(format, i))
+		}
+		return out
+	}
+	check := func(v kp.Verdict, last string) {
+		t.Helper()
+		var got []string
+		for _, f := range v.Failures {
+			got = append(got, f.Detail)
+		}
+		if len(got) != warrantShown+1 || got[len(got)-1] != last {
+			t.Fatal(len(got), got[len(got)-1])
+		}
+	}
+	// Bad lines: in the file's order.
+	check(warrantVerdict("unit", fakeWarrant+strings.Join(many("Example e%02d:\n"), ""), "warrant example one"),
+		"../x.warrant: +10 more")
+	// Tests with no block: by name, whatever order they are declared in.
+	tests := many("warrant example t%02d")
+	slices.Reverse(tests)
+	v := warrantVerdict("unit", fakeWarrant, append(tests, "warrant example one")...)
+	check(v, "action unit: +10 more")
+	if !strings.HasSuffix(v.Failures[0].Detail, "warrant example t00") || !strings.HasSuffix(v.Failures[49].Detail, "t49") {
+		t.Fatal(v.Failures[0], v.Failures[49])
+	}
+	// The same where there is no file.
+	stray := kp.Verdict{Passed: true}
+	judgeWarrant(&stray, kp.Action{Name: "bounds", Tests: tests}, fakeHost{})
+	check(stray, "action bounds: +10 more")
+	if !strings.HasSuffix(stray.Failures[0].Detail, "t00") {
+		t.Fatal(stray.Failures[0])
+	}
 }

@@ -17,7 +17,10 @@ package npm
 //
 // The check fails closed.  A line that looks like a block's opening but cannot
 // be read as one is a failure, not a line to skip, and so is a name used
-// twice, on either side.  A test called "warrant ..." stands for a block, so
+// twice, on either side.  A header can also be disguised, by a character that
+// does not show or one that only looks like a Latin letter.  So before any
+// "--" a line that is not a comment may hold only printable ASCII, spaces and
+// tabs.  A test called "warrant ..." stands for a block, so
 // only an action that holds the file may have one.  Once any action of the
 // package declares a Warrant file, "unit" and "property" must declare it too:
 // dropping the input does not drop the check.
@@ -39,15 +42,42 @@ import (
 var warrantKinds = map[string]string{"unit": "example", "property": "claim"}
 
 var (
-	// warrantOpening is anything that looks like a block's opening, once the
-	// line is trimmed.  A comment line starts with "--", so it cannot match.
-	warrantOpening = regexp.MustCompile(`^(example|claim)\b`)
+	// warrantOpening is anything that looks like a block's opening, in either
+	// case, once the line is trimmed.
+	warrantOpening = regexp.MustCompile(`(?i)^(example|claim)\b`)
 	// warrantBlock is the one form of opening this check reads: indented, the
-	// kind, the name and a colon, with nothing after it.
-	warrantBlock = regexp.MustCompile(`^[ \t]+(example|claim)[ \t]+([A-Za-z0-9_]+)[ \t]*:[ \t]*$`)
+	// kind, the name and a colon, with nothing but a comment after it.
+	warrantBlock = regexp.MustCompile(`^[ \t]+(example|claim)[ \t]+([A-Za-z0-9_]+)[ \t]*:[ \t]*(--.*)?$`)
 )
 
 const warrantSuffix = ".warrant"
+
+// warrantShown is the most failures one list reports.  A file of thousands of
+// bad lines says no more than its first fifty.
+const warrantShown = 50
+
+// failWarrant records the first warrantShown messages, in the order given, and
+// counts the rest.  where says what the count is of.
+func failWarrant(v *kp.Verdict, where string, messages []string) {
+	for i, message := range messages {
+		if i == warrantShown {
+			v.Fail("warrant-names", where+": +"+strconv.Itoa(len(messages)-i)+" more")
+			return
+		}
+		v.Fail("warrant-names", message)
+	}
+}
+
+// hidden reports whether the part of a line before any comment holds a
+// character other than printable ASCII or a tab.  A line that is a comment
+// from its first character after spaces and tabs may hold anything.
+func hidden(line string) bool {
+	code, _, _ := strings.Cut(line, "--")
+	if strings.HasPrefix(strings.TrimLeft(line, " \t"), "--") {
+		return false
+	}
+	return strings.ContainsFunc(code, func(r rune) bool { return r != '\t' && (r < ' ' || r > '~') })
+}
 
 // packageWarrants are the Warrant files of a package, sorted: those any action
 // declares and those among its own files.
@@ -72,14 +102,19 @@ func packageWarrants(actions []kp.Declared, files map[string]string) []string {
 func warrantBlocks(v *kp.Verdict, file, text, kind string, want map[string]bool) {
 	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
 	found := 0
+	var bad []string // in the order of the file's lines
 	for i, line := range strings.Split(text, "\n") {
-		loose := strings.TrimSpace(strings.TrimPrefix(line, "\ufeff"))
-		if !warrantOpening.MatchString(loose) {
+		at := file + " line " + strconv.Itoa(i+1)
+		if hidden(line) {
+			bad = append(bad, at+" has a character outside a comment that is not printable ASCII, a space or a tab")
+			continue
+		}
+		if !warrantOpening.MatchString(strings.TrimSpace(line)) {
 			continue
 		}
 		m := warrantBlock.FindStringSubmatch(line)
 		if m == nil {
-			v.Fail("warrant-names", file+" line "+strconv.Itoa(i+1)+" looks like a block's opening and cannot be read as one")
+			bad = append(bad, at+" looks like a block's opening and cannot be read as one")
 			continue
 		}
 		if m[1] != kind {
@@ -87,11 +122,12 @@ func warrantBlocks(v *kp.Verdict, file, text, kind string, want map[string]bool)
 		}
 		name := "warrant " + kind + " " + m[2]
 		if want[name] {
-			v.Fail("warrant-names", "two blocks are named "+name)
+			bad = append(bad, at+": two blocks are named "+name)
 		}
 		want[name] = true
 		found++
 	}
+	failWarrant(v, file, bad)
 	if found == 0 {
 		v.Fail("warrant-names", file+" has no "+kind+" block")
 	}
@@ -131,9 +167,11 @@ func judgeWarrant(v *kp.Verdict, a kp.Action, read kp.Reader) {
 	}
 	have := warrantTests(a.Tests)
 	if len(files) == 0 {
-		for name := range have {
-			v.Fail("warrant-names", "a test is named for a block and the action declares no Warrant file: "+name)
+		var stray []string
+		for _, name := range sortedKeys(have) {
+			stray = append(stray, "a test is named for a block and the action declares no Warrant file: "+name)
 		}
+		failWarrant(v, "action "+a.Name, stray)
 		return
 	}
 	if !known {
@@ -150,17 +188,19 @@ func judgeWarrant(v *kp.Verdict, a kp.Action, read kp.Reader) {
 		}
 		warrantBlocks(v, file, string(data), kind, want)
 	}
+	var wrong []string
 	for _, name := range oneSided(want, have) {
-		v.Fail("warrant-names", "the file has it and no test does: "+name)
+		wrong = append(wrong, "the file has it and no test does: "+name)
 	}
 	for _, name := range oneSided(have, want) {
-		v.Fail("warrant-names", "a test has it and the file has no such "+kind+": "+name)
+		wrong = append(wrong, "a test has it and the file has no such "+kind+": "+name)
 	}
-	for name, n := range have {
-		if n > 1 {
-			v.Fail("warrant-names", strconv.Itoa(n)+" tests are named "+name)
+	for _, name := range sortedKeys(have) {
+		if n := have[name]; n > 1 {
+			wrong = append(wrong, strconv.Itoa(n)+" tests are named "+name)
 		}
 	}
+	failWarrant(v, "action "+a.Name, wrong)
 }
 
 // oneSided lists the names in a that are not in b.
