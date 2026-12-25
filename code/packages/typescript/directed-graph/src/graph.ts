@@ -58,9 +58,10 @@
 /**
  * Thrown when a topological sort encounters a cycle.
  *
- * The `cycle` property contains a list of nodes forming the cycle,
- * starting and ending with the same node. For example, if the graph has
- * edges A -> B -> C -> A, the cycle might be `["A", "B", "C", "A"]`.
+ * The `cycle` property contains a list of nodes forming the cycle: each
+ * node on it once, then the first one again. For example, if the graph has
+ * edges A -> B -> C -> A, the cycle is `["A", "B", "C", "A"]`, and a
+ * self-loop on A is `["A", "A"]`.
  */
 export class CycleError extends Error {
   public readonly cycle: string[];
@@ -75,13 +76,15 @@ export class CycleError extends Error {
 /**
  * Thrown when an operation references a node not in the graph.
  *
- * The `node` property contains the missing node value.
+ * The `node` property contains the missing node value. The default message
+ * quotes it; a caller that must not echo input into a message or stack trace
+ * (CWE-209, CWE-117) passes a fixed `message` instead.
  */
 export class NodeNotFoundError extends Error {
   public readonly node: string;
 
-  constructor(node: string) {
-    super(`Node not found: "${node}"`);
+  constructor(node: string, message = `Node not found: "${node}"`) {
+    super(message);
     this.name = "NodeNotFoundError";
     this.node = node;
   }
@@ -108,9 +111,8 @@ export type GraphPropertyValue = string | number | boolean | null;
 export type GraphPropertyBag = Record<string, GraphPropertyValue>;
 export type WeightedEdge = readonly [string, string, number];
 
-function edgeKey(fromNode: string, toNode: string): string {
-  return `${fromNode}\0${toNode}`;
-}
+/** How a property bag is stored inside the graph. */
+type PropertyMap = Map<string, GraphPropertyValue>;
 
 // ---------------------------------------------------------------------------
 // The Graph class
@@ -142,9 +144,21 @@ export class Graph {
 
   private readonly _forward: Map<string, Map<string, number>> = new Map();
   private readonly _reverse: Map<string, Map<string, number>> = new Map();
-  private readonly _graphProperties: GraphPropertyBag = {};
-  private readonly _nodeProperties: Map<string, GraphPropertyBag> = new Map();
-  private readonly _edgeProperties: Map<string, GraphPropertyBag> = new Map();
+
+  // Property bags are Maps, never plain objects (CWE-1321). On a plain object
+  // the key "__proto__" is not a key at all: assigning to it calls a setter
+  // that swaps the object's prototype. A Map has no such magic names. Callers
+  // still receive ordinary objects, built by `Object.fromEntries`, which
+  // defines every key (that one included) as an own property.
+  private readonly _graphProperties: Map<string, GraphPropertyValue> = new Map();
+  private readonly _nodeProperties: Map<string, PropertyMap> = new Map();
+
+  // Edge bags are found by two lookups, from -> to -> bag. Joining the two
+  // names into one string key cannot work (CWE-1289): whatever separator is
+  // chosen may also occur inside a name, so that "a\0b" -> "c" and
+  // "a" -> "b\0c" would share one bag.
+  private readonly _edgeProperties: Map<string, Map<string, PropertyMap>> =
+    new Map();
 
   // ------------------------------------------------------------------
   // Self-loop control
@@ -186,7 +200,8 @@ export class Graph {
     if (!this._forward.has(node)) {
       this._forward.set(node, new Map());
       this._reverse.set(node, new Map());
-      this._nodeProperties.set(node, {});
+      this._nodeProperties.set(node, new Map());
+      this._edgeProperties.set(node, new Map());
     }
     this.mergeNodeProperties(node, properties);
   }
@@ -208,20 +223,20 @@ export class Graph {
     // that successor's reverse (predecessor) set.
     for (const successor of this._forward.get(node)!.keys()) {
       this._reverse.get(successor)!.delete(node);
-      this._edgeProperties.delete(edgeKey(node, successor));
     }
 
     // Clean up incoming edges: for each predecessor, remove `node` from
     // that predecessor's forward (successor) set.
     for (const predecessor of this._reverse.get(node)!.keys()) {
       this._forward.get(predecessor)!.delete(node);
-      this._edgeProperties.delete(edgeKey(predecessor, node));
+      this._edgeProperties.get(predecessor)!.delete(node);
     }
 
     // Finally, remove the node itself from both maps.
     this._forward.delete(node);
     this._reverse.delete(node);
     this._nodeProperties.delete(node);
+    this._edgeProperties.delete(node);
   }
 
   /**
@@ -295,7 +310,7 @@ export class Graph {
 
     this._forward.get(fromNode)!.delete(toNode);
     this._reverse.get(toNode)!.delete(fromNode);
-    this._edgeProperties.delete(edgeKey(fromNode, toNode));
+    this._edgeProperties.get(fromNode)!.delete(toNode);
   }
 
   /**
@@ -355,21 +370,21 @@ export class Graph {
    * Return a copy of graph-level properties.
    */
   graphProperties(): GraphPropertyBag {
-    return { ...this._graphProperties };
+    return Object.fromEntries(this._graphProperties);
   }
 
   /**
    * Set one graph-level property.
    */
   setGraphProperty(key: string, value: GraphPropertyValue): void {
-    this._graphProperties[key] = value;
+    this._graphProperties.set(key, value);
   }
 
   /**
    * Remove one graph-level property if present.
    */
   removeGraphProperty(key: string): void {
-    delete this._graphProperties[key];
+    this._graphProperties.delete(key);
   }
 
   /**
@@ -377,7 +392,7 @@ export class Graph {
    */
   nodeProperties(node: string): GraphPropertyBag {
     this.assertNode(node);
-    return { ...(this._nodeProperties.get(node) ?? {}) };
+    return Object.fromEntries(this._nodeProperties.get(node)!);
   }
 
   /**
@@ -389,7 +404,7 @@ export class Graph {
     value: GraphPropertyValue
   ): void {
     this.assertNode(node);
-    this._nodeProperties.get(node)![key] = value;
+    this._nodeProperties.get(node)!.set(key, value);
   }
 
   /**
@@ -397,7 +412,7 @@ export class Graph {
    */
   removeNodeProperty(node: string, key: string): void {
     this.assertNode(node);
-    delete this._nodeProperties.get(node)![key];
+    this._nodeProperties.get(node)!.delete(key);
   }
 
   /**
@@ -405,9 +420,12 @@ export class Graph {
    */
   edgeProperties(fromNode: string, toNode: string): GraphPropertyBag {
     this.assertEdge(fromNode, toNode);
-    const properties =
-      this._edgeProperties.get(edgeKey(fromNode, toNode)) ?? {};
-    return { ...properties, weight: this.edgeWeight(fromNode, toNode) };
+    // `addEdge` always creates the bag, so an existing edge has one.
+    const properties = this._edgeProperties.get(fromNode)!.get(toNode)!;
+    return {
+      ...Object.fromEntries(properties),
+      weight: this.edgeWeight(fromNode, toNode),
+    };
   }
 
   /**
@@ -441,7 +459,7 @@ export class Graph {
       this.mergeEdgeProperties(fromNode, toNode, { weight: 1.0 });
       return;
     }
-    delete this._edgeProperties.get(edgeKey(fromNode, toNode))?.[key];
+    this._edgeProperties.get(fromNode)!.get(toNode)!.delete(key);
   }
 
   // ------------------------------------------------------------------
@@ -556,10 +574,13 @@ export class Graph {
 
     const result: string[] = [];
 
-    while (queue.length > 0) {
+    // The queue is an array plus a read index. `Array.shift()` would move
+    // every remaining element on each call, which makes a wide graph
+    // quadratic (CWE-407).
+    for (let head = 0; head < queue.length; head++) {
       // Pick a node with zero in-degree. Sorting ensures deterministic
       // output when multiple nodes have zero in-degree.
-      const node = queue.shift()!;
+      const node = queue[head];
       result.push(node);
 
       // "Remove" this node by decrementing the in-degree of all its
@@ -577,11 +598,7 @@ export class Graph {
     // If we couldn't process all nodes, there's a cycle. Find it using
     // DFS so we can report the actual cycle path.
     if (result.length !== this._forward.size) {
-      const cycle = this._findCycle();
-      throw new CycleError(
-        `Graph contains a cycle: ${cycle.join(" -> ")}`,
-        cycle
-      );
+      throw this._cycleError();
     }
 
     return result;
@@ -592,118 +609,132 @@ export class Graph {
   // ------------------------------------------------------------------
   //
   // The three-color algorithm uses:
-  // - WHITE (0): not yet visited
-  // - GRAY  (1): currently being explored (on the recursion stack)
-  // - BLACK (2): fully explored
+  // - WHITE: not yet visited (no entry in `position` or `done`)
+  // - GRAY:  on the path currently being explored (has a `position`)
+  // - BLACK: fully explored (in `done`)
   //
-  // If we encounter a GRAY node during DFS, we've found a back edge,
-  // which means there's a cycle.
-
-  private static readonly WHITE = 0;
-  private static readonly GRAY = 1;
-  private static readonly BLACK = 2;
+  // If we meet a GRAY node, we have found a back edge, which means there is
+  // a cycle -- and the part of the current path from that node onward IS the
+  // cycle.
+  //
+  // The textbook writes this as a recursive function. We cannot: JavaScript's
+  // call stack holds only a few thousand frames, so a long chain of
+  // dependencies would crash with `RangeError` (CWE-674). Instead we keep the
+  // stack ourselves, in an array, which can be as long as memory allows.
+  // Each entry remembers a node's successors and how far we got through them
+  // -- exactly what a recursive call would have remembered for us.
+  //
+  //   path:  [A, B, C]          A -> B -> C, and C has an edge back to B
+  //   found: B is GRAY at index 1, so the cycle is path[1..] + B
+  //          = [B, C, B]
 
   /**
    * Return true if the graph contains at least one cycle.
    *
-   * Uses DFS with three-color marking. This is O(V + E).
+   * O((V + E) log(V + E)): the same search that reports the cycle.
    */
   hasCycle(): boolean {
-    const color = new Map<string, number>();
-    for (const node of this._forward.keys()) {
-      color.set(node, Graph.WHITE);
-    }
-
-    const dfs = (node: string): boolean => {
-      /**Return true if a cycle is reachable from this node.*/
-      color.set(node, Graph.GRAY);
-
-      for (const successor of this._forward.get(node)!.keys()) {
-        if (color.get(successor) === Graph.GRAY) {
-          // Back edge found -- cycle!
-          return true;
-        }
-        if (color.get(successor) === Graph.WHITE && dfs(successor)) {
-          return true;
-        }
-      }
-
-      color.set(node, Graph.BLACK);
-      return false;
-    };
-
-    // We need to start DFS from every unvisited node because the graph
-    // might not be connected.
-    for (const node of this._forward.keys()) {
-      if (color.get(node) === Graph.WHITE) {
-        if (dfs(node)) {
-          return true;
-        }
-      }
-    }
-
-    return false;
+    return this._findCycle() !== null;
   }
 
   /**
-   * Find and return a cycle path using DFS.
+   * Find a cycle path using an iterative depth-first search.
    *
-   * This is a private helper used by `topologicalSort` to provide
-   * a useful error message. It returns a list like [A, B, C, A] where
-   * A -> B -> C -> A is the cycle.
+   * Returns `null` if the graph is acyclic. Otherwise returns each node of
+   * the cycle once and then the first again: [A, B, C, A] for
+   * A -> B -> C -> A, and [A, A] for a self-loop.
+   *
+   * Nodes and successors are taken in sorted order, so the same graph always
+   * reports the same cycle.
    */
-  private _findCycle(): string[] {
-    const color = new Map<string, number>();
-    const parent = new Map<string, string | null>();
-    for (const node of this._forward.keys()) {
-      color.set(node, Graph.WHITE);
-      parent.set(node, null);
-    }
+  private _findCycle(): string[] | null {
+    const position = new Map<string, number>(); // GRAY: index in `path`
+    const done = new Set<string>(); // BLACK
+    const path: string[] = [];
+    const frames: { successors: string[]; next: number }[] = [];
 
-    const dfs = (node: string): string[] | null => {
-      color.set(node, Graph.GRAY);
-
-      const sortedSuccessors = Array.from(this._forward.get(node)!.keys()).sort();
-      for (const successor of sortedSuccessors) {
-        if (color.get(successor) === Graph.GRAY) {
-          // Found the cycle! Reconstruct the path.
-          const cycle: string[] = [successor, node];
-          let current: string | null = node;
-          while (current !== successor) {
-            current = parent.get(current!) ?? null;
-            if (current === null) {
-              break;
-            }
-            cycle.push(current);
-          }
-          cycle.reverse();
-          cycle.push(successor); // Close the cycle
-          return cycle;
-        }
-        if (color.get(successor) === Graph.WHITE) {
-          parent.set(successor, node);
-          const result = dfs(successor);
-          if (result !== null) {
-            return result;
-          }
-        }
-      }
-
-      color.set(node, Graph.BLACK);
-      return null;
+    const enter = (node: string): void => {
+      position.set(node, path.length);
+      path.push(node);
+      frames.push({
+        successors: Array.from(this._forward.get(node)!.keys()).sort(),
+        next: 0,
+      });
     };
 
-    const sortedNodes = Array.from(this._forward.keys()).sort();
-    for (const node of sortedNodes) {
-      if (color.get(node) === Graph.WHITE) {
-        const result = dfs(node);
-        if (result !== null) {
-          return result;
+    // Start from every unvisited node: the graph might not be connected.
+    for (const start of Array.from(this._forward.keys()).sort()) {
+      if (done.has(start)) continue;
+      enter(start);
+
+      while (frames.length > 0) {
+        const frame = frames[frames.length - 1];
+        if (frame.next === frame.successors.length) {
+          // Every successor explored: the node turns BLACK.
+          frames.pop();
+          const finished = path.pop()!;
+          position.delete(finished);
+          done.add(finished);
+          continue;
+        }
+
+        const successor = frame.successors[frame.next++];
+        const at = position.get(successor);
+        if (at !== undefined) {
+          const cycle = path.slice(at);
+          cycle.push(successor); // Close the cycle, once.
+          return cycle;
+        }
+        if (!done.has(successor)) {
+          enter(successor);
         }
       }
     }
 
-    return []; // Should never reach here if called when a cycle exists
+    return null;
+  }
+
+  /**
+   * The error both sorting methods raise. They only call this after Kahn's
+   * algorithm has left nodes over, which happens exactly when there is a
+   * cycle, so the search cannot come back empty.
+   */
+  private _cycleError(): CycleError {
+    const cycle = this._findCycle()!;
+    return new CycleError(
+      `Graph contains a cycle: ${cycle.join(" -> ")}`,
+      cycle
+    );
+  }
+
+  // ------------------------------------------------------------------
+  // Breadth-first reachability
+  // ------------------------------------------------------------------
+  //
+  // One search serves the closure, the dependents and `affectedNodes`: they
+  // differ only in where they start and which way the edges point. BFS keeps
+  // its own queue, so depth costs no call stack, and the queue is read by
+  // index rather than `shift()`.
+
+  /**
+   * Return the start nodes plus everything reachable from any of them.
+   * Each node is expanded once, however many start nodes there are.
+   */
+  private _reach(
+    starts: Iterable<string>,
+    adjacency: Map<string, Map<string, number>>
+  ): Set<string> {
+    const visited = new Set<string>(starts);
+    const queue = Array.from(visited);
+    for (let head = 0; head < queue.length; head++) {
+      for (const next of adjacency.get(queue[head])!.keys()) {
+        if (!visited.has(next)) {
+          visited.add(next);
+          queue.push(next);
+        }
+      }
+    }
+    return visited;
   }
 
   // ------------------------------------------------------------------
@@ -711,39 +742,22 @@ export class Graph {
   // ------------------------------------------------------------------
   //
   // The transitive closure of a node is the set of all nodes reachable
-  // from it by following edges forward. We use BFS because it's simple
-  // and doesn't risk stack overflow on deep graphs.
+  // from it by following edges forward.
 
   /**
    * Return all nodes reachable downstream from `node`.
    *
    * This follows edges in the forward direction. The starting node is
-   * NOT included in the result (only the nodes it can reach).
+   * NEVER included in the result, not even when it lies on a cycle and can
+   * therefore reach itself.
    *
    * Throws `NodeNotFoundError` if the node doesn't exist.
    */
   transitiveClosure(node: string): Set<string> {
-    if (!this._forward.has(node)) {
-      throw new NodeNotFoundError(node);
-    }
-
-    const visited = new Set<string>();
-    const queue: string[] = Array.from(this._forward.get(node)!.keys());
-    for (const n of queue) {
-      visited.add(n);
-    }
-
-    while (queue.length > 0) {
-      const current = queue.shift()!;
-      for (const successor of this._forward.get(current)!.keys()) {
-        if (!visited.has(successor)) {
-          visited.add(successor);
-          queue.push(successor);
-        }
-      }
-    }
-
-    return visited;
+    this.assertNode(node);
+    const reached = this._reach([node], this._forward);
+    reached.delete(node);
+    return reached;
   }
 
   // ------------------------------------------------------------------
@@ -760,32 +774,16 @@ export class Graph {
    * This follows edges in the REVERSE direction -- it finds everything
    * upstream that would be affected if `node` changed.
    *
-   * The starting node is NOT included in the result.
+   * The starting node is NEVER included in the result, not even when it
+   * lies on a cycle.
    *
    * Throws `NodeNotFoundError` if the node doesn't exist.
    */
   transitiveDependents(node: string): Set<string> {
-    if (!this._reverse.has(node)) {
-      throw new NodeNotFoundError(node);
-    }
-
-    const visited = new Set<string>();
-    const queue: string[] = Array.from(this._reverse.get(node)!.keys());
-    for (const n of queue) {
-      visited.add(n);
-    }
-
-    while (queue.length > 0) {
-      const current = queue.shift()!;
-      for (const predecessor of this._reverse.get(current)!.keys()) {
-        if (!visited.has(predecessor)) {
-          visited.add(predecessor);
-          queue.push(predecessor);
-        }
-      }
-    }
-
-    return visited;
+    this.assertNode(node);
+    const reached = this._reach([node], this._reverse);
+    reached.delete(node);
+    return reached;
   }
 
   // ------------------------------------------------------------------
@@ -848,11 +846,7 @@ export class Graph {
     }
 
     if (processed !== this._forward.size) {
-      const cycle = this._findCycle();
-      throw new CycleError(
-        `Graph contains a cycle: ${cycle.join(" -> ")}`,
-        cycle
-      );
+      throw this._cycleError();
     }
 
     return groups;
@@ -869,26 +863,20 @@ export class Graph {
   /**
    * Return the changed nodes plus all their transitive dependents.
    *
-   * For each node in `changed`, we find everything that depends on it
-   * (directly or transitively) and include it in the result. The changed
-   * nodes themselves are always included.
+   * The changed nodes themselves are always included.
    *
    * Nodes in `changed` that don't exist in the graph are silently
    * ignored (they might have been removed).
+   *
+   * This is ONE search started from all the changed nodes at once, so it is
+   * O(V + E). One search per changed node would be quadratic when much has
+   * changed (CWE-407): each search walks the same downstream nodes again.
    */
   affectedNodes(changed: Set<string>): Set<string> {
-    const result = new Set<string>();
-
-    for (const node of changed) {
-      if (this._forward.has(node)) {
-        result.add(node);
-        for (const dep of this.transitiveDependents(node)) {
-          result.add(dep);
-        }
-      }
-    }
-
-    return result;
+    const present = Array.from(changed).filter((node) =>
+      this._forward.has(node)
+    );
+    return this._reach(present, this._reverse);
   }
 
   private assertNode(node: string): void {
@@ -907,11 +895,11 @@ export class Graph {
     node: string,
     properties: GraphPropertyBag
   ): void {
-    const existing = this._nodeProperties.get(node);
-    if (existing === undefined) {
-      return;
+    // `addNode` has just made sure the bag exists.
+    const existing = this._nodeProperties.get(node)!;
+    for (const [key, value] of Object.entries(properties)) {
+      existing.set(key, value);
     }
-    Object.assign(existing, properties);
   }
 
   private mergeEdgeProperties(
@@ -919,10 +907,12 @@ export class Graph {
     toNode: string,
     properties: GraphPropertyBag
   ): void {
-    const key = edgeKey(fromNode, toNode);
-    const existing = this._edgeProperties.get(key) ?? {};
-    Object.assign(existing, properties);
-    this._edgeProperties.set(key, existing);
+    const bags = this._edgeProperties.get(fromNode)!;
+    const existing: PropertyMap = bags.get(toNode) ?? new Map();
+    for (const [key, value] of Object.entries(properties)) {
+      existing.set(key, value);
+    }
+    bags.set(toNode, existing);
   }
 
   private validateWeight(weight: number): void {

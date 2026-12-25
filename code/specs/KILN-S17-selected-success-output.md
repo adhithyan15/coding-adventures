@@ -31,6 +31,12 @@ When `GITHUB_ACTIONS` is exactly `true`, bracket the selected sections with the 
 
 With the option omitted, output must remain byte-for-byte identical to the existing behavior. Do not add command text, environment variables, configuration, or output from any unselected package. The selected successful output itself is shown verbatim: do not filter or redact its contents by matching test-output text. Keep the target fixed to one qualified package per invocation; do not add wildcard, multiple-target, or all-successful-package modes.
 
+## Later change: every package-controlled block is guarded
+
+Issue #22520: failed-package output was still printed raw. The same protocol now also brackets the report's package table and each failed package's section, one fresh token per block. The build tool's own annotations are written after the closing line. A token that occurs in the text it would enclose (ignoring case, as the runner does) is discarded and another drawn; if no safe token can be had, the block is replaced by a plain-text notice. This supersedes "Failed output continues through the existing failure-report path" only in that the path is now guarded.
+
+The reporter no longer reads `GITHUB_ACTIONS` or the random source itself: the entry point injects both as `reporter.LogGuard`.
+
 ## Required checks
 
 - Test the default reporter/CLI path for byte-identical output when the option is omitted.

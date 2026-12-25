@@ -31,6 +31,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -2338,9 +2339,7 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 	}
 
 	// Step 10: Print report.
-	reporter.PrintReport(results, nil)
-	reporter.PrintCoverageAnnotations(results, nil)
-	reporter.PrintSelectedSuccessOutput(results, *showSuccessOutput, nil)
+	reporter.PrintResults(results, *showSuccessOutput, os.Stdout, hostLogGuard(os.Getenv, rand.Reader))
 
 	if *emitResults != "" {
 		if err := writeKilnResults(packages, repoRoot, results, *emitResults); err != nil {
@@ -2362,6 +2361,13 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 		}
 	}
 	return 0
+}
+
+// hostLogGuard wires the reporter's log quoting to the host: whether a
+// GitHub Actions runner reads our stdout, and where token bytes come from.
+// Both arrive as parameters so the choice can be tested with fakes.
+func hostLogGuard(getenv func(string) string, random io.Reader) reporter.LogGuard {
+	return reporter.LogGuard{Actions: getenv("GITHUB_ACTIONS") == "true", Random: random}
 }
 
 // allToolchains is the canonical list of build toolchains we may need in CI.

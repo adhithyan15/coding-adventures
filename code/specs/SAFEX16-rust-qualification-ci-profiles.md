@@ -1101,8 +1101,8 @@ The credential directory check for #22580 makes
 `chief-of-staff-daemon-credential` depend on
 `chief-of-staff-daemon-secret-file`, which adds one line to the workspace
 lockfile. Refresh only the lockfile entry (the identity below is of the
-lockfile after merging the #22638, #22635 and #22652 changes):
+lockfile after merging the #22638, #22635, #22652 and #22676 changes):
 
 | Input | Git blob | SHA-256 |
 | --- | --- | --- |
-| `code/packages/rust/Cargo.lock` | `7cb033a942de77ff7296f7a153b86901f35f1181` | `60eb5533002df222eeb6ffb662c5d8497f31516fb415de8554db29e03e7f8855` |
+| `code/packages/rust/Cargo.lock` | `fc529853419acedf208d89925d4d69c2998a947a` | `46af4e5ef8b3b142486339ef16d2c9364ea64b90372de1a9d73383e7ba8c0a98` |
