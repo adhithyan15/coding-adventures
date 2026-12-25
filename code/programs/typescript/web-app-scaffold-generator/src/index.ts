@@ -78,6 +78,15 @@ function workflowPath(repoRoot: string, template: AppTemplate, slug: string): st
   return path.join(repoRoot, ".github", "workflows", `release-${slug}.yml`);
 }
 
+// Free text that ends up in a generated config file must stay on one line.
+// A newline in `--product-name` could otherwise add keys (such as a build hook)
+// to electron-builder.yml.
+function assertSingleLine(value: string, label: string): void {
+  if (/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value)) {
+    throw new Error(`${label} must not contain control characters or line breaks`);
+  }
+}
+
 function repoRelative(absPath: string, repoRoot: string): string {
   return path.relative(repoRoot, absPath).replaceAll(path.sep, "/");
 }
@@ -620,8 +629,10 @@ app.on("window-all-closed", () => {
 }
 
 function electronBuilderYaml(appId: string, productName: string): string {
-  return `appId: ${appId}
-productName: ${productName}
+  // A JSON string is also a YAML double-quoted scalar, so quotes, ":" and "#"
+  // in these free-text values stay part of the value.
+  return `appId: ${JSON.stringify(appId)}
+productName: ${JSON.stringify(productName)}
 
 directories:
   output: release
@@ -686,6 +697,17 @@ npm run build:main
 //   exists (a re-run)           replace same-named files, publish a draft
 //   published and immutable     fail before changing anything
 //   lookup failed otherwise     fail; an error is not "does not exist"
+//
+// With no files it fails before calling `gh`: publishing an empty release would
+// use up the tag when releases are immutable.
+//
+// GitHub renames asset names with special characters or leading or trailing
+// periods, without documenting the exact mapping.  Files are therefore renamed
+// first to letters, digits, "_", "-" and single inner dots, which GitHub keeps,
+// so a re-run's `--clobber` finds the asset it uploaded before.
+//
+// The tag filter asks for a digit after "-v", so the prefix "code39" does not
+// also match "code39-visualizer-v1.0.0".
 
 function electronWorkflow(
   name: string,
@@ -702,7 +724,7 @@ function electronWorkflow(
 on:
   push:
     tags:
-      - "${tagPrefix}-v*"
+      - "${tagPrefix}-v[0-9]*"
 
 permissions:
   contents: read
@@ -801,15 +823,23 @@ ${rendererDepInstalls}
           RELEASE_TAG: \${{ github.ref_name }}
         run: |
           set -euo pipefail
-          shopt -s nullglob
+          shopt -s nullglob extglob
+          export LC_ALL=C
 
           files=()
           for path in artifacts/*; do
             [ -f "$path" ] || continue
-            # GitHub stores a space in an asset name as a dot, and gh reads "#"
-            # as a label. Rename first so a re-run replaces the same asset.
+            # GitHub renames special characters in asset names, and gh reads "#"
+            # as a label. Keep only letters, digits, "_", "-" and single dots,
+            # so the stored name is ours and a re-run replaces the same asset.
             name="\${path##*/}"
-            safe="\${name//[ #]/.}"
+            safe="\${name//+([^[:alnum:]_-])/.}"
+            safe="\${safe#.}"
+            safe="\${safe%.}"
+            if [ -z "$safe" ]; then
+              echo "::error::no usable asset name for a file in artifacts/"
+              exit 1
+            fi
             if [ "$safe" != "$name" ]; then
               if [ -e "artifacts/$safe" ]; then
                 echo "::error::two files would become the asset $safe"
@@ -820,7 +850,8 @@ ${rendererDepInstalls}
             files+=("artifacts/$safe")
           done
           if [ "\${#files[@]}" -eq 0 ]; then
-            echo "::warning::no files found in artifacts/"
+            echo "::error::no files found in artifacts/; nothing was published"
+            exit 1
           fi
 
           errors="$(mktemp)"
@@ -830,9 +861,7 @@ ${rendererDepInstalls}
               echo "::error::the release is published and immutable; push a new tag"
               exit 1
             fi
-            if [ "\${#files[@]}" -gt 0 ]; then
-              gh release upload "$RELEASE_TAG" --clobber "\${files[@]}"
-            fi
+            gh release upload "$RELEASE_TAG" --clobber "\${files[@]}"
             if [[ "$state" == "true "* ]]; then
               gh release edit "$RELEASE_TAG" --verify-tag --draft=false
             fi
@@ -907,6 +936,8 @@ export async function generateElectronWrapper(options: GenerateElectronWrapperOp
   const productName = options.productName ?? titleFromKebab(options.name);
   const appId = options.appId ?? `com.codingadventures.${joinedLower(options.name)}`;
   const tagPrefix = options.tagPrefix ?? options.name;
+  assertSingleLine(productName, "product name");
+  assertSingleLine(appId, "app id");
   // Spliced into the workflow's file name and its tag trigger.
   assertKebab(tagPrefix, "tag prefix");
   const rendererPackageDeps = [...new Set(options.rendererPackageDeps)].sort();

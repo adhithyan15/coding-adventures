@@ -213,7 +213,7 @@ describe("generateElectronWrapper", () => {
     expect(electronMain).toContain(`window.loadFile(path.join(__dirname, "../renderer/index.html"));`);
     expect(workflow).toContain(`code/programs/typescript/code39-visualizer`);
     expect(workflow).toContain(`code/programs/typescript/code39-desktop/release/*.exe`);
-    expect(workflow).toContain(`tags:\n      - "code39-desktop-v*"`);
+    expect(workflow).toContain(`tags:\n      - "code39-desktop-v[0-9]*"`);
     expect(workflow).toContain('uses: actions/checkout@v7');
     expect(workflow).toContain('uses: actions/setup-node@v7');
     expect(workflow).toContain('uses: actions/upload-artifact@v7');
@@ -296,6 +296,7 @@ async function publish(view: { out?: string; err?: string }, assets: string[]) {
   const calls = path.join(work, "calls");
   return {
     status: result.status,
+    stdout: result.stdout,
     calls: fs.existsSync(calls) ? fs.readFileSync(calls, "utf8").trim().split("\n") : [],
   };
 }
@@ -336,6 +337,56 @@ describe("generated release workflow", () => {
     }
   });
 
+  it("triggers only on version tags of its own prefix", async () => {
+    const pattern = /tags:\n {6}- "(.*)"/.exec(await releaseWorkflow("code39"))![1]!;
+    // GitHub's filter: "[0-9]" is a class and "*" is any run without "/".
+    const tag = new RegExp(`^${pattern.replaceAll("*", "[^/]*")}$`);
+
+    expect(pattern).toBe("code39-v[0-9]*");
+    expect(tag.test("code39-v1.0.0")).toBe(true);
+    expect(tag.test("code39-visualizer-v1.0.0")).toBe(false);
+  });
+
+  it("quotes the product name and app id in electron-builder.yml", async () => {
+    const repoRoot = makeRepoRoot();
+    const productName = 'P: "quoted" #1';
+    const appId = "com.example: {a}";
+    await generateElectronWrapper({
+      repoRoot,
+      name: "code39-desktop",
+      description: "x",
+      rendererApp: "code39-visualizer",
+      rendererPackageDeps: [],
+      productName,
+      appId,
+    });
+    const yaml = fs.readFileSync(
+      path.join(repoRoot, "code", "programs", "typescript", "code39-desktop", "electron-builder.yml"),
+      "utf8",
+    );
+
+    expect(yaml).toContain(`appId: ${JSON.stringify(appId)}\nproductName: ${JSON.stringify(productName)}\n`);
+  });
+
+  for (const bad of ["P\nafterSign: ./evil.js", "P\r", "P\u2028afterSign: x", "P\u0085x", "P\u007f"]) {
+    for (const field of ["productName", "appId"] as const) {
+      it(`refuses ${field} ${JSON.stringify(bad)} before writing`, async () => {
+        const repoRoot = makeRepoRoot();
+        await expect(
+          generateElectronWrapper({
+            repoRoot,
+            name: "code39-desktop",
+            description: "x",
+            rendererApp: "code39-visualizer",
+            rendererPackageDeps: [],
+            [field]: bad,
+          }),
+        ).rejects.toThrowError(/control characters/);
+        expect(fs.readdirSync(path.join(repoRoot, "code", "programs", "typescript"))).toEqual([]);
+      });
+    }
+  }
+
   // The publishing job runs on ubuntu-latest, so the script needs a POSIX bash.
   if (process.platform === "win32") return;
 
@@ -356,6 +407,35 @@ describe("generated release workflow", () => {
 
     expect(published.calls).toEqual([upload]);
     expect(draft.calls).toEqual([upload, "release|edit|code39-desktop-v1.0.0|--verify-tag|--draft=false|"]);
+  });
+
+  it("renames special characters that GitHub would rewrite", async () => {
+    const run = await publish({ out: "false false" }, ["Code 39 (beta)+é.dmg", "App_x86-64 #2.zip."]);
+
+    expect(run.status).toBe(0);
+    expect(run.calls).toEqual([
+      "release|upload|code39-desktop-v1.0.0|--clobber|artifacts/App_x86-64.2.zip|artifacts/Code.39.beta.dmg|",
+    ]);
+  });
+
+  it("fails without calling gh when two files would share a name", async () => {
+    for (const assets of [["a b.zip", "a.b.zip"], ["a(1).zip", "a 1.zip"]]) {
+      const run = await publish({ err: "release not found" }, assets);
+
+      expect(run.status).toBe(1);
+      expect(run.stdout).toContain("two files would become the asset");
+      expect(run.calls).toEqual([]);
+    }
+  });
+
+  it("publishes nothing when there are no files", async () => {
+    for (const view of [{ err: "release not found" }, { out: "true false" }]) {
+      const run = await publish(view, []);
+
+      expect(run.status).toBe(1);
+      expect(run.stdout).toContain("no files found");
+      expect(run.calls).toEqual([]);
+    }
   });
 
   it("changes nothing for an immutable release or a failed lookup", async () => {

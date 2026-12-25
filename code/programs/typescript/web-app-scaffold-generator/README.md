@@ -47,8 +47,13 @@ The release workflow runs when a `<tag-prefix>-v*` tag is pushed
 dependencies and build; a last job, the only one with `contents: write`,
 downloads the files and publishes them with the runner's preinstalled `gh`.
 It uses no third-party action. Re-running it replaces same-named files and
-fails if the release is already published and immutable. Spaces and `#` in file
-names become dots.
+fails if the release is already published and immutable. It also fails, without
+touching any release, if there are no files. In file names, each run of
+characters other than ASCII letters, digits, `_` and `-` becomes one dot.
+The tag must have a digit after `-v`.
+
+`--product-name` and `--app-id` are written as quoted YAML strings and must not
+contain line breaks or other control characters.
 
 ## Usage
 
