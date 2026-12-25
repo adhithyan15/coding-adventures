@@ -205,5 +205,11 @@ on disk that no action runs is still `test-file-undeclared`.
 
 An action that declares a `.warrant` file is held to it (`warrant-names`):
 `unit` has one test `warrant example <name>` per `example` block, `property`
-one `warrant claim <name>` per `claim`, and no others. The check compares
+one `warrant claim <name>` per `claim`, and no others.
+
+It fails closed. A block opening must be indented, `example name:` or
+`claim name:`, with nothing after the colon; any other line that starts with
+either word fails, as does a block or test name used twice. Only an action that
+declares the file may have a `warrant ...` test, and once the package has one,
+`unit` and `property` must declare it. The check compares
 names only; it cannot tell whether a test's body says what its block says.

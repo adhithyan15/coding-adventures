@@ -279,9 +279,11 @@ func (p Pack) Expand(decl kp.Declaration, read kp.Reader) (kp.Fragment, error) {
 	// A package may split its tests over several actions.  Judge sees one
 	// action at a time, so each is told the whole list.
 	packageTests := testSources(decl.Actions)
+	warrants := packageWarrants(decl.Actions, decl.Files)
 	for i := range frag.Actions {
 		if frag.Actions[i].Rule == ruleTest {
 			frag.Actions[i].PackageTests = packageTests
+			frag.Actions[i].PackageWarrants = warrants
 		}
 	}
 	// Before anything runs.  Judge looks again, at every file that is on disk,
