@@ -58,13 +58,13 @@ def extract_sources(files):
     out = {"mosaic.slot": set(), "mosaic.event": set(), "mosaic.part": set(), "mosaic.tag": set(),
            "mosaic.theme": set(files["msl"])}
     types = {}
-    for name, ty in re.findall(r"\bslot\s+([a-z][a-z0-9-]*)\s*:\s*([^;]+);", mil):
+    for name, ty in re.findall(r"\bslot\s+([a-z][a-z0-9-]*)\s*:\s*([^;\s][^;]*);", mil):
         out["mosaic.slot"].add(name)
         ty = " ".join(ty.split())
         types[name] = ty
         if ty.startswith("one-of "):
             out[f"mosaic.value({name})"] = {"." + v for v in ty.split()[1:]}
-    for name, params in re.findall(r"\bemit\s+(on[A-Z][A-Za-z0-9]*)\s*(?:\(([^)]*)\))?\s*;", mil):
+    for name, params in re.findall(r"\bemit\s+(on[A-Z][A-Za-z0-9]*)(?:\s*\(([^)]*)\))?\s*;", mil):
         out["mosaic.event"].add(name)
         if params.strip():
             out[f"mosaic.payload({name})"] = {p.split(":")[0].strip() for p in params.split(",")}
