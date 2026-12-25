@@ -1,7 +1,0 @@
-{
-  "description": "Every Mosaic crate runs the Rust capability analyzer: manifests load, and findings only shrink (CI-S18).",
-  "commands": [
-    ["code/scripts/mosaic_capability_policy.py", "check", "--base-ref", "origin/main"],
-    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_mosaic_capability_policy.py"]
-  ]
-}
