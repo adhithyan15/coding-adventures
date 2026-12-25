@@ -64,6 +64,25 @@ Rules:
 `--filter`, `--reporter` and `--bail` are still ignored when the CLI is given
 test files.
 
+## toEqual and toStrictEqual
+
+`toEqual` compares data: a class instance equals a plain object with the same
+fields, a `Buffer` equals its bytes, and `null` equals `undefined`.
+`toStrictEqual` also compares prototypes, tells `null` from `undefined`, sees
+array holes, compares only own enumerable keys (symbols included), and compares
+`Date`, `RegExp`, `URL`, buffers, errors, maps and sets by content. It is
+stricter than Vitest in two places: an `Array` subclass does not equal an
+`Array`, and values whose contents cannot be read (`WeakMap`, `Promise`,
+functions) equal only themselves. Private `#` fields are invisible to both.
+
+## Coverage gate
+
+`BUILD` requires 95% of lines and of branches in every `src/` file on its own
+(`tests/coverage_gate.mjs`); an empty report, a missing file or a
+coverage-ignore comment fails. `bin/cli.mjs` is not yet gated, and `BUILD_windows`
+runs the tests without the gate. `BUILD` also checks that the `files` list in
+`tsconfig.json` matches `src/`.
+
 ## Host services
 
 `src/` reads no environment and owns no output stream. The sabotage mode arrives
@@ -79,8 +98,19 @@ text of anything thrown, which may quote the input. To see them while debugging
 on your own machine, pass `revealCounterexamples: true` to `checkProperty`,
 `assertProperty` or `executeWarrantModule`. Do not turn it on where output is
 public. No environment variable is read.
-A self-test allows `src/` to import only its own files, `node:test` (in
-`runner.ts`) and `node:async_hooks` (in `sabotage.ts`), and bans host globals.
+The two node modules the library needs stay in host files, and the core takes
+them as arguments (KILN22 P28):
+
+| host file              | imports            | core it serves                               |
+|------------------------|--------------------|----------------------------------------------|
+| `src/runner.host.ts`   | `node:test`        | `createRunner(host: TestHost)` in runner.ts  |
+| `src/sabotage.host.ts` | `node:async_hooks` | `armSabotage(mode, host: AsyncHost)`         |
+
+Only `index.ts` and the `./runner` subpath (both serve `runner.host`) and the
+`./never-pass` preload wire them in, so existing imports work unchanged. A
+self-test holds `src/` to this and bans host globals. These are hand-written
+bridges, to be generated from Warrant capability contracts.
+
 `bin/cli.mjs` wires stdout and stderr in. It still calls the host directly and
 declares none of that authority; rebuilding it as a composition package is
 separate work.
