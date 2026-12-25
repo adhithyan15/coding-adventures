@@ -17,11 +17,14 @@
 const uncurry = Function.prototype.call.bind(Function.prototype.bind, Function.prototype.call) as (
   method: Function,
 ) => Function;
-const arraySlice = uncurry(Array.prototype.slice) as (list: string[], from: number, to: number) => string[];
 const charCodeAt = uncurry(String.prototype.charCodeAt) as (text: string, index: number) => number;
 const fromCharCode = String.fromCharCode;
 const isArray = Array.isArray;
 const isSafeInteger = Number.isSafeInteger;
+const defineProperty = Reflect.defineProperty;
+const hasOwn = Object.hasOwn;
+const utf8Encoder = new TextEncoder();
+const encodeUtf8 = uncurry(TextEncoder.prototype.encode) as (encoder: TextEncoder, text: string) => Uint8Array;
 /** The element count of a typed array, whatever own `length` it may carry. */
 const typedLength = uncurry(
   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), "length")!.get!,
@@ -537,16 +540,52 @@ function boundedText(text: unknown): string {
 }
 
 /**
- * A private, bounded copy of a crash's details.  The copy is made with the
- * captured `slice`, which reads by index: an own `slice` or iterator on the
- * target's array is never consulted.
+ * A private, bounded copy of a crash's details, as a plain array of our own.
+ *
+ * The target's array is only ever *read*: its `length` once, then at most 64
+ * elements, once each.  No Array method is called on it.  Even the captured
+ * `Array.prototype.slice` would not do, because it builds its result with
+ * whatever `frames.constructor[Symbol.species]` names:
+ *
+ *   frames.constructor = { [Symbol.species]: () => aHugeProxy };
+ *   slice(frames, 0, 64)   ->  aHugeProxy, claiming any length it likes
+ *
+ * A hole is refused rather than read, since reading one asks the prototype
+ * chain.  Elements are defined, not assigned, so no setter on
+ * `Array.prototype` sees them.
  */
 function boundCrash(kind: unknown, frames: unknown): { kind: string; frames: string[] } {
   if (!isArray(frames)) {
     throw new TypeError("crash frames must be an array");
   }
-  const copy = arraySlice(frames as string[], 0, MAX_CRASH_FRAMES);
-  for (let i = 0; i < copy.length; i++) copy[i] = boundedText(copy[i]);
+  const source = frames as unknown[];
+  // An array's own `length` is always a number, but a Proxy over an array
+  // passes `isArray` and may answer anything, or throw.
+  let length: unknown;
+  try {
+    length = source.length;
+  } catch {
+    throw new TypeError("crash frames must have a readable length");
+  }
+  if (typeof length !== "number" || !isSafeInteger(length) || length < 0) {
+    throw new TypeError("crash frames must have a whole, non-negative length");
+  }
+  const count = length < MAX_CRASH_FRAMES ? length : MAX_CRASH_FRAMES;
+  const copy: string[] = [];
+  for (let i = 0; i < count; i++) {
+    if (!hasOwn(source, i)) {
+      throw new TypeError("crash frames must not have holes");
+    }
+    // A null prototype, so a polluted `Object.prototype.get` cannot turn this
+    // data descriptor into an invalid mixed one.
+    defineProperty(copy, i, {
+      __proto__: null,
+      value: boundedText(source[i]),
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    } as PropertyDescriptor);
+  }
   return { kind: boundedText(kind), frames: copy };
 }
 
@@ -554,13 +593,16 @@ function boundCrash(kind: unknown, frames: unknown): { kind: string; frames: str
  * Compute 8-hex-digit normalized crash signature hash (VER06 §5.2).
  * Hashes `kind:frame_1:frame_2:...` with FNV-1a 64-bit and formats lower 32 bits.
  * Only the bounded details are hashed (VER06b §9.2), so a signature can always
- * be recomputed from a stored record.
+ * be recomputed from a stored record.  The text is joined by hand and encoded
+ * with the encoder captured at load.
  */
 export function crashSignature(kind: string, frames: string[]): string {
   const bounded = boundCrash(kind, frames);
-  const raw = `${bounded.kind}:${bounded.frames.join(":")}`;
-  const encoder = new TextEncoder();
-  const h = fnv1a64(encoder.encode(raw));
+  let raw = `${bounded.kind}:`;
+  for (let i = 0; i < bounded.frames.length; i++) {
+    raw += i === 0 ? bounded.frames[i] : `:${bounded.frames[i]}`;
+  }
+  const h = fnv1a64(encodeUtf8(utf8Encoder, raw));
   const lower32 = Number(h & 0xffff_ffffn);
   return lower32.toString(16).padStart(8, "0");
 }
@@ -730,9 +772,11 @@ export interface FuzzReport {
 }
 
 /**
- * Copy the caller's corpus array and check it against the byte budget, all
- * before the first target call.  The copy means a target that appends to the
- * caller's array cannot lengthen triage.
+ * Copy the caller's corpus, array and bytes, and check it against the byte
+ * budget, all before the first target call.  The copied array means a target
+ * that appends to the caller's array cannot lengthen triage.  The copied bytes
+ * mean a seed cannot change size after it was measured: a view over a resizable
+ * `ArrayBuffer` grows with its buffer, a copy does not.
  */
 function admitSeeds(initialCorpus: Uint8Array[]): Uint8Array[] {
   if (!isArray(initialCorpus)) {
@@ -756,9 +800,41 @@ function admitSeeds(initialCorpus: Uint8Array[]): Uint8Array[] {
     if (total > MAX_CORPUS_BYTES) {
       throw new RangeError(`the initial corpus is over ${MAX_CORPUS_BYTES} bytes`);
     }
-    seeds.push(seed);
+    // Copied only once it is known to fit.
+    seeds.push(new Uint8Array(seed));
   }
   return seeds;
+}
+
+/** The two fields of a record that saving an input writes. */
+type SavedInput = Pick<CrashRecord, "minimalInput" | "inputOmitted">;
+
+/**
+ * The byte accounting for saved crash inputs, one instance per campaign.  The
+ * returned function keeps a copy of `input` for `record` if it is shorter than
+ * what the record has and fits both byte caps (VER06b §9.2).
+ *
+ * Both lengths are read with the typed-array intrinsic.  The `length` a typed
+ * array shows is a getter on a shared prototype (or an own property over it),
+ * and a target that changed it could otherwise walk the running total down and
+ * save without limit.
+ *
+ * Exported so that the caps can be tested with inputs of any size; the package
+ * index does not re-export it.
+ */
+export function createInputKeeper(): (record: SavedInput, input: Uint8Array) => void {
+  // Bytes held by all records' inputs together.
+  let savedBytes = 0;
+  return (record, input) => {
+    const size = typedLength(input);
+    const held = typedLength(record.minimalInput);
+    if (!record.inputOmitted && size >= held) return;
+    const total = savedBytes - held + size;
+    if (size > MAX_CRASH_INPUT_BYTES || total > MAX_CRASH_INPUT_TOTAL_BYTES) return;
+    savedBytes = total;
+    record.minimalInput = new Uint8Array(input);
+    record.inputOmitted = false;
+  };
 }
 
 /** Add one returned status to a ledger.  An unknown one is a broken target. */
@@ -881,21 +957,7 @@ export function fuzzTarget(
   const triage: FuzzPhaseStats = { calls: 0, pass: 0, crash: 0, timeout: 0, oom: 0 };
   const mutation: FuzzPhaseStats = { calls: 0, pass: 0, crash: 0, timeout: 0, oom: 0 };
 
-  // Bytes held by all records' inputs together.
-  let savedInputBytes = 0;
-
-  // Keep `input` for this record if it is shorter than what the record has and
-  // fits both byte caps.  The length is read with the intrinsic, because the
-  // target has had its hands on this array.
-  const offerInput = (record: CrashRecord, input: Uint8Array): void => {
-    const size = typedLength(input);
-    if (!record.inputOmitted && size >= record.minimalInput.length) return;
-    const total = savedInputBytes - record.minimalInput.length + size;
-    if (size > MAX_CRASH_INPUT_BYTES || total > MAX_CRASH_INPUT_TOTAL_BYTES) return;
-    savedInputBytes = total;
-    record.minimalInput = new Uint8Array(input);
-    record.inputOmitted = false;
-  };
+  const offerInput = createInputKeeper();
 
   // One record per signature (VER06 §5.2), whether the crash came from an
   // initial seed, a mutant or the minimiser.  The shortest input seen is the one

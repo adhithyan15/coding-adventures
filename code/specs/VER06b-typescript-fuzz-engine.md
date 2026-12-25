@@ -321,21 +321,34 @@ An energy of `NaN` would never let the mutation loop advance.
 corpus to be an array of typed arrays within `MAX_SEED_BYTES` each and
 `MAX_CORPUS_BYTES` together: otherwise `TypeError` (wrong type) or `RangeError`
 (too large). Lengths are read with the typed-array intrinsic, not the seed's own
-`length`. The array is copied first, so a target that appends to the caller's
-array cannot extend triage. Mutants are already bounded by `maxInputLen`.
+`length`. The array and each seed's bytes are
+copied first, so a target that appends to the caller's array cannot extend
+triage, and a target that grows a resizable buffer cannot enlarge a seed after
+it was measured. The target is handed the copies. Mutants are already bounded
+by `maxInputLen`.
 
 **Frames and kind.** `kind` and every frame must be strings, and `frames` an
-array (`TypeError` otherwise). Frames are copied with the `Array.prototype.slice`
-captured when the module loads, so the array's own `slice` and iterator are
-never used. `crashSignature` hashes the bounded details (the first 64 frames,
-each and `kind` cut to 256 code units), and a record stores exactly what was
-hashed, so `record.signature == crashSignature(record.kind, record.frames)`.
+array (`TypeError` otherwise). The engine only reads the target's array: its
+`length` once, then each of the first 64 elements once. It calls no method on
+it, not even a captured `Array.prototype.slice`, which would build its result
+with `frames.constructor[Symbol.species]`. A `length` that throws or is not a
+non-negative safe integer (possible through a `Proxy`), and a hole among the
+first 64 elements, are a `TypeError`; a hole is never looked up on the
+prototype chain. The record's `frames` is a new plain `Array` whose elements
+are defined, not assigned. `crashSignature` hashes the bounded details (the
+first 64 frames, each and `kind` cut to 256 code units), joining them by hand
+and encoding with the `TextEncoder` method captured at load, and a record
+stores exactly what was hashed, so
+`record.signature == crashSignature(record.kind, record.frames)`.
 Crashes that differ only beyond the caps share one record. The retained strings
 are rebuilt unit by unit, so they cannot keep a huge parent string alive.
 
 **Inputs.** A record saves its input only while it fits both input caps. When it
 does not, the record is still kept, with an empty `minimalInput` and
 `inputOmitted: true`; a later, shorter input for that signature may fill it.
+
+Both lengths used in this accounting are read with the typed-array intrinsic,
+so redefining `length` cannot walk the total down.
 
 A crash whose signature is new once the table is full is counted in
 `unrecordedCrashOutcomes` (a count of crash outcomes, not of distinct

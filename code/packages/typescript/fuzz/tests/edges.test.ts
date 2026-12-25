@@ -26,7 +26,9 @@ import {
   minimizeCrashingInput,
   type CoverageBitmap,
   type FuzzOutcome,
+  type CrashRecord,
 } from "../dist/index.js";
+import { createInputKeeper } from "../dist/fuzz.js";
 
 const PASS: FuzzOutcome = { status: "pass" };
 const crash = (kind: string): FuzzOutcome => ({ status: "crash", kind, frames: ["f"] });
@@ -543,8 +545,105 @@ describe("crash details are bounded (VER06b §9.2)", () => {
   }
 });
 
-describe("saved crash inputs are bounded (VER06b §9.2)", () => {
-  /** A one-byte seed that the target can grow while it holds it. */
+describe("frames are read, never operated on (VER06b §9.2)", () => {
+  const once = (frames: unknown) =>
+    fuzzTarget([bytes(1)], { maxIterations: 0, maxMinimizeCalls: 0 }, () => ({
+      status: "crash",
+      kind: "K",
+      frames: frames as string[],
+    }));
+
+  /** The record holds our own plain array, and its signature is of that array. */
+  const assertOwnRecord = (record: CrashRecord): void => {
+    assert.equal(Array.isArray(record.frames), true);
+    assert.equal(Object.getPrototypeOf(record.frames), Array.prototype);
+    assert.equal(record.signature, crashSignature(record.kind, record.frames));
+  };
+
+  it("never runs the array's species constructor", () => {
+    let constructed = 0;
+    let gets = 0;
+    const frames = ["a"];
+    frames.constructor = {
+      [Symbol.species]: function () {
+        constructed++;
+        return new Proxy([], {
+          get: (target, key) => {
+            gets++;
+            if (key === "length") return 5_000_000;
+            if (key === "join") return () => "Z".repeat(1 << 26);
+            return /^\d+$/.test(String(key)) ? "\nnot ok 1 - injected" : Reflect.get(target, key);
+          },
+          has: (target, key) => /^\d+$/.test(String(key)) || Reflect.has(target, key),
+          set: () => true,
+          defineProperty: () => true,
+        });
+      },
+    } as unknown as Function;
+    const record = once(frames).crashes[0];
+    assert.deepEqual([constructed, gets], [0, 0]);
+    assert.ok(record.frames.length <= MAX_CRASH_FRAMES);
+    assert.deepEqual(record.frames, ["a"]);
+    assert.notEqual(record.frames, frames);
+    assertOwnRecord(record);
+    assert.doesNotMatch(record.frames.join(":"), /not ok/);
+  });
+
+  it("reads a proxied array's length once and at most 64 elements once each", () => {
+    let lengthReads = 0;
+    const reads: string[] = [];
+    const frames = new Proxy(Array<string>(100).fill("a"), {
+      get: (target, key) => {
+        if (key === "length") {
+          lengthReads++;
+          return 5_000_000;
+        }
+        if (typeof key === "string" && /^\d+$/.test(key)) {
+          const again = reads.includes(key);
+          reads.push(key);
+          return again ? "\nnot ok 1 - injected" : "a";
+        }
+        assert.fail(`the engine asked for ${String(key)}`);
+      },
+    });
+    const record = once(frames).crashes[0];
+    assert.equal(lengthReads, 1);
+    assert.equal(reads.length, MAX_CRASH_FRAMES);
+    assert.deepEqual(record.frames, Array<string>(MAX_CRASH_FRAMES).fill("a"));
+    assertOwnRecord(record);
+  });
+
+  for (const length of [-1, 1.5, Number.NaN, "3", { valueOf: () => 3 }]) {
+    it(`refuses a proxied length of ${typeof length} ${String(Object(length).valueOf())}`, () => {
+      const frames = new Proxy(["a"], { get: () => length });
+      assert.throws(() => once(frames), { name: "TypeError", message: /whole, non-negative length/ });
+    });
+  }
+
+  it("refuses a length that throws", () => {
+    const frames = new Proxy(["a"], {
+      get: () => {
+        throw new Error("trap");
+      },
+    });
+    assert.throws(() => once(frames), { name: "TypeError", message: /readable length/ });
+  });
+
+  it("refuses a hole without asking the prototype chain for it", () => {
+    const frames = new Array<string>(1);
+    Object.setPrototypeOf(frames, { 0: "inherited" });
+    assert.throws(() => once(frames), { name: "TypeError", message: /must not have holes/ });
+  });
+
+  it("signs an empty frame list", () => {
+    const record = once([]).crashes[0];
+    assert.deepEqual(record.frames, []);
+    assertOwnRecord(record);
+  });
+});
+
+describe("seeds are copied once measured (VER06b §9.2)", () => {
+  /** A one-byte view that follows its buffer when the buffer is resized. */
   const growable = (): { seed: Uint8Array; grow: (size: number) => void } => {
     const Buffer = ArrayBuffer as unknown as new (size: number, o: { maxByteLength: number }) => ArrayBuffer;
     const buffer = new Buffer(1, { maxByteLength: MAX_CRASH_INPUT_BYTES + 1 });
@@ -554,47 +653,100 @@ describe("saved crash inputs are bounded (VER06b §9.2)", () => {
     };
   };
 
-  /** Triage one growable seed per plan entry: its size, and its crash kind. */
-  function campaign(plan: [number, string][]) {
-    const seeds = plan.map(() => growable());
+  it("is not affected when the target grows the caller's resizable buffers", () => {
+    const seeds = [growable(), growable()];
+    const seen: number[] = [];
     let call = 0;
-    return fuzzTarget(
+    const report = fuzzTarget(
       seeds.map((s) => s.seed),
       { maxIterations: 0, maxMinimizeCalls: 0 },
-      () => {
-        const [size, kind] = plan[call];
-        seeds[call++].grow(size);
-        return crash(kind);
+      (input) => {
+        // Grow both: this seed, and one not yet triaged.
+        for (const s of seeds) s.grow(MAX_CRASH_INPUT_BYTES + 1);
+        seen.push(input.length);
+        return crash(`K${call++}`);
       },
     );
-  }
+    assert.equal(seeds[0].seed.length, MAX_CRASH_INPUT_BYTES + 1);
+    assert.deepEqual(seen, [1, 1]);
+    assert.deepEqual(
+      report.crashes.map((c) => [c.inputOmitted, c.minimalInput.length]),
+      [[false, 1], [false, 1]],
+    );
+  });
+});
+
+describe("saved crash inputs are bounded (VER06b §9.2)", () => {
+  // Seeds are copied and mutants truncated, so a campaign cannot choose exact
+  // input sizes.  The accounting is driven directly.
+  type Saved = Pick<CrashRecord, "minimalInput" | "inputOmitted">;
+  const empty = (): Saved => ({ minimalInput: new Uint8Array(0), inputOmitted: true });
+  const fit = MAX_CRASH_INPUT_TOTAL_BYTES / MAX_CRASH_INPUT_BYTES;
+
+  /** A keeper whose total budget is exactly used up. */
+  const full = () => {
+    const keep = createInputKeeper();
+    const records = Array.from({ length: fit }, () => {
+      const record = empty();
+      keep(record, new Uint8Array(MAX_CRASH_INPUT_BYTES));
+      return record;
+    });
+    return { keep, records };
+  };
 
   it("does not save an input over the per-record cap, and says so", () => {
-    const report = campaign([[MAX_CRASH_INPUT_BYTES + 1, "A"], [MAX_CRASH_INPUT_BYTES, "B"]]);
-    const [a, b] = report.crashes;
-    assert.deepEqual([a.inputOmitted, a.minimalInput.length, a.hits], [true, 0, 1]);
+    const keep = createInputKeeper();
+    const [a, b] = [empty(), empty()];
+    keep(a, new Uint8Array(MAX_CRASH_INPUT_BYTES + 1));
+    keep(b, new Uint8Array(MAX_CRASH_INPUT_BYTES));
+    assert.deepEqual([a.inputOmitted, a.minimalInput.length], [true, 0]);
     assert.deepEqual([b.inputOmitted, b.minimalInput.length], [false, MAX_CRASH_INPUT_BYTES]);
   });
 
   it("fills an omitted record from a later input that fits, even an empty one", () => {
     for (const size of [3, 0]) {
-      const report = campaign([[MAX_CRASH_INPUT_BYTES + 1, "A"], [size, "A"], [5, "A"]]);
-      const [a] = report.crashes;
-      assert.deepEqual([a.inputOmitted, a.minimalInput.length, a.hits], [false, size, 3]);
+      const keep = createInputKeeper();
+      const a = empty();
+      for (const offered of [MAX_CRASH_INPUT_BYTES + 1, size, 5]) keep(a, new Uint8Array(offered));
+      assert.deepEqual([a.inputOmitted, a.minimalInput.length], [false, size]);
     }
   });
 
   it("stops saving inputs at the total budget, and a shorter input frees room", () => {
-    const fit = MAX_CRASH_INPUT_TOTAL_BYTES / MAX_CRASH_INPUT_BYTES;
-    const plan: [number, string][] = Array.from({ length: fit + 1 }, (_, i) => [MAX_CRASH_INPUT_BYTES, `K${i}`]);
-    // K0 shrinks by one byte, which makes room for one more one-byte input.
-    plan.push([MAX_CRASH_INPUT_BYTES - 1, "K0"], [1, "last"], [1, "over"]);
-    const report = campaign(plan);
-    const omitted = report.crashes.filter((c) => c.inputOmitted).map((c) => c.kind);
-    assert.deepEqual(omitted, [`K${fit}`, "over"]);
-    const saved = report.crashes.reduce((sum, c) => sum + c.minimalInput.length, 0);
+    const { keep, records } = full();
+    const [late, last, over] = [empty(), empty(), empty()];
+    keep(late, new Uint8Array(MAX_CRASH_INPUT_BYTES));
+    // The first record shrinks by one byte, which makes room for one more.
+    keep(records[0], new Uint8Array(MAX_CRASH_INPUT_BYTES - 1));
+    keep(last, new Uint8Array(1));
+    keep(over, new Uint8Array(1));
+    assert.deepEqual([late.inputOmitted, last.inputOmitted, over.inputOmitted], [true, false, true]);
+    const saved = [...records, late, last, over].reduce((sum, r) => sum + r.minimalInput.length, 0);
     assert.equal(saved, MAX_CRASH_INPUT_TOTAL_BYTES);
-    assert.equal(report.triage.crash, fit + 4);
+  });
+
+  it("does not believe the length a saved array claims", () => {
+    const { keep, records } = full();
+    // An own property stands in for a redefined prototype getter: both change
+    // what `.length` says, and neither changes what the array holds.
+    Object.defineProperty(records[0].minimalInput, "length", { value: MAX_CRASH_INPUT_TOTAL_BYTES });
+    keep(records[0], new Uint8Array(MAX_CRASH_INPUT_BYTES - 1));
+    const extra = empty();
+    keep(extra, new Uint8Array(MAX_CRASH_INPUT_BYTES));
+    assert.equal(extra.inputOmitted, true);
+  });
+
+  it("applies the total budget to a whole campaign", () => {
+    let kind = 0;
+    const report = fuzzTarget(
+      [new Uint8Array(MAX_CRASH_INPUT_BYTES)],
+      { maxIterations: 64, maxInputLen: MAX_CRASH_INPUT_BYTES, maxMinimizeCalls: 0 },
+      () => (kind++ === 0 ? PASS : crash(`K${kind}`)),
+    );
+    const saved = report.crashes.reduce((sum, c) => sum + c.minimalInput.length, 0);
+    assert.ok(saved <= MAX_CRASH_INPUT_TOTAL_BYTES);
+    assert.ok(saved > MAX_CRASH_INPUT_TOTAL_BYTES - MAX_CRASH_INPUT_BYTES);
+    assert.ok(report.crashes.some((c) => c.inputOmitted));
   });
 });
 
@@ -752,13 +904,26 @@ describe("fuzzTarget minimises within its own budget (VER06b §9.4)", () => {
   });
 
   it("skips a record whose input was omitted", () => {
-    const Buffer = ArrayBuffer as unknown as new (size: number, o: { maxByteLength: number }) => ArrayBuffer;
-    const buffer = new Buffer(1, { maxByteLength: MAX_CRASH_INPUT_BYTES + 1 });
-    const report = fuzzTarget([new Uint8Array(buffer)], { maxIterations: 0 }, () => {
-      (buffer as unknown as { resize: (n: number) => void }).resize(MAX_CRASH_INPUT_BYTES + 1);
-      return crash("Big");
-    });
-    assert.equal(report.crashes[0].inputOmitted, true);
-    assert.deepEqual(report.minimization, NONE);
+    // Seeds are copied and mutants truncated, so only the total byte budget can
+    // omit an input: crash 1 MiB mutants until it is spent.
+    let call = 0;
+    const report = fuzzTarget(
+      [new Uint8Array(MAX_CRASH_INPUT_BYTES)],
+      { maxIterations: 64, maxInputLen: MAX_CRASH_INPUT_BYTES, maxMinimizeCalls: 100 },
+      () => {
+        call++;
+        // Call 1 is the seed, calls 2-65 the mutants, the rest minimisation.
+        return call === 1 || call > 65 ? PASS : crash(`K${call}`);
+      },
+    );
+    const omitted = report.crashes.filter((c) => c.inputOmitted);
+    assert.ok(omitted.length > 0);
+    assert.ok(omitted.every((c) => c.minimalInput.length === 0));
+    assert.equal(report.minimization.calls, 100);
+
+    // The reducer is what skips them: an empty input costs it no call.
+    let calls = 0;
+    minimizeCrashingInput(new Uint8Array(0), omitted[0].signature, () => (calls++, PASS));
+    assert.equal(calls, 0);
   });
 });

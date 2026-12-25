@@ -25,8 +25,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   beyond those caps differ from before (VER06b §9.2).
 - The initial corpus must be an array of typed arrays within 1 MiB per seed and
   16 MiB in total; it is copied before the first target call.
-- `kind` and frames must be strings in an array (`TypeError`); frames are copied
-  with the `Array.prototype.slice` captured at load.
+- `kind` and frames must be strings in an array (`TypeError`). The array is only
+  read (`length` once, each of the first 64 elements once) into a new plain
+  array, so `Symbol.species` cannot substitute another object and escape the
+  frame cap. Holes and unusable lengths are a `TypeError`.
+- `crashSignature` joins by hand and uses the `TextEncoder` method captured at
+  load.
+- Initial seeds are copied once measured, so a resizable buffer cannot enlarge
+  one later; the target receives the copies.
+- The 32 MiB saved-input cap reads lengths with the typed-array intrinsic.
 - `byteArithmetic` and `boundaryInsert` now throw `RangeError` for a negative,
   fractional or non-finite offset, as the flips do. **Breaking** for a caller
   that relied on negative offsets wrapping.
