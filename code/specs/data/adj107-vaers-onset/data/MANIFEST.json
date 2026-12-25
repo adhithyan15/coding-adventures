@@ -10,6 +10,16 @@
         "2019VAERSSYMPTOMS.csv": 5208317,
         "2019VAERSVAX.csv": 4925316
       }
+    },
+    "2018VAERSData.zip": {
+      "year": "2018",
+      "bytes": 11420876,
+      "sha256": "690e7c908ece09bd464637f7cec691002dcf8510701a1852802a1652454dd98b",
+      "members": {
+        "2018VAERSDATA.csv": 44612563,
+        "2018VAERSSYMPTOMS.csv": 5216822,
+        "2018VAERSVAX.csv": 5050820
+      }
     }
   }
 }

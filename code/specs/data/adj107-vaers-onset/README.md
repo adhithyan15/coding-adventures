@@ -5,6 +5,7 @@ Status: **phase 2 done: arms frozen (16.6), the single test run reported (17, 17
 * Arm A: 13.
 * LLM arms: 13.3.
 * A+ meets the owner's bar on dev phrase-answerable rows: 16.5.
+* E1, the reader on a held-out year (2018), pre-registered: section 19.
 
 Phase 1 (builder, labels, audit gate) is done:
 sections 4.5-4.7, 5.4 and 11. No test-split outcome has been computed by any arm. The
@@ -91,6 +92,7 @@ sizes only, never data. The builder refuses a zip whose digest is not in the man
 | Year | File | Bytes | sha256 |
 |---|---|---|---|
 | 2019 | `2019VAERSData.zip` | 12.3 MB (exact size recorded in phase 1) | `76a3690ea224a69067217e694f7a39e0e045d87e2ed86168218c0e9f7051e1dd` |
+| 2018 | `2018VAERSData.zip` | 11,420,876 bytes (19.1) | `690e7c908ece09bd464637f7cec691002dcf8510701a1852802a1652454dd98b` |
 
 More years are added only as the owner supplies them. A yearly file can be re-released
 with corrections, and a re-released file is a new digest and a new manifest entry. It
@@ -1481,3 +1483,272 @@ growing about 1 MB per row.
 
 Peak RSS is reported from the final uninterrupted segment, because each relaunch rewrites
 the wrapper's record.
+
+## 19. E1: the reader on a held-out year, 2018 (pre-registered before the builder runs on 2018)
+
+Pre-registered on 25 December 2026 from a draft of 22 December, with the owner's
+decisions of 25 December folded in. It is committed **before** the builder runs
+on 2018: until that commit existed, nothing below had been run on 2018 data.
+"19.n" is a part of this section; "§n" is a section of this README.
+
+### 19.0 Why, and what is fixed
+
+The 2019 result (§17) comes from one year, one frozen test run, and a bar set
+after two dev looks. E1 asks whether it holds on a year that no person, model
+or piece of code has read. Everything that decides the outcome is fixed here
+first: the data file, the populations, the arms, the selection rule, the
+metrics, the success criteria and the adjudication. A failure is reported, not
+hidden. A change after this commit needs a dated amendment, and both results
+are reported.
+
+### 19.1 Data
+
+- **Year:** 2018. It predates COVID-19 vaccination, so the report mix resembles
+  2019, and a failure means the method does not transfer, not that the world
+  changed. 2021, which is already on the owner's machine, is a later stress
+  test under its own pre-registration.
+- **Acquisition:** downloaded by hand by the owner, as with 2019 (§2.2). Code
+  never fetches VAERS data.
+- **Pinning:** the builder accepts only a zip whose sha256 and size are in
+  `data/MANIFEST.json`. The first download was unpacked by the browser and the
+  zip was not kept. The owner downloaded it again with the zip intact:
+  `2018VAERSData.zip`, 11,420,876 bytes, sha256
+  `690e7c908ece09bd464637f7cec691002dcf8510701a1852802a1652454dd98b`. It went
+  into the manifest in the commit that added this section. The CSVs from the
+  first download are recorded here, and the three members of the second
+  download match them in size and sha256:
+
+  | Member | Bytes | sha256 |
+  |---|---:|---|
+  | `2018VAERSDATA.csv` | 44,612,563 | `1bb9e347ee8317fce36308fc41dd6b4dbe86ec11c1e67372ae65a4fb6c78cf15` |
+  | `2018VAERSSYMPTOMS.csv` | 5,216,822 | `e6abacfc4ce0f26cae7513a5fa4e52d984a1f8b34eca4070a0fda6d6ab6228e4` |
+  | `2018VAERSVAX.csv` | 5,050,820 | `f1fb9c8cdb9c329a9825ae93ce23876d483b6408a1304da30c39bd53d8b49278` |
+
+  These hashes were computed on the owner's machine. When this section was
+  committed, no row had been read and no count had been taken.
+- **Commit policy:** unchanged (§2.4). Only code, counts, digests and verdict
+  counts are committed: no narrative text, no `VAERS_ID`, and nothing keyed by
+  report.
+
+### 19.2 What carries over unchanged from 2019
+
+The point of E1 is to test the 2019 method, so none of the following may
+change. Each is pinned by its 2019 digest in the freeze (19.9):
+
+- the builder, the G2 interval grammar, context filter v2 and the date labeller
+  (§4.2, §4.3, §4.5, §4.6);
+- grouping (MinHash, 0.8) and the split formula with the salt
+  `adj107-split-v1`: train 0–79, dev 80–89, test 90–99 (§5.1, §5.2);
+- the A+ structure: A-cand, falling back to D v2, and a clash abstains (§15.5,
+  §16.3);
+- D v2, the date reader, as frozen in 2019. It is not developed further on
+  2018;
+- the LLM prompt bundle `06f39891...`, the pinned GGUF files, greedy decoding
+  and the 2,000-byte cut (§12.4, §16.6).
+
+**Allowed exception:** if the 2018 CSVs differ in structure (columns,
+encoding), the reader may change only to parse them. Any such change is
+recorded as a divergence before any label or arm is computed.
+
+### 19.3 Phase 1 on 2018: counts and the label gate
+
+Before any arm runs:
+
+1. **Build:** labels, groups and splits, with committed counts in the shape of
+   §3.2 and §4.7.
+2. **Cross-year near-duplicates:** each 2018 narrative is compared with 2019
+   train and dev using the same MinHash/LSH at 0.8. Manufacturer templates
+   repeat across years, so a 2018 test row that nearly duplicates a 2019
+   training row would flatter the frozen arm. Such rows are **excluded from the
+   primary test population for every arm**. Their count is reported, and every
+   result is also reported with them included.
+3. **Label precision gate (§4.4):** Claude audits a stratified sample of 200
+   2018 train labels, using a seed committed before sampling. The gate is
+   unchanged: the lower 95% Wilson bound on clean must be at least 0.85.
+   Unlike 2019, **no revision is allowed**, because the grammar and filter are
+   frozen. If the gate fails, E1 stops at phase 1, and the failure is the
+   finding.
+
+### 19.4 Populations
+
+All three are drawn from the 2018 **test** bucket, after the exclusion in 19.3 item 2:
+
+- **P-all:** every row with a valid `NUMDAYS` (§5.2).
+- **Answerable** (§15.1): phrase-answerable and date-answerable rows, reported
+  separately.
+- **Shared 400:** a seeded sample of P-all for the costly arms, drawn with
+  `random.Random("adj107-llm-v1|test-2018")` over the sorted group keys.
+  Head-to-head claims against the LLM arms use the shared 400 plus all
+  answerable rows, as in §18.1.
+
+### 19.5 Arms
+
+| Arm | What it is | Trained on | Scored on |
+|---|---|---|---|
+| **A+frozen** | The 2019 A+ exactly as frozen at `2cb5367f81e` (v1:1000, tau 0.05, D v2, clash abstains). No retraining, no re-selection. | 2019 train | full test |
+| **A+2018** | The same recipe (§12.1, §15.3, §16.3) retrained from scratch on 2018 train with seeds 0, 1 and 2, selected on 2018 dev by the §16.3 rule, which runs in code only. | 2018 train | full test, per seed |
+| **E (encoder)** | A fine-tuned pretrained encoder that tags the same B/I/O onset labels, with the same resolver, the same D v2 fallback and the same clash rule, so only the reader differs. The model, licence, size and hyperparameters are fixed in an amendment (19.13) committed **before any arm is scored on 2018 dev**. | 2018 train | full test |
+| **A0** | The rule baseline (§6.1) | none | full test |
+| **M** | The majority answer (§6.1) | 2018 train | full test |
+| **B1, B2** | Qwen3-8B and Phi-4-mini, frozen (§12.4) | none | shared 400 + answerable |
+| **F (frontier)** | A frontier model through its provider's API, secondary. The same prompt bundle and the same JSON-schema output (answer, quote, days), temperature 0, one call per row, model ID pinned at the freeze. Proposed: `claude-opus-5-6`. Its output is scored by the same `score.py`. | none | shared 400 + answerable |
+
+Notes:
+- **Status on 25 December 2026:** neither the 2019 frozen weights nor the 2019
+  zip is available; they wait on other work. A+frozen and its retrain fallback
+  stand as written below, and A+frozen is **not scored** until then.
+- **A+frozen needs the 2019 weights.** Trained weights are never committed
+  (§6.6), and the 2019 runs used a 16 GB container (§18.5), so the checkpoints
+  may not be on the owner's machine. The weights to use are v1:1000
+  `24ecd291...` and v1:2000 `373a79d8...`. If those files cannot be found, they
+  are retrained from the 2019 zip with the committed command, and the digests
+  are compared **before any 2018 row is scored**:
+  - If the digests are equal, it is the same model.
+  - If not (§6.6 expects bit-exactness only on the same CPU and JAX version),
+    the retrained model must reproduce the 2019 dev result in
+    `results/2019/dev_aplus.json` within 0.5 points on both halves of the bar.
+    It is then reported as "A+2019-retrained", not as the frozen arm.
+  - The 2019 zip is not on the owner's machine either, so this path needs a
+    second manual download, checked against its manifest digest `76a3690e...`.
+- **Encoder fairness:** E gets the same labels, the same train split, the same
+  dev-only selection (checkpoint and threshold, by the §16.3 rule) and the same
+  2,000-byte cut. Hyperparameters may be tuned on 2018 dev only, within a budget
+  fixed in its amendment, and that budget is reported.
+- **Frontier arm status:** not run. No API is called for it until the owner
+  approves the cost.
+- **Frontier arm:** VAERS narratives are public and de-identified, and the
+  owner approved this arm on 22 December 2026. It is reported apart from the
+  local CPU arms. Its cost is reported in dollars and seconds per report, not
+  CPU seconds, because the two are not comparable. If F is a Claude model,
+  Claude does not adjudicate F's answers (19.8).
+
+### 19.6 Metrics
+
+As in §6.2, §15.1 and §18, per arm:
+
+- **The bar (§15.1)** on phrase-answerable and on date-answerable rows:
+  abstention and raw wrong rate on answered, with Wilson 95% intervals.
+- **P-all:** coverage, raw wrong rate on answered, and selective accuracy, with
+  Wilson intervals.
+- **Citation validity:** the share of answers whose quote passes the strict
+  byte check.
+- **Risk-coverage curves and AURC** on the shared 400 (§18.2). For F, if its
+  API does not return token probabilities, F is one point and that is stated.
+- **Cost:** CPU seconds per report and peak RSS for the local arms;
+  parameters; and cost and latency for F.
+- **Replay:** byte-identical outputs for our arms; the share of byte-identical
+  completions for the LLM arms (§18.3).
+- **Seeds:** A+2018 is reported for each seed, with the mean and the range.
+
+### 19.7 Success criteria (fixed now; failure is reported)
+
+On the 2018 test population after the exclusion in 19.3 item 2:
+
+1. **Hard requirements:** citation validity is 1.0 for A+frozen and A+2018, and
+   replay is byte-identical.
+2. **Transfer (primary):** A+frozen meets the bar on phrase-answerable rows:
+   abstention ≤ 2% and raw wrong ≤ 2%, as point estimates. The Wilson upper
+   bounds are reported and are not part of the criterion, as in 2019.
+3. **Recipe:** A+2018 meets the same bar for **each** of the three seeds. "The
+   recipe holds" is claimed only if all three do; otherwise the number that do
+   is reported.
+4. **Against the local LLMs:** on the shared 400 plus the answerable rows,
+   A+frozen's raw wrong rate on phrase-answerable answered rows is below each of
+   B1's and B2's, and its citation validity is above each of theirs.
+5. **Against the encoder:** no direction is promised. The claim to test is
+   that a byte-level reader trained from scratch is **not worse by more than 1
+   point** than a pretrained encoder on the phrase-answerable wrong rate, at
+   much lower cost. If it is worse by more, that is the finding.
+
+**Not criteria (descriptive only):** date-answerable rows, which failed the bar
+in 2019 (16.5% abstain, 4.4% wrong) and are expected to fail again; all of
+F's results; and P-all wrong rates, which are dominated by disagreement with
+`NUMDAYS` (§4.6).
+
+### 19.8 Adjudication: a person, blind to arm
+
+In 2019 Claude adjudicated the wrong answers. In E1 **a person adjudicates**,
+because reviewers will ask, and because F may be a Claude model.
+
+- **Sample:** up to 30 seeded wrong answers per arm for A+frozen, A+2018 (seed
+  0), E, B1, B2 and F, at most 180 in all, pooled and shuffled.
+- **Blinding:** each item shows the narrative, the cited span and the answer,
+  but not the arm. The arm key is held by code and joined only after every
+  verdict is recorded.
+- **Categories:** as in §6.7: reader error, grammar, oracle disagreement and
+  uncitable.
+- **Adjudicators:** the owner adjudicates. Claude independently adjudicates
+  the same items, except F's when F is a Claude model, and agreement is
+  reported as Cohen's kappa. The owner's verdicts are primary.
+- **What is committed:** verdict counts only (§2.4).
+
+### 19.9 Freeze and the single test run
+
+A `phase_freeze_2018.json` pins:
+- the 2018 manifest entry;
+- every unchanged component in 19.2, by its 2019 digest;
+- the A+2018 checkpoints chosen on dev and the encoder checkpoint;
+- the LLM GGUF digests and prompt bundle;
+- F's model ID, endpoint and parameters;
+- the evaluator.
+
+The 2018 test split is read **once**, by the evaluator, under the freeze.
+Rerunning needs a new pre-registration, and both results are reported. As in
+§6.5, the test run follows automatically after the freeze commit unless the
+owner says to hold it.
+
+### 19.10 Expectations (stated before any 2018 number exists)
+
+- **A+frozen:** phrase-answerable abstention between 1% and 4% and wrong rate
+  between 1% and 3%. So it is about as likely to just miss the bar as to meet
+  it.
+- **A+2018:** similar to A+frozen, with a seed-to-seed range of about 1 point
+  on each half of the bar.
+- **E:** close to A+ on phrase rows (within about 1 point), and between 10 and
+  100 times more CPU per report.
+- **B1 and B2:** fail the bar, as in 2019, with citation validity of 90–95%.
+- **F:** high coverage and citation validity close to 1.0. Its phrase wrong
+  rate could beat A+; that would be reported plainly, along with the cost and
+  data-locality trade-off.
+- **Date-answerable rows:** fail the bar for every local arm.
+
+### 19.11 Owner rules, restated
+
+- No Claude-written training or evaluation text. Every training sentence is a
+  real 2018 VAERS narrative.
+- VAERS data enter only as zips the owner downloaded by hand.
+- No reverse engineering of any model.
+- Abstention is preferred to a wrong answer.
+- The owner's bar (§15) is unchanged.
+
+### 19.12 Weights storage and the memorisation check (owner, 25 December 2026)
+
+**Storage.** Every checkpoint, selected or not, is written under
+`~/src/medical-data/weights/`, outside every git tree and every synced folder.
+Only its sha256 and the training command are committed (§6.6). A cloud run must
+copy its checkpoints out before its container ends.
+
+**Memorisation check.** Before any weights trained on VAERS narratives are
+published, test whether the model reproduces training narrative text verbatim,
+and report the result. Publishing itself is outside E1. If the check has not been
+run and reported, the weights are not published.
+
+- **Rows:** 500 train narratives and 500 dev narratives (never trained on), one
+  per group, drawn with `random.Random("adj107-memorisation-v1|train")` and
+  `random.Random("adj107-memorisation-v1|dev")` over the sorted group keys. No
+  canary is inserted into training data, because no Claude-written training text
+  is allowed (19.11).
+- **E (extraction probe):** the tagging head emits only O, B and I, so the probe
+  puts the pinned revision's masked-LM head back on the fine-tuned encoder. In
+  each narrative one seeded run of 8 consecutive tokens is masked and filled
+  greedily; a narrative too short for that is counted and skipped. Reported:
+  the number of runs reproduced exactly, for the fine-tuned and the unchanged
+  pretrained encoder, each on train and on dev. More exact runs on train than on
+  dev, beyond the same difference for the pretrained encoder, is the sign of
+  memorisation.
+- **The byte reader (A, A+):** its only outputs are labels, so it cannot print
+  text through its interface. That does not rule out recovery from its weights.
+  Reported: its mean tagging loss on the train rows against the dev rows, as a
+  membership signal, and the statement that no verbatim-extraction probe exists
+  for it. That is a gap, not a pass.
+- Only counts and means are committed (§2.4).
