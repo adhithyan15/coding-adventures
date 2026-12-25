@@ -534,10 +534,17 @@ impl<'a, C: OriginatorKeyCustody> EpochActivationStore<'a, C> {
     ///
     /// An error does not say how far the commit got: the reservation may
     /// still be pending, and the message may already be stored. Calling this
-    /// again with the same arguments is safe and finishes the job. To give the
-    /// publish up instead, call [`Self::abandon_pending_at`] with
+    /// again with the same arguments is always safe, and completes the publish
+    /// unless another writer has since reserved. In that case it returns
+    /// [`EpochActivationError::InvalidPlan`], even though the message may
+    /// already be stored. To give the publish up instead, call
+    /// [`Self::abandon_pending_at`] with
     /// `reservation.header().fields().sequence()`. It leaves any other
     /// writer's reservation alone. A message already stored stays stored.
+    ///
+    /// Neither that `InvalidPlan` nor `abandon_pending_at` returning `false`
+    /// means "not published". Check the message slot at your sequence before
+    /// publishing again.
     ///
     /// Do not recover with [`Self::abandon_pending`]: by the time it runs,
     /// the pending reservation may be someone else's.

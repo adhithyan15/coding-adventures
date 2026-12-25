@@ -379,9 +379,16 @@ prepared-but-unactivated epoch.
 ### Recovering a publish reservation
 
 A failed commit does not say how far it got. The publisher MAY retry the commit
-with the same reservation, plaintext, and signing key. To give the publish up,
-it MUST use `abandon_pending_at(sequence)` with the sequence of the header it
-reserved:
+with the same reservation, plaintext, and signing key. Retrying is always safe,
+and completes the publish unless another writer has since reserved. In that case
+it returns `invalid_plan`, even though the message may already be stored.
+
+Neither that error nor `abandon_pending_at` returning false means "not
+published". The publisher MUST check the message slot at its sequence before
+publishing the payload again.
+
+To give the publish up, it MUST use `abandon_pending_at(sequence)` with the
+sequence of the header it reserved:
 
 - it clears the pending header only if that header is at `sequence`, and
   reports whether it did;
