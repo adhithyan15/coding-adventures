@@ -4780,10 +4780,17 @@ jobs:
       # things in it. Some windows-2025 runners hand the checkout such a grant
       # by inheritance and others do not, so the build failed by host (#21681).
       #
-      # So prepare the throwaway runner before the guard runs: drop inherited
-      # entries and give full control to those three principals only. This only
-      # narrows access. The lease policy is unchanged and still checks the
-      # result; an explicit grant to anyone else survives this and is refused.
+      # So prepare the throwaway runner before the guard runs, on the .git
+      # directory itself and nothing below it:
+      #   - inherited ACEs are removed from .git. The icacls call has no /T, so
+      #     it is not recursive: existing children keep their ACLs, and the lease
+      #     checks only the top directory.
+      #   - explicit full control is set for the three trusted SIDs (the current
+      #     user, SYSTEM and Administrators), replacing any explicit entries those
+      #     three already had.
+      #   - no other principal gains access. Explicit entries held by anyone else
+      #     are left in place, and the lease policy is unchanged and still checks
+      #     the result, so an explicit grant to anyone else is still refused.
       #
       # lessons.d/windows-security-fixtures-must-create-metadata-parents-with-
       # the-required-acl.md (VOS-D196) forbids repairing inherited permissions
