@@ -399,7 +399,7 @@ mod tests {
 
         // A frame pointer of 0x1000 → roots at 0x1000-16 and 0x1000-8.
         let mut roots = Vec::new();
-        frame_root_slots(0x1000, rec, &mut roots);
+        frame_root_slots(0x1000, rec, &mut roots).unwrap();
         assert_eq!(roots, vec![0x1000 - 16, 0x1000 - 8]);
     }
 }
