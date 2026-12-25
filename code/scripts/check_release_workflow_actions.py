@@ -21,14 +21,27 @@ In every *publishing* workflow, each ``uses:`` must be one of:
   ``code/scripts/config/release-third-party-actions.json`` *for that workflow*,
   with a justification, and pinned to a full commit SHA.
 
+Container images run code just the same, so ``container:``, ``services:`` and
+``docker://`` images in a publishing workflow must be pinned by digest
+(``@sha256:...``) and listed under ``images`` in the same file.
+
 The list only shrinks in practice: an entry (or a workflow inside an entry)
 that is no longer used fails the check, so removing an action removes its
 permission to come back.
 
-A workflow counts as publishing when its file name starts with ``release``,
-``deploy`` or ``publish``, when any permission block in it grants a write scope
-that can publish, or when some job has no permission block at all (it would get
-the repository default, which may be write).
+A workflow counts as publishing when any of these hold (all case-insensitive):
+
+* its file name or ``name:`` contains ``release``, ``deploy`` or ``publish``;
+* a permission block in it grants a write scope that can publish;
+* some job has no permission block at all (it would get the repository default,
+  which may be write);
+* it reads a secret other than ``GITHUB_TOKEN`` (a personal access token or a
+  registry key can publish whatever ``permissions:`` says).
+
+Dependency: this needs PyYAML. Nothing in the repository installs it; the
+``contracts`` CI job runs the portfolio checks with the runner image's system
+``python3``, which ships it. Running the check with another interpreter needs
+PyYAML installed there.
 """
 
 from __future__ import annotations
@@ -49,8 +62,12 @@ FIRST_PARTY_OWNERS = {"actions", "github"}
 #: Removed on purpose (replaced by publish_github_release.py); never re-listable.
 FORBIDDEN = {"softprops/action-gh-release"}
 PUBLISH_SCOPES = {"contents", "packages", "id-token", "pages", "attestations"}
-PUBLISH_PREFIXES = ("release", "deploy", "publish")
-FULL_SHA = re.compile(r"[0-9a-f]{40}")
+PUBLISH_WORDS = ("release", "deploy", "publish")
+FULL_SHA = re.compile(r"[0-9a-fA-F]{40}")
+DIGEST_IMAGE = re.compile(r"([a-z0-9._/:-]+)@sha256:[0-9a-f]{64}")
+EXPRESSION = re.compile(r"\$\{\{(.*?)\}\}", re.DOTALL)
+#: ``secrets`` used in an expression, with the name when it is a plain ``.NAME``.
+SECRET = re.compile(r"\bsecrets\b(?:\s*\.\s*([A-Za-z0-9_-]+))?", re.IGNORECASE)
 LOCAL_WORKFLOW = "./.github/workflows/"
 
 
@@ -60,22 +77,49 @@ class PolicyError(Exception):
 
 def grants_publishing(permissions: object) -> bool:
     if isinstance(permissions, str):
-        return permissions == "write-all"
+        return permissions.lower() == "write-all"
     return isinstance(permissions, dict) and any(
-        permissions.get(scope) == "write" for scope in PUBLISH_SCOPES
+        str(scope).lower() in PUBLISH_SCOPES and str(level).lower() == "write"
+        for scope, level in permissions.items()
+    )
+
+
+def reads_other_secret(node: object, *, condition: bool = False) -> bool:
+    """Does any expression reach a secret besides the job's own token?
+
+    Looks inside ``${{ }}`` and ``if:`` values (which are expressions without the
+    braces). ``secrets: inherit``, ``toJSON(secrets)`` and ``secrets[...]`` hand
+    over secrets without naming them, so they count.
+    """
+    if isinstance(node, dict):
+        return any(
+            (str(key).lower() == "secrets" and str(value).lower() == "inherit")
+            or reads_other_secret(value, condition=str(key).lower() == "if")
+            for key, value in node.items()
+        )
+    if isinstance(node, list):
+        return any(reads_other_secret(item) for item in node)
+    if not isinstance(node, str):
+        return False
+    expressions = [node] if condition else EXPRESSION.findall(node)
+    return any(
+        (match[1] or "").lower() != "github_token"
+        for text in expressions
+        for match in SECRET.finditer(text)
     )
 
 
 def is_publishing(name: str, workflow: dict) -> bool:
-    if name.startswith(PUBLISH_PREFIXES):
+    titles = f"{name}\n{workflow.get('name', '')}".lower()
+    if any(word in titles for word in PUBLISH_WORDS):
         return True
     jobs = (workflow.get("jobs") or {}).values()
     blocks = [workflow.get("permissions")] + [job.get("permissions") for job in jobs]
     if any(grants_publishing(block) for block in blocks):
         return True
-    return "permissions" not in workflow and any(
-        "permissions" not in job for job in jobs
-    )
+    if "permissions" not in workflow and any("permissions" not in job for job in jobs):
+        return True
+    return reads_other_secret(workflow)
 
 
 def uses_of(workflow: dict) -> Iterator[str]:
@@ -84,6 +128,33 @@ def uses_of(workflow: dict) -> Iterator[str]:
         for holder in [job, *(job.get("steps") or [])]:
             if "uses" in holder:
                 yield str(holder["uses"])
+
+
+def images_of(workflow: dict) -> Iterator[str]:
+    """Every job container, service and ``docker://`` step image."""
+    for job in (workflow.get("jobs") or {}).values():
+        containers = []
+        if "container" in job:
+            containers.append(job["container"])
+        services = job.get("services")
+        if isinstance(services, dict):
+            containers += services.values()
+        elif services is not None:
+            containers.append(services)  # an expression: refused below
+        for container in containers:
+            if isinstance(container, dict):
+                container = container.get("image", "")
+            yield str(container)
+    for use in uses_of(workflow):
+        if use.lower().startswith("docker://"):
+            yield use[len("docker://") :]
+
+
+def local_workflow(use: str) -> str | None:
+    """The file name when ``use`` calls a workflow of this repository."""
+    if use.lower().startswith(LOCAL_WORKFLOW):
+        return use[len(LOCAL_WORKFLOW) :]
+    return None
 
 
 def publishing_uses(workflows: Mapping[str, dict]) -> dict[str, list[str]]:
@@ -97,47 +168,54 @@ def publishing_uses(workflows: Mapping[str, dict]) -> dict[str, list[str]]:
         if name not in workflows:
             raise PolicyError(f"called workflow does not exist: {name}")
         found[name] = list(uses_of(workflows[name]))
-        pending += [
-            use.removeprefix(LOCAL_WORKFLOW)
-            for use in found[name]
-            if use.startswith(LOCAL_WORKFLOW)
-        ]
+        pending += [c for c in map(local_workflow, found[name]) if c is not None]
     return found
 
 
-def read_allowlist(document: object) -> dict[str, set[str]]:
+def read_allowlist(document: object, kind: str = "action") -> dict[str, set[str]]:
+    """The ``actions`` or ``images`` section as name -> allowed workflows."""
     if not isinstance(document, dict) or document.get("version") != 1:
         raise PolicyError("allowlist must be a version-1 object")
     allowed: dict[str, set[str]] = {}
-    for entry in document.get("actions", []):
-        action = entry.get("action", "")
+    for entry in document.get(f"{kind}s", []):
+        name = entry.get(kind, "")
         workflows = entry.get("workflows")
         justification = entry.get("justification", "")
-        if not action or action != action.lower() or action in allowed:
-            raise PolicyError(f"invalid or duplicate allowlist action: {action!r}")
-        if action in FORBIDDEN:
-            raise PolicyError(f"{action} is forbidden and cannot be allowlisted")
+        if not name or name != name.lower() or name in allowed:
+            raise PolicyError(f"invalid or duplicate allowlist {kind}: {name!r}")
+        if name in FORBIDDEN:
+            raise PolicyError(f"{name} is forbidden and cannot be allowlisted")
         if not isinstance(justification, str) or not justification.strip():
-            raise PolicyError(f"{action}: a justification is required")
+            raise PolicyError(f"{name}: a justification is required")
         if not isinstance(workflows, list) or not workflows:
-            raise PolicyError(f"{action}: list the workflows that may use it")
-        allowed[action] = set(workflows)
+            raise PolicyError(f"{name}: list the workflows that may use it")
+        allowed[name] = set(workflows)
     return allowed
+
+
+def stale(allowed: Mapping[str, set[str]], used: Mapping[str, set[str]]) -> list[str]:
+    return [
+        f"stale allowlist entry: {item} is not used by {name}"
+        for item, names in sorted(allowed.items())
+        for name in sorted(names - used.get(item, set()))
+    ]
 
 
 def check(workflows: Mapping[str, dict], document: object) -> int:
     """Return the number of publishing workflows, or raise with every problem."""
     allowed = read_allowlist(document)
+    allowed_images = read_allowlist(document, "image")
     used: dict[str, set[str]] = {}
+    used_images: dict[str, set[str]] = {}
     problems = []
     found = publishing_uses(workflows)
     for name, uses in sorted(found.items()):
         for use in uses:
-            if use.startswith(LOCAL_WORKFLOW):
-                continue
+            if local_workflow(use) is not None or use.lower().startswith("docker://"):
+                continue  # checked as its own workflow, or as an image below
             path, _, ref = use.partition("@")
             parts = path.lower().split("/")
-            if use.startswith((".", "docker:")) or len(parts) < 2:
+            if use.startswith(".") or "${{" in use or len(parts) < 2:
                 problems.append(f"{name}: unreviewable action form {use!r}")
                 continue
             if parts[0] in FIRST_PARTY_OWNERS:
@@ -148,16 +226,24 @@ def check(workflows: Mapping[str, dict], document: object) -> int:
                 problems.append(f"{name}: third-party action not allowed: {action}")
             if FULL_SHA.fullmatch(ref) is None:
                 problems.append(f"{name}: {action} must be pinned to a full SHA")
-    for action, names in sorted(allowed.items()):
-        for name in sorted(names - used.get(action, set())):
-            problems.append(f"stale allowlist entry: {action} is not used by {name}")
+        for image in images_of(workflows[name]):
+            match = DIGEST_IMAGE.fullmatch(image.lower())
+            if match is None:
+                problems.append(f"{name}: image must be pinned by digest: {image!r}")
+                continue
+            used_images.setdefault(match[1], set()).add(name)
+            if name not in allowed_images.get(match[1], set()):
+                problems.append(f"{name}: image not allowed: {match[1]}")
+    problems += stale(allowed, used) + stale(allowed_images, used_images)
     if problems:
         raise PolicyError("\n".join(problems))
     return len(found)
 
 
 def load_workflows(directory: Path) -> dict[str, dict]:
-    paths = sorted([*directory.glob("*.yml"), *directory.glob("*.yaml")])
+    paths = sorted(
+        p for p in directory.iterdir() if p.suffix.lower() in {".yml", ".yaml"}
+    )
     if not paths:
         raise PolicyError(f"no workflows found in {directory}")
     return {p.name: yaml.safe_load(p.read_text(encoding="utf-8")) for p in paths}

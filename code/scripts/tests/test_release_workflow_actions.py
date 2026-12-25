@@ -43,6 +43,26 @@ class LiveRepositoryTests(unittest.TestCase):
                     "uses: softprops/", path.read_text(encoding="utf-8").lower()
                 )
 
+    def test_release_write_jobs_do_not_persist_checkout_credentials(self) -> None:
+        workflows = policy.load_workflows(policy.ROOT / ".github/workflows")
+        for name in (
+            "release-bookmarks-extension.yml",
+            "release-engram.yml",
+            "release-hello-world-extension.yml",
+            "release-twig-vscode.yml",
+            "release-venture.yml",
+            "human-languages-books.yml",
+        ):
+            document = workflows[name]
+            for job_name, job in document["jobs"].items():
+                permissions = job.get("permissions", document.get("permissions"))
+                if not policy.grants_publishing(permissions):
+                    continue
+                for step in job["steps"]:
+                    if str(step.get("uses", "")).startswith("actions/checkout@"):
+                        with self.subTest(workflow=name, job=job_name):
+                            self.assertIs(step["with"]["persist-credentials"], False)
+
     def test_release_scripts_never_receive_expressions_inline(self) -> None:
         # `${{ }}` in run: text is shell source; release values go through env.
         directory = policy.ROOT / ".github/workflows"
@@ -99,6 +119,64 @@ class PolicyTests(unittest.TestCase):
         self.refused({"ci.yml": inherited}, "not allowed")
         self.assertEqual(policy.check({"ci.yml": workflow(bad)}, EMPTY), 0)
 
+    def test_a_secret_other_than_the_job_token_means_publishing(self) -> None:
+        for expression in (
+            "${{ secrets.RELEASE_PAT }}",
+            "${{ Secrets.release_pat }}",
+            "${{ secrets['RELEASE_PAT'] }}",
+            "${{ toJSON(secrets) }}",
+        ):
+            ci = workflow("evil/publish@main")
+            ci["jobs"]["j"]["steps"][0]["with"] = {"token": expression}
+            with self.subTest(expression=expression):
+                self.refused({"ci.yml": ci}, "not allowed")
+        conditional = workflow("evil/publish@main")
+        conditional["jobs"]["j"]["if"] = "secrets.KEY != ''"
+        self.refused({"ci.yml": conditional}, "not allowed")
+        inherit = workflow("evil/publish@main")
+        inherit["jobs"]["k"] = {
+            "uses": "./.github/workflows/h.yml",
+            "secrets": "inherit",
+        }
+        self.refused({"ci.yml": inherit, "h.yml": workflow()}, "not allowed")
+        own = workflow(f"other/thing@{SHA}")
+        own["jobs"]["j"]["steps"][0]["env"] = {"T": "${{ secrets.GITHUB_TOKEN }}"}
+        self.assertEqual(policy.check({"ci.yml": own}, EMPTY), 0)
+
+    def test_publishing_names_match_in_any_case_and_anywhere(self) -> None:
+        empty = workflow("evil/publish@main")
+        empty["permissions"] = {}
+        self.refused({"Release-x.yml": empty}, "not allowed")
+        self.refused({"nightly-DEPLOY.yml": empty}, "not allowed")
+        self.refused({"x.yml": empty | {"name": "Publish things"}}, "not allowed")
+        shouting = workflow("evil/x@main", permissions={"Contents": "WRITE"})
+        self.refused({"x.yml": shouting}, "not allowed")
+
+    def test_containers_and_services_need_a_digest_and_a_listing(self) -> None:
+        digest = "sha256:" + "b" * 64
+        for job in (
+            {"container": "evil/image:latest"},
+            {"container": {"image": "evil/image:latest"}},
+            {"services": {"db": {"image": "evil/image"}}},
+            {"container": "${{ matrix.image }}"},
+            {"steps": [{"uses": "docker://evil/image:latest"}]},
+        ):
+            bad = workflow()
+            bad["jobs"]["j"].update(job)
+            with self.subTest(job=job):
+                self.refused({"release-x.yml": bad}, "pinned by digest")
+        pinned = workflow(f"docker://tool/step@{digest}")
+        pinned["jobs"]["j"]["container"] = f"tool/box@{digest}"
+        files = {"release-x.yml": pinned}
+        self.refused(files, "image not allowed: tool/box")
+        images = [
+            {"image": image, "justification": "why", "workflows": ["release-x.yml"]}
+            for image in ("tool/box", "tool/step")
+        ]
+        document = EMPTY | {"images": images}
+        self.assertEqual(policy.check(files, document), 1)
+        self.refused({"release-x.yml": workflow()}, "stale", document)
+
     def test_called_workflows_and_other_forms_cannot_hide_actions(self) -> None:
         caller = workflow()
         caller["jobs"]["call"] = {"uses": "./.github/workflows/helper.yml"}
@@ -107,7 +185,7 @@ class PolicyTests(unittest.TestCase):
             "helper.yml: third-party",
         )
         self.refused({"release-x.yml": caller}, "does not exist")
-        for use in ("./.github/actions/x", "docker://alpine", "${{ matrix.a }}"):
+        for use in ("./.github/actions/x", "${{ matrix.a }}"):
             with self.subTest(use=use):
                 self.refused({"release-x.yml": workflow(use)}, "unreviewable")
 
