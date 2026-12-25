@@ -131,6 +131,17 @@ enum LanguageSourceInputRegistryProjection {
           },
           "languages": [
             {
+              "language": "adj",
+              "recursive_suffixes": [".adj"],
+              "recursive_exact_basenames": ["adj-lock.json", "adj-package.json"],
+              "root_exact_basenames": [],
+              "root_variable_suffixes": [],
+              "root_exact_relative_paths": [],
+              "package_exact_inputs": [],
+              "case_alias_groups": [],
+              "scoped_inputs": []
+            },
+            {
               "language": "c",
               "recursive_suffixes": [".S", ".c", ".h", ".s"],
               "recursive_exact_basenames": ["CMakeLists.txt", "meson.build"],

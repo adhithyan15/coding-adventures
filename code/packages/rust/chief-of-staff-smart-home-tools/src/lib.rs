@@ -2389,9 +2389,12 @@ impl<B: StorageBackend + 'static> SmartHomeToolBridge<B> {
                     Ok(read_output_handler_output(output, "get_health"))
                 }
                 SMART_HOME_COMMAND_TOOL_ID => {
+                    // This bridge holds no integration, so nothing behind it
+                    // can reach a device. Saying `accepted` here would let
+                    // the model report a change that never happened (#22156).
                     let request = command_request(&arguments)?;
                     let result = runtime
-                        .execute_command_tool(principal_id, request, now_ms)
+                        .record_undispatched_command_tool(principal_id, request, now_ms)
                         .map_err(runtime_error)?;
                     Ok(
                         ToolHandlerOutput::new(command_result_json(&result)).with_event(
@@ -11366,7 +11369,9 @@ fn command_definition() -> ToolDefinition {
     ToolDefinition {
         tool_id: SMART_HOME_COMMAND_TOOL_ID.to_string(),
         display_name: "Command smart-home entity".to_string(),
-        description: "Send a low-risk command to a smart-home entity through the D23 runtime."
+        description: "Request a low-risk command for a smart-home entity through the D23 runtime. \
+                      No device integration is connected to this tool yet: the request is recorded \
+                      with status not_dispatched and the device is not changed."
             .to_string(),
         input_schema: object_schema(
             vec![
@@ -37438,6 +37443,7 @@ impl CommandRiskAuditRow {
             CommandStatus::Rejected => ("command_execution", "inspect_rejected_command"),
             CommandStatus::TimedOut => ("bridge_runtime", "restore_command_delivery"),
             CommandStatus::Failed => ("command_execution", "inspect_failed_command"),
+            CommandStatus::NotDispatched => ("bridge_runtime", "connect_integration"),
         };
 
         Self {
@@ -37538,6 +37544,7 @@ struct CommandRiskAuditSummary {
     rejected_results: usize,
     timed_out_results: usize,
     failed_results: usize,
+    not_dispatched_results: usize,
     denied_authorizations: usize,
     allowed_authorizations: usize,
     approval_gated_authorizations: usize,
@@ -37559,6 +37566,7 @@ impl CommandRiskAuditSummary {
                         Some(CommandStatus::Rejected) => summary.rejected_results += 1,
                         Some(CommandStatus::TimedOut) => summary.timed_out_results += 1,
                         Some(CommandStatus::Failed) => summary.failed_results += 1,
+                        Some(CommandStatus::NotDispatched) => summary.not_dispatched_results += 1,
                         None => {}
                     }
                 }
@@ -37589,7 +37597,10 @@ impl CommandRiskAuditSummary {
     }
 
     fn failure_results(&self) -> usize {
-        self.rejected_results + self.timed_out_results + self.failed_results
+        self.rejected_results
+            + self.timed_out_results
+            + self.failed_results
+            + self.not_dispatched_results
     }
 
     fn has_command_risks(&self) -> bool {
@@ -37780,6 +37791,7 @@ fn command_risk_statuses_for_query(query: &CommandRiskAuditQuery) -> Vec<Command
             CommandStatus::Rejected,
             CommandStatus::TimedOut,
             CommandStatus::Failed,
+            CommandStatus::NotDispatched,
         ];
     }
     Vec::new()
@@ -85614,6 +85626,10 @@ fn command_result_summary_json(summary: &RuntimeCommandResultSummary) -> JsonVal
             integer(summary.timed_out_results as i64),
         ),
         ("failed_results", integer(summary.failed_results as i64)),
+        (
+            "not_dispatched_results",
+            integer(summary.not_dispatched_results as i64),
+        ),
         ("failure_results", integer(summary.failure_results() as i64)),
         (
             "first_sequence",
@@ -85762,6 +85778,10 @@ fn command_risk_audit_summary_json(summary: &CommandRiskAuditSummary) -> JsonVal
             integer(summary.timed_out_results as i64),
         ),
         ("failed_results", integer(summary.failed_results as i64)),
+        (
+            "not_dispatched_results",
+            integer(summary.not_dispatched_results as i64),
+        ),
         ("failure_results", integer(summary.failure_results() as i64)),
         (
             "denied_authorizations",
@@ -90407,6 +90427,7 @@ fn parse_command_status(label: &str) -> Result<CommandStatus, ToolCallError> {
         "rejected" | "reject" => Ok(CommandStatus::Rejected),
         "timed_out" | "timeout" | "timedout" => Ok(CommandStatus::TimedOut),
         "failed" | "failure" => Ok(CommandStatus::Failed),
+        "not_dispatched" => Ok(CommandStatus::NotDispatched),
         _ => Err(validation_error(format!(
             "unknown command result status `{label}`"
         ))),
@@ -92843,6 +92864,7 @@ fn command_status_label(status: CommandStatus) -> &'static str {
         CommandStatus::Rejected => "rejected",
         CommandStatus::TimedOut => "timed_out",
         CommandStatus::Failed => "failed",
+        CommandStatus::NotDispatched => "not_dispatched",
     }
 }
 
@@ -99728,10 +99750,18 @@ mod tests {
         assert!(integer_value(field(output, "total_blocked_count").unwrap()).unwrap() >= 1);
 
         let command_results = field(output, "command_results").unwrap();
-        assert!(integer_value(field(command_results, "accepted_results").unwrap()).unwrap() >= 1);
+        // No integration is connected, so the command is recorded as not
+        // dispatched, and the brief must surface that as a failure.
+        assert!(
+            integer_value(field(command_results, "not_dispatched_results").unwrap()).unwrap() >= 1
+        );
+        assert_eq!(
+            field(command_results, "accepted_results"),
+            Some(&integer(0))
+        );
         assert_eq!(
             field(command_results, "has_failures"),
-            Some(&JsonValue::Bool(false))
+            Some(&JsonValue::Bool(true))
         );
         let authorization_gaps = field(output, "authorization_gaps").unwrap();
         assert!(
@@ -99752,27 +99782,27 @@ mod tests {
         );
         assert_eq!(
             field(summary, "next_tool"),
-            Some(&string(SMART_HOME_LIST_AUTHORIZATION_GAP_AUDIT_TOOL_ID))
+            Some(&string(SMART_HOME_LIST_COMMAND_RESULTS_TOOL_ID))
         );
         assert_eq!(
             field(summary, "next_action"),
-            Some(&string("draft_capability_grant_update"))
+            Some(&string("inspect_command_failures"))
         );
 
         let decision = field(output, "decision").unwrap();
         assert_eq!(field(decision, "recommendation"), Some(&string("hold")));
         assert_eq!(
             field(decision, "recommended_tool"),
-            Some(&string(SMART_HOME_LIST_AUTHORIZATION_GAP_AUDIT_TOOL_ID))
+            Some(&string(SMART_HOME_LIST_COMMAND_RESULTS_TOOL_ID))
         );
         assert_eq!(
             field(decision, "recommended_action"),
-            Some(&string("draft_capability_grant_update"))
+            Some(&string("inspect_command_failures"))
         );
-        assert_eq!(field(decision, "owner_lane"), Some(&string("policy")));
+        assert_eq!(field(decision, "owner_lane"), Some(&string("runtime")));
         assert_eq!(
             field(decision, "reason"),
-            Some(&string("missing_capability_grants"))
+            Some(&string("command_result_failures"))
         );
 
         assert_eq!(
@@ -99922,23 +99952,23 @@ mod tests {
         );
         assert_eq!(
             field(summary, "next_tool"),
-            Some(&string(SMART_HOME_LIST_AUTHORIZATION_GAP_AUDIT_TOOL_ID))
+            Some(&string(SMART_HOME_LIST_COMMAND_RESULTS_TOOL_ID))
         );
 
         let decision = field(output, "decision").unwrap();
         assert_eq!(field(decision, "recommendation"), Some(&string("hold")));
         assert_eq!(
             field(decision, "recommended_tool"),
-            Some(&string(SMART_HOME_LIST_AUTHORIZATION_GAP_AUDIT_TOOL_ID))
+            Some(&string(SMART_HOME_LIST_COMMAND_RESULTS_TOOL_ID))
         );
         assert_eq!(
             field(decision, "recommended_action"),
-            Some(&string("draft_capability_grant_update"))
+            Some(&string("inspect_command_failures"))
         );
-        assert_eq!(field(decision, "owner_lane"), Some(&string("policy")));
+        assert_eq!(field(decision, "owner_lane"), Some(&string("runtime")));
         assert_eq!(
             field(decision, "reason"),
-            Some(&string("missing_capability_grants"))
+            Some(&string("command_result_failures"))
         );
 
         let lifecycle = field(output, "command_lifecycle").unwrap();
@@ -100097,27 +100127,27 @@ mod tests {
         );
         assert_eq!(
             field(summary, "next_tool"),
-            Some(&string(SMART_HOME_LIST_AUTHORIZATION_GAP_AUDIT_TOOL_ID))
+            Some(&string(SMART_HOME_LIST_COMMAND_RESULTS_TOOL_ID))
         );
         assert_eq!(
             field(summary, "next_action"),
-            Some(&string("draft_capability_grant_update"))
+            Some(&string("inspect_command_failures"))
         );
 
         let decision = field(output, "decision").unwrap();
         assert_eq!(field(decision, "recommendation"), Some(&string("hold")));
         assert_eq!(
             field(decision, "recommended_tool"),
-            Some(&string(SMART_HOME_LIST_AUTHORIZATION_GAP_AUDIT_TOOL_ID))
+            Some(&string(SMART_HOME_LIST_COMMAND_RESULTS_TOOL_ID))
         );
         assert_eq!(
             field(decision, "recommended_action"),
-            Some(&string("draft_capability_grant_update"))
+            Some(&string("inspect_command_failures"))
         );
-        assert_eq!(field(decision, "owner_lane"), Some(&string("policy")));
+        assert_eq!(field(decision, "owner_lane"), Some(&string("runtime")));
         assert_eq!(
             field(decision, "reason"),
-            Some(&string("missing_capability_grants"))
+            Some(&string("command_result_failures"))
         );
 
         let command_audit = field(output, "command_audit_dossier").unwrap();
@@ -114655,7 +114685,7 @@ mod tests {
         assert!(command_trace.result.ok);
         assert_eq!(
             field(command_trace.result.output.as_ref().unwrap(), "status"),
-            Some(&string("accepted"))
+            Some(&string("not_dispatched"))
         );
         assert_eq!(command_trace.summary().progress_event_count, 1);
 
@@ -115000,7 +115030,7 @@ mod tests {
             SMART_HOME_LIST_COMMAND_RESULTS_TOOL_ID,
             object([
                 ("bridge_id", string("bridge-1")),
-                ("status", string("accepted")),
+                ("status", string("not_dispatched")),
                 ("sort", string("newest_first")),
                 ("limit", integer(1)),
             ]),
@@ -115031,12 +115061,12 @@ mod tests {
                 field(command_result_record, "command_result").unwrap(),
                 "status"
             ),
-            Some(&string("accepted"))
+            Some(&string("not_dispatched"))
         );
         assert_eq!(
             field(
                 field(list_command_results_output, "summary").unwrap(),
-                "accepted_results"
+                "not_dispatched_results"
             ),
             Some(&integer(1))
         );
@@ -115044,7 +115074,7 @@ mod tests {
         let command_result_summary_request = request(
             "call-command-result-summary",
             SMART_HOME_GET_COMMAND_RESULT_SUMMARY_TOOL_ID,
-            object([("statuses", JsonValue::Array(vec![string("accepted")]))]),
+            object([("statuses", JsonValue::Array(vec![string("not_dispatched")]))]),
             1_102,
         );
         let command_result_summary_trace =
@@ -115059,11 +115089,11 @@ mod tests {
         );
         assert_eq!(
             field(command_result_summary, "failure_results"),
-            Some(&integer(0))
+            Some(&integer(1))
         );
         assert_eq!(
             field(command_result_summary, "has_failures"),
-            Some(&JsonValue::Bool(false))
+            Some(&JsonValue::Bool(true))
         );
 
         let list_authorization_request = request(
@@ -122309,5 +122339,6 @@ mod tests {
         }
     }
 
+    mod command_dispatch;
     mod pairing_security;
 }

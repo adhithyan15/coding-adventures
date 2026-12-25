@@ -118,7 +118,7 @@ func TestFormatReportExplainsMissingCoverageButKeepsTheFailure(t *testing.T) {
 		"fsharp/csharp-parser": {PackageName: "fsharp/csharp-parser", Status: "failed", Stdout: lostHitsOutput, ReturnCode: 1},
 		"fsharp/low":           {PackageName: "fsharp/low", Status: "failed", Stdout: table([3]string{"Low", "45%", "50%"}) + thresholdError},
 	}
-	report := FormatReport(results)
+	report := FormatReport(results, LogGuard{})
 
 	if strings.Count(report, "COVERAGE NOT COLLECTED") != 1 {
 		t.Fatalf("expected exactly one diagnosis (csharp-parser only), report:\n%s", report)
@@ -141,7 +141,7 @@ func TestFormatReportDoesNotDiagnoseBuiltPackages(t *testing.T) {
 	results := map[string]executor.BuildResult{
 		"fsharp/x": {PackageName: "fsharp/x", Status: "built", Stdout: lostHitsOutput},
 	}
-	if strings.Contains(FormatReport(results), "COVERAGE NOT COLLECTED") {
+	if strings.Contains(FormatReport(results, LogGuard{}), "COVERAGE NOT COLLECTED") {
 		t.Fatal("a built package must not be diagnosed")
 	}
 }
@@ -155,13 +155,13 @@ func TestPrintCoverageAnnotations(t *testing.T) {
 	}
 
 	var off bytes.Buffer
-	printCoverageAnnotations(results, &off, false)
+	PrintCoverageAnnotations(results, &off, LogGuard{Actions: false})
 	if off.Len() != 0 {
 		t.Fatalf("outside GitHub Actions nothing is annotated, got %q", off.String())
 	}
 
 	var on bytes.Buffer
-	printCoverageAnnotations(results, &on, true)
+	PrintCoverageAnnotations(results, &on, LogGuard{Actions: true})
 	lines := strings.Split(strings.TrimSuffix(on.String(), "\n"), "\n")
 	if len(lines) != 2 {
 		t.Fatalf("expected one annotation per diagnosed failure (2), got %d:\n%s", len(lines), on.String())
@@ -180,25 +180,23 @@ func TestPrintCoverageAnnotationsEscapesPackageNames(t *testing.T) {
 		"evil\n::warning::x": {Status: "failed", Stdout: lostHitsOutput},
 	}
 	var out bytes.Buffer
-	printCoverageAnnotations(results, &out, true)
+	PrintCoverageAnnotations(results, &out, LogGuard{Actions: true})
 	if strings.Count(out.String(), "\n") != 1 || !strings.Contains(out.String(), "evil%0A::warning::x") {
 		t.Fatalf("a package name must not be able to start a second workflow command, got %q", out.String())
 	}
 }
 
-func TestPrintCoverageAnnotationsReadsGitHubActions(t *testing.T) {
+func TestPrintCoverageAnnotationsFollowsTheGuard(t *testing.T) {
 	results := map[string]executor.BuildResult{"fsharp/x": {Status: "failed", Stdout: lostHitsOutput}}
 
-	t.Setenv("GITHUB_ACTIONS", "true")
 	var on bytes.Buffer
-	PrintCoverageAnnotations(results, &on)
+	PrintCoverageAnnotations(results, &on, LogGuard{Actions: true})
 	if !strings.HasPrefix(on.String(), "::error title=.NET coverage not collected::fsharp/x: ") {
-		t.Fatalf("GITHUB_ACTIONS=true must annotate, got %q", on.String())
+		t.Fatalf("on GitHub Actions the failure must be annotated, got %q", on.String())
 	}
 
-	t.Setenv("GITHUB_ACTIONS", "")
 	var off bytes.Buffer
-	PrintCoverageAnnotations(results, &off)
+	PrintCoverageAnnotations(results, &off, LogGuard{})
 	if off.Len() != 0 {
 		t.Fatalf("outside GitHub Actions nothing is annotated, got %q", off.String())
 	}

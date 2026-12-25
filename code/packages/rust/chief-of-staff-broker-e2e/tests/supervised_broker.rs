@@ -54,6 +54,9 @@ use storage_core::{InMemoryStorageBackend, StorageBackend};
 
 const HOST: &str = env!("CARGO_BIN_EXE_broker-e2e-host");
 const BROKER: &str = env!("CARGO_BIN_EXE_broker-e2e-broker");
+/// Brokers that never become ready: one stays silent, one exits.
+const SILENT_BROKER: &str = env!("CARGO_BIN_EXE_broker-e2e-silent-broker");
+const EXITING_BROKER: &str = env!("CARGO_BIN_EXE_broker-e2e-exiting-broker");
 #[cfg(target_os = "macos")]
 const SHIM: &str = env!("CARGO_BIN_EXE_broker-e2e-seatbelt-shim");
 const PACKAGE_SEED: [u8; 32] = [42; 32];
@@ -98,22 +101,22 @@ fn pinned(path: &str) -> VerifiedExecutable {
 }
 
 #[cfg(target_os = "linux")]
-fn broker_program(_scratch: &Scratch) -> BrokerProgram {
-    BrokerProgram::new(pinned(BROKER))
+fn broker_program(_scratch: &Scratch, broker: &str) -> BrokerProgram {
+    BrokerProgram::new(pinned(broker))
 }
 
 #[cfg(target_os = "macos")]
-fn broker_program(_scratch: &Scratch) -> BrokerProgram {
-    BrokerProgram::new(pinned(BROKER), pinned(SHIM)).unwrap()
+fn broker_program(_scratch: &Scratch, broker: &str) -> BrokerProgram {
+    BrokerProgram::new(pinned(broker), pinned(SHIM)).unwrap()
 }
 
 /// On Windows, a copy in the scratch directory: the applier runs only a
 /// binary at its final path, whose file no one else may change, and the
 /// build directory may be writable by others.
 #[cfg(windows)]
-fn broker_program(scratch: &Scratch) -> BrokerProgram {
+fn broker_program(scratch: &Scratch, broker: &str) -> BrokerProgram {
     let copy = scratch.0.join("broker-e2e-broker.exe");
-    fs::copy(BROKER, &copy).unwrap();
+    fs::copy(broker, &copy).unwrap();
     BrokerProgram::new(pinned(copy.to_str().unwrap()))
 }
 
@@ -339,6 +342,17 @@ impl World {
     }
 
     fn supervisor(&self, seed: &[u8; 32]) -> ProcessHostSupervisor {
+        let timeout = Duration::from_secs(10);
+        self.supervisor_with(BROKER, seed, timeout, timeout)
+    }
+
+    fn supervisor_with(
+        &self,
+        broker: &str,
+        seed: &[u8; 32],
+        bootstrap_timeout: Duration,
+        ready_timeout: Duration,
+    ) -> ProcessHostSupervisor {
         let declare = |kind, path| KeyFileDeclaration {
             pipeline_id: pipeline(),
             agent_id: self.agent.clone(),
@@ -354,7 +368,7 @@ impl World {
             declare(KeyKind::ChannelMasterKey, self.scratch.key("cmk", &CMK)),
         ])
         .unwrap();
-        let program = Arc::new(broker_program(&self.scratch));
+        let program = Arc::new(broker_program(&self.scratch, broker));
         let metadata = Arc::new(Metadata(Mutex::new(
             (1..=10)
                 .map(|n| MessageMetadata {
@@ -365,7 +379,7 @@ impl World {
         )));
         let config = ProcessSupervisorConfig::new(
             HostProgram::new(HOST, std::iter::empty::<&str>()).unwrap(),
-            Duration::from_secs(10),
+            bootstrap_timeout,
             Duration::from_secs(2),
         )
         .unwrap();
@@ -384,7 +398,7 @@ impl World {
             Arc::clone(&self.backend),
             metadata,
             RelayConfig::default(),
-            Duration::from_secs(10),
+            ready_timeout,
         ))
     }
 }
@@ -553,19 +567,182 @@ fn a_host_that_exits_takes_its_broker_with_it() {
     assert!(!alive(broker), "the broker outlived its host");
 }
 
+/// The host's and the broker's process ids, just after `start`.
+fn processes(
+    supervisor: &mut ProcessHostSupervisor,
+    registration: &HostRegistration,
+) -> (u32, u32) {
+    let broker = supervisor
+        .broker_process_id(registration.host_name())
+        .expect("a broker for the host");
+    let SupervisorObservation::Instance(instance) = supervisor.inspect(registration).unwrap()
+    else {
+        panic!("the host is gone");
+    };
+    assert_eq!(instance.phase(), SupervisorPhase::Starting);
+    (instance.process_id().expect("a host process"), broker)
+}
+
+/// Refresh until the supervisor reports the failed launch, then check that it
+/// is classed as one and that neither process was left, not even unreaped.
+fn assert_launch_fails(
+    supervisor: &mut ProcessHostSupervisor,
+    registration: &HostRegistration,
+    (host, broker): (u32, u32),
+) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let error = loop {
+        match supervisor.inspect(registration) {
+            Err(error) => break error,
+            Ok(SupervisorObservation::Instance(instance)) => {
+                assert_eq!(instance.phase(), SupervisorPhase::Starting)
+            }
+            Ok(other) => panic!("unexpected observation {other:?}"),
+        }
+        assert!(Instant::now() < deadline, "the launch never failed");
+        thread::sleep(Duration::from_millis(10));
+    };
+    assert_eq!(error, ProcessSupervisorError::BrokerLaunch);
+    assert!(supervisor.launch_failed(registration.host_name()));
+    let Ok(SupervisorObservation::Instance(instance)) = supervisor.inspect(registration) else {
+        panic!("the ended host is not reported");
+    };
+    assert_eq!(
+        instance.phase(),
+        SupervisorPhase::Exited { exit_code: None }
+    );
+    assert_eq!(supervisor.broker_process_id(registration.host_name()), None);
+    assert!(!alive(broker), "the broker was left behind");
+    assert!(!alive(host), "the host was left behind");
+}
+
 #[test]
-fn a_wrong_key_file_stops_the_launch_before_the_host_starts() {
+fn a_wrong_key_file_ends_the_host_before_it_is_offered_anything() {
+    let world = World::new();
+    let result = world.scratch.result();
+    let registration = world
+        .scratch
+        .package(&[("PUBLISH", result.to_str().unwrap())]);
+    let mut supervisor = world.supervisor(&[0x32; 32]);
+    // `start` does not wait for the broker's `Ready` (issue 22645).
+    supervisor.start(&registration).unwrap();
+    let started = processes(&mut supervisor, &registration);
+    assert_launch_fails(&mut supervisor, &registration, started);
+    assert!(!result.exists(), "the host ran without a verified broker");
+}
+
+/// The daemon calls the supervisor under its control-plane lock, so starting
+/// a host whose broker says nothing must not keep it (issue 22645).
+#[test]
+fn a_silent_broker_does_not_hold_the_supervisors_lock() {
     let world = World::new();
     let registration = world.scratch.package(&[]);
-    let mut supervisor = world.supervisor(&[0x32; 32]);
-    assert_eq!(
-        supervisor.start(&registration),
-        Err(ProcessSupervisorError::BrokerLaunch)
+    let timeout = Duration::from_secs(60);
+    let supervisor = Arc::new(Mutex::new(world.supervisor_with(
+        SILENT_BROKER,
+        &SEED,
+        timeout,
+        timeout,
+    )));
+    let (locked, started_locking) = std::sync::mpsc::channel();
+    let began = Instant::now();
+    let starter = {
+        let supervisor = Arc::clone(&supervisor);
+        let registration = registration.clone();
+        thread::spawn(move || {
+            let mut supervisor = supervisor.lock().unwrap();
+            locked.send(()).unwrap();
+            supervisor.start(&registration).unwrap();
+        })
+    };
+    started_locking.recv().unwrap();
+    let observed = supervisor.lock().unwrap().inspect(&registration).unwrap();
+    assert!(
+        began.elapsed() < Duration::from_secs(10),
+        "the lock was held"
     );
-    assert_eq!(
-        supervisor.inspect(&registration),
-        Ok(SupervisorObservation::absent())
-    );
+    assert!(matches!(
+        observed,
+        SupervisorObservation::Instance(instance)
+            if instance.phase() == SupervisorPhase::Starting
+    ));
+    starter.join().unwrap();
+
+    // Stopping it during the broker's bootstrap ends both at once.
+    let mut supervisor = supervisor.lock().unwrap();
+    let (host, broker) = processes(&mut supervisor, &registration);
+    assert!(alive(host) && alive(broker));
+    let asked = Instant::now();
+    supervisor.stop(registration.host_name()).unwrap();
+    assert!(asked.elapsed() < Duration::from_secs(10), "stop waited");
+    assert!(!alive(broker), "the broker was left behind");
+    assert!(!alive(host), "the host was left behind");
+    assert_eq!(supervisor.running_host_pumps(), 0);
+    // Asked for, so not a failed launch.
+    assert!(!supervisor.launch_failed(registration.host_name()));
+    assert!(matches!(
+        supervisor.inspect(&registration).unwrap(),
+        SupervisorObservation::Instance(instance) if exited(instance.phase())
+    ));
+}
+
+#[test]
+fn a_broker_that_misses_its_deadline_is_a_launch_failure() {
+    let long = Duration::from_secs(60);
+    let short = Duration::from_secs(2);
+    // Its own deadline, and the host's, which caps it.
+    for (bootstrap_timeout, ready_timeout) in [(long, short), (short, long)] {
+        let world = World::new();
+        let registration = world.scratch.package(&[]);
+        let mut supervisor =
+            world.supervisor_with(SILENT_BROKER, &SEED, bootstrap_timeout, ready_timeout);
+        let began = Instant::now();
+        supervisor.start(&registration).unwrap();
+        let started = processes(&mut supervisor, &registration);
+        assert_launch_fails(&mut supervisor, &registration, started);
+        assert!(began.elapsed() >= short, "failed before the deadline");
+    }
+}
+
+#[test]
+fn a_broker_that_exits_before_ready_is_a_launch_failure() {
+    let world = World::new();
+    let registration = world.scratch.package(&[]);
+    let timeout = Duration::from_secs(60);
+    let mut supervisor = world.supervisor_with(EXITING_BROKER, &SEED, timeout, timeout);
+    supervisor.start(&registration).unwrap();
+    // It may have exited already, so the ids are read without a refresh
+    // having to succeed first.
+    let broker = supervisor
+        .broker_process_id(registration.host_name())
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        if let Err(error) = supervisor.inspect(&registration) {
+            assert_eq!(error, ProcessSupervisorError::BrokerLaunch);
+            break;
+        }
+        assert!(Instant::now() < deadline, "the launch never failed");
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(supervisor.launch_failed(registration.host_name()));
+    assert_eq!(supervisor.broker_process_id(registration.host_name()), None);
+    assert!(!alive(broker), "the broker was left behind");
+}
+
+#[test]
+fn dropping_the_supervisor_during_broker_bootstrap_leaves_no_process() {
+    let world = World::new();
+    let registration = world.scratch.package(&[]);
+    let timeout = Duration::from_secs(60);
+    let mut supervisor = world.supervisor_with(SILENT_BROKER, &SEED, timeout, timeout);
+    supervisor.start(&registration).unwrap();
+    let (host, broker) = processes(&mut supervisor, &registration);
+    let began = Instant::now();
+    drop(supervisor);
+    assert!(began.elapsed() < Duration::from_secs(10), "shutdown waited");
+    assert!(!alive(broker), "the broker was left behind");
+    assert!(!alive(host), "the host was left behind");
 }
 
 #[test]

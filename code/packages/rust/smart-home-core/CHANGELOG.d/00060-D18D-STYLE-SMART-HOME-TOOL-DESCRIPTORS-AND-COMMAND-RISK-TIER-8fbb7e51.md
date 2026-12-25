@@ -1,0 +1,1 @@
+- D18D-style smart-home tool descriptors and command risk-tier helpers.

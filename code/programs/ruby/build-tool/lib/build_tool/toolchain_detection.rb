@@ -47,7 +47,8 @@ module BuildTool
       "csharp" => "dotnet",
       "fsharp" => "dotnet",
       "dotnet" => "dotnet",
-      "wasm" => "rust"
+      "wasm" => "rust",
+      "adj" => "rust"
     }.transform_keys!(&:freeze).transform_values!(&:freeze).freeze
 
     FRONT_PRECEDENCE = {

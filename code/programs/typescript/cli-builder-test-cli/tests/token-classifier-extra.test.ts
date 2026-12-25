@@ -1,35 +1,10 @@
 /**
  * token-classifier-extra.test.ts — Additional coverage for TokenClassifier.
  *
- * The existing token-classifier.test.ts covers the main token types.
- * This file targets the remaining uncovered branches in _classifySingleDash,
- * _classifyStack, and _tryStack:
- *
- * 1. _classifyStack — non-boolean flag as the very last char (no prior booleans)
- *    → STACKED_FLAGS with just that one char (value from next token)
- *
- * 2. _classifyStack — non-boolean flag NOT as the last char (has booleans before it
- *    and trailing chars) → returns SHORT_FLAG_WITH_VALUE for the non-boolean when
- *    there are no prior boolean chars, or STACKED_FLAGS when there are prior booleans
- *
- * 3. _tryStack — failure path: when a char in the remainder is unknown,
- *    _tryStack returns null, causing _classifySingleDash to fall through to
- *    _classifyStack
- *
- * 4. _tryStack — non-boolean char at end of remainder: returns stack including
- *    the non-boolean (value follows in next token)
- *
- * 5. Duplicate flag declarations: first one wins in each map
- *
- * 6. Short flag that is non-boolean with additional chars → SHORT_FLAG_WITH_VALUE
- *    (already tested) vs stacked (when boolean prefix precedes it)
- *
- * 7. Single-dash token that is just "-x" where x is a non-boolean flag
- *    → SHORT_FLAG (value is next token)
- *
- * 8. Single-dash token with embedded '=' like "-n=5" → processed through
- *    _classifySingleDash (falls through to non-matching stack → UNKNOWN_FLAG
- *    or SHORT_FLAG_WITH_VALUE depending on short flag lookup)
+ * The existing token-classifier.test.ts covers the main token types. This file
+ * targets the rest: stacks of short flags (with a value-taking flag first,
+ * last, in the middle, or followed by an unknown character), duplicate flag
+ * declarations (first one wins in each map), and tokens with an embedded "=".
  */
 
 import { describe, it, expect } from "@coding-adventures/test-bootstrap";
@@ -157,33 +132,23 @@ describe("TokenClassifier — _classifyStack: non-boolean not last char", () => 
     }
   });
 
-  it("-xnVALUE: x=boolean first, then n=non-boolean, 'VALUE' is inline → STACKED_FLAGS or SHORT_FLAG_WITH_VALUE", () => {
-    // After x (boolean), we hit n (non-boolean) which has remainder "VALUE"
-    // The _tryStack will add n to the stack and break (non-boolean at position i)
-    // returning STACKED_FLAGS([x, n]); "VALUE" is lost in this implementation
-    // (the caller then processes n as FLAG_VALUE mode consuming next token)
+  it("-xnVALUE: x is boolean, so n takes the rest of the token", () => {
     const c = new TokenClassifier(MIXED_FLAGS);
-    const result = c.classify("-xnVALUE");
-    // Based on implementation: _tryStack is called with firstChar='x', rest='nVALUE'
-    // _tryStack walks 'n' (non-boolean at i=0) → breaks, returns STACKED_FLAGS(['x','n'])
-    // Then 'VALUE' is leftover... but _tryStack only looks at rest chars one by one.
-    // Actually looking at _tryStack: it adds n to flagChars and breaks,
-    // so it returns STACKED_FLAGS(['x','n']), which is what classify() returns.
-    expect(result.type).toBe("STACKED_FLAGS");
+    expect(c.classify("-xnVALUE")).toEqual({
+      type: "STACKED_FLAGS",
+      chars: ["x", "n"],
+      value: "VALUE",
+    });
   });
 });
 
 // ---------------------------------------------------------------------------
-// _tryStack failure path (unknown char in remainder)
+// An unknown char after a boolean
 // ---------------------------------------------------------------------------
 
-describe("TokenClassifier — _tryStack failure path", () => {
-  it("-xQ: x=boolean, Q=unknown → _tryStack returns null → falls to _classifyStack → UNKNOWN_FLAG", () => {
+describe("TokenClassifier — unknown char in a stack", () => {
+  it("-xQ: x=boolean, Q=unknown → the whole token is UNKNOWN_FLAG", () => {
     const c = new TokenClassifier(MIXED_FLAGS);
-    // x is boolean, Q is not a known flag
-    // _classifySingleDash: firstFlag=x (boolean), remainder="Q"
-    // _tryStack(['x'], 'Q'): Q is unknown → returns null
-    // falls to _classifyStack("xQ"): x is boolean, Q is unknown → UNKNOWN_FLAG
     const result = c.classify("-xQ");
     expect(result.type).toBe("UNKNOWN_FLAG");
     if (result.type === "UNKNOWN_FLAG") {
@@ -301,29 +266,16 @@ describe("TokenClassifier — short boolean flag with failing remainder", () => 
 });
 
 // ---------------------------------------------------------------------------
-// _classifyStack non-boolean with preceding booleans + trailing value chars
+// Booleans, then a flag that takes a value, then the value
 // ---------------------------------------------------------------------------
 
-describe("TokenClassifier — _classifyStack: boolean chars then non-boolean then value", () => {
-  it("-xynabc: x,y=boolean, n=non-boolean with remainder 'abc' → STACKED_FLAGS or SHORT_FLAG_WITH_VALUE", () => {
+describe("TokenClassifier — booleans, then a value flag and its value", () => {
+  it("-xynabc: the value is what follows n", () => {
     const c = new TokenClassifier(MIXED_FLAGS);
-    // x is boolean, y is boolean → _tryStack([x], 'ynabc')
-    // _tryStack walks: y (boolean, continues), n (non-boolean, adds and breaks)
-    // Returns STACKED_FLAGS(['x', 'y', 'n']) — the 'abc' suffix is consumed by the
-    // actual parse logic via FLAG_VALUE mode for 'n', but classify just returns stacked.
-    const result = c.classify("-xynabc");
-    // With _tryStack, we get back STACKED_FLAGS(['x','y','n']) and 'abc' is discarded
-    // from the classify perspective (next token will be used as n's value).
-    // Actually checking the implementation: _tryStack walks rest='ynabc',
-    //   i=0: y → boolean, push 'y', continue
-    //   i=1: n → non-boolean, push 'n', break
-    //   i=2,3,4: not reached (we broke)
-    // Returns STACKED_FLAGS(['x','y','n'])
-    expect(result.type).toBe("STACKED_FLAGS");
-    if (result.type === "STACKED_FLAGS") {
-      expect(result.chars).toContain("x");
-      expect(result.chars).toContain("y");
-      expect(result.chars).toContain("n");
-    }
+    expect(c.classify("-xynabc")).toEqual({
+      type: "STACKED_FLAGS",
+      chars: ["x", "y", "n"],
+      value: "abc",
+    });
   });
 });

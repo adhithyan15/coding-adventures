@@ -81,6 +81,14 @@ type BuildPlan struct {
 	PRShardingSelected bool         `json:"pr_sharding_selected,omitempty"`
 	PRShards           []ShardEntry `json:"pr_shards,omitempty"`
 
+	// WindowsPRShardingSelected and WindowsPRShards are the same opt-in
+	// policy for the Windows leg. They partition the Windows affected set
+	// (platform_overrides.windows), which BUILD_windows files make differ
+	// from Linux's, so they never share entries with PRShards. See
+	// build-plan-sharding.md, "Adaptive Windows pull-request sharding".
+	WindowsPRShardingSelected bool         `json:"windows_pr_sharding_selected,omitempty"`
+	WindowsPRShards           []ShardEntry `json:"windows_pr_shards,omitempty"`
+
 	// CIJobs maps each gate id in the CI gate registry to whether this change
 	// requires that job. Absent when no registry was consulted. See
 	// code/specs/ci-gate-registry.md and internal/cigates.
