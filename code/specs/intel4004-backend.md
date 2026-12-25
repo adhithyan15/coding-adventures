@@ -33,12 +33,22 @@ pub enum BackendError { /* 5 variants */ }
 | Move | `mov_*` | ✓ |
 | Unsigned nibble addition | `add_u4` | ✓ — accumulator addition, modulo 16 |
 | Returns | `ret_*`, `ret_void` | ✓ |
+| Port I/O (NIB00 N18) | `io_out port, value`, `io_in port` | ✓ — `SRC` plus `WRR` / `WMP` / `RDR` |
 | Anything else, including other arithmetic, comparisons, and labels | — | returns `None` |
 
 Same op set as `iir-to-intel4004` v0.3.0.  All trivial-ROM byte
 sequences from the lang-aot intel4004 e2e smoke test
 (`[0xD5, 0x40, 0x00]` for `const_i64 v=5; ret_i64 v`) reproduce
 byte-for-byte through the new pipeline.
+
+## Port I/O (NIB00 N18, #22963)
+
+Port numbers 0 to 15 are ROM ports, 16 to 19 RAM output ports 0 to 3; the
+sequences are in NIB00 N18. A function that uses ports halts with a `JUN` to its
+own address instead of `JUN 0x000`, which would restart it and repeat every
+write, so it must be the entry at ROM address 0. It also reuses the registers of
+dead values (the code is straight-line) and spills a live accumulator value
+before clobbering it. Other functions are lowered exactly as before.
 
 ## Why is `Backend::run` not implemented?
 

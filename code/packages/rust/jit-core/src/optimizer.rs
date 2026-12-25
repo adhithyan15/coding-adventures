@@ -530,6 +530,18 @@ mod tests {
         assert!(opt.iter().any(|i| i.op == "call_runtime"), "call_runtime must survive");
     }
 
+    /// NIB00 N18: a port read is an effect, so an unused one must survive.
+    #[test]
+    fn dce_keeps_an_unused_port_read() {
+        let ir = vec![CIRInstr::new(
+            "io_in",
+            Some("unused".to_string()),
+            vec![CIROperand::Int(0)],
+            "u4",
+        )];
+        assert_eq!(CIROptimizer::new().run(ir).len(), 1);
+    }
+
     #[test]
     fn dce_keeps_side_effectful_ops() {
         let cir = vec![

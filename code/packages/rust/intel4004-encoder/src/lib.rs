@@ -217,6 +217,31 @@ pub fn encode_rd_status(index: u8) -> u8 {
     RD_STATUS_OPCODE | (index & 0x03)
 }
 
+/// `WMP`: write ACC to the selected RAM chip's output port.
+pub const WMP_OPCODE: u8 = 0xE1;
+
+/// `WRR`: write ACC to the selected ROM chip's I/O port.
+pub const WRR_OPCODE: u8 = 0xE2;
+
+/// `RDR`: read the selected ROM chip's I/O port into ACC.
+pub const RDR_OPCODE: u8 = 0xEA;
+
+/// Encode `WMP`.  The chip is the one the last `SRC` addressed, in the bank
+/// the last `DCL` selected.
+pub fn encode_wmp() -> u8 {
+    WMP_OPCODE
+}
+
+/// Encode `WRR`.  The ROM chip is the one the last `SRC` addressed.
+pub fn encode_wrr() -> u8 {
+    WRR_OPCODE
+}
+
+/// Encode `RDR`.  The ROM chip is the one the last `SRC` addressed.
+pub fn encode_rdr() -> u8 {
+    RDR_OPCODE
+}
+
 /// Encode `DCL`.
 #[inline]
 pub fn encode_dcl() -> u8 {

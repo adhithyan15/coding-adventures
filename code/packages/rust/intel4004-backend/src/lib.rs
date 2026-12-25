@@ -17,7 +17,30 @@
 //! | Nib `u4` addition | `add_u4` | `LD r_lhs; CLC; ADD r_rhs` |
 //! | Globals | `global_store`, `global_load` | module slot → DCL/FIM/SRC + WRM/RDM or WR0..3/RD0..3 |
 //! | Returns | `ret_*`, `ret_void` | `(LD r_var)?` + `JUN 0x000` (halt loop) |
+//! | Ports (NIB00 N18) | `io_out port, value`, `io_in port -> dest` | `SRC` + `WRR` / `WMP` / `RDR` |
 //! | Anything else, including other arithmetic | — | returns `None` (graceful AOT/JIT fallback) |
+//!
+//! ## Port functions
+//!
+//! A function that uses `io_in` / `io_out` differs from the others in three
+//! ways, all of which would otherwise be visible on the pins:
+//!
+//! 1. **It halts in place.**  The return is a `JUN` to its own address.  The
+//!    ordinary `JUN 0x000` restarts the program, which would repeat every port
+//!    write; so a port function must be the image entry at ROM address 0.
+//! 2. **It frees dead registers.**  The code is straight-line, so a value's
+//!    last use is known; its register is reused.  Without this an unrolled
+//!    blink or counter runs out of registers after a dozen steps.
+//! 3. **It never clobbers a live accumulator value**: every sequence that
+//!    loads ACC spills its live owner to a register first.
+//!
+//! Port numbers 0 to 15 are ROM ports and 16 to 19 RAM output ports 0 to 3:
+//!
+//! ```text
+//! io_out p, v   (p < 16)   FIM P0,p<<4 ; SRC P0 ; (LD Rv)? ; WRR
+//! io_in  p                 FIM P0,p<<4 ; SRC P0 ; RDR
+//! io_out 16+c, v           LDM 0 ; DCL ; FIM P0,c<<6 ; SRC P0 ; LD Rv ; WMP
+//! ```
 //!
 //! ## Why is `Backend::run` not implemented?
 //!
@@ -28,8 +51,9 @@
 //! `Backend::run` panics with a clear message.
 
 use intel4004_encoder::{
-    encode_add, encode_clc, encode_dcl, encode_fim, encode_ld, encode_ldm, encode_rd_status,
-    encode_rdm, encode_src, encode_wr_status, encode_wrm, encode_xch, HALT_LOOP,
+    encode_add, encode_clc, encode_dcl, encode_fim, encode_jun, encode_ld, encode_ldm,
+    encode_rd_status, encode_rdm, encode_rdr, encode_src, encode_wmp, encode_wr_status,
+    encode_wrm, encode_wrr, encode_xch, HALT_LOOP,
 };
 use jit_core::backend::{Backend, FunctionContext};
 use jit_core::cir::{CIRInstr, CIROperand};
@@ -58,6 +82,10 @@ pub enum BackendError {
     ImmediateOutOfRange(i64),
     OutOfRegisters(String),
     OutOfRam(String),
+    /// A port number the 4004 lowering cannot address (NIB00 N18).
+    PortOutOfRange(i64),
+    /// A port program too long for the 12-bit ROM address of its halt loop.
+    OutOfRom(usize),
 }
 
 impl fmt::Display for BackendError {
@@ -79,6 +107,15 @@ impl fmt::Display for BackendError {
             Self::OutOfRam(n) => write!(
                 f,
                 "intel4004-backend: global {n:?} exceeds the 320-nibble RAM capacity"
+            ),
+            Self::PortOutOfRange(p) => write!(
+                f,
+                "intel4004-backend: port {p} does not exist (ROM ports are 0..=15; \
+                 RAM output ports are 16..=19 for writes only)"
+            ),
+            Self::OutOfRom(n) => write!(
+                f,
+                "intel4004-backend: the halt loop at byte {n} is beyond the 4096-byte ROM"
             ),
         }
     }
@@ -129,22 +166,50 @@ fn compile_single_function(
 
     let mut bytes = Vec::new();
     let mut env: HashMap<String, u8> = HashMap::new();
+    // NIB00 N18: see "Port functions" in the module docs.
+    let ports = cir.iter().any(|i| is_port_op(&i.op));
+    let last_use = if ports { last_uses(cir) } else { HashMap::new() };
+    let mut free: Vec<u8> = Vec::new();
+
     // Preserve the original 16-register allocator for functions without RAM
-    // traffic.  A function that addresses globals reserves P0 (r0/r1) for
-    // FIM/SRC and allocates ordinary values from r2 upward.
-    let mut next_reg: usize = if global_slots.is_empty() {
+    // or port traffic.  A function that addresses globals or ports reserves P0
+    // (r0/r1) for FIM/SRC and allocates ordinary values from r2 upward.
+    let mut next_reg: usize = if global_slots.is_empty() && !ports {
         0
     } else {
         FIRST_VALUE_REGISTER
     };
     let mut acc_owner: Option<String> = None;
 
-    for instr in cir {
+    for (index, instr) in cir.iter().enumerate() {
         let op = instr.op.as_str();
+
+        if ports {
+            // Before this instruction, forget the values nobody reads again.
+            release_dead(
+                &last_use,
+                index,
+                &mut env,
+                &mut acc_owner,
+                &mut free,
+            );
+            // Port functions have their own forms of the instructions that
+            // would otherwise lose a live accumulator value or a register.
+            if lower_port_function_instr(
+                instr,
+                &mut bytes,
+                &mut env,
+                &mut acc_owner,
+                &mut next_reg,
+                &mut free,
+            )? {
+                continue;
+            }
+        }
 
         // ── ret_void: JUN 0x000 ──────────────────────────────────────
         if op == "ret_void" {
-            bytes.extend_from_slice(&HALT_LOOP);
+            push_halt(&mut bytes, ports)?;
             continue;
         }
 
@@ -157,7 +222,7 @@ fn compile_single_function(
             if loc != ACC_MARKER {
                 bytes.push(encode_ld(loc));
             }
-            bytes.extend_from_slice(&HALT_LOOP);
+            push_halt(&mut bytes, ports)?;
             continue;
         }
 
@@ -165,7 +230,7 @@ fn compile_single_function(
         if op.strip_prefix("const_").is_some() {
             let dest = require_dest(instr, op)?;
             let nibble = encode_immediate_nibble(instr.srcs.first())?;
-            evict_acc(&mut bytes, &mut env, &mut acc_owner, &mut next_reg)?;
+            evict_acc(&mut bytes, &mut env, &mut acc_owner, &mut next_reg, &mut free)?;
             bytes.push(encode_ldm(nibble));
             env.insert(dest.to_string(), ACC_MARKER);
             acc_owner = Some(dest.to_string());
@@ -180,11 +245,11 @@ fn compile_single_function(
                 return Err(BackendError::UndefinedVariable(src_name));
             }
             if matches!(env.get(&src_name), Some(&ACC_MARKER)) {
-                evict_acc(&mut bytes, &mut env, &mut acc_owner, &mut next_reg)?;
+                evict_acc(&mut bytes, &mut env, &mut acc_owner, &mut next_reg, &mut free)?;
             }
             let src_reg = env[&src_name];
             bytes.push(encode_ld(src_reg));
-            let r_dest = alloc_register(&mut next_reg, dest)?;
+            let r_dest = alloc_register(&mut next_reg, &mut free, dest)?;
             bytes.push(encode_xch(r_dest));
             env.insert(dest.to_string(), r_dest);
             acc_owner = None;
@@ -210,7 +275,10 @@ fn compile_single_function(
                 return Err(BackendError::UndefinedVariable(rhs));
             }
 
-            evict_acc(&mut bytes, &mut env, &mut acc_owner, &mut next_reg)?;
+            evict_acc(&mut bytes, &mut env, &mut acc_owner, &mut next_reg, &mut free)?;
+            // The operands may have been released just above if this is
+            // their last use; `release_dead` runs before an instruction, so
+            // both are still bound here.
             let lhs_reg = env[&lhs];
             let rhs_reg = env[&rhs];
             if lhs_reg == ACC_MARKER || rhs_reg == ACC_MARKER {
@@ -234,10 +302,14 @@ fn compile_single_function(
                 return Err(BackendError::UndefinedVariable(value));
             }
             if matches!(env.get(&value), Some(&ACC_MARKER)) {
-                evict_acc(&mut bytes, &mut env, &mut acc_owner, &mut next_reg)?;
+                evict_acc(&mut bytes, &mut env, &mut acc_owner, &mut next_reg, &mut free)?;
             }
             let value_reg = env[&value];
             let slot = global_slot(global_slots, &name)?;
+            if ports {
+                // RAM selection loads ACC: keep a live value.
+                evict_acc(&mut bytes, &mut env, &mut acc_owner, &mut next_reg, &mut free)?;
+            }
             let address = emit_ram_select(&mut bytes, slot);
             bytes.push(encode_ld(value_reg));
             bytes.push(match address {
@@ -253,7 +325,7 @@ fn compile_single_function(
             let name = parse_var_src(instr, 0, op)?;
             let dest = require_dest(instr, op)?;
             let slot = global_slot(global_slots, &name)?;
-            evict_acc(&mut bytes, &mut env, &mut acc_owner, &mut next_reg)?;
+            evict_acc(&mut bytes, &mut env, &mut acc_owner, &mut next_reg, &mut free)?;
             let address = emit_ram_select(&mut bytes, slot);
             bytes.push(match address {
                 RamAddress::Main => encode_rdm(),
@@ -360,26 +432,203 @@ fn evict_acc(
     env: &mut HashMap<String, u8>,
     acc_owner: &mut Option<String>,
     next_reg: &mut usize,
+    free: &mut Vec<u8>,
 ) -> Result<(), BackendError> {
     if let Some(name) = acc_owner.take() {
-        if *next_reg >= GP_REGISTER_COUNT {
-            return Err(BackendError::OutOfRegisters(name));
-        }
-        let r = *next_reg as u8;
-        *next_reg += 1;
+        let r = alloc_register(next_reg, free, &name)?;
         bytes.push(encode_xch(r));
         env.insert(name, r);
     }
     Ok(())
 }
 
-fn alloc_register(next_reg: &mut usize, dest: &str) -> Result<u8, BackendError> {
+/// A free register: a released one first, else the next never used.  The free
+/// list is only ever filled in port functions, so other functions allocate
+/// exactly as before.
+fn alloc_register(
+    next_reg: &mut usize,
+    free: &mut Vec<u8>,
+    dest: &str,
+) -> Result<u8, BackendError> {
+    if let Some(r) = free.pop() {
+        return Ok(r);
+    }
     if *next_reg >= GP_REGISTER_COUNT {
         return Err(BackendError::OutOfRegisters(dest.to_string()));
     }
     let r = *next_reg as u8;
     *next_reg += 1;
     Ok(r)
+}
+
+// ===========================================================================
+// Port functions (NIB00 N18)
+// ===========================================================================
+
+/// IIR port numbers 16..=19 are RAM output ports 0..=3.
+const RAM_PORT_BASE: i64 = 16;
+
+fn is_port_op(op: &str) -> bool {
+    op == "io_in" || op == "io_out"
+}
+
+/// The index of the last instruction that reads each variable.
+fn last_uses(cir: &[CIRInstr]) -> HashMap<String, usize> {
+    let mut uses = HashMap::new();
+    for (index, instr) in cir.iter().enumerate() {
+        for src in &instr.srcs {
+            if let CIROperand::Var(name) = src {
+                uses.insert(name.clone(), index);
+            }
+        }
+    }
+    uses
+}
+
+/// Unbind every variable that no instruction from `index` on reads, and give
+/// its register back.  Sound only because the code is straight-line (this
+/// backend rejects labels and jumps).
+fn release_dead(
+    last_use: &HashMap<String, usize>,
+    index: usize,
+    env: &mut HashMap<String, u8>,
+    acc_owner: &mut Option<String>,
+    free: &mut Vec<u8>,
+) {
+    let mut dead: Vec<String> = env
+        .keys()
+        .filter(|name| last_use.get(*name).is_none_or(|&last| last < index))
+        .cloned()
+        .collect();
+    // HashMap order varies between runs; the image must not.
+    dead.sort_unstable();
+    for name in dead {
+        if let Some(loc) = env.remove(&name) {
+            if loc != ACC_MARKER {
+                free.push(loc);
+            }
+        }
+        if acc_owner.as_deref() == Some(name.as_str()) {
+            *acc_owner = None;
+        }
+    }
+}
+
+/// Lower `mov`, `io_out` and `io_in` in a port function.  Returns `false` for
+/// every other instruction.
+fn lower_port_function_instr(
+    instr: &CIRInstr,
+    bytes: &mut Vec<u8>,
+    env: &mut HashMap<String, u8>,
+    acc_owner: &mut Option<String>,
+    next_reg: &mut usize,
+    free: &mut Vec<u8>,
+) -> Result<bool, BackendError> {
+    let op = instr.op.as_str();
+    let lookup = |env: &HashMap<String, u8>, name: &str| {
+        env.get(name)
+            .copied()
+            .ok_or_else(|| BackendError::UndefinedVariable(name.to_string()))
+    };
+
+    // `mov dest, src`: unlike the general path, keep a live accumulator value
+    // that `LD` would overwrite, and reuse the register `dest` already has
+    // (an assignment), so a counter does not consume one per step.
+    if op.starts_with("mov_") {
+        let dest = require_dest(instr, op)?;
+        let src = parse_var_src(instr, 0, op)?;
+        if lookup(env, &src)? == ACC_MARKER {
+            evict_acc(bytes, env, acc_owner, next_reg, free)?;
+        }
+        if acc_owner.as_deref() == Some(dest) {
+            // The old value of `dest` is being replaced.
+            *acc_owner = None;
+        } else {
+            evict_acc(bytes, env, acc_owner, next_reg, free)?;
+        }
+        let r_dest = match env.get(dest) {
+            Some(&r) if r != ACC_MARKER => r,
+            _ => alloc_register(next_reg, free, dest)?,
+        };
+        let r_src = lookup(env, &src)?;
+        bytes.push(encode_ld(r_src));
+        bytes.push(encode_xch(r_dest));
+        env.insert(dest.to_string(), r_dest);
+        return Ok(true);
+    }
+
+    if op == "io_out" {
+        let port = parse_port(instr, op)?;
+        let value = parse_var_src(instr, 1, op)?;
+        lookup(env, &value)?;
+        if (0..RAM_PORT_BASE).contains(&port) {
+            // ROM port.  FIM and SRC leave ACC alone, so a value already
+            // there is written directly.
+            bytes.extend_from_slice(&encode_fim(RAM_ADDRESS_PAIR, (port as u8) << 4));
+            bytes.push(encode_src(RAM_ADDRESS_PAIR));
+            let loc = lookup(env, &value)?;
+            if loc != ACC_MARKER {
+                evict_acc(bytes, env, acc_owner, next_reg, free)?;
+                bytes.push(encode_ld(loc));
+            }
+            bytes.push(encode_wrr());
+        } else if (RAM_PORT_BASE..RAM_PORT_BASE + 4).contains(&port) {
+            // RAM output port: bank 0 (`DCL` reads ACC), chip in the top two
+            // bits of the `SRC` address.
+            evict_acc(bytes, env, acc_owner, next_reg, free)?;
+            let chip = (port - RAM_PORT_BASE) as u8;
+            bytes.push(encode_ldm(0));
+            bytes.push(encode_dcl());
+            bytes.extend_from_slice(&encode_fim(RAM_ADDRESS_PAIR, chip << 6));
+            bytes.push(encode_src(RAM_ADDRESS_PAIR));
+            bytes.push(encode_ld(lookup(env, &value)?));
+            bytes.push(encode_wmp());
+        } else {
+            return Err(BackendError::PortOutOfRange(port));
+        }
+        return Ok(true);
+    }
+
+    if op == "io_in" {
+        let port = parse_port(instr, op)?;
+        let dest = require_dest(instr, op)?;
+        if !(0..RAM_PORT_BASE).contains(&port) {
+            return Err(BackendError::PortOutOfRange(port));
+        }
+        evict_acc(bytes, env, acc_owner, next_reg, free)?;
+        bytes.extend_from_slice(&encode_fim(RAM_ADDRESS_PAIR, (port as u8) << 4));
+        bytes.push(encode_src(RAM_ADDRESS_PAIR));
+        bytes.push(encode_rdr());
+        // An unread result is still read; `release_dead` drops it next.
+        env.insert(dest.to_string(), ACC_MARKER);
+        *acc_owner = Some(dest.to_string());
+        return Ok(true);
+    }
+
+    Ok(false)
+}
+
+fn parse_port(instr: &CIRInstr, op: &str) -> Result<i64, BackendError> {
+    match instr.srcs.first() {
+        Some(CIROperand::Int(n)) => Ok(*n),
+        _ => Err(BackendError::InvalidOperand(format!(
+            "{op} srcs[0] must be an immediate port number"
+        ))),
+    }
+}
+
+/// The return sequence: `JUN 0x000`, or in a port function a jump to itself.
+fn push_halt(bytes: &mut Vec<u8>, ports: bool) -> Result<(), BackendError> {
+    if !ports {
+        bytes.extend_from_slice(&HALT_LOOP);
+        return Ok(());
+    }
+    let here = u16::try_from(bytes.len())
+        .ok()
+        .filter(|&a| a < 4095)
+        .ok_or(BackendError::OutOfRom(bytes.len()))?;
+    bytes.extend_from_slice(&encode_jun(here));
+    Ok(())
 }
 
 /// Decode and range-check a `const_*` immediate into a 4-bit value.

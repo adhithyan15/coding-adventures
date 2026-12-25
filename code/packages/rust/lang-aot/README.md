@@ -1530,3 +1530,14 @@ lang-aot prog.js --lang javascript@es2016 --emit=llvm-ir
 | `javascript`, `js@es2016` … `js@es2025` | compiled on that edition (`javascript` is `es2020`) |
 | `js@es20` | `UnknownRelease`, nearest inventory IDs suggested |
 | `js@es5`, `js@es2015` | `ReleaseNotAvailable` (no F10 table yet / no pinned source) |
+
+## Port I/O (NIB00 N18)
+
+Nib's port built-ins compile only with `--emit=intel4004`, today only in
+straight-line programs:
+
+```nib
+fn main() { port_write(0, 1); port_write(0, 0); }
+```
+
+Every other target refuses them with `target.<name>.no-ports`.

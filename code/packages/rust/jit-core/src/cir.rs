@@ -322,6 +322,9 @@ impl CIRInstr {
             op,
             "call_runtime" | "call" | "call_builtin"
             | "io_out" | "store_mem" | "store_reg"
+            // A port read is an effect even when its value is unused (NIB00
+            // N18): dead-code elimination must not drop it.
+            | "io_in"
             | "type_assert"
             | "jmp" | "jmp_if_true" | "jmp_if_false"
             | "label"

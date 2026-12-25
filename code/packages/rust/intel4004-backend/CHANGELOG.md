@@ -1,5 +1,12 @@
 # Changelog — intel4004-backend
 
+## Unreleased - Nib port I/O built-ins (#22963)
+
+- Lower `io_out` / `io_in` to `SRC` plus `WRR`, `WMP` (after `LDM 0; DCL`) or `RDR`. Ports 0 to 15 are ROM ports, 16 to 19 RAM output ports.
+- A function that uses ports halts with a `JUN` to itself (the ordinary `JUN 0x000` restarts the program and would repeat the writes), reuses the registers of dead values, and spills a live accumulator value before clobbering it. Images of other functions are unchanged.
+- New errors `PortOutOfRange` and `OutOfRom`.
+- Tests: `tests/nib_ports.rs`.
+
 ## [Unreleased]
 
 ### Added

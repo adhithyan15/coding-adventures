@@ -29,3 +29,9 @@ unsupported, and wide constants still fail with `ImmediateOutOfRange`.
 - [`intel4004-encoder`](../intel4004-encoder)
 - [`iir-to-intel4004`](../iir-to-intel4004) — deprecated predecessor
 - [`HISTORICAL-ARCH-BACKEND-MIGRATION.md`](../../../specs/HISTORICAL-ARCH-BACKEND-MIGRATION.md)
+
+## Port I/O (NIB00 N18)
+
+`io_out port, value` and `io_in port` lower to `SRC` plus `WRR` / `WMP` / `RDR`
+(ports 0 to 15 are ROM ports, 16 to 19 RAM output ports). A port function must
+sit at ROM address 0: it halts with a jump to itself.

@@ -90,7 +90,9 @@ pub use jit_lisp::{run_macsyma_on_jit, run_mccarthy_on_jit};
 /// LANG83: the nine backend columns and the compile-time standard-operation
 /// check every code-generation entry point runs first.
 pub mod op_check;
-pub use op_check::{check_module_for, Backend, OpRefusal, UnsupportedOps};
+pub use op_check::{
+    check_module_for, check_ports_for, Backend, OpRefusal, PortsUnsupported, UnsupportedOps,
+};
 
 /// Source language a `lang-aot` invocation is compiling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -591,6 +593,9 @@ pub enum LangAotError {
     /// (`check_module_for`). Raised before any lowering pass runs, so a refused
     /// op is never miscompiled.
     UnsupportedOps(UnsupportedOps),
+    /// The module uses port I/O and the target has no ports (NIB00 N18),
+    /// `target.<name>.no-ports`.
+    PortsUnsupported(PortsUnsupported),
 }
 
 impl fmt::Display for LangAotError {
@@ -642,6 +647,7 @@ impl fmt::Display for LangAotError {
             LangAotError::Intel8086BackendError(m) => write!(f, "intel8086: {m}"),
             LangAotError::SparcV8BackendError(m) => write!(f, "sparc-v8: {m}"),
             LangAotError::UnsupportedOps(e) => write!(f, "{e}"),
+            LangAotError::PortsUnsupported(e) => write!(f, "{e}"),
         }
     }
 }
@@ -676,6 +682,10 @@ pub const MAX_SOURCE_FILE_BYTES: u64 = 16 << 20;
 /// regular file, `FileTooLarge` for over the limit.
 fn read_source_file(src: &Path) -> std::io::Result<String> {
     bounded_source_file::read_to_string(src, MAX_SOURCE_FILE_BYTES)
+}
+
+impl From<PortsUnsupported> for LangAotError {
+    fn from(e: PortsUnsupported) -> Self { LangAotError::PortsUnsupported(e) }
 }
 
 impl From<UnsupportedOps> for LangAotError {
@@ -924,6 +934,7 @@ pub fn compile_source_to_iir_at(
 /// IIR, so a `--lang perl@<release>` request reaches the frontend from every
 /// one of them (a plain [`Language`] is a request with no release).
 fn compile_request_to_iir(
+    target: &str,
     request: impl Into<LanguageRequest>,
     source: &str,
     module_name: &str,
@@ -931,6 +942,9 @@ fn compile_request_to_iir(
     let request = request.into();
     let module = compile_source_to_iir_at(request.language, request.release(), source, module_name)?;
     check_string_literals(&module)?;
+    // NIB00 N18: every pipeline names its target, so a new one cannot forget
+    // that only the 4004 has ports.
+    check_ports_for(target, &module)?;
     Ok(module)
 }
 
@@ -985,7 +999,7 @@ pub fn compile_file_to_llvm_ir(
 ) -> Result<(), LangAotError> {
     let source = read_source_file(src)?;
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("lang");
-    let module = compile_request_to_iir(language, &source, stem)?;
+    let module = compile_request_to_iir("llvm", language, &source, stem)?;
     // LANG83: this textual-IR path lowers directly rather than through
     // `compile_iir_to_llvm`, so it must run the registry check itself —
     // every code-generation entry point refuses unsupported ops before
@@ -1141,6 +1155,7 @@ pub fn compile_iir_to_llvm(
     module_name: &str,
     target_triple: &str,
 ) -> Result<String, LangAotError> {
+    check_ports_for("llvm", &module)?;
     check_module_for(Backend::Llvm, &module)?;
     // The program's own functions may not take a runtime symbol's name
     // (`__twig_*`, `__gc_*`, any `__dyn_*` but the pass helpers) or share a
@@ -1296,6 +1311,7 @@ pub fn compile_source_to_wasm(
 /// The IIR-level WASM entry point: an already-built [`IIRModule`] → encoded
 /// wasm bytes. Runs [`check_module_for`] first (LANG83).
 pub fn compile_iir_to_wasm(mut module: IIRModule) -> Result<Vec<u8>, LangAotError> {
+    check_ports_for("wasm", &module)?;
     check_module_for(Backend::Wasm, &module)?;
     // E6d-8: lower `call_builtin "global_get"/"global_set"` (a forward-referenced
     // or closure-captured Twig `define`) to `global_load`/`global_store` — the
@@ -1592,6 +1608,7 @@ pub fn compile_iir_to_jvm_class(
     mut module: IIRModule,
     class_name: &str,
 ) -> Result<iir_to_jvm_class_file::JvmClassFile, LangAotError> {
+    check_ports_for("jvm", &module)?;
     check_module_for(Backend::Jvm, &module)?;
     // E6d-8: dynamic global builtins → typed global_load/global_store.
     iir_builtin_lowering::lower_global_io(&mut module);
@@ -1739,6 +1756,7 @@ pub fn compile_iir_to_cil_artifact(
     mut module: IIRModule,
     name: &str,
 ) -> Result<iir_to_cil_bytecode::CILProgramArtifact, LangAotError> {
+    check_ports_for("clr", &module)?;
     check_module_for(Backend::Clr, &module)?;
     // E6d-8: dynamic global builtins → typed global_load/global_store.
     iir_builtin_lowering::lower_global_io(&mut module);
@@ -1784,6 +1802,7 @@ pub fn compile_source_to_typed_cil_artifact(
     name: &str,
 ) -> Result<iir_to_cil_bytecode::CILProgramArtifact, LangAotError> {
     let module = compile_source_to_iir(language, source, name)?;
+    check_ports_for("clr", &module)?;
     check_module_for(Backend::Clr, &module)?;
     let config = iir_to_cil_bytecode::IIRClrConfig::new(name);
     iir_to_cil_bytecode::lower_typed_scalars_to_cil(&module, &config)
@@ -1809,6 +1828,7 @@ pub fn compile_source_to_cil_text(
 /// The IIR-level textual-CIL entry point (real `ilasm` + CoreCLR, the CLR
 /// column). Runs [`check_module_for`] first (LANG83).
 pub fn compile_iir_to_cil_text(mut module: IIRModule, name: &str) -> Result<String, LangAotError> {
+    check_ports_for("clr", &module)?;
     check_module_for(Backend::Clr, &module)?;
     // E6d-8: dynamic global builtins → typed global_load/global_store.
     iir_builtin_lowering::lower_global_io(&mut module);
@@ -1905,6 +1925,7 @@ pub fn compile_source_to_beam(
 /// The IIR-level BEAM entry point: an already-built [`IIRModule`] → `.beam`
 /// bytes. Runs [`check_module_for`] first (LANG83).
 pub fn compile_iir_to_beam(mut module: IIRModule, module_name: &str) -> Result<Vec<u8>, LangAotError> {
+    check_ports_for("beam", &module)?;
     check_module_for(Backend::Beam, &module)?;
     // E6d-8: dynamic global builtins → typed global_load/global_store.
     iir_builtin_lowering::lower_global_io(&mut module);
@@ -1942,7 +1963,7 @@ pub fn compile_file_to_jvm(
 ) -> Result<(), LangAotError> {
     let source = read_source_file(src)?;
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("Main");
-    let class = compile_iir_to_jvm_class(compile_request_to_iir(language, &source, stem)?, stem)?;
+    let class = compile_iir_to_jvm_class(compile_request_to_iir("jvm", language, &source, stem)?, stem)?;
     let bytes = iir_to_jvm_class_file::serialize_jvm_class_file(&class);
     std::fs::write(out, bytes)?;
     Ok(())
@@ -1959,7 +1980,7 @@ pub fn compile_file_to_wasm(
 ) -> Result<(), LangAotError> {
     let source = read_source_file(src)?;
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("lang");
-    let bytes = compile_iir_to_wasm(compile_request_to_iir(language, &source, stem)?)?;
+    let bytes = compile_iir_to_wasm(compile_request_to_iir("wasm", language, &source, stem)?)?;
     std::fs::write(out, bytes)?;
     Ok(())
 }
@@ -1997,7 +2018,7 @@ pub fn compile_file_to_riscv32_bin(
 ) -> Result<(), LangAotError> {
     let source = read_source_file(src)?;
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("lang");
-    let module = compile_request_to_iir(language, &source, stem)?;
+    let module = compile_request_to_iir("riscv32", language, &source, stem)?;
 
     // Route through aot_core::infer + aot_core::specialise, then let the
     // RISC-V backend lay out the whole module. This keeps the selected entry
@@ -2084,7 +2105,7 @@ pub fn compile_file_to_intel8008_bin(
 ) -> Result<(), LangAotError> {
     let source = read_source_file(src)?;
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("lang");
-    let module = compile_request_to_iir(language, &source, stem)?;
+    let module = compile_request_to_iir("intel8008", language, &source, stem)?;
 
     // Phase 6 of the historical-arch backend migration: route
     // through aot_core::infer + aot_core::specialise +
@@ -2168,7 +2189,7 @@ pub fn compile_file_to_armv7_bin(
 ) -> Result<(), LangAotError> {
     let source = read_source_file(src)?;
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("lang");
-    let module = compile_request_to_iir(language, &source, stem)?;
+    let module = compile_request_to_iir("armv7", language, &source, stem)?;
 
     // Phase 5 of the historical-arch backend migration: route
     // through `aot_core` + `armv7-backend` (which itself returns
@@ -2245,7 +2266,7 @@ pub fn compile_file_to_arm1_bin(
 ) -> Result<(), LangAotError> {
     let source = read_source_file(src)?;
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("lang");
-    let module = compile_request_to_iir(language, &source, stem)?;
+    let module = compile_request_to_iir("arm1", language, &source, stem)?;
 
     // Second lane of the 9-architecture expansion: route through
     // `aot_core` + `arm1-backend` (which itself returns
@@ -2316,7 +2337,7 @@ pub fn compile_file_to_mos6502_bin(
 ) -> Result<(), LangAotError> {
     let source = read_source_file(src)?;
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("lang");
-    let module = compile_request_to_iir(language, &source, stem)?;
+    let module = compile_request_to_iir("mos6502", language, &source, stem)?;
 
     // Fifth lane of the 9-architecture expansion: route through
     // `aot_core` + `mos6502-backend`, same per-function-loop pattern as
@@ -2385,7 +2406,7 @@ pub fn compile_file_to_m68k_bin(
 ) -> Result<(), LangAotError> {
     let source = read_source_file(src)?;
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("lang");
-    let module = compile_request_to_iir(language, &source, stem)?;
+    let module = compile_request_to_iir("m68k", language, &source, stem)?;
 
     // Eighth lane of the 9-architecture expansion: route through
     // `aot_core` + `m68k-backend`, same per-function-loop pattern as
@@ -2465,7 +2486,7 @@ pub fn compile_file_to_mips_r2000_bin(
 ) -> Result<(), LangAotError> {
     let source = read_source_file(src)?;
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("lang");
-    let module = compile_request_to_iir(language, &source, stem)?;
+    let module = compile_request_to_iir("mips-r2000", language, &source, stem)?;
 
     // First lane of the 9-architecture expansion: route through
     // `aot_core` + `mips-r2000-backend` (which itself returns
@@ -2542,7 +2563,7 @@ pub fn compile_file_to_z80_bin(
 ) -> Result<(), LangAotError> {
     let source = read_source_file(src)?;
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("lang");
-    let module = compile_request_to_iir(language, &source, stem)?;
+    let module = compile_request_to_iir("z80", language, &source, stem)?;
 
     // Seventh lane of the 9-architecture expansion: route through
     // `aot_core` + `z80-backend`, same per-function-loop pattern as
@@ -2618,7 +2639,7 @@ pub fn compile_file_to_intel8051_bin(
 ) -> Result<(), LangAotError> {
     let source = read_source_file(src)?;
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("lang");
-    let module = compile_request_to_iir(language, &source, stem)?;
+    let module = compile_request_to_iir("intel8051", language, &source, stem)?;
 
     // Fourth lane of the 9-architecture expansion: route through
     // `aot_core` + `intel8051-backend`, same per-function-loop pattern
@@ -2692,7 +2713,7 @@ pub fn compile_file_to_intel8086_bin(
 ) -> Result<(), LangAotError> {
     let source = read_source_file(src)?;
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("lang");
-    let module = compile_request_to_iir(language, &source, stem)?;
+    let module = compile_request_to_iir("intel8086", language, &source, stem)?;
 
     // Ninth and final lane of the 9-architecture expansion: route
     // through `aot_core` + `intel8086-backend`, same per-function-loop
@@ -2773,7 +2794,7 @@ pub fn compile_file_to_sparc_v8_bin(
 ) -> Result<(), LangAotError> {
     let source = read_source_file(src)?;
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("lang");
-    let module = compile_request_to_iir(language, &source, stem)?;
+    let module = compile_request_to_iir("sparc-v8", language, &source, stem)?;
 
     // Sixth lane of the 9-architecture expansion: route through
     // `aot_core` + `sparc-v8-backend` (which itself returns
@@ -2853,7 +2874,18 @@ pub fn compile_file_to_intel4004_bin(
 ) -> Result<(), LangAotError> {
     let source = read_source_file(src)?;
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("lang");
-    let module = compile_request_to_iir(language, &source, stem)?;
+    let mut module = compile_request_to_iir("intel4004", language, &source, stem)?;
+
+    // NIB00 N18: a port program halts in place, so `main` has to be the image
+    // entry at ROM address 0.  The 4004 lowering has no `call`, so nothing
+    // else is reachable: emit `main` alone.
+    let uses_ports = module
+        .functions
+        .iter()
+        .any(|f| f.instructions.iter().any(op_check::is_port_use));
+    if uses_ports {
+        module.functions.retain(|f| f.name == "main");
+    }
 
     // Phase 4 of the historical-arch backend migration: route
     // through `aot_core` + `intel4004-backend` instead of the
@@ -2974,7 +3006,7 @@ pub fn compile_file_to_ge225_bin(
 ) -> Result<(), LangAotError> {
     let source = read_source_file(src)?;
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("lang");
-    let module = compile_request_to_iir(language, &source, stem)?;
+    let module = compile_request_to_iir("ge225", language, &source, stem)?;
 
     // Phase 3 of the historical-arch backend migration: route
     // through `aot_core` + `ge225-backend` instead of the legacy
@@ -3078,7 +3110,7 @@ pub fn compile_file_to_ibm704_bin(
 ) -> Result<(), LangAotError> {
     let source = read_source_file(src)?;
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("lang");
-    let module = compile_request_to_iir(language, &source, stem)?;
+    let module = compile_request_to_iir("ibm704", language, &source, stem)?;
 
     // L4: route through aot_core::infer + aot_core::specialise +
     // ibm704_backend::compile_at per function, same pattern as the
@@ -3166,7 +3198,7 @@ pub fn compile_file_to_intel8080_bin(
 ) -> Result<(), LangAotError> {
     let source = read_source_file(src)?;
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("lang");
-    let module = compile_request_to_iir(language, &source, stem)?;
+    let module = compile_request_to_iir("intel8080", language, &source, stem)?;
 
     // Third lane of the 9-architecture expansion: route through
     // aot_core::infer + aot_core::specialise + intel8080_backend::compile
@@ -3202,7 +3234,7 @@ pub fn compile_file_to_linux_executable(
 ) -> Result<(), LangAotError> {
     let source = read_source_file(src)?;
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("lang");
-    let module = compile_request_to_iir(language, &source, stem)?;
+    let module = compile_request_to_iir("native", language, &source, stem)?;
     compile_iir_to_host_executable(&module, out)
 }
 
@@ -3212,6 +3244,7 @@ pub fn compile_file_to_linux_executable(
 /// first (LANG83).
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 pub fn compile_iir_to_host_executable(module: &IIRModule, out: &Path) -> Result<(), LangAotError> {
+    check_ports_for("native", module)?;
     check_module_for(Backend::native_host(), module)?;
     #[cfg(target_os = "linux")]
     twig_aot::compile_module_to_linux_executable(module, out)?;
@@ -3231,7 +3264,7 @@ pub fn compile_file_to_windows_executable(
 ) -> Result<(), LangAotError> {
     let source = read_source_file(src)?;
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("lang");
-    let module = compile_request_to_iir(language, &source, stem)?;
+    let module = compile_request_to_iir("native", language, &source, stem)?;
     compile_iir_to_host_executable(&module, out)
 }
 
@@ -3244,7 +3277,7 @@ pub fn compile_file_to_macos_executable(
 ) -> Result<(), LangAotError> {
     let source = read_source_file(src)?;
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("lang");
-    let module = compile_request_to_iir(language, &source, stem)?;
+    let module = compile_request_to_iir("native", language, &source, stem)?;
     // Always the ARM64 Mach-O path (on any Unix host), so check the AArch64
     // declaration explicitly rather than `Backend::native_host()`.
     check_module_for(Backend::Aarch64, &module)?;
@@ -3454,7 +3487,7 @@ mod tests {
         ]));
         let err = check_string_literals(&module).unwrap_err();
         assert!(format!("{err}").contains("BytesOperand"), "{err}");
-        let ok = compile_request_to_iir(Language::Twig, "(define (main) 0)", "m").expect("a Twig module");
+        let ok = compile_request_to_iir("vm", Language::Twig, "(define (main) 0)", "m").expect("a Twig module");
         assert!(check_string_literals(&ok).is_ok());
     }
 
@@ -3702,7 +3735,7 @@ mod tests {
         assert_eq!(default.release.as_deref(), Some("3.13.16"));
         for release in ["3.0a1", "3.11.17", "3.12.3", "3.13.16", "3.16.0a1"] {
             let request = LanguageRequest::parse(&format!("python@{release}")).unwrap();
-            let module = compile_request_to_iir(request, src, "p").unwrap();
+            let module = compile_request_to_iir("vm", request, src, "p").unwrap();
             assert_eq!(module.release.as_deref(), Some(release));
             assert_eq!(format!("{:?}", module.functions), format!("{:?}", default.functions));
         }
@@ -3738,7 +3771,7 @@ mod tests {
             let spelled = compile_source_to_iir_at(Language::Python, Some(release), "print 06 * 0x7L\n", "p").unwrap();
             assert_eq!(format!("{:?}", spelled.functions), format!("{:?}", default.functions), "{release}");
             let request = LanguageRequest::parse(&format!("python@{release}")).unwrap();
-            let module = compile_request_to_iir(request, "print 6 * 7\n", "p").unwrap();
+            let module = compile_request_to_iir("vm", request, "print 6 * 7\n", "p").unwrap();
             assert_eq!(module.release.as_deref(), Some(release));
             assert_eq!(format!("{:?}", module.functions), format!("{:?}", default.functions));
             let call = compile_source_to_iir_at(Language::Python, Some(release), src, "p");
@@ -3770,7 +3803,7 @@ mod tests {
         assert_eq!(default.language, "javascript");
         for edition in ["es2016", "es2021", "es2025"] {
             let request = LanguageRequest::parse(&format!("js@{edition}")).unwrap();
-            let module = compile_request_to_iir(request, src, "j").unwrap();
+            let module = compile_request_to_iir("vm", request, src, "j").unwrap();
             assert_eq!(module.release.as_deref(), Some(edition));
             // Different editions, the same program: the same IIR.
             assert_eq!(format!("{:?}", module.functions), format!("{:?}", default.functions));
@@ -3834,7 +3867,7 @@ mod tests {
         assert_eq!(default.release.as_deref(), Some("3.3.6"));
         for release in ["3.3.5", "3.3.6", "3.3.7"] {
             let request = LanguageRequest::parse(&format!("ruby@{release}")).unwrap();
-            let module = compile_request_to_iir(request, src, "r").unwrap();
+            let module = compile_request_to_iir("vm", request, src, "r").unwrap();
             assert_eq!(module.release.as_deref(), Some(release));
             assert_eq!(format!("{:?}", module.functions), format!("{:?}", default.functions));
         }

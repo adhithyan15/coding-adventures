@@ -5,6 +5,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## Unreleased - Nib port I/O built-ins (#22963)
+
+- `CIRInstr::is_pure` treats `io_in` as an effect, so dead-code elimination keeps a port read whose value is unused.
+
 ## Unreleased - narrow-width constant folding (#21512)
 
 - Fix: `CIROptimizer`'s constant folder computed integer results with plain

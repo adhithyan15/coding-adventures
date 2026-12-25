@@ -214,6 +214,88 @@ pub fn check_module_for(backend: Backend, module: &IIRModule) -> Result<(), Unsu
     }
 }
 
+// ---------------------------------------------------------------------------
+// NIB00 N18: targets without I/O ports
+// ---------------------------------------------------------------------------
+
+/// The only `lang-aot` code-generation target that lowers port operations.
+pub(crate) const PORT_TARGET: &str = "intel4004";
+
+/// A module uses port I/O and the target has no ports (NIB00 N18).
+///
+/// The message starts with the stable id `target.<name>.no-ports`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PortsUnsupported {
+    /// The refusing target, as in `target.<name>`.
+    pub target: String,
+    /// The function that uses a port.
+    pub function: String,
+    /// The IIR operation: `io_in` or `io_out`.
+    pub op: String,
+}
+
+impl fmt::Display for PortsUnsupported {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let reason = if self.target == "ingot4" {
+            "Ingot-4 (PF46) has 21 opcodes and no I/O instruction (no WRR, RDR or WMP)"
+        } else {
+            "this target has no I/O ports; port programs run with --emit=intel4004"
+        };
+        write!(
+            f,
+            "target.{}.no-ports: function `{}` uses port I/O (`{}`): {reason}",
+            self.target, self.function, self.op
+        )
+    }
+}
+
+impl std::error::Error for PortsUnsupported {}
+
+/// Refuse a module that uses port I/O unless `target` has ports.
+///
+/// A port operation is an `io_in`, or a *two*-operand `io_out` (port, value).
+/// The one-operand `io_out` is `print` (see #22959) and is left alone.  Without
+/// this check, a print-only backend would print the port number.
+///
+/// ```
+/// use interpreter_ir::{IIRFunction, IIRInstr, IIRModule, Operand};
+/// use lang_aot::check_ports_for;
+///
+/// let main = IIRFunction::new("main", vec![], "void", vec![
+///     IIRInstr::new("io_in", Some("v".into()), vec![Operand::Int(0)], "u4"),
+///     IIRInstr::new("ret_void", None, vec![], "void"),
+/// ]);
+/// let mut module = IIRModule::new("m", "nib");
+/// module.add_or_replace(main);
+///
+/// assert!(check_ports_for("intel4004", &module).is_ok());
+/// let err = check_ports_for("ingot4", &module).unwrap_err();
+/// assert!(err.to_string().starts_with("target.ingot4.no-ports: "));
+/// ```
+///
+/// # Errors
+///
+/// [`PortsUnsupported`] naming the first port use.
+pub fn check_ports_for(target: &str, module: &IIRModule) -> Result<(), PortsUnsupported> {
+    if target == PORT_TARGET {
+        return Ok(());
+    }
+    for func in &module.functions {
+        if let Some(instr) = func.instructions.iter().find(|i| is_port_use(i)) {
+            return Err(PortsUnsupported {
+                target: target.to_string(),
+                function: func.name.clone(),
+                op: instr.op.clone(),
+            });
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn is_port_use(instr: &interpreter_ir::IIRInstr) -> bool {
+    instr.op == "io_in" || (instr.op == "io_out" && instr.srcs.len() != 1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

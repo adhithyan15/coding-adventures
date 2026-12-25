@@ -20,3 +20,7 @@ No IR knowledge.  No `jit-core` dependency.
 
 - [`intel4004-backend`](../intel4004-backend) — Phase 4 of the migration
 - [`HISTORICAL-ARCH-BACKEND-MIGRATION.md`](../../../specs/HISTORICAL-ARCH-BACKEND-MIGRATION.md) — phase plan (`iir-to-intel4004`, the deprecated predecessor, was removed once the migration completed)
+
+## Port I/O (NIB00 N18)
+
+`encode_wmp`, `encode_wrr` and `encode_rdr` encode the three port instructions.

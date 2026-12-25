@@ -1,5 +1,9 @@
 # Changelog — intel4004-encoder
 
+## Unreleased - Nib port I/O built-ins (#22963)
+
+- Add `encode_wmp`, `encode_wrr`, `encode_rdr` and their opcode constants.
+
 ## [Unreleased]
 
 ### Added
