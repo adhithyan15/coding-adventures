@@ -326,6 +326,14 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: true,
   },
   {
+    // Sharded with the #22950 entry-dispatch fix, so that JIT work in flight
+    // adds separate shard files instead of colliding on one "newest first"
+    // insertion point.
+    path: "code/packages/rust/jit-core/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
     // The first BULLET plan, and the worst remaining live conflict generator:
     // 62 close touches of 110 over 21 days. Exactly one `##` heading over 323
     // top-level entries, so heading-splitting would emit a single shard holding
