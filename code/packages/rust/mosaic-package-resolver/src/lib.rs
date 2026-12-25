@@ -108,7 +108,8 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use mosaic_package_manifest::{MosaicPackage, Version, VersionReq};
 use moslayout_compiler::{LayoutDef, LayoutNode, LayoutProp, LayoutPropValue};
@@ -302,8 +303,8 @@ impl std::fmt::Display for VersionMismatch {
             self.requirement.range(),
             self.dependency,
             self.found,
-            self.found_at.display(),
-            self.dependent_manifest.display()
+            ShownPath(&self.found_at),
+            ShownPath(&self.dependent_manifest)
         )
     }
 }
@@ -343,7 +344,7 @@ impl std::fmt::Display for UndeclaredPackageReference {
             self.package,
             self.package,
             self.found_version.as_deref().unwrap_or("<version>"),
-            self.manifest_path.display()
+            ShownPath(&self.manifest_path)
         )
     }
 }
@@ -442,7 +443,8 @@ impl std::fmt::Display for ResolveError {
             Self::BadDependencyManifest { package, error } => {
                 write!(
                     f,
-                    "dependency `{package}` has a malformed manifest: {error}"
+                    "dependency `{package}` has a malformed manifest: {}",
+                    Shown(&bounded_detail(error.to_string()))
                 )
             }
             Self::VersionMismatch(mismatch) => write!(f, "{mismatch}"),
@@ -456,7 +458,7 @@ impl std::fmt::Display for ResolveError {
                     "component `{component}` is exported by both `{package_a}` and `{package_b}`"
                 )
             }
-            Self::Io(e) => write!(f, "io error: {e}"),
+            Self::Io(e) => write!(f, "io error: {}", Shown(e)),
         }
     }
 }
@@ -693,7 +695,12 @@ pub enum LayoutResolveError {
     ComponentNotExported {
         package: String,
         component: String,
+        /// The first [`MAX_LISTED_EXPORTS`] exports, each cut to 128 bytes:
+        /// a manifest can list ~20,000, and every failure holds its own copy
+        /// (#22354).
         available: Vec<String>,
+        /// How many components the package exports in all.
+        exported: usize,
     },
     ComponentSourceMissing {
         package: String,
@@ -703,6 +710,11 @@ pub enum LayoutResolveError {
     CircularPackageReference {
         cycle: Vec<(String, String)>,
     },
+    /// Resolution would exceed its [`ResolveBudget`] (UI34 §5.1.1, #22272).
+    /// Fatal: never collected into [`Self::Multiple`], because the work
+    /// past the limit is what the budget exists to prevent. Boxed, as in
+    /// [`Self::VersionMismatch`].
+    BudgetExceeded(Box<BudgetExceeded>),
     InlineChildrenNotAccepted {
         package: String,
         component: String,
@@ -840,6 +852,577 @@ pub enum LayoutResolveError {
 /// help anyone, and the rest are only counted.
 pub const MAX_REPORTED_ERRORS: usize = 100;
 
+// ---------------------------------------------------------------------------
+// Composition budget (UI34 §5.1.1, #22272)
+// ---------------------------------------------------------------------------
+
+/// Limits on what resolving one layout may produce.
+///
+/// The parser caps each file's nesting, but inlining *composes* files. A
+/// dependency made of individually legal files could compose without bound:
+///
+/// | shape                                    | without a budget            |
+/// |------------------------------------------|-----------------------------|
+/// | 201 components × 40 nested `Column`s     | ~8,040 levels: stack overflow, the process aborts |
+/// | n components each mounting the next twice | 2^(n+1) − 1 nodes: n = 20 took 50 s, n ≈ 30 ran out of memory |
+///
+/// One budget is spent by both walks of a resolution (the required-binding
+/// check and the inlining), so the limits hold for the whole artefact, not
+/// per file or per pass.
+///
+/// | limit            | default | real need, measured 2026-12-21     |
+/// |------------------|---------|------------------------------------|
+/// | `max_depth`      | 64      | 20: TaskApp, the deepest real app  |
+/// | `max_nodes`      | 100,000 | 435: TaskApp, the largest          |
+/// | `max_components` | 1,024   | under 30 distinct components       |
+/// | `max_bytes`      | 8 MiB   | 22 KB: EngramApp, the largest      |
+/// | `max_read_bytes` | 16 MiB  | 544 KB: every Mosaic source in the repository (2026-12-22) |
+///
+/// The depth limit is a stack bound, for this crate and for every consumer
+/// of the tree it returns. It bounds two things, because a component can be
+/// inlined without adding depth (an alias, `layout A { B }`, or content
+/// forwarded to another component as its children):
+///
+/// - the composed tree's depth, checked *before* a walk recurses into a
+///   level, and before a substitution builds a subtree that would pass it;
+/// - the mount chain, the components inlined one inside another, checked
+///   before a walk descends into one more.
+///
+/// So each walk recurses at most `max_depth` levels plus `max_depth` links,
+/// whatever the input, and no subtree past the limit is ever built. The
+/// limit is
+/// sized for a 1 MB stack (the Windows main-thread default) in an
+/// unoptimised build, where frames are largest:
+///
+/// - this resolver: about 1.2 KB per level, so 64 levels use about 80 KB
+///   (`tests/budget.rs` runs the deepest legal chain on a 1 MB thread);
+/// - `mosaic-emit-html`, which recurses over the result: about 8–10 KB per
+///   level. It overflowed 1 MB between 96 and 128 levels, which ruled out 128.
+///   Its own test emits a tree of this depth on a 1 MB thread.
+///
+/// The byte limit bounds what the nodes *carry*, which the node limit does
+/// not (#22352). Substitution copies a bound value into every reader and
+/// pastes a bound expression into every place it is read, so a chain of
+/// seven components, each reading its slot ten times in one expression,
+/// built 152 MB in a tree of seven nodes. Each mount is charged the text it
+/// writes (see [`node_bytes`]): its callee's layout, before it is copied,
+/// and then what binding adds, before each value is copied in. The byte
+/// limit is also why an expression that substitution makes deeper is held
+/// to `max_depth` brackets (see [`Growth`]): the same chain, adding one
+/// bracket per link instead of ten copies, stays small but nests past what
+/// a recursive expression parser downstream can hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResolveBudget {
+    /// Deepest node of the composed output tree (the root is depth 1), and
+    /// the longest mount chain: components inlined one inside another.
+    pub max_depth: usize,
+    /// Nodes in the composed output tree.
+    pub max_nodes: usize,
+    /// Distinct `(package, component)` pairs loaded or attempted, and the
+    /// most distinct components one layout may mount.
+    pub max_components: usize,
+    /// Bytes of text all the mounts of one resolution write: tags, part
+    /// names, prop names and prop values (see [`node_bytes`]).
+    pub max_bytes: usize,
+    /// Bytes of package files one resolver reads, over all its
+    /// resolutions: manifests, `.mil` and `.mll` (#22377). Each file is
+    /// read and compiled at most once, and charged before it is compiled.
+    /// Each file is capped on its own, but compiling costs about 1.2 s per
+    /// MiB in a release build, and nothing capped the total.
+    pub max_read_bytes: usize,
+}
+
+impl ResolveBudget {
+    /// The defaults (see the table on [`ResolveBudget`]).
+    pub const DEFAULT: Self = Self {
+        max_depth: 64,
+        max_nodes: 100_000,
+        max_components: 1_024,
+        max_bytes: 8 << 20,
+        max_read_bytes: 16 << 20,
+    };
+}
+
+impl Default for ResolveBudget {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+/// Which [`ResolveBudget`] limit was exceeded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BudgetLimit {
+    Depth,
+    Nodes,
+    Components,
+    Bytes,
+    /// [`ResolveBudget::max_read_bytes`]: the file that would pass it is
+    /// refused before it is compiled.
+    Reads,
+}
+
+impl std::fmt::Display for BudgetLimit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Depth => "depth",
+            Self::Nodes => "node",
+            Self::Components => "component",
+            Self::Bytes => "byte",
+            Self::Reads => "read",
+        })
+    }
+}
+
+impl From<BudgetExceeded> for LayoutResolveError {
+    fn from(exceeded: BudgetExceeded) -> Self {
+        Self::BudgetExceeded(Box::new(exceeded))
+    }
+}
+
+/// The payload of [`LayoutResolveError::BudgetExceeded`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BudgetExceeded {
+    pub limit: BudgetLimit,
+    /// The limit's value, which the layout would have passed.
+    pub max: usize,
+    /// The components mounted, outermost first, on the way to the node that
+    /// passed the limit. Empty when the consumer's own layout passed it.
+    pub mount_chain: Vec<(String, String)>,
+}
+
+/// At most this many mount-chain entries are printed, half from each end.
+/// The chain can be `max_depth` long, and a diagnostic must stay readable.
+const MAX_PRINTED_CHAIN: usize = 16;
+
+/// `pkg::P::A > pkg::P::B > …`, at most [`MAX_PRINTED_CHAIN`] entries, half
+/// from each end, so a diagnostic stays one readable line however long the
+/// chain it describes.
+fn print_chain(chain: &[(String, String)]) -> String {
+    let name = |(pkg, comp): &(String, String)| format!("pkg::{pkg}::{comp}");
+    let join = |part: &[(String, String)]| part.iter().map(name).collect::<Vec<_>>().join(" > ");
+    if chain.len() <= MAX_PRINTED_CHAIN {
+        return join(chain);
+    }
+    let half = MAX_PRINTED_CHAIN / 2;
+    format!(
+        "{} > … {} more … > {}",
+        join(&chain[..half]),
+        chain.len() - 2 * half,
+        join(&chain[chain.len() - half..])
+    )
+}
+
+impl std::fmt::Display for BudgetExceeded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "resolving the layout exceeded its {} budget of {}",
+            self.limit, self.max
+        )?;
+        if self.mount_chain.is_empty() {
+            return f.write_str(" in the consumer's own layout");
+        }
+        let shown = print_chain(&self.mount_chain);
+        write!(
+            f,
+            "; mount chain: {shown}. A component in this chain nests or repeats \
+             without bound; if the layout is trusted and really this large, \
+             raise the limit with `LayoutPackageResolver::with_budget`"
+        )
+    }
+}
+
+/// What one resolution has spent of its [`ResolveBudget`]. Created once per
+/// [`LayoutPackageResolver::resolve`] and handed from the binding check to
+/// the inlining walk, so both draw on the same counters.
+struct Spent {
+    budget: ResolveBudget,
+    /// Output nodes produced so far (inlining walk).
+    nodes: usize,
+    /// Distinct components loaded so far (both walks).
+    components: HashSet<(String, String)>,
+    /// Bytes of text the mounts so far have written (inlining walk).
+    bytes: usize,
+}
+
+impl Spent {
+    fn new(budget: ResolveBudget) -> Self {
+        Self {
+            budget,
+            nodes: 0,
+            components: HashSet::new(),
+            bytes: 0,
+        }
+    }
+
+    fn exceeded(limit: BudgetLimit, max: usize, chain: &[(String, String)]) -> LayoutResolveError {
+        LayoutResolveError::BudgetExceeded(Box::new(BudgetExceeded {
+            limit,
+            max,
+            mount_chain: chain.to_vec(),
+        }))
+    }
+
+    /// May a walk visit a node at `depth`? Checked before recursing, so
+    /// the walk's own stack is bounded by the limit.
+    fn depth(&self, depth: usize, chain: &[(String, String)]) -> Result<(), LayoutResolveError> {
+        if depth > self.budget.max_depth {
+            return Err(Self::exceeded(
+                BudgetLimit::Depth,
+                self.budget.max_depth,
+                chain,
+            ));
+        }
+        Ok(())
+    }
+
+    /// May one more component be inlined inside those of `chain`, which
+    /// already holds it? The mount chain is held to `max_depth` as well as
+    /// the tree, because a component need not add depth: an alias
+    /// (`layout A { B }`) adds none, so a chain of 1,000 aliases is one
+    /// node deep, and every walk here recurses once per link.
+    fn chain(&self, chain: &[(String, String)]) -> Result<(), LayoutResolveError> {
+        if chain.len() > self.budget.max_depth {
+            return Err(Self::exceeded(
+                BudgetLimit::Depth,
+                self.budget.max_depth,
+                chain,
+            ));
+        }
+        Ok(())
+    }
+
+    /// May the node at `depth`, already counted, gain a subtree `height`
+    /// levels tall holding `nodes` more nodes? Asked before a substitution
+    /// builds that subtree (see [`Shape`]), so a refused one is never built.
+    ///
+    /// Both are lower bounds on what the subtree finally holds: inlining
+    /// only ever replaces a node with at least one node, so the walk that
+    /// follows would refuse the same tree, later and after building it.
+    fn room(
+        &self,
+        depth: usize,
+        height: usize,
+        nodes: usize,
+        chain: &[(String, String)],
+    ) -> Result<(), LayoutResolveError> {
+        self.depth(depth.saturating_add(height), chain)?;
+        if self.nodes.saturating_add(nodes) > self.budget.max_nodes {
+            return Err(Self::exceeded(
+                BudgetLimit::Nodes,
+                self.budget.max_nodes,
+                chain,
+            ));
+        }
+        Ok(())
+    }
+
+    /// May a mount copy a callee of `size` bytes? Asked before the copy.
+    fn bytes(&self, size: usize, chain: &[(String, String)]) -> Result<(), LayoutResolveError> {
+        if self.bytes.saturating_add(size) > self.budget.max_bytes {
+            return Err(self.overran(Overrun::Bytes, chain));
+        }
+        Ok(())
+    }
+
+    /// What the rest of the byte budget allows one mount to write.
+    fn growth(&self) -> Growth {
+        Growth {
+            size: 0,
+            limit: self.budget.max_bytes.saturating_sub(self.bytes),
+            max_depth: self.budget.max_depth,
+        }
+    }
+
+    /// The error for a [`Growth`] that would have passed its limit.
+    fn overran(&self, overrun: Overrun, chain: &[(String, String)]) -> LayoutResolveError {
+        match overrun {
+            Overrun::Bytes => Self::exceeded(BudgetLimit::Bytes, self.budget.max_bytes, chain),
+            Overrun::Depth => Self::exceeded(BudgetLimit::Depth, self.budget.max_depth, chain),
+        }
+    }
+
+    /// Count one more output node.
+    fn node(&mut self, chain: &[(String, String)]) -> Result<(), LayoutResolveError> {
+        self.nodes += 1;
+        if self.nodes > self.budget.max_nodes {
+            return Err(Self::exceeded(
+                BudgetLimit::Nodes,
+                self.budget.max_nodes,
+                chain,
+            ));
+        }
+        Ok(())
+    }
+
+    /// Count `pkg::comp` if it has not been loaded before in this resolution.
+    fn component(
+        &mut self,
+        pkg: &str,
+        comp: &str,
+        chain: &[(String, String)],
+    ) -> Result<(), LayoutResolveError> {
+        if self.components.insert((pkg.to_string(), comp.to_string()))
+            && self.components.len() > self.budget.max_components
+        {
+            return Err(Self::exceeded(
+                BudgetLimit::Components,
+                self.budget.max_components,
+                chain,
+            ));
+        }
+        Ok(())
+    }
+}
+
+// ---------------------------------------------------------------------------
+// What an error may hold and print (#22354)
+// ---------------------------------------------------------------------------
+//
+// An error is built from what a package supplies: its export list, its
+// compiler's messages, its manifest, the names of its files. A package is
+// untrusted input, so an error holds a bounded amount of it, and prints it
+// escaped:
+//
+//   supplied                      held                      printed
+//   ────────────────────────────  ────────────────────────  ─────────────────
+//   20,000 exports                the first 8, and a count  `{:?}` (escaped)
+//   a 50 MB compiler dump         4 KiB and the bytes cut   control/bidi escaped
+//   a path named `x<ESC>[2J\n…`   as is                     `x\u{1b}[2J\u{a}…`
+//
+// Escaping (CWE-150): a terminal acts on ESC sequences, a newline forges a
+// new log line, and U+202E reverses the text after it. Each such character
+// is printed as `\u{…}`, so a reader still sees exactly what the name holds.
+
+/// The most exports a [`LayoutResolveError::ComponentNotExported`] lists.
+pub const MAX_LISTED_EXPORTS: usize = 8;
+
+/// The most bytes of a package's text one error detail holds (a compiler's
+/// messages, a manifest error), before the `… (N bytes omitted)` marker.
+pub const MAX_ERROR_DETAIL_BYTES: usize = 4096;
+
+/// The most bytes of one listed export name, before its `…`.
+const MAX_LISTED_NAME_BYTES: usize = 128;
+
+/// The longest prefix of `text` of at most `max` bytes that ends on a
+/// character boundary.
+/// The most bytes of any one name an error holds: a package, component,
+/// consumer, slot or identifier, a call-site segment, or an entry of a cycle
+/// or a mount chain (#22376). Names come from package and consumer text: a
+/// tag can name a 300 KB package, a `.mil` can declare a 500 KB slot. A
+/// longer name keeps its first 96 bytes and its length, as
+/// `prefix… (N bytes)`, which is at most this long.
+pub const MAX_ERROR_NAME_BYTES: usize = 128;
+
+/// The most segments of a call-site path an error holds: the last ones,
+/// which end at the call site itself, after `… N more >` (#22376). A path
+/// is as long as the tree is deep, and 100 errors under a 720 KB path
+/// printed 72 MB.
+pub const MAX_CALL_SITE_SEGMENTS: usize = 8;
+
+/// How much of a name past [`MAX_ERROR_NAME_BYTES`] is kept: room for the
+/// `… (N bytes)` that follows, for any `N` a `usize` holds.
+const KEPT_NAME_BYTES: usize = 96;
+
+/// `name`, or its first [`KEPT_NAME_BYTES`] and its length when it is
+/// longer than [`MAX_ERROR_NAME_BYTES`].
+///
+/// ```text
+/// name length   kept
+/// ≤ 128         the whole name
+/// 129           the first 96 bytes + "… (129 bytes)"
+/// 500,001       the first 96 bytes + "… (500001 bytes)"
+/// ```
+fn bounded_name(name: &str) -> String {
+    if name.len() <= MAX_ERROR_NAME_BYTES {
+        return name.to_string();
+    }
+    format!("{}… ({} bytes)", prefix(name, KEPT_NAME_BYTES), name.len())
+}
+
+/// Cut `name` in place to [`bounded_name`].
+fn bound_name(name: &mut String) {
+    if name.len() > MAX_ERROR_NAME_BYTES {
+        *name = bounded_name(name);
+    }
+}
+
+/// The call site at `path`: its last [`MAX_CALL_SITE_SEGMENTS`] segments,
+/// each a [`bounded_name`], joined by ` > `, after `… N more > ` when some
+/// were left out. Built from the segments, so a long path is never joined.
+fn call_site(path: &[String]) -> String {
+    let skipped = path.len().saturating_sub(MAX_CALL_SITE_SEGMENTS);
+    let kept = path[skipped..]
+        .iter()
+        .map(|segment| bounded_name(segment))
+        .collect::<Vec<_>>()
+        .join(" > ");
+    if skipped == 0 {
+        kept
+    } else {
+        format!("… {skipped} more > {kept}")
+    }
+}
+
+impl LayoutResolveError {
+    /// Cut every name this error holds to [`MAX_ERROR_NAME_BYTES`]
+    /// (#22376). Applied when an error is recorded and to every error a
+    /// resolution returns, so whatever path built it, what leaves the
+    /// resolver is bounded. Call sites are built bounded ([`call_site`]);
+    /// details, export lists and quoted expressions have their own caps.
+    fn bound_names(&mut self) {
+        use LayoutResolveError as E;
+        let pair = |(pkg, comp): &mut (String, String)| {
+            bound_name(pkg);
+            bound_name(comp);
+        };
+        match self {
+            E::PackageNotFound { package } | E::ManifestParseError { package, .. } => {
+                bound_name(package)
+            }
+            E::ComponentNotExported {
+                package, component, ..
+            }
+            | E::ComponentSourceMissing {
+                package, component, ..
+            }
+            | E::InlineChildrenNotAccepted {
+                package, component, ..
+            }
+            | E::NestedCompileError {
+                package, component, ..
+            }
+            | E::IoError {
+                package, component, ..
+            }
+            | E::SymlinkEscape {
+                package, component, ..
+            } => {
+                bound_name(package);
+                bound_name(component);
+            }
+            E::CircularPackageReference { cycle } => cycle.iter_mut().for_each(pair),
+            E::BudgetExceeded(exceeded) => exceeded.mount_chain.iter_mut().for_each(pair),
+            E::SlotBindingMissing {
+                consumer,
+                package,
+                component,
+                slot,
+                ..
+            } => {
+                bound_name(consumer);
+                bound_name(package);
+                bound_name(component);
+                bound_name(slot);
+            }
+            E::UndeclaredPackageReference(reference) => {
+                bound_name(&mut reference.consumer);
+                bound_name(&mut reference.package);
+                bound_name(&mut reference.component);
+            }
+            E::UndeclaredExpressionIdentifier {
+                package,
+                component,
+                identifier,
+                ..
+            } => {
+                bound_name(package);
+                bound_name(component);
+                bound_name(identifier);
+            }
+            E::ChildMountSlotReferenced {
+                package,
+                component,
+                slot,
+            } => {
+                bound_name(package);
+                bound_name(component);
+                bound_name(slot);
+            }
+            E::Multiple { errors, .. } => errors.iter_mut().for_each(Self::bound_names),
+            E::VersionMismatch(mismatch) => {
+                bound_name(&mut mismatch.dependent);
+                bound_name(&mut mismatch.dependency);
+            }
+        }
+    }
+
+    /// This error with [`Self::bound_names`] applied.
+    fn bounded(mut self) -> Self {
+        self.bound_names();
+        self
+    }
+}
+
+fn prefix(text: &str, max: usize) -> &str {
+    if text.len() <= max {
+        return text;
+    }
+    let mut end = max;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+/// `detail`, cut to [`MAX_ERROR_DETAIL_BYTES`] with a note of what was cut.
+fn bounded_detail(detail: String) -> String {
+    if detail.len() <= MAX_ERROR_DETAIL_BYTES {
+        return detail;
+    }
+    let kept = prefix(&detail, MAX_ERROR_DETAIL_BYTES);
+    format!("{kept}… ({} bytes omitted)", detail.len() - kept.len())
+}
+
+/// The first [`MAX_LISTED_EXPORTS`] of `exports`, each cut to
+/// [`MAX_LISTED_NAME_BYTES`].
+fn listed_exports(exports: &[String]) -> Vec<String> {
+    exports
+        .iter()
+        .take(MAX_LISTED_EXPORTS)
+        .map(|name| match prefix(name, MAX_LISTED_NAME_BYTES) {
+            whole if whole.len() == name.len() => name.clone(),
+            cut => format!("{cut}…"),
+        })
+        .collect()
+}
+
+/// Text a package supplied, printed with control and bidi characters
+/// escaped as `\u{…}`.
+struct Shown<'a>(&'a str);
+
+impl std::fmt::Display for Shown<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use std::fmt::Write;
+        for c in self.0.chars() {
+            if c.is_control() || is_bidi_control(c) {
+                write!(f, "{}", c.escape_unicode())?;
+            } else {
+                f.write_char(c)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A path, printed as [`Shown`] text (lossily, if it is not UTF-8).
+struct ShownPath<'a>(&'a Path);
+
+impl std::fmt::Display for ShownPath<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", Shown(&self.0.to_string_lossy()))
+    }
+}
+
+/// The Unicode bidirectional formatting characters (UAX #9), which reorder
+/// the text around them when displayed (CVE-2021-42574, "Trojan Source").
+fn is_bidi_control(c: char) -> bool {
+    matches!(
+        c,
+        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+    )
+}
+
 impl std::fmt::Display for LayoutResolveError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -850,10 +1433,17 @@ impl std::fmt::Display for LayoutResolveError {
                 package,
                 component,
                 available,
-            } => write!(
-                f,
-                "package `{package}` does not export `{component}`; available exports: {available:?}"
-            ),
+                exported,
+            } => {
+                write!(f, "package `{package}` does not export `{component}`; ")?;
+                // `{:?}` escapes what a name holds; manifest validation
+                // already allows only PascalCase.
+                if *exported > available.len() {
+                    write!(f, "{exported} exports, the first {}: {available:?}", available.len())
+                } else {
+                    write!(f, "available exports: {available:?}")
+                }
+            }
             Self::ComponentSourceMissing {
                 package,
                 component,
@@ -861,11 +1451,12 @@ impl std::fmt::Display for LayoutResolveError {
             } => write!(
                 f,
                 "package `{package}` component `{component}` is missing {}",
-                file.display()
+                ShownPath(file)
             ),
             Self::CircularPackageReference { cycle } => {
-                write!(f, "circular package reference: {cycle:?}")
+                write!(f, "circular package reference: {}", print_chain(cycle))
             }
+            Self::BudgetExceeded(exceeded) => write!(f, "{exceeded}"),
             Self::InlineChildrenNotAccepted {
                 package,
                 component,
@@ -880,8 +1471,9 @@ impl std::fmt::Display for LayoutResolveError {
                 detail,
             } => write!(
                 f,
-                "package `{package}` manifest {} could not be parsed: {detail}",
-                path.display()
+                "package `{package}` manifest {} could not be parsed: {}",
+                ShownPath(path),
+                Shown(detail)
             ),
             Self::NestedCompileError {
                 package,
@@ -889,7 +1481,8 @@ impl std::fmt::Display for LayoutResolveError {
                 detail,
             } => write!(
                 f,
-                "package `{package}` component `{component}` failed to compile: {detail}"
+                "package `{package}` component `{component}` failed to compile: {}",
+                Shown(detail)
             ),
             Self::IoError {
                 package,
@@ -898,8 +1491,9 @@ impl std::fmt::Display for LayoutResolveError {
                 detail,
             } => write!(
                 f,
-                "io error while resolving `{package}`/`{component}` at {}: {detail}",
-                path.display()
+                "io error while resolving `{package}`/`{component}` at {}: {}",
+                ShownPath(path),
+                Shown(detail)
             ),
             Self::SymlinkEscape {
                 package,
@@ -909,8 +1503,8 @@ impl std::fmt::Display for LayoutResolveError {
             } => write!(
                 f,
                 "package `{package}` component `{component}` source {} resolves outside the package root at {}",
-                attempted.display(),
-                canonical.display()
+                ShownPath(attempted),
+                ShownPath(canonical)
             ),
             Self::SlotBindingMissing {
                 consumer,
@@ -941,7 +1535,8 @@ impl std::fmt::Display for LayoutResolveError {
                 expression,
             } => write!(
                 f,
-                "package `{package}` component `{component}` uses `{identifier}` in the expression `{expression}`, but `{identifier}` is neither a slot declared in {component}.mil nor a `For` binding in scope; declare the slot, or use a name that is one"
+                "package `{package}` component `{component}` uses `{identifier}` in the expression `{}`, but `{identifier}` is neither a slot declared in {component}.mil nor a `For` binding in scope; declare the slot, or use a name that is one",
+                Shown(expression)
             ),
             Self::ChildMountSlotReferenced {
                 package,
@@ -980,15 +1575,34 @@ impl std::error::Error for LayoutResolveError {}
 /// layout tree containing no qualified tags.
 pub struct LayoutPackageResolver {
     search_paths: Vec<PathBuf>,
-    cache: Mutex<HashMap<(String, String), ResolvedComponent>>,
+    /// Components loaded so far. Shared, not cloned, on every lookup: a
+    /// mount is charged a callee's size before it copies it (#22353).
+    cache: Mutex<HashMap<(String, String), Arc<ResolvedComponent>>>,
     /// Components that failed to load, and why.
     failed: Mutex<HashMap<(String, String), LayoutResolveError>>,
-    /// Interfaces (`.mil` slots) loaded for `check_callee_scope`.
-    interfaces: Mutex<HashMap<(String, String), Option<Interface>>>,
-    /// Package name → the directory `locate_package` found it in. Every
-    /// lookup otherwise re-scans and re-parses every manifest on the search
-    /// path, and version checks add one lookup per declared dependency.
-    located: Mutex<HashMap<String, PathBuf>>,
+    /// Each component's compiled `.mil`, or why it could not be compiled:
+    /// its interface for `check_callee_scope` and the binding check, and
+    /// the descriptor its `.mll` is validated against. Compiled once per
+    /// resolver; the interface load and the component load each compiled it
+    /// (#22377). Shared, not cloned, by every layout that mounts the
+    /// component (#22374).
+    models: Mutex<ModelCache>,
+    /// Bytes of package files read so far, against
+    /// [`ResolveBudget::max_read_bytes`].
+    read: AtomicUsize,
+    /// Every package on the search path, by name, read on the first lookup.
+    /// A miss is a lookup too: before, each one rescanned the whole path,
+    /// and each declared dependency is a lookup (#22355). The path is read
+    /// once per resolver, so one build sees one consistent set of packages.
+    index: OnceLock<SearchIndex>,
+    /// Every manifest read so far, by path: parsed once per resolver, not
+    /// once per mount. Failures are kept too, so a broken manifest on the
+    /// search path is read once however many lookups pass it.
+    manifests: Mutex<HashMap<PathBuf, Result<Arc<MosaicPackage>, ManifestFailure>>>,
+    /// Each package's exports as a set, built once per resolver. Every
+    /// mount asks whether a tag is one; a list copied and scanned per mount
+    /// and per node made 20,000 exports cost 176× an empty list (#22353).
+    exports: Mutex<HashMap<String, Exports>>,
     /// Packages whose own `[dependencies]` have already been checked, so a
     /// package inlined from many times is checked once.
     checked: Mutex<HashSet<String>>,
@@ -998,6 +1612,8 @@ pub struct LayoutPackageResolver {
     /// references inside package components are checked regardless, against
     /// each package's own manifest.
     consumer: Option<DeclaredDependencies>,
+    /// The limits every resolution spends against ([`Self::with_budget`]).
+    budget: ResolveBudget,
 }
 
 /// What one manifest lets its layouts reference: the package itself and
@@ -1037,8 +1653,60 @@ impl DeclaredDependencies {
     }
 }
 
-/// A component's declared slots, as its `.mil` lists them.
-type Interface = Vec<mosmodel_compiler::SlotDecl>;
+/// Each `(package, component)`'s interface, or `None` when it could not
+/// be loaded.
+type ModelCache = HashMap<(String, String), Result<Arc<Model>, LayoutResolveError>>;
+
+/// What a component's `.mil` compiles to, as the resolver keeps it.
+struct Model {
+    interface: Arc<Interface>,
+    /// The names of its emits: a call site may bind them too.
+    emits: Vec<String>,
+    /// The interface descriptor its `.mll` is validated against.
+    descriptor_json: String,
+}
+
+/// A component's declared slots, as its `.mil` lists them, read once into
+/// the shape every question about them needs (#22374).
+///
+/// A call site asks "is `word` a value of the `one-of` slot `prop`?" for
+/// each bare word it writes, and a mount asks which `one-of` slots its
+/// props bind. Scanning the slot list for each question made both
+/// O(slots) per word or mount, and a `.mil` can declare 35,000 slots. So
+/// each `one-of` slot's values are kept as a set, by slot name, with the
+/// slot's position so a mount can still visit them in declaration order.
+struct Interface {
+    /// Every slot, in declaration order. A `one-of` slot's values are moved
+    /// out into `one_of`, so its type here is `OneOf` with no values: what
+    /// reads `slots` needs only each slot's name and type class, and keeping
+    /// both copies cost 35 MB more per 1 MB `.mil` (#22374 review).
+    slots: Vec<mosmodel_compiler::SlotDecl>,
+    /// Each `one-of` slot's position in `slots` and its values.
+    one_of: HashMap<String, (usize, HashSet<String>)>,
+}
+
+impl Interface {
+    fn new(mut slots: Vec<mosmodel_compiler::SlotDecl>) -> Self {
+        let mut one_of = HashMap::new();
+        for (index, slot) in slots.iter_mut().enumerate() {
+            if let mosmodel_compiler::SlotType::OneOf(values) = &mut slot.r#type {
+                // Slot names are unique (mosmodel rejects a duplicate), so
+                // no entry replaces another.
+                let values: HashSet<String> = std::mem::take(values).into_iter().collect();
+                one_of.insert(slot.name.clone(), (index, values));
+            }
+        }
+        Self { slots, one_of }
+    }
+
+    /// Whether `word` is one of the values the `one-of` slot `prop`
+    /// declares. False when `prop` is not a `one-of` slot.
+    fn is_one_of_value(&self, prop: &str, word: &str) -> bool {
+        self.one_of
+            .get(prop)
+            .is_some_and(|(_, values)| values.contains(word))
+    }
+}
 
 /// One part renamed because its component was mounted more than once
 /// (UI34 §5 step 4). `from` is the authored name, `to` the name it has in
@@ -1055,24 +1723,67 @@ pub struct PartRename {
 /// detection), how many times each `(P, C)` has been mounted so far, and the
 /// renames made.
 struct ResolveState {
+    /// The budget, carried over from the binding check.
+    spent: Spent,
     visiting: Vec<(String, String)>,
     mounts: HashMap<(String, String), usize>,
     renames: Vec<PartRename>,
 }
 
-#[derive(Clone)]
+/// The packages on a resolver's search path (see
+/// [`LayoutPackageResolver::scan_search_path`]).
+#[derive(Default)]
+struct SearchIndex {
+    /// Package name → its directory: the first to declare the name, in
+    /// search-path order.
+    by_name: HashMap<String, PathBuf>,
+    /// The first manifest refused unread, and why: it might have been the
+    /// package a failed lookup wanted.
+    refused: Option<(PathBuf, String)>,
+    /// Set when reading the manifests took the resolver past
+    /// `max_read_bytes`; the scan stopped there, so a package it did not
+    /// reach is reported as this, not as missing (#22377).
+    over_budget: Option<BudgetExceeded>,
+}
+
+/// A package's `[components].exports`, as a set shared by every lookup.
+type Exports = Arc<HashSet<String>>;
+
+/// Where a substitution lands, for its budget check: the depth of the
+/// node it replaces, what has been spent, and the mount chain to report.
+struct Fit<'a> {
+    depth: usize,
+    spent: &'a mut Spent,
+    chain: &'a [(String, String)],
+}
+
 struct ResolvedComponent {
     layout: LayoutDef,
+    /// The defaults of the slots its layout names, by either spelling.
+    /// Binding looks up only names the layout mentions, so a default the
+    /// layout never names could never be read: keeping it only made every
+    /// mount copy it. A component with 38,000 defaulted slots and a
+    /// one-node layout, mounted 99,000 times, took 505 s (#22374).
     default_bindings: HashMap<String, LayoutPropValue>,
     /// The component's interface: every slot its `.mil` declares. The
     /// required-binding check reads this, never the layout (§ "Required
     /// bindings" below).
-    slots: Vec<mosmodel_compiler::SlotDecl>,
-    /// The names of the emits its `.mil` declares.
-    emits: Vec<String>,
-    /// The slot its layout's `slot: <name>` child mount names, if it has
-    /// one. The only slot a call site fills with children instead of a prop.
-    child_mount: Option<String>,
+    interface: Arc<Interface>,
+    /// The names a call-site prop may bind: its slots and its emits. A
+    /// set, so a mount filters its props in O(props), not O(props × slots)
+    /// (#22374).
+    bindable: HashSet<String>,
+    /// The names of the slots a call site must bind: every slot without a
+    /// default except the one its layout's `slot: <name>` child mount names,
+    /// which a call site fills with children instead of a prop. A set, so a
+    /// call site finds how many it leaves unbound in O(its props), not
+    /// O(slots) (#22372).
+    required: HashSet<String>,
+    /// The distinct components its layout mounts. Loading it loaded their
+    /// interfaces, so the binding walk counts them as soon as it loads it.
+    mounts: Vec<(String, String)>,
+    /// [`tree_bytes`] of `layout`: what one mount copies before binding.
+    bytes: usize,
 }
 
 impl LayoutPackageResolver {
@@ -1081,11 +1792,23 @@ impl LayoutPackageResolver {
             search_paths,
             cache: Mutex::new(HashMap::new()),
             failed: Mutex::new(HashMap::new()),
-            interfaces: Mutex::new(HashMap::new()),
-            located: Mutex::new(HashMap::new()),
+            models: Mutex::new(HashMap::new()),
+            read: AtomicUsize::new(0),
+            index: OnceLock::new(),
+            manifests: Mutex::new(HashMap::new()),
+            exports: Mutex::new(HashMap::new()),
             checked: Mutex::new(HashSet::new()),
             consumer: None,
+            budget: ResolveBudget::DEFAULT,
         }
+    }
+
+    /// Replace the [`ResolveBudget`] (default [`ResolveBudget::DEFAULT`]).
+    /// Raise it only for layouts you trust: it is what stops a hostile
+    /// dependency from exhausting the compiler's stack or memory.
+    pub fn with_budget(mut self, budget: ResolveBudget) -> Self {
+        self.budget = budget;
+        self
     }
 
     /// Name the package whose layouts this resolver resolves, so the
@@ -1129,6 +1852,16 @@ impl LayoutPackageResolver {
         dependent: &MosaicPackage,
         dependent_manifest: &Path,
     ) -> Result<(), LayoutResolveError> {
+        self.check_dependencies_unbounded(dependent, dependent_manifest)
+            .map_err(LayoutResolveError::bounded)
+    }
+
+    /// [`Self::check_dependencies`], before its error's names are bounded.
+    fn check_dependencies_unbounded(
+        &self,
+        dependent: &MosaicPackage,
+        dependent_manifest: &Path,
+    ) -> Result<(), LayoutResolveError> {
         // Name order, so the first error is the same on every run.
         let mut dependencies: Vec<(&String, &String)> = dependent.dependencies.iter().collect();
         dependencies.sort();
@@ -1154,7 +1887,7 @@ impl LayoutPackageResolver {
                 RequirementFailure::Invalid(detail) => LayoutResolveError::ManifestParseError {
                     package: dependent.package.name.clone(),
                     path: dependent_manifest.to_path_buf(),
-                    detail,
+                    detail: bounded_detail(detail),
                 },
             })?;
         }
@@ -1195,77 +1928,138 @@ impl LayoutPackageResolver {
         // Every call site's required slots are checked before anything is
         // substituted: once substitution starts, an unbound callee slot is
         // indistinguishable from a reference to the consumer's own slot.
-        self.check_required_bindings(layout)?;
+        let mut spent = Spent::new(self.budget);
+        self.check_required_bindings(layout, &mut spent)
+            .map_err(LayoutResolveError::bounded)?;
 
         let mut state = ResolveState {
+            spent,
             visiting: Vec::new(),
             mounts: HashMap::new(),
             renames: Vec::new(),
         };
-        self.resolve_node(&mut layout.root, &mut state)?;
+        self.resolve_node(&mut layout.root, &mut state, 1)
+            .map_err(LayoutResolveError::bounded)?;
         Ok(state.renames)
     }
 
+    /// Inline every `pkg::` reference in `node`, which sits at `depth` of
+    /// the output tree, and below it. Each call is one output node, so this
+    /// is where depth and node count are spent.
+    ///
+    /// **Stack discipline.** This is the only recursive function of the
+    /// inlining walk, so its frame times `max_depth` is the walk's stack.
+    /// Everything with sizeable locals (substitution, cycle reports) lives
+    /// in [`Self::inline_at`], which returns before the recursion. That cut
+    /// this frame from 5,480 bytes to 1,192 in an unoptimised build (#22272):
+    /// before, about 90 levels filled a 1 MB stack.
     fn resolve_node(
         &self,
         node: &mut LayoutNode,
         state: &mut ResolveState,
+        depth: usize,
     ) -> Result<(), LayoutResolveError> {
-        let visiting = &mut state.visiting;
-        let pushed: Vec<(String, String)> = {
-            let mut pushed = Vec::new();
-            while let Some((pkg, comp)) = node
-                .package_ref()
-                .map(|(p, c)| (p.to_string(), c.to_string()))
-            {
-                if visiting.iter().any(|p| p == &(pkg.clone(), comp.clone())) {
-                    let mut cycle = visiting.clone();
-                    cycle.push((pkg, comp));
-                    return Err(LayoutResolveError::CircularPackageReference { cycle });
-                }
-                visiting.push((pkg.clone(), comp.clone()));
-                pushed.push((pkg.clone(), comp.clone()));
-                let resolved = self.resolve_component(&pkg, &comp)?;
-                let mount = {
-                    let count = state.mounts.entry((pkg.clone(), comp.clone())).or_insert(0);
-                    *count += 1;
-                    *count
-                };
-                self.substitute(node, resolved, &pkg, &comp, mount, &mut state.renames)?;
-            }
-            pushed
-        };
-
-        let mut i = 0;
-        while i < node.children.len() {
-            self.resolve_node(&mut node.children[i], state)?;
-            i += 1;
+        let pushed = self.inline_at(node, state, depth)?;
+        for child in node.children.iter_mut() {
+            self.resolve_node(child, state, depth + 1)?;
         }
-
-        for _ in &pushed {
-            state.visiting.pop();
-        }
+        let kept = state.visiting.len() - pushed;
+        state.visiting.truncate(kept);
         Ok(())
     }
 
+    /// The non-recursive part of [`Self::resolve_node`]: spend the budget for
+    /// this node, then substitute while `node` is a `pkg::` reference (a
+    /// component's root may itself be one). Returns how many components it
+    /// pushed onto `state.visiting`; the caller pops them after the subtree.
+    #[inline(never)]
+    fn inline_at(
+        &self,
+        node: &mut LayoutNode,
+        state: &mut ResolveState,
+        depth: usize,
+    ) -> Result<usize, LayoutResolveError> {
+        state.spent.depth(depth, &state.visiting)?;
+        state.spent.node(&state.visiting)?;
+        let mut pushed = 0;
+        while let Some((pkg, comp)) = node
+            .package_ref()
+            .map(|(p, c)| (p.to_string(), c.to_string()))
+        {
+            let visiting = &mut state.visiting;
+            if visiting.iter().any(|p| p == &(pkg.clone(), comp.clone())) {
+                let mut cycle = visiting.clone();
+                cycle.push((pkg, comp));
+                return Err(LayoutResolveError::CircularPackageReference { cycle });
+            }
+            visiting.push((pkg.clone(), comp.clone()));
+            pushed += 1;
+            // Every pass of this loop inlines one more component at this one
+            // node, so the loop is where the mount chain grows without the
+            // depth growing (an alias, or content forwarded as children).
+            state.spent.chain(&state.visiting)?;
+            state.spent.component(&pkg, &comp, &state.visiting)?;
+            let resolved = self
+                .resolve_component(&pkg, &comp)
+                .map_err(|error| with_mount_chain(error, &state.visiting))?;
+            let mount = {
+                let count = state.mounts.entry((pkg.clone(), comp.clone())).or_insert(0);
+                *count += 1;
+                *count
+            };
+            let fit = Fit {
+                depth,
+                spent: &mut state.spent,
+                chain: &state.visiting,
+            };
+            self.substitute(node, resolved, &pkg, &comp, mount, &mut state.renames, fit)?;
+        }
+        Ok(pushed)
+    }
+
+    /// Replace the `pkg::comp` call site `target` with `resolved`'s layout.
+    ///
+    /// **The budget is checked here, before the splice.** When `target`'s
+    /// replacement is itself a call site, [`Self::inline_at`] loops at the
+    /// same node, and each pass carries everything built so far into the
+    /// next component as children:
+    ///
+    /// ```text
+    /// layout C0 { C1 { Column { slot: children } } }    pass 1: C1 { Column }
+    /// layout C1 { C2 { Column { slot: children } } }    pass 2: C2 { Column { Column } }
+    /// …                                                 pass k: k columns, one node
+    /// ```
+    ///
+    /// The walk counts that node once and reaches the carried children only
+    /// after the loop, so without this check a chain of 60 such components
+    /// carried 3,600 levels (#22272 review), deep enough that the recursive
+    /// visitors below and dropping the tree overflowed the stack. `fit`
+    /// refuses a pass whose result could not fit, measured on the folded
+    /// layout, before the carried children are spliced into it.
+    #[allow(clippy::too_many_arguments)]
     fn substitute(
         &self,
         target: &mut LayoutNode,
-        resolved: ResolvedComponent,
+        resolved: Arc<ResolvedComponent>,
         pkg: &str,
         comp: &str,
         mount: usize,
         renames: &mut Vec<PartRename>,
+        fit: Fit<'_>,
     ) -> Result<(), LayoutResolveError> {
+        // The callee is charged before it is copied: a mount that cannot fit
+        // copies nothing (UI34 §5.1.1).
+        fit.spent.bytes(resolved.bytes, fit.chain)?;
         let call_props = std::mem::take(&mut target.props);
         let consumer_part = target.part_name.take();
         let call_children = std::mem::take(&mut target.children);
         let caller_named_root = consumer_part.is_some();
 
-        target.tag = resolved.layout.root.tag;
-        target.part_name = consumer_part.or(resolved.layout.root.part_name);
-        target.props = resolved.layout.root.props;
-        target.children = resolved.layout.root.children;
+        let root = resolved.layout.root.clone();
+        target.tag = root.tag;
+        target.part_name = consumer_part.or(root.part_name);
+        target.props = root.props;
+        target.children = root.children;
 
         // Only props that name one of the callee's slots or emits become
         // bindings. Any other call-site prop names nothing in the callee, so
@@ -1273,14 +2067,11 @@ impl LayoutPackageResolver {
         // binding, say). Reporting such props is F2's `UnknownSlotBinding`.
         let declared: Vec<LayoutProp> = call_props
             .into_iter()
-            .filter(|prop| {
-                resolved.slots.iter().any(|slot| slot.name == prop.name)
-                    || resolved.emits.iter().any(|emit| emit == &prop.name)
-            })
+            .filter(|prop| resolved.bindable.contains(&prop.name))
             .collect();
-        let mut bindings = resolved.default_bindings;
+        let mut bindings = resolved.default_bindings.clone();
         bindings.extend(build_binding_map(&declared));
-        let one_of = one_of_literals(&resolved.slots, &mut bindings);
+        let one_of = one_of_literals(&resolved.interface, &declared, &mut bindings);
         // The bound values and the caller's children are the consumer's
         // names. A callee `For` that binds one of them would capture it once
         // substitution puts it in the loop body, so such a binding is renamed
@@ -1289,21 +2080,60 @@ impl LayoutPackageResolver {
         for child in &call_children {
             names_in_tree(child, &mut children_names);
         }
-        self.rename_capturing_binders(target, pkg, &bindings, &children_names)?;
-        rewrite_bindings(target, &bindings, &one_of, &HashSet::new());
+        self.rename_capturing_binders(target, pkg, comp, &bindings, &children_names)?;
+        // Measured here, after the caller's part name and any hygiene
+        // renames, so what is charged is exactly the text binding starts
+        // from; binding then refuses each copy that would pass the limit
+        // before making it.
+        let mut growth = fit.spent.growth();
+        growth.size = tree_bytes(target);
+        growth
+            .fits()
+            .and_then(|()| {
+                rewrite_bindings(target, &bindings, &one_of, &mut HashSet::new(), &mut growth)
+            })
+            .map_err(|overrun| fit.spent.overran(overrun, fit.chain))?;
+        fit.spent.bytes += growth.size;
+        // Folding only ever shortens what was charged: an expression's text
+        // is bracketed (`( … )`), and what it folds to is a `true`/`false`
+        // keyword, a string without its quotes, or a number whose printed
+        // form is at most one digit longer than the literal it was parsed
+        // from (`99999999999999999` prints as `100000000000000000`), which
+        // the four bytes of `( ` and ` )` more than cover.
         fold_constant_expressions(target);
         fold_constant_conditionals(target);
 
+        // Whether the splice fits the tree is asked before any name is
+        // written: a mount refused here has qualified nothing and recorded
+        // no `PartRename`, so the records stay within `max_nodes` (#22373
+        // review). The shape does not depend on names.
+        let (height, nodes) =
+            Shape::of(&target.children, true).with_carried(Shape::of(&call_children, false));
+        fit.spent.room(fit.depth, height, nodes, fit.chain)?;
+
         let exports = self.package_exports(pkg)?;
+        // `-m2`, not `-2`: a Mosaic identifier segment cannot start with a
+        // digit, and a consumer `.msl` must be able to name the renamed part.
+        let suffix = (mount >= 2).then(|| format!("-m{mount}"));
+        // Qualifying local references and suffixing a repeat mount's parts
+        // write more text, which is charged before either is written
+        // (#22373). Each adds exactly what it writes to the tree's measure:
+        // `pkg::P::` before every local reference's tag, and the suffix
+        // after every renamed part name.
+        let qualified = local_ref_count(target, &exports)
+            .saturating_mul("pkg::".len() + pkg.len() + "::".len());
+        let suffixed = suffix.as_ref().map_or(0, |suffix| {
+            renamed_part_count(target, caller_named_root).saturating_mul(suffix.len())
+        });
+        let written = qualified.saturating_add(suffixed);
+        fit.spent.bytes(written, fit.chain)?;
+        fit.spent.bytes += written;
         qualify_local_refs(target, pkg, &exports);
 
         // A second (third, …) mount: suffix every inlined part so the tree
         // keeps unique part names. Before splicing, so the caller's own
         // children keep theirs; a root the caller named is theirs too.
-        if mount >= 2 {
-            // `-m2`, not `-2`: a Mosaic identifier segment cannot start with a digit,
-            // and a consumer `.msl` must be able to name the renamed part.
-            let suffix = format!("-m{mount}");
+        if let Some(suffix) = suffix {
             let mut rename = |node: &mut LayoutNode| {
                 if let Some(name) = node.part_name.as_mut() {
                     let from = name.clone();
@@ -1344,7 +2174,7 @@ impl LayoutPackageResolver {
         &self,
         pkg: &str,
         comp: &str,
-    ) -> Result<ResolvedComponent, LayoutResolveError> {
+    ) -> Result<Arc<ResolvedComponent>, LayoutResolveError> {
         let key = (pkg.to_string(), comp.to_string());
         if let Some(cached) = self.cache.lock().unwrap().get(&key).cloned() {
             return Ok(cached);
@@ -1354,7 +2184,11 @@ impl LayoutPackageResolver {
         }
         match self.load_component(pkg, comp) {
             Ok(resolved) => {
-                self.cache.lock().unwrap().insert(key, resolved.clone());
+                let resolved = Arc::new(resolved);
+                self.cache
+                    .lock()
+                    .unwrap()
+                    .insert(key, Arc::clone(&resolved));
                 Ok(resolved)
             }
             Err(error) => {
@@ -1377,11 +2211,12 @@ impl LayoutPackageResolver {
         // inlines from, so its requirements must hold too (§7.4).
         self.check_dependencies_once(pkg, &pkg_root, &manifest)?;
 
-        if !manifest.components.exports.iter().any(|e| e == comp) {
+        if !self.package_exports(pkg)?.contains(comp) {
             return Err(LayoutResolveError::ComponentNotExported {
                 package: pkg.to_string(),
                 component: comp.to_string(),
-                available: manifest.components.exports.clone(),
+                available: listed_exports(&manifest.components.exports),
+                exported: manifest.components.exports.len(),
             });
         }
 
@@ -1404,48 +2239,113 @@ impl LayoutPackageResolver {
     /// The slots `pkg::comp` declares, from its `.mil` alone, or `None` when
     /// it cannot be loaded (substitution reports why). Compiling only the
     /// interface keeps this free of recursion, so a cycle cannot loop here.
-    fn interface_slots(&self, pkg: &str, comp: &str) -> Option<Vec<mosmodel_compiler::SlotDecl>> {
-        let key = (pkg.to_string(), comp.to_string());
-        if let Some(cached) = self.interfaces.lock().unwrap().get(&key) {
-            return cached.clone();
-        }
-        let slots = self
-            .component_paths(pkg, comp)
+    fn interface(&self, pkg: &str, comp: &str) -> Option<Arc<Interface>> {
+        self.model(pkg, comp)
             .ok()
-            .and_then(|(mil_path, _)| std::fs::read_to_string(mil_path).ok())
-            .and_then(|mil| mosmodel_compiler::compile(&mil).ok())
-            .map(|model| model.component.slots);
-        self.interfaces.lock().unwrap().insert(key, slots.clone());
-        slots
+            .map(|model| Arc::clone(&model.interface))
     }
 
-    /// The interfaces of every component `root` mounts, for
-    /// `check_callee_scope`.
+    /// `pkg::comp`'s `.mil`, read, charged and compiled once per resolver
+    /// (#22377); a failure is kept too, so it is not retried.
+    fn model(&self, pkg: &str, comp: &str) -> Result<Arc<Model>, LayoutResolveError> {
+        let key = (pkg.to_string(), comp.to_string());
+        if let Some(cached) = self.models.lock().unwrap().get(&key) {
+            return cached.clone();
+        }
+        let model = self.compile_model(pkg, comp);
+        self.models.lock().unwrap().insert(key, model.clone());
+        model
+    }
+
+    fn compile_model(&self, pkg: &str, comp: &str) -> Result<Arc<Model>, LayoutResolveError> {
+        let (mil_path, _) = self.component_paths(pkg, comp)?;
+        let mil_src = read_component_source(pkg, comp, &mil_path)?;
+        self.charge_read(mil_src.len(), &[(pkg.to_string(), comp.to_string())])?;
+        let compiled = mosmodel_compiler::compile(&mil_src).map_err(|errs| {
+            LayoutResolveError::NestedCompileError {
+                package: pkg.to_string(),
+                component: comp.to_string(),
+                detail: bounded_detail(format!("{errs:?}")),
+            }
+        })?;
+        let emits = compiled
+            .component
+            .emits
+            .iter()
+            .map(|emit| emit.name.clone())
+            .collect();
+        Ok(Arc::new(Model {
+            interface: Arc::new(Interface::new(compiled.component.slots)),
+            emits,
+            descriptor_json: compiled.descriptor_json,
+        }))
+    }
+
+    /// Charge `bytes` of a file just read against
+    /// [`ResolveBudget::max_read_bytes`], before it is compiled or parsed.
+    /// `chain` names the component whose file it is (empty for a
+    /// manifest); the walk that asked replaces it with its own mount chain
+    /// ([`with_mount_chain`]). Once the total has passed the limit, every
+    /// later read is refused too.
+    fn charge_read(&self, bytes: usize, chain: &[(String, String)]) -> Result<(), BudgetExceeded> {
+        let before = self.read.fetch_add(bytes, Ordering::Relaxed);
+        let max = self.budget.max_read_bytes;
+        if before.saturating_add(bytes) > max {
+            return Err(BudgetExceeded {
+                limit: BudgetLimit::Reads,
+                max,
+                mount_chain: chain.to_vec(),
+            });
+        }
+        Ok(())
+    }
+
+    /// The interfaces of every component `root` (the layout of `pkg::comp`)
+    /// mounts, for `check_callee_scope`.
+    ///
+    /// Each one is a load (manifest, `.mil`, compile) that happens before
+    /// the walks reach those call sites and spend the budget on them, so the
+    /// distinct targets are counted first: a layout that mounts more of them
+    /// than `max_components` is refused before any is loaded. The walks
+    /// would refuse it anyway, since each target is a call site they count;
+    /// 4,000 of them took 17 s to reach that refusal (#22272 review).
     fn nested_interfaces(
         &self,
         pkg: &str,
+        comp: &str,
         root: &LayoutNode,
     ) -> Result<NestedInterfaces, LayoutResolveError> {
         let mut nested = NestedInterfaces {
             pkg: pkg.to_string(),
             exports: self.package_exports(pkg)?,
             slots: HashMap::new(),
+            mounted: Vec::new(),
         };
         let mut targets = Vec::new();
+        let mut distinct = HashSet::new();
         let mut collect = |node: &LayoutNode| {
             if let Some(target) = nested.target(node) {
-                targets.push(target);
+                if distinct.insert(target.clone()) {
+                    targets.push(target);
+                }
             }
         };
         visit_nodes(root, &mut collect);
-        for target in targets {
-            if let std::collections::hash_map::Entry::Vacant(entry) = nested.slots.entry(target) {
-                let (pkg, comp) = entry.key();
-                if let Some(slots) = self.interface_slots(pkg, comp) {
-                    entry.insert(slots);
-                }
+        let max = self.budget.max_components;
+        if targets.len() > max {
+            return Err(Spent::exceeded(
+                BudgetLimit::Components,
+                max,
+                &[(pkg.to_string(), comp.to_string())],
+            ));
+        }
+        for target in &targets {
+            let (pkg, comp) = target;
+            if let Some(interface) = self.interface(pkg, comp) {
+                nested.slots.insert(target.clone(), interface);
             }
         }
+        nested.mounted = targets;
         Ok(nested)
     }
 
@@ -1461,14 +2361,15 @@ impl LayoutPackageResolver {
         &self,
         root: &mut LayoutNode,
         pkg: &str,
+        comp: &str,
         bindings: &HashMap<String, LayoutPropValue>,
         children_names: &HashSet<String>,
     ) -> Result<(), LayoutResolveError> {
-        let no_loops = HashSet::new();
-        if !any_capture(root, &no_loops, bindings, children_names) {
+        let mut brought = Brought::new(bindings, children_names);
+        if !any_capture(root, &mut HashSet::new(), &mut brought) {
             return Ok(());
         }
-        let nested = self.nested_interfaces(pkg, root)?;
+        let nested = self.nested_interfaces(pkg, comp, root)?;
         let mut taken = HashSet::new();
         names_in_tree(root, &mut taken);
         for value in bindings.values() {
@@ -1476,12 +2377,12 @@ impl LayoutPackageResolver {
         }
         taken.extend(children_names.iter().cloned());
         let mut hygiene = Hygiene {
-            bindings,
-            children_names,
+            brought,
             nested: &nested,
             taken,
+            next: HashMap::new(),
         };
-        hygiene.visit(root, &no_loops);
+        hygiene.visit(root, &mut HashSet::new());
         Ok(())
     }
 
@@ -1490,25 +2391,17 @@ impl LayoutPackageResolver {
         pkg: &str,
         comp: &str,
     ) -> Result<ResolvedComponent, LayoutResolveError> {
-        let (mil_path, mll_path) = self.component_paths(pkg, comp)?;
-        let mil_src = read_component_source(pkg, comp, &mil_path)?;
+        let model = self.model(pkg, comp)?;
+        let (_, mll_path) = self.component_paths(pkg, comp)?;
         let mll_src = read_component_source(pkg, comp, &mll_path)?;
-
-        let mosmodel_out = mosmodel_compiler::compile(&mil_src).map_err(|errs| {
-            LayoutResolveError::NestedCompileError {
+        self.charge_read(mll_src.len(), &[(pkg.to_string(), comp.to_string())])?;
+        let slots = &model.interface.slots;
+        let mut layout_out = moslayout_compiler::compile(&mll_src, Some(&model.descriptor_json))
+            .map_err(|errs| LayoutResolveError::NestedCompileError {
                 package: pkg.to_string(),
                 component: comp.to_string(),
-                detail: format!("{errs:?}"),
-            }
-        })?;
-        let mut layout_out =
-            moslayout_compiler::compile(&mll_src, Some(&mosmodel_out.descriptor_json)).map_err(
-                |errs| LayoutResolveError::NestedCompileError {
-                    package: pkg.to_string(),
-                    component: comp.to_string(),
-                    detail: format!("{errs:?}"),
-                },
-            )?;
+                detail: bounded_detail(format!("{errs:?}")),
+            })?;
 
         // The layout validator treats an expression as opaque text, skips the
         // bare NAMEs at call sites (it cannot see the mounted component's
@@ -1517,12 +2410,12 @@ impl LayoutPackageResolver {
         // three are checked here, once per component, before the layout is
         // ever inlined.
         let child_mount = find_child_mount(&layout_out.def.root);
-        let nested = self.nested_interfaces(pkg, &layout_out.def.root)?;
+        let nested = self.nested_interfaces(pkg, comp, &layout_out.def.root)?;
         let (scope_errors, omitted) = check_callee_scope(
             pkg,
             comp,
             &mut layout_out.def.root,
-            &mosmodel_out.component.slots,
+            slots,
             child_mount.as_deref(),
             &nested,
         );
@@ -1530,17 +2423,24 @@ impl LayoutPackageResolver {
             return Err(error);
         }
 
+        let bytes = tree_bytes(&layout_out.def.root);
+        let required = required_slot_names(slots, child_mount.as_deref());
+        let mut mentioned = HashSet::new();
+        mentioned_names(&layout_out.def.root, &mut mentioned);
+        let default_bindings = build_default_binding_map(slots, &mentioned);
+        let bindable = slots
+            .iter()
+            .map(|slot| slot.name.clone())
+            .chain(model.emits.iter().cloned())
+            .collect();
         let resolved = ResolvedComponent {
+            bytes,
+            required,
             layout: layout_out.def,
-            default_bindings: build_default_binding_map(&mosmodel_out.component.slots),
-            slots: mosmodel_out.component.slots,
-            emits: mosmodel_out
-                .component
-                .emits
-                .iter()
-                .map(|emit| emit.name.clone())
-                .collect(),
-            child_mount,
+            default_bindings,
+            interface: Arc::clone(&model.interface),
+            bindable,
+            mounts: nested.mounted,
         };
         Ok(resolved)
     }
@@ -1591,8 +2491,15 @@ impl LayoutPackageResolver {
     /// binds every required slot of `C`, and that `P` is declared by the
     /// manifest governing the layout it appears in. Returns all misses (and
     /// any package that could not be loaded along the way) as one error.
-    fn check_required_bindings(&self, layout: &LayoutDef) -> Result<(), LayoutResolveError> {
+    fn check_required_bindings(
+        &self,
+        layout: &LayoutDef,
+        spent: &mut Spent,
+    ) -> Result<(), LayoutResolveError> {
         let mut walk = BindingCheck {
+            spent,
+            chain: Vec::new(),
+            fatal: None,
             errors: Vec::new(),
             omitted: 0,
             loads_reported: HashSet::new(),
@@ -1605,8 +2512,11 @@ impl LayoutPackageResolver {
             declared: self.consumer.clone(),
         };
         let mut path = Vec::new();
-        self.check_tree(&layout.root, None, &scope, &mut path, &mut walk);
+        self.check_tree(&layout.root, None, 1, &scope, &mut path, &mut walk);
 
+        if let Some(fatal) = walk.fatal {
+            return Err(fatal);
+        }
         match combine_errors(walk.errors, walk.omitted) {
             None => Ok(()),
             Some(error) => Err(error),
@@ -1615,53 +2525,173 @@ impl LayoutPackageResolver {
 
     /// Visit `node` (the `position`-th child of its parent; `None` for a
     /// layout root) and its subtree, in the scope of `scope.consumer`.
+    ///
+    /// `depth` is where `node` lands in the output tree: a callee's root
+    /// takes its call site's depth. The walk stops at the first budget
+    /// failure ([`BindingCheck::fatal`]) and never recurses past
+    /// `max_depth`. As in [`Self::resolve_node`], the per-node work lives
+    /// in a helper ([`Self::check_call_site`]) so this recursive frame stays
+    /// small (#22272).
     fn check_tree(
         &self,
         node: &LayoutNode,
         position: Option<usize>,
+        depth: usize,
         scope: &CallScope,
         path: &mut Vec<String>,
         walk: &mut BindingCheck,
     ) {
-        path.push(call_site_segment(node, position));
-
-        if let Some((pkg, comp)) = scope.call_target(node) {
-            self.check_declared(&pkg, &comp, scope, path, walk);
-            match self.resolve_component(&pkg, &comp) {
-                Ok(resolved) => {
-                    let missing = missing_required_slots(
-                        &resolved.slots,
-                        resolved.child_mount.as_deref(),
-                        &node.props,
-                    );
-                    for slot in missing {
-                        walk.push(LayoutResolveError::SlotBindingMissing {
-                            consumer: scope.consumer.clone(),
-                            package: pkg.clone(),
-                            component: comp.clone(),
-                            slot: slot.name.clone(),
-                            call_site: path.join(" > "),
-                            defaultable: is_defaultable(&slot.r#type),
-                        });
-                    }
-                    // The callee's own layout is checked once, however many
-                    // times it is mounted: its call sites, and so its
-                    // misses, are the same every time. The set also ends the
-                    // walk on a cycle, which substitution then reports.
-                    if walk.checked.insert((pkg.clone(), comp.clone())) {
-                        self.check_component_layout(&pkg, &comp, &resolved.layout, walk);
-                    }
-                }
-                Err(error) => walk.push_load(error, &pkg, &comp),
-            }
+        let Some(callee) = self.check_call_site(node, position, depth, scope, path, walk) else {
+            return;
+        };
+        if let Some((pkg, comp, layout)) = callee {
+            self.check_component_layout(&pkg, &comp, &layout, depth, walk);
+            walk.chain.pop();
         }
-
         // Children written at the call site are the consumer's, so they stay
         // in this scope even though they will be spliced into the callee.
         for (index, child) in node.children.iter().enumerate() {
-            self.check_tree(child, Some(index), scope, path, walk);
+            self.check_tree(child, Some(index), depth + 1, scope, path, walk);
         }
         path.pop();
+    }
+
+    /// The non-recursive part of [`Self::check_tree`] for `node`.
+    ///
+    /// | returns              | meaning                                       |
+    /// |----------------------|-----------------------------------------------|
+    /// | `None`               | stop: a budget failure is recorded            |
+    /// | `Some(None)`         | checked; nothing new to descend into          |
+    /// | `Some(Some(callee))` | descend into `callee`'s layout, which was pushed onto `walk.chain` |
+    ///
+    /// Unless it returns `None`, it has pushed `node`'s segment onto `path`.
+    #[inline(never)]
+    fn check_call_site(
+        &self,
+        node: &LayoutNode,
+        position: Option<usize>,
+        depth: usize,
+        scope: &CallScope,
+        path: &mut Vec<String>,
+        walk: &mut BindingCheck,
+    ) -> Option<Option<(String, String, LayoutDef)>> {
+        if walk.fatal.is_some() {
+            return None;
+        }
+        if let Err(error) = walk.spent.depth(depth, &walk.chain) {
+            walk.fatal = Some(error);
+            return None;
+        }
+        path.push(call_site_segment(node, position));
+
+        let Some((pkg, comp)) = scope.call_target(node) else {
+            return Some(None);
+        };
+        self.check_declared(&pkg, &comp, scope, path, walk);
+        // Spend before loading: the mount chain this call site extends, and
+        // the component, which counts even when its load fails, so a layout
+        // naming thousands of missing components cannot buy thousands of
+        // package scans. `walk.chain` holds `pkg::comp` from here on, and is
+        // popped again unless this returns its layout to descend into.
+        walk.chain.push((pkg.clone(), comp.clone()));
+        let spend = walk
+            .spent
+            .chain(&walk.chain)
+            .and_then(|()| walk.spent.component(&pkg, &comp, &walk.chain));
+        let resolved = spend.and_then(|()| {
+            self.resolve_component(&pkg, &comp)
+                .map_err(|error| with_mount_chain(error, &walk.chain))
+        });
+        let resolved = match resolved {
+            Ok(resolved) => resolved,
+            Err(error @ LayoutResolveError::BudgetExceeded(_)) => {
+                walk.fatal = Some(error);
+                walk.chain.pop();
+                path.pop();
+                return None;
+            }
+            Err(error) => {
+                walk.chain.pop();
+                walk.push_load(error, &pkg, &comp);
+                return Some(None);
+            }
+        };
+        // Loading `comp` loaded the interface of every component it mounts,
+        // so they are counted now, not when the walk reaches them. Otherwise
+        // each of `max_components` loads could load `max_components`
+        // interfaces before the count caught up: a million file reads. The
+        // walk visits every call site of a layout it loads, so these would
+        // all be counted anyway; this only refuses before the cost.
+        for (mounted_pkg, mounted_comp) in &resolved.mounts {
+            if let Err(error) = walk.spent.component(mounted_pkg, mounted_comp, &walk.chain) {
+                walk.fatal = Some(error);
+                walk.chain.pop();
+                path.pop();
+                return None;
+            }
+        }
+        self.report_missing(&resolved, node, &pkg, &comp, scope, path, walk);
+        // The callee's own layout is checked once, however many times it is
+        // mounted: its call sites, and so its misses, are the same every
+        // time. The set also ends the walk on a cycle, which substitution
+        // then reports.
+        if !walk.checked.insert((pkg.clone(), comp.clone())) {
+            walk.chain.pop();
+            return Some(None);
+        }
+        Some(Some((pkg, comp, resolved.layout.clone())))
+    }
+
+    /// Report the required slots of `resolved` (`pkg::comp`) that the call
+    /// site `node`, at `path`, leaves unbound.
+    ///
+    /// How many are missing is a count: the props that name a required slot,
+    /// looked up in `resolved.required`, against how many there are. Errors
+    /// are built only while the report has room, at most that many, taking
+    /// the missing slots in declaration order; the rest are only counted
+    /// (#22372). The report is the one building every error and keeping the
+    /// first [`MAX_REPORTED_ERRORS`] would give.
+    #[allow(clippy::too_many_arguments)]
+    fn report_missing(
+        &self,
+        resolved: &ResolvedComponent,
+        node: &LayoutNode,
+        pkg: &str,
+        comp: &str,
+        scope: &CallScope,
+        path: &[String],
+        walk: &mut BindingCheck,
+    ) {
+        let bound: HashSet<&str> = node
+            .props
+            .iter()
+            .map(|prop| prop.name.as_str())
+            .filter(|name| resolved.required.contains(*name))
+            .collect();
+        let missing = resolved.required.len() - bound.len();
+        let room = walk.room().min(missing);
+        if room > 0 {
+            let call_site = call_site(path);
+            let unbound = resolved
+                .interface
+                .slots
+                .iter()
+                .filter(|slot| {
+                    resolved.required.contains(&slot.name) && !bound.contains(slot.name.as_str())
+                })
+                .take(room);
+            for slot in unbound {
+                walk.push(LayoutResolveError::SlotBindingMissing {
+                    consumer: scope.consumer.clone(),
+                    package: pkg.to_string(),
+                    component: comp.to_string(),
+                    slot: slot.name.clone(),
+                    call_site: call_site.clone(),
+                    defaultable: is_defaultable(&slot.r#type),
+                });
+            }
+        }
+        walk.omitted = walk.omitted.saturating_add(missing - room);
     }
 
     /// Report the call site at `path`, which mounts `pkg::comp`, if the
@@ -1688,6 +2718,10 @@ impl LayoutPackageResolver {
         {
             return;
         }
+        if walk.room() == 0 {
+            walk.omitted = walk.omitted.saturating_add(1);
+            return;
+        }
         // The version to suggest, when the package is there to read. A
         // package that is not is also reported as `PackageNotFound`, by
         // the load that follows.
@@ -1695,13 +2729,13 @@ impl LayoutPackageResolver {
             .locate_package(pkg)
             .and_then(|root| self.read_manifest(pkg, &root))
             .ok()
-            .map(|manifest| manifest.package.version);
+            .map(|manifest| manifest.package.version.clone());
         walk.push(LayoutResolveError::UndeclaredPackageReference(Box::new(
             UndeclaredPackageReference {
                 consumer: scope.consumer.clone(),
                 package: pkg.to_string(),
                 component: comp.to_string(),
-                call_site: path.join(" > "),
+                call_site: call_site(path),
                 manifest_path: declared.manifest_path.clone(),
                 found_version,
             },
@@ -1713,96 +2747,260 @@ impl LayoutPackageResolver {
     /// package's exports is a call site too: the inliner qualifies it
     /// (`qualify_local_refs`) only after substitution. Every call site is
     /// checked against `pkg`'s own `[dependencies]`.
+    ///
+    /// Part of the recursion (`check_tree` → here → `check_tree`), so the
+    /// manifest work is in [`Self::component_scope`] to keep this frame small.
     fn check_component_layout(
         &self,
         pkg: &str,
         comp: &str,
         layout: &LayoutDef,
+        depth: usize,
         walk: &mut BindingCheck,
     ) {
-        let (manifest, pkg_root) = match self
-            .locate_package(pkg)
-            .and_then(|root| Ok((self.read_manifest(pkg, &root)?, root)))
-        {
+        let Some(scope) = self.component_scope(pkg, comp, walk) else {
+            return;
+        };
+        let mut path = Vec::new();
+        self.check_tree(&layout.root, None, depth, &scope, &mut path, walk);
+    }
+
+    /// The scope `pkg::comp`'s layout is checked in: its package's exports
+    /// and `[dependencies]`. `None`, with the load failure recorded, when the
+    /// package's manifest cannot be read.
+    #[inline(never)]
+    fn component_scope(&self, pkg: &str, comp: &str, walk: &mut BindingCheck) -> Option<CallScope> {
+        let (manifest, pkg_root, exports) = match self.locate_package(pkg).and_then(|root| {
+            Ok((
+                self.read_manifest(pkg, &root)?,
+                root,
+                self.package_exports(pkg)?,
+            ))
+        }) {
             Ok(found) => found,
             Err(error) => {
                 walk.push_load(error, pkg, comp);
-                return;
+                return None;
             }
         };
         let declared =
             DeclaredDependencies::from_manifest(&manifest, &pkg_root.join("mosaic-package.toml"));
-        let scope = CallScope {
+        Some(CallScope {
             consumer: format!("pkg::{pkg}::{comp}"),
-            local_package: Some((pkg.to_string(), manifest.components.exports)),
+            local_package: Some((pkg.to_string(), exports)),
             declared: Some(declared),
-        };
-        let mut path = Vec::new();
-        self.check_tree(&layout.root, None, &scope, &mut path, walk);
+        })
     }
 
-    fn package_exports(&self, pkg: &str) -> Result<Vec<String>, LayoutResolveError> {
+    /// `pkg`'s exports, shared: built from its manifest the first time and
+    /// handed out by reference after that.
+    fn package_exports(&self, pkg: &str) -> Result<Exports, LayoutResolveError> {
+        if let Some(exports) = self.exports.lock().unwrap().get(pkg) {
+            return Ok(Arc::clone(exports));
+        }
         let pkg_root = self.locate_package(pkg)?;
         let manifest = self.read_manifest(pkg, &pkg_root)?;
-        Ok(manifest.components.exports)
-    }
-
-    fn locate_package(&self, pkg: &str) -> Result<PathBuf, LayoutResolveError> {
-        if let Some(found) = self.located.lock().unwrap().get(pkg) {
-            return Ok(found.clone());
-        }
-        let found = self.scan_for_package(pkg)?;
-        self.located
+        let exports: Exports = Arc::new(manifest.components.exports.iter().cloned().collect());
+        self.exports
             .lock()
             .unwrap()
-            .insert(pkg.to_string(), found.clone());
-        Ok(found)
+            .insert(pkg.to_string(), Arc::clone(&exports));
+        Ok(exports)
     }
 
-    fn scan_for_package(&self, pkg: &str) -> Result<PathBuf, LayoutResolveError> {
-        for search_root in &self.search_paths {
-            let candidate_dirs = match std::fs::read_dir(search_root) {
-                Ok(it) => it,
-                Err(_) => continue,
+    /// Where package `pkg` is: a lookup in the search index, which is built
+    /// on the first call. A miss costs a lookup too, so a manifest declaring
+    /// 15,000 missing dependencies no longer rescans the path 15,000 times
+    /// (#22355).
+    fn locate_package(&self, pkg: &str) -> Result<PathBuf, LayoutResolveError> {
+        let index = self.index.get_or_init(|| self.scan_search_path());
+        if let Some(found) = index.by_name.get(pkg) {
+            return Ok(found.clone());
+        }
+        if let Some(exceeded) = &index.over_budget {
+            return Err(exceeded.clone().into());
+        }
+        // A manifest refused unread (too large, not a file) might have been
+        // the one wanted; if nothing else matches, say so, not "not found".
+        match &index.refused {
+            Some((path, detail)) => Err(LayoutResolveError::IoError {
+                package: pkg.to_string(),
+                component: String::new(),
+                path: path.clone(),
+                detail: bounded_detail(format!(
+                    "{detail}; no other package on the search path is `{pkg}`"
+                )),
+            }),
+            None => Err(LayoutResolveError::PackageNotFound {
+                package: pkg.to_string(),
+            }),
+        }
+    }
+
+    /// Read every manifest on the search path, once, into a [`SearchIndex`].
+    ///
+    /// Each search root is listed and each entry holding a
+    /// `mosaic-package.toml` is parsed (through the manifest cache). The
+    /// first directory to declare a name, in search-path order, owns it, as
+    /// the per-lookup scan did. Entries whose manifest fails to parse
+    /// declare no name; the first refused unread is kept for the error.
+    fn scan_search_path(&self) -> SearchIndex {
+        let mut index = SearchIndex::default();
+        'roots: for search_root in &self.search_paths {
+            let Ok(entries) = std::fs::read_dir(search_root) else {
+                continue;
             };
-            for entry in candidate_dirs.flatten() {
+            for entry in entries.flatten() {
                 let candidate = entry.path();
                 let manifest_path = candidate.join("mosaic-package.toml");
                 if !manifest_path.exists() {
                     continue;
                 }
-                if let Ok(src) = std::fs::read_to_string(&manifest_path) {
-                    if let Ok(m) = mosaic_package_manifest::parse(&src) {
-                        if m.package.name == pkg {
-                            return Ok(candidate);
-                        }
+                match self.manifest_at(&manifest_path) {
+                    Ok(manifest) => {
+                        index
+                            .by_name
+                            .entry(manifest.package.name.clone())
+                            .or_insert(candidate);
                     }
+                    Err(ManifestFailure::Refused(detail)) if index.refused.is_none() => {
+                        index.refused = Some((manifest_path, detail));
+                    }
+                    Err(ManifestFailure::Budget(exceeded)) => {
+                        index.over_budget = Some(exceeded);
+                        break 'roots;
+                    }
+                    Err(_) => {}
                 }
             }
         }
-        Err(LayoutResolveError::PackageNotFound {
-            package: pkg.to_string(),
-        })
+        index
     }
 
+    /// The manifest at `pkg_root`, which `pkg` was found in.
     fn read_manifest(
         &self,
         pkg: &str,
         pkg_root: &Path,
-    ) -> Result<MosaicPackage, LayoutResolveError> {
+    ) -> Result<Arc<MosaicPackage>, LayoutResolveError> {
         let manifest_path = pkg_root.join("mosaic-package.toml");
-        let src =
-            std::fs::read_to_string(&manifest_path).map_err(|e| LayoutResolveError::IoError {
-                package: pkg.to_string(),
-                component: String::new(),
-                path: manifest_path.clone(),
-                detail: e.to_string(),
-            })?;
-        mosaic_package_manifest::parse(&src).map_err(|e| LayoutResolveError::ManifestParseError {
-            package: pkg.to_string(),
-            path: manifest_path,
-            detail: format!("{e:?}"),
-        })
+        self.manifest_at(&manifest_path)
+            .map_err(|failure| match failure {
+                ManifestFailure::Budget(exceeded) => exceeded.into(),
+                ManifestFailure::Io(detail) | ManifestFailure::Refused(detail) => {
+                    LayoutResolveError::IoError {
+                        package: pkg.to_string(),
+                        component: String::new(),
+                        path: manifest_path,
+                        detail,
+                    }
+                }
+                ManifestFailure::Parse(detail) => LayoutResolveError::ManifestParseError {
+                    package: pkg.to_string(),
+                    path: manifest_path,
+                    detail,
+                },
+            })
+    }
+
+    /// The manifest at `manifest_path`, read and parsed at most once per
+    /// resolver. Before this cache every mount re-read its package's
+    /// manifest (for the package's exports): a manifest with a 1 MB
+    /// description made one resolution take over 120 s (#22272 review).
+    fn manifest_at(&self, manifest_path: &Path) -> Result<Arc<MosaicPackage>, ManifestFailure> {
+        if let Some(known) = self.manifests.lock().unwrap().get(manifest_path) {
+            return known.clone();
+        }
+        let parsed = match read_bounded(manifest_path, MAX_MANIFEST_BYTES) {
+            Ok(src) => match self.charge_read(src.len(), &[]) {
+                Err(exceeded) => Err(ManifestFailure::Budget(exceeded)),
+                Ok(()) => mosaic_package_manifest::parse(&src)
+                    .map(Arc::new)
+                    .map_err(|e| ManifestFailure::Parse(bounded_detail(format!("{e:?}")))),
+            },
+            Err(Unread::Refused(detail)) => Err(ManifestFailure::Refused(bounded_detail(detail))),
+            Err(Unread::Io(e)) => Err(ManifestFailure::Io(e.to_string())),
+        };
+        self.manifests
+            .lock()
+            .unwrap()
+            .insert(manifest_path.to_path_buf(), parsed.clone());
+        parsed
+    }
+}
+
+/// Why a manifest could not be used, independent of which package was
+/// being looked for (the cache serves every lookup).
+#[derive(Debug, Clone)]
+enum ManifestFailure {
+    /// Reading it took the resolver past `max_read_bytes` (#22377).
+    Budget(BudgetExceeded),
+    Io(String),
+    /// Not a regular file, or over [`MAX_MANIFEST_BYTES`].
+    Refused(String),
+    Parse(String),
+}
+
+/// The largest `mosaic-package.toml` read: 256 KiB. The largest in the
+/// repository is 2.6 KB (measured 2026-12-21).
+pub const MAX_MANIFEST_BYTES: u64 = 256 * 1024;
+
+/// The largest component source (`.mil`, `.mll`) read: 1 MiB. The largest
+/// in the repository is 40 KB (measured 2026-12-21).
+pub const MAX_SOURCE_BYTES: u64 = 1024 * 1024;
+
+/// Why [`read_bounded`] read nothing.
+enum Unread {
+    /// Not a regular file, or more than the limit: the detail says which.
+    Refused(String),
+    Io(std::io::Error),
+}
+
+/// The UTF-8 text of `path`, if it is a regular file of at most `max`
+/// bytes. At most `max + 1` bytes are ever read, so a huge or endless file
+/// (a device, `/dev/zero` behind a link) costs no more than a legal one;
+/// a FIFO is refused before it is opened, since opening one blocks.
+fn read_bounded(path: &Path, max: u64) -> Result<String, Unread> {
+    use std::io::Read;
+    let metadata = std::fs::metadata(path).map_err(Unread::Io)?;
+    if !metadata.is_file() {
+        return Err(Unread::Refused(format!(
+            "{} is not a regular file",
+            path.display()
+        )));
+    }
+    let too_large = || {
+        Unread::Refused(format!(
+            "{} is larger than the {max}-byte limit for this kind of file",
+            path.display()
+        ))
+    };
+    if metadata.len() > max {
+        return Err(too_large());
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|file| file.take(max + 1).read_to_end(&mut bytes))
+        .map_err(Unread::Io)?;
+    if bytes.len() as u64 > max {
+        return Err(too_large());
+    }
+    String::from_utf8(bytes)
+        .map_err(|e| Unread::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, e)))
+}
+
+/// `error` with its mount chain replaced by `chain`, when it is a budget
+/// failure. A component's load can fail its budget (too many distinct
+/// mounts) but knows only itself; the walk that asked knows how it got
+/// there. The failure is cached per component, so the chain is the asking
+/// walk's to fill in, each time.
+fn with_mount_chain(error: LayoutResolveError, chain: &[(String, String)]) -> LayoutResolveError {
+    match error {
+        LayoutResolveError::BudgetExceeded(mut exceeded) => {
+            exceeded.mount_chain = chain.to_vec();
+            LayoutResolveError::BudgetExceeded(exceeded)
+        }
+        other => other,
     }
 }
 
@@ -1825,6 +3023,76 @@ fn visit_nodes_mut(node: &mut LayoutNode, f: &mut impl FnMut(&mut LayoutNode)) {
     f(node);
     for child in &mut node.children {
         visit_nodes_mut(child, f);
+    }
+}
+
+/// The size of a forest: the children of one node.
+///
+/// `height` counts levels below that node (a leaf child is 1); `mount` is
+/// the level of the child mount [`splice_default_children`] would replace,
+/// the first in pre-order, which is then counted in neither `height` nor
+/// `nodes`, because the splice removes it.
+///
+/// ```text
+/// Column              forest of Column's children, skipping the mount:
+///   Text                height 2, nodes 3, mount Some(2)
+///   Box
+///     Text
+///     slot: children   ← level 2
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Shape {
+    height: usize,
+    nodes: usize,
+    mount: Option<usize>,
+}
+
+impl Shape {
+    /// Measure `children`, iteratively: a forest handed here may be deeper
+    /// than the stack allows a recursive walk to go. With `skip_mount`, the
+    /// first child mount is located and left out (a callee's own layout);
+    /// without, every node counts (the children a call site passes).
+    fn of(children: &[LayoutNode], skip_mount: bool) -> Self {
+        let mut shape = Shape {
+            height: 0,
+            nodes: 0,
+            mount: None,
+        };
+        // Reversed, so the stack pops in pre-order, the order the splice
+        // searches in.
+        let mut stack: Vec<(&LayoutNode, usize)> = children.iter().rev().map(|c| (c, 1)).collect();
+        while let Some((node, level)) = stack.pop() {
+            if skip_mount && shape.mount.is_none() && node.is_child_slot_mount() {
+                shape.mount = Some(level);
+                continue;
+            }
+            shape.nodes += 1;
+            shape.height = shape.height.max(level);
+            stack.extend(node.children.iter().rev().map(|c| (c, level + 1)));
+        }
+        shape
+    }
+
+    /// The forest a substitution leaves below its node: the callee's own
+    /// children (`self`, measured with `skip_mount`) with the call site's
+    /// `carried` children spliced in at the mount.
+    ///
+    /// ```text
+    /// height = max(callee height, mount level − 1 + carried height)
+    /// nodes  = callee nodes + carried nodes
+    /// ```
+    ///
+    /// Without a mount the carried children go nowhere (the substitution
+    /// then fails with `InlineChildrenNotAccepted`), so the callee's own
+    /// forest is all that is certain.
+    fn with_carried(self, carried: Shape) -> (usize, usize) {
+        match self.mount {
+            Some(level) if carried.nodes > 0 => (
+                self.height.max(level - 1 + carried.height),
+                self.nodes + carried.nodes,
+            ),
+            _ => (self.height, self.nodes),
+        }
     }
 }
 
@@ -1852,21 +3120,25 @@ fn splice_default_children_inner(
     false
 }
 
+/// A component's `.mil` or `.mll`, at most [`MAX_SOURCE_BYTES`] of it.
 fn read_component_source(pkg: &str, comp: &str, path: &Path) -> Result<String, LayoutResolveError> {
-    std::fs::read_to_string(path).map_err(|e| {
-        if e.kind() == std::io::ErrorKind::NotFound {
-            LayoutResolveError::ComponentSourceMissing {
-                package: pkg.to_string(),
-                component: comp.to_string(),
-                file: path.to_path_buf(),
+    read_bounded(path, MAX_SOURCE_BYTES).map_err(|unread| {
+        let detail = match unread {
+            Unread::Io(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return LayoutResolveError::ComponentSourceMissing {
+                    package: pkg.to_string(),
+                    component: comp.to_string(),
+                    file: path.to_path_buf(),
+                };
             }
-        } else {
-            LayoutResolveError::IoError {
-                package: pkg.to_string(),
-                component: comp.to_string(),
-                path: path.to_path_buf(),
-                detail: e.to_string(),
-            }
+            Unread::Io(e) => e.to_string(),
+            Unread::Refused(detail) => bounded_detail(detail),
+        };
+        LayoutResolveError::IoError {
+            package: pkg.to_string(),
+            component: comp.to_string(),
+            path: path.to_path_buf(),
+            detail,
         }
     })
 }
@@ -1883,8 +3155,13 @@ fn build_binding_map(call_props: &[LayoutProp]) -> HashMap<String, LayoutPropVal
     bindings
 }
 
+/// The defaults of `slots`, by kebab and camelCase name, keeping only the
+/// spellings in `mentioned`: the names the component's layout contains.
+/// Binding looks up nothing else, so the result binds exactly what the
+/// whole map did (#22374).
 fn build_default_binding_map(
     slots: &[mosmodel_compiler::SlotDecl],
+    mentioned: &HashSet<String>,
 ) -> HashMap<String, LayoutPropValue> {
     let mut bindings = HashMap::new();
     for slot in slots {
@@ -1896,17 +3173,53 @@ fn build_default_binding_map(
             SlotDefault::Number(value) => LayoutPropValue::Number(*value),
             SlotDefault::Bool(value) => LayoutPropValue::Keyword(value.to_string()),
         };
-        bindings.insert(slot.name.clone(), value.clone());
         let camel = to_camel_case_first_lower(&slot.name);
-        if camel != slot.name {
+        if mentioned.contains(&slot.name) {
+            bindings.insert(slot.name.clone(), value.clone());
+        }
+        if camel != slot.name && mentioned.contains(&camel) {
             bindings.insert(camel, value);
         }
     }
     bindings
 }
 
+/// Every name `node`'s subtree contains, spelled as written: the names of
+/// keyword, `slot:` and `emit:` props, and every name in an expression,
+/// whatever its role. Generous on purpose: it decides which defaults are
+/// kept, and keeping one too many costs only its copy.
+fn mentioned_names(node: &LayoutNode, out: &mut HashSet<String>) {
+    for prop in &node.props {
+        match &prop.value {
+            LayoutPropValue::Keyword(name)
+            | LayoutPropValue::SlotRef(name)
+            | LayoutPropValue::EmitRef(name) => {
+                out.insert(name.clone());
+            }
+            LayoutPropValue::Expr(text) => {
+                for piece in expression_pieces(text) {
+                    if let ExprPiece::Name(name, _) = piece {
+                        out.insert(name.to_string());
+                    }
+                }
+            }
+            LayoutPropValue::String(_) | LayoutPropValue::Number(_) => {}
+        }
+    }
+    for child in &node.children {
+        mentioned_names(child, out);
+    }
+}
+
 /// What the required-binding walk has found so far.
-struct BindingCheck {
+struct BindingCheck<'a> {
+    /// The resolution's budget, shared with the inlining walk.
+    spent: &'a mut Spent,
+    /// Components whose layouts are being checked, outermost first: the
+    /// mount chain a budget failure reports.
+    chain: Vec<(String, String)>,
+    /// The budget failure that stopped the walk, if any.
+    fatal: Option<LayoutResolveError>,
     /// The errors kept, in walk order, at most [`MAX_REPORTED_ERRORS`].
     errors: Vec<LayoutResolveError>,
     /// How many more were found past the cap.
@@ -1921,7 +3234,13 @@ struct BindingCheck {
     undeclared_reported: HashSet<(PathBuf, String)>,
 }
 
-impl BindingCheck {
+impl BindingCheck<'_> {
+    /// How many more errors the report keeps. Past the cap a miss is only
+    /// counted, so an error is never built just to be thrown away (#22372).
+    fn room(&self) -> usize {
+        MAX_REPORTED_ERRORS.saturating_sub(self.errors.len())
+    }
+
     /// Record `error`, or count it once the cap is reached. A `Multiple`
     /// is flattened so the result is never nested.
     ///
@@ -1934,10 +3253,10 @@ impl BindingCheck {
                 for error in errors {
                     self.push(error);
                 }
-                self.omitted += omitted;
+                self.omitted = self.omitted.saturating_add(omitted);
             }
-            error if self.errors.len() < MAX_REPORTED_ERRORS => self.errors.push(error),
-            _ => self.omitted += 1,
+            error if self.errors.len() < MAX_REPORTED_ERRORS => self.errors.push(error.bounded()),
+            _ => self.omitted = self.omitted.saturating_add(1),
         }
     }
 
@@ -2009,7 +3328,7 @@ struct CallScope {
     /// `JournalApp`, or `pkg::P::C` inside a package component.
     consumer: String,
     /// Inside a package component, that package and its exports.
-    local_package: Option<(String, Vec<String>)>,
+    local_package: Option<(String, Exports)>,
     /// What this layout's manifest lets it reference. `None` for a
     /// consumer resolved without [`LayoutPackageResolver::with_consumer`].
     declared: Option<DeclaredDependencies>,
@@ -2030,8 +3349,7 @@ impl CallScope {
         }
         let (pkg, exports) = self.local_package.as_ref()?;
         exports
-            .iter()
-            .any(|export| export == &node.tag)
+            .contains(&node.tag)
             .then(|| (pkg.clone(), node.tag.clone()))
     }
 }
@@ -2048,8 +3366,9 @@ fn call_site_segment(node: &LayoutNode, position: Option<usize>) -> String {
     }
 }
 
-/// The required slots of `slots` that `call_props` does not bind, in
-/// declaration order.
+/// The names of the slots in `slots` that a call site must bind with a
+/// prop. A call site leaves unbound those it has no prop for, reported in
+/// declaration order ([`LayoutPackageResolver::report_missing`]).
 ///
 /// A slot is required when it has no default (UI13 §1), except the one slot
 /// the layout's child mount names (`child_mount`): that is filled by the
@@ -2073,19 +3392,14 @@ fn call_site_segment(node: &LayoutNode, position: Option<usize>) -> String {
 /// slot body  : list<node> ;   not bound, the mount's slot   → children, fine
 /// slot icon  : node ;         not bound, read as a prop     → MISSING
 /// ```
-fn missing_required_slots<'a>(
-    slots: &'a [mosmodel_compiler::SlotDecl],
+fn required_slot_names(
+    slots: &[mosmodel_compiler::SlotDecl],
     child_mount: Option<&str>,
-    call_props: &[LayoutProp],
-) -> Vec<&'a mosmodel_compiler::SlotDecl> {
-    let bound: HashSet<&str> = call_props.iter().map(|prop| prop.name.as_str()).collect();
+) -> HashSet<String> {
     slots
         .iter()
-        .filter(|slot| {
-            slot.required
-                && Some(slot.name.as_str()) != child_mount
-                && !bound.contains(slot.name.as_str())
-        })
+        .filter(|slot| slot.required && Some(slot.name.as_str()) != child_mount)
+        .map(|slot| slot.name.clone())
         .collect()
 }
 
@@ -2103,17 +3417,25 @@ fn is_defaultable(slot_type: &mosmodel_compiler::SlotType) -> bool {
 /// the values in `bindings`. `shadowed` holds the `For` bindings (`as:`,
 /// `index:`) in scope: a bare name in an expression that matches one is the
 /// loop variable, not a slot, and is left alone ("For wins", UI29 §3.4).
+///
+/// Every copy is first asked of `growth`, with the length it will have, so
+/// a copy that would pass the byte limit is refused before it is made
+/// (#22352). `growth.size` follows the subtree's [`tree_bytes`] exactly.
 fn rewrite_bindings(
     node: &mut LayoutNode,
     bindings: &HashMap<String, LayoutPropValue>,
     one_of: &HashMap<String, String>,
-    shadowed: &HashSet<String>,
-) {
+    shadowed: &mut HashSet<String>,
+    growth: &mut Growth,
+) -> Result<(), Overrun> {
     // Dependency events are private unless the call site forwards them. Leaving
     // an omitted emit here leaks its name into the consuming component's scope.
     // Caller-authored child content is spliced in after this traversal.
     node.props.retain(|prop| match &prop.value {
-        LayoutPropValue::EmitRef(name) => bindings.contains_key(name),
+        LayoutPropValue::EmitRef(name) if !bindings.contains_key(name) => {
+            growth.shrink(prop_bytes(prop));
+            false
+        }
         _ => true,
     });
     let tag = node.tag.clone();
@@ -2127,30 +3449,289 @@ fn rewrite_bindings(
                     moslayout_compiler::is_keyword_literal(&tag, &prop.name, value)
                 }) =>
             {
-                prop.value = LayoutPropValue::Keyword(one_of[name].clone());
+                let value = &one_of[name];
+                growth.replace(name.len(), value.len())?;
+                prop.value = LayoutPropValue::Keyword(value.clone());
             }
-            LayoutPropValue::SlotRef(name) => {
+            LayoutPropValue::SlotRef(name) | LayoutPropValue::EmitRef(name) => {
                 if let Some(value) = bindings.get(name) {
-                    prop.value = value.clone();
-                }
-            }
-            LayoutPropValue::EmitRef(name) => {
-                if let Some(value) = bindings.get(name) {
+                    growth.replace(name.len(), value_bytes(value))?;
                     prop.value = value.clone();
                 }
             }
             LayoutPropValue::Expr(text) => {
+                let Some(length) = rewritten_expression_len(text, bindings, shadowed) else {
+                    continue;
+                };
+                growth.replace(text.len(), length)?;
                 let rewritten = rewrite_expression_bindings(text, bindings, shadowed);
-                if rewritten != *text {
-                    prop.value = LayoutPropValue::Expr(rewritten);
-                }
+                growth.nesting(text, &rewritten)?;
+                prop.value = LayoutPropValue::Expr(rewritten);
             }
             _ => {}
         }
     }
-    let inner = for_scope(node, shadowed);
-    for child in &mut node.children {
-        rewrite_bindings(child, bindings, one_of, &inner);
+    let added = bind_loop(node, shadowed);
+    let rewritten = node
+        .children
+        .iter_mut()
+        .try_for_each(|child| rewrite_bindings(child, bindings, one_of, shadowed, growth));
+    unbind_loop(shadowed, added);
+    rewritten
+}
+
+// ---------------------------------------------------------------------------
+// The byte budget (#22352, UI34 §5.1.1)
+// ---------------------------------------------------------------------------
+//
+// Nodes are counted by the tree budget; this counts what they carry. One
+// mount writes its callee's layout, then binding copies values into it:
+//
+//   layout Ci { C(i+1) ( x: ( slot: x || slot: x || … ten reads … ) ) }
+//
+//   link   bytes of x
+//   0      ~50
+//   1      ~500        each read pastes the whole of x, in brackets
+//   k      ~50 × 10^k  seven links: 152 MB, in a tree of seven nodes
+//
+// So the text is charged where it is written. A node's text is its tag,
+// its part name, and each prop's name and value; a number counts as 8
+// bytes, the size it is stored in. Before a mount copies its callee it is
+// charged the callee's size; before binding copies a value into it, it is
+// charged what the copy adds. Nothing past the limit is ever built.
+
+/// The text `value` carries. A number carries the text emitters write
+/// for it: Rust's `Display`, which prints an `f64` in full decimal, so
+/// `1e308` is 309 characters, not the 8 bytes it is stored in (#22377).
+fn value_bytes(value: &LayoutPropValue) -> usize {
+    match value {
+        LayoutPropValue::String(text)
+        | LayoutPropValue::Expr(text)
+        | LayoutPropValue::Keyword(text)
+        | LayoutPropValue::SlotRef(text)
+        | LayoutPropValue::EmitRef(text) => text.len(),
+        LayoutPropValue::Number(number) => printed_len(*number),
+    }
+}
+
+/// How many bytes `Display` writes for `number`, counted without building
+/// the text. At most 327: `-` and the smallest subnormal's 326 characters.
+fn printed_len(number: f64) -> usize {
+    /// A `fmt::Write` that only counts.
+    struct Count(usize);
+    impl std::fmt::Write for Count {
+        fn write_str(&mut self, text: &str) -> std::fmt::Result {
+            self.0 += text.len();
+            Ok(())
+        }
+    }
+    let mut count = Count(0);
+    // Writing to `Count` never fails.
+    let _ = std::fmt::Write::write_fmt(&mut count, format_args!("{number}"));
+    count.0
+}
+
+fn prop_bytes(prop: &LayoutProp) -> usize {
+    prop.name.len() + value_bytes(&prop.value)
+}
+
+/// The text one node carries: tag, part name, props (not its children).
+fn node_bytes(node: &LayoutNode) -> usize {
+    node.tag.len()
+        + node.part_name.as_ref().map_or(0, String::len)
+        + node.props.iter().map(prop_bytes).sum::<usize>()
+}
+
+/// The text of every node under and including `root`. Iterative, so a
+/// tree of any depth is measured in constant stack.
+fn tree_bytes(root: &LayoutNode) -> usize {
+    let mut total = 0usize;
+    let mut stack = vec![root];
+    while let Some(node) = stack.pop() {
+        total = total.saturating_add(node_bytes(node));
+        stack.extend(node.children.iter());
+    }
+    total
+}
+
+/// Which limit a [`Growth`] would have passed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Overrun {
+    Bytes,
+    Depth,
+}
+
+/// What one mount may still write: the size of the subtree being bound,
+/// and the most it may grow to. Binding asks before each copy.
+#[derive(Debug)]
+struct Growth {
+    size: usize,
+    limit: usize,
+    /// The deepest an expression may nest once substitution has made it
+    /// deeper (see [`Growth::nesting`]).
+    max_depth: usize,
+}
+
+impl Growth {
+    fn fits(&self) -> Result<(), Overrun> {
+        if self.size > self.limit {
+            return Err(Overrun::Bytes);
+        }
+        Ok(())
+    }
+
+    /// Text of length `old` becomes text of length `new`, if that fits.
+    fn replace(&mut self, old: usize, new: usize) -> Result<(), Overrun> {
+        let size = self.size.saturating_sub(old).saturating_add(new);
+        if size > self.limit {
+            return Err(Overrun::Bytes);
+        }
+        self.size = size;
+        Ok(())
+    }
+
+    /// `bytes` of text were dropped.
+    fn shrink(&mut self, bytes: usize) {
+        self.size = self.size.saturating_sub(bytes);
+    }
+
+    /// May `authored`, rewritten to `built`, nest as deeply as it does?
+    ///
+    /// Each bound expression is pasted in brackets, so a chain of
+    /// components that each pass `( slot: x + 1 )` on nests one level per
+    /// link while staying a few bytes long, and every link can add a run of
+    /// prefix operators (`!!!!slot: x`) too. Backends parse expressions
+    /// recursively: the XAML emitter's parser overflowed a 1 MB stack
+    /// between 800 and 1,600 brackets. So an expression substitution made
+    /// deeper may nest at most `max_depth` levels, the bound the tree is
+    /// held to. One its file wrote at that depth already is left alone:
+    /// the layout's own parser bounds that, and refusing it here would
+    /// break a layout that has nothing bound in it at all.
+    fn nesting(&self, authored: &str, built: &str) -> Result<(), Overrun> {
+        let depth = expression_nesting(built);
+        if depth > self.max_depth && depth > expression_nesting(authored) {
+            return Err(Overrun::Depth);
+        }
+        Ok(())
+    }
+}
+
+/// How deeply a recursive-descent parser nests to read `expr`: open
+/// brackets, plus prefix operators (`!`, `-`, `+`) still waiting for their
+/// operand. Brackets inside a string literal do not count.
+///
+/// ```text
+/// a || ( b && ( !!c ) )   deepest: ( ( ! ! c  = 4
+/// !slot: x                 deepest: 1, `slot:` is part of the operand
+/// "((((" + a               deepest: 0, the brackets are text
+/// a - -b                   deepest: 1, the second `-` is a prefix
+/// ```
+///
+/// A prefix operator applies to the next operand, which may be a bracketed
+/// group, so its level ends when that operand does.
+fn expression_nesting(expr: &str) -> usize {
+    #[derive(PartialEq)]
+    enum Level {
+        Bracket,
+        Prefix,
+    }
+    let mut levels: Vec<Level> = Vec::new();
+    let mut deepest = 0;
+    // Whether the last significant piece ended an operand, which decides
+    // whether a `-` is binary (`a - b`) or a prefix (`a * -b`).
+    let mut after_operand = false;
+    let end_operand = |levels: &mut Vec<Level>| {
+        while levels.last() == Some(&Level::Prefix) {
+            levels.pop();
+        }
+    };
+    for piece in expression_pieces(expr) {
+        match piece {
+            // `slot` in `slot: x` introduces the operand; `x` is it.
+            ExprPiece::Name(_, NameRole::RefKeyword) => after_operand = false,
+            ExprPiece::Str(_) | ExprPiece::Name(..) => {
+                end_operand(&mut levels);
+                after_operand = true;
+            }
+            ExprPiece::Other(text) => match text {
+                "(" | "[" | "{" => {
+                    levels.push(Level::Bracket);
+                    deepest = deepest.max(levels.len());
+                    after_operand = false;
+                }
+                ")" | "]" | "}" => {
+                    while let Some(level) = levels.pop() {
+                        if level == Level::Bracket {
+                            break;
+                        }
+                    }
+                    end_operand(&mut levels);
+                    after_operand = true;
+                }
+                "!" | "-" | "+" if !after_operand => {
+                    levels.push(Level::Prefix);
+                    deepest = deepest.max(levels.len());
+                }
+                _ if text.chars().all(char::is_whitespace) => {}
+                _ if text.chars().all(|c| c.is_ascii_digit() || c == '.') => {
+                    end_operand(&mut levels);
+                    after_operand = true;
+                }
+                _ => after_operand = false,
+            },
+        }
+    }
+    deepest
+}
+
+/// The length `rewrite_expression_bindings` would give `expr`, or `None`
+/// when it binds nothing in it. Computed without building it, so a result
+/// past the byte limit is refused before it exists.
+fn rewritten_expression_len(
+    expr: &str,
+    bindings: &HashMap<String, LayoutPropValue>,
+    shadowed: &HashSet<String>,
+) -> Option<usize> {
+    let mut length = 0usize;
+    let mut bound = false;
+    for piece in expression_pieces(expr) {
+        match bound_in_expression(piece, bindings, shadowed) {
+            Some(value) => {
+                bound = true;
+                length = length.saturating_add(expression_value_len(value));
+            }
+            None => length = length.saturating_add(piece_text(piece).len()),
+        }
+    }
+    bound.then_some(length)
+}
+
+/// The value `piece` is rewritten to, if it is a bound name.
+fn bound_in_expression<'a>(
+    piece: ExprPiece<'_>,
+    bindings: &'a HashMap<String, LayoutPropValue>,
+    shadowed: &HashSet<String>,
+) -> Option<&'a LayoutPropValue> {
+    match piece {
+        ExprPiece::Name(name, NameRole::Bare) if shadowed.contains(name) => None,
+        ExprPiece::Name(name, NameRole::Bare | NameRole::SlotRef) => bindings.get(name),
+        _ => None,
+    }
+}
+
+fn piece_text(piece: ExprPiece<'_>) -> &str {
+    match piece {
+        ExprPiece::Str(text) | ExprPiece::Name(text, _) | ExprPiece::Other(text) => text,
+    }
+}
+
+/// `layout_prop_value_as_expression(value).len()`, without building it
+/// when the value is large (a string or an expression).
+fn expression_value_len(value: &LayoutPropValue) -> usize {
+    match value {
+        LayoutPropValue::String(text) => js_string_literal_len(text),
+        LayoutPropValue::Expr(text) => text.len().saturating_add("(  )".len()),
+        _ => layout_prop_value_as_expression(value).len(),
     }
 }
 
@@ -2171,14 +3752,23 @@ fn rewrite_bindings(
 /// declared value (forwarded from an outer `one-of` slot) is recorded too,
 /// so it reaches an enum prop as a `Keyword` again.
 fn one_of_literals(
-    slots: &[mosmodel_compiler::SlotDecl],
+    interface: &Interface,
+    declared: &[LayoutProp],
     bindings: &mut HashMap<String, LayoutPropValue>,
 ) -> HashMap<String, String> {
+    // Only a call-site prop can bind a `one-of` slot (one cannot have a
+    // default), so these are the slots to visit: found by lookup, then
+    // visited in declaration order, as walking every slot did (#22374).
+    let mut bound: Vec<usize> = declared
+        .iter()
+        .filter_map(|prop| interface.one_of.get(&prop.name).map(|(index, _)| *index))
+        .collect();
+    bound.sort_unstable();
+    bound.dedup();
     let mut literals = HashMap::new();
-    for slot in slots {
-        let mosmodel_compiler::SlotType::OneOf(values) = &slot.r#type else {
-            continue;
-        };
+    for index in bound {
+        let slot = &interface.slots[index];
+        let (_, values) = &interface.one_of[&slot.name];
         let value = match bindings.get(&slot.name) {
             Some(LayoutPropValue::Keyword(value) | LayoutPropValue::String(value))
                 if values.contains(value) =>
@@ -2196,21 +3786,42 @@ fn one_of_literals(
     literals
 }
 
-/// The names in scope for `node`'s children: `scope`, plus the `as:` and
-/// `index:` names when `node` is a `For`. A `For`'s own props (`each:`) are
-/// evaluated outside it, so only its children see them.
-fn for_scope(node: &LayoutNode, scope: &HashSet<String>) -> HashSet<String> {
-    let mut inner = scope.clone();
-    if node.tag == "For" {
-        for prop in &node.props {
-            if let ("as" | "index", LayoutPropValue::Keyword(name)) =
-                (prop.name.as_str(), &prop.value)
-            {
-                inner.insert(name.clone());
+/// Bring `node`'s `as:` and `index:` names into `scope` for its children,
+/// when `node` is a `For`, and return the names that were not there yet;
+/// [`unbind_loop`] takes them out again after the children. A `For`'s own
+/// props (`each:`) are evaluated outside it, so only its children see them.
+///
+/// One set per walk, changed in place along the path from the root. Six
+/// walks keep the names in scope (binding, three of hygiene's, the callee
+/// scope check). Each used to copy the scope for every node's children:
+/// O(scope × nodes), 37 s for one mount once 20,000 repeated binders were
+/// renamed apart (#22375 review). Copying only at a `For` still cost
+/// O(depth² × loops): 61 nested loops around 50,000 sibling loops took 22 s
+/// (its review). Now a node costs at most two inserts and two removes.
+fn bind_loop(node: &LayoutNode, scope: &mut HashSet<String>) -> Vec<String> {
+    let mut added = Vec::new();
+    if node.tag != "For" {
+        return added;
+    }
+    for prop in &node.props {
+        if let ("as" | "index", LayoutPropValue::Keyword(name)) = (prop.name.as_str(), &prop.value)
+        {
+            // A name an enclosing loop already binds stays bound after this
+            // loop: only what this loop added is taken out again.
+            if !scope.contains(name) {
+                scope.insert(name.clone());
+                added.push(name.clone());
             }
         }
     }
-    inner
+    added
+}
+
+/// Take out of `scope` the names [`bind_loop`] added.
+fn unbind_loop(scope: &mut HashSet<String>, added: Vec<String>) {
+    for name in added {
+        scope.remove(&name);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2296,19 +3907,65 @@ fn names_in_tree(node: &LayoutNode, out: &mut HashSet<String>) {
     }
 }
 
-/// The names that substituting `bindings` brings into `node`'s subtree,
+/// What substitution can bring into a callee mount, for the capture check:
+/// the bound values and the caller's children (#22434).
+///
+/// A loop's body used to be asked for the *names* it brought in, and each
+/// read of a binding re-scanned that binding's whole value: K reads of a
+/// V-name value cost K × V, once more for every enclosing loop, before the
+/// byte budget could charge anything. 36.7 s for one mount at K = V =
+/// 16,000. Now a body is asked only *which bindings* it reads, each at most
+/// once, and a binding's names are found the first time a loop needs them
+/// and kept for the rest of the mount. The names each loop is judged
+/// against are the same as before, so every rename is too.
+struct Brought<'a> {
+    /// The values bound at the call site, by slot name.
+    bindings: &'a HashMap<String, LayoutPropValue>,
+    /// Every name in the caller's children, camelCase.
+    children: &'a HashSet<String>,
+    /// Each binding's names, camelCase, once some loop has read it.
+    names: HashMap<&'a str, HashSet<String>>,
+}
+
+impl<'a> Brought<'a> {
+    fn new(bindings: &'a HashMap<String, LayoutPropValue>, children: &'a HashSet<String>) -> Self {
+        Self {
+            bindings,
+            children,
+            names: HashMap::new(),
+        }
+    }
+
+    /// Whether the value bound to `binding` brings `name` (camelCase).
+    /// The value is scanned the first time any loop asks about it.
+    fn brings(&mut self, binding: &'a str, name: &str) -> bool {
+        let bindings = self.bindings;
+        self.names
+            .entry(binding)
+            .or_insert_with(|| {
+                let mut names = HashSet::new();
+                if let Some(value) = bindings.get(binding) {
+                    names_in_value(value, &mut names);
+                }
+                names
+            })
+            .contains(name)
+    }
+}
+
+/// The bindings that substitution reads in `node`'s subtree, each once,
 /// where `scope` holds the `For` bindings in scope. This mirrors what
 /// `rewrite_bindings` rewrites: `slot:` and `emit:` props, and bare or
 /// `slot:` names in expressions, except a bare name a loop binds.
-fn substituted_names(
+fn bindings_read<'a>(
     node: &LayoutNode,
-    bindings: &HashMap<String, LayoutPropValue>,
-    scope: &HashSet<String>,
-    out: &mut HashSet<String>,
+    bindings: &'a HashMap<String, LayoutPropValue>,
+    scope: &mut HashSet<String>,
+    out: &mut HashSet<&'a str>,
 ) {
     let mut read = |name: &str| {
-        if let Some(value) = bindings.get(name) {
-            names_in_value(value, out);
+        if let Some((binding, _)) = bindings.get_key_value(name) {
+            out.insert(binding.as_str());
         }
     };
     for prop in &node.props {
@@ -2328,10 +3985,11 @@ fn substituted_names(
             _ => {}
         }
     }
-    let inner = for_scope(node, scope);
+    let added = bind_loop(node, scope);
     for child in &node.children {
-        substituted_names(child, bindings, &inner, out);
+        bindings_read(child, bindings, scope, out);
     }
+    unbind_loop(scope, added);
 }
 
 /// Whether `node`'s subtree holds the child mount (`slot: children`), where
@@ -2343,125 +4001,179 @@ fn contains_child_mount(node: &LayoutNode) -> bool {
 /// The indices of `node`'s props that are `For` bindings capturing a
 /// consumer name, with `scope` the bindings of the loops around `node`.
 /// Empty unless `node` is a `For`.
-fn capturing_binders(
+///
+/// The body is walked once for the set of bindings it reads; each binder
+/// (at most two, UI29 §3.1) is then looked up in those bindings' names and,
+/// when the caller's children splice into the body, in theirs, where they
+/// are. Copying the children's names into a set per loop cost O(children)
+/// for every enclosing loop (#22434).
+fn capturing_binders<'a>(
     node: &LayoutNode,
-    scope: &HashSet<String>,
-    bindings: &HashMap<String, LayoutPropValue>,
-    children_names: &HashSet<String>,
+    scope: &mut HashSet<String>,
+    brought: &mut Brought<'a>,
 ) -> Vec<usize> {
     if node.tag != "For" {
         return Vec::new();
     }
     // The body sees this loop's own bindings: a bare `row` in the body of
     // `For ( as: row )` is the loop variable, never substituted.
-    let body_scope = for_scope(node, scope);
-    let mut brought = HashSet::new();
+    let added = bind_loop(node, scope);
+    let mut read = HashSet::new();
     for child in &node.children {
-        substituted_names(child, bindings, &body_scope, &mut brought);
+        bindings_read(child, brought.bindings, scope, &mut read);
     }
-    if node.children.iter().any(contains_child_mount) {
-        brought.extend(children_names.iter().cloned());
+    unbind_loop(scope, added);
+    let splices = node.children.iter().any(contains_child_mount);
+    let mut capturing = Vec::new();
+    for (i, prop) in node.props.iter().enumerate() {
+        let ("as" | "index", LayoutPropValue::Keyword(binder)) = (prop.name.as_str(), &prop.value)
+        else {
+            continue;
+        };
+        let binder = to_camel_case_first_lower(binder);
+        let captures = (splices && brought.children.contains(&binder))
+            || read.iter().any(|binding| brought.brings(binding, &binder));
+        if captures {
+            capturing.push(i);
+        }
     }
-    node.props
-        .iter()
-        .enumerate()
-        .filter_map(|(i, prop)| match (prop.name.as_str(), &prop.value) {
-            ("as" | "index", LayoutPropValue::Keyword(binder))
-                if brought.contains(&to_camel_case_first_lower(binder)) =>
-            {
-                Some(i)
-            }
-            _ => None,
-        })
-        .collect()
+    capturing
 }
 
 /// Whether any `For` in `node`'s subtree captures a consumer name.
-fn any_capture(
+fn any_capture<'a>(
     node: &LayoutNode,
-    scope: &HashSet<String>,
-    bindings: &HashMap<String, LayoutPropValue>,
-    children_names: &HashSet<String>,
+    scope: &mut HashSet<String>,
+    brought: &mut Brought<'a>,
 ) -> bool {
-    if !capturing_binders(node, scope, bindings, children_names).is_empty() {
+    if !capturing_binders(node, scope, brought).is_empty() {
         return true;
     }
-    let inner = for_scope(node, scope);
-    node.children
+    let added = bind_loop(node, scope);
+    let found = node
+        .children
         .iter()
-        .any(|child| any_capture(child, &inner, bindings, children_names))
+        .any(|child| any_capture(child, scope, brought));
+    unbind_loop(scope, added);
+    found
 }
 
 /// The renaming pass of `LayoutPackageResolver::rename_capturing_binders`.
 struct Hygiene<'a> {
-    bindings: &'a HashMap<String, LayoutPropValue>,
-    children_names: &'a HashSet<String>,
+    /// What the mount brings in, with the bindings' names already found
+    /// by the capture check that decided a rename was needed.
+    brought: Brought<'a>,
     nested: &'a NestedInterfaces,
     /// Every name in use, camelCase; a fresh name must not be one of them.
     taken: HashSet<String>,
+    /// For each binding name, by its camelCase spelling, the next `n` that
+    /// [`Hygiene::fresh`] tries (#22375).
+    next: HashMap<String, usize>,
 }
 
 impl Hygiene<'_> {
     /// Rename the capturing bindings of every `For` in `node`'s subtree.
     /// Outer loops first, so an inner loop is judged against the names its
     /// enclosing loops ended up with.
-    fn visit(&mut self, node: &mut LayoutNode, scope: &HashSet<String>) {
-        for i in capturing_binders(node, scope, self.bindings, self.children_names) {
+    ///
+    /// All of a loop's capturing binders are renamed in one walk of its
+    /// body. Walking it once per binder cost O(binders × body): a `For`
+    /// that repeats `as: row` 20,000 times over 20,000 nodes took 48 s for
+    /// one mount (#22375 review). A name bound twice keeps its first fresh
+    /// name for its uses, as renaming the binders one by one did: the
+    /// second rename found every use already renamed.
+    fn visit(&mut self, node: &mut LayoutNode, scope: &mut HashSet<String>) {
+        let mut renames: HashMap<String, String> = HashMap::new();
+        for i in capturing_binders(node, scope, &mut self.brought) {
             let LayoutPropValue::Keyword(binder) = &node.props[i].value else {
                 continue;
             };
             let binder = binder.clone();
             let fresh = self.fresh(&binder);
-            for child in &mut node.children {
-                rename_loop_variable(child, &binder, &fresh, self.nested);
-            }
+            renames.entry(binder).or_insert_with(|| fresh.clone());
             node.props[i].value = LayoutPropValue::Keyword(fresh);
         }
-        let inner = for_scope(node, scope);
-        for child in &mut node.children {
-            self.visit(child, &inner);
+        if !renames.is_empty() {
+            let mut shadowed = HashSet::new();
+            for child in &mut node.children {
+                rename_loop_variables(child, &renames, &mut shadowed, self.nested);
+            }
         }
+        let added = bind_loop(node, scope);
+        for child in &mut node.children {
+            self.visit(child, scope);
+        }
+        unbind_loop(scope, added);
     }
 
     /// `<binder>-in<n>`, with the smallest `n` whose camelCase spelling is
     /// not taken, and now taken. `-in1`, not `-1`: a Mosaic identifier
     /// segment cannot start with a digit (the `-m2` of a second mount
     /// follows the same rule).
+    ///
+    /// The search starts where the last one for this name stopped, not at
+    /// `n = 1`. Searching from `n = 1` made each rename step past every
+    /// `<binder>-in<k>` already taken: K taken and B renames cost O(B × (K + B)), 148 s for
+    /// one mount at K = B = 12,000 (#22375).
+    ///
+    /// Starting there still finds the smallest free `n`. `taken` only
+    /// grows, so every `n` the last search stepped past is still taken.
+    /// The counter is keyed by the binder's camelCase spelling:
+    /// `to_camel_case_first_lower` reads left to right, so the camelCase
+    /// of `<binder>-in<n>` depends only on the binder's camelCase and `n`.
+    /// Every spelling of one name therefore steps through the same
+    /// candidates, and shares one counter: 4,000 spellings of `a-b-…-m`
+    /// cannot each rescan the names taken.
     fn fresh(&mut self, binder: &str) -> String {
-        let mut n = 1usize;
+        let key = to_camel_case_first_lower(binder);
+        let mut n = self.next.get(&key).copied().unwrap_or(1);
         loop {
             let candidate = format!("{binder}-in{n}");
+            n = n.saturating_add(1);
             if self.taken.insert(to_camel_case_first_lower(&candidate)) {
+                self.next.insert(key, n);
                 return candidate;
             }
-            n += 1;
         }
     }
 }
 
-/// Rename loop variable `from` to `to` throughout `node`'s subtree, which
-/// lies in the body of the `For` binding it.
+/// Rename each loop variable `from` in `renames` to its `to` throughout
+/// `node`'s subtree, which lies in the body of the `For` binding them.
 ///
 /// A use is a bare name in a name position, by the same table as
 /// `check_callee_scope` (`is_bare_literal`): a literal of the same spelling
 /// (`kind: line` beside `as: line`) is not a use. A `slot: from` is the
 /// slot, not the loop variable, and stays. A nested `For` that binds `from`
 /// again shadows it: its `each:` is still renamed, since it is evaluated
-/// outside that loop, but its body is not.
-fn rename_loop_variable(node: &mut LayoutNode, from: &str, to: &str, nested: &NestedInterfaces) {
+/// outside that loop, but its body is not. `shadowed` holds the names the
+/// loops between here and the renamed `For` bind again: a stack, not a
+/// copy of `renames` per loop, so a deep body costs O(its nodes).
+fn rename_loop_variables(
+    node: &mut LayoutNode,
+    renames: &HashMap<String, String>,
+    shadowed: &mut HashSet<String>,
+    nested: &NestedInterfaces,
+) {
+    let live = |word: &str, shadowed: &HashSet<String>| {
+        renames.get(word).filter(|_| !shadowed.contains(word))
+    };
     let target = nested.target(node);
-    let mut rebinds = false;
+    let mut rebound = Vec::new();
     for prop in &mut node.props {
         match &prop.value {
-            LayoutPropValue::Keyword(word) if word == from => {
+            LayoutPropValue::Keyword(word) => {
+                let Some(to) = live(word, shadowed) else {
+                    continue;
+                };
                 if node.tag == "For" && (prop.name == "as" || prop.name == "index") {
-                    rebinds = true;
+                    rebound.push(word.clone());
                 } else if !is_bare_literal(&node.tag, target.as_ref(), &prop.name, word, nested) {
-                    prop.value = LayoutPropValue::Keyword(to.to_string());
+                    prop.value = LayoutPropValue::Keyword(to.clone());
                 }
             }
             LayoutPropValue::Expr(text) => {
-                let renamed = rename_expression_name(text, from, to);
+                let renamed = rename_expression_names(text, &|name| live(name, shadowed));
                 if renamed != *text {
                     prop.value = LayoutPropValue::Expr(renamed);
                 }
@@ -2469,21 +4181,33 @@ fn rename_loop_variable(node: &mut LayoutNode, from: &str, to: &str, nested: &Ne
             _ => {}
         }
     }
-    if rebinds {
-        return;
+    // Names this loop binds again, newly shadowed here; restored after its
+    // body, so a sibling loop still sees them renamed.
+    let newly: Vec<String> = rebound
+        .into_iter()
+        .filter(|word| shadowed.insert(word.clone()))
+        .collect();
+    if shadowed.len() < renames.len() {
+        for child in &mut node.children {
+            rename_loop_variables(child, renames, shadowed, nested);
+        }
     }
-    for child in &mut node.children {
-        rename_loop_variable(child, from, to, nested);
+    for word in &newly {
+        shadowed.remove(word);
     }
 }
 
-/// `expr` with every bare operand `from` replaced by `to`. Member names
-/// (`item.from`), `slot: from` and string contents are copied as written.
-fn rename_expression_name(expr: &str, from: &str, to: &str) -> String {
+/// `expr` with every bare operand that `rename` maps replaced by its new
+/// name. Member names (`item.from`), `slot: from` and string contents are
+/// copied as written.
+fn rename_expression_names<'a>(expr: &str, rename: &dyn Fn(&str) -> Option<&'a String>) -> String {
     let mut out = String::with_capacity(expr.len());
     for piece in expression_pieces(expr) {
         match piece {
-            ExprPiece::Name(name, NameRole::Bare) if name == from => out.push_str(to),
+            ExprPiece::Name(name, NameRole::Bare) => match rename(name) {
+                Some(to) => out.push_str(to),
+                None => out.push_str(name),
+            },
             ExprPiece::Str(text) | ExprPiece::Name(text, _) | ExprPiece::Other(text) => {
                 out.push_str(text)
             }
@@ -3114,16 +4838,16 @@ fn rewrite_expression_bindings(
     shadowed: &HashSet<String>,
 ) -> String {
     let mut out = String::with_capacity(expr.len());
+    // Each bound value is rendered once however often it is read.
+    let mut rendered: HashMap<&str, String> = HashMap::new();
     for piece in expression_pieces(expr) {
-        match piece {
-            ExprPiece::Name(name, NameRole::Bare) if shadowed.contains(name) => out.push_str(name),
-            ExprPiece::Name(name, NameRole::Bare | NameRole::SlotRef) => match bindings.get(name) {
-                Some(value) => out.push_str(&layout_prop_value_as_expression(value)),
-                None => out.push_str(name),
-            },
-            ExprPiece::Str(text) | ExprPiece::Name(text, _) | ExprPiece::Other(text) => {
-                out.push_str(text)
-            }
+        match (piece, bound_in_expression(piece, bindings, shadowed)) {
+            (ExprPiece::Name(name, _), Some(value)) => out.push_str(
+                rendered
+                    .entry(name)
+                    .or_insert_with(|| layout_prop_value_as_expression(value)),
+            ),
+            _ => out.push_str(piece_text(piece)),
         }
     }
     out
@@ -3184,8 +4908,11 @@ fn find_child_mount(root: &LayoutNode) -> Option<String> {
 /// as in `CallScope::call_target`) and the slots of each component mounted.
 struct NestedInterfaces {
     pkg: String,
-    exports: Vec<String>,
-    slots: HashMap<(String, String), Vec<mosmodel_compiler::SlotDecl>>,
+    exports: Exports,
+    slots: HashMap<(String, String), Arc<Interface>>,
+    /// Every distinct component the layout mounts, in pre-order, whether
+    /// or not its interface loaded.
+    mounted: Vec<(String, String)>,
 }
 
 impl NestedInterfaces {
@@ -3195,8 +4922,7 @@ impl NestedInterfaces {
             return Some((pkg.to_string(), comp.to_string()));
         }
         self.exports
-            .iter()
-            .any(|export| export == &node.tag)
+            .contains(&node.tag)
             .then(|| (self.pkg.clone(), node.tag.clone()))
     }
 
@@ -3207,13 +4933,9 @@ impl NestedInterfaces {
     /// caller declares). Unknown (an interface that failed to load) counts
     /// as no, so the value gets the identifier check: fail closed.
     fn is_one_of_value(&self, target: &(String, String), prop: &str, word: &str) -> bool {
-        self.slots.get(target).is_some_and(|slots| {
-            slots.iter().any(|slot| {
-                slot.name == prop
-                    && matches!(&slot.r#type, mosmodel_compiler::SlotType::OneOf(values)
-                        if values.iter().any(|value| value == word))
-            })
-        })
+        self.slots
+            .get(target)
+            .is_some_and(|interface| interface.is_one_of_value(prop, word))
     }
 }
 
@@ -3271,7 +4993,7 @@ fn check_callee_scope(
         omitted: 0,
         reported: HashSet::new(),
     };
-    scope.visit(root, &HashSet::new());
+    scope.visit(root, &mut HashSet::new());
     (scope.errors, scope.omitted)
 }
 
@@ -3312,9 +5034,9 @@ impl CalleeScope<'_> {
 
     fn report(&mut self, error: LayoutResolveError) {
         if self.errors.len() < MAX_REPORTED_ERRORS {
-            self.errors.push(error);
+            self.errors.push(error.bounded());
         } else {
-            self.omitted += 1;
+            self.omitted = self.omitted.saturating_add(1);
         }
     }
 
@@ -3341,7 +5063,7 @@ impl CalleeScope<'_> {
         }
     }
 
-    fn visit(&mut self, node: &mut LayoutNode, loops: &HashSet<String>) {
+    fn visit(&mut self, node: &mut LayoutNode, loops: &mut HashSet<String>) {
         let is_mount = node.is_child_slot_mount();
         let target = self.nested.target(node);
         let tag = node.tag.clone();
@@ -3380,10 +5102,11 @@ impl CalleeScope<'_> {
                 _ => {}
             }
         }
-        let inner = for_scope(node, loops);
+        let added = bind_loop(node, loops);
         for child in &mut node.children {
-            self.visit(child, &inner);
+            self.visit(child, loops);
         }
+        unbind_loop(loops, added);
     }
 
     fn visit_expression(&mut self, text: &str, loops: &HashSet<String>) {
@@ -3418,6 +5141,15 @@ fn layout_prop_value_as_expression(value: &LayoutPropValue) -> String {
         LayoutPropValue::String(s) => js_string_literal(s),
         LayoutPropValue::Expr(text) => format!("( {text} )"),
     }
+}
+
+/// `js_string_literal(value).len()`, without building it.
+fn js_string_literal_len(value: &str) -> usize {
+    let escapes = value
+        .bytes()
+        .filter(|b| matches!(b, b'\\' | b'"' | b'\n' | b'\r' | b'\t'))
+        .count();
+    value.len().saturating_add(escapes).saturating_add(2)
 }
 
 fn js_string_literal(value: &str) -> String {
@@ -3467,8 +5199,34 @@ fn to_camel_case_first_lower(s: &str) -> String {
     out
 }
 
-fn qualify_local_refs(node: &mut LayoutNode, pkg: &str, pkg_exports: &[String]) {
-    if node.package_ref().is_none() && pkg_exports.iter().any(|e| e == &node.tag) {
+/// How many nodes in `node`'s subtree [`qualify_local_refs`] will qualify:
+/// unqualified tags that name one of the package's own exports. The same
+/// test, so the charge and the write agree.
+fn local_ref_count(node: &LayoutNode, pkg_exports: &HashSet<String>) -> usize {
+    let own = usize::from(node.package_ref().is_none() && pkg_exports.contains(&node.tag));
+    node.children.iter().fold(own, |count, child| {
+        count.saturating_add(local_ref_count(child, pkg_exports))
+    })
+}
+
+/// How many part names a repeat mount of `root` renames: every named node
+/// below it, and `root` itself unless the caller named it.
+fn renamed_part_count(root: &LayoutNode, caller_named_root: bool) -> usize {
+    fn named(node: &LayoutNode) -> usize {
+        node.children
+            .iter()
+            .fold(usize::from(node.part_name.is_some()), |count, child| {
+                count.saturating_add(named(child))
+            })
+    }
+    let own = usize::from(!caller_named_root && root.part_name.is_some());
+    root.children
+        .iter()
+        .fold(own, |count, child| count.saturating_add(named(child)))
+}
+
+fn qualify_local_refs(node: &mut LayoutNode, pkg: &str, pkg_exports: &HashSet<String>) {
+    if node.package_ref().is_none() && pkg_exports.contains(&node.tag) {
         node.tag = format!("pkg::{}::{}", pkg, node.tag);
     }
     for child in &mut node.children {
@@ -3525,6 +5283,71 @@ pub fn first_qualified_tag(root: &LayoutNode) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `printed_len` counts exactly what `Display` writes, for the edges
+    /// of `f64`: the longest (the smallest subnormal, negated: 327), the
+    /// largest, zero, and the non-finite values (#22377).
+    #[test]
+    fn printed_len_is_display_length() {
+        let edges = [
+            0.0,
+            -0.0,
+            7.0,
+            0.1,
+            1e17,
+            f64::MAX,
+            -f64::MAX,
+            f64::MIN_POSITIVE,
+            -f64::MIN_POSITIVE,
+            5e-324,
+            -5e-324,
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        ];
+        for number in edges {
+            assert_eq!(printed_len(number), number.to_string().len(), "{number}");
+        }
+        assert_eq!(printed_len(-5e-324), 327);
+        assert_eq!(printed_len(f64::MAX), 309);
+    }
+
+    // -- #22354: what an error holds and prints --------------------------
+
+    #[test]
+    fn a_detail_is_cut_exactly_past_the_cap_and_on_a_character_boundary() {
+        let at = "d".repeat(MAX_ERROR_DETAIL_BYTES);
+        assert_eq!(bounded_detail(at.clone()), at);
+        let past = format!("{at}e");
+        let cut = bounded_detail(past);
+        assert_eq!(cut, format!("{at}… (1 bytes omitted)"));
+        // A 3-byte character straddling the cap is dropped whole.
+        let straddling = format!("{}€tail", "d".repeat(MAX_ERROR_DETAIL_BYTES - 1));
+        let cut = bounded_detail(straddling);
+        assert!(cut.starts_with(&"d".repeat(MAX_ERROR_DETAIL_BYTES - 1)));
+        assert!(cut.ends_with("… (7 bytes omitted)"), "{cut}");
+        assert_eq!(prefix("€", 2), "");
+    }
+
+    #[test]
+    fn build_time_errors_print_a_package_s_text_escaped_and_bounded() {
+        let hostile = format!("X\u{1b}[2J\n\u{202E}{}", "a".repeat(10_000));
+        let bad = ResolveError::BadDependencyManifest {
+            package: "mosaic-pkg-x".into(),
+            error: hostile.clone(),
+        }
+        .to_string();
+        let io = ResolveError::Io(hostile).to_string();
+        for text in [&bad, &io] {
+            assert!(
+                !text.chars().any(|c| c.is_control() || is_bidi_control(c)),
+                "{text:.200}"
+            );
+            assert!(text.contains(r"\u{1b}[2J\u{a}\u{202e}"), "{text:.200}");
+        }
+        assert!(bad.len() < MAX_ERROR_DETAIL_BYTES + 200, "{}", bad.len());
+        assert!(bad.contains("bytes omitted"));
+    }
     use std::fs;
     use tempfile::TempDir;
 
@@ -6896,7 +8719,9 @@ version = "1"
                     );
                     resolved_layouts += 1;
                     call_sites += count_package_refs(&out.def.root);
-                    if let Err(e) = resolver.check_required_bindings(&out.def) {
+                    if let Err(e) = resolver
+                        .check_required_bindings(&out.def, &mut Spent::new(ResolveBudget::DEFAULT))
+                    {
                         failures.push(format!("{}:\n  {e}", layout_path.display()));
                     }
                 }
