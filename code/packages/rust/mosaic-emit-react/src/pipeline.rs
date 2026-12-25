@@ -267,7 +267,7 @@ impl Default for EmitOptions {
             emit_project: false,
             slot_values: HashMap::new(),
             pinned_react: "18.3.1".to_string(),
-            pinned_vite: "7.3.7".to_string(),
+            pinned_vite: "7.3.8".to_string(),
             pinned_vite_react_plugin: "4.3.3".to_string(),
             pinned_typescript: "5.7.2".to_string(),
             pinned_types_react: "18.3.18".to_string(),
@@ -13359,7 +13359,7 @@ mod tests {
         for (key, version) in [
             ("react", "18.3.1"),
             ("react-dom", "18.3.1"),
-            ("vite", "7.3.7"),
+            ("vite", "7.3.8"),
             ("@vitejs/plugin-react-swc", "4.3.3"),
             ("typescript", "5.7.2"),
             ("@types/react", "18.3.18"),

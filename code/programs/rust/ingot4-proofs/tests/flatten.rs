@@ -8,7 +8,8 @@
 use gate_netlist_format::Netlist;
 use ingot4_proofs::cli::{main_with, parse, run, run_flatten, Cmd};
 use ingot4_proofs::flatcheck::{
-    bind, check_items, citations, items, report, Item, Origin, DERIVED_SUFFIX, RECEIPTS,
+    bind, check_items, citations, items, report, Item, Origin, ReceiptKind, DERIVED_SUFFIX,
+    RECEIPTS,
 };
 use std::fs;
 use std::path::PathBuf;
@@ -20,8 +21,21 @@ const CPU_FRAME: &str = include_str!("../receipts/cpu-frame.txt");
 const MUTATION: &str = include_str!("../receipts/mutation.txt");
 const MUTATION_SAMPLE: &str = include_str!("../receipts/mutation-sample.txt");
 
-fn receipts() -> Vec<PathBuf> {
-    RECEIPTS.iter().map(PathBuf::from).collect()
+fn receipts() -> Vec<(PathBuf, ReceiptKind)> {
+    RECEIPTS
+        .iter()
+        .map(|&(p, k)| (PathBuf::from(p), k))
+        .collect()
+}
+
+/// A path the caller treats as a proof or mutation receipt.
+fn standard(p: PathBuf) -> (PathBuf, ReceiptKind) {
+    (p, ReceiptKind::Standard)
+}
+
+/// [`citations`] of a text the caller expects to be a proof or mutation receipt.
+fn cite(text: &str) -> Result<Vec<(String, String)>, String> {
+    citations(text, ReceiptKind::Standard)
 }
 
 fn source_of(it: &Item) -> &Netlist {
@@ -67,16 +81,17 @@ fn every_cited_netlist_is_the_flattening_of_its_source() {
 fn the_committed_receipts_cite_only_checked_netlists() {
     let rows = check_items(&items().unwrap()).unwrap();
     let mut cited = Vec::new();
-    for text in [BLOCKS, CPU, CPU_FRAME, MUTATION, MUTATION_SAMPLE, BOUNDARY] {
-        let c = citations(text).unwrap();
+    let texts = [BLOCKS, CPU, CPU_FRAME, MUTATION, MUTATION_SAMPLE, BOUNDARY];
+    for (text, (_, kind)) in texts.into_iter().zip(RECEIPTS) {
+        let c = citations(text, kind).unwrap();
         assert!(!c.is_empty());
         cited.extend(c);
     }
     let b = bind(&rows, &cited).unwrap();
     assert_eq!(b.bound + b.derived, cited.len());
-    // Only the two dbg cuts are outside the check, and each is cited by `netlist` and `module-sha`
-    // on each of its two proof rows at most, and by `netlist` on its two boundary rows.
-    assert!(b.derived > 0 && b.derived <= 12, "{b:?}");
+    // Only the two dbg cuts are outside the check.  The count is pinned exactly, so that a new
+    // citation of an unchecked (derived) netlist has to be looked at (#22657, A5 #22658).
+    assert_eq!(b.derived, 8, "{b:?}");
     for (_, module) in &cited {
         if module.ends_with(DERIVED_SUFFIX) {
             assert!(module.starts_with("ingot4_top_w"), "{module}");
@@ -124,21 +139,28 @@ fn every_committed_receipt_is_read_by_the_command() {
         .map(|e| format!("receipts/{}", e.unwrap().file_name().to_string_lossy()))
         .collect();
     on_disk.sort();
-    let mut listed: Vec<String> = RECEIPTS.iter().map(|p| p.to_string()).collect();
+    let mut listed: Vec<String> = RECEIPTS.iter().map(|(p, _)| p.to_string()).collect();
     listed.sort();
     assert_eq!(on_disk, listed);
+    // Exactly one of them gets the boundary rules.
+    let boundary: Vec<&str> = RECEIPTS
+        .iter()
+        .filter(|(_, k)| *k == ReceiptKind::Boundary)
+        .map(|(p, _)| *p)
+        .collect();
+    assert_eq!(boundary, ["receipts/boundary.txt"]);
 }
 
 #[test]
 fn a_mutation_line_is_a_citation_and_no_other_line_may_cite() {
-    let c = citations("mutation t module m netlist hnlf-sha256:aa cells 1\n").unwrap();
+    let c = cite("mutation t module m netlist hnlf-sha256:aa cells 1\n").unwrap();
     assert_eq!(c, [("hnlf-sha256:aa".to_string(), "m".to_string())]);
     let rows = check_items(&items().unwrap()).unwrap();
     let e = bind(&rows, &c).unwrap_err();
     assert!(e.contains("no netlist that passed"), "{e}");
-    let e = citations("mutation t module m cells 1\n").unwrap_err();
+    let e = cite("mutation t module m cells 1\n").unwrap_err();
     assert!(e.contains("with no netlist"), "{e}");
-    let e = citations("kill t netlist hnlf-sha256:aa\n").unwrap_err();
+    let e = cite("kill t netlist hnlf-sha256:aa\n").unwrap_err();
     assert!(e.contains("neither a claim nor a mutation"), "{e}");
 }
 
@@ -260,7 +282,10 @@ fn a_receipt_citing_an_unchecked_netlist_is_refused() {
     let forged = BLOCKS.replace(&digest, &format!("hnlf-sha256:{}", "0".repeat(64)));
     fs::write(dir.join("b.txt"), forged).unwrap();
     fs::write(dir.join("c.txt"), CPU).unwrap();
-    let (code, _, err) = run_flatten(items(), &[dir.join("b.txt"), dir.join("c.txt")]);
+    let (code, _, err) = run_flatten(
+        items(),
+        &[dir.join("b.txt"), dir.join("c.txt")].map(standard),
+    );
     assert_eq!(code, 1);
     assert!(
         err[0].contains("identity of no netlist that passed the flattening check"),
@@ -333,14 +358,17 @@ fn items_without_w8() -> Vec<Item> {
 #[test]
 fn a_boundary_receipt_citation_is_bound_like_any_other() {
     // Its claim lines carry `netlist` and no `module-sha`: allowed under its header only.
-    assert_eq!(citations(BOUNDARY).unwrap().len(), 30);
+    let boundary = |text: &str| citations(text, ReceiptKind::Boundary);
+    assert_eq!(boundary(BOUNDARY).unwrap().len(), 30);
     let line = "claim x netlist hnlf-sha256:aa module m\n";
-    assert!(citations(line).unwrap_err().contains("no module-sha"));
-    let c = citations(&format!("hw-boundary 1\n{line}")).unwrap();
+    assert!(cite(line).unwrap_err().contains("no module-sha"));
+    // Expected to be the boundary receipt, but without its header: no relaxation either.
+    assert!(boundary(line).unwrap_err().contains("no module-sha"));
+    let c = boundary(&format!("hw-boundary 1\n{line}")).unwrap();
     assert_eq!(c, [("hnlf-sha256:aa".to_string(), "m".to_string())]);
     // A `module-sha` there is read too, not skipped.
     let both = "hw-boundary 1\nclaim x netlist hnlf-sha256:aa module m module-sha hnlf-sha256:bb\n";
-    assert_eq!(citations(both).unwrap().len(), 2);
+    assert_eq!(boundary(both).unwrap().len(), 2);
     // A boundary row on a netlist that did not pass the check is refused by the command.
     let dir = scratch("boundary");
     let digest = BOUNDARY
@@ -350,7 +378,7 @@ fn a_boundary_receipt_citation_is_bound_like_any_other() {
         .unwrap();
     let forged = BOUNDARY.replace(digest, &format!("hnlf-sha256:{}", "0".repeat(64)));
     fs::write(dir.join("b.txt"), forged).unwrap();
-    let (code, _, err) = run_flatten(items(), &[dir.join("b.txt")]);
+    let (code, _, err) = run_flatten(items(), &[(dir.join("b.txt"), ReceiptKind::Boundary)]);
     assert_eq!(code, 1);
     assert!(err[0].contains("identity of no netlist"), "{err:?}");
     let _ = fs::remove_dir_all(&dir);
@@ -363,35 +391,35 @@ fn a_key_that_appears_twice_on_a_claim_line_is_refused() {
         "claim x module m netlist hnlf-sha256:aa netlist hnlf-sha256:cc module-sha hnlf-sha256:bb\n",
         "claim x module m netlist hnlf-sha256:aa module-sha hnlf-sha256:bb module-sha hnlf-sha256:cc\n",
     ] {
-        let e = citations(line).unwrap_err();
+        let e = cite(line).unwrap_err();
         assert!(e.contains("appears more than once"), "{e}");
     }
     // A key with nothing after it.
-    let e = citations("claim x module m netlist hnlf-sha256:aa module-sha\n").unwrap_err();
+    let e = cite("claim x module m netlist hnlf-sha256:aa module-sha\n").unwrap_err();
     assert!(e.contains("has no value"), "{e}");
 }
 
 #[test]
 fn malformed_receipt_lines_are_refused() {
-    assert!(citations("claim x netlist hnlf-sha256:aa method y\n")
+    assert!(cite("claim x netlist hnlf-sha256:aa method y\n")
         .unwrap_err()
         .contains("no module"));
-    assert!(citations("claim x module m method y\n")
+    assert!(cite("claim x module m method y\n")
         .unwrap_err()
         .contains("no netlist"));
     assert!(
-        citations("claim x netlist abc module m module-sha hnlf-sha256:aa\n")
+        cite("claim x netlist abc module m module-sha hnlf-sha256:aa\n")
             .unwrap_err()
             .contains("not an hnlf-sha256 identity")
     );
-    assert!(citations("claim x netlist hnlf-sha256:aa module m\n")
+    assert!(cite("claim x netlist hnlf-sha256:aa module m\n")
         .unwrap_err()
         .contains("no module-sha"));
     // Lines that are not claims are skipped.
-    assert!(citations("hw-proof 1\nchip ingot4\n").unwrap().is_empty());
+    assert!(cite("hw-proof 1\nchip ingot4\n").unwrap().is_empty());
     let dir = scratch("malformed");
     fs::write(dir.join("a.txt"), "claim x module m method y\n").unwrap();
-    let (code, _, err) = run_flatten(items(), &[dir.join("a.txt")]);
+    let (code, _, err) = run_flatten(items(), &[standard(dir.join("a.txt"))]);
     assert_eq!(code, 1);
     assert!(err[0].contains("no netlist"), "{err:?}");
     let _ = fs::remove_dir_all(&dir);
@@ -402,11 +430,11 @@ fn unreadable_inputs_are_exit_2() {
     let (code, _, err) = run_flatten(Err("boom".to_string()), &receipts());
     assert_eq!(code, 2);
     assert!(err[0].contains("cannot build the netlists: boom"));
-    let (code, _, err) = run_flatten(items(), &[PathBuf::from("no-such-receipt.txt")]);
+    let (code, _, err) = run_flatten(items(), &[standard("no-such-receipt.txt".into())]);
     assert_eq!(code, 2, "{err:?}");
     let dir = scratch("utf8");
     fs::write(dir.join("a.txt"), [0xff, 0xfe]).unwrap();
-    let (code, _, err) = run_flatten(items(), &[dir.join("a.txt")]);
+    let (code, _, err) = run_flatten(items(), &[standard(dir.join("a.txt"))]);
     assert_eq!(code, 2);
     assert!(err[0].contains("not UTF-8"), "{err:?}");
     let _ = fs::remove_dir_all(&dir);
@@ -488,4 +516,116 @@ fn every_checked_netlist_has_a_yosys_vote_record_and_the_records_vote_on_nothing
             "the Yosys vote record {name} ({id}) is on a netlist the proofs do not cite"
         );
     }
+}
+
+/// The key errors of #22657, one claim-line and one mutation-line case at a time.  A refusal
+/// names the line kind and the key.
+#[test]
+fn an_identity_under_a_key_that_is_not_allowed_is_refused_for_each_line_kind() {
+    const A: &str = "claim x module m netlist hnlf-sha256:aa module-sha hnlf-sha256:aa";
+    const M: &str = "mutation t module m netlist hnlf-sha256:aa";
+    assert_eq!(cite(A).unwrap().len(), 2);
+    assert_eq!(cite(M).unwrap().len(), 1);
+    // (line, the line kind, the key named in the refusal)
+    let cases = [
+        // A misspelled key, beside the good ones and in place of one.
+        (
+            format!("{A} module-sha: hnlf-sha256:bb"),
+            "claim",
+            "module-sha:",
+        ),
+        (
+            "claim x module m netlist hnlf-sha256:aa module-sha: hnlf-sha256:bb".into(),
+            "claim",
+            "module-sha:",
+        ),
+        (
+            format!("{M} netlist: hnlf-sha256:bb"),
+            "mutation",
+            "netlist:",
+        ),
+        // A key nobody has heard of; `module-sha` is not a key of a mutation line.
+        (format!("{A} brick hnlf-sha256:bb"), "claim", "brick"),
+        (format!("{M} brick hnlf-sha256:bb"), "mutation", "brick"),
+        (
+            format!("{M} module-sha hnlf-sha256:bb"),
+            "mutation",
+            "module-sha",
+        ),
+        // An extra identity after a value: its "key" is the identity before it.
+        (format!("{A} hnlf-sha256:bb"), "claim", "hnlf-sha256:aa"),
+        (format!("{M} hnlf-sha256:bb"), "mutation", "hnlf-sha256:aa"),
+        // No space between key and value.
+        (format!("{A} netlist=hnlf-sha256:bb"), "claim", "netlist="),
+        (
+            format!("{M} netlist=hnlf-sha256:bb"),
+            "mutation",
+            "netlist=",
+        ),
+        // As the module name, and straight after the line's first word.
+        ("claim hnlf-sha256:aa".into(), "claim", "claim"),
+        (
+            "mutation t module hnlf-sha256:aa".into(),
+            "mutation",
+            "module",
+        ),
+    ];
+    for (line, kind, key) in cases {
+        // Both under the ordinary rules and under the relaxed boundary ones.
+        for e in [
+            cite(&line).unwrap_err(),
+            citations(&format!("hw-boundary 1\n{line}"), ReceiptKind::Boundary).unwrap_err(),
+        ] {
+            let needle = format!("a {kind} line has a netlist identity under the key `{key}`");
+            assert!(e.contains(&needle), "{line}: {e}");
+        }
+    }
+    // The key is receipt text: it is escaped and cut short in the message.
+    let long = format!("{M} \u{1b}{} hnlf-sha256:bb", "k".repeat(500));
+    let e = cite(&long).unwrap_err();
+    assert!(!e.contains('\u{1b}') && e.len() < 250, "{e}");
+}
+
+/// Two identities in one word sit under a good key; only the count of #22657 sees the second.
+#[test]
+fn an_extra_identity_glued_onto_a_good_value_is_refused_by_count() {
+    for (line, kind) in [
+        (
+            "claim x module m netlist hnlf-sha256:aahnlf-sha256:bb module-sha hnlf-sha256:aa",
+            "claim",
+        ),
+        (
+            "claim x module m netlist hnlf-sha256:aa module-sha hnlf-sha256:aa,hnlf-sha256:bb",
+            "claim",
+        ),
+        (
+            "mutation t module m netlist hnlf-sha256:aa,hnlf-sha256:bb",
+            "mutation",
+        ),
+    ] {
+        let e = cite(line).unwrap_err();
+        assert!(
+            e.contains(&format!("a {kind} line writes")) && e.contains("netlist identities but"),
+            "{line}: {e}"
+        );
+    }
+}
+
+/// A receipt the caller does not expect to be the boundary receipt gets no relaxation by
+/// writing the boundary header itself (#22657), through the parser and through the command.
+#[test]
+fn only_the_boundary_receipt_may_omit_module_sha() {
+    let relaxed = "hw-boundary 1\nclaim x netlist hnlf-sha256:aa module m\n";
+    assert!(cite(relaxed).unwrap_err().contains("no module-sha"));
+    assert_eq!(citations(relaxed, ReceiptKind::Boundary).unwrap().len(), 1);
+    // The committed boundary receipt, with its real identities, under each kind.
+    let dir = scratch("relaxed");
+    let path = dir.join("a.txt");
+    fs::write(&path, BOUNDARY).unwrap();
+    let (code, _, err) = run_flatten(items(), &[standard(path.clone())]);
+    assert_eq!(code, 1);
+    assert!(err[0].contains("no module-sha"), "{err:?}");
+    let (code, _, err) = run_flatten(items(), &[(path, ReceiptKind::Boundary)]);
+    assert_eq!(code, 0, "{err:?}");
+    let _ = fs::remove_dir_all(&dir);
 }

@@ -1105,4 +1105,4 @@ lockfile after merging the #22638, #22635, #22652, #22676, #22640 and #21966 cha
 
 | Input | Git blob | SHA-256 |
 | --- | --- | --- |
-| `code/packages/rust/Cargo.lock` | `728c7e8d48f5aae41c8b62d1aa8351607f8412e4` | `e918d0d7de3f70729d7f29b04a7d08f6432442347e3cbcf0fb70e81eadae04df` |
+| `code/packages/rust/Cargo.lock` | `b68419a0a5a12c49cecb08c56d870d3888a9cd19` | `42c09203f8e6f84e07b8ae3ead2928c9359bab8c0082088cb96deff3ec30f87f` |

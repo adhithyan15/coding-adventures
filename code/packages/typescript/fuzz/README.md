@@ -11,7 +11,12 @@ Standalone, zero-runtime-dependency TypeScript Level 2 coverage-guided fuzz test
 - **Crash Deduplication**: Normalized stack trace hashing via 64-bit FNV-1a crash signatures.
 - **Crash Minimization**: Multi-phase input reduction (recursive chunk deletion with halving chunk sizes, followed by byte zeroing).
 - **Closed Failure Vocabulary**: Strict classification (`fuzz-crash`, `fuzz-timeout`, `fuzz-oom`, `fuzz-leak`, `fuzz-panic`).
-- **Privacy-Preserving TAP**: Emits anonymized TAP failure reports without leaking raw input payloads.
+- **Privacy-Preserving TAP**: Emits anonymized TAP failure reports without leaking raw input payloads. Arguments are reduced to a small alphabet, so none can forge a TAP line.
+- **Honest reports**: `triage` and `mutation` ledgers count every `pass`, `crash`, `timeout` and `oom`; `report.clean` is true only if a supplied seed and at least one mutant ran and everything passed.
+- **Bounded records**: at most `MAX_RECORDED_CRASHES` (1024) distinct signatures are kept; further crash outcomes are counted in `unrecordedCrashOutcomes`.
+
+`fuzzTarget` does not yet minimise crashes itself. `minimalInput` is the
+shortest input seen; call `minimizeCrashingInput` to reduce it.
 
 ## Installation
 
@@ -34,12 +39,12 @@ const report = fuzzTarget([new Uint8Array([0x01, 0x02])], { maxIterations: 500 }
   return { status: "pass" };
 });
 
-console.log(`Executed ${report.iterations} iterations, found ${report.crashes.length} crashes.`);
+console.log(`Executed ${report.iterations} iterations, found ${report.crashes.length} crashes, clean=${report.clean}.`);
 ```
 
 ## Coverage
 
-`BUILD` requires every file in `src/` to reach 95% of lines and 95% of branches
+`BUILD` and `npm test` require every file in `src/` to reach 95% of lines and 95% of branches
 on its own, not only in total. `tests/coverage_gate_core.mjs` judges the lcov
 report as a pure function, with its negative controls in
 `tests/coverage-gate.test.ts`. `tests/coverage_gate.mjs` is the only part that

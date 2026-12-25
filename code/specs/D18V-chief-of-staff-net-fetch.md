@@ -381,6 +381,16 @@ the signing key's `maximum_tier`. The Level 1 host repeats the check when it
 builds its launch plan, so a host started some other way refuses too. Both use
 one function, `check_package_manifest` in `chief-of-staff-host-runtime`.
 
+The library entry points that admit or launch a verified package apply the same
+function first, whether or not production calls them: `spawn_verified`,
+`spawn_deno_verified`, `spawn_deno_from_package`,
+`HostProcessSpec::deny_all_deno` and `run_deno_agent_verified` in
+`chief-of-staff-host-runtime`, and
+`LevelOneSkillRuntime::from_verified_package` in
+`chief-of-staff-skill-runtime`. An operator profile's `max_tier` is compared
+with the key ceiling in addition to the manifest's `privilege_tier`, never
+instead of it.
+
 One refusal from `HostProfile` derivation is not a spawn failure: an empty
 tool catalogue. An agent with no tools is a valid agent (v1 and v2 manifests,
 and a skill with "Tools needed: none"). It is admitted and offered nothing.

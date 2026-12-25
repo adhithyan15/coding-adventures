@@ -64,6 +64,40 @@ Rules:
 `--filter`, `--reporter` and `--bail` are still ignored when the CLI is given
 test files.
 
+## toEqual and toStrictEqual
+
+`toEqual` compares data: a class instance equals a plain object with the same
+fields, a `Buffer` equals its bytes, and `null` equals `undefined`.
+`toStrictEqual` also compares prototypes, tells `null` from `undefined`, sees
+array holes, compares only own enumerable keys (symbols included), and compares
+`Date`, `RegExp`, `URL`, buffers, errors (and `DOMException`), maps and sets by
+content.
+
+It fails closed. Comparing keys decides only for plain objects, arrays,
+`arguments` and instances of user classes. Every other built-in or host value
+(iterators, `WeakMap`, `Promise`, `Headers`, `CryptoKey`, `KeyObject`, `Intl`
+objects, functions) equals only itself, and so does an instance of a class that
+declares `#private` fields. An `Array` subclass does not equal an `Array`.
+These are stricter than Vitest. One limit remains: state that a user class keeps
+outside the object (a `WeakMap`, a closure) cannot be seen.
+
+Both `toEqual` and `toStrictEqual` honour asymmetric matchers among the members
+of a `Set` and the keys and values of a `Map`.
+
+The cost is bounded (for `toEqual` and `toMatchObject`, when a matcher or a
+subset match makes them walk the value): past 10,000,000 compared pairs, 1,000 levels of nesting, or
+1,000 `Set`/`Map` members that need matcher search, the assertion throws
+`ComparisonLimitError`, with or without `.not`. A large unordered `Set` of
+objects in very different orders can reach the pair limit.
+
+## Coverage gate
+
+`BUILD` requires 95% of lines and of branches in every `src/` file on its own
+(`tests/coverage_gate.mjs`); an empty report, a missing file or a
+coverage-ignore comment fails. `bin/cli.mjs` is not yet gated, and `BUILD_windows`
+runs the tests without the gate. `BUILD` also checks that the `files` list in
+`tsconfig.json` matches `src/`.
+
 ## Host services
 
 `src/` reads no environment and owns no output stream. The sabotage mode arrives
@@ -79,8 +113,19 @@ text of anything thrown, which may quote the input. To see them while debugging
 on your own machine, pass `revealCounterexamples: true` to `checkProperty`,
 `assertProperty` or `executeWarrantModule`. Do not turn it on where output is
 public. No environment variable is read.
-A self-test allows `src/` to import only its own files, `node:test` (in
-`runner.ts`) and `node:async_hooks` (in `sabotage.ts`), and bans host globals.
+The two node modules the library needs stay in host files, and the core takes
+them as arguments (KILN22 P28):
+
+| host file              | imports            | core it serves                               |
+|------------------------|--------------------|----------------------------------------------|
+| `src/runner.host.ts`   | `node:test`        | `createRunner(host: TestHost)` in runner.ts  |
+| `src/sabotage.host.ts` | `node:async_hooks` | `armSabotage(mode, host: AsyncHost)`         |
+
+Only `index.ts` and the `./runner` subpath (both serve `runner.host`) and the
+`./never-pass` preload wire them in, so existing imports work unchanged. A
+self-test holds `src/` to this and bans host globals. These are hand-written
+bridges, to be generated from Warrant capability contracts.
+
 `bin/cli.mjs` wires stdout and stderr in. It still calls the host directly and
 declares none of that authority; rebuilding it as a composition package is
 separate work.

@@ -48,6 +48,9 @@ const (
 	maxScripts    = 100_000
 	maxFunctions  = 1_000_000
 	maxRanges     = 2_000_000
+	// How deeply a value that is skipped may nest.  The values the runtime
+	// writes there need a handful of levels.
+	maxSkipDepth = 64
 )
 
 type v8Range struct{ Start, End, Count int }
@@ -136,6 +139,11 @@ func (c *coverageReader) list(count *int, limit int, what string, item func() er
 }
 
 // skip reads past one value of any shape, keeping none of it.
+//
+// "Keeping none of it" is not the same as costing nothing: the JSON decoder
+// remembers every bracket still open, so 64 MiB of "[" cost it gigabytes.
+// Nesting is therefore bounded, and checked as each bracket opens.  The depth
+// is that of the skipped value itself: "[1]" is 1 deep.
 func (c *coverageReader) skip() error {
 	depth := 0
 	for {
@@ -145,7 +153,9 @@ func (c *coverageReader) skip() error {
 		}
 		switch t {
 		case json.Delim('['), json.Delim('{'):
-			depth++
+			if depth++; depth > maxSkipDepth {
+				return errors.New("a value nests more than " + strconv.Itoa(maxSkipDepth) + " deep")
+			}
 		case json.Delim(']'), json.Delim('}'):
 			depth--
 		}

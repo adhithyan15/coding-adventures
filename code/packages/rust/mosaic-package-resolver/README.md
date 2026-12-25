@@ -81,6 +81,7 @@ assert!(resolver.resolve("Definitely-Not-A-Real-Tag").is_none());
 | `VersionMismatch`              | dependency's `[package].version` fails the declared requirement |
 | `DuplicateExport`              | two dependencies export the same component name     |
 | `Io`                           | filesystem read error                                |
+| `BudgetExceeded`               | the composed tree would exceed its `ResolveBudget` (see below) |
 
 Unknown-tag-at-resolve-time is **not** an error — `resolve()` returns
 `None` and lets the *compiler* decide what to do (typically: emit a
@@ -233,6 +234,147 @@ version was never checked, and the build tool, which takes its edges from
 - `every_repository_layout_binds_every_required_slot` resolves every
   exported layout in the repository with its own manifest as the
   consumer, so an undeclared reference fails this crate's tests.
+
+## Composition budget (#22272)
+
+Inlining `pkg::P::C` call sites multiplies. A chain of packages that each
+nest 40 deep composes 8,000 levels. A diamond (each component mounting the
+next one twice) doubles the tree at every package. Before the budget, a
+small, valid-looking package set:
+- aborted the process on stack overflow (a 201-package chain), or
+- exhausted memory (a 30-level diamond).
+
+`ResolveBudget` caps what one resolution may build (UI34 §5.1.1):
+
+| limit            | default | what it counts                                   | real apps today |
+|------------------|---------|--------------------------------------------------|-----------------|
+| `max_depth`      | 64      | nesting depth of the *composed* tree, and the longest mount chain | 20 |
+| `max_nodes`      | 100,000 | nodes the composed tree would hold               | 435             |
+| `max_components` | 1,024   | distinct `pkg::P::C` asked for, each counted once; also the most one layout may mount | under 30 |
+| `max_bytes`      | 8 MiB   | text the mounts write: tags, part names, prop names and values | 22 KB (EngramApp) |
+| `max_read_bytes` | 16 MiB  | bytes of package files one resolver reads (manifests, `.mil`, `.mll`), each read and compiled once | 544 KB (every Mosaic source in the repository) |
+
+Going over a limit returns `LayoutResolveError::BudgetExceeded`. The error
+names the limit, its value and the mount chain that reached it, for
+example:
+`pkg::A::C0 > pkg::A::C1 > … 184 more … > pkg::A::C199`.
+The chain is capped at 16 printed entries, so the message stays bounded
+however deep the attack goes. A cycle is printed the same way.
+
+Two shapes add components without adding depth, and both are bounded:
+- an **alias** (`layout A { B }`) adds a link to the mount chain and no
+  depth. The chain is held to `max_depth` too, so 1,000 aliases are
+  refused at link 65 instead of recursing 1,000 times;
+- **forwarding** (`layout Card { Surface { Column { slot: children } } }`)
+  inlines a chain of components at one node, each carrying what came
+  before as children. Every substitution measures what it is about to
+  splice (height and node count) and is refused if that cannot fit, so a
+  forwarding chain is stopped at the link that would pass a limit, before
+  that link is built.
+
+Nodes are not the only thing that grows. Binding copies a value into
+every place a callee reads it, and pastes a bound expression into every
+expression that reads it, in brackets. Seven components that each read
+their slot ten times in one expression built 152 MB in a seven-node tree
+(#22352). So text is budgeted too:
+- each mount is charged its callee's size before copying it, then each
+  binding's growth before the grown value is built, so nothing past
+  `max_bytes` is ever allocated;
+- a number is charged the text emitters print for it (`Display`, in full
+  decimal: `1e308` is 309 characters), not the 8 bytes it is stored in
+  (#22377, `tests/bytes.rs`);
+- an expression that substitution makes deeper may nest (brackets plus
+  pending `!`s) at most `max_depth` levels, or as deep as its own file
+  wrote it. Backends parse expressions recursively; the XAML one
+  overflowed 1 MB between 800 and 1,600 levels.
+
+Bookkeeping is bounded as well:
+- each package's exports are read into a shared set once per resolver,
+  so a manifest listing 20,000 names costs a lookup per check, not a copy
+  and a scan per mount (#22353, `tests/exports.rs`);
+- the search path is read once per resolver into a name → directory
+  index, so a missing package is a lookup, not a rescan of the path
+  (#22355, `tests/search_index.rs`). A package added during a resolver's
+  lifetime is seen by the next resolver.
+- the required-binding check counts the required slots a call site leaves
+  unbound (a set lookup per prop), and builds an error only while the
+  report has room. 40 million misses cost one count per call site, not 40
+  million errors (#22372, `tests/binding_walk.rs`).
+- writing the package name into the tree is charged before it is
+  written: `pkg::P::` before each local reference, and `-mN` after each
+  part a repeat mount renames. A package name is at most 214 bytes
+  (`mosaic-package-manifest`), so a package with a longer one is never
+  found (#22373, `tests/package_name.rs`).
+- a mount costs O(its call-site props + the defaults its layout reads),
+  not O(its callee's slots): interfaces are shared records with `one-of`
+  values as sets, and a component keeps only the defaults its layout
+  names (#22374, `tests/mount_cost.rs`).
+- a hygiene rename finds its fresh `<name>-in<n>` from a counter kept per
+  name (by camelCase spelling), not by rescanning every name taken, and
+  renames all of a loop's capturing binders in one walk of its body
+  (#22375, `tests/hygiene_cost.rs`). The analyzer refuses a `For` that
+  repeats `each:`, `as:` or `index:` (#22424).
+- a walk that tracks the names in scope keeps them in one set, changed
+  in place: a `For` adds what it binds and takes it out after its body.
+  Nothing copies a scope, so 60 nested loops over 50,000 nodes, or 59
+  around 30,000 sibling loops, cost about one loop
+  (`tests/hygiene_cost.rs`).
+- the capture check finds each bound value's names once per mount. A
+  loop's body yields the set of bindings it reads, each once however
+  often it is read, and the loop's binders are looked up in those
+  bindings' names and, in place, in the caller's child names. K reads of
+  a V-name value under D loops cost O(K + V) per loop, not
+  O(K × V × D) (#22434, `tests/read_cost.rs`).
+- every name an error holds is at most 128 bytes
+  (`MAX_ERROR_NAME_BYTES`), and a call site keeps its last 8 segments
+  (`MAX_CALL_SITE_SEGMENTS`), so one error is a few KiB however long the
+  names and paths in a package are (#22376, `tests/error_size.rs`).
+
+Errors are bounded and safe to log (#22354, `tests/error_bounds.rs`).
+An error keeps at most 8 of a package's exports plus a count, and at
+most `MAX_ERROR_DETAIL_BYTES` (4 KiB) of compiler, manifest or I/O
+detail. It prints paths, details and expressions with control and bidi
+characters escaped as `\u{…}`.
+
+The files a package supplies are bounded too: each manifest is parsed
+once per resolver (not once per mount), and a manifest over
+`MAX_MANIFEST_BYTES` (256 KiB), a component source over `MAX_SOURCE_BYTES`
+(1 MiB), or anything that is not a regular file is refused unread.
+
+```rust
+use mosaic_package_resolver::{LayoutPackageResolver, ResolveBudget};
+
+let resolver = LayoutPackageResolver::new(search_paths)
+    .with_budget(ResolveBudget { max_depth: 32, ..ResolveBudget::DEFAULT });
+```
+
+Why 64: the composed tree is handed to the backends, which recurse over
+it. On a 1 MB stack (the Windows main thread, debug build):
+- the HTML emitter overflowed between depth 96 and 128;
+- the resolver now spends about 1.2 KB per level.
+
+`mosaic-emit-html`'s `tests/resolver_depth_contract.rs` emits a tree at
+exactly `DEFAULT.max_depth` on a 1 MB thread, so a default that outgrows a
+backend fails there. Each backend's own bound is tracked in #22326.
+
+`tests/budget.rs` checks each limit:
+- at its exact boundary (`max` passes, `max + 1` fails), forwarding and
+  the mount chain included;
+- against the issue's chain and diamond, and the review's forwarding
+  chains (deep and wide), alias chain and over-wide layout;
+- on a 1 MB thread;
+- with 400 random package graphs and budgets, forwarding included,
+  checked against an independent model that expands the tree literally.
+
+`tests/bytes.rs` checks the byte charge at its exact boundaries, measured
+from the output by an independent count, the review's exponential and
+fan-out shapes on a 1 MB thread, and the expression-nesting cap with
+brackets and prefix operators.
+
+`tests/file_limits.rs` checks the file bounds at their exact boundaries
+and a FIFO source. Mutants of every check are killed (see the CHANGELOG).
+A component nested inside itself through children is still refused as a
+cycle, though it is finite (#22348).
 
 ## Kernel set
 
