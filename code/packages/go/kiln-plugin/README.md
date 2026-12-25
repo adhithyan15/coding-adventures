@@ -29,6 +29,14 @@ A pack is pure: every method gets its input as values. It never opens a file or
 starts a process. It describes what to run as `Action` values, and reads results
 back in `Judge`. A `Judge` that cannot parse an output must fail it.
 
+## Comparing with the older build
+
+A pack may also implement `Comparer`: the environment that makes a package's
+`BUILD` test runner write its report to files, and the reader of those files.
+`kiln pilot gate` uses it to compare Kiln with the `BUILD` (KILN22 section 9).
+`Description` also names the pack's test files and the repository paths that
+are part of the judge, which the gate serves from the base commit.
+
 ## Not built
 
 The other KILN17 hooks (`gate`, `cutoff`, `export`, `render`, `extend`), the

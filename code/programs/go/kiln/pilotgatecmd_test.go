@@ -116,7 +116,7 @@ func TestPilotGateJudgesFromBase(t *testing.T) {
 	// gate clones base, applies a change, commits it and runs the judge.
 	gate := func(t *testing.T, name string, change func(head string)) (string, string, error) {
 		head := filepath.Join(work, name)
-		git(t, work, "clone", "-q", "--no-local", base, head)
+		git(t, work, "clone", "-q", "--no-local", "-c", "core.autocrlf=false", base, head)
 		change(head)
 		git(t, head, "add", "-A")
 		git(t, head, "commit", "-qm", name)
@@ -165,10 +165,10 @@ func TestPilotGateJudgesFromBase(t *testing.T) {
 	// The same binary, where the base commit is one it was not built from.
 	t.Run("a judge built from another commit refuses", func(t *testing.T) {
 		later := filepath.Join(work, "later")
-		git(t, work, "clone", "-q", "--no-local", base, later)
+		git(t, work, "clone", "-q", "--no-local", "-c", "core.autocrlf=false", base, later)
 		git(t, later, "commit", "-q", "--allow-empty", "-m", "one")
 		at := filepath.Join(work, "later-base")
-		git(t, work, "clone", "-q", "--no-local", later, at)
+		git(t, work, "clone", "-q", "--no-local", "-c", "core.autocrlf=false", later, at)
 		git(t, later, "commit", "-q", "--allow-empty", "-m", "two")
 		out, err := runClean(t, work, nil, judge, "pilot", "gate", "--head", later, "--base", at,
 			"--base-commit", git(t, at, "rev-parse", "HEAD"))

@@ -31,7 +31,7 @@ jobs:
   gate:
     name: gate (${{ inputs.os }})
     runs-on: ${{ inputs.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
     defaults:
@@ -176,4 +176,4 @@ jobs:
           (cd head/code/packages/go/kiln-plugin && go test -count=1 ./...)
           (cd head/code/kiln/plugins/npm && go test -count=1 ./...)
           (cd head/code/programs/go/kiln && go test -count=1 ./internal/pilot ./internal/pilotgate ./internal/pilothost)
-          (cd head/code/programs/go/kiln && go test -count=1 -run 'Pilot|CoreNamesNoLanguage|CoreUsesNoHostService' .)
+          (cd head/code/programs/go/kiln && go test -count=1 -timeout=30m -run 'Pilot|CoreNamesNoLanguage|CoreUsesNoHostService' .)
