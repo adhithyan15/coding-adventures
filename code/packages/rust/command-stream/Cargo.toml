@@ -1,0 +1,11 @@
+[package]
+name = "command-stream"
+version = "0.1.0"
+edition = "2021"
+description = "Table-driven, bounded parser and encoder for binary command streams, records and TLV trees"
+license = "MIT"
+
+[dependencies]
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
