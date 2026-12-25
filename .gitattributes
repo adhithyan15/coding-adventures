@@ -116,3 +116,4 @@ code/packages/typescript/capability-ts-generator/CHANGELOG.d/*.md whitespace=-bl
 code/packages/typescript/forme-plugin-host/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/programs/dotnet/build-tool-csharp/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/programs/swift/build-tool/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/programs/typescript/web-app-scaffold-generator/CHANGELOG.d/*.md whitespace=-blank-at-eof

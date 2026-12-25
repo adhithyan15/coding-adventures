@@ -701,6 +701,8 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
       ["code/packages/typescript/chief-of-staff-channel-store/CHANGELOG.md", true],
       ["code/packages/typescript/chief-of-staff-sdk/CHANGELOG.md", true],
       ["code/packages/typescript/forme-plugin-host/CHANGELOG.md", true],
+      // Same bullet shape; sharded before adding a release-workflow entry.
+      ["code/programs/typescript/web-app-scaffold-generator/CHANGELOG.md", true],
     ] as const
   ).map(
     ([path, newestFirst]): DocShardPlan => ({
