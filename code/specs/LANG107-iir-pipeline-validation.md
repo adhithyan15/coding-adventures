@@ -38,8 +38,9 @@ before the VER standard. Four facts show the gap.
 - **Front-end isolation (#22858).** A front end stops at portable IIR and never knows what runs
   underneath.
 - **Swappable engines (#22859).** IIR runs only through one engine interface, `IirEngine`. The
-  observable contract is closed: output bytes (stdout and stderr), outcome kind, trap kind and error
-  code, and returned values. Everything else is unspecified and deliberately varied.
+  observable contract is closed: output bytes (stdout and stderr, as two separate streams), outcome
+  kind, trap kind and error code, and returned values. Everything else is unspecified and
+  deliberately varied, including how the two streams interleave.
 - **Language-blind optimizer (#22866).** Optimization is its own stage,
   `VerifiedModule<Portable> → VerifiedModule<Portable>`, re-verified on output. A pass never reads
   `module.language` or relies on a front end's shape. Every pass is translation-validated against
@@ -562,18 +563,23 @@ This applies to every layer of the pipeline, not only `verify`.
 | ID | Rule |
 |---|---|
 | E1 | One closed enum per layer: `DecodeError`, `VerifyError`, `LinkError`, `PassError`, `LowerError` (one per back end), `VmError`, `JitError`, `AotError`, `SemError`,
-`EngineError` (the `IirEngine` boundary). No `Custom(String)`, `Other`, `Box<dyn Error>`, `Vec<String>` or newtype-over-`String` variants. Today's offenders include `VMError::Custom` (`vm-core/src/errors.rs:118`), `DeserialiseError(String)` (`serialise.rs:398`) and `validate() -> Vec<String>` (`module.rs:399`). |
+`EngineError` (the `IirEngine` boundary; engine-neutral, see E8). No `Custom(String)`, `Other`, `Box<dyn Error>`, `Vec<String>` or newtype-over-`String` variants. Today's offenders include `VMError::Custom` (`vm-core/src/errors.rs:118`), `DeserialiseError(String)` (`serialise.rs:398`) and `validate() -> Vec<String>` (`module.rs:399`). |
 | E2 | Every variant carries `at: Location { function, index, op }`, optional only for module-level errors, and the offending values as typed fields, not pre-formatted text. |
 | E3 | `Display` is two sentences: what happened, with the values, then the likely cause. Example: "add overflowed i8: 100 + 100 = 200 is outside -128..=127. Use int_add_wrap if wrapping is intended." |
-| E4 | `fn code(&self) -> ErrorCode`: stable, append-only, in the form `IIR-<L><nnn>` (for example `IIR-V022`, `IIR-T005`), where `<L>` is a layer letter. One table lives in `interpreter-ir`. A test checks that codes are unique and that every variant has a message. |
-| E5 | `fn trap_kind(&self) -> Option<TrapKind>`. Only program faults map to trap kinds. Budget, depth, host and internal-invariant errors return `None` and are their own variants: `StepBudgetExceeded`, `CallDepthExceeded`, `OutOfMemory`, `Host(..)`, `Internal(InvariantId)`. |
+| E4 | `fn code(&self) -> ErrorCode`: stable, append-only, in the form `IIR-<L><nnn>` (for example `IIR-V022`, `IIR-T005`), where `<L>` is a layer letter. One table lives in `interpreter-ir`. Codes that cross `IirEngine` use the engine-neutral letter `E` (E8). A test checks that codes are unique and that every variant has a message. |
+| E5 | `fn trap_kind(&self) -> Option<TrapKind>`. Only program faults map to trap kinds. Budget, depth, host and internal-invariant errors return `None` and are their own variants: `StepBudgetExceeded`, `CallDepthExceeded`, `OutOfMemory`, `Host(..)`, `Internal(InvariantId)`. These are layer variants; at the `IirEngine` boundary a budget is an `Ending` (§3.2) and an internal failure is neutral (E8). |
 | E6 | A shrink-only ratchet counts stringly variants per crate. |
-| E7 | **Cross-column surface.** The trap **kind** is mandatory in every column, through the LANG83 channel: stderr `trap: <kind>`, the JVM/CLR exception message, the BEAM atom, or the Wasm `__trap` id. The stderr line goes through `Host::write_stderr` (§3.2); a compiled artifact writes it through its runtime's output interface (§6.2). The location is mandatory in the VM, JIT and oracle, and optional in AOT columns. |
+| E7 | **Cross-column surface.** The trap **kind** is mandatory in every column. Through `IirEngine` it is **only** in `Outcome` (`Ending::Trapped`, §3.2): an engine MUST NOT write a `trap:` line, or any other report of a trap, to the `Host`. The **driver** (the composition root) prints the human line `trap: <kind>` to stderr from `Outcome`. A compiled artifact has no driver, so it reports through its column's LANG83 channel: it prints its own stderr line `trap: <kind>` through its runtime's output interface (§6.2), or uses the JVM/CLR exception message, the BEAM atom or the Wasm `__trap` id. The location is mandatory in the VM, JIT and oracle, and optional in AOT columns. |
+| E8 | **Engine-neutral boundary.** `EngineError`, `Outcome` and their codes come from one engine-neutral table in `interpreter-ir`. A layer-specific error or code (`VmError`, `JitError`, `Internal`) never crosses `IirEngine`: the engine maps it to a neutral one. The `Location` and value fields of an error are **diagnostics**: they are unspecified, and they change under optimization. Nothing compares them across engines. |
+| E9 | **Diagnostics stay at the root.** The diagnostics interface is readable only by composition roots and per-engine tests. No test under the swap drill (LANG108 §8.4) asserts on it, and an engine MAY return nothing. No `Host` builtin and no diagnostic exposes an engine's identity to a program. |
 
 The ledger compares `(ending, kind, stdout, stderr)` only (§4), never exit codes, which differ across
-abort, JVM and CLR. Each column has one strict parser for its trap channel; anything it cannot parse
-is `crash`. The trap channel reports the trap kind and is not program output (LANG108 §8.2), so the
-parser removes it from stderr before the program's stderr bytes are compared.
+abort, JVM and CLR. For an engine column the harness compares `Outcome.trap` (the kind in
+`Ending::Trapped`) with the oracle's, and never strips anything from the engine's stderr. For an
+artifact column, that column has one strict parser for its trap channel; anything it cannot parse is
+`crash`. The parser takes the trap kind from the channel and removes the channel's `trap:` line from
+stderr, because it is not program output (LANG108 §8.2), before the program's stderr bytes are
+compared.
 
 ## 3. Reference semantics: `iir-semantics`
 
@@ -604,13 +610,15 @@ lists such programs as a coverage gap. It never counts them as passing.
 pub fn run(module: &VerifiedModule<Portable>, entry: &str, args: &[Value], host: &mut dyn Host,
            limits: Limits) -> Result<Outcome, SemError>;
 
-pub struct Limits { pub fuel: u64, pub max_call_depth: u32 }
+pub struct Limits { pub fuel: u64, pub max_call_depth: u32, pub max_heap_bytes: u64 }
 pub struct Outcome { pub result: Ending, pub stdout: Vec<u8>, pub stderr: Vec<u8> }
 pub enum Ending {
     Returned(Option<Value>),
     Trapped(TrapKind),
     OutOfFuel,
     CallDepthExceeded,
+    HeapLimitExceeded,
+    Refused { reason: RefusalReason },  // LANG108 §4.3
 }
 pub enum SemError {
     Unsupported { at: Location },
@@ -630,16 +638,32 @@ pub trait Host {
 ```
 
 `Host` is the narrow interface for output, input, ports and unregistered builtins. It has two output
-methods, `write_stdout` and `write_stderr`, and the bytes of both are part of the observable contract
-(LANG108 §8.2). Before an engine returns a trapped outcome, it writes the E7 line `trap: <kind>`
-through `write_stderr` (§2.13). The oracle has no default host (CLAUDE.md rule 17). `fuel` is one unit per executed instruction.
+methods, `write_stdout` and `write_stderr`. The bytes of each stream, in order, are part of the
+observable contract (LANG108 §8.2). The two streams are compared separately: how they interleave, and
+how writes are chunked, are unspecified. Only program output goes through them. An engine never
+writes a `trap:` line to the `Host`; the trap kind is in `Outcome` only (§2.13 E7). The oracle has no
+default host (CLAUDE.md rule 17). `fuel` is one unit per executed instruction.
 
-`run` is the oracle's own API. The harness and every driver reach the oracle, `vm-core` and
-`jit-core` only through `IirEngine` (#22859 HL-1, LANG108 §8.1); `Value` does not cross it. The trait
-lives in `interpreter-ir`, and `IirEngine::run` takes `&VerifiedModule<Portable>`. Any lowering an
-engine needs is private to it (§2.11). `fuel` is not
-observable: an `out-of-fuel` expectation means "does not finish within the budget". A column passes
-with any typed budget error and a prefix of each output stream. The step number is never compared.
+`Host`, `Limits`, `Outcome`, `Ending`, `EngineError` and the contract `Value` they use live in
+`interpreter-ir`, so that every engine can use them. The oracle's internal representation of the
+values of §3.3 is private and does not cross the boundary. `run` is the oracle's own API. The harness
+and every driver reach the oracle, `vm-core` and `jit-core` only through `IirEngine` (#22859 HL-1,
+LANG108 §8.1). The trait lives in `interpreter-ir`, and `IirEngine::run` takes
+`&VerifiedModule<Portable>`. Any lowering an engine needs is private to it (§2.11).
+
+**Limits and endings.** Exceeding `fuel`, `max_call_depth` or `max_heap_bytes` is a typed budget
+outcome: `OutOfFuel`, `CallDepthExceeded` or `HeapLimitExceeded`. Where a limit is hit is not
+observable, because engines count differently: an `out-of-fuel` expectation means "does not finish
+within the budget". A column passes with any typed budget outcome and a prefix of each output
+stream. The step number is never compared.
+
+`Refused { reason }` is a typed refusal at the engine boundary. It is allowed **only** for
+`experimental` features and published limits: an engine in the swap set MUST accept every module that
+uses only `stable` features (LANG108 HL16).
+
+**Errors at the boundary.** `EngineError` covers what is not an outcome of the program: a host
+failure, an internal failure of the engine, and, for the oracle, a `SemError::Unsupported` or
+`Undefined` gap. Its codes are engine-neutral (§2.13 E8).
 
 The oracle holds no state between calls. Each `IirEngine::run` starts from fresh program state
 (LANG108 §8.1). `vm-core` keeps globals and memory across calls of its internal entry point, so its
@@ -657,7 +681,7 @@ engine adapter MUST use a **fresh VM for each run**.
 | `Symbol(name)` | compared by name, not by intern id |
 | `Ref(object)` | an abstract heap object; identity only, no address |
 | `Array(object)` | |
-| `Dyn` | an abstract kind plus payload (`Int` holding a full `i64`, `Nil`, `Pair`, `Symbol`). The LANG83 PR7f tagged word is a **column representation**, not the meaning: a value it cannot hold is that column's typed refusal |
+| `Dyn` | an abstract kind plus payload (`Int` holding a full `i64`, `Nil`, `Pair`, `Symbol`). The LANG83 PR7f tagged word is a **column representation**, not the meaning: a value it cannot hold is that column's typed refusal (`Ending::Refused`, a published limit), never `Trap.Overflow` |
 
 The oracle has no garbage collector. A collection MUST NOT change a result. `safepoint` and
 `gc_collect` are lowered-only (§2.4), so the oracle never sees them.
@@ -804,7 +828,8 @@ does not change the harness rules.
 
 **Perturbation (#22859 HL-3).** Each run varies unspecified behaviour from a recorded seed: GC
 schedule, JIT off/on/eager, hash seeds, register renaming (the canonical digest is unchanged),
-allocation order, which conforming engine runs, and the optimizer pipeline (#22866). A cell holds one
+allocation order, how output writes are chunked and interleaved, which conforming engine runs, and
+the optimizer pipeline (#22866). A cell holds one
 class, which must be the same under every perturbation.
 
 ### 4.2 Schema
@@ -842,11 +867,12 @@ function:
 The tool is `interpreter-ir::canon` (new): `canonicalise(&IIRModule) -> IIRModule` and
 `canonical_digest`.
 
-- `stderr_hex` is the program's own stderr, without the trap channel (§2.13).
+- `stderr_hex` is the program's own stderr. For an artifact column it excludes the `trap:` line
+  (§2.13 E7). `stdout_hex` and `stderr_hex` are separate streams, each compared on its own.
 - `requires` lists the program's features. `refused-ok` is checked against the column's capability,
   type and limit tables (LANG108), with a typed refusal reason.
-- `expect.ending` is `returned`, `trapped`, `refused`, `out-of-fuel` or `oracle-gap` (the oracle
-  returned `Unsupported` or `Undefined`). `expect.trap` names the kind when `ending` is `trapped`.
+- `expect.ending` is `returned`, `trapped`, `refused`, `out-of-fuel`, `call-depth-exceeded`,
+  `heap-limit-exceeded` or `oracle-gap` (the oracle returned `Unsupported` or `Undefined`). `expect.trap` names the kind when `ending` is `trapped`.
 - Values carry a type prefix (`i64:`, `f64:` with the bit pattern, `bool:`, `str:` in hex).
 - `detail` is a **closed, normalised vocabulary** defined by the harness (for example `host-panic`,
   `signal`, `timeout`, `unparsed-trap`). Free panic text would break byte determinism.
@@ -868,7 +894,7 @@ Reused from `nib_conformance/ledger.rs`:
 | `pass` | ending, trap kind, stdout and stderr equal the oracle's |
 | `wrong-result` | it built and ran, and something differs |
 | `wrong-trap-kind` | it trapped, with another kind than the oracle's |
-| `untyped-error` | it failed without a typed error or a parseable trap kind (§2.13) |
+| `untyped-error` | it failed without a typed outcome or error, or, for an artifact column, without a parseable trap kind (§2.13) |
 | `no-oracle` | the oracle returned `Unsupported` or `Undefined`; the cell is not compared and never counts as passing |
 | `perturbation-divergent` | the observable outcome changed under a perturbation: a spec gap or an engine bug |
 | `compile-error` | a valid module failed to lower, assemble, link or load |
@@ -881,13 +907,14 @@ Reused from `nib_conformance/ledger.rs`:
 | `accepted-but-should-refuse` | a column accepted a module it must refuse |
 | `not-run (tool missing: X)` | the host lacks the toolchain |
 
-A cell compares `(ending, kind, stdout, stderr)` only, never exit codes. A returned value is observed through
-stdout or a full-width return channel (§4.3).
+A cell compares `(ending, kind, stdout, stderr)` only, never exit codes. `stdout` and `stderr` are
+compared separately; their interleaving and write chunking are unspecified. A returned value is
+observed through stdout or a full-width return channel (§4.3).
 
 A JIT cell is `pass` only if every reached function ran as compiled code (#21482).
 
 `interpreted` and `partial-jit` are read through the engine's diagnostics interface, not the
-observable contract.
+observable contract. They are per-engine checks, outside the swap drill (§2.13 E9).
 
 ### 4.5 Ratchet
 
