@@ -1057,6 +1057,47 @@ Rules for the migration:
 The fault seams of #22819 MUST use these interfaces. A facility gets one interface, not one for
 platform support and another for faults.
 
+### 6.4 Unsafe isolation (UI rules)
+
+Owner rule (2026-12-25, #22954): "unsafe code is kept away from safe code in their own crates. I
+assume JIT compilation requires unsafe code. But even the unsafe code should remain behind interfaces
+and we should be able to inject faults and other things into that interface so that the code that
+relies on the unsafe code is designed to handle all the faults from the beginning."
+
+These rules extend the platform rules (§6.1) from OS calls to all `unsafe` code, and give the fault
+model (§7) its seams. They apply to every crate in the pipeline: the core crates, the JIT, AOT, the
+back ends, `iir-semantics`, the harnesses and the `*-iir-compiler` front ends.
+
+| ID | Rule |
+|---|---|
+| UI01 | `unsafe` (blocks, `fn`, `impl`, `trait`, `#[unsafe(..)]` attributes) appears only in small, dedicated crates named on a committed allowlist: executable memory, raw heap blocks, FFI shims, the native-entry trampoline and the like. Each entry states the purpose and the interface. |
+| UI02 | Every other crate in scope has `#![forbid(unsafe_code)]` in each target root, or `unsafe_code = "forbid"` under `[lints.rust]`, which covers all targets. Tests are included: a test that needs `unsafe` belongs to an allowlisted crate or uses a safe helper from one. |
+| UI03 | An unsafe crate exposes a narrow interface (one trait per facility, PI05). Methods are safe where possible, and a safe function is sound for **every** input: it never runs unchecked bytes and never relies on who produced a value (a front end, a pass). An `unsafe trait` is used only where the obligation sits with the implementor, as for `BlockSource`, `CodeMemory` and `StackBounds` (PI12). |
+| UI04 | Safety contracts are written down: `# Safety` on each `unsafe fn` and `unsafe trait`, `// SAFETY:` on each block and `impl`. `unsafe_op_in_unsafe_fn` is denied, so no operation hides in an `unsafe fn` body. |
+| UI05 | Consumers receive the interface by injection, with **no default** (PI03, PI04). |
+| UI06 | Each interface ships with its fault-injecting fake, and consumers are tested against it from their first version. The fake may only fail or delegate (`FailNth<B>`, PI08, PI12), so it needs no unsound behaviour to inject a fault. An interface without a fake, or a consumer without fault tests, is not done. |
+| UI07 | Every fault becomes a typed error (§2.13) or a reported fallback (§7.1): never a panic, a hang or UB. Every fallible operation on the interface is a fault-plan point with a `SeamId` (§7.3), a ledger cell (§7.6) and a negative control (§7.7). |
+| UI08 | Every unsafe crate runs under Miri. OS-facing parts sit behind a small internal interface with a mock OS layer, so the logic above the system call runs under Miri. What Miri cannot run (inline assembly, real system calls, foreign code) is listed per crate and reported as not covered, never as passed. |
+| UI09 | Every change to an allowlisted crate gets its own security review. Each such crate has a recorded line-coverage floor of at least 95%, which may rise and never falls. |
+| UI10 | **Allowlist ratchet.** The allowlist only shrinks; an addition needs review. A temporary entry names its migration issue. Negative control: `unsafe` added to a crate that is not listed fails the check. |
+| UI11 | **Forbid ratchet.** Every crate in scope that is not listed carries the UI02 setting. Negative control: removing it from one crate fails the check. |
+| UI12 | **Site-count ratchet.** Each listed crate has a recorded count of unsafe sites, tests included. A change that lowers a count lowers the record; no count rises. The count is lexical, so it is a no-growth ratchet, not proof of soundness. Negative control: one added `unsafe` block fails the check. |
+
+The interfaces of §6.2 are the first of these seams:
+
+| Unsafe facility | Interface | Fault seam |
+|---|---|---|
+| raw heap blocks | `BlockSource` | F01 |
+| executable memory and native entry | `CodeMemory` | F05 |
+| stack bounds and stack scan | `StackBounds` | F01, F02 |
+
+A facility gets one interface (§6.3). Where unsafe code has no row here (FFI shims, tagged-pointer
+heap access), the change that isolates it defines the interface under UI03 to UI07.
+
+C sources linked into artifacts are outside the Rust lint. They stay behind `twig_host.h` (§6.2), and
+the ratchets MUST NOT report them as checked. The per-crate inventory, the recommended crate splits
+and the proposed ratchet seeds are on #22954.
+
 ## 7. Fault model
 
 The pipeline is built on unreliable layers. This section says what happens when one of them fails.
@@ -1315,6 +1356,7 @@ independent review; the owner may override** it.
 | 5 | #22818 | GC hostile tests |
 | platform | #22825 | audit and interface proposal (§6) |
 | platform | #22842, #22843, #22845 to #22853 | PI-0 to PI-10 (§6.3) |
+| unsafe | #22954 | unsafe isolation: inventory, the three UI ratchets, crate splits (§6.4) |
 | fault | #22819 | seams (§7.2) |
 | fault | #22820 | fault-plan runner and ledger (§7.3, §7.6) |
 | fault | #22821 | negative controls (§7.7) |
