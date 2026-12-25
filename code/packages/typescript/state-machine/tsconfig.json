@@ -6,6 +6,7 @@
     "src/errors.ts",
     "src/minimize.ts",
     "src/modal.ts",
+    "src/names.ts",
     "src/nfa.ts",
     "src/pda.ts",
     "src/types.ts"

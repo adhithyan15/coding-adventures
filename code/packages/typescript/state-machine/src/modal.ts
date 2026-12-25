@@ -43,7 +43,8 @@
 import { LabeledDirectedGraph } from "@coding-adventures/directed-graph";
 import { DFA } from "./dfa.js";
 import { SmError, StateMachineError } from "./errors.js";
-import { assertNoNul, splitTransitionKey } from "./types.js";
+import { NameBudget } from "./names.js";
+import { splitTransitionKey } from "./types.js";
 
 /**
  * Record of a mode switch event.
@@ -120,7 +121,13 @@ export class ModalStateMachine {
         "At least one mode must be provided",
       );
     }
-    assertNoNul("Mode", modes.keys());
+    // The definition of a modal machine holds its mode names, the machines of
+    // all its modes, and its switches.
+    const names = new NameBudget();
+    for (const [mode, machine] of modes) {
+      names.declare("Mode", mode);
+      names.add(machine.definitionBytes);
+    }
     if (!modes.has(initialMode)) {
       throw new StateMachineError(
         SmError.UNKNOWN_MODE,
@@ -128,10 +135,11 @@ export class ModalStateMachine {
         initialMode,
       );
     }
+    names.count(initialMode);
 
     // Validate mode transitions
     for (const [key, toMode] of modeTransitions) {
-      const [fromMode] = splitTransitionKey(key);
+      const [fromMode, trigger] = splitTransitionKey(key);
       if (!modes.has(fromMode)) {
         throw new StateMachineError(
           SmError.UNKNOWN_MODE,
@@ -146,6 +154,9 @@ export class ModalStateMachine {
           toMode,
         );
       }
+      names.count(fromMode);
+      names.declare("Mode trigger", trigger);
+      names.count(toMode);
     }
 
     this._modes = new Map(modes);

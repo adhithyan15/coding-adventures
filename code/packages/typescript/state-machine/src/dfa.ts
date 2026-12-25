@@ -55,8 +55,9 @@
 
 import { LabeledDirectedGraph } from "@coding-adventures/directed-graph";
 import { SmError, StateMachineError } from "./errors.js";
+import { compareUtf8, NameBudget } from "./names.js";
 import type { Action, TransitionRecord } from "./types.js";
-import { assertNoNul, splitTransitionKey, transitionKey } from "./types.js";
+import { splitTransitionKey, transitionKey } from "./types.js";
 
 /**
  * Deterministic Finite Automaton.
@@ -104,6 +105,8 @@ export class DFA {
     string,
     { readonly run: Action; readonly name: string | null }
   >;
+
+  private readonly _definitionBytes: number;
 
   // --- Internal graph representation ---
   //
@@ -160,9 +163,13 @@ export class DFA {
       );
     }
 
-    // --- Validate names ---
-    assertNoNul("State", states);
-    assertNoNul("Alphabet symbol", alphabet);
+    // --- Validate names and their sizes ---
+    //
+    // `names` counts every occurrence of a name in the definition. A later
+    // reference is counted once it is known to be a declared name.
+    const names = new NameBudget();
+    names.declareAll("State", states);
+    names.declareAll("Alphabet symbol", alphabet);
 
     // --- Validate initial state ---
     if (!states.has(initial)) {
@@ -173,6 +180,8 @@ export class DFA {
       );
     }
 
+    names.count(initial);
+
     // --- Validate accepting states ---
     for (const s of accepting) {
       if (!states.has(s)) {
@@ -182,6 +191,7 @@ export class DFA {
           s,
         );
       }
+      names.count(s);
     }
 
     // --- Validate transitions ---
@@ -212,6 +222,9 @@ export class DFA {
           target,
         );
       }
+      names.count(source);
+      names.count(event);
+      names.count(target);
     }
 
     // --- Validate actions ---
@@ -235,13 +248,17 @@ export class DFA {
     this._accepting = new Set(accepting);
     this._actions = new Map(
       [...(actions ?? [])].map(([key, run]) => {
-        const name = run.name;
-        return [
-          key,
-          { run, name: typeof name === "string" && name !== "" ? name : null },
-        ] as const;
+        // Read the name once: a function's name can be redefined later.
+        const given: unknown = run.name;
+        let name: string | null = null;
+        if (typeof given === "string" && given !== "") {
+          names.declare("Action", given);
+          name = given;
+        }
+        return [key, { run, name }] as const;
       }),
     );
+    this._definitionBytes = names.bytes;
 
     // --- Build internal graph representation ---
     //
@@ -263,6 +280,11 @@ export class DFA {
   }
 
   // === Properties ===
+
+  /** The UTF-8 bytes of every name occurrence in this machine's definition. */
+  get definitionBytes(): number {
+    return this._definitionBytes;
+  }
 
   /** The finite set of states. */
   get states(): ReadonlySet<string> {
@@ -524,7 +546,7 @@ export class DFA {
       }
     }
     if (unreachable.length > 0) {
-      warnings.push(`Unreachable states: [${unreachable.sort().join(", ")}]`);
+      warnings.push(`Unreachable states: [${unreachable.sort(compareUtf8).join(", ")}]`);
     }
 
     // Check for unreachable accepting states
@@ -536,14 +558,14 @@ export class DFA {
     }
     if (unreachableAccepting.length > 0) {
       warnings.push(
-        `Unreachable accepting states: [${unreachableAccepting.sort().join(", ")}]`,
+        `Unreachable accepting states: [${unreachableAccepting.sort(compareUtf8).join(", ")}]`,
       );
     }
 
     // Check for missing transitions
     const missing: string[] = [];
-    for (const state of [...this._states].sort()) {
-      for (const event of [...this._alphabet].sort()) {
+    for (const state of [...this._states].sort(compareUtf8)) {
+      for (const event of [...this._alphabet].sort(compareUtf8)) {
         if (!this._transitions.has(transitionKey(state, event))) {
           missing.push(`(${state}, ${event})`);
         }
@@ -582,7 +604,7 @@ export class DFA {
     lines.push("");
 
     // Accepting states get double circles
-    for (const state of [...this._states].sort()) {
+    for (const state of [...this._states].sort(compareUtf8)) {
       const shape = this._accepting.has(state) ? "doublecircle" : "circle";
       lines.push(`    "${state}" [shape=${shape}];`);
     }
@@ -592,7 +614,7 @@ export class DFA {
     // Group transitions with same source and target to combine labels
     const edgeLabels = new Map<string, string[]>();
     const sortedEntries = [...this._transitions.entries()].sort(
-      ([a], [b]) => (a < b ? -1 : a > b ? 1 : 0),
+      ([a], [b]) => compareUtf8(a, b),
     );
 
     for (const [key, target] of sortedEntries) {
@@ -605,13 +627,13 @@ export class DFA {
     }
 
     const sortedEdges = [...edgeLabels.entries()].sort(
-      ([a], [b]) => (a < b ? -1 : a > b ? 1 : 0),
+      ([a], [b]) => compareUtf8(a, b),
     );
     for (const [edgeKey, labels] of sortedEdges) {
       const sep = edgeKey.indexOf("\0");
       const source = edgeKey.substring(0, sep);
       const target = edgeKey.substring(sep + 1);
-      const label = labels.sort().join(", ");
+      const label = labels.sort(compareUtf8).join(", ");
       lines.push(`    "${source}" -> "${target}" [label="${label}"];`);
     }
 
@@ -636,8 +658,8 @@ export class DFA {
    * @returns A formatted ASCII table string.
    */
   toAscii(): string {
-    const sortedEvents = [...this._alphabet].sort();
-    const sortedStates = [...this._states].sort();
+    const sortedEvents = [...this._alphabet].sort(compareUtf8);
+    const sortedStates = [...this._states].sort(compareUtf8);
 
     // Calculate column widths
     const stateWidth = Math.max(
@@ -703,8 +725,8 @@ export class DFA {
    * @returns A list of string arrays, suitable for formatting or export.
    */
   toTable(): string[][] {
-    const sortedEvents = [...this._alphabet].sort();
-    const sortedStates = [...this._states].sort();
+    const sortedEvents = [...this._alphabet].sort(compareUtf8);
+    const sortedStates = [...this._states].sort(compareUtf8);
 
     const rows: string[][] = [];
     rows.push(["State", ...sortedEvents]);

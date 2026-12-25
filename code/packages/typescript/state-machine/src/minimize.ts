@@ -59,6 +59,7 @@
 
 import { DFA } from "./dfa.js";
 import { SmError, StateMachineError } from "./errors.js";
+import { compareUtf8, NameBudget } from "./names.js";
 import { stateSetName } from "./nfa.js";
 import { transitionKey } from "./types.js";
 
@@ -88,8 +89,8 @@ import { transitionKey } from "./types.js";
  */
 export function minimize(dfa: DFA): DFA {
   // Step 0: keep only reachable states, and number them.
-  const states = [...dfa.reachableStates()].sort();
-  const alphabet = [...dfa.alphabet].sort();
+  const states = [...dfa.reachableStates()].sort(compareUtf8);
+  const alphabet = [...dfa.alphabet].sort(compareUtf8);
   const rules = dfa.transitions;
   const numberOf = new Map(states.map((state, i) => [state, i]));
 
@@ -179,6 +180,10 @@ export function minimize(dfa: DFA): DFA {
     newStates.add(name);
   }
 
+  // A merged name is longer than its members, and it is written into every
+  // rule that reaches it. Count as we go, so that a result too big to be a
+  // definition is refused before it is built.
+  const budget = new NameBudget();
   const newTransitions = new Map<string, string>();
   const newAccepting = new Set<string>();
   for (const [id, list] of members) {
@@ -190,6 +195,9 @@ export function minimize(dfa: DFA): DFA {
     alphabet.forEach((symbol, s) => {
       const target = group[next[list[0]][s]];
       if (target !== dropped) {
+        budget.count(name);
+        budget.count(symbol);
+        budget.count(nameOf.get(target)!);
         newTransitions.set(transitionKey(name, symbol), nameOf.get(target)!);
       }
     });

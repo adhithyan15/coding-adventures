@@ -46,7 +46,7 @@
  */
 
 import { SmError, StateMachineError } from "./errors.js";
-import { assertNoNul } from "./types.js";
+import { NameBudget } from "./names.js";
 
 /**
  * A single transition rule for a pushdown automaton.
@@ -198,10 +198,11 @@ export class PushdownAutomaton {
         "States set must be non-empty",
       );
     }
-    // NUL is refused in every name, as in the other machines.
-    assertNoNul("State", states);
-    assertNoNul("Input symbol", inputAlphabet);
-    assertNoNul("Stack symbol", stackAlphabet);
+    // Every name is checked, and all of them together are bounded (names.ts).
+    const names = new NameBudget();
+    names.declareAll("State", states);
+    names.declareAll("Input symbol", inputAlphabet);
+    names.declareAll("Stack symbol", stackAlphabet);
     if (!states.has(initial)) {
       throw new StateMachineError(
         SmError.UNKNOWN_STATE,
@@ -216,6 +217,8 @@ export class PushdownAutomaton {
         initialStackSymbol,
       );
     }
+    names.count(initial);
+    names.count(initialStackSymbol);
     for (const s of accepting) {
       if (!states.has(s)) {
         throw new StateMachineError(
@@ -224,6 +227,7 @@ export class PushdownAutomaton {
           s,
         );
       }
+      names.count(s);
     }
 
     this._states = new Set(states);
@@ -262,10 +266,15 @@ export class PushdownAutomaton {
       if (!stackAlphabet.has(t.stackRead)) {
         refuse(SmError.UNKNOWN_STACK_SYMBOL, "reads a stack symbol that is not in the stack alphabet", t.stackRead);
       }
+      names.count(t.source);
+      names.count(t.event ?? "");
+      names.count(t.stackRead);
+      names.count(t.target);
       for (const symbol of t.stackPush) {
         if (!stackAlphabet.has(symbol)) {
           refuse(SmError.UNKNOWN_STACK_SYMBOL, "pushes a stack symbol that is not in the stack alphabet", symbol);
         }
+        names.count(symbol);
       }
     });
 

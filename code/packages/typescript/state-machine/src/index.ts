@@ -36,6 +36,7 @@ export { SmError, StateMachineError } from "./errors.js";
 export { minimize } from "./minimize.js";
 export { ModalStateMachine } from "./modal.js";
 export type { ModeTransitionRecord } from "./modal.js";
+export { MAX_DEFINITION_BYTES, MAX_NAME_BYTES } from "./names.js";
 export { EPSILON, NFA, stateSetName } from "./nfa.js";
 export type { PDATraceEntry, PDATransition } from "./pda.js";
 export {

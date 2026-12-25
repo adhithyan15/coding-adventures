@@ -51,7 +51,8 @@
 import { LabeledDirectedGraph } from "@coding-adventures/directed-graph";
 import { DFA } from "./dfa.js";
 import { SmError, StateMachineError } from "./errors.js";
-import { assertNoNul, splitTransitionKey, transitionKey } from "./types.js";
+import { compareUtf8, MAX_NAME_BYTES, NameBudget, utf8Length } from "./names.js";
+import { splitTransitionKey, transitionKey } from "./types.js";
 
 // === Epsilon Sentinel ===
 //
@@ -147,14 +148,15 @@ export class NFA {
         "States set must be non-empty",
       );
     }
-    assertNoNul("State", states);
-    assertNoNul("Alphabet symbol", alphabet);
+    const names = new NameBudget();
+    names.declareAll("State", states);
     if (alphabet.has(EPSILON)) {
       throw new StateMachineError(
         SmError.INVALID_NAME,
         "Alphabet must not contain the empty string (reserved for epsilon)",
       );
     }
+    names.declareAll("Alphabet symbol", alphabet);
     if (!states.has(initial)) {
       throw new StateMachineError(
         SmError.UNKNOWN_STATE,
@@ -162,6 +164,7 @@ export class NFA {
         initial,
       );
     }
+    names.count(initial);
     for (const s of accepting) {
       if (!states.has(s)) {
         throw new StateMachineError(
@@ -170,6 +173,7 @@ export class NFA {
           s,
         );
       }
+      names.count(s);
     }
 
     // Validate transitions
@@ -198,6 +202,10 @@ export class NFA {
             t,
           );
         }
+        // One rule per (source, event, target); epsilon has no name.
+        names.count(source);
+        names.count(event);
+        names.count(t);
       }
     }
 
@@ -477,7 +485,7 @@ export class NFA {
       const currentName = worklist.pop()!;
       const currentNfaStates = stateMap.get(currentName)!;
 
-      for (const event of [...this._alphabet].sort()) {
+      for (const event of [...this._alphabet].sort(compareUtf8)) {
         // Collect all NFA states reachable via this event
         const nextNfa = new Set<string>();
         for (const nfaState of currentNfaStates) {
@@ -550,7 +558,7 @@ export class NFA {
     lines.push("");
 
     // State shapes
-    for (const state of [...this._states].sort()) {
+    for (const state of [...this._states].sort(compareUtf8)) {
       const shape = this._accepting.has(state) ? "doublecircle" : "circle";
       lines.push(`    "${state}" [shape=${shape}];`);
     }
@@ -559,13 +567,13 @@ export class NFA {
     // Transitions — group by (source, target) to combine labels
     const edgeLabels = new Map<string, string[]>();
     const sortedEntries = [...this._transitions.entries()].sort(
-      ([a], [b]) => (a < b ? -1 : a > b ? 1 : 0),
+      ([a], [b]) => compareUtf8(a, b),
     );
 
     for (const [key, targets] of sortedEntries) {
       const [source, event] = splitTransitionKey(key);
       const label = event === EPSILON ? "\u03B5" : event;
-      for (const target of [...targets].sort()) {
+      for (const target of [...targets].sort(compareUtf8)) {
         const edgeKey = `${source}\0${target}`;
         if (!edgeLabels.has(edgeKey)) {
           edgeLabels.set(edgeKey, []);
@@ -575,7 +583,7 @@ export class NFA {
     }
 
     const sortedEdges = [...edgeLabels.entries()].sort(
-      ([a], [b]) => (a < b ? -1 : a > b ? 1 : 0),
+      ([a], [b]) => compareUtf8(a, b),
     );
     for (const [edgeKey, labels] of sortedEdges) {
       const sep = edgeKey.indexOf("\0");
@@ -593,8 +601,8 @@ export class NFA {
 /**
  * Convert a Set of state names to a DFA state name.
  *
- * The name is deterministic: sorted state names joined with commas
- * and wrapped in braces.
+ * The name is deterministic: state names sorted by their UTF-8 bytes, joined
+ * with commas and wrapped in braces.
  *
  * It must also be *injective* -- two different sets must never get the same
  * name, or subset construction and minimisation would silently fuse two states
@@ -624,8 +632,26 @@ export class NFA {
  * ```
  */
 export function stateSetName(states: ReadonlySet<string>): string {
-  const members = [...states]
-    .sort()
-    .map((member) => member.replace(/[\\,{}]/g, "\\$&"));
+  // The name must fit MAX_NAME_BYTES. It is at least "{" + commas + "}", so a
+  // huge set is refused before any work is done on it.
+  const tooLong = (): never => {
+    throw new StateMachineError(
+      SmError.NAME_LIMIT_EXCEEDED,
+      `A state set name must not exceed ${MAX_NAME_BYTES} bytes`,
+    );
+  };
+  if (states.size > MAX_NAME_BYTES) {
+    tooLong();
+  }
+  let bytes = 2 + Math.max(0, states.size - 1);
+  const members: string[] = [];
+  for (const member of [...states].sort(compareUtf8)) {
+    const escaped = member.replace(/[\\,{}]/g, "\\$&");
+    bytes += utf8Length(escaped);
+    if (bytes > MAX_NAME_BYTES) {
+      tooLong();
+    }
+    members.push(escaped);
+  }
   return "{" + members.join(",") + "}";
 }
