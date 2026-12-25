@@ -539,13 +539,30 @@ impl Default for FuzzOptions {
 }
 
 /// Deduplicated crash record.
-#[derive(Clone, Debug)]
+///
+/// Its `Debug` form is hand-written so that the raw crashing input never
+/// reaches a log (VER00 §7.3): `assert!(report.is_clean(), "{report:?}")` is
+/// the most natural line to write, and it must be safe. The `signature` is the
+/// opaque token to quote; read `minimal_input` directly to reproduce locally.
+#[derive(Clone)]
 pub struct CrashRecord {
     pub signature: String,
     pub kind: String,
     pub frames: Vec<String>,
     pub minimal_input: Vec<u8>,
     pub hits: usize,
+}
+
+impl std::fmt::Debug for CrashRecord {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CrashRecord")
+            .field("signature", &self.signature)
+            .field("kind", &self.kind)
+            .field("frames", &self.frames)
+            .field("minimal_input", &format_args!("<redacted>"))
+            .field("hits", &self.hits)
+            .finish()
+    }
 }
 
 /// Summary report returned after a bounded fuzzing run.
