@@ -99,6 +99,28 @@ import (
 // identical execve succeeded: T died before its image changed, and its only
 // possible effect is reading the path L's exec reads.
 //
+// # A resumed phantom execve (D33a)
+//
+// When strace handles T's PTRACE_EVENT_EXIT stop while its record still shows
+// T inside the call, it closes the call there (print_event_exit in strace's
+// strace.c).  execve decodes everything at entry, so the line has no inner
+// "<unfinished ...>", only ")", padding and "= ?":
+//
+//	5188  execve("/usr/bin/true", ["true"], 0x1aea /* 6 vars */ <unfinished ...>
+//	5205  execve("/usr/bin/true", ["true"], 0x1aea /* 6 vars */ <unfinished ...>
+//	5205  <... execve resumed>)             = ?
+//	5205  +++ exited with 0 +++
+//	5188  <... execve resumed>)             = 0
+//
+// It says nothing the bare D33 shape does not: strace never saw T return.  So
+// phantomResume takes the resume only when it directly follows T's unfinished
+// execve (no signal line), is exactly that text, and D33's owner already
+// exists; the pending call then waits, marked with the resume's line, for T's
+// exit.  phantomResumeBusy refuses anything else T prints first, and at the
+// exit exitInsideCall runs ghostOwner again, the same D33 search.  Every miss
+// is the refusal the trace had before D33a: result at the resume line
+// (phantomResumeMiss), with execve as the census's call name.
+//
 // # A task that dies inside a call (D35)
 //
 // When a thread group exits (Go's exit_group, a fatal signal), the kernel kills
@@ -295,8 +317,20 @@ type record struct {
 }
 
 // ghost is a phantom "execve(" line accepted by ghostOwner: the pid that
-// printed it and the line it was printed on.
-type ghost struct{ pid, line int }
+// printed it and the line it was printed on.  resume is the line of its D33a
+// resume ("<... execve resumed>) = ?"), or 0 for a plain D33 ghost.
+type ghost struct{ pid, line, resume int }
+
+// miss is the refusal when the ghost turns out not to be one (its owner failed,
+// or pass 2 finds it in another thread group): the refusal the trace had
+// without the rule.  A D33 ghost is an unresumed call at its own line; a D33a
+// ghost is the execve that returned "= ?", refused result at the resume.
+func (g ghost) miss() *Error {
+	if g.resume != 0 {
+		return withCall(incomplete(g.resume, reasonResult), "execve")
+	}
+	return incomplete(g.line, reasonUnresumed)
+}
 
 // isExitName: the two calls that end a thread (exit) or a thread group
 // (exit_group), whose START lines the model keeps (Trace.InitExitLine).
@@ -348,6 +382,11 @@ type pending struct {
 	sawSignal bool
 	// ghosts: phantom execve lines (D33) accepted against this pending execve.
 	ghosts []ghost
+	// phantomResume is the line of a D33a resume ("<... execve resumed>) = ?")
+	// that phantomResume took for this pending execve, or 0.  While it is set
+	// only the pid's own exit may follow, and the call is no owner candidate
+	// (execLive).
+	phantomResume int
 }
 
 // setPending and clearPending are the only places a pending call is added or
@@ -370,7 +409,7 @@ type execEnt struct{ pid, line int }
 
 func (st *lineState) execLive(e execEnt) bool {
 	p := st.pend[e.pid]
-	return p != nil && p.line == e.line && p.name == "execve"
+	return p != nil && p.line == e.line && p.name == "execve" && p.phantomResume == 0
 }
 
 func (st *lineState) setPending(pid int, p *pending) {
@@ -417,6 +456,16 @@ func exitInsideCall(st *lineState, pid int, ex *Exit) (spawnDropped droppedSpawn
 	if p == nil {
 		return dropNone, nil
 	}
+	if p.phantomResume != 0 {
+		// D33a: the exit after the resume decides, by the same D33 search.
+		l := ghostOwner(st, pid, p, ex)
+		if l == nil {
+			return dropNone, phantomResumeMiss(p)
+		}
+		l.ghosts = append(l.ghosts, ghost{pid, p.line, p.phantomResume})
+		st.clearPending(pid)
+		return dropNone, nil
+	}
 	if p.dying {
 		// strace already said the result is unknown because the task died: the
 		// policy alone decides, with no other way out.
@@ -431,7 +480,7 @@ func exitInsideCall(st *lineState, pid int, ex *Exit) (spawnDropped droppedSpawn
 		return dropNone, nil
 	}
 	if l := ghostOwner(st, pid, p, ex); l != nil {
-		l.ghosts = append(l.ghosts, ghost{pid, p.line})
+		l.ghosts = append(l.ghosts, ghost{pid, p.line, 0})
 		st.clearPending(pid)
 		return dropNone, nil
 	}
@@ -680,7 +729,16 @@ func dyingResumeTail(after string) bool {
 // order, so the first live entry is the earliest: the answer is deterministic,
 // and it must also be EARLIER than the ghost's own line.
 func ghostOwner(st *lineState, pid int, p *pending, ex *Exit) *pending {
-	if p.name != "execve" || p.sawSignal || len(p.ghosts) != 0 || ex.Killed || ex.Code != 0 ||
+	if ex.Killed || ex.Code != 0 {
+		return nil
+	}
+	return ghostOwnerOf(st, pid, p)
+}
+
+// ghostOwnerOf is ghostOwner without the exit: the owner search alone, which
+// phantomResume also runs at a D33a resume, before the exit is known.
+func ghostOwnerOf(st *lineState, pid int, p *pending) *pending {
+	if p.name != "execve" || p.sawSignal || len(p.ghosts) != 0 ||
 		!strings.HasPrefix(p.prefix, `execve("/`) {
 		return nil
 	}
@@ -706,17 +764,68 @@ func ghostOwner(st *lineState, pid int, p *pending, ex *Exit) *pending {
 // withGhosts finishes the owner's resumed execve (D33): a failed exec with
 // ghosts means the ghost line was not a copy of a successful call, so the first
 // ghost's line is refused; otherwise the ghosts ride on the record to pass 2.
+// A plain D33 ghost's refusal comes before any D33a ghost's: without the rules
+// the first was refused here, in pass 1, and the second only in pass 2.
 func withGhosts(p *pending, call rawCall, rec *record, e *Error) (*record, *Error) {
 	if len(p.ghosts) == 0 {
 		return rec, e
 	}
 	if e == nil && !call.ret.ok() {
-		return nil, incomplete(p.ghosts[0].line, reasonUnresumed)
+		return nil, firstMiss(p.ghosts).miss()
 	}
 	if rec != nil {
 		rec.ghosts = p.ghosts
 	}
 	return rec, e
+}
+
+// firstMiss is the ghost whose refusal the trace had first without D33 and
+// D33a: the first plain ghost (pass 1 refused its line), else the D33a ghost
+// with the earliest resume (pass 2 refused its result there).
+func firstMiss(gs []ghost) ghost {
+	first := gs[0]
+	for _, g := range gs {
+		if g.resume == 0 {
+			return g
+		}
+		if g.resume < first.resume {
+			first = g
+		}
+	}
+	return first
+}
+
+// phantomResume takes a D33a resume: the text after "<... execve resumed>" is
+// exactly ")", spaces and "= ?", the pid's pending call is an execve that saw
+// no signal line and has not taken one already, and D33's owner already exists
+// (ghostOwnerOf).  Then the pending call stays, marked with the resume's line,
+// and only the pid's exit may come next (phantomResumeBusy, exitInsideCall).
+// Otherwise it reports false and the caller completes the call as before,
+// which the model refuses as result.
+func phantomResume(st *lineState, pid, lineNo int, p *pending, after string) bool {
+	rest, ok := strings.CutPrefix(after, ")")
+	if !ok || !isUnknownResult(rest) || p.dead || p.phantomResume != 0 || ghostOwnerOf(st, pid, p) == nil {
+		return false
+	}
+	p.phantomResume = lineNo
+	return true
+}
+
+// phantomResumeMiss is the refusal of a D33a resume that did not end as a
+// ghost: the refusal the trace had before the rule, result at the resume line,
+// where the model judged the execve that returned "= ?".
+func phantomResumeMiss(p *pending) *Error {
+	return withCall(incomplete(p.phantomResume, reasonResult), "execve")
+}
+
+// phantomResumeBusy refuses a line from a pid that is waiting, after a D33a
+// resume, for its exit: a signal line, a new call or a "???" line.  (A second
+// resume is unmatched-resume at its own line, as it was without the rule.)
+func phantomResumeBusy(st *lineState, pid int) *Error {
+	if p := st.pend[pid]; p != nil && p.phantomResume != 0 {
+		return phantomResumeMiss(p)
+	}
+	return nil
 }
 
 const (
@@ -1047,14 +1156,24 @@ func readRecordsAt(r io.Reader, lim Limits, helper, grammar bool) ([]record, int
 			}
 		}
 	}
-	var first *pending
+	// A call still pending is an unresumed call at its own line.  A D33a
+	// resume still waiting for its exit is the old result refusal at the
+	// resume, which came from pass 2 and so only if nothing else was refused.
+	var first, firstResume *pending
 	for _, p := range st.pend {
-		if first == nil || p.line < first.line {
+		if p.phantomResume != 0 {
+			if firstResume == nil || p.phantomResume < firstResume.phantomResume {
+				firstResume = p
+			}
+		} else if first == nil || p.line < first.line {
 			first = p
 		}
 	}
 	if first != nil {
 		return nil, 0, incomplete(first.line, reasonUnresumed), lineNo + 1
+	}
+	if firstResume != nil {
+		return nil, 0, phantomResumeMiss(firstResume), lineNo + 1
 	}
 	return recs, st.root, nil, lineNo + 1
 }
@@ -1126,6 +1245,9 @@ func handleLine(text string, lineNo int, st *lineState) (*record, *Error) {
 		if !strings.HasSuffix(body, " ---") || len(body) < 8 {
 			return nil, incomplete(lineNo, reasonUnparsable)
 		}
+		if e := phantomResumeBusy(st, pid); e != nil {
+			return nil, e
+		}
 		if p := pend[pid]; p != nil {
 			if p.dead {
 				return nil, incomplete(lineNo, reasonInterleaved)
@@ -1141,7 +1263,7 @@ func handleLine(text string, lineNo int, st *lineState) (*record, *Error) {
 		}
 		name := rest[:k]
 		p := pend[pid]
-		if p == nil || p.name != name {
+		if p == nil || p.name != name || p.phantomResume != 0 {
 			return nil, incomplete(lineNo, reasonUnmatched)
 		}
 		if p.dead {
@@ -1157,8 +1279,12 @@ func handleLine(text string, lineNo int, st *lineState) (*record, *Error) {
 			p.resumed = true
 			return nil, nil
 		}
-		st.clearPending(pid)
 		after := rest[k+len(" resumed>"):]
+		if phantomResume(st, pid, lineNo, p, after) {
+			// A resumed phantom execve (D33a): only its exit may follow.
+			return nil, nil
+		}
+		st.clearPending(pid)
 		if dyingResumeTail(after) {
 			// The task died inside the call: only its exit may follow (D35).
 			diedInCall(st, pid, p.line, p.name, p.prefix, p.args)
@@ -1188,6 +1314,9 @@ func handleLine(text string, lineNo int, st *lineState) (*record, *Error) {
 	if body == deadOpen || (strings.HasPrefix(body, deadWhole) && isUnknownResult(body[len(deadWhole):])) {
 		// See "A thread killed at syscall entry" in the file head.  Something
 		// already pending for the pid is the usual interleaving error.
+		if e := phantomResumeBusy(st, pid); e != nil {
+			return nil, e
+		}
 		if pend[pid] != nil {
 			return nil, incomplete(lineNo, reasonInterleaved)
 		}
@@ -1197,6 +1326,9 @@ func handleLine(text string, lineNo int, st *lineState) (*record, *Error) {
 	call, unfinished, prefix, r := parseCall(body)
 	if r != "" {
 		return nil, incomplete(lineNo, r)
+	}
+	if e := phantomResumeBusy(st, pid); e != nil {
+		return nil, e
 	}
 	if pend[pid] != nil {
 		return nil, incomplete(lineNo, reasonInterleaved)

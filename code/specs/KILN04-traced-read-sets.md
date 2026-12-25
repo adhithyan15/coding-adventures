@@ -655,7 +655,15 @@ the resume line, with `execve` as the census's call name.
    that D33 uses. The owner must still be pending, must later resume `= 0`, and
    must be in T's thread group in pass 2. A miss of rule 4 or 5 is `result` at
    the ghost's resume line, where D33 refuses `unresumed-call` at the ghost's
-   `execve` line.
+   `execve` line. If the owner fails and it also has a plain D33 ghost, the D33
+   refusal is reported (`firstMiss`), because without the rules that refusal
+   came first: pass 1 raised it, and the model raised `result` only in pass 2.
+   Among D33a ghosts alone, the earliest resume is reported.
+
+A trace with one of these faults is refused exactly as before D33a. A trace
+with several faults is still refused, but the reason named can be a different
+one of its faults. For example, a call by T between its resume and its exit is
+now refused at the resume, before the call is judged.
 
 Soundness: the resume line adds nothing to what D33 already knows. strace
 printed `= ?` at T's exit stop because it never saw T return from the call; the
@@ -673,7 +681,8 @@ events and exits, so D33a accepts nothing that D33 would refuse. A plain `= ?`
 after the resume is what `print_event_exit` prints. An `execve` syscall-exit
 stop prints a value, an errno or `= ? <unavailable>`, and all three stay
 refused here. Both readers share the helpers (`phantomResume`,
-`phantomResumeBusy`, `exitInsideCall`), so they cannot drift.
+`phantomResumeBusy`, `exitInsideCall`, `firstMiss`), so they cannot drift. The
+init hook's cross-check panics on any disagreement between them.
 
 **A task that dies inside a call (D35).** When a thread group exits (Go's
 `exit_group`, a fatal signal), the kernel kills the group's other threads
@@ -3384,9 +3393,11 @@ with code 0 must come directly after the resume. D33's owner rules are checked
 at the resume and again at the exit. Every miss is the old `result` at the
 resume line. The accept set grows, so `RecorderVersion` goes up. It skips 23,
 which #22742 (D51) has taken; whichever of the two lands second renumbers. The
-shape is a fixture (`testdata/phantom-resume.strace`), checked in both reader
-modes, and seeds the fuzzers. The tests cover each rule with negative
-controls.
+shape is a fixture (`testdata/phantom-resume.strace`, the captured exec block
+verbatim inside the minimal helper prologue). Both readers parse it through
+the cross-check, and it seeds the fuzzers. The tests
+(`phantom_resume_test.go`) need no load. They cover each rule with negative
+controls, and mutants of each guard were checked to be killed.
 
 **Injected switches (#22392).** `internal/trace` reads no environment variable
 and writes to no standard stream; a guard test (`go/parser`) fails on any
