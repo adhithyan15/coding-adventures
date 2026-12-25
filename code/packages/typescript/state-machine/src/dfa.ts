@@ -56,6 +56,15 @@
 import { LabeledDirectedGraph } from "@coding-adventures/directed-graph";
 import { SmError, StateMachineError } from "./errors.js";
 import { compareUtf8, NameBudget } from "./names.js";
+import {
+  dotQuote,
+  escapeControls,
+  MAX_RENDER_BYTES,
+  MAX_TABLE_CELLS,
+  Rendering,
+  startNodeId,
+  tooLarge,
+} from "./render.js";
 import { SealedSet } from "./sealed-set.js";
 import type { Action, TransitionRecord } from "./types.js";
 import { splitTransitionKey, transitionKey } from "./types.js";
@@ -599,20 +608,21 @@ export class DFA {
    * @returns A string in DOT format.
    */
   toDot(): string {
-    const lines: string[] = [];
+    const lines = new Rendering();
     lines.push("digraph DFA {");
     lines.push("    rankdir=LR;");
     lines.push("");
 
     // Invisible start node pointing to initial state
-    lines.push("    __start [shape=point, width=0.2];");
-    lines.push(`    __start -> "${this._initial}";`);
+    const start = startNodeId(this._states);
+    lines.push(`    ${start} [shape=point, width=0.2];`);
+    lines.push(`    ${start} -> ${dotQuote(this._initial)};`);
     lines.push("");
 
     // Accepting states get double circles
     for (const state of [...this._states].sort(compareUtf8)) {
       const shape = this._accepting.has(state) ? "doublecircle" : "circle";
-      lines.push(`    "${state}" [shape=${shape}];`);
+      lines.push(`    ${dotQuote(state)} [shape=${shape}];`);
     }
     lines.push("");
 
@@ -640,11 +650,13 @@ export class DFA {
       const source = edgeKey.substring(0, sep);
       const target = edgeKey.substring(sep + 1);
       const label = labels.sort(compareUtf8).join(", ");
-      lines.push(`    "${source}" -> "${target}" [label="${label}"];`);
+      lines.push(
+        `    ${dotQuote(source)} -> ${dotQuote(target)} [label=${dotQuote(label)}];`,
+      );
     }
 
     lines.push("}");
-    return lines.join("\n");
+    return lines.toString();
   }
 
   /**
@@ -661,33 +673,46 @@ export class DFA {
    * unlocked | unlocked | locked
    * ```
    *
+   * Control characters in names are shown as \\x escapes.
+   *
    * @returns A formatted ASCII table string.
+   * @throws StateMachineError TABLE_LIMIT_EXCEEDED over MAX_TABLE_CELLS cells
+   *   or MAX_RENDER_BYTES of output.
    */
   toAscii(): string {
+    this.refuseHugeTable();
     const sortedEvents = [...this._alphabet].sort(compareUtf8);
     const sortedStates = [...this._states].sort(compareUtf8);
+    const shown = sortedEvents.map(escapeControls);
 
-    // Calculate column widths
-    const stateWidth = Math.max(
-      ...sortedStates.map((s) => s.length + 4), // +4 for markers
-    );
-    const eventWidth = Math.max(
-      5, // minimum column width
-      ...sortedEvents.map((e) => e.length),
-      ...sortedStates.flatMap((s) =>
-        sortedEvents.map((e) => {
-          const target = this._transitions.get(transitionKey(s, e));
-          return (target ?? "\u2014").length;
-        }),
-      ),
-    );
+    // Calculate column widths. The loops add up one value at a time: spreading
+    // every cell into Math.max overflows the call stack on a large table.
+    let stateWidth = 0;
+    for (const s of sortedStates) {
+      stateWidth = Math.max(stateWidth, escapeControls(s).length + 4); // +4 for markers
+    }
+    let eventWidth = 5; // minimum column width
+    for (const e of shown) {
+      eventWidth = Math.max(eventWidth, e.length);
+    }
+    for (const target of this._transitions.values()) {
+      eventWidth = Math.max(eventWidth, escapeControls(target).length);
+    }
+
+    // Padding makes every line as wide as the widest, so judge the size of the
+    // result before building any of it. A character is at least one byte.
+    const lineWidth = stateWidth + 1 + sortedEvents.length * (eventWidth + 3);
+    if (lineWidth * (sortedStates.length + 2) > MAX_RENDER_BYTES) {
+      tooLarge();
+    }
 
     // Header row
     let header = " ".repeat(stateWidth) + "\u2502";
-    for (const event of sortedEvents) {
+    for (const event of shown) {
       header += ` ${event.padEnd(eventWidth)} \u2502`;
     }
-    const lines = [header];
+    const lines = new Rendering();
+    lines.push(header);
 
     // Separator
     let sep = "\u2500".repeat(stateWidth) + "\u253C";
@@ -708,17 +733,25 @@ export class DFA {
       if (this._accepting.has(state)) {
         markers += "*";
       }
-      const label = markers ? `${markers} ${state}` : `  ${state}`;
+      const name = escapeControls(state);
+      const label = markers ? `${markers} ${name}` : `  ${name}`;
 
       let row = `${label.padEnd(stateWidth)}\u2502`;
       for (const event of sortedEvents) {
         const target = this._transitions.get(transitionKey(state, event)) ?? "\u2014";
-        row += ` ${target.padEnd(eventWidth)} \u2502`;
+        row += ` ${escapeControls(target).padEnd(eventWidth)} \u2502`;
       }
       lines.push(row);
     }
 
-    return lines.join("\n");
+    return lines.toString();
+  }
+
+  /** A table has one cell per state and symbol; refuse one that is too big. */
+  private refuseHugeTable(): void {
+    if (this._states.size * this._alphabet.size > MAX_TABLE_CELLS) {
+      tooLarge();
+    }
   }
 
   /**
@@ -729,8 +762,10 @@ export class DFA {
    * Missing transitions are represented as "\u2014".
    *
    * @returns A list of string arrays, suitable for formatting or export.
+   * @throws StateMachineError TABLE_LIMIT_EXCEEDED over MAX_TABLE_CELLS cells.
    */
   toTable(): string[][] {
+    this.refuseHugeTable();
     const sortedEvents = [...this._alphabet].sort(compareUtf8);
     const sortedStates = [...this._states].sort(compareUtf8);
 

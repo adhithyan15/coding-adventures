@@ -53,5 +53,6 @@ export {
   PushdownAutomaton,
   StackLimitError,
 } from "./pda.js";
+export { MAX_RENDER_BYTES, MAX_TABLE_CELLS } from "./render.js";
 export type { Action, Event, State, TransitionRecord } from "./types.js";
 export { transitionKey } from "./types.js";

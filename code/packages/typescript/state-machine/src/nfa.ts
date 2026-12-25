@@ -52,6 +52,7 @@ import { LabeledDirectedGraph } from "@coding-adventures/directed-graph";
 import { DFA } from "./dfa.js";
 import { SmError, StateMachineError } from "./errors.js";
 import { compareUtf8, MAX_NAME_BYTES, NameBudget, utf8Length } from "./names.js";
+import { dotQuote, Rendering, startNodeId } from "./render.js";
 import { SealedSet } from "./sealed-set.js";
 import { splitTransitionKey, transitionKey } from "./types.js";
 
@@ -655,20 +656,21 @@ export class NFA {
    * @returns A string in DOT format.
    */
   toDot(): string {
-    const lines: string[] = [];
+    const lines = new Rendering();
     lines.push("digraph NFA {");
     lines.push("    rankdir=LR;");
     lines.push("");
 
     // Start arrow
-    lines.push("    __start [shape=point, width=0.2];");
-    lines.push(`    __start -> "${this._initial}";`);
+    const start = startNodeId(this._states);
+    lines.push(`    ${start} [shape=point, width=0.2];`);
+    lines.push(`    ${start} -> ${dotQuote(this._initial)};`);
     lines.push("");
 
     // State shapes
     for (const state of [...this._states].sort(compareUtf8)) {
       const shape = this._accepting.has(state) ? "doublecircle" : "circle";
-      lines.push(`    "${state}" [shape=${shape}];`);
+      lines.push(`    ${dotQuote(state)} [shape=${shape}];`);
     }
     lines.push("");
 
@@ -698,11 +700,13 @@ export class NFA {
       const source = edgeKey.substring(0, sep);
       const target = edgeKey.substring(sep + 1);
       const label = labels.join(", ");
-      lines.push(`    "${source}" -> "${target}" [label="${label}"];`);
+      lines.push(
+        `    ${dotQuote(source)} -> ${dotQuote(target)} [label=${dotQuote(label)}];`,
+      );
     }
 
     lines.push("}");
-    return lines.join("\n");
+    return lines.toString();
   }
 }
 
