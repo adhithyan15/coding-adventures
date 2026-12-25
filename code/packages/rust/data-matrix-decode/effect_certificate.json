@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/data-matrix-decode",
-  "source_digest": "dfc58a8612b576d5923ee06e0add89a6cac646aa6e3fbf3a20e303b4090e2587",
+  "source_digest": "f6249eadb68fab8b6f455db0c5a7cd2af086e5079e8f9e1647bbfe3047bbb5ad",
   "manifest_digest": "f8536761ac2160b2140d6fa292cc0659185a65f412bf0dad2fb38fc48752be7e",
   "declared_effects": [],
   "entry_points": [

@@ -6,8 +6,9 @@ that our own software can read the labels our own print stack produces.
 Specification:
 [`data-matrix-decode-v1.md`](../../../specs/data-matrix-decode-v1.md).
 
-`no_std + alloc` source, `forbid(unsafe_code)`, no host access. Dependencies:
-`gf256` and `reed-solomon` (the field and the correction).
+`forbid(unsafe_code)`, no host access. Dependencies: `gf256` and `reed-solomon`
+(the field and the correction). The source is `no_std + alloc`, but a build
+links `std` through `gf256`.
 
 ## Usage
 
@@ -63,6 +64,7 @@ is the exact message or nothing, and then that a good frame still reads.
 | Keystone | read with the far edge 12% shorter; nothing wrong to 45% | next frame | `keystone` |
 | Ink spread / erosion | read from -0.15 to +0.2 module; nothing wrong to 0.45 | next frame | `module_growth_and_shrink` |
 | Mirror image | read, flagged `mirrored` | option to refuse | `mirror_images` |
+| Reads two ways (symbol and mirror image differ) | not listed; `Ambiguous` if nothing else | next frame | `tests/ambiguity.rs` |
 | Blot or glare | 202 of 240 read, none wrong | next frame | `occlusion` |
 | Out of frame | nothing wrong at any cut | next frame | `truncated_at_every_edge` |
 | No quiet zone | rejected | print with margin | `missing_quiet_zone` |
@@ -156,26 +158,44 @@ Classes outside the registry, and one property:
   not corrected, and inner alignment patterns are not used to do so.
 - A symbol whose L finder is broken or covered is not located.
 
+## Invariants
+
+Each is a `check_property` test with a fixed seed and `num_tests > 0`.
+
+| # | Invariant | Test |
+| --- | --- | --- |
+| P1 | An encoded payload reads back exactly from its module grid. | `random_payloads_round_trip_through_grids` |
+| P2 | A printed, rotated symbol never reads as anything but its payload, and is read. | `random_payloads_round_trip_through_pictures` |
+| P3 | Up to half the check codewords of damage is repaired exactly. | `p3_damage_within_capacity_is_repaired` |
+| P4 | Arbitrary module damage yields the payload or an error, never another message. | `p4_damage_never_changes_the_message` |
+| P5 | All eight orientations of a grid give the same message, with `mirrored` set for the four reflections. | `p5_orientation_does_not_change_the_message` |
+
+Mutants that must fail: `mutants_are_caught` (P1: a dropped byte, a changed
+payload, heavy damage) and `mutants_of_p3_to_p5_are_caught` (damage past
+capacity; a claim that damage never stops a read; a decoder with mirrors turned
+off). These change inputs, outputs or options. They are **not** source-level
+mutations of the decoder.
+
+## Verification status
+
+| Rung | State |
+| --- | --- |
+| E0 capabilities | none declared; manifest, module and certificate checked in BUILD. `gf256` and `reed-solomon` are not analysed |
+| E1 line coverage | 96.3% over `src/` (`symbol.rs` alone 89.5%); BUILD gates 95% on Linux (tarpaulin) |
+| Branch coverage | 89.6% (353/394), below the 95% target, measured with the method in the `hnl-builder` README; **ungated** |
+| E3 properties | P1 to P5 above |
+| E4 fuzzing | seeded, semantic, black-box-uninstrumented; allocation budgets, no time budget |
+| Hostile inputs | `tests/faults.rs`, `tests/fuzz.rs` |
+| E5 formal proof | **not-yet-provable**: the decoder uses floating point, allocation and data-dependent loops that no proof front end here accepts; no proof was attempted per function |
+| Assurance report (VER01) | not produced |
+
 ## Testing
 
 ```sh
 cargo test -p data-matrix-decode --release
 ```
 
-`tests/roundtrip.rs` (repository encoder, seeded properties, mutants),
-`tests/modes.rs` (hand-built symbols), `tests/faults.rs`, `tests/fuzz.rs`,
-`tests/previews.rs` (label images at 300 dpi, 0.5 mm modules).
-
-## Wiring into the iOS scanner
-
-Not done here. In `barcode-scan-ffi` (branch `claude/ios-scanner`):
-
-1. Depend on `data-matrix-decode = { path = "../data-matrix-decode" }`.
-2. After (or alternating with) `barcode_decode_1d::decode_image`, call
-   `decode_image` on the same `(data, width, height, stride)` with
-   `max_symbols = 1` for a live preview.
-3. Add a symbology code for Data Matrix, and pass `bytes` with a length, not
-   as a C string: they may hold NUL and are not necessarily UTF-8. Carry `gs1`
-   and reject or surface `structured_append`.
-4. `Err(WorkLimitExceeded)` means "nothing this frame". Run it off the UI
-   thread; for large camera frames crop to the viewfinder first.
+`tests/roundtrip.rs` (repository encoder, P1, P2), `tests/properties.rs` (P3 to
+P5), `tests/ambiguity.rs`, `tests/modes.rs` (hand-built symbols),
+`tests/faults.rs`, `tests/fuzz.rs`, `tests/previews.rs` (label images at
+300 dpi, 0.5 mm modules).

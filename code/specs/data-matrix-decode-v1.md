@@ -14,10 +14,12 @@ repository prints, without any third-party or host barcode library.
 
 ## Boundary
 
-A pure function of its arguments: `no_std + alloc`, `forbid(unsafe_code)`, no
-filesystem, network, clock, randomness, environment or device capability.
-Dependencies are repository crates only: `gf256` (field arithmetic) and
-`reed-solomon` (correction).
+A pure function of its arguments: `forbid(unsafe_code)`, no filesystem,
+network, clock, randomness, environment or device capability. Dependencies are
+repository crates only: `gf256` (field arithmetic) and `reed-solomon`
+(correction). The crate's own source is `no_std + alloc`, but a build of it is
+**not** free of `std`: `gf256` uses `std::sync::OnceLock`, so a consumer such
+as a C ABI shim links `std`.
 
 ## Input
 
@@ -53,8 +55,8 @@ whole symbol.
    16x48.
 2. **Orientation.** All eight rotations and reflections are considered. Those
    whose finder and clock modules mostly match (at least 85%) are tried. A
-   symbol's finder is unchanged by one reflection, so Reed-Solomon decides
-   between a symbol and its mirror image. If two orientations decode to
+   square symbol's finder is unchanged by one reflection, so Reed-Solomon
+   decides between a symbol and its mirror image. If two orientations decode to
    different messages the result is `Ambiguous`.
 3. **Extraction.** Each data region's one-module frame is dropped and the
    regions are joined into the mapping matrix.
@@ -83,8 +85,10 @@ whole symbol.
 | Structured append (233) | first position: recorded in `structured_append` |
 | Reader programming (234), reserved values | rejected |
 
-Every other irregularity (a shift with nothing after it, a reserved value, a
-Base 256 length past the end, a truncated ECI) rejects the symbol.
+Every other irregularity (a reserved value, a Base 256 length past the end, a
+truncated ECI, or a C40/Text segment that ends with Shift 2, Shift 3 or an
+upper shift still pending) rejects the symbol. A trailing Shift 1 is accepted:
+it is how a short last triple is padded.
 
 ## Locating symbols in an image
 
@@ -102,8 +106,12 @@ Base 256 length past the end, a truncated ECI) rejects the symbol.
    then sampled through a projective transform.
 5. **Quiet zone.** A ring outside the outline must be mostly light (can be
    turned off).
-6. **Decode** as above. Components inside an already decoded symbol are
-   skipped, so several symbols per image are supported.
+6. **Decode** as above. A fitted outline fixes the module order only up to the
+   reflection that leaves a square frame unchanged, so (unless mirrors are
+   refused) both readings of the sampled modules are decoded. If both decode
+   and differ, the symbol is **not listed**; if that leaves nothing to report,
+   the call returns `Ambiguous`. Components inside an already decided symbol
+   are skipped, so several symbols per image are supported.
 
 ## Limits and errors
 
@@ -116,15 +124,22 @@ Base 256 length past the end, a truncated ECI) rejects the symbol.
 | candidate components per pass | 24 |
 | hull sides in the rectangle search | 128 |
 | symbols per call | 16 |
-| module samples per call | 6,000,000 |
-| Reed-Solomon symbol attempts per call | 96 |
+| module samples per call | 40,000,000 |
+| sampled frames decoded per call (a square one in up to two readings) | 96 |
+
+The sample budget was first written here as 6,000,000. That was wrong: four
+700-character symbols tilted a few degrees in one frame need about 7,800,000,
+and returned nothing but `WorkLimitExceeded`; eight need about 15,600,000.
+Hostile frames at the size limit used under 1,000,000 and took the same time
+under either figure, since the run, candidate and attempt caps bind first.
+40,000,000 is the budget.
 
 Errors are typed, payload-free values: `EmptyImage`, `DimensionTooLarge`,
 `StrideTooSmall`, `BufferTooSmall`, `InvalidOptions`, `WorkLimitExceeded`
 (budget spent with nothing to report), and for grid input `UnsupportedSize`,
 `NotDataMatrix`, `Uncorrectable`, `Ambiguous`, `Malformed`,
 `UnsupportedFeature`. An image in which nothing decodes is `Ok` with an empty
-list.
+list, except that `Ambiguous` and `WorkLimitExceeded` are reported as above.
 
 ## Integrity
 

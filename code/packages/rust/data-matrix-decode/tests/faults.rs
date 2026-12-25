@@ -467,3 +467,24 @@ fn errors_have_messages() {
         assert!(!e.to_string().is_empty());
     }
 }
+
+/// Several large, slightly tilted symbols in one frame need more module
+/// samples than the 6,000,000 an earlier draft of the specification stated:
+/// with that budget this frame yields nothing but `WorkLimitExceeded`.
+#[test]
+fn a_frame_of_large_symbols_fits_the_sample_budget() {
+    let text = text_of(700, 2);
+    let one = print(
+        &encode(&text, SymbolShape::Square),
+        with(|p| {
+            p.module = 5.0;
+            p.angle = 7.0;
+            p.tilt = 0.03;
+            p.skew = 0.02;
+        }),
+    );
+    let sheet = one.beside(&one).beside(&one).beside(&one);
+    let found = sheet.decode();
+    assert_eq!(found.len(), 4);
+    assert!(found.iter().all(|d| d.bytes == text));
+}

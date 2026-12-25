@@ -202,6 +202,9 @@ fn damaged_pictures() {
         read += usize::from(!found.is_empty());
     }
     println!("damaged pictures: {read}/1500 read");
+    // "No wrong read" says nothing if nothing is read at all. The campaign is
+    // seeded and read 716 frames when this floor was set.
+    assert!(read >= 500, "the locator reads too little: {read}/1500");
 }
 
 /// Hostile frames at the size limit: noise, checkerboards, nested rings (every

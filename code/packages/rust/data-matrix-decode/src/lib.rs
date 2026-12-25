@@ -58,7 +58,8 @@ pub const MAX_RUNS: usize = 1_000_000;
 pub const MAX_CANDIDATES: usize = 24;
 /// Module samples one call may take.
 pub const MAX_SAMPLES: u64 = 40_000_000;
-/// Full symbol decodes one call may attempt.
+/// Sampled frames one call may try to decode. A square frame is decoded as it
+/// stands and, when mirrors are allowed, mirrored too.
 pub const MAX_ATTEMPTS: u32 = 96;
 
 /// An Extended Channel Interpretation: from `offset` on, `bytes` are to be
@@ -144,7 +145,8 @@ pub enum DecodeError {
     NotDataMatrix,
     /// More damage than Reed-Solomon can repair.
     Uncorrectable,
-    /// Two orientations decode to different messages.
+    /// Two orientations decode to different messages. From [`decode_image`]:
+    /// the only symbols decoded were such, so there is nothing to report.
     Ambiguous,
     /// The data codewords break the encodation rules.
     Malformed,
@@ -344,13 +346,40 @@ fn clockwise(fit: &Fit) -> Quad {
     }
 }
 
+/// What one candidate blob turned out to hold, and where.
+enum Reading {
+    /// Exactly one message.
+    Symbol(Decoded, Quad),
+    /// A symbol and its mirror image both decode, and they disagree.
+    Ambiguous(Quad),
+}
+
+/// The finder and clock of a square symbol are unchanged by reflection in the
+/// diagonal that runs from the L's corner (bottom left) to the top right:
+///
+/// ```text
+///   # . # .        module (r, c)  <->  module (n-1-c, n-1-r)
+///   # ? ? #        top clock      <->  right clock
+///   # ? ? .        left side      <->  bottom side
+///   # # # #
+/// ```
+///
+/// So the frame fit cannot tell a symbol from its mirror image; only the
+/// codewords can. This reads the mirror image out of the same samples. A
+/// rectangle has no such twin: reflected, its sides swap to a size that does
+/// not exist.
+fn mirror_reading(size: &symbol::Size, modules: &[bool]) -> Option<Result<Decoded, DecodeError>> {
+    let n = size.rows;
+    (size.cols == n).then(|| decode_oriented(size, &|r, c| modules[(n - 1 - c) * n + (n - 1 - r)]))
+}
+
 /// Fit, sample and decode the best symbol in a set of outlines.
 fn read_outlines(
     bitmap: &image::Bitmap,
     outlines: &[Quad],
     options: &Options,
     budget: &mut Budget,
-) -> Option<(Decoded, Quad)> {
+) -> Option<Reading> {
     let mut fits: Vec<Fit> = Vec::new();
     for quad in outlines {
         locate::candidates(bitmap, quad, options.mirrored, budget, &mut fits);
@@ -372,11 +401,31 @@ fn read_outlines(
         let modules = locate::sample(bitmap, fit, budget)?;
         budget.decodes = budget.decodes.checked_sub(1)?;
         let cols = fit.size.cols;
-        if let Ok(mut decoded) = decode_oriented(fit.size, &|r, c| modules[r * cols + c]) {
-            decoded.mirrored = fit.mirrored;
-            decoded.corners = fit.quad;
-            return Some((decoded, clockwise(fit)));
-        }
+        let straight = decode_oriented(fit.size, &|r, c| modules[r * cols + c]);
+        let reflected = options
+            .mirrored
+            .then(|| mirror_reading(fit.size, &modules))
+            .flatten();
+        // The same rule as `decode_grid`: disagreement is refused, and of two
+        // agreeing readings the one needing less repair is reported.
+        let (mut decoded, use_reflection) = match (straight, reflected) {
+            (Ok(a), Some(Ok(b))) if !same_message(&a, &b) => {
+                return Some(Reading::Ambiguous(clockwise(fit)));
+            }
+            (Ok(a), Some(Ok(b))) if b.errors_corrected < a.errors_corrected => (b, true),
+            (Ok(a), _) => (a, false),
+            (Err(_), Some(Ok(b))) => (b, true),
+            (Err(_), _) => continue,
+        };
+        decoded.mirrored = fit.mirrored ^ use_reflection;
+        let [q0, q1, q2, q3] = fit.quad;
+        // Under the reflection, the module grid's corners are permuted too.
+        decoded.corners = if use_reflection {
+            [q2, q1, q0, q3]
+        } else {
+            fit.quad
+        };
+        return Some(Reading::Symbol(decoded, clockwise(fit)));
     }
     None
 }
@@ -386,7 +435,10 @@ fn read_outlines(
 /// # Errors
 ///
 /// See [`DecodeError`]. Finding nothing is `Ok` with an empty list; a symbol
-/// that is found but cannot be decoded completely is not listed.
+/// that is found but cannot be decoded completely is not listed. A square
+/// symbol whose mirror image decodes to a different message is not listed
+/// either, and if that leaves nothing the result is
+/// [`DecodeError::Ambiguous`].
 pub fn decode_image(image: GrayImage<'_>, options: &Options) -> Result<Vec<Decoded>, DecodeError> {
     validate_options(options)?;
     validate_image(&image)?;
@@ -398,6 +450,7 @@ pub fn decode_image(image: GrayImage<'_>, options: &Options) -> Result<Vec<Decod
     let mut results: Vec<Decoded> = Vec::new();
     let mut taken: Vec<Quad> = Vec::new();
     let mut overflowed = false;
+    let mut ambiguous = false;
     let passes = [Threshold::Global, Threshold::Local(4), Threshold::Local(16)];
     for pass in passes {
         if results.len() >= limit || budget.exhausted() {
@@ -439,13 +492,24 @@ pub fn decode_image(image: GrayImage<'_>, options: &Options) -> Result<Vec<Decod
             if within.len() > 1 {
                 outlines.extend(image::outlines(&found.hull(&within, bitmap.height)));
             }
-            if let Some((decoded, quad)) = read_outlines(&bitmap, &outlines, options, &mut budget) {
-                if !taken.iter().any(|q| inside(q, centre(&quad))) {
+            match read_outlines(&bitmap, &outlines, options, &mut budget) {
+                Some(Reading::Symbol(decoded, quad))
+                    if !taken.iter().any(|q| inside(q, centre(&quad))) =>
+                {
                     taken.push(quad);
                     results.push(decoded);
                 }
+                // Claim the place, so no later pass reports one of the two.
+                Some(Reading::Ambiguous(quad)) => {
+                    taken.push(quad);
+                    ambiguous = true;
+                }
+                Some(Reading::Symbol(..)) | None => {}
             }
         }
+    }
+    if results.is_empty() && ambiguous {
+        return Err(DecodeError::Ambiguous);
     }
     if results.is_empty() && (budget.exhausted() || overflowed) {
         return Err(DecodeError::WorkLimitExceeded);

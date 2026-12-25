@@ -1,4 +1,4 @@
-## Unreleased — correction over a caller-chosen field
+## 0.3.0 — correction over a caller-chosen field
 
 ### Added
 
