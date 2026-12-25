@@ -36,3 +36,18 @@ func TestOlderStopsAtTheFirstFailureAndReadsTheFiles(t *testing.T) {
 		t.Fatal("a line after a failure ran")
 	}
 }
+
+// A line can leave a link or a pipe where its report should be (CWE-59).  A
+// link is refused, and nothing waits for a pipe's writer.
+func TestCWE59_ReadLeftTakesOnlyARegularFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the lines below are for a POSIX shell")
+	}
+	for _, line := range []string{`ln -s /etc/hostname "$R"`, `mkfifo "$R"`, `mkdir "$R"`} {
+		_, err := Older{Root: t.TempDir()}.Run(context.Background(), ".", []string{line},
+			func(report, _ string) []kp.Env { return []kp.Env{{Name: "R", Value: report}} })
+		if err == nil {
+			t.Error(line + ": read")
+		}
+	}
+}

@@ -1,10 +1,12 @@
 package pilothost
 
 // Running the older build file's lines, for the gate's comparison (KILN22
-// section 9).  These are the change's own commands, outside any isolation, so
-// two things are kept from them: the variables through which a step talks to
-// the CI service (its command files and tokens), and nothing else of the
-// verdict, which the gate already holds before the first line runs.
+// section 9).  These are the change's own commands, run as this user outside
+// any isolation.  The variables through which a step talks to the CI service
+// (its command files and tokens) are left out of their environment, which
+// keeps them from being used by accident and not from a line that goes looking
+// for them.  What holds is that the verdict is a value in the gate, decided
+// before the first line runs, and the exit code with it.
 
 import (
 	"context"
@@ -154,10 +156,16 @@ func readLeft(name string) ([]byte, error) {
 	if !info.Mode().IsRegular() || info.Size() > olderReport {
 		return nil, errors.New("the BUILD left something that is not a report file")
 	}
-	f, err := os.Open(name)
+	// A process a line left behind can swap the file between the two calls.
+	// The flags keep a link from being followed and a pipe from blocking the
+	// open, and the handle is looked at again.
+	f, err := os.OpenFile(name, os.O_RDONLY|noFollow|nonBlocking, 0)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
+	if opened, err := f.Stat(); err != nil || !opened.Mode().IsRegular() {
+		return nil, errors.New("the BUILD left something that is not a report file")
+	}
 	return io.ReadAll(io.LimitReader(f, olderReport))
 }
