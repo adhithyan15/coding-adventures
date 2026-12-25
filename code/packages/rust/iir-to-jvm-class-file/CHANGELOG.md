@@ -1,5 +1,9 @@
 # Changelog — iir-to-jvm-class-file
 
+## Unreleased - Nib port I/O built-ins (#22963)
+
+- The validator refuses a port operation (`io_in`, or a two-operand `io_out`) with `target.jvm.no-ports`. The one-operand print form of `io_out` is unaffected (#22959).
+
 ## Unreleased — LANG83 PR5b — strings are bytes
 
 - **More class-file limits are errors** (security re-review I2), each now `IIRJvmError::ClassFileLimit`:

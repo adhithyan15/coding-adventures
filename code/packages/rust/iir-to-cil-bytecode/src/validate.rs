@@ -594,6 +594,15 @@ pub fn validate_iir_for_clr(module: &IIRModule) -> Vec<String> {
                         ));
                     }
                 }
+            } else if instr.op == "io_in" || (instr.op == "io_out" && instr.srcs.len() != 1) {
+                // NIB00 N18: a port read or a two-operand port write.  Without
+                // this arm a write would be lowered as `print` of the port.
+                errors.push(format!(
+                    "UnsupportedOp: function {:?}, op {:?}: target.clr.no-ports: this \
+                     target has no I/O ports (only the one-operand print form of io_out \
+                     is lowered)",
+                    func.name, instr.op
+                ));
             } else if UNSUPPORTED_OPS.contains(&instr.op.as_str()) {
                 errors.push(format!(
                     "UnsupportedOp: function {:?}, op {:?} is not supported by \

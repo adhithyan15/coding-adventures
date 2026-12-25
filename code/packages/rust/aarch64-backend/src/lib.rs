@@ -1424,6 +1424,13 @@ fn emit_instr(
     // the macOS write(2) syscall (x16=4, SVC #0x80), followed by '\n'.
     //
     // No dest register is written — io_out is a pure side-effecting call.
+    // NIB00 N18: a port read, or a two-operand port write, is not the print
+    // form below; lowering it as print would write the port number to stdout.
+    if op == "io_in" || (op == "io_out" && instr.srcs.len() > 1) {
+        return Err(BackendError::MalformedInstr(format!(
+            "target.aarch64.no-ports: `{op}` with a port operand; this target has no I/O ports"
+        )));
+    }
     if op == "io_out" {
         if instr.srcs.is_empty() {
             return Err(BackendError::MalformedInstr("io_out needs 1 src".into()));
@@ -3968,6 +3975,26 @@ mod tests {
         assert_eq!(ext_relocs.len(), 1, "exactly one external reloc (the BL placeholder)");
         assert_eq!(ext_relocs[0].symbol, "__twig_print_i64",
                    "reloc target must be the print helper");
+    }
+
+    /// NIB00 N18: a port operation is refused, never lowered as `print`.
+    #[test]
+    fn port_operations_are_refused() {
+        for (op, dest, srcs) in [
+            ("io_out", None, vec![CIROperand::Int(0), CIROperand::Int(1)]),
+            ("io_in", Some("r".to_string()), vec![CIROperand::Int(0)]),
+        ] {
+            let cir = vec![CIRInstr {
+                op: op.into(),
+                dest,
+                srcs,
+                ty: "u4".into(),
+                deopt_to: None,
+            }];
+            let error = compile_with_globals(&ctx("ports", &[], "void"), &cir, &HashMap::new())
+                .expect_err("no ports on AArch64");
+            assert!(format!("{error:?}").contains("target.aarch64.no-ports"));
+        }
     }
 
     #[test]

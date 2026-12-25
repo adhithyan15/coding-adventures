@@ -1,5 +1,9 @@
 # Changelog — iir-to-cil-bytecode
 
+## Unreleased - Nib port I/O built-ins (#22963)
+
+- The validator refuses a port operation (`io_in`, or a two-operand `io_out`) with `target.clr.no-ports`. The one-operand print form of `io_out` is unaffected (#22959).
+
 ## Unreleased — LANG83 PR5b — a CLR string holds one char per byte
 
 - The validator calls `IIRModule::str_literal_errors()` (the ceiling checks plus `BytesOperand`, security review L2) where it called `str_ceiling_errors()`.

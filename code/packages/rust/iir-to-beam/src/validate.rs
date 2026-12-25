@@ -682,7 +682,16 @@ pub fn validate_for_beam(module: &IIRModule) -> Vec<String> {
             // The BEAM backend in this crate implements a focused subset of IIR.
             // Runtime, I/O, heap, and NIF-bridge operations have no direct
             // BEAM-opcode equivalent here.
-            if UNSUPPORTED_OPS.contains(&instr.op.as_str()) {
+            if instr.op == "io_in" || (instr.op == "io_out" && instr.srcs.len() != 1) {
+                // NIB00 N18: a port read or a two-operand port write.  Without
+                // this arm a write would be lowered as `display` of the port.
+                errors.push(format!(
+                    "UnsupportedOp: function {:?}, op {:?}: target.beam.no-ports: this \
+                     target has no I/O ports (only the one-operand print form of io_out \
+                     is lowered)",
+                    func.name, instr.op
+                ));
+            } else if UNSUPPORTED_OPS.contains(&instr.op.as_str()) {
                 errors.push(format!(
                     "UnsupportedOp: function {:?}, op {:?} is not supported by \
                      the BEAM backend; it requires a NIF or Erlang standard-library call",

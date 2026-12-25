@@ -1240,6 +1240,13 @@ fn emit_instr(
     // execution RSP ≡ 8 (mod 16) — exactly what the ABI requires on
     // entry to a function.  No per-call adjustment needed.  MS x64
     // shadow space was already reserved in the prologue.
+    // NIB00 N18: a port read, or a two-operand port write, is not the print
+    // form below; lowering it as print would write the port number to stdout.
+    if op == "io_in" || (op == "io_out" && instr.srcs.len() > 1) {
+        return Err(BackendError::MalformedInstr(format!(
+            "target.x86_64.no-ports: `{op}` with a port operand; this target has no I/O ports"
+        )));
+    }
     if op == "io_out" {
         let val_src = instr.srcs.first().ok_or_else(|| {
             BackendError::MalformedInstr("io_out: needs srcs[0]=value".into())
@@ -4083,6 +4090,21 @@ mod tests {
                      && r.symbol == "__twig_print_i64")
             .collect();
         assert_eq!(plt.len(), 1);
+    }
+
+    /// NIB00 N18: a port operation is refused, never lowered as `print`.
+    #[test]
+    fn port_operations_are_refused() {
+        let ctx = fn_ctx("p", &[], "void");
+        for port in [
+            instr("io_out", None, vec![Op::Int(0), Op::Var("v0".into())]),
+            instr("io_in", Some("r"), vec![Op::Int(0)]),
+        ] {
+            let ir = vec![instr("const_i64", Some("v0"), vec![Op::Int(1)]), port];
+            let error = compile_function_with_relocs(&ctx, &ir, X86_64Abi::SysV)
+                .expect_err("no ports on x86-64");
+            assert!(format!("{error:?}").contains("target.x86_64.no-ports"));
+        }
     }
 
     #[test]

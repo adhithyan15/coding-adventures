@@ -1,5 +1,9 @@
 # Changelog — `aarch64-backend`
 
+## Unreleased - Nib port I/O built-ins (#22963)
+
+- A port operation (`io_in`, or a two-operand `io_out`) is refused with `target.aarch64.no-ports`; before, a two-operand `io_out` would have printed the port number.
+
 ## Unreleased — LANG83 PR5a — `str_concat` takes the string ceiling
 
 - The `str_concat` builtin row is now 3 arguments: `__twig_str_concat(a, b, max)`, where `max` is the module's string ceiling and the runtime raises `Trap.Overflow` past it. `twig-aot` passes the ceiling. No codegen change: the generic `call_builtin` marshaller handles three arguments like `str_slice`.

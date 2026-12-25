@@ -1,5 +1,9 @@
 # Changelog — iir-to-wasm
 
+## Unreleased - Nib port I/O built-ins (#22963)
+
+- The validator refuses a port operation (`io_in`, or a two-operand `io_out`) with `target.wasm.no-ports`. The one-operand print form of `io_out` is unaffected (#22959).
+
 ## Unreleased - 2026-12-17 (#21478: `bool` values at function and global boundaries)
 
 - A `bool` is an `i32` in a WASM signature, parameter and local, but a comparison
