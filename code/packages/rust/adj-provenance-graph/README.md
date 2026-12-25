@@ -108,6 +108,19 @@ malformed), 2 a usage or I/O error. A `batch` input line is
 place of `graph` for bytes that are not UTF-8. The output fields are listed
 in `src/batch.rs`.
 
+### The command line is a spec
+
+The commands, their flags and the placeholders in the usage text are declared
+in [`src/bin/pgraph/pgraph.json`](src/bin/pgraph/pgraph.json), in the
+[cli-builder](../../../specs/cli-builder-spec.md) format.
+`src/bin/pgraph/cli.rs` renders the usage text from it and has
+[`cli-builder`](../cli-builder/) parse the arguments. `pgraph` is stricter than
+a GNU-style parser, so an admission pass runs first: only
+`COMMAND (--flag VALUE)*`, with the next argument taken as the value whatever
+it looks like, and only the first mistake reported. `--help` counts only as the
+first argument, and prints the usage alone, not cli-builder's help page. To add
+a command or a flag, edit the spec, then `Args` if it is a new flag.
+
 ## No host authority
 
 The library takes bytes and returns values. It never opens a file, reads the
@@ -170,7 +183,8 @@ cargo test -p adj-provenance-graph --features control-skip-v5 --test control --t
   fixture in the ADJ110 5.3 layout, one negative control per Section rule,
   the overlap sweep, and 20,000 overlapping Sections checked in one sort.
 * `tests/cli.rs` runs the executable: every subcommand, exit statuses, usage
-  errors, an oversize schema and the batch protocol.
+  errors, an oversize schema and the batch protocol. Its golden tests compare
+  exact stdout, stderr and exit status.
 * `tests/control.rs` is the negative control above.
 * `tests/batch_caps.rs` counts allocations with a test-only allocator. It
   checks that an oversize batch line is not decoded or copied.
@@ -181,7 +195,8 @@ builds merged; 2,465 lines, 38 missed, after PG-1.1).
 ## Dependencies
 
 Repository crates only: `adjudication-ir`, `coding_adventures_bounded_json`
-and `coding_adventures_sha256`. The spec also named `multi-directed-graph` for
+and `coding_adventures_sha256` for the library, and `cli-builder` (which uses
+`serde` and `serde_json`) for the `pgraph` binary. The spec also named `multi-directed-graph` for
 the graph store. It is not used: its `add_node` merges duplicate ids and its
 `add_edge` creates missing endpoints, both of which would hide V3 failures,
 and lowering and comparison are linear scans in canonical order that need no

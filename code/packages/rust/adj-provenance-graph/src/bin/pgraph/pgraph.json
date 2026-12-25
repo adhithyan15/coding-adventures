@@ -1,0 +1,58 @@
+{
+  "cli_builder_spec_version": "1.0",
+  "name": "pgraph",
+  "description": "Verify, canonicalise, lower and compare provenance graphs over document bytes.",
+  "builtin_flags": {"help": false, "version": false},
+  "commands": [
+    {
+      "id": "verify",
+      "name": "verify",
+      "description": "Check a graph against V0 to V10 and print a JSON report.",
+      "flags": [
+        {"id": "schema", "long": "schema", "description": "Schema JSON file", "type": "string", "value_name": "S", "required": true},
+        {"id": "doc", "long": "doc", "description": "Document file", "type": "string", "value_name": "D", "required": true},
+        {"id": "graph", "long": "graph", "description": "PG-JSON graph file", "type": "string", "value_name": "G", "required": true}
+      ]
+    },
+    {
+      "id": "canon",
+      "name": "canon",
+      "description": "Print the canonical PG-JSON of a verified graph.",
+      "flags": [
+        {"id": "schema", "long": "schema", "description": "Schema JSON file", "type": "string", "value_name": "S", "required": true},
+        {"id": "doc", "long": "doc", "description": "Document file", "type": "string", "value_name": "D", "required": true},
+        {"id": "graph", "long": "graph", "description": "PG-JSON graph file", "type": "string", "value_name": "G", "required": true}
+      ]
+    },
+    {
+      "id": "lower",
+      "name": "lower",
+      "description": "Print the Adj-Lang node, value and edge facts.",
+      "flags": [
+        {"id": "schema", "long": "schema", "description": "Schema JSON file", "type": "string", "value_name": "S", "required": true},
+        {"id": "doc", "long": "doc", "description": "Document file", "type": "string", "value_name": "D", "required": true},
+        {"id": "graph", "long": "graph", "description": "PG-JSON graph file", "type": "string", "value_name": "G", "required": true},
+        {"id": "atom", "long": "atom", "description": "Lowercase atom naming the document", "type": "string", "value_name": "A", "required": true}
+      ]
+    },
+    {
+      "id": "compare",
+      "name": "compare",
+      "description": "Print the cmp/4 facts.",
+      "flags": [
+        {"id": "schema", "long": "schema", "description": "Schema JSON file", "type": "string", "value_name": "S", "required": true},
+        {"id": "doc", "long": "doc", "description": "Document file", "type": "string", "value_name": "D", "required": true},
+        {"id": "graph", "long": "graph", "description": "PG-JSON graph file", "type": "string", "value_name": "G", "required": true},
+        {"id": "atom", "long": "atom", "description": "Lowercase atom naming the document", "type": "string", "value_name": "A", "required": true}
+      ]
+    },
+    {
+      "id": "batch",
+      "name": "batch",
+      "description": "JSON lines on stdin",
+      "flags": [
+        {"id": "schema", "long": "schema", "description": "Schema JSON file", "type": "string", "value_name": "S", "required": true}
+      ]
+    }
+  ]
+}
