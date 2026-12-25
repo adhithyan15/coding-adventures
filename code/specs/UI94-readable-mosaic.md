@@ -1,7 +1,7 @@
 # UI94 — Readable Mosaic: no typo can pass, and a layout reads at a glance
 
-**Status:** Draft for owner review, 2026-12-25. Nothing here is implemented.
-The decisions in §10 are open.
+**Status:** Accepted, 2026-12-25. The owner approved every §10
+recommendation (Q1 to Q11). Nothing here is implemented yet.
 **Tracked by:** [#22260](https://github.com/adhithyan15/coding-adventures/issues/22260)
 (Mosaic backlog).
 **Builds on:** [UI13](UI13-mosmodel.md) (`.mil`), [UI14](UI14-moslayout.md)
@@ -997,9 +997,9 @@ its own small PR, with the diagnostic that found it quoted.
   a default would use.
 - It does not make event payloads explicit (§10 Q8).
 
-## 10. Open questions for the owner
+## 10. Decisions (all recommendations accepted, 2026-12-25)
 
-| # | Question | Recommendation | Trade-off |
+| # | Question | Decision | Trade-off |
 |---|---|---|---|
 | Q1 | **Part mark: `#name`, or the word `part name`?** | `#name`. | `#` is one character and reads as "this element's id", which is what a part is (unique per layout). `part name` matches `.msl` word for word and needs no symbol, but adds a word to about 1,270 nodes. |
 | Q2 | **Enum literal: `.heading`, or something else?** | `.heading`. | Short, and cannot be a name or a string. A reader who has not seen Swift must learn it once. Quoting (`"heading"`) is the familiar alternative and is exactly the hole W8 describes. |
