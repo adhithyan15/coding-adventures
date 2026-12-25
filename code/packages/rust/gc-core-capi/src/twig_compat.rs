@@ -311,7 +311,7 @@ pub unsafe extern "C" fn __twig_gc_kind_of(ptr: i64) -> i64 {
 /// that called it, with no wrapper frame in between.
 #[no_mangle]
 #[unsafe(naked)]
-pub unsafe extern "C" fn __twig_gc_collect_incremental_start() {
+pub unsafe extern "C" fn __twig_gc_collect_incremental_start() -> i64 {
     anchor_trampoline!(
         __twig_gc_collect_incremental_start,
         crate::stack_scan::collect_incremental_start_from

@@ -34,6 +34,17 @@
 extern "C" {
 #endif
 
+/* WHEN THE COLLECTOR RUNS OUT OF MEMORY
+ *
+ * Every collecting function that returns "objects freed" returns a NEGATIVE
+ * number instead if the collector could not get the working memory it needed:
+ *   -1 worklist          -2 remembered set     -3 root list
+ *   -4 promotion list    -5 forwarding table   -6 movable set
+ *   -7 copy arena        -8 arena list
+ * Nothing was freed or moved, and a later call behaves normally.
+ * __gc_collect_incremental_start returns 0 or such a code; a failed
+ * __gc_collect_incremental_finish also abandons the cycle. */
+
 /* Allocate n zeroed bytes; returns the payload pointer as int64_t, or 0 on
  * n <= 0, size overflow, or allocator failure. */
 int64_t __gc_alloc(int64_t n);

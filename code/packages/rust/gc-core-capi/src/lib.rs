@@ -39,6 +39,16 @@
 //! | `__gc_global_root_count()` | number of global root slots registered |
 //! | `__gc_global_roots_reset()` | drop all registered global roots (tests / teardown) |
 //!
+//! ## When the collector runs out of memory
+//!
+//! Every function above that returns "objects freed" instead returns a
+//! **negative** number, `-GcError::code()`, if the collector could not get the
+//! working memory it needed (`-1` worklist, `-2` remembered set, `-3` root
+//! list, `-4` promotion list, `-5` forwarding table, `-6` movable set, `-7`
+//! copy arena, `-8` arena list). Nothing was freed or moved, and a later call
+//! behaves normally. `__gc_collect_incremental_start` returns `0` or such a
+//! code; a failed `__gc_collect_incremental_finish` also abandons the cycle.
+//!
 //! ## State & threading
 //!
 //! The collector is a single process-wide instance behind a `Mutex` (the native
@@ -47,7 +57,8 @@
 //! returned by `__gc_alloc` stay valid until a `__gc_collect_roots` that does not
 //! root them, or `__gc_reset`.
 
-use gc_core::FlatHeap;
+use gc_core::profile::GcCycleStats;
+use gc_core::{FlatHeap, GcError};
 use std::sync::Mutex;
 
 /// Conservative C-stack scan — the argument-less `__gc_collect` that roots from
@@ -125,6 +136,22 @@ fn with_native_heap<R>(f: impl FnOnce(&mut NativeHeap) -> R) -> R {
     }))
 }
 
+/// The C form of a collection's outcome: the number of objects freed (`>= 0`),
+/// or the negated [`GcError::code`] if the collector could not get working
+/// memory, in which case **nothing was freed or moved** and calling again later
+/// is safe.
+pub(crate) fn freed_or_error(result: Result<usize, GcError>) -> i64 {
+    match result {
+        Ok(freed) => freed as i64,
+        Err(error) => -error.code(),
+    }
+}
+
+/// [`freed_or_error`] for the collection entry points that return cycle stats.
+pub(crate) fn outcome(result: Result<GcCycleStats, GcError>) -> i64 {
+    freed_or_error(result.map(|stats| stats.freed))
+}
+
 /// Allocate `n` zeroed bytes on the GC heap; returns the payload pointer as an
 /// `int64`, or `0` on `n <= 0`, overflow, or allocator failure.
 #[no_mangle]
@@ -154,7 +181,9 @@ fn collect_before_allocation() {
     if with_heap(|h| h.should_collect()) {
         // SAFETY: `__gc_alloc*` is only ever called by the single-threaded native
         // runtime on a thread that owns its stack — `__gc_collect`'s contract.
-        unsafe { stack_scan::__gc_collect() };
+        // A collection that cannot get memory leaves the heap as it was, so the
+        // allocation below is still the right thing to try.
+        let _ = unsafe { stack_scan::__gc_collect() };
     }
 }
 
@@ -369,19 +398,26 @@ pub unsafe extern "C" fn __gc_write_barrier(parent: i64, child: i64) {
 /// move anything, so reading the words is enough).
 #[no_mangle]
 pub unsafe extern "C" fn __gc_collect_roots(roots: *const i64, count: i64) -> i64 {
-    let mut root_words: Vec<usize> = if roots.is_null() || count <= 0 {
-        Vec::new()
+    let words: &[i64] = if roots.is_null() || count <= 0 {
+        &[]
     } else {
         // SAFETY: caller guarantees `roots` covers `count` readable i64 words.
-        let slice = std::slice::from_raw_parts(roots, count as usize);
-        slice.iter().map(|&w| w as usize).collect()
+        std::slice::from_raw_parts(roots, count as usize)
     };
-    for slot in global_roots::slots() {
-        // SAFETY: a registered global slot stays readable while registered (the
-        // `__gc_register_global_roots` contract).
-        root_words.push(std::ptr::read_unaligned(slot as *const usize));
-    }
-    with_heap(|h| h.collect(&root_words).freed as i64)
+    with_heap(|h| {
+        let collected = global_roots::slots(h).and_then(|globals| {
+            let mut root_words: Vec<usize> = Vec::new();
+            h.reserve_roots(&mut root_words, words.len() + globals.len())?;
+            root_words.extend(words.iter().map(|&w| w as usize));
+            for slot in globals {
+                // SAFETY: a registered global slot stays readable while registered
+                // (the `__gc_register_global_roots` contract).
+                root_words.push(unsafe { std::ptr::read_unaligned(slot as *const usize) });
+            }
+            h.collect(&root_words)
+        });
+        outcome(collected)
+    })
 }
 
 /// Mark from every candidate pointer in the memory region `[base, base + len)`,
@@ -402,17 +438,18 @@ pub unsafe extern "C" fn __gc_collect_roots(roots: *const i64, count: i64) -> i6
 /// this collection too, as of every other.
 #[no_mangle]
 pub unsafe extern "C" fn __gc_collect_region(base: *const u8, len: i64) -> i64 {
-    let globals = global_roots::slots();
-    if base.is_null() || len <= 0 {
-        // No region → only the global roots (with none registered, this frees everything,
-        // matching `collect(&[])`).
-        // SAFETY: registered global slots are readable while registered.
-        return with_heap(|h| unsafe { h.collect_mixed(&globals, &[]) }.freed as i64);
-    }
-    // SAFETY: caller guarantees `[base, base+len)` is readable for `len` bytes; registered
-    // global slots are readable while registered.
-    let region = [(base, len as usize)];
-    with_heap(|h| unsafe { h.collect_mixed(&globals, &region) }.freed as i64)
+    let region = [(base, len.max(0) as usize)];
+    // No region → only the global roots (with none registered, this frees
+    // everything, matching `collect(&[])`).
+    let regions: &[(*const u8, usize)] = if base.is_null() || len <= 0 { &[] } else { &region };
+    with_heap(|h| {
+        let collected = global_roots::slots(h).and_then(|globals| {
+            // SAFETY: caller guarantees `[base, base+len)` is readable for `len`
+            // bytes; registered global slots are readable while registered.
+            unsafe { h.collect_mixed(&globals, regions) }
+        });
+        outcome(collected)
+    })
 }
 
 /// Current live payload bytes.

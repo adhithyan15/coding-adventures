@@ -442,3 +442,63 @@ fn checked_byte_fuzz_matches_the_safe_slice_oracle() {
         }
     }
 }
+
+/// Out of collector memory reaches a C caller as `-GcError::code()`, with the
+/// heap left alone, and the next call works.
+#[test]
+fn a_collection_that_runs_out_of_memory_returns_a_negative_code() {
+    let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    __gc_reset();
+    let kept = __gc_alloc(16);
+    let _garbage = __gc_alloc(16);
+    let roots = [kept];
+    let budget = |n| with_heap(|h| h.set_reservation_budget(n));
+    // SAFETY: `roots` is one readable word.
+    unsafe {
+        budget(Some(0)); // the root list
+        assert_eq!(__gc_collect_roots(roots.as_ptr(), 1), -3);
+        budget(Some(1)); // the worklist
+        assert_eq!(__gc_collect_roots(roots.as_ptr(), 1), -1);
+        budget(Some(0));
+        // A raw region has no root list to build, so the worklist is first.
+        assert_eq!(__gc_collect_region(roots.as_ptr().cast(), 8), -1);
+        assert_eq!(__gc_live_bytes(), 32, "nothing was freed");
+        assert_eq!(__gc_collection_count(), 0);
+        budget(None);
+        assert_eq!(__gc_collect_roots(roots.as_ptr(), 1), 1);
+    }
+    assert_eq!(__gc_live_bytes(), 16);
+    __gc_reset();
+}
+
+/// The stack-walking entry points report the same way, and a finish that fails
+/// does not leave the incremental cycle open (which would stop paced
+/// collection for good).
+#[test]
+fn stack_rooted_collections_report_exhaustion_too() {
+    let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    __gc_reset();
+    let _object = __gc_alloc(16);
+    let budget = |n| with_heap(|h| h.set_reservation_budget(n));
+    // SAFETY: the test thread owns its stack.
+    unsafe {
+        budget(Some(0));
+        assert_eq!(stack_scan::__gc_collect_precise(), -3);
+        assert_eq!(stack_scan::__gc_collect_compacting(), -3);
+        assert_eq!(stack_scan::__gc_collect(), -1, "no globals: the worklist is first");
+        assert_eq!(stack_scan::__gc_collect_incremental_start(), -3);
+        assert!(!with_heap(|h| h.incremental_in_progress()));
+
+        budget(None);
+        assert_eq!(stack_scan::__gc_collect_incremental_start(), 0);
+        budget(Some(0));
+        assert_eq!(stack_scan::__gc_collect_incremental_finish(), -3);
+        assert!(!with_heap(|h| h.incremental_in_progress()));
+        assert_eq!(__gc_collection_count(), 0);
+
+        budget(None);
+        assert!(stack_scan::__gc_collect_precise() >= 0);
+    }
+    assert_eq!(__gc_collection_count(), 1);
+    __gc_reset();
+}

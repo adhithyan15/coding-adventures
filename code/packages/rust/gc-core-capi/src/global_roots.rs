@@ -71,6 +71,7 @@
 //! registration contract is that the range stays readable and writable for as long
 //! as it is registered — true for a data section, which lives as long as the image.
 
+use gc_core::{FlatHeap, GcError};
 use std::sync::Mutex;
 
 /// Upper bound on the slots one registration may name: 2²⁴ words (128 MiB).
@@ -136,22 +137,23 @@ pub(crate) unsafe fn register(base: *mut i64, count: i64) -> i64 {
 
 /// Append the address of every registered global slot to `out` — the precise root
 /// slots a collection passes to the heap alongside the stack walk's.
-pub(crate) fn extend_slots(out: &mut Vec<usize>) {
+pub(crate) fn extend_slots(heap: &mut FlatHeap, out: &mut Vec<usize>) -> Result<(), GcError> {
     let table = roots();
+    let total = table.iter().map(|&(_, n)| n).sum();
+    heap.reserve_roots(out, total)?;
     for &(base, n) in table.iter() {
         out.extend((0..n).map(|i| base + i * 8));
     }
+    Ok(())
 }
 
-/// The registered global slots, as a fresh vector (for the conservative entries,
-/// which have no stack-walk slots of their own to extend).
-pub(crate) fn slots() -> Vec<usize> {
+/// The registered slots as a list of their own.
+pub(crate) fn slots(heap: &mut FlatHeap) -> Result<Vec<usize>, GcError> {
     let mut v = Vec::new();
-    extend_slots(&mut v);
-    v
+    extend_slots(heap, &mut v)?;
+    Ok(v)
 }
 
-/// Total number of registered global slots.
 pub(crate) fn count() -> i64 {
     roots().iter().map(|&(_, n)| n as i64).sum()
 }
@@ -199,7 +201,7 @@ mod tests {
         assert_eq!(unsafe { register(base, 3) }, 3, "same block again is accepted");
         assert_eq!(count(), 3, "and not duplicated");
         let b = base as usize;
-        assert_eq!(slots(), vec![b, b + 8, b + 16]);
+        assert_eq!(slots(&mut FlatHeap::new()).unwrap(), vec![b, b + 8, b + 16]);
         reset();
         assert_eq!(count(), 0);
     }

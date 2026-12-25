@@ -76,7 +76,7 @@ mod tests {
         let collect = |heap: &mut FlatHeap| {
             with_stack(&bounds, sp, |base| {
                 // SAFETY: the fake supplies the range of the live stack slice.
-                unsafe { heap.collect_mixed(&[], &[(sp as *const u8, base - sp)]) }.freed
+                unsafe { heap.collect_mixed(&[], &[(sp as *const u8, base - sp)]) }.unwrap().freed
             })
         };
         assert_eq!(collect(&mut heap), Err(StackBoundsError::Unavailable));
@@ -90,7 +90,7 @@ mod tests {
         assert_eq!(heap.payload_size_at_base(live), Some(16));
         assert_eq!(heap.payload_size_at_base(dead), None);
         // Negative control for sweeping on an empty root set after a fault.
-        assert_eq!(heap.collect(&[]).freed, 1);
+        assert_eq!(heap.collect(&[]).unwrap().freed, 1);
     }
 
     #[test]

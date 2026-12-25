@@ -46,11 +46,11 @@ fn checked_store_retains_a_young_reference_during_minor_collection() {
     let _guard = TEST_LOCK.lock().unwrap_or_else(|err| err.into_inner());
     __gc_reset();
     let parent = alloc_pair();
-    with_native_heap(|native| native.heap.collect(&[parent as usize]));
+    with_native_heap(|native| native.heap.collect(&[parent as usize])).unwrap();
     let child = __gc_alloc(8);
     assert_eq!(__gc_store_field(parent, 1, child), 0);
     with_native_heap(|native| {
-        native.heap.collect_minor(&[parent as usize]);
+        native.heap.collect_minor(&[parent as usize]).unwrap();
         assert_eq!(native.heap.payload_size_at_base(child as usize), Some(8));
     });
     assert_eq!(load(parent, 1), (0, child));
@@ -76,7 +76,7 @@ fn cell_class_survives_relocation_and_pair_kind_is_per_heap() {
     let slot = core::ptr::addr_of_mut!(root) as usize;
     with_native_heap(|native| {
         // SAFETY: the stack slot is a live writable root containing the pair.
-        unsafe { native.heap.collect_compacting(&[slot], &[]) };
+        unsafe { native.heap.collect_compacting(&[slot], &[]) }.unwrap();
     });
     assert_ne!(root, pair as usize);
     assert_eq!(load(root as i64, 0), (0, -38));
