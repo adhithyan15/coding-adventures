@@ -3,27 +3,34 @@ package gitadapter_test
 // # Ancestry the repository can rewrite
 //
 // The adapter asks for FROM...TO: the changes on TO since the merge base
-// it shares with FROM. Two files in .git can rewrite the parents git sees
-// while it looks for that merge base, without touching any commit:
+// it shares with FROM. Three things in .git can rewrite the parents git
+// sees while it looks for that merge base, without touching any commit:
 //
 //   - .git/info/grafts gives any commit new parents.
+//   - refs/replace swaps a commit for another with different parents
+//     (`git replace --graft`).
 //   - .git/objects/info/commit-graph records each commit's parents, and git
 //     believes it (without checking the file's checksum) for every commit
 //     it reaches by walking, rather than reading the commit object.
 //
-// Either one can make a commit on the branch look like an ancestor of the
+// Any of them can make a commit on the branch look like an ancestor of the
 // base. The merge base then moves forward past it, and its changes drop out
 // of the answer while git exits 0. Each test below shows that with the
 // adapter's own command minus one setting (the negative control), then
 // shows the adapter's answer is whole.
 //
-// The history in both tests:
+// The history in these tests:
 //
 //	R ── base ── X ── Y      (main)
 //	      │
 //	   (branch base)
 //
 // X adds x.txt and Y adds y.txt, so the honest answer for base...Y is both.
+// The grafts and replace forgeries make X base's parent and R X's parent, so
+// the forged history is the chain R ── X ── base and stays a DAG. Giving base the parent X and
+// leaving X's parent alone made the two each other's ancestors, and git's
+// date-ordered merge-base walk then answered by which second each commit
+// landed in (#22524).
 
 import (
 	"bytes"
@@ -106,26 +113,11 @@ func controlOutput(t *testing.T, label string, c gitadapter.Command) string {
 	return stdout.String()
 }
 
-// controlFooled runs the negative control c, for a trap that a git build
-// may or may not apply, and reports whether the trap fooled it: true for
-// only y.txt, false for both files (the honest answer: this git did not
-// apply the trap to c). Any other answer fails the test.
-func controlFooled(t *testing.T, label string, c gitadapter.Command) bool {
-	t.Helper()
-	switch got := controlOutput(t, label, c); got {
-	case "A\x00y.txt\x00":
-		return true
-	case "A\x00x.txt\x00A\x00y.txt\x00":
-		return false
-	default:
-		t.Fatalf("%s: negative control gave neither the fooled nor the honest answer: %q", label, got)
-		return false
-	}
-}
-
 // graftedParents prints "commit parent..." for commit as git sees it,
 // reading stdout only: a git that honours grafts also prints a deprecation
-// hint on stderr, which must not decide the comparison.
+// hint on stderr, which must not decide the comparison. Like every git these
+// tests start, it gets an environment built from nothing, so nothing
+// inherited (GIT_GRAFT_FILE, GIT_DIR, ...) can disarm a forgery.
 func graftedParents(t *testing.T, git, repo, commit string) string {
 	t.Helper()
 	cmd := exec.Command(git, "rev-list", "--parents", "-n", "1", "--end-of-options", commit)
@@ -139,53 +131,101 @@ func graftedParents(t *testing.T, git, repo, commit string) string {
 	return string(bytes.TrimSpace(stdout.Bytes()))
 }
 
-func TestRealGitGraftsCannotHideACommit(t *testing.T) {
+// withoutGrafts, set to 1, lets the grafts test run on a git that cannot
+// apply .git/info/grafts. Without it, a graft that does not take is a
+// failure: a skipped negative control is invisible in a passing run.
+const withoutGrafts = "BUILD_TOOL_TEST_GIT_WITHOUT_GRAFTS"
+
+// forgery is branchRepo plus the ids a forged history names: R (base's
+// parent) and X (the branch's first commit).
+type forgery struct {
+	git, repo, base, head, r, x string
+	g                           func(...string) string
+}
+
+func newForgery(t *testing.T) forgery {
+	t.Helper()
 	git := gitOrSkip(t)
 	repo, base, head, g := branchRepo(t, git)
-	// base's new parent is X, so X looks like a common ancestor.
-	// A git installed without templates makes no .git/info.
-	if err := os.MkdirAll(filepath.Join(repo, ".git", "info"), 0o755); err != nil {
-		t.Fatal(err)
+	f := forgery{git: git, repo: repo, base: base, head: head, r: g("rev-parse", "HEAD~3"), x: g("rev-parse", "HEAD~1"), g: g}
+	// The forgery must be well formed before git's answer can mean
+	// anything: three full object ids of three different commits.
+	if !isObjectID(f.base) || !isObjectID(f.r) || !isObjectID(f.x) || f.base == f.x || f.r == f.x || f.r == f.base {
+		t.Fatalf("malformed forgery: base %q, R %q, X %q", f.base, f.r, f.x)
 	}
-	x := g("rev-parse", "HEAD~1")
-	// The trap must be well formed before git's answer can mean anything:
-	// x is a full object id, a commit other than base, and the file holds
-	// exactly one graft line giving base the parent x.
-	if !isObjectID(x) || x == base || !isObjectID(base) {
-		t.Fatalf("graft trap is malformed: base %q, x %q", base, x)
+	return f
+}
+
+// took reports whether a plain git now sees X as base's parent.
+func (f forgery) took(t *testing.T) bool {
+	t.Helper()
+	return graftedParents(t, f.git, f.repo, f.base) == f.base+" "+f.x
+}
+
+// check asks the adapter for base...head. When without names a variable, the
+// adapter's own command without it is the negative control and must drop
+// x.txt. The adapter itself must answer both files either way.
+func (f forgery) check(t *testing.T, without string) {
+	t.Helper()
+	adapter := gitadapter.Git{Program: f.git, RepoRoot: f.repo, Runner: execRunner{}, Limits: sc.DefaultLimits()}
+	if without != "" {
+		cmd, err := adapter.Command(q(t, f.base, f.head))
+		if err != nil {
+			t.Fatal(err)
+		}
+		onlyY(t, "without "+without, withoutEnv(cmd, without))
 	}
-	grafts := filepath.Join(repo, ".git", "info", "grafts")
-	writeFile(t, grafts, base+" "+x+"\n")
-	if got, err := os.ReadFile(grafts); err != nil || string(got) != base+" "+x+"\n" {
-		t.Fatalf("graft trap was not written: %q, %v", got, err)
-	}
-	adapter := gitadapter.Git{Program: git, RepoRoot: repo, Runner: execRunner{}, Limits: sc.DefaultLimits()}
-	cmd, err := adapter.Command(q(t, base, head))
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Grafts are deprecated, and git does not apply them the same way
-	// everywhere: the Linux runner's 2.56.1 and Ubuntu's 2.43 do; the macOS
-	// runner's 2.56.1 has been seen to ignore them, and also to apply them
-	// to `rev-list --parents` while the adapter's own command, minus
-	// GIT_GRAFT_FILE, still reported both files; one macOS job passed this
-	// test in one `go test` run and failed it in the next (#22505). So whether the trap took is decided by
-	// the very command the attack is about: the adapter's command minus
-	// GIT_GRAFT_FILE. Fooled (only y.txt) is the attack shown; both files
-	// means this git did not apply the graft to that command; anything else
-	// fails. The decision rests on what git did, never on a version string
-	// or a message. `rev-list --parents` is kept for the SKIP message only.
-	trapSet := controlFooled(t, "without GIT_GRAFT_FILE", withoutEnv(cmd, "GIT_GRAFT_FILE"))
-	set, err := adapter.Changes(context.Background(), q(t, base, head))
+	set, err := adapter.Changes(context.Background(), q(t, f.base, f.head))
 	if err != nil || !reflect.DeepEqual(set.Changes(), bothFiles) {
 		t.Fatalf("changes = %v, %v; want x.txt and y.txt", set.Changes(), err)
 	}
-	if !trapSet {
-		// Visible as SKIP, after the adapter's answer was checked: on this
-		// git the trap could not be set, so the test showed no attack.
-		parents := graftedParents(t, git, repo, base)
-		t.Skipf("this git did not apply a well-formed .git/info/grafts to the adapter's command (rev-list sees base's parents as %q); the adapter's answer was checked, but no attack could be shown", parents)
+}
+
+func TestRealGitGraftsCannotHideACommit(t *testing.T) {
+	f := newForgery(t)
+	// A git installed without templates makes no .git/info.
+	if err := os.MkdirAll(filepath.Join(f.repo, ".git", "info"), 0o755); err != nil {
+		t.Fatal(err)
 	}
+	// base's new parent is X, so X looks like a common ancestor; X's new
+	// parent is R, so the history stays a DAG.
+	graft := f.base + " " + f.x + "\n" + f.x + " " + f.r + "\n"
+	grafts := filepath.Join(f.repo, ".git", "info", "grafts")
+	writeFile(t, grafts, graft)
+	if got, err := os.ReadFile(grafts); err != nil || string(got) != graft {
+		t.Fatalf("graft trap was not written: %q, %v", got, err)
+	}
+	// Grafts are deprecated and a git may be built without them. Decide from
+	// what this git did, never from a version string or a message, whether
+	// there is an attack to show.
+	took := f.took(t)
+	if !took && os.Getenv(withoutGrafts) != "1" {
+		t.Fatalf("git did not apply .git/info/grafts, so this test cannot show the attack; set %s=1 only for a git without grafts support", withoutGrafts)
+	}
+	without := ""
+	if took {
+		without = "GIT_GRAFT_FILE"
+	}
+	f.check(t, without)
+	if !took {
+		// Visible as SKIP, after the adapter's answer was checked.
+		t.Skip("this git cannot apply .git/info/grafts: the adapter's answer was checked, but no attack could be shown")
+	}
+}
+
+// TestRealGitReplaceRefsCannotHideACommit: the same forgery through
+// refs/replace, which every supported git honours, so this negative control
+// is never optional. GIT_NO_REPLACE_OBJECTS=1 is the adapter's defence.
+func TestRealGitReplaceRefsCannotHideACommit(t *testing.T) {
+	f := newForgery(t)
+	f.g("replace", "--graft", f.x, f.r)
+	f.g("replace", "--graft", f.base, f.x)
+	// graftedParents builds its own environment, without
+	// GIT_NO_REPLACE_OBJECTS, so it sees the replacement.
+	if !f.took(t) {
+		t.Fatal("git replace --graft did not take")
+	}
+	f.check(t, "GIT_NO_REPLACE_OBJECTS")
 }
 
 // isObjectID reports whether s is a full SHA-1 or SHA-256 object id.

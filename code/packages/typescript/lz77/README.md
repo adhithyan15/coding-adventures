@@ -84,12 +84,14 @@ the filter to the compiled file and again to its source-mapped path, so
 `src/**/*.ts` alone gives an **empty report that passes at 100%**. If you change
 the patterns, check that the coverage table still lists `src/lz77.ts`.
 
-`tests/expected-tests.txt` is the package's declared list of test names, an input
-to the Kiln npm plugin's Judge.
+The expected test names are declared in the `tests` list of the `unit` action in
+the package's Kiln declaration shard (`CHANGELOG.d/kiln-*.json`). The Kiln npm
+plugin's Judge compares the TAP results with that list. To add or rename a test,
+append a new declaration shard; do not edit a text file.
 
 **Temporary gap.** The per-file gate, test-name matching and the source rules
 belong to that Judge (KILN22 slice 1d). Until the shadow job is required (KILN22
 slice 2), lz77 has only Node's total 95/95 thresholds. So a source file that no
 test loads, a test that calls `process.exit(0)`, a skipped test or a
-`node:coverage` comment would currently pass, and nothing yet reads
-`tests/expected-tests.txt`.
+`node:coverage` comment would currently pass, and nothing yet reads the
+declared `unit` test list.

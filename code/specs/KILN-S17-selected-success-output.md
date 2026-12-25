@@ -37,6 +37,8 @@ Issue #22520: failed-package output was still printed raw. The same protocol now
 
 The reporter no longer reads `GITHUB_ACTIONS` or the random source itself: the entry point injects both as `reporter.LogGuard`.
 
+Issue #22687 extends the rule to the rest of the tool's text. A single value from a package, the repository, git or Starlark has CR and LF printed as `\r` and `\n` and has `::` and `##[` broken with a visible backslash. A multi-line diagnostic (validator errors, git's standard error) is bracketed by the same stop-commands protocol; with no safe token it is printed escaped on one line, not dropped. A Starlark VM panic is reported escaped and still exits 2. Removing problem matchers is deferred: it would outlast the build step, lose annotations for real errors, and depend on owner names that third-party actions control.
+
 ## Required checks
 
 - Test the default reporter/CLI path for byte-identical output when the option is omitted.
