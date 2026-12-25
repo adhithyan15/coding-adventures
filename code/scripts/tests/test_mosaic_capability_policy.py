@@ -958,6 +958,20 @@ class SelectingTriggers(Repository):
                 self.assertEqual(self.verdict(name), "mode=setcheck")
 
 
+class SelectingRoots(SelectingTriggers):
+    test_an_unrelated_manifest_or_lockfile_runs_nothing = None
+    test_each_trigger_file = None
+
+    def test_a_named_workspace_root_that_is_not_an_ancestor(self) -> None:
+        manifest = (self.root / FIXTURE / "Cargo.toml").read_text()
+        self.write(FIXTURE + "/Cargo.toml", manifest.replace("[package]\n", '[package]\nworkspace = "../elsewhere"\n'))
+        self.write(R + "elsewhere/Cargo.toml", "[workspace]\n")
+        self.commit()
+        for name in (R + "elsewhere/Cargo.toml", R + "elsewhere/Cargo.lock"):
+            with self.subTest(name):
+                self.assertEqual(self.verdict(name), "mode=setcheck")
+
+
 class CargoDecides(Repository):
     """Redirections only cargo can follow.  Real ``cargo metadata``, offline.
 
