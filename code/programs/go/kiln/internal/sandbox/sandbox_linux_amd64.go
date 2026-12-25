@@ -281,12 +281,11 @@ func inspectOutputFD(flag string, fd int) error {
 }
 
 // warmThreads starts the Go runtime's worker threads BEFORE the child is
-// spawned.  A thread started later is a clone() in the root after the spawn,
-// which the parser refuses (helper-activity).  Several goroutines block in a
-// system call at once, which makes the scheduler start threads to run the
-// goroutines behind them; the threads then stay parked and are reused.  It is
-// best effort: a late thread makes the trace incomplete (fail closed), never
-// wrong.
+// spawned, so that the root normally makes none afterwards.  Several goroutines
+// block in a system call at once, which makes the scheduler start threads to
+// run the goroutines behind them; the threads then stay parked and are reused.
+// It is best effort: the runtime may still start a thread later, under load,
+// and the parser accepts that one clone (KILN04 D51).
 func warmThreads() {
 	var p [2]int
 	if err := syscall.Pipe2(p[:], syscall.O_CLOEXEC); err != nil {

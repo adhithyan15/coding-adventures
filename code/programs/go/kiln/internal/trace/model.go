@@ -287,8 +287,9 @@ type Options struct {
 	// execs successfully, the first exec must be of HelperExe (else
 	// helper-exe) and a later one is helper-activity.  It may make exactly one
 	// non-thread spawn (a second is helper-spawn); after that only ignored-class
-	// calls are allowed (else helper-activity).  Before the spawn its calls are
-	// setup and are discarded.
+	// calls and the Go runtime's own thread creation (D51, isRuntimeThread) are
+	// allowed (else helper-activity).  Before the spawn its calls are setup and
+	// are discarded.
 	//
 	// Init group: the setup window lasts until the init child's first successful
 	// exec of a path other than HelperExe; THAT exec is the step.  Inside the
@@ -1130,8 +1131,14 @@ func (m *model) applyHelperRoot(p *proc, rec *record) *Error {
 	c := rec.call
 	if m.rootSpawn {
 		// After the init child exists the root may only wait (ignored calls,
-		// which pass 1 has already dropped).
-		return incomplete(rec.line, reasonHelperActivity)
+		// which pass 1 has already dropped), with one exception: its runtime
+		// may start another thread (D51).  The thread is tracked like any
+		// other root-group task, so whatever IT calls is judged right here.
+		if !isRuntimeThread(c) {
+			return incomplete(rec.line, reasonHelperActivity)
+		}
+		_, e := m.get(c.ret.pid(), rec.line-1)
+		return e
 	}
 	switch {
 	case isSpawn(c.name) && c.ret.ok():
@@ -1157,6 +1164,53 @@ func (m *model) applyHelperRoot(p *proc, rec *record) *Error {
 		m.trace.RootExecArgv = evs[0].Argv
 	}
 	return nil
+}
+
+// isRuntimeThread reports whether a completed call is a thread creation that
+// the helper root may make after it has spawned the init child (KILN04 D51).
+//
+// The helper is a Go program.  Its scheduler starts an OS thread whenever it
+// has work and no idle thread, and nothing can forbid that: warming threads
+// before the spawn only makes it rarer.  On a loaded machine it happens.
+//
+// The exception is exactly as wide as that needs:
+//
+//	call              verdict   why
+//	clone, THREAD     allowed   a task in the same process; every later call of
+//	                            it is judged by the root-group rule
+//	clone, no THREAD  refused   a second process
+//	fork, vfork       refused   a second process
+//	+ CLONE_UNTRACED  refused   strace -f could not follow it, so it could do
+//	                            anything unseen
+//	+ CLONE_NEW*      refused   a new namespace is setup, not a runtime thread
+//	unknown token     refused   we cannot vouch for what we cannot name
+//	failed            refused   nothing healthy fails to make a thread
+//
+// analyzeClone already refuses the UNTRACED and NEW* rows; buildSpawns lets the
+// root group off its verdict (before the spawn it may unshare namespaces), so
+// it is asked again here.
+func isRuntimeThread(c *rawCall) bool {
+	if !c.ret.ok() {
+		return false
+	}
+	var flags, reason string
+	switch c.name {
+	case "clone":
+		flags, _, reason = analyzeClone(c.args)
+	case "clone3":
+		flags, _, reason = analyzeClone3(c.args)
+	default:
+		return false
+	}
+	if reason != "" || !hasFlag(flags, "CLONE_THREAD") {
+		return false
+	}
+	for _, tok := range strings.Split(flags, "|") {
+		if !knownCloneToken[strings.TrimSpace(tok)] {
+			return false
+		}
+	}
+	return true
 }
 
 // finish checks completeness: every pid that exists (seen, or returned by a
