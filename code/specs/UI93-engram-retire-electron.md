@@ -446,7 +446,9 @@ on 25.1.8. At the time of writing, main still pins Electron 43.8.0.
 
 The §2.2 sidecar defect is not a security fix, so this policy leaves it alone
 and the switch resolves it. So far it has only been read from the source, so
-it is to be reproduced before any release that changes the payload (D7).
+it is to be reproduced before any release that changes the payload.
+Security-patch releases are exempt: a pre-existing defect must not hold up a
+security fix (D7).
 
 ---
 
@@ -484,8 +486,9 @@ wrong. D4's wording, D8 and D9 are reported to the owner as updates.
 7. **D7. Electron payloads now.** No new Electron *feature* releases.
    Security-patch releases of the existing Electron payload are allowed,
    including the owner-approved 43.8.1 stopgap (PR #22755). Reproduce the
-   sidecar defect (§2.2) before any release that changes the payload. Slice 2
-   lands before slice 5. *Why:* the owner explicitly approved shipping the
+   sidecar defect (§2.2) before any other release that changes the payload;
+   security-patch releases are exempt, because a pre-existing defect must not
+   hold up a security fix. Slice 2 lands before slice 5. *Why:* the owner explicitly approved shipping the
    stopgap; blocking `publish` would freeze every Engram release, Compose
    included, until slice 5; and data is never stranded between the two hosts.
 8. **D8. Other published hosts.** Stop publishing new Qt builds, keep Qt
