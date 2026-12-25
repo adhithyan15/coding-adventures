@@ -12,7 +12,7 @@ Standalone, zero-runtime-dependency TypeScript Level 2 property-based testing en
   - `shrinkBytes`: Multi-phase byte sequence reduction.
 - **Deterministic Replay**: SplitMix64 PRNG with isolated sub-seed derivation ensuring reproducible counterexamples.
 - **Closed Failure Vocabulary**: Strict classification (`property-counterexample`, `property-exhausted`, `property-timeout`, `property-panic`).
-- **Privacy-Preserving Reporting**: Hash-based digest redaction for CI environments to prevent leaking sensitive fixtures or inputs.
+- **Privacy-Preserving Reporting**: In CI mode, counterexamples become a hash digest and the text of thrown errors is dropped, so inputs do not reach public logs.
 
 ## Installation
 
@@ -38,4 +38,4 @@ assertProperty(
 
 ## Specification Conformance
 
-Conforms to VER05 specification and passes all 25 canonical test vectors in `code/fixtures/pbt-v1/cases.json`.
+Conforms to VER05 specification and passes all 25 canonical test vectors in `code/specs/fixtures/pbt-v1/cases.json`.
