@@ -26,11 +26,26 @@ A full run screens every FSE'18 pattern under PCRE2 and can take hours.
 
 | | Question | Method |
 |---|---|---|
-| H1 | Is SafeX fast enough? | Compile time (with and without the ambiguity check), `is_match`, `find`, `find_all` against `regex` (meta, PikeVM), `regex-automata` (lazy DFA) and RE2; `.*[^A-Z]\|[A-Z]` on `AAAA…` for iteration. Bar: median of SafeX time over PikeVM time at most 1.5 |
+| H1 | Is SafeX fast enough? | Compile time (with and without the ambiguity check), `is_match`, `find`, `find_all` against `regex` (meta, PikeVM), `regex-automata` (lazy DFA) and RE2; `.*[^A-Z]\|[A-Z]` on `AAAA…` for iteration. Bar: median of SafeX time over the time of the PikeVM **with a prefilter** at most 1.5 (see below) |
 | H2 | Is it safer? | Corpus patterns on which PCRE2 grows faster than linear or reaches a limit: does SafeX reject them, or run them linearly? Every SafeX run is checked against `P x (N + 1)` steps |
 | H4 | Fewer bugs? | Standard vectors against SafeX's built-ins and against hand-written corpus validators, with Wilson intervals |
 
 Medians carry 95% intervals from order statistics.
+
+### The H1 baseline
+
+The PikeVM of the 1.5 bar has a prefilter: a fast scan to the next place a
+match can begin. SafeX is to skip to possible start characters, and the
+comparison should be like for like. The prefilter is built as `regex`'s meta
+engine builds its own, from the pattern's literal prefixes under
+leftmost-first. A pattern with no usable prefix runs without one.
+
+`results.json` says so in `h1.baseline` (`regex-pikevm+prefilter`), says per
+workload whether there was one (`pikevm_prefilter`), and counts the corpus
+patterns that had one (`corpus.measured_with_prefilter`). Result files without
+`h1.baseline`, including `results/m8-a489b93/`, were measured against a PikeVM
+with **no** prefilter. Their ratios are not comparable with new ones.
+The `regex_pikevm` compile time now includes building the prefilter.
 
 ## Controls
 

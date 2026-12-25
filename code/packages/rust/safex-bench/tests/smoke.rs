@@ -4,9 +4,9 @@
 use safex_bench::chunks::{names_g_or_verb, Cuts, CHUNK_BYTES};
 use safex_bench::clock::{measure, Clock, Sampling};
 use safex_bench::engines::{
-    agree, engines, shim_answer, Engine, Failed, Latch, Span, WORKLOAD_CHECK_BYTES,
+    agree, engines, shim_answer, Engine, Failed, Latch, Pike, Span, WORKLOAD_CHECK_BYTES,
 };
-use safex_bench::h1::WORKLOADS;
+use safex_bench::h1::{BASELINE, WORKLOADS};
 use safex_bench::h2::{self, Backtracker, Bounds, Ecosystem, Outcome};
 use safex_bench::h4;
 use safex_bench::inputs::{hit_text, miss_text};
@@ -81,6 +81,31 @@ fn every_workload_agrees_and_is_what_it_claims() {
         );
         assert!(agree(&mut all, &hit).unwrap() > 0, "{name} on the hit text");
     }
+}
+
+/// H1 compares SafeX with a PikeVM that has a prefilter. A pattern that
+/// begins with literal text must get one.
+#[test]
+fn the_h1_baseline_has_a_prefilter_where_the_pattern_allows_one() {
+    let has = |name: &str| {
+        let (_, pattern) = WORKLOADS.iter().find(|w| w.0 == name).unwrap();
+        Pike::new(pattern).unwrap().has_prefilter()
+    };
+    for name in ["literal", "keywords", "hex-colour", "log-captures", "quoted"] {
+        assert!(has(name), "{name}");
+    }
+    // The control: a match of `[a-z]+ing` may start with any letter.
+    assert!(!has("suffix"));
+}
+
+/// A report names its baseline, and an earlier result file, which has no
+/// `baseline` field, is not passed off as one with a prefilter.
+#[test]
+fn the_report_names_the_h1_baseline() {
+    let new = json!({ "mode": "full", "machine": {}, "h1": { "baseline": BASELINE } });
+    assert!(report::markdown(&new).contains("Baseline: regex-pikevm+prefilter."));
+    let old = json!({ "mode": "full", "machine": {}, "h1": {} });
+    assert!(report::markdown(&old).contains("without a prefilter"));
 }
 
 /// An engine that loses the last match: the agreement check must see it.

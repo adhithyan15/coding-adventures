@@ -55,6 +55,15 @@ fn h1(out: &mut String, h: &Value) {
          Medians with 95% confidence intervals.\n",
         text(&h["haystack_bytes"])
     );
+    // Old result files have no `baseline` field. Say what they measured, so
+    // that a re-rendered report cannot be taken for a new one.
+    let _ = writeln!(
+        out,
+        "Baseline: {}.\n",
+        h["baseline"]
+            .as_str()
+            .unwrap_or("regex-pikevm without a prefilter (an earlier run)")
+    );
     for operation in ["is_match", "find", "find_all"] {
         let _ = writeln!(out, "### {operation}, MB/s\n");
         let _ = writeln!(out, "| pattern | engine | MB/s |\n|---|---|---|");
@@ -114,6 +123,13 @@ fn h1(out: &mut String, h: &Value) {
     let c = &h["corpus"];
     for key in ["available", "tried", "not_expressible_by_all", "measured"] {
         let _ = writeln!(out, "- {key}: {}", text(&c[key]));
+    }
+    if !c["measured_with_prefilter"].is_null() {
+        let _ = writeln!(
+            out,
+            "- measured_with_prefilter: {}",
+            text(&c["measured_with_prefilter"])
+        );
     }
     let _ = writeln!(out, "- failures: {}", list(&c["failures"]).len());
     for f in list(&h["failures"]) {

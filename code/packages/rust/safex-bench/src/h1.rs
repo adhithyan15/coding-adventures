@@ -14,6 +14,11 @@ use safex_vm::{AmbiguityAnalysis, CheckedPattern};
 use serde_json::{json, Value};
 use std::hint::black_box;
 
+/// What SafeX is held to, written into the results. Results without this
+/// field were measured against a PikeVM with **no** prefilter; their ratios
+/// must not be compared or pooled with these.
+pub const BASELINE: &str = "regex-pikevm+prefilter";
+
 /// Patterns both SafeX and `regex` express with the same meaning.
 pub const WORKLOADS: &[(&str, &str)] = &[
     ("literal", "needle"),
@@ -202,8 +207,12 @@ fn one(
         return Err("SafeX and the PikeVM are both needed".to_owned());
     };
     let ratio = [0, 1, 2].map(|i| safex[i] / pike[i]);
+    // A prefilter is not to be had for every pattern, so the report says
+    // which patterns' baseline had one.
+    let prefiltered = crate::engines::Pike::new(pattern)?.has_prefilter();
     let value = json!({
         "name": name,
+        "pikevm_prefilter": prefiltered,
         "matches_in_hit_text": found,
         "miss_bytes": miss.len(),
         "hit_bytes": hit.len(),
@@ -297,6 +306,7 @@ pub fn run(clock: &mut dyn Clock, config: &Config, corpus: &[String]) -> Value {
         order.swap(i, rng.below(i + 1));
     }
     let (mut tried, mut not_expressible, mut taken) = (0, 0, 0);
+    let mut taken_with_prefilter = 0;
     let mut corpus_failures = Vec::new();
     for index in order {
         if taken == config.corpus_patterns {
@@ -310,8 +320,11 @@ pub fn run(clock: &mut dyn Clock, config: &Config, corpus: &[String]) -> Value {
             continue;
         }
         match one(clock, config, "corpus", pattern, &miss, &hit, false) {
-            Ok((_, ratio)) => {
+            Ok((value, ratio)) => {
                 taken += 1;
+                if value["pikevm_prefilter"] == true {
+                    taken_with_prefilter += 1;
+                }
                 for (all, r) in ratios.iter_mut().zip(ratio) {
                     all.push(r);
                 }
@@ -325,6 +338,7 @@ pub fn run(clock: &mut dyn Clock, config: &Config, corpus: &[String]) -> Value {
     let pooled: Vec<f64> = ratios.iter().flatten().copied().collect();
     let verdict = bootstrap_median(&pooled, 2_000).map(|s| s.median <= 1.5);
     json!({
+        "baseline": BASELINE,
         "haystack_bytes": config.haystack_bytes,
         "safex_budgets_raised_for_throughput": true,
         "patterns": patterns,
@@ -334,6 +348,7 @@ pub fn run(clock: &mut dyn Clock, config: &Config, corpus: &[String]) -> Value {
             "tried": tried,
             "not_expressible_by_all": not_expressible,
             "measured": taken,
+            "measured_with_prefilter": taken_with_prefilter,
             "failures": corpus_failures,
         },
         "safex_time_over_pikevm": {

@@ -3,6 +3,10 @@
 
 use regex_automata::hybrid::regex as hybrid;
 use regex_automata::nfa::thompson::pikevm::PikeVM;
+use regex_automata::nfa::thompson::NFA;
+use regex_automata::util::prefilter::Prefilter;
+use regex_automata::util::syntax;
+use regex_automata::MatchKind;
 use safex_regex::{compile, Options, RegexPattern};
 
 /// The haystack size the smoke test checks the workloads at.
@@ -132,6 +136,17 @@ impl Engine for Meta {
 }
 
 /// `regex`'s NFA simulation: the like-for-like comparison of H1.
+///
+/// It is given a **prefilter** where one can be built. A prefilter is a fast
+/// scan for the text a match must begin with: for `needle\d+` it jumps from
+/// one `needle` to the next, and the NFA is simulated only from there. SafeX
+/// is to skip to the characters a match can start with, so a baseline without
+/// such a skip would compare unlike things.
+///
+/// The prefilter is the one `regex`'s own meta engine would extract: the
+/// literal prefixes of the parsed pattern, under leftmost-first. Some
+/// patterns have no usable prefix (`[a-z]+ing` may start with any letter);
+/// their PikeVM runs without one.
 pub struct Pike {
     vm: PikeVM,
     cache: regex_automata::nfa::thompson::pikevm::Cache,
@@ -139,9 +154,25 @@ pub struct Pike {
 
 impl Pike {
     pub fn new(pattern: &str) -> Result<Self, String> {
-        let vm = PikeVM::new(pattern).map_err(|e| e.to_string())?;
+        // Parsed once, with the defaults `PikeVM::new` would use. The same
+        // tree gives both the prefilter and the NFA.
+        let hir = syntax::parse(pattern).map_err(|e| e.to_string())?;
+        // `None` means "no prefilter", which the configuration accepts.
+        let prefilter = Prefilter::from_hir_prefix(MatchKind::LeftmostFirst, &hir);
+        let nfa = NFA::compiler()
+            .build_from_hir(&hir)
+            .map_err(|e| e.to_string())?;
+        let vm = PikeVM::builder()
+            .configure(PikeVM::config().prefilter(prefilter))
+            .build_from_nfa(nfa)
+            .map_err(|e| e.to_string())?;
         let cache = vm.create_cache();
         Ok(Self { vm, cache })
+    }
+
+    /// Whether this pattern's search has a prefilter.
+    pub fn has_prefilter(&self) -> bool {
+        self.vm.get_config().get_prefilter().is_some()
     }
 }
 
