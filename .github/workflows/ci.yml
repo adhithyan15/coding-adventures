@@ -679,7 +679,7 @@ jobs:
           # A missing verdict would skip the gate and read as green, and an
           # extra line would override one already written. Exactly two lines.
           mapfile -t lines <<< "$verdict"
-          mode_line='^mode=(none|crates|full|reconcile)$'
+          mode_line='^mode=(none|crates|setcheck|full|reconcile)$'
           crates_line='^crates=[A-Za-z0-9_./ -]*$'
           test "${#lines[@]}" -eq 2
           [[ "${lines[0]}" =~ $mode_line ]]
@@ -1496,6 +1496,9 @@ jobs:
             crates)
               # One argument: the gate splits it, so the shell never does.
               python3 "$gate" check --crates="$CRATES" --base-ref origin/main ;;
+            setcheck)
+              # cargo recomputes the set; only what disagrees is analysed.
+              python3 "$gate" check --setcheck --crates="$CRATES" --base-ref origin/main ;;
             full)
               python3 "$gate" check --base-ref origin/main
               python3 -m unittest discover -s code/scripts/tests -p 'test_mosaic_capability_policy.py' ;;

@@ -572,6 +572,11 @@ class Wiring(unittest.TestCase):
         end = self.TEXT.index("      - name: Verify repo-wide metadata contracts", start)
         self.assertNotEqual(policy.check_wiring(self.TEXT[:start] + self.TEXT[end:]), [])
 
+    def test_job_level_keys_on_contracts_fail(self) -> None:
+        for key in ("if: false", "continue-on-error: true", "env:", "defaults:"):
+            with self.subTest(key):
+                self.assert_broken("  contracts:\n", f"  contracts:\n    {key}\n")
+
     def test_ways_to_neuter_it(self) -> None:
         for old, new in (
             ("if: needs.detect.outputs.mosaic_capability_mode != 'none'", "if: false"),
@@ -598,6 +603,9 @@ class HostileNames(unittest.TestCase):
 
     def test_printable(self) -> None:
         self.assertEqual(policy.printable("a\n::error::b\x1b"), "a\\n::error::b\\x1b")
+
+    def test_the_legacy_command_form_is_broken_up(self) -> None:
+        self.assertNotIn("##[", policy.log_safe("x ##[add-mask]y"))
 
     def test_log_safe(self) -> None:
         self.assertEqual(policy.log_safe("a\n  ::error::b\r"), "a\n|   ::error::b\\r")
@@ -867,17 +875,19 @@ class SelectingDrift(Repository):
     def test_a_patch_in_the_workspace_root(self) -> None:
         manifest = (self.root / FIXTURE / "Cargo.toml").read_text()
         self.write(FIXTURE + "/Cargo.toml", manifest + '[dependencies]\nv = "1"\n')
+        self.write(R + "plain/Cargo.toml", package("v"))
         self.commit()
         self.write("code/packages/rust/Cargo.toml",
-                   '[workspace]\nmembers = []\n[patch.crates-io]\nv = { path = "plain" }\n')
-        self.assertEqual(self.verdict(), f"mode=crates\ncrates={R}plain\n")
+                   '[workspace]\nmembers = ["mosaic-fixture", "plain"]\n'
+                   '[patch.crates-io]\nv = { path = "plain" }\n')
+        self.assertEqual(self.verdict(), f"mode=setcheck\ncrates={R}plain\n")
         code, out = self.gate(self.fake(CLEAN_STUB), "--crate", R + "plain")
         self.assertEqual(code, 1, out)
         self.assertIn("has no", out)
 
     def test_a_deleted_crate_that_left_its_data(self) -> None:
         self.git("rm", "-r", "-q", FIXTURE)
-        self.assertEqual(self.verdict(), f"mode=crates\ncrates={FIXTURE}\n")
+        self.assertEqual(self.verdict(), f"mode=setcheck\ncrates={FIXTURE}\n")
         other = self.add_crate("mosaic-kept")  # git ls-files must find something
         self.record(other)
         code, out = self.gate(self.fake(CLEAN_STUB), "--crate", FIXTURE)
@@ -890,7 +900,7 @@ class SelectingDrift(Repository):
 
     def test_manifests_outside_packages_and_programs_are_not_read(self) -> None:
         self.write("code/learning/x/Cargo.toml", "[oops")
-        self.assertEqual(self.verdict(), "mode=none\ncrates=\n")
+        self.assertEqual(self.verdict(), "mode=setcheck\ncrates=\n")  # not "full": it was not read
 
     def test_a_workflow_change_that_drops_the_gate_fails_select(self) -> None:
         real = (REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8")
@@ -905,6 +915,184 @@ class SelectingDrift(Repository):
             code = policy.main(["select", "--root", str(self.root), "--plan", str(plan), "--diff-base=HEAD~1"])
         self.assertEqual(code, 1, sink.getvalue())
         self.assertNotIn("mode=", sink.getvalue())
+
+
+def package(name: str, dependencies: str = "", head: str = "") -> str:
+    return (f'[package]\nname = "{name}"\nversion = "1.0.0"\nedition = "2021"\n{head}'
+            f"[dependencies]\n{dependencies}\n")
+
+
+class CargoDecides(Repository):
+    """Redirections only cargo can follow.  Real ``cargo metadata``, offline.
+
+    A vendored directory outside the repository stands in for crates.io, so
+    ``leaf`` and ``mid`` are real registry packages with no network.
+    """
+
+    LEAF = R + "leaf"
+    SOURCE = '[source.crates-io]\nreplace-with = "vendored"\n[source.vendored]\ndirectory = "{}"\n'
+
+    def setUp(self) -> None:
+        super().setUp()
+        vendor = tempfile.TemporaryDirectory()
+        self.addCleanup(vendor.cleanup)
+        for name, dependencies in (("leaf", ""), ("mid", 'leaf = "1"')):
+            directory = Path(vendor.name) / name
+            (directory / "src").mkdir(parents=True)
+            (directory / "src/lib.rs").write_text(CLEAN_SOURCE)
+            (directory / "Cargo.toml").write_text(package(name, dependencies))
+            (directory / ".cargo-checksum.json").write_text(json.dumps({"files": {}, "package": "0" * 64}))
+        self.write(".cargo/config.toml", self.SOURCE.format(vendor.name))
+        self.write(self.LEAF + "/Cargo.toml", package("leaf"))
+        self.write(self.LEAF + "/src/lib.rs", TCP_SOURCE)
+
+    def depends(self, dependencies: str, head: str = "") -> None:
+        self.write(FIXTURE + "/Cargo.toml", package("mosaic-fixture", dependencies, head))
+
+    def assert_reached(self, *arguments: str) -> None:
+        """The manifest reader does not see ``leaf``; the gate does."""
+
+        manifests = policy.load_manifests(self.root)
+        self.assertNotIn(self.LEAF, policy.crate_set(manifests, set())[0], "not a redirection the reader misses")
+        for extra in ((), ("--setcheck", "--crates=")):
+            code, out = self.gate(self.fake(CLEAN_STUB), *extra, *arguments)
+            self.assertEqual(code, 1, out)
+            self.assertIn(f"{self.LEAF}: in the Mosaic set but has no", out)
+
+    def test_without_a_redirection_the_registry_crate_is_not_ours(self) -> None:
+        self.depends('mid = "1"')
+        code, out = self.gate(self.fake(CLEAN_STUB))
+        self.assertEqual(code, 0, out)
+
+    def test_patch_in_a_cargo_config(self) -> None:
+        self.depends('leaf = "1"')
+        self.write("code/packages/rust/.cargo/config.toml", '[patch.crates-io]\nleaf = { path = "leaf" }\n')
+        self.assert_reached()
+
+    def test_patch_in_the_crates_own_cargo_config(self) -> None:
+        self.depends('leaf = "1"')
+        self.write(FIXTURE + "/.cargo/config.toml", '[patch.crates-io]\nleaf = { path = "../leaf" }\n')
+        self.assert_reached()
+
+    def test_workspace_patch_of_a_transitive_registry_dependency(self) -> None:
+        self.depends('mid = "1"')
+        self.write("code/packages/rust/Cargo.toml",
+                   '[workspace]\nresolver = "2"\nmembers = ["mosaic-fixture"]\n'
+                   '[patch.crates-io]\nleaf = { path = "leaf" }\n')
+        self.assert_reached()
+
+    def test_replace(self) -> None:
+        self.depends('leaf = "=1.0.0"\n[replace]\n"leaf:1.0.0" = { path = "../leaf" }')
+        self.assert_reached()
+
+    def test_package_workspace_naming_a_root_that_is_not_an_ancestor(self) -> None:
+        self.depends('leaf = "1"', head='workspace = "../elsewhere"\n')
+        self.write(R + "elsewhere/Cargo.toml",
+                   '[workspace]\nresolver = "2"\nmembers = ["../mosaic-fixture"]\n'
+                   '[patch.crates-io]\nleaf = { path = "../leaf" }\n')
+        self.assert_reached()
+
+    def test_source_replacement_with_a_directory_in_the_repository(self) -> None:
+        self.depends('leaf = "1"')
+        self.write(".cargo/config.toml", self.SOURCE.format("code/packages/rust"))
+        self.write(self.LEAF + "/.cargo-checksum.json", json.dumps({"files": {}, "package": "0" * 64}))
+        self.write(FIXTURE + "/.cargo-checksum.json", json.dumps({"files": {}, "package": "0" * 64}))
+        self.assert_reached()
+
+    def test_a_dev_dependency_is_not_shipped(self) -> None:
+        self.depends('[dev-dependencies]\nleaf = { path = "../leaf" }')
+        code, out = self.gate(self.fake(CLEAN_STUB))
+        self.assertEqual(code, 0, out)
+
+    def test_setcheck_analyses_only_what_drifted(self) -> None:
+        self.depends('mid = "1"')
+        never = self.fake("raise SystemExit(9)")
+        code, out = self.gate(never, "--setcheck", "--crates=")
+        self.assertEqual(code, 0, out)
+        self.assertIn("(0 crates", out)
+        self.depends('leaf = { path = "../leaf" }')
+        self.record(self.LEAF)
+        self.write(self.LEAF + "/required_capabilities.json", declaring("leaf"))
+        code, out = self.gate(never, "--setcheck", "--crates=")
+        self.assertEqual(code, 0, out)  # recorded, so not drifted, and not asked for
+
+    def test_when_cargo_cannot_answer_the_gate_fails(self) -> None:
+        for name, dependencies in (("unknown", 'nope = "1"'), ("no such version", 'leaf = "9"')):
+            self.depends(dependencies)
+            with self.subTest(name):
+                code, out = self.gate(self.fake(CLEAN_STUB), "--setcheck", "--crates=")
+                self.assertEqual(code, 2, out)
+                self.assertIn("cargo metadata failed", out)
+
+    def test_a_stale_lockfile_fails_and_none_is_left_behind(self) -> None:
+        self.depends('mid = "1"')
+        self.assertEqual(self.gate(self.fake(CLEAN_STUB))[0], 0)
+        lock = self.root / FIXTURE / "Cargo.lock"
+        self.assertFalse(lock.exists())
+        lock.write_text("version = 4\n")
+        code, out = self.gate(self.fake(CLEAN_STUB))
+        self.assertEqual(code, 2, out)
+        self.assertIn("cargo metadata failed", out)
+
+
+class OtherLows(Repository):
+    def test_a_package_rename_cannot_take_a_crate_out(self) -> None:
+        other = self.add_crate("plain")
+        self.write(other + "/Cargo.toml", package("mosaic-thing"))
+        self.record(other)
+        self.commit()
+        self.write(other + "/Cargo.toml", package("thing"))
+        self.git("rm", "-q", f"{policy.DATA_DIR}/{policy.data_file_of(other)}")
+        code, out = self.gate(self.fake(CLEAN_STUB), "--base-ref", "HEAD")
+        self.assertEqual(code, 1, out)
+        self.assertIn(f"{other}: was in the gate", out)
+
+    def test_a_symbolic_link_to_a_crate_is_refused(self) -> None:
+        (self.root / R / "alias").symlink_to("mosaic-fixture")
+        self.git("add", R + "alias")
+        with self.assertRaisesRegex(policy.PolicyError, "symbolic link to a crate"):
+            policy.load_manifests(self.root)
+
+
+class ReadingMetadata(unittest.TestCase):
+    ROOT = Path("/repo")
+
+    def metadata(self, *packages: tuple[str, str | None, list[tuple[int, str | None]]]) -> dict:
+        return {
+            "packages": [{"id": str(i), "manifest_path": p, "source": s} for i, (p, s, _) in enumerate(packages)],
+            "resolve": {"nodes": [
+                {"id": str(i), "deps": [{"pkg": str(d), "dep_kinds": [{"kind": k}]} for d, k in deps]}
+                for i, (_, _, deps) in enumerate(packages)
+            ]},
+        }
+
+    def reached(self, metadata: dict) -> set[str]:
+        return policy.shipped_from(self.ROOT, metadata, {"a"}, {"a": {}, "b": {}, "c": {}})
+
+    def test_edges(self) -> None:
+        metadata = self.metadata(
+            ("/repo/a/Cargo.toml", None, [(1, "build"), (2, "dev")]),
+            ("/elsewhere/r/Cargo.toml", "registry+x", [(3, None)]),
+            ("/repo/c/Cargo.toml", None, []),
+            ("/repo/b/Cargo.toml", None, []),
+        )
+        self.assertEqual(self.reached(metadata), {"a", "b"})
+
+    def test_refusals(self) -> None:
+        for name, metadata in {
+            "outside": self.metadata(("/repo/a/Cargo.toml", None, [(1, None)]), ("/x/Cargo.toml", None, [])),
+            "untracked": self.metadata(("/repo/a/Cargo.toml", None, [(1, None)]), ("/repo/d/Cargo.toml", None, [])),
+            "shape": {"packages": [{}]},
+        }.items():
+            with self.subTest(name), self.assertRaises(policy.PolicyError):
+                self.reached(metadata)
+
+    def test_what_can_redirect(self) -> None:
+        for path in ("Cargo.toml", "a/b/Cargo.lock", ".cargo/config", "a/.cargo/config.toml", "a/.cargo"):
+            self.assertTrue(policy.can_redirect(path), path)
+        for path in ("a/src/lib.rs", "a/config.toml", "a/Cargo.toml.orig", "a/.cargo/audit.toml"):
+            self.assertFalse(policy.can_redirect(path), path)
+        self.assertEqual(policy.select_crates([], None, ["Cargo.lock"]), ("full", []))
 
 
 class RealAnalyzer(Repository):

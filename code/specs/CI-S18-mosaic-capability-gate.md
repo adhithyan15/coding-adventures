@@ -18,9 +18,23 @@ workflow ran it, so nothing noticed. A manifest that could not even be loaded
 2. **Dependents.** Every crate with a normal or build path dependency on a
    named crate.
 3. **Closure.** Every in-repository path dependency of those, transitively:
-   normal, build and per-target tables, optional ones and `[patch]` paths
-   included. Dev-dependencies are left out, because they are not shipped. A
-   crate reached this way cannot be excluded.
+   normal, build and per-target tables and optional ones. Dev-dependencies are
+   left out, because they are not shipped. A crate reached this way cannot be
+   excluded.
+
+**Cargo is the authority on the closure.** Cargo can send a dependency into the
+repository in many ways, so `check` asks it: `cargo metadata` (nothing is
+built) over every workspace that holds a gated crate, run in the crate's own
+directory so that the same `.cargo` configuration applies, with all features.
+Every package on a normal or build edge whose files are inside the repository
+joins the set. This covers `[patch]` in a manifest or a cargo config, for
+direct and transitive dependencies, `[replace]`, `package.workspace`, and
+source replacement by a directory in the repository. A path dependency that
+leaves the repository is an error, and so is one `cargo metadata` cannot
+resolve. The script's own reading of manifests only picks the named crates and
+dependents, and gives `select` a first view; its result is added to cargo's,
+never used to remove from it. `--locked` is used where there is a
+`Cargo.lock`. A fresh machine needs one `cargo fetch`.
 
 **Harness crates** under `code/packages/mosaic/` and `code/programs/mosaic/`
 are component sources with a `Cargo.toml` that only hosts tests. They have no
@@ -50,6 +64,8 @@ A check fails when:
   length;
 - it has a source path with characters outside `[A-Za-z0-9_./-]`, because a
   file name could then imitate the report's punctuation;
+- it is in the base data, still has a `Cargo.toml`, and is no longer in the
+  set (a package rename, say);
 - it has more findings of a kind than its data file records, or fewer (fixing
   a finding lowers the entry in the same change);
 - its manifest's capabilities or exceptions differ from the recorded ones;
@@ -77,7 +93,8 @@ No check runs on every pull request. In `detect`,
 | mode | when | what runs, in the `contracts` job |
 | --- | --- | --- |
 | `none` | no gated crate is affected | nothing; the step shows as skipped and the selector prints `not run` |
-| `crates` | the build plan's `affected_packages`, a changed file, or a changed data file names a gated crate | those crates only |
+| `crates` | the build plan's `affected_packages`, a changed file, or a changed data file names a gated crate | those crates, and any crate on which cargo's set and the data disagree |
+| `setcheck` | a `Cargo.toml`, `Cargo.lock` or `.cargo` configuration changed anywhere | cargo recomputes the set; only crates that disagree with the data, and any affected ones, are analyzed (none: no analyzer build) |
 | `full` | the analyzer, the gate, its tests, `cargo_lockfiles.py` or the exclusions changed, or the plan was not narrowed, or the question cannot be answered | every crate, the totals against the base ref, and the unit tests |
 | `reconcile` | a full build of `main` (the schedules, or a manual full build) | every crate, the history rule below, and the unit tests |
 
@@ -89,10 +106,10 @@ forget it.
 `select` also does these, on every run, at no cargo cost:
 
 - **Drift.** Crates that are in the set without a data file, or have a data
-  file without being in the set, are added to the crates to check. A new path
-  dependency, a `[patch]` or `[workspace.dependencies]` edit and a deleted
-  crate are caught this way, though no gated package is affected. A file in
-  the data directory that is no crate's data file means `full`.
+  file without being in the set, by the script's reading of the manifests, are
+  added to the crates to check. A deleted crate is caught this way. What only
+  cargo can see is what `setcheck` is for. A file in the data directory that is
+  no crate's data file means `full`.
 - **Names.** A pull request chooses directory names. Only
   `code/(packages|programs)/[a-z0-9_-]+/[A-Za-z0-9_.-]+` is written out; any
   other chosen crate means `full`. The workflow accepts exactly two verdict
@@ -100,8 +117,13 @@ forget it.
   crate that is neither in the set nor in the data at head or base.
 - **Wiring.** When `ci.yml` changed, its two steps and two job outputs are
   compared with the text pinned in the script, and `select` fails if they
-  differ. This runs in `detect`, so removing the gate's step does not remove
-  the check on it.
+  differ, or if the `contracts` job sets `if`, `continue-on-error`, `defaults`
+  or `env` for all its steps. This runs in `detect`, so removing the gate's
+  step does not remove the check on it. It is a tripwire against accidents,
+  not a control: a pull request controls the workflow that judges it.
+
+A tracked symbolic link under `code/packages` or `code/programs` that leads to
+a crate is refused: it would give the code a second name.
 
 ## Reconciliation
 
@@ -126,6 +148,14 @@ run turns green again once the total is back down.
 - Renaming a crate's directory so that it leaves the set removes it from the
   gate, and another crate in the same change can claim its counts with
   `moved_from`: the gate cannot tell where the code went.
+- A crate with a Mosaic name outside `code/packages` and `code/programs` is not
+  a seed.
+- The closure is what `cargo metadata` says when run in a gated crate's
+  directory. A build given other configuration (`--config`, environment
+  variables, `CARGO_HOME`, another working directory) is not seen, nor is
+  source replacement by a packed local registry or a git source.
+- A crate only cargo can see looks like drift to `select`, so it is analyzed
+  on every run that checks any crate.
 
 ## Later phases
 

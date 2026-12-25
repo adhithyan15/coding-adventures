@@ -336,13 +336,19 @@ def _is_seed(crate: str, manifest: dict) -> bool:
     return any(SEED_WORD in name or name.startswith(SEED_PREFIX) for name in folded)
 
 
-def crate_set(manifests: dict[str, dict], excluded: set[str]) -> tuple[list[str], list[str]]:
+def crate_set(
+    manifests: dict[str, dict], excluded: set[str], reached: set[str] = frozenset()
+) -> tuple[list[str], list[str]]:
     """``(mosaic crates, harness crates)``, both sorted.
 
     ``manifests`` maps each crate directory to its parsed ``Cargo.toml``.
     The set is the seeds, every crate that ships with a path dependency on a
     seed, and everything either of those ships with.  Exclusion only stops a
     crate being a *seed*; if something in the set depends on it, it is in.
+
+    ``reached`` is what cargo's own resolution found (``cargo_reached``).  It
+    only ever adds to the set: the reading of manifests here cannot follow
+    every way Cargo can redirect a dependency.
     """
 
     seeds = {c for c, m in manifests.items() if not _is_harness(c) and _is_seed(c, m)}
@@ -353,7 +359,7 @@ def crate_set(manifests: dict[str, dict], excluded: set[str]) -> tuple[list[str]
         c for c, m in manifests.items()
         if "package" in m and not _is_harness(c) and path_dependencies(c, manifests) & seeds
     }
-    todo = list(seeds | dependents)
+    todo = list(seeds | dependents | {c for c in reached if not _is_harness(c)})
     closure: set[str] = set()
     while todo:
         crate = todo.pop()
@@ -364,6 +370,94 @@ def crate_set(manifests: dict[str, dict], excluded: set[str]) -> tuple[list[str]
         raise PolicyError(f"{crate} is excluded but a Mosaic crate depends on it; delete the exclusion")
     harness = [c for c, m in manifests.items() if _is_harness(c) and "package" in m]
     return sorted(closure), sorted(harness)
+
+
+# ---------------------------------------------------------------------------
+# What Cargo resolves
+# ---------------------------------------------------------------------------
+
+
+def _inside(root: Path, manifest_path: str) -> str | None:
+    """The repo-relative crate directory of ``manifest_path``, or ``None``."""
+
+    directory = Path(manifest_path).resolve().parent
+    return directory.relative_to(root).as_posix() if directory.is_relative_to(root) else None
+
+
+def shipped_from(root: Path, metadata: dict, members: set[str], manifests: dict[str, dict]) -> set[str]:
+    """In-repository crates that ``members`` ship with, as cargo resolved them.
+
+    Follows normal and build edges from the members, through registry crates
+    too (a ``[patch]`` can send one of *their* dependencies back into the
+    repository).  A package is ours if its files are inside the repository,
+    whatever source cargo names for it.
+    """
+
+    try:
+        packages = {p["id"]: p for p in metadata["packages"]}
+        nodes = {n["id"]: n["deps"] for n in metadata["resolve"]["nodes"]}
+        where = {i: _inside(root, p["manifest_path"]) for i, p in packages.items()}
+        todo = [i for i, directory in where.items() if directory in members]
+        seen: set[str] = set()
+        found: set[str] = set()
+        while todo:
+            package = todo.pop()
+            if package in seen:
+                continue
+            seen.add(package)
+            directory = where[package]
+            if directory is None:
+                if packages[package]["source"] is None:
+                    raise PolicyError(f"a path dependency leaves the repository: {packages[package]['manifest_path']!r}")
+            else:
+                if directory not in manifests:
+                    raise PolicyError(f"cargo ships {directory!r}, which is not a tracked crate under packages or programs")
+                found.add(directory)
+            todo.extend(
+                dep["pkg"] for dep in nodes[package] if any(k["kind"] in (None, "build") for k in dep["dep_kinds"])
+            )
+    except (KeyError, TypeError, AttributeError) as error:
+        raise PolicyError(f"cargo metadata has an unexpected shape: {type(error).__name__}: {error}") from error
+    return found
+
+
+def config_files(root: Path, crate: str) -> tuple[str, ...]:
+    """The repository's cargo configuration that applies when run in ``crate``."""
+
+    parts = crate.split("/")
+    directories = [root.joinpath(*parts[:depth]) for depth in range(len(parts), -1, -1)]
+    return tuple(str(d / ".cargo" / n) for d in directories for n in ("config.toml", "config")
+                 if (d / ".cargo" / n).exists())
+
+
+def cargo_reached(
+    root: Path,
+    members: list[str],
+    manifests: dict[str, dict],
+    resolve: Callable[[str], dict],
+) -> set[str]:
+    """``shipped_from`` over every workspace that holds a member.
+
+    ``resolve(crate)`` is ``cargo metadata`` run in that crate's directory,
+    where its builds run, so that the same configuration applies.  A crate
+    already covered by a resolution with the same configuration is skipped.
+    """
+
+    wanted = set(members)
+    covered: set[tuple[tuple[str, ...], str]] = set()
+    found: set[str] = set()
+    for crate in sorted(wanted):
+        configs = config_files(root, crate)
+        if (configs, crate) in covered:
+            continue
+        metadata = resolve(crate)
+        try:
+            ids = set(metadata["workspace_members"])
+            covered |= {(configs, _inside(root, p["manifest_path"])) for p in metadata["packages"] if p["id"] in ids}
+        except (KeyError, TypeError) as error:
+            raise PolicyError(f"cargo metadata has an unexpected shape: {type(error).__name__}: {error}") from error
+        found |= shipped_from(root, metadata, wanted, manifests)
+    return found
 
 
 # ---------------------------------------------------------------------------
@@ -479,7 +573,7 @@ def parse_entry(where: str, text: str) -> Entry:
     if not isinstance(findings, dict):
         raise PolicyError(f"{where}: 'findings' must be an object")
     for kind, count in findings.items():
-        if not _KIND.fullmatch(kind):
+        if not _KIND.fullmatch(kind) or not kind.isprintable():
             raise PolicyError(f"{where}: {kind!r} is not a finding kind")
         if type(count) is not int or count < 1:
             raise PolicyError(f"{where}: the count for {kind} must be a positive integer")
@@ -501,11 +595,13 @@ def parse_baseline(files: dict[str, str]) -> Baseline:
     excluded = parse_json(EXCLUSIONS, files[EXCLUSIONS])
     if not isinstance(excluded, dict) or not all(isinstance(r, str) and r.strip() for r in excluded.values()):
         raise PolicyError(f"{EXCLUSIONS} must map each crate directory to a reason")
+    if not all(k.isprintable() for k in excluded):
+        raise PolicyError(f"{EXCLUSIONS}: a crate directory with control characters")
     crates = {}
     for name in sorted(set(files) - {EXCLUSIONS}):
         match = _CRATE_FILE.fullmatch(name)
         if not match:
-            raise PolicyError(f"unexpected file in the data directory: {name}")
+            raise PolicyError(f"unexpected file in the data directory: {name!r}")
         crates[f"code/{match.group(1)}"] = parse_entry(name, files[name])
     return Baseline(crates, excluded)
 
@@ -632,6 +728,7 @@ def evaluate(
     analyze: Callable[[str], tuple[int, str]],
     odd_paths: Callable[[str], list[str]],
     only: set[str] | None = None,
+    reached: set[str] = frozenset(),
 ) -> tuple[list[str], dict[str, tuple[list[Finding], Declarations]]]:
     """Run the gate.  Every collaborator is passed in; nothing here does I/O.
 
@@ -639,10 +736,12 @@ def evaluate(
     ``None`` if it has none; ``odd_paths`` gives its source paths that a
     report could not name safely.  Returns every reason to fail (all crates
     are judged, so one log shows every problem) and what was measured for
-    each listed crate.  ``only`` limits the run to those crates.
+    each listed crate.  ``only`` limits the run to those crates; ``reached``
+    is what cargo resolved (see ``crate_set``).
     """
 
-    listed, harness = crate_set(manifests, set(baseline.excluded))
+    listed, harness = crate_set(manifests, set(baseline.excluded), reached)
+    every = set(listed)
     recorded = set(baseline.crates)
     if only is not None:
         listed = [c for c in listed if c in only]
@@ -650,7 +749,6 @@ def evaluate(
         recorded &= only
     errors = [f"{c}: in the Mosaic set but has no {data_file_of(c)}; add it"
               for c in sorted(set(listed) - recorded)]
-    every = set(listed if only is None else crate_set(manifests, set(baseline.excluded))[0])
     errors += [f"{c}: has a data file but is not in the Mosaic set; remove it"
                for c in sorted(recorded - every)]
     errors += check_moves(baseline, set(manifests))
@@ -705,13 +803,13 @@ _CRATE_DIR = re.compile(r"code/(?:packages|programs)/[a-z0-9_-]+/[A-Za-z0-9_.-]+
 def printable(text: str) -> str:
     """``text`` on one line of printable ASCII, safe to put in a CI log."""
 
-    return text.encode("unicode_escape").decode("ascii")
+    return text.encode("unicode_escape").decode("ascii").replace("##[", "## [")
 
 
 def log_safe(text: str) -> str:
     """A multi-line message with no line that a CI runner reads as a command."""
 
-    lines = (printable(line) for line in text.split("\n"))
+    lines = (printable(line) for line in text.split("\n"))  # printable also breaks up "##["
     return "\n".join(f"| {line}" if line.lstrip().startswith("::") else line for line in lines)
 
 
@@ -741,6 +839,14 @@ def changed_data_crate(path: str) -> str | None:
     return f"code/{match.group(1)}" if match else None
 
 
+def can_redirect(path: str) -> bool:
+    """Whether changing ``path`` can change which code a crate ships with."""
+
+    parts = path.split("/")
+    config = len(parts) > 1 and parts[-2] == ".cargo" and parts[-1] in ("config", "config.toml")
+    return config or parts[-1] in ("Cargo.toml", "Cargo.lock", ".cargo")
+
+
 def select_crates(
     gated: list[str], affected: list[str] | None, changed: list[str], drift: set[str] = frozenset()
 ) -> tuple[str, list[str]]:
@@ -766,6 +872,8 @@ def select_crates(
     chosen |= drift
     if not all(_CRATE_DIR.fullmatch(c) for c in chosen):
         return "full", []  # a name we will not print: check everything instead
+    if any(map(can_redirect, changed)):
+        return "setcheck", sorted(chosen)  # only cargo can say what the set is now
     return ("crates", sorted(chosen)) if chosen else ("none", [])
 
 
@@ -804,6 +912,7 @@ def select(root: Path, plan: Path, diff_base: str) -> tuple[str, list[str], str]
         "none": "not run: no gated crate is affected",
         "full": "the gate or the analyzer changed, or the build was not narrowed: every crate",
         "crates": f"{len(crates)} affected crate(s)",
+        "setcheck": f"a manifest, lockfile or cargo config changed: cargo recomputes the set; {len(crates)} affected crate(s)",
     }[mode]
     return mode, crates, why
 
@@ -883,7 +992,7 @@ WIRED_STEPS = {
           # A missing verdict would skip the gate and read as green, and an
           # extra line would override one already written. Exactly two lines.
           mapfile -t lines <<< "$verdict"
-          mode_line='^mode=(none|crates|full|reconcile)$'
+          mode_line='^mode=(none|crates|setcheck|full|reconcile)$'
           crates_line='^crates=[A-Za-z0-9_./ -]*$'
           test "${#lines[@]}" -eq 2
           [[ "${lines[0]}" =~ $mode_line ]]
@@ -901,6 +1010,9 @@ WIRED_STEPS = {
             crates)
               # One argument: the gate splits it, so the shell never does.
               python3 "$gate" check --crates="$CRATES" --base-ref origin/main ;;
+            setcheck)
+              # cargo recomputes the set; only what disagrees is analysed.
+              python3 "$gate" check --setcheck --crates="$CRATES" --base-ref origin/main ;;
             full)
               python3 "$gate" check --base-ref origin/main
               python3 -m unittest discover -s code/scripts/tests -p 'test_mosaic_capability_policy.py' ;;
@@ -955,6 +1067,12 @@ def check_wiring(text: str) -> list[str]:
         if found != [(job, wanted)]:
             errors.append(f"ci.yml: job '{job}' must have exactly this step, once: {name.strip()}")
     lines = text.split("\n")
+    job = ""
+    for line in lines:
+        if re.fullmatch(r"  [A-Za-z0-9_-]+:", line):
+            job = line.strip()[:-1]
+        elif job == "contracts" and re.match(r"    (if|continue-on-error|defaults|env):", line):
+            errors.append(f"ci.yml: job 'contracts' must not set {line.strip().split(':')[0]!r} for the whole job")
     errors += [f"ci.yml: missing job output: {o.strip()}" for o in WIRED_OUTPUTS if lines.count(o) != 1]
     return errors
 
@@ -1067,10 +1185,18 @@ def load_manifests(root: Path) -> dict[str, dict]:
     out = git(root, "ls-files", "-z", "--", "code/packages/*Cargo.toml", "code/programs/*Cargo.toml")
     if not out:
         raise PolicyError("git ls-files found no Cargo.toml under code/packages or code/programs")
+    # A link to a crate would give its code a second, ungated name.
+    for line in git(root, "ls-files", "-s", "-z", "--", "code/packages", "code/programs").split("\0"):
+        if line.startswith("120000 "):
+            link = line.split("\t", 1)[1]
+            if (root / link / "Cargo.toml").is_file():
+                raise PolicyError(f"{link!r} is a symbolic link to a crate")
     manifests = {}
     for name in out.split("\0"):
         if name.rsplit("/", 1)[-1] == "Cargo.toml":
             crate = name.rsplit("/", 1)[0]
+            if not crate.isprintable():
+                raise PolicyError(f"a crate directory has control characters: {crate!r}")
             manifests[crate] = parse_toml(name, read_text(root / name))
     return manifests
 
@@ -1152,6 +1278,39 @@ def build_analyzer(
     raise PolicyError("cargo built nothing called " + ANALYZER_BINARY)
 
 
+def cargo_metadata(root: Path, cargo: list[str], crate: str, timeout: Callable[[], float]) -> dict:
+    """``cargo metadata`` run in ``crate``; nothing is built.
+
+    Offline first.  A fresh machine lacks the registry crates, so on failure
+    they are fetched once and it is asked again; a second failure stands.
+    A crate with a lockfile is resolved ``--locked``.  One without (none of
+    its directories has a ``Cargo.lock``) is resolved as a build would, and
+    the lockfile cargo writes is removed again.
+    """
+
+    directory = root / crate
+    above = [directory, *directory.parents]
+    locked = any((d / "Cargo.lock").is_file() for d in above[: above.index(root) + 1])
+    lock = ["--locked"] if locked else []
+    manifest = ["--manifest-path", str(directory / "Cargo.toml")]
+    ask = cargo + ["metadata", "--format-version", "1", "--offline", "--all-features", *lock, *manifest]
+    try:
+        code, out = run_bounded(ask, directory, timeout(), limit=64 * MAX_OUTPUT_BYTES)
+        if code != 0:
+            run_bounded(cargo + ["fetch", *lock, *manifest], directory, timeout())
+            code, out = run_bounded(ask, directory, timeout(), limit=64 * MAX_OUTPUT_BYTES)
+    finally:
+        if not locked:
+            for d in above[: above.index(root) + 1]:
+                (d / "Cargo.lock").unlink(missing_ok=True)
+    if code != 0:
+        raise PolicyError(f"cargo metadata failed in {crate}: {out.strip()[-600:]}")
+    answer = [line for line in out.split("\n") if line.startswith('{"packages":')]
+    if len(answer) != 1:
+        raise PolicyError(f"cargo metadata gave no single answer in {crate}")
+    return parse_json(f"cargo metadata in {crate}", answer[0])
+
+
 def base_baseline(root: Path, ref: str) -> Baseline | None:
     """The data at ``ref``; ``None`` only if ``ref`` has no data directory."""
 
@@ -1186,6 +1345,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--reconcile", action="store_true", help="a full build of main: every crate, and history")
     parser.add_argument("--crate", action="append", default=[], help="check only this crate (repeatable)")
     parser.add_argument("--crates", help="the same, as one space-separated argument")
+    parser.add_argument("--setcheck", action="store_true", help="only the drifted crates and --crates")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--base-ref")
     parser.add_argument("--analyzer", type=Path, help="use this binary instead of building one")
@@ -1207,23 +1367,34 @@ def main(argv: list[str] | None = None) -> int:
         print(f"mosaic capability gate: {printable(why)}", file=sys.stderr)
         print(f"mode={mode}\ncrates={' '.join(crates)}")  # GITHUB_OUTPUT
         return 0
-    if args.crates is not None:
+    if args.crates is not None and (args.crates or not args.setcheck):
         args.crate += args.crates.split(" ")  # an empty one is unknown, so fails
-    if args.reconcile and (args.crate or args.base_ref):
-        parser.error("--reconcile judges every crate against history: no --crate, no --base-ref")
-    only = set(args.crate) or None
+    if args.reconcile and (args.crate or args.base_ref or args.setcheck):
+        parser.error("--reconcile judges every crate against history: no --crate, --setcheck or --base-ref")
+    asked = set(args.crate)
+    only = asked if asked or args.setcheck else None
     try:
         deadline = Deadline(args.deadline)
         baseline = read_data(root)
         manifests = load_manifests(root)
+        cargo = cargo_command(root)
+        listed, harness = crate_set(manifests, set(baseline.excluded))
+        reached = cargo_reached(
+            root, listed + harness, manifests,
+            lambda crate: cargo_metadata(root, cargo, crate, lambda: deadline.limit(args.timeout)),
+        )
+        listed, harness = crate_set(manifests, set(baseline.excluded), reached)
+        if only is not None:
+            # Whatever disagrees with the data is checked too, asked or not.
+            only = only | (set(listed) ^ set(baseline.crates))
         with tempfile.TemporaryDirectory(prefix="mosaic-capability-") as target:
-            if args.analyzer:
-                binary = args.analyzer.resolve()
+            if args.analyzer or only == set():
+                binary = args.analyzer.resolve() if args.analyzer else None  # nothing to analyse
             else:
                 # A private target directory unless the caller chose one, so the
                 # gate leaves nothing behind in the checkout.
                 private = None if "CARGO_TARGET_DIR" in os.environ else target
-                binary = build_analyzer(root, cargo_command(root), private, deadline.limit(BUILD_TIMEOUT_SECONDS))
+                binary = build_analyzer(root, cargo, private, deadline.limit(BUILD_TIMEOUT_SECONDS))
             errors, measured = evaluate(
                 manifests,
                 baseline,
@@ -1233,24 +1404,27 @@ def main(argv: list[str] | None = None) -> int:
                 ),
                 lambda crate: odd_source_paths(root, crate),
                 only,
+                reached,
             )
         base = base_baseline(root, args.base_ref) if args.base_ref else None
         if base is not None:
             errors += compare_base(baseline, base, only)
-        if only is not None:
-            # Asking about a name nobody knows must not pass with 0 crates.
-            listed, harness = crate_set(manifests, set(baseline.excluded))
-            known = {*listed, *harness, *baseline.crates, *(base.crates if base else ())}
-            errors += [f"{c!r}: not a crate of the gate, and not in its data" for c in sorted(only - known)]
+        # Asking about a name nobody knows must not pass with 0 crates.
+        known = {*listed, *harness, *baseline.crates, *(base.crates if base else ())}
+        errors += [f"{c!r}: not a crate of the gate, and not in its data" for c in sorted(asked - known)]
+        if base is not None:
+            # Renaming a package, say, must not quietly take a crate out.
+            errors += [f"{c}: was in the gate, still has a Cargo.toml, and is no longer in the set"
+                       for c in sorted(set(base.crates) & set(manifests) - set(listed))]
         if args.reconcile:
             floor = lowest_totals(history_totals(root))
             errors += compare_totals(baseline.totals(), floor, "an earlier commit on main")
     except (PolicyError, subprocess.TimeoutExpired, OSError, RecursionError) as error:
-        print(f"mosaic capability gate: FAIL: {printable(str(error))}", file=sys.stderr)
+        print(f"mosaic capability gate: FAIL: {log_safe(str(error))}", file=sys.stderr)
         return 2
     if args.command == "inventory":
         # A crate that could not be measured must not read as a clean one.
-        unmeasured = sorted((only or set(baseline.crates)) - set(measured))
+        unmeasured = sorted((set(baseline.crates) if only is None else only) - set(measured))
         if unmeasured:
             print("\n".join(f"  - {e}" for e in errors), file=sys.stderr)
             print(f"mosaic capability gate: FAIL: {len(unmeasured)} crate(s) not measured", file=sys.stderr)
