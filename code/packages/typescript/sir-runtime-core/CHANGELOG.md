@@ -4,6 +4,21 @@ All notable changes to `@coding-adventures/sir-runtime-core` are documented here
 
 ## [Unreleased]
 
+### Changed: test runner
+
+- Tests run on Node's built-in test runner through
+  `@coding-adventures/test-bootstrap`; `vitest` and `@vitest/coverage-v8` are
+  gone. Coverage is gated at 95% of lines and of branches, and each test is
+  bounded by `--test-timeout=120000`.
+- `BUILD` is now a plain shell script (it was a Starlark `ts_library` rule), so
+  that it can build `test-bootstrap` before using it, as `BUILD_windows` does.
+- `setOutputStreams` injects the sinks that `write` (and `__sys_write__`) use,
+  through the narrow `OutputStreams` / `TextSink` interfaces. The starting
+  streams are still the process ones, so emitted programs are unaffected. Tests
+  record into fakes instead of patching `process.stdout.write`. This is a
+  hand-written bridge for D21 `stdout.write`, recorded as a generation gap in
+  `required_capabilities.json`.
+
 ### Added (#18798)
 
 - `Closure.arity` and `makeClosure(fn, captures, arity)` record the declared parameter count on `Closure` handles so method dispatchers can distinguish 1-parameter blocks from multi-parameter blocks.

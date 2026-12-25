@@ -92,7 +92,7 @@ seam to extend; see `tests/sir-runtime-symbolic.test.ts`'s
 ```sh
 npm install
 npx tsc --noEmit
-npx vitest run
+npm test
 ```
 
 The repository's `BUILD_windows` front door first materializes the CAS pattern

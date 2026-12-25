@@ -60,7 +60,7 @@ emitted `.ts` that imports this package. See
 ```sh
 npm install
 npx tsc --noEmit
-npx vitest run
+npm test
 ```
 
 The repository's `BUILD_windows` front door first materializes the exceptions

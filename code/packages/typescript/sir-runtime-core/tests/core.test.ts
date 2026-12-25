@@ -1,6 +1,6 @@
 /** Tests for @coding-adventures/sir-runtime-core. */
 
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, afterEach } from "@coding-adventures/test-bootstrap";
 import * as sir from "../src/index.js";
 import { SirError } from "@coding-adventures/sir-runtime-exceptions";
 
@@ -180,37 +180,24 @@ describe("write (SIR28 §2.1: __sys_write__, the console-output primitive)", () 
   // to be several backend-hardcoded newline policies as explicit DATA
   // instead — see the CHANGELOG entry and SIR28-syscall-primitives.md §2.1's
   // table.
-  function capture(fn: () => void): string {
-    let out = "";
-    const spy = vi
-      .spyOn(process.stdout, "write")
-      .mockImplementation((chunk: string | Uint8Array): boolean => {
-        out += String(chunk);
-        return true;
-      });
+  // Recording fakes for the two streams `write` can address. They are handed to
+  // the runtime through `setOutputStreams`, and the previous streams are put
+  // back even when `fn` throws.
+  function record(fn: () => void): { stdout: string; stderr: string } {
+    const seen = { stdout: "", stderr: "" };
+    const previous = sir.setOutputStreams({
+      stdout: { write: (text) => (seen.stdout += text) },
+      stderr: { write: (text) => (seen.stderr += text) },
+    });
     try {
       fn();
     } finally {
-      spy.mockRestore();
+      sir.setOutputStreams(previous);
     }
-    return out;
+    return seen;
   }
 
-  function captureStderr(fn: () => void): string {
-    let out = "";
-    const spy = vi
-      .spyOn(process.stderr, "write")
-      .mockImplementation((chunk: string | Uint8Array): boolean => {
-        out += String(chunk);
-        return true;
-      });
-    try {
-      fn();
-    } finally {
-      spy.mockRestore();
-    }
-    return out;
-  }
+  const capture = (fn: () => void): string => record(fn).stdout;
 
   it('"none" writes every value back-to-back with no newline (old `print`)', () => {
     expect(capture(() => expect(sir.write("stdout", "none", false, "a", "b")).toBe(null))).toBe(
@@ -241,13 +228,20 @@ describe("write (SIR28 §2.1: __sys_write__, the console-output primitive)", () 
   });
 
   it('stream "stderr" writes to stderr, not stdout', () => {
-    let stdout = "";
-    expect(
-      captureStderr(() => {
-        stdout = capture(() => sir.write("stderr", "once", false, "oops"));
-      }),
-    ).toBe("oops\n");
-    expect(stdout).toBe("");
+    const seen = record(() => sir.write("stderr", "once", false, "oops"));
+    expect(seen.stderr).toBe("oops\n");
+    expect(seen.stdout).toBe("");
+  });
+
+  // The starting streams are the process ones. Writing the empty string
+  // exercises that binding without putting anything on the terminal.
+  it("writes to the process streams until told otherwise", () => {
+    const silent = { write: (_text: string) => true };
+    const starting = sir.setOutputStreams({ stdout: silent, stderr: silent });
+    sir.setOutputStreams(starting);
+    expect(sir.write("stdout", "none", false, "")).toBe(null);
+    expect(sir.write("stderr", "none", false, "")).toBe(null);
+    expect(sir.setOutputStreams(starting)).toBe(starting);
   });
 
   it('"per_value" with unpackArrays terminates on a self-referential array (CWE-674)', () => {

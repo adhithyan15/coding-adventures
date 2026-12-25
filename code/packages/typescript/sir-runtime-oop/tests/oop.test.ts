@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { apply, Closure, intern } from "@coding-adventures/sir-runtime-core";
 import { SirError } from "@coding-adventures/sir-runtime-exceptions";
 import type { Val } from "../src/index.js";
@@ -1421,5 +1421,92 @@ describe("mixins: include / extend / MRO (MX3)", () => {
     // map with a one-parameter block
     const mapped = callMethod(h, "map", new Closure((pair: Val) => (pair as Val[])[0], 1));
     expect(mapped).toEqual(["a", "b"]);
+  });
+});
+
+// Branches of the built-in catalog that the cases above do not reach: deep `==`
+// on hashes, the "nothing there" answers, and the never-raise floor for
+// arguments of the wrong type.
+describe("catalog edge branches", () => {
+  const h = (entries: [Val, Val][]): Map<Val, Val> => new Map<Val, Val>(entries);
+  const block = (fn: (...args: Val[]) => Val): Closure => new Closure(fn);
+
+  it("== compares hashes key by key", () => {
+    expect(callMethod(h([["a", [1]]]), "==", h([["a", [1]]]))).toBe(true);
+    expect(callMethod(h([["a", 1]]), "==", h([["a", 2]]))).toBe(false);
+    expect(callMethod(h([["a", 1]]), "==", h([["b", 1]]))).toBe(false);
+    expect(callMethod(h([["a", 1]]), "==", h([]))).toBe(false);
+  });
+
+  it("frozen?, dup and to_a answer by receiver type", () => {
+    expect(callMethod(null, "frozen?")).toBe(true);
+    expect(callMethod(true, "frozen?")).toBe(true);
+    expect(callMethod([1], "frozen?")).toBe(false);
+    const table = h([["a", 1]]);
+    const copy = callMethod(table, "dup") as Map<Val, Val>;
+    expect(copy).not.toBe(table);
+    expect(copy).toEqual(table);
+    expect(callMethod("s", "clone")).toBe("s");
+    expect(callMethod(null, "to_a")).toEqual([]);
+    const list = [1, 2];
+    expect(callMethod(list, "to_a")).toBe(list);
+  });
+
+  it("respond_to? knows the Symbol and boolean catalogs", () => {
+    expect(callMethod(intern("s"), "respond_to?", intern("length"))).toBe(true);
+    expect(callMethod(true, "respond_to?", "&")).toBe(true);
+    expect(callMethod(1, "respond_to?", "no_such_method")).toBe(false);
+  });
+
+  it("empty arrays answer nil or [] rather than raising", () => {
+    expect(callMethod([], "pop")).toBeNull();
+    expect(callMethod([], "shift")).toBeNull();
+    expect(callMethod([], "min")).toBeNull();
+    expect(callMethod([], "max")).toBeNull();
+    expect(callMethod([], "rotate")).toEqual([]);
+    expect(callMethod([2, 1, 2], "sort")).toEqual([1, 2, 2]);
+  });
+
+  it("non-numeric counts and indexes degrade to zero", () => {
+    expect(callMethod([1, 2], "take", "x")).toEqual([]);
+    expect(callMethod([1, 2], "drop", "x")).toEqual([1, 2]);
+    expect(callMethod([1, 2], "values_at", "x")).toEqual([1]);
+    expect(callMethod([1, 2], "rotate", "x")).toEqual([1, 2]);
+    expect(callMethod([1, 2], "each_slice")).toEqual([]);
+    expect(callMethod([1, 2], "each_cons", "x")).toEqual([]);
+    expect(callMethod("ab", "*", "x")).toBe("");
+    expect(callMethod("ab", "center", "x")).toBe("ab");
+  });
+
+  it("each_with_object without a memo returns the receiver", () => {
+    const list = [1];
+    expect(callMethod(list, "each_with_object", block(() => null))).toBe(list);
+  });
+
+  it("Hash#delete of a missing key is nil", () => {
+    expect(callMethod(h([["a", 1]]), "delete", "b")).toBeNull();
+  });
+
+  it("chomp with an empty or absent separator", () => {
+    expect(callMethod("ab\r", "chomp")).toBe("ab");
+    expect(callMethod("ab", "chomp", "")).toBe("ab");
+    expect(callMethod("ab", "chomp", "z")).toBe("ab");
+    expect(callMethod("   ", "split")).toEqual([]);
+  });
+
+  it("numeric operands of the wrong type count as zero", () => {
+    expect(callMethod(Number.POSITIVE_INFINITY, "round")).toBe(Number.POSITIVE_INFINITY);
+    expect(callMethod(5, "fdiv", "x")).toBe(Number.POSITIVE_INFINITY);
+    expect(callMethod(5, "clamp", "x", "y")).toBe(0);
+    expect(callMethod(0, "between?", "x", "y")).toBe(true);
+  });
+
+  it("step walks down with a negative stride and not at all with zero", () => {
+    const seen: Val[] = [];
+    callMethod(5, "step", 1, -2, block((i) => seen.push(i)));
+    expect(seen).toEqual([5, 3, 1]);
+    seen.length = 0;
+    callMethod(5, "step", 9, 0, block((i) => seen.push(i)));
+    expect(seen).toEqual([]);
   });
 });

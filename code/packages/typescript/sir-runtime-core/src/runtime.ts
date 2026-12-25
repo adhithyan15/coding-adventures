@@ -103,6 +103,50 @@ export function globalGetStatic(name: string): Val {
 }
 
 // --- Printing --------------------------------------------------------------
+//
+// `write` needs exactly one thing from the host: somewhere to put text. It asks
+// for that through the two narrow interfaces below instead of naming
+// `process.stdout` itself, so a test (or an embedder that wants to capture a
+// program's output) hands in its own sink rather than patching the process.
+//
+//     write(...) --> outputStreams.stdout.write(text) --> process.stdout
+//                                       |
+//                                       +--> or any object with write(text)
+//
+// Emitted programs call `write` without wiring anything up, so the binding to
+// the process streams stays as the starting value. It is a hand-written bridge
+// for the D21 `stdout.write` operation (the taxonomy files stderr under it too),
+// recorded as a generation gap in `required_capabilities.json`.
+
+/** Somewhere text can be appended. */
+export interface TextSink {
+  write(text: string): unknown;
+}
+
+/** The two streams `write` can address. */
+export interface OutputStreams {
+  readonly stdout: TextSink;
+  readonly stderr: TextSink;
+}
+
+// `process` is looked up when text is written, not when this module loads.
+const processStreams: OutputStreams = Object.freeze({
+  stdout: Object.freeze({ write: (text: string) => process.stdout.write(text) }),
+  stderr: Object.freeze({ write: (text: string) => process.stderr.write(text) }),
+});
+
+let outputStreams: OutputStreams = processStreams;
+
+/**
+ * Send later `write` calls (including `callBuiltin("__sys_write__", ...)`) to
+ * `streams`. Returns the streams that were in effect, so a caller can put them
+ * back.
+ */
+export function setOutputStreams(streams: OutputStreams): OutputStreams {
+  const previous = outputStreams;
+  outputStreams = streams;
+  return previous;
+}
 
 /**
  * Emit a single `per_value` argument under `__sys_write__` (SIR28 §2.1),
@@ -128,7 +172,7 @@ export function globalGetStatic(name: string): Val {
  * non-cyclic output is unchanged (`puts [1, [2, 3]]` still prints `1\n2\n3\n`).
  */
 function writeOne(
-  out: NodeJS.WriteStream,
+  out: TextSink,
   v: Val,
   unpackArrays: boolean,
   seen: Set<unknown>,
@@ -177,7 +221,7 @@ export function write(
   unpackArrays: boolean,
   ...values: Val[]
 ): null {
-  const out = stream === "stderr" ? process.stderr : process.stdout;
+  const out = stream === "stderr" ? outputStreams.stderr : outputStreams.stdout;
   if (terminator === "per_value") {
     if (values.length === 0) {
       out.write("\n");

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   ADD,
   app,
@@ -10,9 +10,9 @@ import {
 } from "@coding-adventures/symbolic-ir";
 import {
   Bindings,
-  DepthLimitError,
+  type DepthLimitError,
   MAX_TERM_DEPTH,
-  RewriteCycleError,
+  type RewriteCycleError,
   apply,
   applyRule,
   blank,

@@ -39,10 +39,12 @@ export {
   globalGet,
   globalGetStatic,
   write,
+  setOutputStreams,
   callBuiltin,
   builtinClosure,
   doubleSplatMerge,
 } from "./runtime.js";
+export type { OutputStreams, TextSink } from "./runtime.js";
 
 // Inject core's richer `toDisplay` into the (dependency-free) pairs package so
 // a `Pair` renders as a Lisp list (`(1 2 3)`, `#t`/`nil`/symbols) rather than

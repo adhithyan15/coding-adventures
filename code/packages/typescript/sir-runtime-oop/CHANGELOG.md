@@ -4,6 +4,17 @@ All notable changes to `@coding-adventures/sir-runtime-oop` are documented here.
 
 ## Unreleased
 
+### Changed: test runner
+
+- Tests run on Node's built-in test runner through
+  `@coding-adventures/test-bootstrap`; `vitest` and `@vitest/coverage-v8` are
+  gone. Coverage is gated at 95% of lines and of branches, and each test is
+  bounded by `--test-timeout=120000`.
+- `BUILD` is now a plain shell script (it was a Starlark `ts_library` rule), so
+  that it can build `test-bootstrap` before using it, as `BUILD_windows` does.
+- Added tests for catalog edge branches (131 tests, up from 121), raising
+  branch coverage from about 91% to 97%.
+
 ### Fixed
 
 - `Hash#each` and Enumerable block methods over Hash yield `[key, value]` pairs when the block has arity 1, matching Ruby semantics (#18798).

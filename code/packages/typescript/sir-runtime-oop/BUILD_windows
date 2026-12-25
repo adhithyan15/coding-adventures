@@ -1,8 +1,8 @@
 npm ci --prefix ../test-bootstrap --silent
 npm run build --prefix ../test-bootstrap
-cd ../sir-runtime-core && npm ci --quiet
-cd ../sir-runtime-exceptions && npm ci --quiet
-cd ../sir-runtime-pairs && npm ci --quiet
-npm ci --quiet
-npx tsc --noEmit
-npx vitest run --coverage
+npm ci --prefix ../sir-runtime-exceptions --silent
+npm ci --prefix ../sir-runtime-pairs --silent
+npm ci --prefix ../sir-runtime-core --silent
+npm ci --silent
+npm run build
+npm test
