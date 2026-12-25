@@ -23,6 +23,10 @@
  * enumerable keys (string and symbol), recursively.  Inherited properties are
  * never consulted.  Asymmetric matchers (`expect.any(Number)`) still work.
  *
+ * A tag (`"[object Date]"`) is a claim, not proof: anyone can set
+ * `Symbol.toStringTag`.  So a tag that the value or a user class chose is never
+ * believed, and arrays are recognised by `Array.isArray`.
+ *
  * It FAILS CLOSED.  Comparing keys is only honest when the keys are the whole
  * value, so that is done for exactly four kinds of object:
  *
@@ -38,36 +42,49 @@
  * primitives, buffers, typed arrays, `Map`, `Set`, errors and `DOMException`)
  * are compared by that value.  EVERY other built-in or host value (iterators,
  * `WeakMap`, `Promise`, `Headers`, `CryptoKey`, `KeyObject`, `Intl` objects)
- * keeps its state where no key shows it, and equals only itself.  So does an
- * instance of a class that declares `#private` fields.
+ * keeps its state where no key shows it.  It equals itself; asked about a
+ * DIFFERENT value of the same prototype, the comparison THROWS
+ * `UncomparableError`, so that `.not` cannot pass either.  So does an instance
+ * of a class that declares `#private` fields, unless something readable (a
+ * boxed number, say) already differs.
  *
  * Also stricter than Vitest: an `Array` subclass does not equal an `Array`.
  *
  * One limit remains: state that a plain-looking user class keeps outside the
  * object (a module-level `WeakMap`, a closure) cannot be seen.
  *
- * The cost is bounded.  Past `MAX_COMPARISONS` pairs or `MAX_COMPARE_DEPTH` levels the
+ * The cost is bounded.  Past `MAX_COMPARISONS` units or `MAX_COMPARE_DEPTH` levels the
  * comparison THROWS `ComparisonLimitError`; it never guesses, so neither
  * `toStrictEqual` nor `.not.toStrictEqual` can pass on an unfinished answer.
  */
 import {
+  assume,
+  attempt,
+  bounded,
   ComparisonLimitError,
   count,
+  descend,
+  ELEMENTS_PER_COMPARISON,
+  ERROR_FIELDS,
   isAsymmetric,
   MAX_COMPARISONS,
   MAX_COMPARE_DEPTH,
+  newWalk,
   ownKeys,
   pairUp,
+  sameElements,
+  UncomparableError,
+  type Assumed,
+  type AsymmetricMatcher,
   type Budget,
+  type Trial,
+  type Walk,
 } from "./equality.js";
 
-export { ComparisonLimitError, MAX_COMPARISONS, MAX_COMPARE_DEPTH };
+export { ComparisonLimitError, MAX_COMPARISONS, MAX_COMPARE_DEPTH, UncomparableError };
 
 /** Primitive wrappers, `new Number(1)` and friends. */
 const BOXED: ReadonlySet<string> = new Set(["Number", "String", "Boolean", "BigInt", "Symbol"]);
-
-/** `"[object Date]"` -> `"Date"`.  Unlike `instanceof`, works across realms. */
-const tagOf = (value: object): string => Object.prototype.toString.call(value).slice(8, -1);
 
 const sourceOf = (fn: unknown): string => Function.prototype.toString.call(fn);
 const isNative = (fn: unknown): boolean => /\{\s*\[native code\]\s*\}$/.test(sourceOf(fn));
@@ -75,9 +92,40 @@ const isNative = (fn: unknown): boolean => /\{\s*\[native code\]\s*\}$/.test(sou
 /**
  * A `#name` where a private field or method can be declared or used: after a
  * dot, or where a class member starts.  A `#` just after a quote (a colour, a
- * URL fragment) does not count.  A false hit only makes the answer stricter.
+ * URL fragment) does not count.  Space and comments may stand in between
+ * (`this. #v`, a comment before `#v`).  A false hit only makes the answer
+ * stricter.
  */
-const PRIVATE_NAME = /(?:\.|[;{}]\s*|^\s*)(?:(?:static|async|get|set|accessor)\s+|\*\s*)*#[A-Za-z_$]/m;
+const GAP = String.raw`(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/[^\n]*\n)`;
+const PRIVATE_NAME = new RegExp(
+  String.raw`(?:\.|[;{}]|^)${GAP}*(?:(?:static|async|get|set|accessor|\*)${GAP}*)*#[A-Za-z_$]`,
+  "m",
+);
+
+/**
+ * Whether something other than the platform chose what the tag says: the value
+ * itself, or a user class above it, has an own `Symbol.toStringTag`.
+ */
+function choseItsTag(value: object): boolean {
+  for (let at: object | null = value; at !== null; at = Object.getPrototypeOf(at)) {
+    if (!Object.hasOwn(at, Symbol.toStringTag)) continue;
+    if (at === value) return true;
+    const ctor: unknown = Object.getOwnPropertyDescriptor(at, "constructor")?.value;
+    return typeof ctor === "function" && !isNative(ctor) && Reflect.get(globalThis, ctor.name) !== ctor;
+  }
+  return false;
+}
+
+/**
+ * `"[object Date]"` -> `"Date"`.  Unlike `instanceof`, works across realms.  A
+ * chosen tag is replaced, so that no built-in branch believes it.
+ */
+function tagOf(value: object): string {
+  if (Array.isArray(value)) return "Array";
+  if (choseItsTag(value)) return "Object";
+  const tag = Object.prototype.toString.call(value).slice(8, -1);
+  return tag === "Array" ? "Object" : tag;
+}
 
 /** `Object.prototype`, of this realm or another one, or no prototype at all. */
 function isRoot(proto: object | null): boolean {
@@ -137,60 +185,44 @@ function hidesPrivateState(value: object): boolean {
 }
 
 /** The state of one comparison. */
-interface Run extends Budget {
-  depth: number;
-  /** The shallowest open pair that the answer being built has leaned on. */
-  leanedOn: number;
-  /** Pairs on the current path, with their depth: a cycle ends here. */
-  readonly open: Map<object, Map<object, number>>;
-  /** Pairs shown equal without leaning on any pair above them. */
-  readonly proven: Map<object, Set<object>>;
+interface Run extends Budget, Trial {
+  readonly assumed: Assumed;
+  /** What could not be read, if anything: the first such kind of value. */
+  unreadable?: string;
+  /** The `toEqual`-style state of the matchers this comparison meets. */
+  loose?: Walk;
 }
 
 export function strictEquals(actual: unknown, expected: unknown): boolean {
-  return same(actual, expected, { comparisons: 0, depth: 0, leanedOn: Infinity, open: new Map(), proven: new Map() });
+  const run: Run = { comparisons: 0, depth: 0, assumed: new Map(), journal: [] };
+  const equal = bounded(() => same(actual, expected, run));
+  // "Different" may only be an unreadable value talking.  "Equal" never is:
+  // an unreadable pair counts as unequal on the way up.
+  if (!equal && run.unreadable !== undefined) throw new UncomparableError(run.unreadable);
+  return equal;
+}
+
+/** Matchers compare as `toEqual` does, but spend this comparison's budget. */
+function ask(matcher: AsymmetricMatcher, other: unknown, run: Run): boolean {
+  const loose = (run.loose ??= newWalk(run));
+  loose.depth = run.depth;
+  return matcher.asymmetricMatch(other, loose);
 }
 
 function same(a: unknown, e: unknown, run: Run): boolean {
   count(run);
-  if (isAsymmetric(e)) return e.asymmetricMatch(a);
-  if (isAsymmetric(a)) return a.asymmetricMatch(e);
+  if (isAsymmetric(e)) return ask(e, a, run);
+  if (isAsymmetric(a)) return ask(a, e, run);
   // Object.is: NaN equals NaN, -0 differs from +0, symbols and functions are
   // themselves only.
   if (Object.is(a, e)) return true;
   if (typeof a !== "object" || typeof e !== "object" || a === null || e === null) return false;
-  if (run.proven.get(a)?.has(e)) return true;
 
-  // A pair met again while it is still open is assumed equal: any real
-  // difference will be found on the path that is already open.  An answer that
-  // used such an assumption is only as good as the pair it assumed, so it is
-  // remembered only when it leaned on nothing above itself.  The open mark is
-  // always removed, because Set and Map matching TRIES pairs that may fail.
-  let partners = run.open.get(a);
-  if (partners === undefined) run.open.set(a, (partners = new Map()));
-  const assumed = partners.get(e);
-  if (assumed !== undefined) {
-    run.leanedOn = Math.min(run.leanedOn, assumed);
-    return true;
-  }
-  const depth = ++run.depth;
-  if (depth > MAX_COMPARE_DEPTH) throw new ComparisonLimitError(`nested more than ${MAX_COMPARE_DEPTH} levels`);
-  partners.set(e, depth);
-  const outer = run.leanedOn;
-  run.leanedOn = Infinity;
-
+  // A pair met again is assumed equal (see `attempt` for why that is sound).
+  if (!assume(run, run.assumed, a, e)) return true;
+  const levels = descend(run, a);
   const result = sameObjects(a, e, run);
-
-  partners.delete(e);
-  run.depth--;
-  if (result && run.leanedOn >= depth) {
-    let known = run.proven.get(a);
-    if (known === undefined) run.proven.set(a, (known = new Set()));
-    known.add(e);
-    run.leanedOn = outer;
-  } else {
-    run.leanedOn = Math.min(outer, run.leanedOn);
-  }
+  run.depth -= levels;
   return result;
 }
 
@@ -198,8 +230,23 @@ function same(a: unknown, e: unknown, run: Run): boolean {
 function sameObjects(a: object, e: object, run: Run): boolean {
   if (Object.getPrototypeOf(a) !== Object.getPrototypeOf(e)) return false;
   const tag = tagOf(a);
-  if (tag !== tagOf(e) || hidesPrivateState(a)) return false;
+  if (tag !== tagOf(e)) return false;
 
+  const readable = sameContents(a, e, tag, run);
+  // No built-in branch and not all keys: there is nothing here to compare.
+  if (readable === undefined) return unreadable(tag, run);
+  // What can be read agrees, but a subclass may still hide the difference.
+  return readable && (hidesPrivateState(a) || hidesPrivateState(e) ? unreadable(tag, run) : true);
+}
+
+/** Not "equal", and remembered, so that "different" is not claimed either. */
+function unreadable(tag: string, run: Run): boolean {
+  run.unreadable ??= tag;
+  return false;
+}
+
+/** Compare by what can be read; `undefined` when nothing can be. */
+function sameContents(a: object, e: object, tag: string, run: Run): boolean | undefined {
   // Some built-ins keep their value in an internal slot that no key shows.
   if (tag === "Date") return Object.is((a as Date).getTime(), (e as Date).getTime()) && sameKeys(a, e, run);
   if (tag === "RegExp" || tag === "URL" || tag === "URLSearchParams") {
@@ -208,18 +255,18 @@ function sameObjects(a: object, e: object, run: Run): boolean {
   }
   if (BOXED.has(tag)) return Object.is(a.valueOf(), e.valueOf()) && sameKeys(a, e, run);
   if (tag === "ArrayBuffer" || tag === "SharedArrayBuffer") {
-    return sameElements(new Uint8Array(a as ArrayBuffer), new Uint8Array(e as ArrayBuffer)) && sameKeys(a, e, run);
+    return sameElements(new Uint8Array(a as ArrayBuffer), new Uint8Array(e as ArrayBuffer), run) && sameKeys(a, e, run);
   }
   if (ArrayBuffer.isView(a)) {
     const other = e as ArrayBufferView;
     if (tag === "DataView") {
       const bytes = (v: ArrayBufferView): Uint8Array => new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
-      return sameElements(bytes(a), bytes(other)) && sameKeys(a, e, run);
+      return sameElements(bytes(a), bytes(other), run) && sameKeys(a, e, run);
     }
     // Typed arrays: elements first (cheap), then any extra named properties.
     return (
-      sameElements(a as unknown as ArrayLike<unknown>, other as unknown as ArrayLike<unknown>) &&
-      sameKeys(a, e, run, (key) => typeof key !== "string" || !/^(0|[1-9][0-9]*)$/.test(key))
+      sameElements(a as unknown as ArrayLike<unknown>, other as unknown as ArrayLike<unknown>, run) &&
+      sameExtraKeys(a as unknown as Uint8Array, other as Uint8Array, run)
     );
   }
   if (tag === "Set") return sameMembers(a as Set<unknown>, e as Set<unknown>, run) && sameKeys(a, e, run);
@@ -229,21 +276,13 @@ function sameObjects(a: object, e: object, run: Run): boolean {
   // Holes: `length` counts them, `Object.keys` skips them, so checking both
   // tells `[, 1]` from `[undefined, 1]`.
   if (tag === "Array") return (a as unknown[]).length === (e as unknown[]).length && sameKeys(a, e, run);
-  // Keys alone decide only when the keys are the whole value.
-  return (tag === "Arguments" || isDataObject(a)) && sameKeys(a, e, run);
+  // Keys alone decide only when the keys are the whole value.  A real arguments
+  // object has `Object.prototype` directly.
+  const isArguments = tag === "Arguments" && isRoot(Object.getPrototypeOf(a));
+  return isArguments || isDataObject(a) ? sameKeys(a, e, run) : undefined;
 }
 
-function sameElements(a: ArrayLike<unknown>, e: ArrayLike<unknown>): boolean {
-  if (a.length !== e.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    if (!Object.is(a[i], e[i])) return false;
-  }
-  return true;
-}
-
-function sameKeys(a: object, e: object, run: Run, wanted: (key: string | symbol) => boolean = () => true): boolean {
-  const aKeys = ownKeys(a).filter(wanted);
-  const eKeys = ownKeys(e).filter(wanted);
+function sameKeys(a: object, e: object, run: Run, aKeys = ownKeys(a), eKeys = ownKeys(e)): boolean {
   if (aKeys.length !== eKeys.length) return false;
   const present = new Set(aKeys);
   return eKeys.every(
@@ -253,9 +292,26 @@ function sameKeys(a: object, e: object, run: Run, wanted: (key: string | symbol)
   );
 }
 
+/**
+ * The properties a typed array has besides its elements.  `Reflect.ownKeys`
+ * would build a string per element and then ask about each; `Object.keys` lists
+ * the indices first, so the rest can be cut off far faster.  It still costs time
+ * in proportion to the length, so it is counted.
+ */
+function extraKeys(view: Uint8Array, run: Run): (string | symbol)[] {
+  count(run, Math.ceil(view.length / ELEMENTS_PER_COMPARISON));
+  const symbols = Object.getOwnPropertySymbols(view).filter((key) =>
+    Object.prototype.propertyIsEnumerable.call(view, key),
+  );
+  return [...Object.keys(view).slice(view.length), ...symbols];
+}
+
+const sameExtraKeys = (a: Uint8Array, e: Uint8Array, run: Run): boolean =>
+  sameKeys(a, e, run, extraKeys(a, run), extraKeys(e, run));
+
 /** `name`, `message`, `cause` and `errors` are usually not enumerable keys. */
 function sameError(a: Error, e: Error, run: Run): boolean {
-  for (const key of ["name", "message", "cause", "errors"] as const) {
+  for (const key of ERROR_FIELDS) {
     if (Object.hasOwn(a, key) !== Object.hasOwn(e, key)) return false;
     const read = (error: Error): unknown => (error as unknown as Record<string, unknown>)[key];
     if (!same(read(a), read(e), run)) return false;
@@ -266,11 +322,13 @@ function sameError(a: Error, e: Error, run: Run): boolean {
 /** Order does not matter in a Set; each member needs its own partner. */
 function sameMembers(a: Set<unknown>, e: Set<unknown>, run: Run): boolean {
   if (a.size !== e.size) return false;
-  return pairUp(Array.from(a), Array.from(e), run, (x, y) => same(x, y, run));
+  return pairUp(Array.from(a), Array.from(e), run, (x, y) => attempt(run, () => same(x, y, run)));
 }
 
 /** Like `sameMembers`, over `[key, value]` pairs. */
 function sameEntries(a: Map<unknown, unknown>, e: Map<unknown, unknown>, run: Run): boolean {
   if (a.size !== e.size) return false;
-  return pairUp(Array.from(a), Array.from(e), run, (x, y) => same(x[0], y[0], run) && same(x[1], y[1], run));
+  return pairUp(Array.from(a), Array.from(e), run, (x, y) =>
+    attempt(run, () => same(x[0], y[0], run) && same(x[1], y[1], run)),
+  );
 }
