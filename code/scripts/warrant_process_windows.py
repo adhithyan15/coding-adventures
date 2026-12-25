@@ -33,6 +33,13 @@ _INVALID_HANDLE_VALUE = ct.c_void_p(-1).value
 _MAX_WCHARS = 32767
 _WAIT_TIMEOUT = 258
 _INFINITE = 0xFFFFFFFF
+_TH32CS_SNAPPROCESS = 0x00000002
+_ERROR_NO_MORE_FILES = 18
+_SYNCHRONIZE = 0x00100000
+_MAX_PATH = 260
+# The same five-second allowance the supervisor already gives forced cleanup.
+# A healthy console host exits within milliseconds of ClosePseudoConsole.
+_CONSOLE_HOST_EXIT_MS = 5000
 
 
 class _Coord(ct.Structure):
@@ -75,6 +82,27 @@ class _ProcessInfo(ct.Structure):
     ]
 
 
+class _ProcessEntry(ct.Structure):
+    """PROCESSENTRY32W, one row of a Toolhelp process snapshot."""
+
+    _fields_ = [
+        ("dwSize", _DWORD),
+        ("cntUsage", _DWORD),
+        ("th32ProcessID", _DWORD),
+        ("th32DefaultHeapID", ct.c_size_t),
+        ("th32ModuleID", _DWORD),
+        ("cntThreads", _DWORD),
+        ("th32ParentProcessID", _DWORD),
+        ("pcPriClassBase", ct.c_int32),
+        ("dwFlags", _DWORD),
+        ("szExeFile", ct.c_wchar * _MAX_PATH),
+    ]
+
+
+class ConsoleHostError(OSError):
+    """The pseudo-console's host process could not be owned or did not exit."""
+
+
 class _Win32:
     def __init__(self):
         kernel = ct.WinDLL("kernel32", use_last_error=True)
@@ -97,6 +125,10 @@ class _Win32:
                 [_Coord, _HANDLE, _HANDLE, _DWORD, ct.POINTER(_HANDLE)],
             ),
             "ClosePseudoConsole": (None, [_HANDLE]),
+            "CreateToolhelp32Snapshot": (_HANDLE, [_DWORD, _DWORD]),
+            "Process32FirstW": (_BOOL, [_HANDLE, ct.POINTER(_ProcessEntry)]),
+            "Process32NextW": (_BOOL, [_HANDLE, ct.POINTER(_ProcessEntry)]),
+            "OpenProcess": (_HANDLE, [_DWORD, _BOOL, _DWORD]),
             "InitializeProcThreadAttributeList": (
                 _BOOL,
                 [pointer, _DWORD, _DWORD, ct.POINTER(size)],
@@ -213,6 +245,7 @@ class _Process:
         self._initial_thread = None
         self._pseudo_console = None
         self._pseudo_console_input = None
+        self._console_host = None
         self.pid = None
         self.returncode = None
 
@@ -280,6 +313,17 @@ class _Process:
 
     def close(self):
         with ExitStack() as releases:
+            # ExitStack runs callbacks last-in, first-out, so registering this
+            # one first makes it run last: only after the pseudo console and
+            # its input pipe are closed can the console host be expected to go.
+            if self._console_host is not None:
+
+                def await_console_host():
+                    handle = self._console_host
+                    self._console_host = None
+                    _await_console_host(self._api, handle)
+
+                releases.callback(await_console_host)
             if self._pseudo_console_input is not None:
 
                 def close_pseudo_console_input():
@@ -313,21 +357,110 @@ class _Process:
             releases.callback(self.stdout.close)
 
 
-def _close_pseudo_console(api, h_pc, w_in_handle):
-    """Tear down a ConPTY before closing its supervisor input pipe endpoint."""
+def _console_host_children(api):
+    """Return the PIDs of the ``conhost.exe`` processes this process created.
+
+    ``CreatePseudoConsole`` returns an opaque HPCON. Behind it, Windows starts a
+    ``conhost.exe`` as an ordinary child of the *calling* process, but no
+    documented call hands that child back to us. A Toolhelp snapshot lists every
+    process with its parent PID and image name, which is enough to find it.
+    """
+    snapshot = api.CreateToolhelp32Snapshot(_TH32CS_SNAPPROCESS, 0)
+    if snapshot is None or snapshot == _INVALID_HANDLE_VALUE:
+        api.check(False, "CreateToolhelp32Snapshot")
     try:
-        if h_pc is not None:
-            api.ClosePseudoConsole(h_pc)
+        own_pid = os.getpid()
+        children = set()
+        entry = _ProcessEntry()
+        entry.dwSize = ct.sizeof(entry)
+        more = api.Process32FirstW(snapshot, ct.byref(entry))
+        while more:
+            if (
+                entry.th32ParentProcessID == own_pid
+                and entry.szExeFile.lower() == "conhost.exe"
+            ):
+                children.add(entry.th32ProcessID)
+            more = api.Process32NextW(snapshot, ct.byref(entry))
+        # A walk that stopped for any other reason is incomplete, and an
+        # incomplete list could make us wait on the wrong process.
+        api.check(api.last_error() == _ERROR_NO_MORE_FILES, "Process32NextW")
+        return children
     finally:
-        if w_in_handle is not None:
-            api.check(
-                api.CloseHandle(w_in_handle),
-                "CloseHandle(pseudo console input write)",
+        api.check(api.CloseHandle(snapshot), "CloseHandle(process snapshot)")
+
+
+def _open_console_host(api, before):
+    """Own a wait handle to the console host that appeared since ``before``.
+
+    The handle is opened while the HPCON is still open. The HPCON keeps its own
+    handle to the host, and Windows never reuses the PID of a process that has
+    an open handle, so this PID cannot name an unrelated process by now. Holding
+    our own handle from here on keeps the later wait free of PID reuse too.
+
+    Anything but exactly one new host means we cannot say which process to wait
+    for, so the launch is refused before any user code runs.
+    """
+    created = _console_host_children(api) - before
+    if len(created) != 1:
+        raise ConsoleHostError(
+            "cannot identify the pseudo console host: "
+            f"{len(created)} new conhost.exe children"
+        )
+    handle = api.OpenProcess(_SYNCHRONIZE, False, created.pop())
+    api.check(handle, "OpenProcess(pseudo console host)")
+    return handle
+
+
+def _await_console_host(api, console_host):
+    """Wait, within a bound, for a closed pseudo console's host to exit.
+
+    On current Windows builds ``ClosePseudoConsole`` only *asks* the host to
+    stop and can return while ``conhost.exe`` is still running. In a nested
+    supervision run that straggler belongs to the outer supervisor's Job, which
+    rightly refuses any extra live process when its root exits. So the inner
+    supervisor waits here instead of the outer one becoming more lenient.
+
+    A host that outlives the bound is a refusal, never a warning.
+    """
+    try:
+        result = api.WaitForSingleObject(console_host, _CONSOLE_HOST_EXIT_MS)
+        if result == _WAIT_TIMEOUT:
+            raise ConsoleHostError(
+                "pseudo console host (conhost.exe) did not exit within "
+                f"{_CONSOLE_HOST_EXIT_MS} ms of ClosePseudoConsole"
             )
+        api.check(result == 0, "WaitForSingleObject(pseudo console host)")
+    finally:
+        # A retained handle keeps the dead process object alive, which can
+        # delay the containing Job's accounting. Release it either way.
+        api.check(
+            api.CloseHandle(console_host), "CloseHandle(pseudo console host)"
+        )
+
+
+def _close_pseudo_console(api, h_pc, w_in_handle, console_host=None):
+    """Tear down a ConPTY, its supervisor input pipe endpoint, then its host."""
+    try:
+        try:
+            if h_pc is not None:
+                api.ClosePseudoConsole(h_pc)
+        finally:
+            if w_in_handle is not None:
+                api.check(
+                    api.CloseHandle(w_in_handle),
+                    "CloseHandle(pseudo console input write)",
+                )
+    finally:
+        if console_host is not None:
+            _await_console_host(api, console_host)
 
 
 def _create_pseudo_console(api):
-    """Create an isolated ConPTY and close its setup endpoints before launch."""
+    """Create an isolated ConPTY and close its setup endpoints before launch.
+
+    Returns the HPCON, the input pipe's write end, and an owned handle to the
+    console host process that teardown must wait for.
+    """
     r_in = _HANDLE()
     w_in = _HANDLE()
     api.check(
@@ -338,6 +471,7 @@ def _create_pseudo_console(api):
     w_in_handle = w_in.value
     h_pc = _HANDLE()
     h_nul = None
+    console_host = None
     try:
         with ExitStack() as endpoints:
             endpoints.callback(
@@ -362,6 +496,8 @@ def _create_pseudo_console(api):
                     api.CloseHandle(h_nul), "CloseHandle(pseudo console nul)"
                 )
             )
+            # Snapshot before creating, so the new host is the difference.
+            hosts_before = _console_host_children(api)
             hr = api.CreatePseudoConsole(
                 _Coord(80, 25), r_in_handle, h_nul, 0, ct.byref(h_pc)
             )
@@ -369,10 +505,11 @@ def _create_pseudo_console(api):
                 raise OSError(
                     f"CreatePseudoConsole failed (HRESULT=0x{hr & 0xFFFFFFFF:08x})"
                 )
+            console_host = _open_console_host(api, hosts_before)
     except BaseException:
-        _close_pseudo_console(api, h_pc.value or None, w_in_handle)
+        _close_pseudo_console(api, h_pc.value or None, w_in_handle, console_host)
         raise
-    return h_pc.value, w_in_handle
+    return h_pc.value, w_in_handle, console_host
 
 
 def _create_in_job(api, job, stdio, process, command, cwd, environment):
@@ -383,7 +520,7 @@ def _create_in_job(api, job, stdio, process, command, cwd, environment):
     )
     if flags.value & 1:
         raise ValueError("supervisor Job handle must not be inheritable")
-    h_pc, w_in_handle = _create_pseudo_console(api)
+    h_pc, w_in_handle, console_host = _create_pseudo_console(api)
     try:
         size = ct.c_size_t()
         probe = api.InitializeProcThreadAttributeList(None, 3, 0, ct.byref(size))
@@ -451,13 +588,15 @@ def _create_in_job(api, job, stdio, process, command, cwd, environment):
                 if process._handle is not None:
                     process._pseudo_console = h_pc
                     process._pseudo_console_input = w_in_handle
+                    process._console_host = console_host
                     h_pc = None
                     w_in_handle = None
+                    console_host = None
                 process._close_initial_thread()
         finally:
             api.DeleteProcThreadAttributeList(storage)
     finally:
-        _close_pseudo_console(api, h_pc, w_in_handle)
+        _close_pseudo_console(api, h_pc, w_in_handle, console_host)
 
 
 def _pipe(readers, writers):

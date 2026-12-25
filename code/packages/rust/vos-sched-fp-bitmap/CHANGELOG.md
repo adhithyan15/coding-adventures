@@ -2,6 +2,14 @@
 
 All notable changes to this package are documented here.
 
+## Unreleased — D174 waits for its console host (#22888)
+
+- On Windows, each D174 supervisor now waits (at most five seconds) for its
+  pseudo-console's `conhost.exe` to exit before returning, and refuses if it
+  does not. This stops the nested control runner's console host from being
+  counted as a live extra process by the outer Job. The outer acceptance rule
+  is unchanged.
+
 ## Unreleased — panic hook removed from the evidence harness (CI-S16)
 
 - `tests/generated/warrant_evidence.rs` no longer installs the silent
