@@ -178,6 +178,12 @@ func handleLineG(text string, lineNo int, st *lineState) (rec *record, e *Error)
 		if pend[pid] != nil {
 			return nil, incomplete(lineNo, reasonInterleaved)
 		}
+		if !unfinished {
+			// The whole-line spelling of a resumed phantom execve (D33a).
+			if _, body, ok := parsePid(text); ok && phantomWhole(st, pid, lineNo, call, body) {
+				return nil, nil
+			}
+		}
 		if unfinished {
 			// A refused name is judged by its result, at the resumed half.
 			if !st.helper && lookup(call.name).class != classRefused {

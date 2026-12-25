@@ -112,6 +112,11 @@ import (
 //	5205  +++ exited with 0 +++
 //	5188  <... execve resumed>)             = 0
 //
+// When strace printed nothing between T's phantom entry and its exit stop it
+// does not reopen the call, and the two halves are one line (phantomWhole):
+//
+//	5205  execve("/usr/bin/true", ["true"], 0x1aea /* 6 vars */) = ?
+//
 // It says nothing the bare D33 shape does not: strace never saw T return.  So
 // phantomResume takes the resume only when it directly follows T's unfinished
 // execve (no signal line), is exactly that text, and D33's owner already
@@ -811,6 +816,35 @@ func phantomResume(st *lineState, pid, lineNo int, p *pending, after string) boo
 	return true
 }
 
+// phantomWhole takes the whole-line spelling of a D33a resume (D33a, the same
+// event when strace printed nothing between the phantom entry and the exit
+// stop, so it did not need "<... execve resumed>"):
+//
+//	31227  execve("/usr/bin/true", ["true"], 0x5d72 /* 6 vars */) = ?
+//
+// body is the line after the pid and call its parse.  It must be execve with
+// the result exactly spaces and "= ?" after the last ")"; the text before that
+// ")" is compared with the owner's exactly as a split ghost's prefix is, and
+// D33's owner must already exist.  Then the pid waits for its exit like a split
+// resume (line and resume are both this line).  Otherwise it reports false and
+// the call is completed as before, which the model refuses as result.
+func phantomWhole(st *lineState, pid, lineNo int, call rawCall, body string) bool {
+	if call.name != "execve" || !call.ret.unknown {
+		return false
+	}
+	k := strings.LastIndexByte(body, ')')
+	if k < 0 || !isUnknownResult(body[k+1:]) {
+		return false
+	}
+	p := &pending{name: "execve", prefix: body[:k], line: lineNo}
+	if ghostOwnerOf(st, pid, p) == nil {
+		return false
+	}
+	p.phantomResume = lineNo
+	st.setPending(pid, p)
+	return true
+}
+
 // phantomResumeMiss is the refusal of a D33a resume that did not end as a
 // ghost: the refusal the trace had before the rule, result at the resume line,
 // where the model judged the execve that returned "= ?".
@@ -1332,6 +1366,10 @@ func handleLine(text string, lineNo int, st *lineState) (*record, *Error) {
 	}
 	if pend[pid] != nil {
 		return nil, incomplete(lineNo, reasonInterleaved)
+	}
+	if !unfinished && phantomWhole(st, pid, lineNo, call, body) {
+		// The whole-line spelling of a resumed phantom execve (D33a).
+		return nil, nil
 	}
 	if unfinished {
 		// A refused name is judged by its result, at the resumed half.

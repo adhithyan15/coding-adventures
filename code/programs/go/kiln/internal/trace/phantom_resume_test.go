@@ -274,10 +274,109 @@ func TestPhantomResumeRefusedInHelperMode(t *testing.T) {
 	mustHelper(t, capturedHelper(strings.ReplaceAll(ghost, "12  ", "13  ")))
 }
 
+// wholeGhost is pid's whole-line copy of the captured execve, closed "= ?": the
+// D33a resume when strace printed nothing between the entry and the exit stop.
+func wholeGhost(pid int) string { return strconv.Itoa(pid) + "  " + phantomExec + ") = ?\n" }
+
+// The whole-line spelling, captured on this repository's own loop (kernel
+// 6.18, strace 6.8, 40,464 runs of sandbox-exec -- true under load, once):
+// 31227's phantom entry and its exit stop were printed with nothing between,
+// so strace wrote one line.  The exec block is verbatim; the prologue is the
+// minimal helper setup with the capture's pids.
+func TestPhantomWholeFixture(t *testing.T) {
+	text := fixture(t, "phantom-whole.strace")
+	got := mustHelper(t, text)
+	want := mustHelper(t, dropGhostLines(text, 31227))
+	if g, w := noLines(got.Events), noLines(want.Events); !reflect.DeepEqual(g, w) {
+		t.Fatalf("events differ from the trace without the ghost:\n got %+v\nwant %+v", g, w)
+	}
+	if !reflect.DeepEqual(got.Exits, want.Exits) {
+		t.Fatalf("exits differ")
+	}
+	// Negative control: the ghost exiting 1 is refused as it was, result at
+	// its line (17), for execve.
+	e := refusal(t, strings.Replace(text, "31227  +++ exited with 0 +++", "31227  +++ exited with 1 +++", 1), true)
+	if e.Reason != reasonResult || e.Line != 17 || e.Call != "execve" {
+		t.Fatalf("refused %s at %d (call %q), want result at 17", e.Reason, e.Line, e.Call)
+	}
+}
+
+func TestPhantomWholeAccepted(t *testing.T) {
+	pl := func(body string) string { return clones(1, 2, 3) + body + exited(1) }
+	padded := func(pid int) string { return strconv.Itoa(pid) + "  " + phantomExec + ")     = ?\n" }
+	cases := []struct {
+		name   string
+		text   string
+		ghosts []int
+	}{
+		{"whole line, then exit", pl(unf(1) + wholeGhost(2) + exited(2) + exited(3) + resumed(1)), []int{2}},
+		{"padded", pl(unf(1) + padded(2) + exited(2) + exited(3) + resumed(1)), []int{2}},
+		{"next to a split resume and a plain ghost", pl(unf(1) + wholeGhost(3) + unf(2) + unknownResume(2) + exited(3) + exited(2) + resumed(1)), []int{2, 3}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := mustParse(t, c.text)
+			want := mustParse(t, dropGhostLines(c.text, c.ghosts...))
+			if g, w := noLines(got.Events), noLines(want.Events); !reflect.DeepEqual(g, w) {
+				t.Fatalf("events differ from the trace without the ghost:\n got %+v\nwant %+v", g, w)
+			}
+			// The whole line is the split D33a with nothing between: same events.
+			split := strings.ReplaceAll(c.text, wholeGhost(3), unf(3)+unknownResume(3))
+			split = strings.ReplaceAll(split, wholeGhost(2), unf(2)+unknownResume(2))
+			if c.name != "padded" {
+				if g, w := noLines(got.Events), noLines(mustParse(t, split).Events); !reflect.DeepEqual(g, w) {
+					t.Fatalf("events differ from the split spelling")
+				}
+			}
+		})
+	}
+}
+
+func TestPhantomWholeRefused(t *testing.T) {
+	// Line 3 is the owner's unfinished execve, line 4 the whole-line ghost.
+	own := unf(1)
+	mk := func(body string) string { return clones(1, 2, 3) + body + exited(1) }
+	whole := wholeGhost(2)
+	with := func(from, to string) string { return strings.Replace(whole, from, to, 1) }
+	cases := []struct {
+		name, text, reason string
+		line               int
+	}{
+		{"owner resumes ENOENT", mk(own + whole + exited(2) + "1  <... execve resumed>) = -1 ENOENT (No such file or directory)\n"), reasonResult, 4},
+		{"owner never resumes", mk(own + whole + exited(2)), reasonUnresumed, 3},
+		{"no owner", mk(whole + exited(2)), reasonResult, 3},
+		{"ghost before the owner", mk(whole + own + exited(2) + resumed(1)), reasonResult, 3},
+		{"argv differs", mk(own + with("started", "stopped") + exited(2) + resumed(1)), reasonResult, 4},
+		{"relative path", mk(strings.Replace(own, `execve("/usr/bin/sh"`, `execve("sh"`, 1) + strings.Replace(whole, `execve("/usr/bin/sh"`, `execve("sh"`, 1) + exited(2) + resumed(1)), reasonResult, 4},
+		{"exit non-zero", mk(own + whole + "2  +++ exited with 1 +++\n" + resumed(1)), reasonResult, 4},
+		{"killed", mk(own + whole + "2  +++ killed by SIGKILL +++\n" + resumed(1)), reasonResult, 4},
+		{"signal after it", mk(own + whole + "2  --- SIGURG {si_signo=SIGURG} ---\n" + exited(2) + resumed(1)), reasonResult, 4},
+		{"call after it", mk(own + whole + "2  stat(\"/x\", 0x1) = 0\n" + exited(2) + resumed(1)), reasonResult, 4},
+		{"resume after it", mk(own + whole + unknownResume(2) + exited(2) + resumed(1)), reasonUnmatched, 5},
+		{"no space", mk(own + with(") = ?", ")= ?") + exited(2) + resumed(1)), reasonResult, 4},
+		{"ERESTARTNOINTR", mk(own + with(") = ?", ") = ? ERESTARTNOINTR (To be restarted)") + exited(2) + resumed(1)), reasonResult, 4},
+		{"unavailable", mk(own + with(") = ?", ") = ? <unavailable>") + exited(2) + resumed(1)), reasonUnresumed, 4},
+		{"other thread group", "1  clone(child_stack=NULL, flags=SIGCHLD) = 2\n" + own + whole + exited(2) + resumed(1) + exited(1), reasonResult, 3},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := refusal(t, c.text, false)
+			if e.Reason != c.reason || e.Line != c.line {
+				t.Fatalf("refused %s at line %d, want %s at %d\n%s", e.Reason, e.Line, c.reason, c.line, c.text)
+			}
+			if c.reason == reasonResult && e.Call != "execve" {
+				t.Fatalf("call %q, want execve", e.Call)
+			}
+		})
+	}
+}
+
 // phantomResumeSeeds feeds FuzzParseDiff.
 var phantomResumeSeeds = []string{
 	clones(1, 2, 3) + unf(1) + unf(3) + unf(2) + unknownResume(3) + exited(3) + exited(2) + resumed(1) + exited(1),
 	clones(1, 2) + unf(1) + unf(2) + unknownResume(2) + "2  --- SIGURG {si_signo=SIGURG} ---\n" + exited(2) + resumed(1) + exited(1),
 	clones(1, 2) + unf(1) + unf(2) + unknownResume(2) + unknownResume(2) + exited(2) + resumed(1) + exited(1),
 	clones(1, 2) + unf(1) + unf(2) + unknownResume(2) + resumed(1) + exited(1),
+	clones(1, 2) + unf(1) + wholeGhost(2) + exited(2) + resumed(1) + exited(1),
+	clones(1, 2) + unf(1) + wholeGhost(2) + "2  --- SIGURG {si_signo=SIGURG} ---\n" + exited(2) + resumed(1) + exited(1),
 }

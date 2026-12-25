@@ -626,7 +626,20 @@ runtime threads:
 ```
 
 5204 is an ordinary D33 phantom. 5205 is the same event, with its exit stop
-printed. Which spelling a thread gets depends on timing: whether strace handles
+printed. When strace prints nothing between T's phantom entry and its exit stop,
+it does not reopen the call (`print_syscall_resume` adds `<... execve
+resumed>` only when another line came in between), so the two halves are one
+line. This is the same relationship as the S2 and S3 spellings of `???`. That
+whole-line spelling was captured once in 40,464 runs of the same loop on this
+repository's kernel 6.18 / strace 6.8 container:
+
+```
+31218  execve("/usr/bin/true", ["true"], 0x5d72da0f5c0 /* 6 vars */ <unfinished ...>
+31227  execve("/usr/bin/true", ["true"], 0x5d72da0f5c0 /* 6 vars */) = ?
+31227  +++ exited with 0 +++
+31218  <... execve resumed>)             = 0
+```
+ Which spelling a thread gets depends on timing: whether strace handles
 that thread's exit stop while it still counts the thread as inside the call.
 This spec does not claim which kernel path decides that. Before D33a the trace
 was refused `result` at 5205's resume, because the model cannot judge an
@@ -641,6 +654,11 @@ the resume line, with `execve` as the census's call name.
    space, then `= ?`, with nothing after it. That excludes `<unavailable>`, an
    errno such as `ERESTARTNOINTR`, an inner `<unfinished ...>` and any trailing
    text. No signal line from T may come between the `execve` and the resume.
+   In the whole-line spelling, the line is a complete `execve(` call from a pid
+   with nothing pending, and its text after the last `)` is exactly at least
+   one space and `= ?`. The text before that `)` is the ghost's text, compared
+   byte for byte with the owner's text before `<unfinished ...>`, and the line
+   is both the ghost's line and its resume line in what follows.
 2. At the resume line, the D33 owner already exists: D33 rules 2 and 3 hold, so
    another pid has an EARLIER pending `execve` with byte-identical text and the
    path is absolute. If either rule fails, the resume takes the ordinary path:
@@ -680,7 +698,7 @@ resume line from an accepted trace gives a trace that D33 accepts with the same
 events and exits, so D33a accepts nothing that D33 would refuse. A plain `= ?`
 after the resume is what `print_event_exit` prints. An `execve` syscall-exit
 stop prints a value, an errno or `= ? <unavailable>`, and all three stay
-refused here. Both readers share the helpers (`phantomResume`,
+refused here. Both readers share the helpers (`phantomResume`, `phantomWhole`,
 `phantomResumeBusy`, `exitInsideCall`, `firstMiss`), so they cannot drift. The
 init hook's cross-check panics on any disagreement between them.
 
@@ -3301,7 +3319,7 @@ byte as an `ERR_*` token), so it can never panic on hostile input.
 | an exit line holding a non-ASCII Unicode space (`exited with 0` followed by U+00A0) | accepted (`strings.TrimSpace` removes it) | refused, `unparsable-line` | the exit token is ASCII only | `TestPR5Divergences` |
 | a `<... NAME resumed>` line that is itself malformed AND has no matching pending call | refused, `unmatched-resume` | refused, `unparsable-line` (or `ambiguous-path`) | the grammar path reads a line before it looks at the pending call | `TestPR5Divergences` |
 | an unfinished `execve(` from a pid that then exits with code 0 right after it, while an earlier pid's byte-identical `execve` is pending and later resumes `= 0` in the same thread group (D33) | accepted, no event for the ghost line | accepted, no event for the ghost line | none: both readers call the same helper, `exitInsideCall`; every other shape stays `unresumed-call` | `TestPhantomExecAccepted`, `TestPhantomExecRefused` |
-| the same ghost, but with the line `<... execve resumed>)` + spaces + `= ?` (nothing after it) between its unfinished `execve(` and its exit with code 0 (D33a) | accepted, no event for the ghost's lines | accepted, no event for the ghost's lines | none: both readers call the same helpers, `phantomResume`, `phantomResumeBusy` and `exitInsideCall`; every miss stays `result` at the resume line (a second resume stays `unmatched-resume`) | `TestPhantomResumeAccepted`, `TestPhantomResumeRefused` |
+| the same ghost, but with the line `<... execve resumed>)` + spaces + `= ?` (nothing after it) between its unfinished `execve(` and its exit with code 0, or its whole-line spelling `execve(...)` + spaces + `= ?` (D33a) | accepted, no event for the ghost's lines | accepted, no event for the ghost's lines | none: both readers call the same helpers, `phantomResume`, `phantomWhole`, `phantomResumeBusy` and `exitInsideCall`; every miss stays `result` at the resume line (a second resume stays `unmatched-resume`) | `TestPhantomResumeAccepted`, `TestPhantomResumeRefused`, `TestPhantomWholeAccepted`, `TestPhantomWholeRefused` |
 | a line whose syntax is bad AND whose effect the old scanner refused first: `interleaved-call` (a call while another is pending), or the `unresumed-call` an exit line raises | refused, `interleaved-call` / `unresumed-call` | refused, `unparsable-line` or `ambiguous-path` (same line) | the old scanner checks a line's syntax before it looks at the pending calls, so these reasons mean it accepted the syntax; the grammar path refuses the syntax first | `TestSeqDiffSeeded` (reason-only; the old scanner always refused too) |
 | a call with more top-level items than its arity cap AND a later syntax defect (for a split call, the cap is applied to the glued text; a same-pid signal line `--- SIG ... ---` between the halves does not break the glue, an exit line does) | refused, `arity` (stopped while scanning) | refused, `unparsable-line` or `ambiguous-path` | the grammar parses the whole line before counting | `TestLineDiffSeeded` (row "too many arguments and a later error"), `TestSignalBetweenSplitCallHalves` |
 | a line with a structural error AND a later bad annotation | refused, `unparsable-line` (first problem wins) | refused, `ambiguous-path` | the parser reports a failure position only as the start of the failing rule, so a syntax error cannot be ordered against a later bad token; the bad token is reported | `TestBadTokenWinsOverEarlierSyntaxError` |
@@ -3387,14 +3405,20 @@ being fixed, `strace` around `kiln sandbox-exec -- true` with 4 CPUs busy was
 refused `result` (call `execve`) about once in 9,900 runs on kernel 6.18. A
 second Go runtime thread of the init printed the D33 phantom, and then
 `<... execve resumed>) = ?` before its exit (section 4.5, "A resumed phantom
-`execve`"). Decision: accept it with D33's strictness and nothing more. The
+`execve`"). A 40,464-run loop of the same command, run here while the
+change was being checked, never showed that shape. It did show its whole-line
+spelling once (`execve(...) = ?`), so D33a covers both spellings. That loop's
+other 11 refusals were already-known shapes: `helper-activity` (#22697, D51 in
+#22742) and a `tgkill` with an unnamed errno (D35 deliberately leaves that
+refused). Decision: accept it with D33's strictness and nothing more. The
 resume must come directly after the ghost and must be exactly `) = ?`. The exit
 with code 0 must come directly after the resume. D33's owner rules are checked
 at the resume and again at the exit. Every miss is the old `result` at the
 resume line. The accept set grows, so `RecorderVersion` goes up. It skips 23,
 which #22742 (D51) has taken; whichever of the two lands second renumbers. The
 shape is a fixture (`testdata/phantom-resume.strace`, the captured exec block
-verbatim inside the minimal helper prologue). Both readers parse it through
+verbatim inside the minimal helper prologue), and so is the whole-line spelling
+(`testdata/phantom-whole.strace`). Both readers parse it through
 the cross-check, and it seeds the fuzzers. The tests
 (`phantom_resume_test.go`) need no load. They cover each rule with negative
 controls, and mutants of each guard were checked to be killed.
