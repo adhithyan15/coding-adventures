@@ -300,7 +300,10 @@ pub fn report(g: &Generated) -> Vec<String> {
 /// Run a command on the real blocks. Returns `(exit code, stdout lines, stderr lines)`.
 pub fn run(cmd: &Cmd) -> (u8, Vec<String>, Vec<String>) {
     if let Cmd::CheckFlatten = cmd {
-        let receipts: Vec<PathBuf> = flatcheck::RECEIPTS.iter().map(PathBuf::from).collect();
+        let receipts: Vec<(PathBuf, flatcheck::ReceiptKind)> = flatcheck::RECEIPTS
+            .iter()
+            .map(|&(p, kind)| (PathBuf::from(p), kind))
+            .collect();
         return run_flatten(flatcheck::items(), &receipts);
     }
     if let Cmd::GenMutation(..) | Cmd::CheckMutation(..) = cmd {
@@ -602,26 +605,27 @@ pub fn run_evidence(cmd: &Cmd, receipts: &[PathBuf]) -> (u8, Vec<String>, Vec<St
 }
 
 /// `check-flatten` on given items and receipt files: every item must be the flattening of its
-/// source, and every identity the receipts cite must be one of them.  Exit 0: both hold. Exit 1:
+/// source, and every identity the receipts cite must be one of them.  Each receipt comes with
+/// the kind the caller expects it to be, which decides the parser's rules (#22657).  Exit 0: both hold. Exit 1:
 /// a refusal (the reason names the netlist and the part that differs). Exit 2: the items did
 /// not build, or a receipt is unreadable or not UTF-8.
 pub fn run_flatten(
     built: Result<Vec<flatcheck::Item>, String>,
-    receipts: &[PathBuf],
+    receipts: &[(PathBuf, flatcheck::ReceiptKind)],
 ) -> (u8, Vec<String>, Vec<String>) {
     let items = match built {
         Ok(i) => i,
         Err(e) => return (2, vec![], vec![format!("cannot build the netlists: {e}")]),
     };
     let mut cited = Vec::new();
-    for p in receipts {
+    for (p, kind) in receipts {
         let text = match read_receipt(p).and_then(|b| {
             String::from_utf8(b).map_err(|_| format!("the receipt {} is not UTF-8", show(p)))
         }) {
             Ok(t) => t,
             Err(e) => return (2, vec![], vec![e]),
         };
-        match flatcheck::citations(&text) {
+        match flatcheck::citations(&text, *kind) {
             Ok(mut c) => cited.append(&mut c),
             Err(e) => return (1, vec![], vec![format!("{}: {e}", show(p))]),
         }
