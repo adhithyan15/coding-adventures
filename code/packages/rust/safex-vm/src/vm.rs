@@ -331,10 +331,35 @@ pub(crate) struct Vm<'a> {
     keep_captures: bool,
 }
 
+/// The sizes the workspace formula is made of (SAFEX21 §5.2).
+///
+/// A budget that was computed with `size_of` would change whenever a structure
+/// did: the same call would report another [`Usage::workspace_bytes`], and a
+/// pattern admitted today might be refused tomorrow, or on a 32-bit target.
+/// So the formula is over these numbers. They are what the structures measure
+/// on a 64-bit target; a test compares them, so that a structure which grows
+/// cannot be priced below its size unnoticed.
+pub(crate) mod frozen {
+    /// A machine word: one `usize`, such as a capture offset.
+    pub const WORD: u64 = 8;
+    /// A thread in a list.
+    pub const THREAD: u64 = 32;
+    /// An entry of the closure stack: an instruction and its capture slots.
+    pub const STACK_ENTRY: u64 = 16;
+    /// An `EqualText` state: an instruction and a distance.
+    pub const STATE: u64 = 16;
+    /// A kept `EqualText` state with the position it was last seen at.
+    pub const STATE_ENTRY: u64 = 24;
+    /// One word of a scanner's bit set.
+    pub const SCAN_WORD: u64 = 8;
+    /// The automaton state of one `text up to` table.
+    pub const SCANNER: u64 = 48;
+}
+
 /// What the scanners of a text of `length` bytes add to the workspace.
 fn scanner_bytes(program: &Program, length: usize) -> Option<u64> {
-    let each = (length / 64 + 1) * std::mem::size_of::<u64>() + std::mem::size_of::<Scanner>();
-    (program.scans.len() as u64).checked_mul(each as u64)
+    let each = (length as u64 / 64 + 1) * frozen::SCAN_WORD + frozen::SCANNER;
+    (program.scans.len() as u64).checked_mul(each)
 }
 
 /// The bytes one call's workspace takes for `program`, before the scanners'
@@ -343,7 +368,7 @@ fn scanner_bytes(program: &Program, length: usize) -> Option<u64> {
 /// not fit a `u64`: that is over every budget.
 pub(crate) fn workspace_bytes(program: &Program) -> Option<u64> {
     let n = program.insts.len();
-    let word = std::mem::size_of::<usize>() as u64;
+    let word = frozen::WORD;
     let slot_vector = if program.slot_count == 0 {
         0
     } else {
@@ -354,14 +379,11 @@ pub(crate) fn workspace_bytes(program: &Program) -> Option<u64> {
     // instruction), and at most one live slot vector per list entry, per
     // `Save` executed at a position, and for the best match.
     let looks = crate::look::Scratch::bytes(program);
-    let per_inst = 2 * std::mem::size_of::<Thread>() as u64
-        + 8
-        + 2 * std::mem::size_of::<(usize, Slots)>() as u64
-        + 3 * slot_vector;
+    let per_inst = 2 * frozen::THREAD + 8 + 2 * frozen::STACK_ENTRY + 3 * slot_vector;
     (n as u64)
         .checked_mul(per_inst)?
         .checked_add(4 * slot_vector)?
-        .checked_add(std::mem::size_of::<(usize, Slots)>() as u64)?
+        .checked_add(frozen::STACK_ENTRY)?
         .checked_add(looks?)
 }
 
@@ -635,12 +657,10 @@ impl<'a> Vm<'a> {
         }
         // This state and, in the lists for this position and the last, its
         // thread and capture slots; three times over for container room.
-        let word = std::mem::size_of::<usize>() as u64;
-        let slot_vector = (self.program.slot_count as u64 + 5) * word;
-        let each = 3 * (std::mem::size_of::<State>() + 2 * std::mem::size_of::<Thread>()) as u64
-            + 2 * slot_vector;
+        let slot_vector = (self.program.slot_count as u64 + 5) * frozen::WORD;
+        let each = 3 * (frozen::STATE + 2 * frozen::THREAD) + 2 * slot_vector;
         // And an entry for every state met before, which the table keeps.
-        let entry = 3 * std::mem::size_of::<(State, u64)>() as u64;
+        let entry = 3 * frozen::STATE_ENTRY;
         let entries = self.states.len() as u64 + u64::from(known.is_none());
         let needed = each
             .checked_mul(self.live_states + 1)
@@ -1004,6 +1024,35 @@ mod tests {
     use crate::lower::lower;
     use crate::trie::Sharing;
     use crate::validate::validate;
+
+    /// The workspace formula's constants are the sizes of the structures
+    /// today. A change that makes this fail changes `Usage.workspace_bytes`
+    /// only if it also changes a constant: a structure that shrank may keep
+    /// its price (make its line `<=`), one that grew may not.
+    #[cfg(target_pointer_width = "64")]
+    #[test]
+    fn the_workspace_constants_are_todays_sizes() {
+        use std::mem::size_of;
+        for (name, constant, size) in [
+            ("usize", frozen::WORD, size_of::<usize>()),
+            ("Thread", frozen::THREAD, size_of::<Thread>()),
+            (
+                "stack entry",
+                frozen::STACK_ENTRY,
+                size_of::<(usize, Slots)>(),
+            ),
+            ("State", frozen::STATE, size_of::<State>()),
+            (
+                "state entry",
+                frozen::STATE_ENTRY,
+                size_of::<(State, u64)>(),
+            ),
+            ("scan word", frozen::SCAN_WORD, size_of::<u64>()),
+            ("Scanner", frozen::SCANNER, size_of::<Scanner>()),
+        ] {
+            assert_eq!(constant, size as u64, "{name}");
+        }
+    }
 
     /// Kani's finding: a count that saturated was not above a limit of
     /// `u64::MAX`, so a spent budget went on accepting charges.

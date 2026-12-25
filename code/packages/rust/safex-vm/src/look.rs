@@ -28,7 +28,7 @@
 use crate::error::MatchError;
 use crate::ir::Extent;
 use crate::program::{Inst, Program};
-use crate::vm::holds;
+use crate::vm::{frozen, holds};
 
 /// The lists one window simulation uses, reused from test to test.
 #[derive(Default)]
@@ -46,7 +46,8 @@ impl Scratch {
         if program.looks.is_empty() {
             return Some(0);
         }
-        let word = std::mem::size_of::<usize>() as u64;
+        // A fixed size, not the build's (see [`frozen`]).
+        let word = frozen::WORD;
         let code = program.longest_look() as u64;
         // `seen` is one word an instruction; the stack holds each round's
         // starts and two successors of each instruction run.
