@@ -24,6 +24,7 @@
     "@coding-adventures/virtual-machine": "file:../virtual-machine"
   },
   "devDependencies": {
+    "@coding-adventures/pbt": "file:../pbt",
     "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
     "typescript": "^5.0.0"
   }

@@ -42,6 +42,14 @@
 
 import type { CodeObject, VMTrace, VMValue } from "@coding-adventures/virtual-machine";
 
+// ``isolation.ts`` imports the classes below; this cycle is safe because
+// neither module uses the other's exports until a program is running.
+import {
+  isDict,
+  isHostCallable,
+  toText,
+} from "./isolation.js";
+
 // =========================================================================
 // Opcodes -- The Starlark bytecode instruction set
 // =========================================================================
@@ -356,9 +364,10 @@ export function isTruthy(value: VMValue): boolean {
   if (typeof value === "string") return value.length > 0;
   if (Array.isArray(value)) return value.length > 0;
   if (typeof value === "object" && value !== null) {
-    // Dict (plain object) -- check if it has any keys
-    if (value.constructor === Object) {
-      return Object.keys(value as Record<string, unknown>).length > 0;
+    // Dict (plain object) -- check if it has any keys. Not
+    // ``value.constructor``: a dict may have a key of that name.
+    if (isDict(value)) {
+      return Object.keys(value).length > 0;
     }
     // Map (for dict representation)
     if (value instanceof Map) return value.size > 0;
@@ -394,9 +403,15 @@ export function starlarkTypeName(value: VMValue): string {
   if (Array.isArray(value)) return "list";
   if (value instanceof StarlarkFunction) return "function";
   if (value instanceof StarlarkIterator) return "iterator";
+  if (isHostCallable(value)) return "builtin_function_or_method";
   if (typeof value === "object") {
     // CodeObject check
-    if ("instructions" in value && "constants" in value) return "code";
+    if (
+      Object.prototype.hasOwnProperty.call(value, "instructions") &&
+      Object.prototype.hasOwnProperty.call(value, "constants")
+    ) {
+      return "code";
+    }
     return "dict";
   }
   return typeof value;
@@ -426,15 +441,14 @@ export function starlarkRepr(value: VMValue): string {
     return `[${items.join(", ")}]`;
   }
   if (typeof value === "object" && value !== null) {
-    if (value instanceof StarlarkFunction) return value.toString();
-    if (value instanceof StarlarkIterator) return value.toString();
-    // Dict
+    // Only a dict shows its entries: anything else is opaque.
+    if (!isDict(value)) return toText(value);
     const entries = Object.entries(value as Record<string, unknown>).map(
       ([k, v]) => `${starlarkValueRepr(k)}: ${starlarkValueRepr(v)}`,
     );
     return `{${entries.join(", ")}}`;
   }
-  return String(value);
+  return toText(value);
 }
 
 /**
@@ -453,11 +467,11 @@ export function starlarkValueRepr(value: VMValue): string {
     return `[${items.join(", ")}]`;
   }
   if (typeof value === "object" && value !== null) {
-    if (value instanceof StarlarkFunction) return value.toString();
+    if (!isDict(value)) return toText(value);
     const entries = Object.entries(value as Record<string, unknown>).map(
       ([k, v]) => `${starlarkValueRepr(k)}: ${starlarkValueRepr(v)}`,
     );
     return `{${entries.join(", ")}}`;
   }
-  return String(value);
+  return toText(value);
 }

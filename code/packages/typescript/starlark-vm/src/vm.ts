@@ -40,6 +40,7 @@ import { GenericVM } from "@coding-adventures/virtual-machine";
 
 import { Op, type StarlarkResult } from "./types.js";
 import { getAllBuiltins } from "./builtins.js";
+import { toText } from "./isolation.js";
 import {
   handleLoadConst,
   handlePop,
@@ -242,7 +243,7 @@ export function createStarlarkVM(
   // that by writing to vm.output directly, matching the PRINT opcode's
   // behavior for calls made via ``print("hello")``.
   vm.registerBuiltin("print", (...args: VMValue[]): VMValue => {
-    const outputStr = args.map(String).join(" ");
+    const outputStr = args.map((arg) => toText(arg)).join(" ");
     vm.output.push(outputStr);
     return null;
   });

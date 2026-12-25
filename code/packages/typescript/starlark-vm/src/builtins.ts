@@ -34,6 +34,7 @@ import type { VMValue } from "@coding-adventures/virtual-machine";
 import { VMTypeError } from "@coding-adventures/virtual-machine";
 
 import { starlarkTypeName, isTruthy, starlarkValueRepr } from "./types.js";
+import { hasOwn, isDict, setOwn, toKey, toText } from "./isolation.js";
 
 // =========================================================================
 // Type functions
@@ -137,7 +138,7 @@ export function builtinStr(...args: VMValue[]): VMValue {
   if (Array.isArray(value)) {
     return `[${value.map((v) => starlarkValueRepr(v)).join(", ")}]`;
   }
-  return String(value);
+  return toText(value);
 }
 
 // =========================================================================
@@ -154,8 +155,8 @@ export function builtinLen(...args: VMValue[]): VMValue {
   const value = args[0];
   if (typeof value === "string") return value.length;
   if (Array.isArray(value)) return value.length;
-  if (typeof value === "object" && value !== null) {
-    return Object.keys(value as Record<string, unknown>).length;
+  if (isDict(value)) {
+    return Object.keys(value).length;
   }
   throw new VMTypeError(`object of type '${typeof value}' has no len()`);
 }
@@ -188,11 +189,12 @@ export function builtinDict(...args: VMValue[]): VMValue {
       const dict: Record<string, VMValue> = {};
       for (const pair of value) {
         const [k, v] = pair as [VMValue, VMValue];
-        dict[String(k)] = v;
+        setOwn(dict, toKey(k), v);
       }
       return dict as unknown as VMValue;
     }
-    if (typeof value === "object" && value !== null) {
+    if (isDict(value)) {
+      // Spread defines own properties, so a "__proto__" key stays a key.
       return { ...(value as Record<string, VMValue>) } as unknown as VMValue;
     }
   }
@@ -396,9 +398,8 @@ export function builtinHasattr(...args: VMValue[]): VMValue {
     throw new VMTypeError(`hasattr() takes exactly 2 arguments (${args.length} given)`);
   }
   const obj = args[0];
-  const name = args[1] as string;
-  if (typeof obj === "object" && obj !== null) {
-    return name in (obj as Record<string, unknown>);
+  if (isDict(obj)) {
+    return hasOwn(obj, toKey(args[1]));
   }
   return false;
 }
@@ -411,11 +412,8 @@ export function builtinGetattr(...args: VMValue[]): VMValue {
     throw new VMTypeError(`getattr() takes 2 or 3 arguments (${args.length} given)`);
   }
   const obj = args[0];
-  const name = args[1] as string;
-  if (typeof obj === "object" && obj !== null) {
-    const record = obj as Record<string, VMValue>;
-    if (name in record) return record[name];
-  }
+  const name = toKey(args[1]);
+  if (isDict(obj) && hasOwn(obj, name)) return obj[name];
   if (args.length === 3) return args[2];
   throw new VMTypeError(`object has no attribute '${name}'`);
 }

@@ -71,6 +71,16 @@ import {
   isTruthy,
   starlarkRepr,
 } from "./types.js";
+import {
+  getOwn,
+  hasOwn,
+  isDict,
+  isHostCallable,
+  setOwn,
+  toIndex,
+  toKey,
+  toText,
+} from "./isolation.js";
 
 // =========================================================================
 // Numeric type check helper
@@ -213,7 +223,7 @@ export function handleStoreName(
   }
   const name = code.names[index] as string;
   const value = vm.pop();
-  vm.variables[name] = value;
+  setOwn(vm.variables, name, value);
   vm.advancePc();
   return null;
 }
@@ -238,7 +248,7 @@ export function handleLoadName(
   const name = code.names[index] as string;
 
   // Check variables first, then builtins
-  if (name in vm.variables) {
+  if (hasOwn(vm.variables, name)) {
     vm.push(vm.variables[name]);
   } else {
     const builtin = vm.getBuiltin(name);
@@ -483,7 +493,7 @@ export function handleMod(
     let result = a;
     let idx = 0;
     result = result.replace(/%[sd]/g, () => {
-      return idx < args.length ? String(args[idx++]) : "";
+      return idx < args.length ? toText(args[idx++]) : "";
     });
     vm.push(result);
   } else if (isNumeric(a) && isNumeric(b)) {
@@ -703,7 +713,7 @@ export function handleCmpLt(
 ): string | null {
   const b = vm.pop();
   const a = vm.pop();
-  vm.push((a as number) < (b as number));
+  vm.push(comparable(a) < comparable(b));
   vm.advancePc();
   return null;
 }
@@ -716,7 +726,7 @@ export function handleCmpGt(
 ): string | null {
   const b = vm.pop();
   const a = vm.pop();
-  vm.push((a as number) > (b as number));
+  vm.push(comparable(a) > comparable(b));
   vm.advancePc();
   return null;
 }
@@ -729,7 +739,7 @@ export function handleCmpLe(
 ): string | null {
   const b = vm.pop();
   const a = vm.pop();
-  vm.push((a as number) <= (b as number));
+  vm.push(comparable(a) <= comparable(b));
   vm.advancePc();
   return null;
 }
@@ -742,7 +752,7 @@ export function handleCmpGe(
 ): string | null {
   const b = vm.pop();
   const a = vm.pop();
-  vm.push((a as number) >= (b as number));
+  vm.push(comparable(a) >= comparable(b));
   vm.advancePc();
   return null;
 }
@@ -996,14 +1006,9 @@ export function handleCallFunction(
 
   if (func instanceof StarlarkFunction) {
     executeFunction(vm, func, args);
-  } else if (
-    typeof func === "object" &&
-    func !== null &&
-    "implementation" in func
-  ) {
+  } else if (isHostCallable(func)) {
     // Built-in function
-    const builtin = func as { implementation: (...args: VMValue[]) => VMValue };
-    const result = builtin.implementation(...args);
+    const result = func.implementation(...args);
     vm.push(result);
     vm.advancePc();
   } else {
@@ -1116,9 +1121,10 @@ export function handleCallFunctionKw(
   const posCount = argc - kwCount;
   const posArgs = allValues.slice(0, posCount);
   const kwValues = allValues.slice(posCount);
-  const kwargs: Record<string, VMValue> = {};
+  // A Map, so that a keyword called ``__proto__`` is just another name.
+  const kwargs = new Map<string, VMValue>();
   for (let i = 0; i < kwCount; i++) {
-    kwargs[kwNames[i]] = kwValues[i];
+    kwargs.set(kwNames[i], kwValues[i]);
   }
 
   // Step 4: Pop the callable
@@ -1136,7 +1142,7 @@ export function handleCallFunctionKw(
     }
 
     // Fill in keyword arguments by matching names to positions
-    for (const [kwName, kwValue] of Object.entries(kwargs)) {
+    for (const [kwName, kwValue] of kwargs) {
       const idx = paramNames.indexOf(kwName);
       if (idx >= 0) {
         if (idx < posCount) {
@@ -1153,14 +1159,9 @@ export function handleCallFunctionKw(
     }
 
     executeFunction(vm, func, finalArgs);
-  } else if (
-    typeof func === "object" &&
-    func !== null &&
-    "implementation" in func
-  ) {
+  } else if (isHostCallable(func)) {
     // Built-in: pass positional args only
-    const builtin = func as { implementation: (...args: VMValue[]) => VMValue };
-    const result = builtin.implementation(...posArgs);
+    const result = func.implementation(...posArgs);
     vm.push(result);
     vm.advancePc();
   } else {
@@ -1229,7 +1230,7 @@ export function handleBuildDict(
   }
   const dict: Record<string, VMValue> = {};
   for (const [k, v] of pairs) {
-    dict[String(k)] = v;
+    setOwn(dict, toKey(k), v);
   }
   vm.push(dict as unknown as VMValue);
   vm.advancePc();
@@ -1292,10 +1293,10 @@ export function handleDictSet(
   const value = vm.pop();
   const key = vm.pop();
   const dict = vm.peek();
-  if (typeof dict !== "object" || dict === null || Array.isArray(dict)) {
+  if (!isDict(dict)) {
     throw new VMTypeError(`DICT_SET requires a dict, got ${typeof dict}`);
   }
-  (dict as Record<string, VMValue>)[String(key)] = value;
+  setOwn(dict, toKey(key), value);
   vm.advancePc();
   return null;
 }
@@ -1318,27 +1319,26 @@ export function handleLoadSubscript(
   const obj = vm.pop();
 
   if (Array.isArray(obj)) {
-    const index = key as number;
+    const index = toIndex(key);
     // Support negative indexing (Python-style)
     const actualIndex = index < 0 ? obj.length + index : index;
     if (actualIndex < 0 || actualIndex >= obj.length) {
-      throw new VMError(`Index ${key} out of range for list of length ${obj.length}`);
+      throw new VMError(`Index ${index} out of range for list of length ${obj.length}`);
     }
     vm.push(obj[actualIndex]);
   } else if (typeof obj === "string") {
-    const index = key as number;
+    const index = toIndex(key);
     const actualIndex = index < 0 ? obj.length + index : index;
     if (actualIndex < 0 || actualIndex >= obj.length) {
-      throw new VMError(`Index ${key} out of range for string of length ${obj.length}`);
+      throw new VMError(`Index ${index} out of range for string of length ${obj.length}`);
     }
     vm.push(obj[actualIndex]);
-  } else if (typeof obj === "object" && obj !== null) {
-    const dict = obj as Record<string, VMValue>;
-    const k = String(key);
-    if (!(k in dict)) {
+  } else if (isDict(obj)) {
+    const k = toKey(key);
+    if (!hasOwn(obj, k)) {
       throw new VMError(`Key '${k}' not found in dict`);
     }
-    vm.push(dict[k]);
+    vm.push(obj[k]);
   } else {
     throw new VMError(`Cannot subscript ${typeof obj}`);
   }
@@ -1363,11 +1363,14 @@ export function handleStoreSubscript(
   const obj = vm.pop();
 
   if (Array.isArray(obj)) {
-    const index = key as number;
+    const index = toIndex(key);
     const actualIndex = index < 0 ? obj.length + index : index;
+    if (actualIndex < 0 || actualIndex >= obj.length) {
+      throw new VMError(`Index ${index} out of range for list of length ${obj.length}`);
+    }
     obj[actualIndex] = value;
-  } else if (typeof obj === "object" && obj !== null) {
-    (obj as Record<string, VMValue>)[String(key)] = value;
+  } else if (isDict(obj)) {
+    setOwn(obj, toKey(key), value);
   } else {
     throw new VMError(`Cannot store subscript on ${typeof obj}`);
   }
@@ -1432,9 +1435,9 @@ export function handleLoadSlice(
 ): string | null {
   const flags = (instr.operand as number) || 0;
 
-  const step = flags & 0x04 ? (vm.pop() as number) : undefined;
-  const stop = flags & 0x02 ? (vm.pop() as number) : undefined;
-  const start = flags & 0x01 ? (vm.pop() as number) : undefined;
+  const step = flags & 0x04 ? toSliceBound(vm.pop()) : undefined;
+  const stop = flags & 0x02 ? toSliceBound(vm.pop()) : undefined;
+  const start = flags & 0x01 ? toSliceBound(vm.pop()) : undefined;
 
   const obj = vm.pop();
 
@@ -1469,9 +1472,9 @@ export function handleGetIter(
     vm.push(new StarlarkIterator(iterable) as unknown as VMValue);
   } else if (typeof iterable === "string") {
     vm.push(new StarlarkIterator([...iterable]) as unknown as VMValue);
-  } else if (typeof iterable === "object" && iterable !== null) {
+  } else if (isDict(iterable)) {
     // Dict -- iterate over keys
-    const keys = Object.keys(iterable as Record<string, unknown>);
+    const keys = Object.keys(iterable);
     vm.push(new StarlarkIterator(keys) as unknown as VMValue);
   } else {
     throw new VMTypeError(`'${typeof iterable}' is not iterable`);
@@ -1585,12 +1588,8 @@ export function handleImportFrom(
   const symbolName = code.names[index] as string;
   const module = vm.peek();
 
-  if (
-    typeof module === "object" &&
-    module !== null &&
-    symbolName in (module as Record<string, unknown>)
-  ) {
-    vm.push((module as Record<string, VMValue>)[symbolName]);
+  if (isDict(module) && hasOwn(module, symbolName)) {
+    vm.push(module[symbolName]);
   } else {
     throw new VMError(`Cannot import '${symbolName}' from module`);
   }
@@ -1643,6 +1642,22 @@ export function handleHalt(
 // =========================================================================
 
 /**
+ * The operand of an ordering comparison. Objects are turned into text here so
+ * that JavaScript never looks for ``valueOf`` or ``toString`` on them.
+ */
+function comparable(value: VMValue): number {
+  // The cast only satisfies the type checker: strings still compare as strings.
+  return (typeof value === "object" && value !== null
+    ? toText(value)
+    : value) as number;
+}
+
+/** A slice bound: an integer, or ``None`` for "not given". */
+function toSliceBound(value: VMValue): number | undefined {
+  return value === null || value === undefined ? undefined : toIndex(value);
+}
+
+/**
  * Deep equality comparison for Starlark values.
  *
  * Needed because JavaScript's ``===`` only compares references for arrays
@@ -1673,7 +1688,7 @@ function deepEqual(a: VMValue, b: VMValue): boolean {
     const bKeys = Object.keys(bObj);
     if (aKeys.length !== bKeys.length) return false;
     for (const key of aKeys) {
-      if (!deepEqual(aObj[key], bObj[key])) return false;
+      if (!hasOwn(bObj, key) || !deepEqual(aObj[key], bObj[key])) return false;
     }
     return true;
   }
@@ -1691,8 +1706,8 @@ function containsValue(container: VMValue, element: VMValue): boolean {
   if (typeof container === "string" && typeof element === "string") {
     return container.includes(element);
   }
-  if (typeof container === "object" && container !== null) {
-    return String(element) in (container as Record<string, unknown>);
+  if (isDict(container)) {
+    return hasOwn(container, toKey(element));
   }
   throw new VMTypeError(`'${typeof element}' in '${typeof container}' is not supported`);
 }
@@ -1762,8 +1777,8 @@ function getStarlarkAttr(obj: VMValue, name: string): VMValue | undefined {
   if (Array.isArray(obj)) {
     return getListAttr(obj, name);
   }
-  if (typeof obj === "object" && obj !== null && !Array.isArray(obj)) {
-    return getDictAttr(obj as Record<string, VMValue>, name);
+  if (isDict(obj)) {
+    return getDictAttr(obj, name);
   }
   return undefined;
 }
@@ -1795,11 +1810,11 @@ function getStringAttr(s: string, name: string): VMValue | undefined {
     } as unknown as VMValue,
     startswith: {
       name: "startswith",
-      implementation: (...args: VMValue[]) => s.startsWith(args[0] as string),
+      implementation: (...args: VMValue[]) => s.startsWith(toText(args[0])),
     } as unknown as VMValue,
     endswith: {
       name: "endswith",
-      implementation: (...args: VMValue[]) => s.endsWith(args[0] as string),
+      implementation: (...args: VMValue[]) => s.endsWith(toText(args[0])),
     } as unknown as VMValue,
     split: {
       name: "split",
@@ -1807,29 +1822,29 @@ function getStringAttr(s: string, name: string): VMValue | undefined {
         if (args.length === 0 || args[0] === null || args[0] === undefined) {
           return s.split(/\s+/).filter((x) => x.length > 0);
         }
-        return s.split(args[0] as string);
+        return s.split(toText(args[0]));
       },
     } as unknown as VMValue,
     join: {
       name: "join",
       implementation: (...args: VMValue[]) => {
         const items = args[0] as VMValue[];
-        return items.map(String).join(s);
+        return items.map((item) => toText(item)).join(s);
       },
     } as unknown as VMValue,
     replace: {
       name: "replace",
       implementation: (...args: VMValue[]) =>
-        s.split(args[0] as string).join(args[1] as string),
+        s.split(toText(args[0])).join(toText(args[1])),
     } as unknown as VMValue,
     find: {
       name: "find",
-      implementation: (...args: VMValue[]) => s.indexOf(args[0] as string),
+      implementation: (...args: VMValue[]) => s.indexOf(toText(args[0])),
     } as unknown as VMValue,
     count: {
       name: "count",
       implementation: (...args: VMValue[]) => {
-        const sub = args[0] as string;
+        const sub = toText(args[0]);
         if (sub.length === 0) return s.length + 1;
         let count = 0;
         let pos = 0;
@@ -1845,7 +1860,7 @@ function getStringAttr(s: string, name: string): VMValue | undefined {
       implementation: (...args: VMValue[]) => {
         let result = s;
         let idx = 0;
-        result = result.replace(/\{\}/g, () => String(args[idx++] ?? ""));
+        result = result.replace(/\{\}/g, () => toText(args[idx++] ?? ""));
         return result;
       },
     } as unknown as VMValue,
@@ -1870,7 +1885,7 @@ function getStringAttr(s: string, name: string): VMValue | undefined {
       implementation: () => s.length > 0 && /^[a-zA-Z]+$/.test(s),
     } as unknown as VMValue,
   };
-  return methods[name];
+  return getOwn(methods, name);
 }
 
 /**
@@ -1913,7 +1928,7 @@ function getListAttr(list: VMValue[], name: string): VMValue | undefined {
       name: "remove",
       implementation: (...args: VMValue[]) => {
         const idx = list.indexOf(args[0]);
-        if (idx === -1) throw new VMError(`${args[0]} not in list`);
+        if (idx === -1) throw new VMError(`${toText(args[0])} not in list`);
         list.splice(idx, 1);
         return null;
       },
@@ -1922,7 +1937,7 @@ function getListAttr(list: VMValue[], name: string): VMValue | undefined {
       name: "index",
       implementation: (...args: VMValue[]) => {
         const idx = list.indexOf(args[0]);
-        if (idx === -1) throw new VMError(`${args[0]} not in list`);
+        if (idx === -1) throw new VMError(`${toText(args[0])} not in list`);
         return idx;
       },
     } as unknown as VMValue,
@@ -1934,7 +1949,7 @@ function getListAttr(list: VMValue[], name: string): VMValue | undefined {
       },
     } as unknown as VMValue,
   };
-  return methods[name];
+  return getOwn(methods, name);
 }
 
 /**
@@ -1961,16 +1976,16 @@ function getDictAttr(
     get: {
       name: "get",
       implementation: (...args: VMValue[]) => {
-        const key = String(args[0]);
-        if (key in dict) return dict[key];
+        const key = toKey(args[0]);
+        if (hasOwn(dict, key)) return dict[key];
         return args.length > 1 ? args[1] : null;
       },
     } as unknown as VMValue,
     pop: {
       name: "pop",
       implementation: (...args: VMValue[]) => {
-        const key = String(args[0]);
-        if (key in dict) {
+        const key = toKey(args[0]);
+        if (hasOwn(dict, key)) {
           const val = dict[key];
           delete dict[key];
           return val;
@@ -1982,21 +1997,25 @@ function getDictAttr(
     update: {
       name: "update",
       implementation: (...args: VMValue[]) => {
-        const other = args[0] as Record<string, VMValue>;
-        Object.assign(dict, other);
+        const other = args[0];
+        if (!isDict(other)) {
+          throw new VMTypeError("update() argument must be a dict");
+        }
+        // Not Object.assign: it would treat a "__proto__" key as a setter.
+        for (const key of Object.keys(other)) setOwn(dict, key, other[key]);
         return null;
       },
     } as unknown as VMValue,
     setdefault: {
       name: "setdefault",
       implementation: (...args: VMValue[]) => {
-        const key = String(args[0]);
-        if (key in dict) return dict[key];
+        const key = toKey(args[0]);
+        if (hasOwn(dict, key)) return dict[key];
         const defaultVal = args.length > 1 ? args[1] : null;
-        dict[key] = defaultVal;
+        setOwn(dict, key, defaultVal);
         return defaultVal;
       },
     } as unknown as VMValue,
   };
-  return methods[name];
+  return getOwn(methods, name);
 }

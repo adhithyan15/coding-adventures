@@ -71,13 +71,39 @@ console.log(vm.variables["x"]);  // 3
 
 type, bool, int, float, str, len, list, dict, tuple, range, sorted, reversed, enumerate, zip, min, max, abs, all, any, repr, hasattr, getattr, print
 
+## Host isolation
+
+Starlark programs are treated as untrusted input. The rules are in
+[PY03](../../../specs/PY03-starlark-vm.md#host-isolation) and implemented in
+`src/isolation.ts`:
+
+- variables, attributes, dict keys, keyword arguments and `load()` symbols
+  resolve only against own entries, so `__proto__`, `constructor` and
+  `prototype` are ordinary names;
+- only dicts have keys; built-ins, functions, iterators, host functions and
+  host class instances are opaque;
+- sequence indexes are integers;
+- values are turned into text without calling methods found on them.
+
+What this does **not** cover:
+
+- It is not a resource sandbox. A program can still use unbounded time and
+  memory (large `range()`, string repetition, loops).
+- A plain object injected by the embedder is a dict to the program: all its own
+  entries are visible, and getters on it run. Inject data only.
+- Result dicts can have own keys named `__proto__`. Copy them with spread or
+  `Object.defineProperty`, not `Object.assign`.
+- `@coding-adventures/starlark-interpreter` builds its own VM by default, which
+  does not use these handlers and does not have these guarantees.
+
 ## Dependencies
 
 - `@coding-adventures/virtual-machine` -- The GenericVM framework
+- Tests only: `@coding-adventures/test-bootstrap` and `@coding-adventures/pbt`
 
 ## Development
 
 ```bash
-npm install
-npx vitest run --coverage
+npm ci
+npm test
 ```

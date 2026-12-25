@@ -1,0 +1,28 @@
+## Unreleased: host isolation (CWE-1321, CWE-913)
+
+### Security
+
+- An untrusted program could reach host JavaScript objects. `d.__proto__`
+  followed by `update()` polluted the host's `Object.prototype`, and
+  `"".constructor`, `constructor`, `d["constructor"]`, `[]["constructor"]` and
+  `len["implementation"]` returned host functions. Names, attributes, keys,
+  keyword arguments, sequence indexes and `load()` symbols now resolve only
+  against own entries (`src/isolation.ts`).
+- Printing a built-in or an injected host object no longer shows host source
+  code or fields.
+- `"...".count(5)` no longer loops forever.
+
+### Changed
+
+- A sequence index or slice bound that is not an integer is a `VMTypeError`.
+- Assigning outside a list's bounds is a `VMError` (it used to create a hole or
+  a host property).
+- A dict or function used as a dict key is a `VMTypeError` (unhashable).
+- Built-ins, functions and iterators can no longer be subscripted or iterated.
+- `dict.update()` accepts only a dict.
+- `type(len)` is `"builtin_function_or_method"`, not `"dict"`.
+
+### Added
+
+- `tests/cwe-1321-host-isolation.test.ts`, including a property-based test
+  using `@coding-adventures/pbt` (new dev dependency, in-repo).
