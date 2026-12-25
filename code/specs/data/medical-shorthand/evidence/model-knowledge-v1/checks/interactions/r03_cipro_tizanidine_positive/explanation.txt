@@ -1,0 +1,21 @@
+Argument for finding(Subject, Predicate, Value, Polarity, Certainty, Time):
+  premise finding(patient, demographic, adult, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"demographic\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"adult\"}" @0]
+  premise finding(patient, medication, ciprofloxacin, affirmed, certain, planned)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"medication\",\"subject\":\"patient\",\"time\":\"planned\",\"value\":\"ciprofloxacin\"}" @139]
+  premise finding(patient, medication, tizanidine, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"medication\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"tizanidine\"}" @285]
+Argument for asked(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for uninterpreted(Fragment):
+  abstained: no grounded chain derives this
+Argument for needs_clarification(Subject, Predicate, Value, Polarity, Time):
+  abstained: no grounded chain derives this
+Argument for open_question(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for needs_review(Fragment):
+  abstained: no grounded chain derives this
+Argument for abx_interactions__review_flag(Rule, Drug):
+  abx_interactions__review_flag(r03_cipro_tizanidine, ciprofloxacin)  <= inference [source "abx_interactions:model_draft" trust inferred quote "{\"id\":\"r03_cipro_tizanidine\",\"group\":\"interactions\",\"title\":\"Ciprofloxacin and tizanidine\",\"drug\":\"ciprofloxacin\",\"risks\":[{\"predicate\":\"medication\",\"value\":\"tizanidine\",\"times\":[\"current\"]}],\"claim\":\"Proposed ciprofloxacin in an adult currently receiving tizanidine warrants interaction review for increased tizanidine exposure, hypotension and sedation.\",\"review_focus\":\"Check the current coadministration contraindication and whether the local formulary needs a blocking rather than informational workflow.\",\"exceptions\":\"No automatic medication change is made, and this card does not generalize the interaction to every fluoroquinolone.\",\"source_status\":\"model_draft_unverified\"}" @1405]
+    premise finding(patient, demographic, adult, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"demographic\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"adult\"}" @0]
+    premise finding(patient, medication, ciprofloxacin, affirmed, certain, planned)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"medication\",\"subject\":\"patient\",\"time\":\"planned\",\"value\":\"ciprofloxacin\"}" @139]
+    premise finding(patient, medication, tizanidine, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"medication\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"tizanidine\"}" @285]
+Argument for abx_interactions__hypothetical_review_flag(Rule, Drug):
+  abstained: no grounded chain derives this

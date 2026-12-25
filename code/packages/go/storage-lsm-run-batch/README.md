@@ -13,6 +13,10 @@ without a footer, and removes its exact ID only when RunStore reports a
 `CreateCreated` attempt. A no-effect attempt consumes an ID without unlinking;
 an unknown create outcome never authorizes unlink. Cleanup errors stay in the
 receipt and do not replace the first operation error. Inputs are never removed.
+If an input's `Store.OpenWithReceipt` fails after acquiring a handle and its
+one close attempt is refused, the batch preserves that reader-close evidence
+before sweeping readers opened earlier in the batch. It never retries the
+failed admission handle's close.
 
 A singleton input is materialized as a fresh run, including when that source is
 empty. This keeps the batch result aligned with contiguous multi-pass schedules.

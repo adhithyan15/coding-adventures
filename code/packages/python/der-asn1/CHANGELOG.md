@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_der_asn1.py`).
 - Hardened OBJECT IDENTIFIER values with decoder-only construction and detached
   immutable encodings.
 

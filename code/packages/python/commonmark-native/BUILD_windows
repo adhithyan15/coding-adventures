@@ -1,5 +1,4 @@
-uv venv --quiet --clear
-uv pip install pytest --quiet
+REM # build-tool: deps=python/test-bootstrap
 cargo build --release
 if exist target\release\commonmark_native.dll copy target\release\commonmark_native.dll src\commonmark_native\commonmark_native.pyd
-set PYTHONPATH=src&& .venv\Scripts\python -m pytest tests\ -v
+set PYTHONPATH=src;..\test-bootstrap\src&& python tests\test_commonmark_native.py

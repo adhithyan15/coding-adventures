@@ -708,6 +708,24 @@ image-codec-jpeg       = { path = "../../../packages/rust/image-codec-jpeg" }
     modal containment, scrolling, and focus-ring policy defined by
     [UI82](./UI82-authored-focus-targets.md).
 
+## Generated web interaction acceptance
+
+The generated HTML and Web Component projects share the host-owned Node
+interaction acceptance manifest at
+`code/programs/mosaic/venture-browser/host/web/package.json`. Its supported
+Node engine range is `^20.19.0 || ^22.12.0 || >=24.0.0`, matching the jsdom
+28.1.0 engine contract. Keep jsdom pinned to 28.1.0 and use a jsdom-scoped npm
+override to resolve its declared `parse5` dependency to 8.1.1. The override
+must remain within jsdom's `^8.0.0` dependency range; parse5 versions through
+8.1.0 are affected by GHSA-wp8c-jm64-5g84.
+
+The normal generated-project acceptance flow installs and runs the interaction
+test, then audits both the HTML and Web Component projects at high severity.
+That audit is a release gate: retries may handle service failures, but a
+reported high-severity finding must be fixed in this manifest and verified by
+the generated-project audit. React and Electron project builds do not replace
+these two web-project audit checks.
+
 ## Scope
 
 > **Status note (2026-09-25).** The lists below are Venture v0.1's original

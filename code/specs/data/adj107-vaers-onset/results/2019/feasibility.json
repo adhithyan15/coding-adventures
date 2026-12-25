@@ -1,0 +1,108 @@
+{
+ "dates": {
+  "both_dates": 39937,
+  "onset_date_ambiguous": 1565,
+  "onset_date_available": 40443,
+  "onset_date_quotable": 3887,
+  "vax_date_ambiguous": 1609,
+  "vax_date_available": 44041,
+  "vax_date_quotable": 4980
+ },
+ "duplicate_narratives": {
+  "reports_sharing_a_text": 768,
+  "unique_texts": 50201
+ },
+ "focus_conditions": {
+  "coded": {
+   "anaphylaxis": 149,
+   "guillain_barre": 230,
+   "myocarditis": 25,
+   "pericarditis": 26,
+   "syncope": 938
+  },
+  "with_30plus_word_narrative": {
+   "anaphylaxis": 120,
+   "guillain_barre": 182,
+   "myocarditis": 17,
+   "pericarditis": 21,
+   "syncope": 714
+  }
+ },
+ "interval_words": {
+  "exactly_once": 11414,
+  "present": 16360,
+  "with_both_dates": 14019
+ },
+ "manufacturer_reports": 20278,
+ "narrative_words": {
+  "median": 79.0,
+  "p10": 11,
+  "p90": 234,
+  "share_under_20_words": 0.194
+ },
+ "numdays_matches_dates": "38788/38788",
+ "outcomes": {
+  "DIED": {
+   "flag_Y": 198,
+   "word_in_text": 157
+  },
+  "HOSPITAL": {
+   "flag_Y": 2063,
+   "word_in_text": 894
+  },
+  "RECOVD": {
+   "flag_Y": 15041,
+   "word_in_text": 3991
+  }
+ },
+ "reports": 50742,
+ "symptom_terms": {
+  "coded": 201971,
+  "verbatim_multiple": 23502,
+  "verbatim_once": 30049
+ },
+ "vaccine_types_top": [
+  [
+   "VARZOS",
+   18708
+  ],
+  [
+   "FLU4",
+   4859
+  ],
+  [
+   "PPV",
+   3607
+  ],
+  [
+   "FLU3",
+   2679
+  ],
+  [
+   "PNC13",
+   2587
+  ],
+  [
+   "MMR",
+   2532
+  ],
+  [
+   "TDAP",
+   2486
+  ],
+  [
+   "VARCEL",
+   2388
+  ],
+  [
+   "HPV9",
+   2354
+  ],
+  [
+   "HEPA",
+   2138
+  ]
+ ],
+ "with_narrative": 50742,
+ "year": "2019"
+}

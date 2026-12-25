@@ -37,6 +37,8 @@ export {
   FuzzOptions,
   CrashRecord,
   FuzzReport,
+  FuzzPhaseStats,
+  MAX_RECORDED_CRASHES,
   CorpusSeed,
   minimizeCrashingInput,
   fuzzTarget,

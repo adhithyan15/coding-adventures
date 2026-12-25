@@ -1,0 +1,1 @@
+static a: u4 = 0; static b: u4 = 0; static c: u4 = 0; static d: u4 = 0; static e: u4 = 0; static f: u4 = 0; fn main() -> u8 { let x0: u8 = 255; let x1: u8 = 240; let x2: u8 = 0; let x3: u8 = 15; let x4: u8 = 16; let x5: u8 = 171; a = lo(x0); b = lo(x1); c = lo(x2); d = lo(x3); e = lo(x4); f = lo(x5); return widen(a); }

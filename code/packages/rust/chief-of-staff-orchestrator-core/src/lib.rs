@@ -21,22 +21,24 @@ use chief_of_staff_process_supervisor::{
     ProcessSupervisorConfig, SessionIdSource,
 };
 use chief_of_staff_service_reconciler::{
-    HostSupervisor, ReconcileConfig, ReconcileError, ReconcileReport, ServiceReconciler,
-    SupervisorObservation, SupervisorPhase,
+    FailureBackoff, HostSupervisor, ReconcileConfig, ReconcileError, ReconcileReport,
+    ServiceReconciler, SupervisorObservation, SupervisorPhase,
 };
 use chief_of_staff_service_registry::{
     DesiredState, HostEntry, HostName, HostRegistration, LoadedHost, RegistryError, ServiceRegistry,
 };
 use chief_of_staff_tool_api::PrivilegeTier;
 use chief_of_staff_trust_checker::{
-    ApprovalProvider, TrustChecker, TrustCheckerError, TrustRequestContext, TrustRequestError,
-    TrustResource,
+    ApprovalProvider, TrustChecker, TrustCheckerError, TrustRequestError, TrustResource,
 };
 use coding_adventures_sha256::sha256_hex;
 use coding_adventures_x3dh::IdentityKeyPair;
 use core::fmt::{self, Display, Formatter};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use storage_core::StorageBackend;
+
+/// Named by the wiring-authorizer traits, so whoever implements one can name it.
+pub use chief_of_staff_trust_checker::TrustRequestContext;
 
 /// Exact channel-topology mutation presented to a trust-checking adapter.
 #[derive(Clone, Copy, Debug)]
@@ -555,6 +557,9 @@ pub struct OrchestratorCore<S, A> {
     authorizer: A,
     clock: Arc<dyn MonotonicClock>,
     last_reconcile_ns: Option<u64>,
+    /// Which hosts keep failing (D18R R2c). Behind a lock only because some
+    /// operator actions, which must clear it, take `&self`.
+    backoff: Mutex<FailureBackoff>,
 }
 
 impl<S, A> OrchestratorCore<S, A> {
@@ -573,7 +578,14 @@ impl<S, A> OrchestratorCore<S, A> {
             authorizer,
             clock,
             last_reconcile_ns: None,
+            backoff: Mutex::new(FailureBackoff::default()),
         }
+    }
+
+    /// The backoff state. A poisoned lock is recovered: the worst a
+    /// half-updated map can do is attempt a host sooner or later than planned.
+    fn backoff(&self) -> std::sync::MutexGuard<'_, FailureBackoff> {
+        self.backoff.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Return the time of the last successful reconciliation tick.
@@ -598,6 +610,8 @@ where
         registration: HostRegistration,
         desired_state: DesiredState,
     ) -> Result<LoadedHost, OrchestratorCoreError<S::Error, A::Error>> {
+        // An operator touching a host asks for it to be looked at now.
+        self.backoff().forget(registration.host_name());
         ServiceRegistry::new(self.backend.as_ref())
             .register(&HostEntry::registered(registration, desired_state))
             .map_err(OrchestratorCoreError::Registry)
@@ -626,6 +640,9 @@ where
         host_name: &HostName,
         desired_state: DesiredState,
     ) -> Result<LoadedHost, OrchestratorCoreError<S::Error, A::Error>> {
+        // Before the early return: re-asserting the current state is still an
+        // operator asking for it to happen.
+        self.backoff().forget(host_name);
         let registry = ServiceRegistry::new(self.backend.as_ref());
         let loaded = registry
             .load(host_name)
@@ -654,6 +671,7 @@ where
         desired_state: DesiredState,
     ) -> Result<LoadedHost, OrchestratorCoreError<S::Error, A::Error>> {
         let host_name = registration.host_name().clone();
+        self.backoff().forget(&host_name);
         let registry = ServiceRegistry::new(self.backend.as_ref());
         let loaded = registry
             .load(&host_name)
@@ -689,8 +707,27 @@ where
     }
 
     /// Sample time once and perform one stable-order bounded reconciliation tick.
+    ///
+    /// This is the operator's tick: it attempts every host, and forgets what
+    /// backoff had learned.
     pub fn reconcile_once(
         &mut self,
+    ) -> Result<ReconcileReport, OrchestratorCoreError<S::Error, A::Error>> {
+        self.backoff().clear();
+        self.tick(false)
+    }
+
+    /// The daemon scheduler's tick: like [`Self::reconcile_once`], but a host
+    /// that keeps failing is backed off (D18R R2c).
+    pub fn reconcile_scheduled(
+        &mut self,
+    ) -> Result<ReconcileReport, OrchestratorCoreError<S::Error, A::Error>> {
+        self.tick(true)
+    }
+
+    fn tick(
+        &mut self,
+        scheduled: bool,
     ) -> Result<ReconcileReport, OrchestratorCoreError<S::Error, A::Error>> {
         let now_ns = self.clock.now_ns();
         if self
@@ -699,11 +736,20 @@ where
         {
             return Err(OrchestratorCoreError::ClockRegressed);
         }
-        let report = ServiceReconciler::new(
+        let reconciler = ServiceReconciler::new(
             ServiceRegistry::new(self.backend.as_ref()),
             self.reconcile_config,
-        )
-        .reconcile_all(&mut self.supervisor, now_ns)
+        );
+        // Borrow the field, not `self`: the walk also needs the supervisor.
+        let backoff = self
+            .backoff
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner);
+        let report = if scheduled {
+            reconciler.reconcile_due(&mut self.supervisor, now_ns, backoff)
+        } else {
+            reconciler.reconcile_all(&mut self.supervisor, now_ns)
+        }
         .map_err(OrchestratorCoreError::Reconciliation)?;
         self.last_reconcile_ns = Some(now_ns);
         Ok(report)
@@ -738,6 +784,7 @@ where
         &mut self,
         host_name: &HostName,
     ) -> Result<(), OrchestratorCoreError<S::Error, A::Error>> {
+        self.backoff().forget(host_name);
         let registry = ServiceRegistry::new(self.backend.as_ref());
         let loaded = registry
             .load(host_name)
@@ -827,6 +874,7 @@ where
         self.authorizer
             .authorize_pipeline(context, PipelineWiringRequest::Wire(binding))
             .map_err(OrchestratorCoreError::PipelineAuthorization)?;
+        self.backoff().forget(binding.registration().host_name());
         PipelineBindingStore::new(self.backend.as_ref())
             .wire(binding)
             .map_err(OrchestratorCoreError::Pipeline)
@@ -850,6 +898,7 @@ where
         context: &TrustRequestContext,
         host_name: &HostName,
     ) -> Result<Option<HostPipelineBinding>, OrchestratorCoreError<S::Error, A::Error>> {
+        self.backoff().forget(host_name);
         let store = PipelineBindingStore::new(self.backend.as_ref());
         let Some(loaded) = store
             .load(host_name)
@@ -1509,6 +1558,63 @@ mod tests {
                 .package_hash(),
             &[2; 32]
         );
+    }
+
+    /// A core whose one registered host always fails to inspect, already driven
+    /// far enough that the next scheduled tick skips it.
+    fn backed_off_core() -> (
+        OrchestratorCore<FakeSupervisor, FakeAuthorizer>,
+        Arc<Mutex<SupervisorState>>,
+    ) {
+        let supervisor = FakeSupervisor::default();
+        let state = Arc::clone(&supervisor.0);
+        state
+            .lock()
+            .expect("supervisor mutex poisoned")
+            .fail_inspect = true;
+        let mut core = core(
+            Arc::new(InMemoryStorageBackend::new()),
+            supervisor,
+            FakeAuthorizer::allowing(Arc::new(Mutex::new(Vec::new()))),
+            Arc::new(TestClock::new(1_000..1_100)),
+        );
+        core.register_host(registration("agent-host", 1), DesiredState::Running)
+            .expect("register host");
+        for _ in 0..3 {
+            let report = core.reconcile_scheduled().expect("failing tick");
+            assert_eq!(report.outcomes()[0].action(), ReconcileAction::Failed);
+        }
+        (core, state)
+    }
+
+    #[test]
+    fn scheduled_reconciliation_backs_off_a_failing_host() {
+        let (mut core, _state) = backed_off_core();
+        let report = core.reconcile_scheduled().expect("backed-off tick");
+        assert!(report.outcomes().is_empty());
+        assert_eq!(report.backed_off(), [name("agent-host")]);
+    }
+
+    #[test]
+    fn an_operator_desired_state_change_is_not_delayed_by_backoff() {
+        for desired in [DesiredState::Stopped, DesiredState::Running] {
+            let (mut core, _state) = backed_off_core();
+            core.set_desired_state(&name("agent-host"), desired)
+                .expect("operator action");
+            let report = core.reconcile_scheduled().expect("tick after action");
+            assert!(report.backed_off().is_empty());
+            assert_eq!(report.outcomes().len(), 1);
+        }
+    }
+
+    #[test]
+    fn an_operator_reconcile_attempts_every_host_and_forgets_backoff() {
+        let (mut core, _state) = backed_off_core();
+        let report = core.reconcile_once().expect("operator tick");
+        assert_eq!(report.outcomes().len(), 1);
+        assert!(report.backed_off().is_empty());
+        let report = core.reconcile_scheduled().expect("next scheduled tick");
+        assert!(report.backed_off().is_empty());
     }
 
     #[test]

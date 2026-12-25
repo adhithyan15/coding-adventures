@@ -7,6 +7,15 @@ from the same directory. `Discover` returns this detached catalog without
 opening WAL or table files; `Recover` then reuses it to replay WAL files.
 Errors stop the pass at the first refusing stage, and no partial result escapes.
 
+`DiscoverBounded` provides a streaming alternative when the directory view can
+open an owned positive-batch stream. It takes `fs.FS` for CURRENT and the held
+manifest, plus `storageboundeddirectorylisting.OpenFunc` for the listing over
+that same stable directory. Manifest recovery completes before the opener is
+called. `Collect` applies `maxEntries`, closes the stream, and returns sorted,
+detached names; table and WAL catalogs and the returned names all use that one
+snapshot. The cap bounds entry count, while the caller remains responsible for
+bounding each name's byte length and keeping both views stable.
+
 The directory remains owned by the caller. Keep its file views stable for the
 whole call. Directory entry names are used as supplied; entry types are ignored
 because the table and WAL openers validate the held file objects themselves.
@@ -16,6 +25,19 @@ discovery, err := storageleveldbdirectoryrecovery.Discover(
     directory,
     "leveldb.BytewiseComparator",
     manifestLimits,
+)
+```
+
+For a streaming listing, use `DiscoverBounded` and supply the same directory
+identity through both arguments:
+
+```go
+discovery, names, err := storageleveldbdirectoryrecovery.DiscoverBounded(
+    directory,
+    "leveldb.BytewiseComparator",
+    manifestLimits,
+    openDirectoryStream,
+    4096,
 )
 ```
 

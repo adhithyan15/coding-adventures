@@ -834,6 +834,23 @@ impl Compiler {
         out: &mut Vec<IIRInstr>,
     ) -> Result<String, CompileError> {
         // primary is one of: INT_LIT | HEX_LIT | NAME | call_expr | "(" expr ")" | …
+        // `true` / `false` (NIB00 N1, S8 / #21479).  They are `bool` primaries, so
+        // they materialise as a `bool`-typed `const` with a boolean immediate
+        // (`Operand::Bool`), the same type a comparison's destination carries.
+        // The immediate must be a boolean, not the integer 1 or 0: the VM's `==`
+        // compares tagged values, so `(x > y) == true` is false for a `Bool`
+        // result against an `Int(1)` literal.
+        // This used to fall through to the `primary: primary` error below, because
+        // `parse_literal` only knows the integer token kinds.
+        if let Some(value) = parse_bool_literal(node) {
+            let v = self.fresh_var();
+            self.emit_to(
+                out,
+                IIRInstr::new("const", Some(v.clone()), vec![Operand::Bool(value)], "bool"),
+            );
+            return Ok(v);
+        }
+
         if let Some(value) = parse_literal(node) {
             let v = self.fresh_var();
             // An integer literal materialises as `i64` (the machine-word convention
@@ -963,6 +980,22 @@ impl Compiler {
             }
         }
 
+        // Case 0 (NIB00 N17, 14a): the four conversion built-ins.  They are
+        // total and pure, and they are NOT calls: each is lowered in place to
+        // the existing IIR ops `and`/`shr`/`mov`, so no helper function and no `call`
+        // edge exists for them (N10, N12).  The type checker has already
+        // refused a wrong arity or argument type, so a mismatch here can only
+        // come from compiling an unchecked tree.
+        if let Some(builtin) = nib_builtin(&fn_name) {
+            let [arg] = arg_slots.as_slice() else {
+                return Err(CompileError::Unsupported(format!(
+                    "{fn_name}() takes exactly 1 argument, got {}",
+                    arg_slots.len(),
+                )));
+            };
+            return Ok(self.lower_nib_builtin(builtin, arg.clone(), out));
+        }
+
         // Case 1: `print(x)` → `call_builtin "print_i64", x`.
         if fn_name == "print" {
             if arg_slots.len() != 1 {
@@ -1008,6 +1041,72 @@ impl Compiler {
             IIRInstr::new("call", Some(dest.clone()), srcs, &result_ty),
         );
         Ok(dest)
+    }
+
+    /// Lower one NIB00 N17 conversion built-in applied to the value in `arg`.
+    ///
+    /// Every Nib integer lives in an `i64` IIR slot; the narrow width is a
+    /// *mask hint* on the op that produces the value (LANG-FULL E2).  So a
+    /// conversion between widths is a mask or a shift, never a call:
+    ///
+    /// ```text
+    /// lo(x)     u8 -> u4    c = const 0xF ; r = and x, c   : u4   (x mod 16)
+    /// hi(x)     u8 -> u4    c = const 4   ; r = shr x, c   : u8   (x div 16)
+    /// widen(x)  u4 -> u8    r = mov x                      : i64  (zero-extend)
+    /// digit(x)  bcd -> u4   r = mov x                      : i64  (same 0..9)
+    /// ```
+    ///
+    /// * `lo` masks with the `u4` hint, so the result is exactly `x & 0xF` on
+    ///   every backend, whatever the backend does with the high bits.
+    /// * `hi` carries the **`u8`** hint, the width of its *operand*: a logical
+    ///   right shift of an 8-bit value by 4 is already in `0..=15`, and an
+    ///   unsigned hint makes the RV32 backend pick a logical (not arithmetic)
+    ///   shift.  Hinting `u4` would also be correct for the result but would
+    ///   let a backend that narrows operands to the hint width truncate `x`
+    ///   to its low nibble before shifting.
+    /// * `widen` and `digit` change only the *type*, never the integer: a
+    ///   `u4` slot is already a masked non-negative value, and a conforming
+    ///   `bcd` slot holds 0..9, so zero-extension to `u8` and reading a
+    ///   `bcd` digit as a `u4` are both the same bits.  (A `bcd` value
+    ///   produced by `+` or `+?` is not decimal-adjusted, #21473; `digit`
+    ///   inherits that and adds no mask.)  A `mov` keeps the result in its own slot, exactly
+    ///   as `let` does.
+    fn lower_nib_builtin(
+        &mut self,
+        builtin: NibBuiltin,
+        arg: String,
+        out: &mut Vec<IIRInstr>,
+    ) -> String {
+        let dest = self.fresh_var();
+        match builtin {
+            NibBuiltin::Lo | NibBuiltin::Hi => {
+                let (op, operand, hint) = match builtin {
+                    NibBuiltin::Lo => ("and", 0xF, "u4"),
+                    _ => ("shr", 4, "u8"),
+                };
+                let c = self.fresh_var();
+                self.emit_to(
+                    out,
+                    IIRInstr::new("const", Some(c.clone()), vec![Operand::Int(operand)], "i64"),
+                );
+                self.emit_to(
+                    out,
+                    IIRInstr::new(
+                        op,
+                        Some(dest.clone()),
+                        vec![Operand::Var(arg), Operand::Var(c)],
+                        hint,
+                    ),
+                );
+            }
+            NibBuiltin::Widen | NibBuiltin::Digit => {
+                self.emit_to(
+                    out,
+                    IIRInstr::new("mov", Some(dest.clone()), vec![Operand::Var(arg)], "i64"),
+                );
+            }
+        }
+        dest
     }
 
     /// Compile a short-circuiting `&&` (`is_and = true`) or `||` chain (LANG-FULL N4).
@@ -1778,6 +1877,18 @@ fn fold_const_primary(
     fold_single_const_child(node, consts, declared)
 }
 
+/// The value of a `true` / `false` primary, or `None` for any other
+/// primary.  Only a keyword token that is a *direct* child of `primary` counts,
+/// so `(true)` (a parenthesised `expr` child) is reached through the
+/// parenthesis path instead.
+fn parse_bool_literal(node: &GrammarASTNode) -> Option<bool> {
+    node.children.iter().find_map(|child| match child {
+        ASTNodeOrToken::Token(token) if token.value == "true" => Some(true),
+        ASTNodeOrToken::Token(token) if token.value == "false" => Some(false),
+        _ => None,
+    })
+}
+
 fn parse_const_literal(node: &GrammarASTNode) -> Option<i64> {
     for child in &node.children {
         if let ASTNodeOrToken::Token(token) = child {
@@ -1996,6 +2107,32 @@ fn parse_literal(node: &GrammarASTNode) -> Option<i64> {
         }
     }
     None
+}
+
+/// The four NIB00 N17 conversion built-ins (decision 14a).  The names are
+/// case-sensitive and cannot be declared by a program (the type checker
+/// refuses them as `nib.E11-duplicate-global` / `nib.E12-duplicate-local`),
+/// so a call to one of them is always the built-in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NibBuiltin {
+    /// `lo(u8) -> u4`: the low nibble.
+    Lo,
+    /// `hi(u8) -> u4`: the high nibble.
+    Hi,
+    /// `widen(u4) -> u8`: zero-extension.
+    Widen,
+    /// `digit(bcd) -> u4`: the bcd digit as a nibble.
+    Digit,
+}
+
+fn nib_builtin(name: &str) -> Option<NibBuiltin> {
+    match name {
+        "lo" => Some(NibBuiltin::Lo),
+        "hi" => Some(NibBuiltin::Hi),
+        "widen" => Some(NibBuiltin::Widen),
+        "digit" => Some(NibBuiltin::Digit),
+        _ => None,
+    }
 }
 
 fn lookup_node_type<'a>(
@@ -3206,6 +3343,27 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    /// #21479: `true` / `false` lower to a `bool`-typed `const` holding `Operand::Bool` instead
+    /// of failing with `primary: primary`.
+    #[test]
+    fn bool_literals_lower_to_bool_consts() {
+        for (src, want) in [
+            ("fn main() -> u8 { if true { return 1; } return 0; }", true),
+            (
+                "fn main() -> u8 { let b: bool = false; if b { return 1; } return 0; }",
+                false,
+            ),
+        ] {
+            let m = compile_source(src, "test").unwrap_or_else(|e| panic!("{src}: {e}"));
+            assert!(
+                m.functions[0].instructions.iter().any(|i| i.op == "const"
+                    && i.type_hint == "bool"
+                    && i.srcs == vec![Operand::Bool(want)]),
+                "{src}: expected a bool const {want}"
+            );
+        }
     }
 
     #[test]

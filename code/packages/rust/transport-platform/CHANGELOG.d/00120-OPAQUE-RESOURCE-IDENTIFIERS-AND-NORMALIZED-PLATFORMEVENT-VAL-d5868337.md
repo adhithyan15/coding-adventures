@@ -1,0 +1,1 @@
+- opaque resource identifiers and normalized `PlatformEvent` values

@@ -37,7 +37,7 @@ func TestTrackedArtifacts_CleanRepositoryPasses(t *testing.T) {
 	root := newGitRepo(t)
 	trackFile(t, root, "code/packages/typescript/example/package.json")
 
-	if err := ValidateNoTrackedNodeModules(root); err != nil {
+	if err := ValidateNoTrackedNodeModules(hostGit(t, root), root); err != nil {
 		t.Fatalf("expected pass, got: %v", err)
 	}
 }
@@ -46,7 +46,7 @@ func TestTrackedArtifacts_TrackedNodeModulesFails(t *testing.T) {
 	root := newGitRepo(t)
 	trackFile(t, root, "code/packages/typescript/example/node_modules/dependency/index.js")
 
-	err := ValidateNoTrackedNodeModules(root)
+	err := ValidateNoTrackedNodeModules(hostGit(t, root), root)
 	if err == nil {
 		t.Fatal("expected tracked node_modules content to fail validation, got nil")
 	}
@@ -60,13 +60,14 @@ func TestTrackedArtifacts_OnlyExactPathComponentFails(t *testing.T) {
 	trackFile(t, root, "docs/node_modules_notes.md")
 	trackFile(t, root, "code/packages/typescript/node_modules-helper/index.ts")
 
-	if err := ValidateNoTrackedNodeModules(root); err != nil {
+	if err := ValidateNoTrackedNodeModules(hostGit(t, root), root); err != nil {
 		t.Fatalf("similar names must not be rejected: %v", err)
 	}
 }
 
 func TestTrackedArtifacts_NonRepositoryFailsClosed(t *testing.T) {
-	err := ValidateNoTrackedNodeModules(t.TempDir())
+	notRepo := t.TempDir()
+	err := ValidateNoTrackedNodeModules(hostGit(t, notRepo), notRepo)
 	if err == nil {
 		t.Fatal("expected git inspection failure, got nil")
 	}

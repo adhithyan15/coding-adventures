@@ -1,5 +1,32 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- `` `${ `` followed by n `}` no longer lexes in O(n²) time in es2025 (#21923).
+  The embedded es2025 transitions table now carries `on RBRACE in template ->
+  set-mode div` and `on RBRACE in template_div -> set-mode div`, so a `}` that
+  is neither TEMPLATE_MIDDLE nor TEMPLATE_TAIL (an unterminated template) leaves
+  the template modes instead of retrying both forward scans at every later
+  `}`. 8,000 braces took 1.25 s before and 3 ms after; 100,000 take about
+  45 ms. Valid templates lex as before.
+- Only the `Transitions` field of `tokenGrammarES2025` is regenerated, by
+  splicing in that field from `grammar-tools compile-tokens --force` output.
+  A full regeneration is not possible yet: today's es2015–es2025 `.tokens`
+  use `\u2028`/`\u2029` escapes, which Go's `regexp` rejects (the generator
+  refuses them without `--force`). The regenerated table also adds `BIGINT`
+  to the value-producing rule and refreshes line numbers, as the source has
+  them. es2015–es2024 embed no lexer modes, so they never reach the template
+  modes and are unaffected.
+
+### Added
+
+- Regression tests: the mode after a bare RBRACE (a `/x/` after it must lex as
+  SLASH NAME SLASH, not REGEX), a valid-template positive control, and
+  `` `${ `` + 100,000 `}` in every edition with a 20,000-brace probe (2 s
+  bound) and a 10 s bound.
+
 ## [0.3.0] - 2026-07-13
 
 ### Changed

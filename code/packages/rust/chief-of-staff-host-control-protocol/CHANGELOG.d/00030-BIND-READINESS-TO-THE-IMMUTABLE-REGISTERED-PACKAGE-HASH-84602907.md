@@ -1,0 +1,1 @@
+- Bind readiness to the immutable registered package hash.

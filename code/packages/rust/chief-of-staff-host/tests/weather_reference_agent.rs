@@ -71,7 +71,10 @@ use chief_of_staff_host_control_protocol::{
 use chief_of_staff_host_runtime::{
     verify_agent_package, PackageKeyType, PackageKeyring, TrustedPackageKey,
 };
-use chief_of_staff_net_fetch::{read_limited, FetchError, Limits, NetFetch, Resolver, Transport};
+use chief_of_staff_net_fetch::{
+    read_limited, Deadline, FetchError, Limits, MonotonicClock as FetchMonotonicClock, NetFetch,
+    Resolver, Transport,
+};
 use chief_of_staff_pipeline_bindings::{HostPipelineBinding, PipelineBindingStore, PipelineId};
 use chief_of_staff_process_supervisor::{
     DurableHostLaunchBindings, HostProgram, MonotonicClock, ProcessHostSupervisor,
@@ -166,6 +169,15 @@ impl Resolver for PublicResolver {
 #[derive(Clone, Default)]
 struct Wire(Arc<Mutex<Vec<(String, SocketAddr, String)>>>);
 
+/// Real elapsed time: `net.fetch` ships no clock, so the test brings one.
+struct FetchClock(std::time::Instant);
+
+impl FetchMonotonicClock for FetchClock {
+    fn now(&self) -> std::time::Duration {
+        self.0.elapsed()
+    }
+}
+
 impl Transport for Wire {
     fn exchange(
         &self,
@@ -173,6 +185,7 @@ impl Transport for Wire {
         address: SocketAddr,
         request: &[u8],
         limits: &Limits,
+        _deadline: &Deadline,
     ) -> Result<Zeroizing<Vec<u8>>, FetchError> {
         self.0.lock().unwrap().push((
             server_name.to_string(),
@@ -541,7 +554,11 @@ ollama_models = [
         &config,
         &home.0,
         Arc::clone(&backend),
-        NetFetch::new(PublicResolver, wire.clone()),
+        NetFetch::new(
+            PublicResolver,
+            wire.clone(),
+            Arc::new(FetchClock(std::time::Instant::now())),
+        ),
     )
     .unwrap();
     // The brokers, composed exactly as the daemon composes them.

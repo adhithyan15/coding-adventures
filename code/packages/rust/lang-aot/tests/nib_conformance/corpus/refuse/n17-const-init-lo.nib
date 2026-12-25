@@ -1,0 +1,1 @@
+const K: u4 = lo(0xAB); fn main() -> u8 { return 0; }

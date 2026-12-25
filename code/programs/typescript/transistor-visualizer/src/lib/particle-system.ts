@@ -62,6 +62,15 @@ export interface ParticleConfig {
   color: string;
 }
 
+/**
+ * Narrow randomness port: returns a number in [0, 1), like `Math.random`.
+ *
+ * The engine never reaches for ambient randomness itself. The React hook
+ * (the application boundary) passes `Math.random`; tests pass a seeded or
+ * constant source so every run is deterministic.
+ */
+export type RandomSource = () => number;
+
 /** Public interface for interacting with the particle system. */
 export interface ParticleSystem {
   /** Advance the simulation by one tick. */
@@ -81,10 +90,15 @@ export interface ParticleSystem {
 /**
  * Create a new particle system with the given configuration.
  *
+ * `random` supplies every random draw (spawn position, lifetime, drift).
+ *
  * The returned object is a closure over the internal state — no class needed.
  * This keeps the API simple and makes the system easy to test.
  */
-export function createParticleSystem(initialConfig: ParticleConfig): ParticleSystem {
+export function createParticleSystem(
+  initialConfig: ParticleConfig,
+  random: RandomSource,
+): ParticleSystem {
   let config = { ...initialConfig };
   let particles: Particle[] = [];
   let nextId = 0;
@@ -142,13 +156,13 @@ export function createParticleSystem(initialConfig: ParticleConfig): ParticleSys
     const { spawnRegion } = config;
     return {
       id: nextId++,
-      x: spawnRegion.x + Math.random() * spawnRegion.width,
-      y: spawnRegion.y + Math.random() * spawnRegion.height,
+      x: spawnRegion.x + random() * spawnRegion.width,
+      y: spawnRegion.y + random() * spawnRegion.height,
       vx: 0,
       vy: 0,
       opacity: 0,
       age: 0,
-      maxAge: 60 + Math.random() * 40, // 60-100 ticks of life
+      maxAge: 60 + random() * 40, // 60-100 ticks of life
     };
   }
 
@@ -183,8 +197,8 @@ export function createParticleSystem(initialConfig: ParticleConfig): ParticleSys
 
         // Add Brownian jitter for visual realism — electrons don't move
         // in perfectly straight lines through a semiconductor lattice
-        p.vx += (Math.random() - 0.5);
-        p.vy += (Math.random() - 0.5);
+        p.vx += (random() - 0.5);
+        p.vy += (random() - 0.5);
 
         // Apply velocity
         p.x += p.vx;

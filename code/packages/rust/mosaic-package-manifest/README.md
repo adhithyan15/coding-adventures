@@ -67,12 +67,12 @@ assert_eq!(pkg.kernel.version, "1");
 
 | Field                    | Rule                                                         |
 |--------------------------|--------------------------------------------------------------|
-| `package.name`           | `^[a-z][a-z0-9]*(-[a-z][a-z0-9]*)*$` (kebab-case)            |
+| `package.name`           | `^[a-z][a-z0-9]*(-[a-z][a-z0-9]*)*$` (kebab-case), at most `MAX_PACKAGE_NAME_BYTES` (214) |
 | `package.version`        | strict SemVer 2.0.0, no build metadata (`Version::parse`)     |
 | `package.description`    | non-empty string                                              |
 | `package.license`        | non-empty string (SPDX id recommended)                        |
 | `components.exports[]`   | `^[A-Z][a-zA-Z0-9]*$` (PascalCase)                            |
-| `dependencies.<name>`    | name = kebab-case, value = `X.Y.Z` (caret) or `=X.Y.Z` (exact) |
+| `dependencies.<name>`    | name = kebab-case, at most 214 bytes; value = `X.Y.Z` (caret) or `=X.Y.Z` (exact) |
 | `styles.token_palette`    | optional portable package-relative path ending in `.json`      |
 | `app.initial-window-*`    | optional paired integers from 1 through 2,147,483,647 logical pixels |
 | `host_assets.files[]`    | optional `{ backend, source, target }` strings                 |

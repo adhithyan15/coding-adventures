@@ -25,8 +25,8 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+from collections.abc import Callable
 
-import pytest
 from coding_adventures_document_ast import (
     AutolinkNode,
     BlockquoteNode,
@@ -52,6 +52,14 @@ from coding_adventures_document_ast import (
     TaskItemNode,
     TextNode,
     ThematicBreakNode,
+)
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    expect,
+    run_main,
 )
 
 from coding_adventures_document_ast_sanitizer import (
@@ -1089,8 +1097,11 @@ class TestSanitizationPolicyDefaults:
 
     def test_frozen_policy_cannot_be_mutated(self):
         p = SanitizationPolicy()
-        with pytest.raises(dataclasses.FrozenInstanceError):
+
+        def _mutate() -> None:
             p.drop_links = True  # type: ignore[misc]
+
+        expect(_mutate).to_raise(dataclasses.FrozenInstanceError)
 
     def test_custom_policy_via_constructor(self):
         p = SanitizationPolicy(
@@ -1146,3 +1157,63 @@ class TestGfmNodes:
             policy,
         )
         assert result["children"] == []
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Register all document-ast-sanitizer tests into a deterministic TAP v14 Suite."""
+    suite = Suite()
+    test_classes: tuple[type[object], ...] = (
+        TestStripControlChars,
+        TestExtractScheme,
+        TestIsSchemeAllowed,
+        TestDocumentNode,
+        TestHeadingClamping,
+        TestRawBlockNode,
+        TestRawInlineNode,
+        TestLinkNode,
+        TestImageNode,
+        TestAutolinkNode,
+        TestCodeHandling,
+        TestBlockquoteNode,
+        TestListNode,
+        TestThematicBreakNode,
+        TestBreakNodes,
+        TestEmphasisStrong,
+        TestEmptyChildrenCleanup,
+        TestImmutability,
+        TestNamedPresets,
+        TestXSSVectors,
+        TestSanitizationPolicyDefaults,
+        TestGfmNodes,
+    )
+    for cls in test_classes:
+        cls_name = cls.__name__
+        for name in sorted(dir(cls)):
+            if not name.startswith("test_"):
+                continue
+
+            def _make_fn(
+                _cls: type[object] = cls, _name: str = name
+            ) -> Callable[[], None]:
+                def _call() -> None:
+                    getattr(_cls(), _name)()
+
+                return _call
+
+            suite.add(f"document_ast_sanitizer/{cls_name}/{name}", _wrap(_make_fn()))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

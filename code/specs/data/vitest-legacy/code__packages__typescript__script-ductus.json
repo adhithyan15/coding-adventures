@@ -1,0 +1,8 @@
+{
+  "manifest": "code/packages/typescript/script-ductus/package.json",
+  "legacy_names": [
+    "@vitest/coverage-v8",
+    "jsdom",
+    "vitest"
+  ]
+}

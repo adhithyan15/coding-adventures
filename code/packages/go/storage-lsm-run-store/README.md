@@ -10,6 +10,22 @@ its output, then remove the prior pass by exact store ID. A run is not trusted
 just because its reader opened: the advertised extent must match the sealed
 receipt, and `RunReader` must reach EOF with the same verified receipt.
 
+Copies of a constructed `Store` share its run ownership, ID high-water mark,
+quotas, readers, and close state. `Writer` and `RunReader` keep the owner state
+that issued them, even if the caller later assigns a different Store value to
+the original wrapper. A zero-value Store has no shared owner; copying it before
+Close leaves independent zero-value wrappers. Calls through every alias must
+remain serialized and non-overlapping, including Backend callbacks; callback
+reentry is unsupported. Store operations are not safe for concurrent use.
+
+`OpenWithReceipt` is the diagnostic form of `Open`. It reports whether the
+backend supplied a handle and whether failed admission attempted to close it,
+including the exact close error. A close refusal does not claim that the
+handle was released. The method returns the same primary admission error as
+`Open`; `Open` remains available with its original signature. Batch execution
+records a failed admission close refusal before it sweeps already-open
+readers, without retrying the failed handle's close.
+
 `Begin` reserves a new monotonic ID and the full configured maximum run size
 before asking the backend to create. The backend classifies namespace outcomes
 as `CreateCreated`, `CreateNoEffect`, or `CreateUnknown`. Only a confirmed
@@ -42,7 +58,9 @@ the same rule. `Finish` returns that primary error, otherwise its close error.
 order; previously returned append errors do not replace close failures.
 
 All limits are caller-supplied: attempt count also bounds retained ID metadata,
-live run count bounds retained catalog entries, reader count bounds open
-descriptors, and aggregate bytes include the conservative reservation for any
-partial or uncertain run. The backend remains borrowed and must stay usable
-through explicit cleanup.
+live run count bounds retained catalog entries, reader count bounds
+Store-registered reader handles, and aggregate bytes include the conservative
+reservation for any partial or uncertain run. A failed admission close refusal
+has no Store reader slot, and its physical backend handle state remains
+uncertain outside that logical count. The backend remains borrowed and must
+stay usable through explicit cleanup.

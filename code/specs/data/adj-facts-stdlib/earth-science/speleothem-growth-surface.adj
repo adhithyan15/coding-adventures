@@ -86,12 +86,14 @@
 table speleothem_growth_surface {
     columns speleothem, surface
 
-    row (stalactite, cave_ceiling)
-    row (stalagmite, cave_floor)
+    row (stalactite, cave_ceiling) {
+        source "Stalactites are the most common and most familiar of all speleothems; they resemble icicles or carrots hanging from cave ceilings."
+    }
+    row (stalagmite, cave_floor) {
+        source "Stalagmites are convex floor deposits built up by water dripping from an overhead stalactite or from the cave ceiling."
+    }
 
     source "Stalactites are the most common and most familiar of all speleothems; they resemble icicles or carrots hanging from cave ceilings."
     locator "https://www.nps.gov/subjects/caves/speleothems.htm"
     trust authoritative
-
-    cites "Stalagmites are convex floor deposits built up by water dripping from an overhead stalactite or from the cave ceiling." locator "https://www.nps.gov/subjects/caves/speleothems.htm"
 }

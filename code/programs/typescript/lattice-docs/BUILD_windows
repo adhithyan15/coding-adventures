@@ -1,0 +1,15 @@
+npm ci --prefix ../../../packages/typescript/test-bootstrap --silent
+npm run build --prefix ../../../packages/typescript/test-bootstrap
+cd ..\..\..\packages\typescript\directed-graph && call npm ci
+cd ..\..\..\packages\typescript\cli-builder && call npm ci
+cd ..\..\..\packages\typescript\grammar-tools && call npm ci
+cd ..\..\..\packages\typescript\lexer && call npm ci
+cd ..\..\..\packages\typescript\state-machine && call npm ci
+cd ..\..\..\packages\typescript\parser && call npm ci
+cd ..\..\..\packages\typescript\lattice-lexer && call npm ci
+cd ..\..\..\packages\typescript\lattice-ast-to-css && call npm ci
+cd ..\..\..\packages\typescript\lattice-parser && call npm ci
+cd ..\..\..\packages\typescript\lattice-transpiler && call npm ci
+call npm ci
+call npm test
+call npm run build

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/venture-browser-visual-fixtures",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "*",
+      "justification": "write_pngs writes the six golden capture PNGs (initial/image/scrolled, full + structural) to the caller-named output directory."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "*",
+      "justification": "write_pngs creates the caller-named output directory (create_dir_all) before writing the captures."
+    }
+  ],
+  "justification": "Visual-fixture capture library: page capture and PNG encoding over caller-provided pages. No filesystem reads, no network, process, environment, clock, randomness, thread, FFI, stdin, or stdout access. Tests-only I/O is not declared."
+}

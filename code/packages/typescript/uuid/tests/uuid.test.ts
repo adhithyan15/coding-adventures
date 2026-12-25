@@ -6,7 +6,7 @@
  *
  * RFC test vectors from RFC 4122 Appendix B and online UUID calculators.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   VERSION,
   UUID,

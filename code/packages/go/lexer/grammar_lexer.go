@@ -32,6 +32,7 @@ package lexer
 import (
 	"fmt"
 	"strings"
+	"sync/atomic"
 
 	grammartools "github.com/adhithyan15/coding-adventures/code/packages/go/grammar-tools"
 )
@@ -171,7 +172,7 @@ func (ctx *LexerContext) PopGroup() {
 func (ctx *LexerContext) ActiveGroup() string {
 	result, _ := StartNew[string]("lexer.ActiveGroup", "",
 		func(op *Operation[string], rf *ResultFactory[string]) *OperationResult[string] {
-			return rf.Generate(true, false, ctx.lexer.groupStack[len(ctx.lexer.groupStack)-1])
+			return rf.Generate(true, false, ctx.lexer.modes.mode)
 		}).GetResult()
 	return result
 }
@@ -183,7 +184,7 @@ func (ctx *LexerContext) ActiveGroup() string {
 func (ctx *LexerContext) GroupStackDepth() int {
 	result, _ := StartNew[int]("lexer.GroupStackDepth", 0,
 		func(op *Operation[int], rf *ResultFactory[int]) *OperationResult[int] {
-			return rf.Generate(true, false, len(ctx.lexer.groupStack))
+			return rf.Generate(true, false, ctx.lexer.modes.depth)
 		}).GetResult()
 	return result
 }
@@ -341,6 +342,9 @@ type GrammarLexer struct {
 	// c is the shared, immutable compiled grammar.
 	c *Compiled
 
+	// claimed records that a parser took this lexer for its own (Claim).
+	claimed atomic.Bool
+
 	source string
 	pos    int
 	line   int
@@ -361,23 +365,18 @@ type GrammarLexer struct {
 	// This enables context-sensitive lexing for template literals, string
 	// interpolation, and other constructs where bracket nesting determines
 	// how to tokenize subsequent input.
-	bracketDepths struct {
-		paren   int
-		bracket int
-		brace   int
-	}
+	bracketDepths bracketCounts
 
 	// lastEmitted is the most recently emitted token, for lookbehind in
 	// callbacks; hasLast says whether there is one. Reset on each Tokenize().
 	lastEmitted Token
 	hasLast     bool
 
-	// groupStack is the stack of active pattern groups. The bottom is
-	// always the start mode. The top determines which patterns are tried
-	// during token matching. It starts out backed by stackBuf so ordinary
-	// nesting depths need no allocation.
-	groupStack []string
-	stackBuf   [8]string
+	// modes is the stack of active pattern groups, as a persistent linked
+	// list (mode_stack.go): the node is the top, and the bottom is always
+	// the start mode. The top's group determines which patterns are tried
+	// during token matching. A snapshot (F12) shares it instead of copying.
+	modes *modeNode
 
 	// onToken is the optional callback that fires on every token match.
 	// nil means no callback (zero overhead in the hot loop).
@@ -408,6 +407,28 @@ type GrammarLexer struct {
 
 	// indentBuf backs indentStack for the common shallow case.
 	indentBuf [16]int
+
+	// F12 state (grammar_lexer_f12.go). incremental says the one-token-at-a-
+	// time API has started (and the pre-tokenize hooks have run); tokenized
+	// says Tokenize has run. Each excludes the other. stopped says a
+	// LEX_ERROR ended the stream. one is the step's scratch output, so
+	// pulling a token allocates nothing.
+	incremental bool
+	tokenized   bool
+	stopped     bool
+	one         [1]Token
+
+	// scans is the F12 scan cache (grammar_lexer_f12_scan.go), built when
+	// the incremental API starts; nil for Tokenize, which never consults it.
+	scans *scanCache
+}
+
+// bracketCounts holds the per-type bracket depths (see BracketDepth). It is a
+// plain value, so copying it into a snapshot is O(1).
+type bracketCounts struct {
+	paren   int
+	bracket int
+	brace   int
 }
 
 // NewGrammarLexer creates a new grammar-driven lexer.
@@ -453,8 +474,7 @@ func (c *Compiled) newLexer(source string) *GrammarLexer {
 		skipEnabled:    true,
 	}
 	l.indentStack = l.indentBuf[:1]
-	l.stackBuf[0] = c.startMode
-	l.groupStack = l.stackBuf[:1]
+	l.modes = c.startNode()
 	return l
 }
 
@@ -619,31 +639,44 @@ func (l *GrammarLexer) classify(r *rule, value string) (TokenType, string, error
 // ---------------------------------------------------------------------------
 
 // trySkip attempts to match and consume a skip pattern at the current position.
+//
+// On the F12 incremental path the scan goes through the scan cache
+// (grammar_lexer_f12_scan.go), so a position is scanned at most once however
+// often the parser rewinds over it.
 func (l *GrammarLexer) trySkip() (bool, error) {
 	remaining := l.source[l.pos:]
-	for _, r := range l.c.skip.byByte[remaining[0]] {
-		n := r.matchLen(remaining)
-		if n < 0 {
-			continue
+	var r *rule
+	n := -1
+	if l.scans != nil {
+		r, n = l.scans.skip(l)
+	} else {
+		for _, cand := range l.c.skip.byByte[remaining[0]] {
+			if m := cand.matchLen(remaining); m >= 0 {
+				r, n = cand, m
+				break
+			}
 		}
-		if n == 0 {
-			// The legacy loop would spin forever here; refuse instead.
-			return false, &LexError{l.line, l.column,
-				fmt.Sprintf("Skip pattern %s matched the empty string", r.name)}
-		}
-		l.advanceN(n)
-		return true, nil
 	}
-	return false, nil
+	if r == nil {
+		return false, nil
+	}
+	if n == 0 {
+		// The legacy loop would spin forever here; refuse instead.
+		return false, &LexError{l.line, l.column,
+			fmt.Sprintf("Skip pattern %s matched the empty string", r.name)}
+	}
+	l.advanceN(n)
+	return true, nil
 }
 
 // ---------------------------------------------------------------------------
 // Token Matching — Per-Group
 // ---------------------------------------------------------------------------
 
-// tableFor returns the dispatch table of the active (top-of-stack) group.
+// tableFor returns the dispatch table of the active (top-of-stack) group,
+// which the stack node resolved when it was built.
 func (l *GrammarLexer) tableFor() *ruleTable {
-	return l.c.table(l.groupStack[len(l.groupStack)-1])
+	return l.modes.table
 }
 
 // matchToken attempts to match a token at the current position using one
@@ -653,53 +686,67 @@ func (l *GrammarLexer) tableFor() *ruleTable {
 // (first match wins). Handles keyword detection, reserved word checking,
 // aliases, and string quote stripping. On a match the position is advanced.
 //
-// Returns (token, true, nil) on a match, (_, false, nil) when nothing matches
-// and (_, false, err) for a reserved word or a rule that matched nothing at all.
-func (l *GrammarLexer) matchToken(t *ruleTable) (Token, bool, error) {
+// Returns (token, true, 0, nil) on a match and (_, false, 0, nil) when nothing
+// matches. Errors consume nothing: (_, false, n, err) is a reserved word of n
+// bytes (F12 turns that into one LEX_ERROR token for the whole word), and
+// (_, false, 0, err) a rule that matched the empty string.
+//
+// On the F12 incremental path the scan goes through the scan cache
+// (grammar_lexer_f12_scan.go): which rule matches here, and how long, is
+// looked up rather than scanned again. Everything after the scan (keywords,
+// reserved words, quotes, flags) still runs for every token.
+func (l *GrammarLexer) matchToken(t *ruleTable) (Token, bool, int, error) {
 	remaining := l.source[l.pos:]
-
-	for _, r := range t.byByte[remaining[0]] {
-		n := r.matchLen(remaining)
-		if n < 0 {
-			continue
-		}
-		if n == 0 {
-			// The legacy loop would emit tokens forever here; refuse instead.
-			return Token{}, false, &LexError{l.line, l.column,
-				fmt.Sprintf("Token rule %s matched the empty string", r.name)}
-		}
-
-		value := remaining[:n]
-		tType, typeName, err := l.classify(r, value)
-		if err != nil {
-			return Token{}, false, err
-		}
-
-		// In case-insensitive mode, normalize KEYWORD token values to
-		// uppercase. This ensures grammar literals like "SELECT" match
-		// regardless of how the user typed the keyword (select/SELECT/Select).
-		if l.c.caseInsensitive && tType == TokenKeyword {
-			value = strings.ToUpper(value)
-		}
-
-		if r.stringLike {
-			value = l.stripQuotes(value, n)
-		}
-
-		// Context keywords are emitted as NAME with the TokenContextKeyword
-		// flag, leaving the final decision to the parser or a callback.
-		var flags int
-		if typeName == "NAME" && len(l.c.contextKeywordSet) > 0 {
-			if _, isCtx := l.c.contextKeywordSet[value]; isCtx {
-				flags = TokenContextKeyword
+	var r *rule
+	n := -1
+	if l.scans != nil {
+		r, n = l.scans.token(l, t)
+	} else {
+		for _, cand := range t.byByte[remaining[0]] {
+			if m := cand.matchLen(remaining); m >= 0 {
+				r, n = cand, m
+				break
 			}
 		}
-
-		tok := Token{Type: tType, Value: value, Line: l.line, Column: l.column, TypeName: typeName, Flags: flags}
-		l.advanceN(n)
-		return tok, true, nil
 	}
-	return Token{}, false, nil
+	if r == nil {
+		return Token{}, false, 0, nil
+	}
+	if n == 0 {
+		// The legacy loop would emit tokens forever here; refuse instead.
+		return Token{}, false, 0, &LexError{l.line, l.column,
+			fmt.Sprintf("Token rule %s matched the empty string", r.name)}
+	}
+
+	value := remaining[:n]
+	tType, typeName, err := l.classify(r, value)
+	if err != nil {
+		return Token{}, false, n, err
+	}
+
+	// In case-insensitive mode, normalize KEYWORD token values to
+	// uppercase. This ensures grammar literals like "SELECT" match
+	// regardless of how the user typed the keyword (select/SELECT/Select).
+	if l.c.caseInsensitive && tType == TokenKeyword {
+		value = strings.ToUpper(value)
+	}
+
+	if r.stringLike {
+		value = l.stripQuotes(value, n)
+	}
+
+	// Context keywords are emitted as NAME with the TokenContextKeyword
+	// flag, leaving the final decision to the parser or a callback.
+	var flags int
+	if typeName == "NAME" && len(l.c.contextKeywordSet) > 0 {
+		if _, isCtx := l.c.contextKeywordSet[value]; isCtx {
+			flags = TokenContextKeyword
+		}
+	}
+
+	tok := Token{Type: tType, Value: value, Line: l.line, Column: l.column, TypeName: typeName, Flags: flags}
+	l.advanceN(n)
+	return tok, true, 0, nil
 }
 
 // stripQuotes implements the legacy rule for tokens whose rule name (or alias)
@@ -805,6 +852,13 @@ func (l *GrammarLexer) Tokenize() []Token {
 // returns an error instead of panicking. It is the single engine behind both
 // GrammarLexer.Tokenize and Compiled.Tokenize.
 func (l *GrammarLexer) tokenizeAll() ([]Token, error) {
+	// F12: one lexer lexes one way. Tokenize would apply the pre-tokenize
+	// hooks a second time and lex from wherever NextTokenInMode stopped.
+	if l.incremental {
+		return nil, ErrTokenizeAfterIncremental
+	}
+	l.tokenized = true
+
 	// Stage 1: Pre-tokenize hooks transform the source text.
 	// Each hook receives the output of the previous hook, composing
 	// left-to-right. This enables source-level transforms like macro
@@ -895,113 +949,22 @@ func (l *GrammarLexer) tokenizeStandardInto(dst []Token) ([]Token, error) {
 	}
 	tokens := dst
 
+	// The loop body is standardStep, the very code NextTokenInMode runs
+	// (F12), so the two cannot drift apart. They differ only in what a
+	// step that consumed nothing means: here it is a LexError.
 	for l.pos < len(l.source) {
-		char := l.source[l.pos]
-
-		// --- Skip patterns (grammar-defined) ---
-		// When the grammar has skip patterns AND skip is enabled, they take
-		// over whitespace handling. The callback can disable skip processing
-		// for groups where whitespace is significant (e.g., CDATA).
-		if l.c.hasSkip {
-			if l.skipEnabled {
-				skipped, err := l.trySkip()
-				if err != nil {
-					return tokens, err
-				}
-				if skipped {
-					continue
-				}
-			}
-		} else {
-			// --- Default whitespace skip ---
-			// Without skip patterns, use the hardcoded behavior: skip spaces,
-			// tabs, and carriage returns silently.
-			if char == ' ' || char == '\t' || char == '\r' {
-				l.advance()
-				continue
-			}
-		}
-
-		// --- Newlines become NEWLINE tokens ---
-		// Newlines are structural — they mark line boundaries.
-		if char == '\n' {
-			newlineTok := Token{Type: TokenNewline, Value: "\\n", Line: l.line, Column: l.column, TypeName: "NEWLINE"}
-			tokens = append(tokens, newlineTok)
-			l.lastEmitted, l.hasLast = newlineTok, true
-			l.advance()
-			continue
-		}
-
-		// --- Try active group's token patterns (first match wins) ---
-		// The active group is the top of the group stack. When no groups
-		// are defined, this is always "default" (the top-level definitions),
-		// preserving backward compatibility.
-		tok, matched, err := l.matchToken(l.tableFor())
+		var outcome stepOutcome
+		var err error
+		tokens, outcome, _, err = l.standardStep(nil, tokens)
 		if err != nil {
+			// A reserved word (outcome stepReserved) or a rule that matched
+			// the empty string: either way Tokenize reports it.
 			return tokens, err
 		}
-		if !matched {
-			return tokens, &LexError{l.line, l.column, fmt.Sprintf("Unexpected character %q", char)}
+		if outcome == stepUnmatched {
+			// Nothing was consumed, so the cursor is still on the culprit.
+			return tokens, &LexError{l.line, l.column, fmt.Sprintf("Unexpected character %q", l.source[l.pos])}
 		}
-
-		// Update per-type bracket depth tracking.
-		l.updateBracketDepth(tok.Value)
-
-		if l.onToken == nil {
-			tokens = append(tokens, tok)
-			l.lastEmitted, l.hasLast = tok, true
-			// F10: Apply declarative transitions.
-			l.applyTransitions(tok)
-			continue
-		}
-
-		// --- Invoke on-token callback ---
-		// The callback can push/pop groups, emit extra tokens, suppress
-		// the current token, or toggle skip processing. Emitted tokens
-		// do NOT re-trigger the callback.
-		ctx := &LexerContext{
-			lexer:            l,
-			source:           l.source,
-			posAfter:         l.pos,
-			currentTokenLine: tok.Line,
-		}
-		if l.hasLast {
-			prev := l.lastEmitted
-			ctx.previousToken = &prev
-		}
-		l.onToken(tok, ctx)
-
-		// Apply suppression: if the callback suppressed this token,
-		// don't add it to the output.
-		if !ctx.suppressed {
-			tokens = append(tokens, tok)
-			l.lastEmitted, l.hasLast = tok, true
-		}
-
-		// Append any tokens emitted by the callback.
-		for _, emitted := range ctx.emitted {
-			tokens = append(tokens, emitted)
-			l.lastEmitted, l.hasLast = emitted, true
-		}
-
-		// Apply group stack actions in order.
-		for _, action := range ctx.groupActions {
-			if action.action == "push" {
-				l.groupStack = append(l.groupStack, action.groupName)
-			} else if action.action == "pop" && len(l.groupStack) > 1 {
-				l.groupStack = l.groupStack[:len(l.groupStack)-1]
-			}
-		}
-
-		// Apply skip toggle if the callback changed it.
-		if ctx.skipEnabled != nil {
-			l.skipEnabled = *ctx.skipEnabled
-		}
-
-		// F10: Apply declarative transitions after callback processing.
-		// Transitions see the group stack state after the callback has
-		// already applied its push/pop actions.
-		l.applyTransitions(tok)
 	}
 
 	tokens = append(tokens, Token{Type: TokenEOF, Value: "", Line: l.line, Column: l.column, TypeName: "EOF"})
@@ -1009,11 +972,168 @@ func (l *GrammarLexer) tokenizeStandardInto(dst []Token) ([]Token, error) {
 	// Reset group stack and skip state for reuse. This ensures the lexer
 	// can be called multiple times without group state leaking between
 	// tokenize() calls.
-	l.stackBuf[0] = l.c.startMode
-	l.groupStack = l.stackBuf[:1]
+	l.modes = l.c.startNode()
 	l.skipEnabled = true
 
 	return tokens, nil
+}
+
+// stepOutcome says what one standardStep did.
+type stepOutcome uint8
+
+const (
+	// stepConsumed: trivia or one matched token was consumed. A token, if
+	// any, was appended (with whatever an on-token callback emitted, or
+	// nothing if the callback suppressed it).
+	stepConsumed stepOutcome = iota
+	// stepUnmatched: no rule of the active group matches here. Nothing was
+	// consumed.
+	stepUnmatched
+	// stepReserved: a NAME matched a reserved word. Nothing was consumed;
+	// the step also returns the word's length and the LexError Tokenize
+	// reports.
+	stepReserved
+)
+
+// standardStep lexes from the cursor (which must not be at the end) until
+// one thing is consumed: one skip match or default whitespace byte, the
+// built-in NEWLINE, or one matched token. Tokens go onto the end of tokens,
+// and the extended slice is returned, append-style.
+//
+// override, when not nil, is the dispatch table used for the token matched
+// in this step instead of the active group's (F12's NextTokenInMode); nil is
+// exactly the Tokenize behaviour. Transitions still run on the real group
+// stack, so an override never outlives its token.
+//
+// When nothing matches, nothing is consumed and the outcome says why
+// (stepUnmatched, or stepReserved with the word's byte length), so each
+// caller applies its own policy at the cursor: Tokenize fails, F12 defers.
+// Any other error (a rule or skip pattern that matched the empty string) is
+// fatal for both.
+//
+// The algorithm, one branch per call:
+//
+//	a. If skip patterns exist and skip is enabled, try them first.
+//	b. If no skip patterns, use default whitespace skip (space/tab/CR).
+//	c. If the current character is a newline, emit NEWLINE.
+//	d. Try the active group's token patterns (first match wins).
+//	e. If a callback is registered, invoke it and process actions.
+//	f. Run the F10 transitions on the token.
+func (l *GrammarLexer) standardStep(override *ruleTable, tokens []Token) ([]Token, stepOutcome, int, error) {
+	char := l.source[l.pos]
+
+	// --- Skip patterns (grammar-defined) ---
+	// When the grammar has skip patterns AND skip is enabled, they take
+	// over whitespace handling. The callback can disable skip processing
+	// for groups where whitespace is significant (e.g., CDATA).
+	if l.c.hasSkip {
+		if l.skipEnabled {
+			skipped, err := l.trySkip()
+			if err != nil {
+				return tokens, stepConsumed, 0, err
+			}
+			if skipped {
+				return tokens, stepConsumed, 0, nil
+			}
+		}
+	} else {
+		// --- Default whitespace skip ---
+		// Without skip patterns, use the hardcoded behavior: skip spaces,
+		// tabs, and carriage returns silently.
+		if char == ' ' || char == '\t' || char == '\r' {
+			l.advance()
+			return tokens, stepConsumed, 0, nil
+		}
+	}
+
+	// --- Newlines become NEWLINE tokens ---
+	// Newlines are structural — they mark line boundaries.
+	if char == '\n' {
+		newlineTok := Token{Type: TokenNewline, Value: "\\n", Line: l.line, Column: l.column, TypeName: "NEWLINE"}
+		tokens = append(tokens, newlineTok)
+		l.lastEmitted, l.hasLast = newlineTok, true
+		l.advance()
+		return tokens, stepConsumed, 0, nil
+	}
+
+	// --- Try active group's token patterns (first match wins) ---
+	// The active group is the top of the group stack. When no groups
+	// are defined, this is always "default" (the top-level definitions),
+	// preserving backward compatibility.
+	table := override
+	if table == nil {
+		table = l.tableFor()
+	}
+	tok, matched, reservedLen, err := l.matchToken(table)
+	if err != nil {
+		if reservedLen > 0 {
+			return tokens, stepReserved, reservedLen, err
+		}
+		return tokens, stepConsumed, 0, err
+	}
+	if !matched {
+		return tokens, stepUnmatched, 0, nil
+	}
+
+	// Update per-type bracket depth tracking.
+	l.updateBracketDepth(tok.Value)
+
+	if l.onToken == nil {
+		tokens = append(tokens, tok)
+		l.lastEmitted, l.hasLast = tok, true
+		// F10: Apply declarative transitions.
+		l.applyTransitions(tok)
+		return tokens, stepConsumed, 0, nil
+	}
+
+	// --- Invoke on-token callback ---
+	// The callback can push/pop groups, emit extra tokens, suppress
+	// the current token, or toggle skip processing. Emitted tokens
+	// do NOT re-trigger the callback.
+	ctx := &LexerContext{
+		lexer:            l,
+		source:           l.source,
+		posAfter:         l.pos,
+		currentTokenLine: tok.Line,
+	}
+	if l.hasLast {
+		prev := l.lastEmitted
+		ctx.previousToken = &prev
+	}
+	l.onToken(tok, ctx)
+
+	// Apply suppression: if the callback suppressed this token,
+	// don't add it to the output.
+	if !ctx.suppressed {
+		tokens = append(tokens, tok)
+		l.lastEmitted, l.hasLast = tok, true
+	}
+
+	// Append any tokens emitted by the callback.
+	for _, emitted := range ctx.emitted {
+		tokens = append(tokens, emitted)
+		l.lastEmitted, l.hasLast = emitted, true
+	}
+
+	// Apply group stack actions in order.
+	for _, action := range ctx.groupActions {
+		if action.action == "push" {
+			l.pushMode(action.groupName)
+		} else if action.action == "pop" {
+			l.popMode()
+		}
+	}
+
+	// Apply skip toggle if the callback changed it.
+	if ctx.skipEnabled != nil {
+		l.skipEnabled = *ctx.skipEnabled
+	}
+
+	// F10: Apply declarative transitions after callback processing.
+	// Transitions see the group stack state after the callback has
+	// already applied its push/pop actions.
+	l.applyTransitions(tok)
+	return tokens, stepConsumed, 0, nil
 }
 
 // ---------------------------------------------------------------------------
@@ -1070,7 +1190,7 @@ func (l *GrammarLexer) tokenizeIndentation() ([]Token, error) {
 
 		// Try token patterns (indentation mode does not use groups, so this
 		// is always the default group).
-		tok, matched, err := l.matchToken(l.c.table("default"))
+		tok, matched, _, err := l.matchToken(l.c.table("default"))
 		if err != nil {
 			return nil, err
 		}

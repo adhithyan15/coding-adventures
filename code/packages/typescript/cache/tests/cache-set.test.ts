@@ -8,7 +8,7 @@
  * - Direct-mapped (1-way) behavior
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { CacheConfig, CacheSet } from "../src/cache-set.js";
 
 // ── CacheConfig Validation ──────────────────────────────────────────────

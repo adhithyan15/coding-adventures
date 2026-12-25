@@ -345,7 +345,7 @@ exit 0
 		t.Fatal(err)
 	}
 	defer tf.Close()
-	tr, err := trace.ParseOptions(tf, pre.Config.PackageDir(actH), trace.Options{HelperRoot: true, HelperExe: kiln})
+	tr, err := trace.ParseOptions(tf, pre.Config.PackageDir(actH), traceDiff(trace.Options{HelperRoot: true, HelperExe: kiln}))
 	if err != nil {
 		t.Fatalf("the supervised step's trace was refused: %v", err)
 	}

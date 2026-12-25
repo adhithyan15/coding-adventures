@@ -1,0 +1,10 @@
+{
+  "status": "deliberately_interrupted_for_security_guard_fix",
+  "completed_100_step_logs": 0,
+  "completed_gradient_steps": "not recorded before first100-step log",
+  "test_evaluated": false,
+  "final_model_published": false,
+  "source_snapshot": "source-v1",
+  "log": "training-v1.log",
+  "reason": "Freeze loaded synthetic source identity before work and recheck immediately before publication; use declared corpus context."
+}

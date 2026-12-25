@@ -1156,6 +1156,13 @@ absolute paths, mtimes, ownership, locale, or directory enumeration order.
 
 #### Language source-input registry v1
 
+> **Frozen and superseded.** Under
+> [`build-tool-package-inputs.md`](build-tool-package-inputs.md), the v1
+> registry and its cases are frozen at that document's phase 1. Its generic
+> rules continue as the v2 language profile (§11 there). Its
+> `package_exact_inputs` rows move into package-owned, append-only input
+> logs (§4 there).
+
 Source-collection cases do not choose their own extension or metadata
 allowlists. The versioned
 `code/specs/fixtures/build-tool-v1/language-source-input-registry.json` file is
@@ -1165,6 +1172,40 @@ language identifiers fail closed. Every native adoption test MUST load this
 exact registry, prove complete equality with its production lookup, reject
 missing and undeclared-extra selectors, and exercise the production lookup
 rather than a test-only copy.
+
+##### ADJ rulebook packages
+
+`adj` is the bucket for ADJ rulebook packages (design: `ADJ-PACKAGES.md`,
+section 7.1). Two things differ from every other bucket.
+
+- **Identity is the whole path below `code/packages/adj`.**
+  `code/packages/adj/facts/physics` is `adj/facts/physics`. Basename identity
+  would give `adj/physics` to both `facts/physics` and `formulas/physics` and
+  stop discovery with `DUPLICATE_PACKAGE_IDENTITY`. A namespace or name that
+  spells another language does not change the bucket. `code/programs/adj`
+  keeps the ordinary program identity. One known gap: a segment below `adj`
+  that is literally `packages` or `programs` is itself read as a bucket
+  boundary by some ports, so `adj-pack verify` must refuse those two segments.
+  It must also refuse segments that discovery skips (such as `build`, `dist`,
+  `target`, `vendor` or `specs`) and a package nested inside another package,
+  because discovery does not report either.
+- **Its inputs are `*.adj`, `adj-package.json` and `adj-lock.json` at any
+  depth**, plus the universal BUILD fronts and root
+  `required_capabilities.json`. README, changelog and other files do not change
+  the digest.
+
+`adj` is also a canonical CLI language (`-language adj`), because the registry
+must cover every canonical CLI language exactly once.
+
+An ADJ package is data. Its toolchain is `rust`, because its BUILD runs the
+Rust ADJ tooling. Its BUILD declares that in the usual way for a
+cross-language BUILD: `# needs-toolchain: rust` and
+`# build-tool: deps=rust/adj-lang-cli`, followed by any `adj/<ns>/<name>` it
+imports. The build tool does **not** yet read `adj-package.json`
+`dependencies`, so an import that is missing from `deps=` adds no graph edge.
+A file that a package lists but that matches none of the selectors above, or
+that sits under a generated-artifact directory name such as `build/`, is not
+hashed; `adj-pack verify` must refuse both.
 
 The registry has seven non-overlapping input roles:
 
@@ -1435,6 +1476,12 @@ tracked paths and rejects case variants, renamed modules, sibling scripts, the
 same relative path under another Rust package, and other `.wasm` files.
 
 #### Repository source-input boundary v1
+
+> **Frozen and superseded.** Under
+> [`build-tool-package-inputs.md`](build-tool-package-inputs.md), this
+> boundary is frozen at phase 1. Its rows become consumer-declared `reads` /
+> `test-reads` or toolchain derivations (§4 and §6 there), and the file is
+> retired at phase 4.
 
 The package-relative language registry cannot authorize files above a package
 root, and its generated-component rule intentionally prunes `.cargo` and

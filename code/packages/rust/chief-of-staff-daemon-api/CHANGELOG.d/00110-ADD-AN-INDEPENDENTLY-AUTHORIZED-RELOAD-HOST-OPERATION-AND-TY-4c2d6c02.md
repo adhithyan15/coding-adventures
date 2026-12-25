@@ -1,0 +1,1 @@
+- Add an independently authorized `reload_host` operation and typed client call.

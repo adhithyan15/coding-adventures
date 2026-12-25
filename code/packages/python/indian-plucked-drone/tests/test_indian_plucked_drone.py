@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import math
 
-import pytest
+from coding_adventures_test_bootstrap import (
+    Suite,
+    raises,
+    register_namespace,
+    run_main,
+)
 
 from indian_plucked_drone import (
     MAX_MODES,
@@ -249,7 +254,7 @@ def test_sitar_meend_up_to_700_cents_smooth_and_transactional_error() -> None:
     bad_curve = [100.0] * 256
     bad_curve[128] = 701.0
     untouched = [99.0] * 256
-    with pytest.raises(IndianInstrumentError):
+    with raises(IndianInstrumentError):
         sitar.render_block_with_meend(bad_curve, untouched)
     assert sitar.baj_effective_freq_hz() == snapshot_freq
     assert sitar.baj_delay_samples() == snapshot_delay
@@ -377,3 +382,18 @@ def test_clones_and_presets_remain_bit_identical() -> None:
         ModalBodyResonator.santoor_box(48_000.0, 0.4),
     ):
         assert res.mode_count() > 0
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every ``test_*`` function of this module into ``suite``."""
+    register_namespace(
+        suite,
+        "indian-plucked-drone/test_indian_plucked_drone",
+        globals(),
+    )
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

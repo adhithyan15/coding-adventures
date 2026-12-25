@@ -5,9 +5,7 @@
   "type": "module",
   "main": "src/index.ts",
   "scripts": {
-    "build": "tsc",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "build": "node node_modules/typescript/bin/tsc"
   },
   "keywords": [
     "state-machine",
@@ -25,8 +23,6 @@
     "@coding-adventures/directed-graph": "file:../directed-graph"
   },
   "devDependencies": {
-    "typescript": "^5.0.0",
-    "vitest": "^4.1.11",
-    "@vitest/coverage-v8": "^4.1.11"
+    "typescript": "^5.0.0"
   }
 }

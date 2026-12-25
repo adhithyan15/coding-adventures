@@ -39,6 +39,7 @@ mod ast;
 mod casefold;
 pub mod checked;
 mod program;
+mod scalar;
 mod unicode_tables;
 
 use ast::Flags;
@@ -515,6 +516,19 @@ impl<'a> RegexBuilder<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scalar_range_relation_respects_boundaries_and_below_first_priority() {
+        assert_eq!(scalar::scalar_range_relation(4, 5, 7), 0);
+        assert_eq!(scalar::scalar_range_relation(5, 5, 7), 1);
+        assert_eq!(scalar::scalar_range_relation(6, 5, 7), 1);
+        assert_eq!(scalar::scalar_range_relation(7, 5, 7), 1);
+        assert_eq!(scalar::scalar_range_relation(8, 5, 7), 2);
+
+        // Both predicates hold for reversed endpoints; the first branch wins.
+        assert_eq!(scalar::scalar_range_relation(7, 10, 5), 0);
+        assert_eq!(scalar::scalar_range_relation(11, 10, 5), 2);
+    }
 
     #[test]
     fn escape_neutralizes_metacharacters_and_round_trips() {

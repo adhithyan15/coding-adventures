@@ -1895,7 +1895,7 @@ const PROGRAMS: &[Prog] = &[
     Prog {
         lang: Language::Nib,
         ext: "nib",
-        src: "static digit: bcd = 9; fn main() -> bcd { return digit; }",
+        src: "static dgt: bcd = 9; fn main() -> bcd { return dgt; }",
         expect: Expect::Exit(9),
         backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
         release: None,
@@ -1948,6 +1948,76 @@ const PROGRAMS: &[Prog] = &[
         release: None,
         case: None,
     },
+    // Nib — `a << b` on u8 (#21477 reproducer): 255 << 4 is 4080 truncated to u8 = 240, compared at full width. The LLVM column refused `shl` at compile time ("not in the whitelist").
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn f(a: u8, b: u8) -> u8 { return a << b; } fn main() -> u8 { if f(255, 4) == 240 { return 7; } return 9; }",
+        expect: Expect::Exit(7),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — `a << b` on u4 masks to 4 bits (#21477): 9 << 1 is 18, truncated to u4 = 2.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn f(a: u4, b: u4) -> u4 { return a << b; } fn main() -> u8 { if f(9, 1) == 2 { return 7; } return 9; }",
+        expect: Expect::Exit(7),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — `a >> b` on u8 is a logical right shift (#21477): 0xF0 >> 4 = 15.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn f(a: u8, b: u8) -> u8 { return a >> b; } fn main() -> u8 { if f(240, 4) == 15 { return 7; } return 9; }",
+        expect: Expect::Exit(7),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — `a >> b` on u4 (#21477): 12 >> 2 = 3.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn f(a: u4, b: u4) -> u4 { return a >> b; } fn main() -> u8 { if f(12, 2) == 3 { return 7; } return 9; }",
+        expect: Expect::Exit(7),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — NIB00 N4: a shift count of N (the width) or more gives 0, not a wrapped count. `1 << 8` as u8 is 0 (not `1 << 0` = 1).
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn f(a: u8, b: u8) -> u8 { return a << b; } fn main() -> u8 { if f(1, 8) == 0 { return 7; } return 9; }",
+        expect: Expect::Exit(7),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — NIB00 N4: `a << 4` as u4 is 0 (count == width), and 15 is the largest writable u4 count.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn f(a: u4, b: u4) -> u4 { return a << b; } fn main() -> u8 { if f(9, 4) == 0 { if f(9, 15) == 0 { return 7; } } return 9; }",
+        expect: Expect::Exit(7),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — NIB00 N4: `>>` by the width or more is 0 as well (u8 by 8 and by 200; u4 by 4).
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn f(a: u8, b: u8) -> u8 { return a >> b; } fn g(a: u4, b: u4) -> u4 { return a >> b; } fn main() -> u8 { if f(255, 8) == 0 { if f(255, 200) == 0 { if g(15, 4) == 0 { return 7; } } } return 9; }",
+        expect: Expect::Exit(7),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
     // Nib — `0 - 1` bound to a u8 is 255.
     Prog {
         lang: Language::Nib,
@@ -1963,6 +2033,67 @@ const PROGRAMS: &[Prog] = &[
         lang: Language::Nib,
         ext: "nib",
         src: "fn main() -> u8 { let r: u8 = 3 - 5; if r == 254 { return 7; } return 9; }",
+        expect: Expect::Exit(7),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — #21478: a `bool` function return. `200 > 100` is true, so `main` takes the `if`; LLVM emitted `ret i1` of an i64 and WASM returned an i64 where an i32 was declared.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn gt(a: u8, b: u8) -> bool { return a > b; } fn main() -> u8 { if gt(200, 100) { return 7; } return 9; }",
+        expect: Expect::Exit(7),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — #21478: a `bool` static assigned from a comparison and read in a condition (LLVM stored an i64 into an i1 global; WASM stored an i32 into an i64 global).
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "static f: bool = false; fn main() -> u8 { f = 1 < 2; if f { return 7; } return 9; }",
+        expect: Expect::Exit(7),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — #21478: a `bool` static with a literal initialiser, read in a condition.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "static f: bool = true; fn main() -> u8 { if f { return 7; } return 9; }",
+        expect: Expect::Exit(7),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — #21478: a `bool` argument produced by a comparison (passed to a `bool` parameter).
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn pick(b: bool) -> u8 { if b { return 7; } return 9; } fn main() -> u8 { return pick(200 > 100); }",
+        expect: Expect::Exit(7),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — #21478 (comment): a comparison over a u8 sum returned from a `bool` function.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn f() -> u8 { return 1; } fn t() -> bool { return f() + 1 == 2; } fn main() -> u8 { if t() { return 7; } return 9; }",
+        expect: Expect::Exit(7),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — #21478: `bool`-returning calls as the operands of `&&` (each operand is copied
+    // into the short-circuit's word-width result slot).
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn big(x: u8) -> bool { return x > 100; } fn main() -> u8 { if big(200) && big(150) { return 7; } return 9; }",
         expect: Expect::Exit(7),
         backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
         release: None,
@@ -2166,6 +2297,96 @@ const PROGRAMS: &[Prog] = &[
         lang: Language::Nib,
         ext: "nib",
         src: "fn g(n: u8) -> u8 { return n; } fn main() -> u8 { if g(3 - 5) == 254 { return 7; } return 9; }",
+        expect: Expect::Exit(7),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — #21479 -- `true` is a bool primary in an `if` condition (the issue's first reproducer).
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { if true { return 1; } return 0; }",
+        expect: Expect::Exit(1),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — #21479 -- `false` is a bool primary: `let b: bool = false;` then `if b` is not taken.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let b: bool = false; if b { return 9; } return 7; }",
+        expect: Expect::Exit(7),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — #21479 -- a bool parameter passed the literal `false` takes the else branch.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn f(b: bool) -> u8 { if b { return 9; } return 7; } fn main() -> u8 { return f(false); }",
+        expect: Expect::Exit(7),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — #21479 -- `!!true` is true.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { if !!true { return 7; } return 9; }",
+        expect: Expect::Exit(7),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — #21479 -- a bool `const` initialised with `true`, read in a condition.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "const T: bool = true; fn main() -> u8 { if T { return 7; } return 9; }",
+        expect: Expect::Exit(7),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — #21479 -- `fn main() -> bool { return true; }` is a bool function result; the caller branches on it.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn t() -> bool { return true; } fn main() -> u8 { if t() { return 7; } return 9; }",
+        expect: Expect::Exit(7),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — #21479 -- `let b: bool = x > y` over u4 operands (the issue's second reproducer): 3 > 5 is false.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let x: u4 = 3; let y: u4 = 5; let b: bool = x > y; if b { return 1; } return 0; }",
+        expect: Expect::Exit(0),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — #21479 -- `let b: bool = x < y` over u4 operands: 3 < 5 is true.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let x: u4 = 3; let y: u4 = 5; let b: bool = x < y; if b { return 7; } return 9; }",
+        expect: Expect::Exit(7),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — #21479 -- `let b: bool = x >= y` over u8 operands compares at full width: 200 >= 100 is true.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn main() -> u8 { let x: u8 = 200; let y: u8 = 100; let b: bool = x >= y; if b { return 7; } return 9; }",
         expect: Expect::Exit(7),
         backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
         release: None,
@@ -17103,8 +17324,12 @@ fn feature_coverage_doc_counts_match_programs_source() {
         // #18428's two dynamic string-length rows on Vm and Jit (4 cells).
         (Language::Twig, 79, 511),
         // Nib: 26 original rows plus #21472/#21474's eleven parenthesised
-        // sub-expression and for-loop-variable rows, all eight columns.
-        (Language::Nib, 63, 500),
+        // sub-expression and for-loop-variable rows, all eight columns;
+        // #21477 adds seven `<<` / `>>` rows on all eight columns (56 cells),
+        // now that the LLVM column lowers `shl` / `lshr`; #21478 adds six
+        // `bool` return / static / argument / `&&` rows on all eight columns
+        // (48 cells).
+        (Language::Nib, 85, 676),
         (Language::Brainfuck, 6, 48),
         (Language::DartmouthBasic, 52, 416),
         (Language::Oct, 12, 96),
@@ -30683,7 +30908,7 @@ fn portable_text_stdout_nib_beam_corpus() {
         assert_cell(Beam, program, result);
         executed += 1;
     }
-    assert_eq!(executed, 63);
+    assert_eq!(executed, 85);
     eprintln!("Nib BEAM corpus: {executed} programs executed");
 }
 

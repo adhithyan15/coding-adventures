@@ -4,6 +4,9 @@ All notable changes to `coding_adventures_javascript_lexer` will be documented i
 
 ## [Unreleased]
 
+### Changed
+- Regenerated `_grammar_es2015.rb` … `_grammar_es2025.rb` after those editions' `.tokens` gained `on RBRACE in template -> set-mode div` and `on RBRACE in template_div -> set-mode div` (#21923), which stop an unterminated template from lexing in O(n²) in ports that apply lexer modes. This Ruby lexer does not apply transitions, so only line numbers change and tokenization is unchanged here.
+
 ### Fixed
 - Regenerated `_grammar_es*.rb` after `LINE_COMMENT` and `HASHBANG` were updated across ECMAScript token definitions to stop before U+2028 and U+2029 (#17887).
 

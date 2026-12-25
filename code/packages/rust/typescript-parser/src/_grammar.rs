@@ -443,16 +443,16 @@ mod v_ts1_0 {
             GrammarRule {
                 name: r#"assignment_expression"#.to_string(),
                 body: GrammarElement::Alternation { choices: vec![
-                    GrammarElement::RuleReference { name: r#"ts_as_expression"#.to_string() },
-                    GrammarElement::RuleReference { name: r#"ts_angle_bracket_assertion"#.to_string() },
-                    GrammarElement::RuleReference { name: r#"conditional_expression"#.to_string() },
                     GrammarElement::Sequence { elements: vec![
                         GrammarElement::RuleReference { name: r#"left_hand_side_expression"#.to_string() },
                         GrammarElement::RuleReference { name: r#"assignment_operator"#.to_string() },
                         GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                     ] },
+                    GrammarElement::RuleReference { name: r#"ts_as_expression"#.to_string() },
+                    GrammarElement::RuleReference { name: r#"ts_angle_bracket_assertion"#.to_string() },
+                    GrammarElement::RuleReference { name: r#"conditional_expression"#.to_string() },
                 ] },
-                line_number: 241,
+                line_number: 247,
             },
             GrammarRule {
                 name: r#"assignment_operator"#.to_string(),
@@ -470,7 +470,7 @@ mod v_ts1_0 {
                     GrammarElement::TokenReference { name: r#"RIGHT_SHIFT_EQUALS"#.to_string() },
                     GrammarElement::TokenReference { name: r#"UNSIGNED_RIGHT_SHIFT_EQUALS"#.to_string() },
                 ] },
-                line_number: 246,
+                line_number: 252,
             },
             GrammarRule {
                 name: r#"ts_as_expression"#.to_string(),
@@ -479,7 +479,7 @@ mod v_ts1_0 {
                     GrammarElement::Literal { value: r#"as"#.to_string() },
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                 ] },
-                line_number: 255,
+                line_number: 261,
             },
             GrammarRule {
                 name: r#"ts_non_null_expression"#.to_string(),
@@ -487,7 +487,7 @@ mod v_ts1_0 {
                     GrammarElement::RuleReference { name: r#"left_hand_side_expression"#.to_string() },
                     GrammarElement::TokenReference { name: r#"BANG"#.to_string() },
                 ] },
-                line_number: 260,
+                line_number: 266,
             },
             GrammarRule {
                 name: r#"ts_angle_bracket_assertion"#.to_string(),
@@ -497,7 +497,7 @@ mod v_ts1_0 {
                     GrammarElement::TokenReference { name: r#"GREATER_THAN"#.to_string() },
                     GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                 ] },
-                line_number: 264,
+                line_number: 270,
             },
             GrammarRule {
                 name: r#"conditional_expression"#.to_string(),
@@ -510,7 +510,7 @@ mod v_ts1_0 {
                             GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 266,
+                line_number: 272,
             },
             GrammarRule {
                 name: r#"logical_or_expression"#.to_string(),
@@ -521,7 +521,7 @@ mod v_ts1_0 {
                             GrammarElement::RuleReference { name: r#"logical_and_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 269,
+                line_number: 275,
             },
             GrammarRule {
                 name: r#"logical_and_expression"#.to_string(),
@@ -532,7 +532,7 @@ mod v_ts1_0 {
                             GrammarElement::RuleReference { name: r#"bitwise_or_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 271,
+                line_number: 277,
             },
             GrammarRule {
                 name: r#"bitwise_or_expression"#.to_string(),
@@ -543,7 +543,7 @@ mod v_ts1_0 {
                             GrammarElement::RuleReference { name: r#"bitwise_xor_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 273,
+                line_number: 279,
             },
             GrammarRule {
                 name: r#"bitwise_xor_expression"#.to_string(),
@@ -554,7 +554,7 @@ mod v_ts1_0 {
                             GrammarElement::RuleReference { name: r#"bitwise_and_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 275,
+                line_number: 281,
             },
             GrammarRule {
                 name: r#"bitwise_and_expression"#.to_string(),
@@ -565,7 +565,7 @@ mod v_ts1_0 {
                             GrammarElement::RuleReference { name: r#"equality_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 277,
+                line_number: 283,
             },
             GrammarRule {
                 name: r#"equality_expression"#.to_string(),
@@ -581,7 +581,7 @@ mod v_ts1_0 {
                             GrammarElement::RuleReference { name: r#"relational_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 279,
+                line_number: 285,
             },
             GrammarRule {
                 name: r#"relational_expression"#.to_string(),
@@ -599,7 +599,7 @@ mod v_ts1_0 {
                             GrammarElement::RuleReference { name: r#"shift_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 283,
+                line_number: 289,
             },
             GrammarRule {
                 name: r#"shift_expression"#.to_string(),
@@ -614,7 +614,7 @@ mod v_ts1_0 {
                             GrammarElement::RuleReference { name: r#"additive_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 287,
+                line_number: 293,
             },
             GrammarRule {
                 name: r#"additive_expression"#.to_string(),
@@ -628,7 +628,7 @@ mod v_ts1_0 {
                             GrammarElement::RuleReference { name: r#"multiplicative_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 290,
+                line_number: 296,
             },
             GrammarRule {
                 name: r#"multiplicative_expression"#.to_string(),
@@ -643,7 +643,7 @@ mod v_ts1_0 {
                             GrammarElement::RuleReference { name: r#"unary_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 293,
+                line_number: 299,
             },
             GrammarRule {
                 name: r#"unary_expression"#.to_string(),
@@ -686,7 +686,7 @@ mod v_ts1_0 {
                         GrammarElement::RuleReference { name: r#"unary_expression"#.to_string() },
                     ] },
                 ] },
-                line_number: 296,
+                line_number: 302,
             },
             GrammarRule {
                 name: r#"postfix_expression"#.to_string(),
@@ -697,7 +697,7 @@ mod v_ts1_0 {
                             GrammarElement::TokenReference { name: r#"MINUS_MINUS"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 307,
+                line_number: 313,
             },
             GrammarRule {
                 name: r#"left_hand_side_expression"#.to_string(),
@@ -705,7 +705,7 @@ mod v_ts1_0 {
                     GrammarElement::RuleReference { name: r#"call_expression"#.to_string() },
                     GrammarElement::RuleReference { name: r#"new_expression"#.to_string() },
                 ] },
-                line_number: 309,
+                line_number: 315,
             },
             GrammarRule {
                 name: r#"call_expression"#.to_string(),
@@ -725,7 +725,7 @@ mod v_ts1_0 {
                             ] },
                         ] }) },
                 ] },
-                line_number: 311,
+                line_number: 317,
             },
             GrammarRule {
                 name: r#"new_expression"#.to_string(),
@@ -736,7 +736,7 @@ mod v_ts1_0 {
                         GrammarElement::RuleReference { name: r#"new_expression"#.to_string() },
                     ] },
                 ] },
-                line_number: 314,
+                line_number: 320,
             },
             GrammarRule {
                 name: r#"member_expression"#.to_string(),
@@ -761,7 +761,7 @@ mod v_ts1_0 {
                         GrammarElement::RuleReference { name: r#"arguments"#.to_string() },
                     ] },
                 ] },
-                line_number: 317,
+                line_number: 323,
             },
             GrammarRule {
                 name: r#"arguments"#.to_string(),
@@ -770,7 +770,7 @@ mod v_ts1_0 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"argument_list"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RPAREN"#.to_string() },
                 ] },
-                line_number: 320,
+                line_number: 326,
             },
             GrammarRule {
                 name: r#"argument_list"#.to_string(),
@@ -781,7 +781,7 @@ mod v_ts1_0 {
                             GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 322,
+                line_number: 328,
             },
             GrammarRule {
                 name: r#"primary_expression"#.to_string(),
@@ -803,7 +803,7 @@ mod v_ts1_0 {
                         GrammarElement::TokenReference { name: r#"RPAREN"#.to_string() },
                     ] },
                 ] },
-                line_number: 324,
+                line_number: 330,
             },
             GrammarRule {
                 name: r#"array_literal"#.to_string(),
@@ -812,7 +812,7 @@ mod v_ts1_0 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"element_list"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACKET"#.to_string() },
                 ] },
-                line_number: 337,
+                line_number: 343,
             },
             GrammarRule {
                 name: r#"element_list"#.to_string(),
@@ -823,7 +823,7 @@ mod v_ts1_0 {
                             GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() }) },
                         ] }) },
                 ] },
-                line_number: 339,
+                line_number: 345,
             },
             GrammarRule {
                 name: r#"object_literal"#.to_string(),
@@ -839,7 +839,7 @@ mod v_ts1_0 {
                         ] }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 344,
+                line_number: 350,
             },
             GrammarRule {
                 name: r#"property_assignment"#.to_string(),
@@ -852,7 +852,7 @@ mod v_ts1_0 {
                         GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                     ] },
                 ] },
-                line_number: 346,
+                line_number: 352,
             },
             GrammarRule {
                 name: r#"getter_property"#.to_string(),
@@ -864,7 +864,7 @@ mod v_ts1_0 {
                     GrammarElement::RuleReference { name: r#"function_body"#.to_string() },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 351,
+                line_number: 357,
             },
             GrammarRule {
                 name: r#"setter_property"#.to_string(),
@@ -877,7 +877,7 @@ mod v_ts1_0 {
                     GrammarElement::RuleReference { name: r#"function_body"#.to_string() },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 354,
+                line_number: 360,
             },
             GrammarRule {
                 name: r#"property_name"#.to_string(),
@@ -886,7 +886,7 @@ mod v_ts1_0 {
                     GrammarElement::TokenReference { name: r#"STRING"#.to_string() },
                     GrammarElement::TokenReference { name: r#"NUMBER"#.to_string() },
                 ] },
-                line_number: 356,
+                line_number: 362,
             },
             GrammarRule {
                 name: r#"function_expression"#.to_string(),
@@ -905,7 +905,7 @@ mod v_ts1_0 {
                     GrammarElement::RuleReference { name: r#"function_body"#.to_string() },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 361,
+                line_number: 367,
             },
             GrammarRule {
                 name: r#"binding_pattern"#.to_string(),
@@ -913,7 +913,7 @@ mod v_ts1_0 {
                     GrammarElement::RuleReference { name: r#"object_binding_pattern"#.to_string() },
                     GrammarElement::RuleReference { name: r#"array_binding_pattern"#.to_string() },
                 ] },
-                line_number: 372,
+                line_number: 378,
             },
             GrammarRule {
                 name: r#"object_binding_pattern"#.to_string(),
@@ -928,7 +928,7 @@ mod v_ts1_0 {
                         ] }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 374,
+                line_number: 380,
             },
             GrammarRule {
                 name: r#"binding_property"#.to_string(),
@@ -940,7 +940,7 @@ mod v_ts1_0 {
                     ] },
                     GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
                 ] },
-                line_number: 376,
+                line_number: 382,
             },
             GrammarRule {
                 name: r#"array_binding_pattern"#.to_string(),
@@ -955,7 +955,7 @@ mod v_ts1_0 {
                         ] }) },
                     GrammarElement::TokenReference { name: r#"RBRACKET"#.to_string() },
                 ] },
-                line_number: 379,
+                line_number: 385,
             },
             GrammarRule {
                 name: r#"binding_element"#.to_string(),
@@ -963,7 +963,7 @@ mod v_ts1_0 {
                     GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
                     GrammarElement::RuleReference { name: r#"binding_pattern"#.to_string() },
                 ] },
-                line_number: 381,
+                line_number: 387,
             },
             GrammarRule {
                 name: r#"type_annotation"#.to_string(),
@@ -971,12 +971,12 @@ mod v_ts1_0 {
                     GrammarElement::TokenReference { name: r#"COLON"#.to_string() },
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                 ] },
-                line_number: 410,
+                line_number: 416,
             },
             GrammarRule {
                 name: r#"type_expression"#.to_string(),
                 body: GrammarElement::RuleReference { name: r#"union_type"#.to_string() },
-                line_number: 428,
+                line_number: 434,
             },
             GrammarRule {
                 name: r#"union_type"#.to_string(),
@@ -987,7 +987,7 @@ mod v_ts1_0 {
                             GrammarElement::RuleReference { name: r#"intersection_type"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 436,
+                line_number: 442,
             },
             GrammarRule {
                 name: r#"intersection_type"#.to_string(),
@@ -998,7 +998,7 @@ mod v_ts1_0 {
                             GrammarElement::RuleReference { name: r#"array_type"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 444,
+                line_number: 450,
             },
             GrammarRule {
                 name: r#"array_type"#.to_string(),
@@ -1009,7 +1009,7 @@ mod v_ts1_0 {
                             GrammarElement::TokenReference { name: r#"RBRACKET"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 451,
+                line_number: 457,
             },
             GrammarRule {
                 name: r#"primary_type"#.to_string(),
@@ -1039,7 +1039,7 @@ mod v_ts1_0 {
                         GrammarElement::TokenReference { name: r#"RPAREN"#.to_string() },
                     ] },
                 ] },
-                line_number: 456,
+                line_number: 462,
             },
             GrammarRule {
                 name: r#"predefined_type"#.to_string(),
@@ -1054,7 +1054,7 @@ mod v_ts1_0 {
                     GrammarElement::Literal { value: r#"undefined"#.to_string() },
                     GrammarElement::Literal { value: r#"null"#.to_string() },
                 ] },
-                line_number: 484,
+                line_number: 490,
             },
             GrammarRule {
                 name: r#"literal_type"#.to_string(),
@@ -1064,7 +1064,7 @@ mod v_ts1_0 {
                     GrammarElement::Literal { value: r#"true"#.to_string() },
                     GrammarElement::Literal { value: r#"false"#.to_string() },
                 ] },
-                line_number: 498,
+                line_number: 504,
             },
             GrammarRule {
                 name: r#"type_reference"#.to_string(),
@@ -1076,7 +1076,7 @@ mod v_ts1_0 {
                         ] }) },
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"type_arguments"#.to_string() }) },
                 ] },
-                line_number: 510,
+                line_number: 516,
             },
             GrammarRule {
                 name: r#"type_arguments"#.to_string(),
@@ -1085,7 +1085,7 @@ mod v_ts1_0 {
                     GrammarElement::RuleReference { name: r#"type_argument_list"#.to_string() },
                     GrammarElement::TokenReference { name: r#"GREATER_THAN"#.to_string() },
                 ] },
-                line_number: 520,
+                line_number: 526,
             },
             GrammarRule {
                 name: r#"type_argument_list"#.to_string(),
@@ -1096,7 +1096,7 @@ mod v_ts1_0 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 521,
+                line_number: 527,
             },
             GrammarRule {
                 name: r#"type_parameters"#.to_string(),
@@ -1105,7 +1105,7 @@ mod v_ts1_0 {
                     GrammarElement::RuleReference { name: r#"type_parameter_list"#.to_string() },
                     GrammarElement::TokenReference { name: r#"GREATER_THAN"#.to_string() },
                 ] },
-                line_number: 538,
+                line_number: 544,
             },
             GrammarRule {
                 name: r#"type_parameter_list"#.to_string(),
@@ -1116,7 +1116,7 @@ mod v_ts1_0 {
                             GrammarElement::RuleReference { name: r#"type_parameter"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 539,
+                line_number: 545,
             },
             GrammarRule {
                 name: r#"type_parameter"#.to_string(),
@@ -1131,7 +1131,7 @@ mod v_ts1_0 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 540,
+                line_number: 546,
             },
             GrammarRule {
                 name: r#"object_type"#.to_string(),
@@ -1140,7 +1140,7 @@ mod v_ts1_0 {
                     GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"type_member_semicolon"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 557,
+                line_number: 563,
             },
             GrammarRule {
                 name: r#"type_member_semicolon"#.to_string(),
@@ -1148,7 +1148,7 @@ mod v_ts1_0 {
                     GrammarElement::RuleReference { name: r#"type_member"#.to_string() },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 558,
+                line_number: 564,
             },
             GrammarRule {
                 name: r#"type_member"#.to_string(),
@@ -1159,7 +1159,7 @@ mod v_ts1_0 {
                     GrammarElement::RuleReference { name: r#"method_signature"#.to_string() },
                     GrammarElement::RuleReference { name: r#"property_signature"#.to_string() },
                 ] },
-                line_number: 559,
+                line_number: 565,
             },
             GrammarRule {
                 name: r#"property_signature"#.to_string(),
@@ -1172,7 +1172,7 @@ mod v_ts1_0 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 567,
+                line_number: 573,
             },
             GrammarRule {
                 name: r#"index_signature"#.to_string(),
@@ -1185,7 +1185,7 @@ mod v_ts1_0 {
                     GrammarElement::TokenReference { name: r#"COLON"#.to_string() },
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                 ] },
-                line_number: 572,
+                line_number: 578,
             },
             GrammarRule {
                 name: r#"method_signature"#.to_string(),
@@ -1201,7 +1201,7 @@ mod v_ts1_0 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 576,
+                line_number: 582,
             },
             GrammarRule {
                 name: r#"call_signature"#.to_string(),
@@ -1215,7 +1215,7 @@ mod v_ts1_0 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 580,
+                line_number: 586,
             },
             GrammarRule {
                 name: r#"construct_signature"#.to_string(),
@@ -1230,7 +1230,7 @@ mod v_ts1_0 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 584,
+                line_number: 590,
             },
             GrammarRule {
                 name: r#"tuple_type"#.to_string(),
@@ -1239,7 +1239,7 @@ mod v_ts1_0 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"tuple_element_list"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACKET"#.to_string() },
                 ] },
-                line_number: 598,
+                line_number: 604,
             },
             GrammarRule {
                 name: r#"tuple_element_list"#.to_string(),
@@ -1250,7 +1250,7 @@ mod v_ts1_0 {
                             GrammarElement::RuleReference { name: r#"tuple_element"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 599,
+                line_number: 605,
             },
             GrammarRule {
                 name: r#"tuple_element"#.to_string(),
@@ -1259,7 +1259,7 @@ mod v_ts1_0 {
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                     GrammarElement::Optional { element: Box::new(GrammarElement::TokenReference { name: r#"QUESTION"#.to_string() }) },
                 ] },
-                line_number: 600,
+                line_number: 606,
             },
             GrammarRule {
                 name: r#"function_type"#.to_string(),
@@ -1271,7 +1271,7 @@ mod v_ts1_0 {
                     GrammarElement::TokenReference { name: r#"ARROW"#.to_string() },
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                 ] },
-                line_number: 618,
+                line_number: 624,
             },
             GrammarRule {
                 name: r#"constructor_type"#.to_string(),
@@ -1284,7 +1284,7 @@ mod v_ts1_0 {
                     GrammarElement::TokenReference { name: r#"ARROW"#.to_string() },
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                 ] },
-                line_number: 622,
+                line_number: 628,
             },
             GrammarRule {
                 name: r#"interface_declaration"#.to_string(),
@@ -1295,7 +1295,7 @@ mod v_ts1_0 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"interface_heritage"#.to_string() }) },
                     GrammarElement::RuleReference { name: r#"object_type"#.to_string() },
                 ] },
-                line_number: 654,
+                line_number: 660,
             },
             GrammarRule {
                 name: r#"interface_heritage"#.to_string(),
@@ -1307,7 +1307,7 @@ mod v_ts1_0 {
                             GrammarElement::RuleReference { name: r#"type_reference"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 655,
+                line_number: 661,
             },
             GrammarRule {
                 name: r#"type_alias_declaration"#.to_string(),
@@ -1319,7 +1319,7 @@ mod v_ts1_0 {
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 671,
+                line_number: 677,
             },
             GrammarRule {
                 name: r#"enum_declaration"#.to_string(),
@@ -1331,7 +1331,7 @@ mod v_ts1_0 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"enum_body"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 695,
+                line_number: 701,
             },
             GrammarRule {
                 name: r#"enum_body"#.to_string(),
@@ -1343,7 +1343,7 @@ mod v_ts1_0 {
                         ] }) },
                     GrammarElement::Optional { element: Box::new(GrammarElement::TokenReference { name: r#"COMMA"#.to_string() }) },
                 ] },
-                line_number: 696,
+                line_number: 702,
             },
             GrammarRule {
                 name: r#"enum_member"#.to_string(),
@@ -1354,7 +1354,7 @@ mod v_ts1_0 {
                             GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 697,
+                line_number: 703,
             },
             GrammarRule {
                 name: r#"namespace_declaration"#.to_string(),
@@ -1368,7 +1368,7 @@ mod v_ts1_0 {
                     GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"namespace_element"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 719,
+                line_number: 725,
             },
             GrammarRule {
                 name: r#"qualified_name"#.to_string(),
@@ -1379,7 +1379,7 @@ mod v_ts1_0 {
                             GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 720,
+                line_number: 726,
             },
             GrammarRule {
                 name: r#"namespace_element"#.to_string(),
@@ -1395,7 +1395,7 @@ mod v_ts1_0 {
                     GrammarElement::RuleReference { name: r#"export_namespace_element"#.to_string() },
                     GrammarElement::RuleReference { name: r#"statement"#.to_string() },
                 ] },
-                line_number: 724,
+                line_number: 730,
             },
             GrammarRule {
                 name: r#"export_assignment"#.to_string(),
@@ -1405,7 +1405,7 @@ mod v_ts1_0 {
                     GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 737,
+                line_number: 743,
             },
             GrammarRule {
                 name: r#"export_namespace_element"#.to_string(),
@@ -1421,7 +1421,7 @@ mod v_ts1_0 {
                             GrammarElement::RuleReference { name: r#"variable_statement"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 740,
+                line_number: 746,
             },
             GrammarRule {
                 name: r#"ambient_declaration"#.to_string(),
@@ -1429,7 +1429,7 @@ mod v_ts1_0 {
                     GrammarElement::Literal { value: r#"declare"#.to_string() },
                     GrammarElement::RuleReference { name: r#"ambient_declaration_body"#.to_string() },
                 ] },
-                line_number: 769,
+                line_number: 775,
             },
             GrammarRule {
                 name: r#"ambient_declaration_body"#.to_string(),
@@ -1443,7 +1443,7 @@ mod v_ts1_0 {
                     GrammarElement::RuleReference { name: r#"namespace_declaration"#.to_string() },
                     GrammarElement::RuleReference { name: r#"ambient_module_declaration"#.to_string() },
                 ] },
-                line_number: 770,
+                line_number: 776,
             },
             GrammarRule {
                 name: r#"ambient_function_declaration"#.to_string(),
@@ -1460,7 +1460,7 @@ mod v_ts1_0 {
                         ] }) },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 783,
+                line_number: 789,
             },
             GrammarRule {
                 name: r#"ambient_module_declaration"#.to_string(),
@@ -1471,7 +1471,7 @@ mod v_ts1_0 {
                     GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"namespace_element"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 787,
+                line_number: 793,
             },
             GrammarRule {
                 name: r#"ts_class_declaration"#.to_string(),
@@ -1483,7 +1483,7 @@ mod v_ts1_0 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"ts_class_heritage"#.to_string() }) },
                     GrammarElement::RuleReference { name: r#"ts_class_body"#.to_string() },
                 ] },
-                line_number: 829,
+                line_number: 835,
             },
             GrammarRule {
                 name: r#"ts_class_heritage"#.to_string(),
@@ -1501,7 +1501,7 @@ mod v_ts1_0 {
                                 ] }) },
                         ] }) },
                 ] },
-                line_number: 834,
+                line_number: 840,
             },
             GrammarRule {
                 name: r#"ts_class_body"#.to_string(),
@@ -1510,7 +1510,7 @@ mod v_ts1_0 {
                     GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"ts_class_element"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 836,
+                line_number: 842,
             },
             GrammarRule {
                 name: r#"ts_class_element"#.to_string(),
@@ -1523,7 +1523,7 @@ mod v_ts1_0 {
                     ] },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 838,
+                line_number: 844,
             },
             GrammarRule {
                 name: r#"ts_method_definition"#.to_string(),
@@ -1534,7 +1534,7 @@ mod v_ts1_0 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::Literal { value: r#"readonly"#.to_string() }) },
                     GrammarElement::RuleReference { name: r#"ts_method_definition_body"#.to_string() },
                 ] },
-                line_number: 844,
+                line_number: 850,
             },
             GrammarRule {
                 name: r#"accessibility_modifier"#.to_string(),
@@ -1543,7 +1543,7 @@ mod v_ts1_0 {
                     GrammarElement::Literal { value: r#"private"#.to_string() },
                     GrammarElement::Literal { value: r#"protected"#.to_string() },
                 ] },
-                line_number: 850,
+                line_number: 856,
             },
             GrammarRule {
                 name: r#"ts_method_definition_body"#.to_string(),
@@ -1603,7 +1603,7 @@ mod v_ts1_0 {
                         GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                     ] },
                 ] },
-                line_number: 853,
+                line_number: 859,
             },
             GrammarRule {
                 name: r#"ts_property_declaration"#.to_string(),
@@ -1624,7 +1624,7 @@ mod v_ts1_0 {
                         ] }) },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 860,
+                line_number: 866,
             },
             GrammarRule {
                 name: r#"type_predicate"#.to_string(),
@@ -1633,7 +1633,7 @@ mod v_ts1_0 {
                     GrammarElement::Literal { value: r#"is"#.to_string() },
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                 ] },
-                line_number: 883,
+                line_number: 889,
             },
         ],
             version: 1,
@@ -2596,6 +2596,11 @@ mod v_ts2_0 {
             GrammarRule {
                 name: r#"assignment_expression"#.to_string(),
                 body: GrammarElement::Alternation { choices: vec![
+                    GrammarElement::Sequence { elements: vec![
+                        GrammarElement::RuleReference { name: r#"left_hand_side_expression"#.to_string() },
+                        GrammarElement::RuleReference { name: r#"assignment_operator"#.to_string() },
+                        GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
+                    ] },
                     GrammarElement::RuleReference { name: r#"arrow_function"#.to_string() },
                     GrammarElement::RuleReference { name: r#"ts_as_expression"#.to_string() },
                     GrammarElement::RuleReference { name: r#"ts_angle_bracket_assertion"#.to_string() },
@@ -2605,13 +2610,8 @@ mod v_ts2_0 {
                         GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                     ] },
                     GrammarElement::RuleReference { name: r#"conditional_expression"#.to_string() },
-                    GrammarElement::Sequence { elements: vec![
-                        GrammarElement::RuleReference { name: r#"left_hand_side_expression"#.to_string() },
-                        GrammarElement::RuleReference { name: r#"assignment_operator"#.to_string() },
-                        GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
-                    ] },
                 ] },
-                line_number: 403,
+                line_number: 413,
             },
             GrammarRule {
                 name: r#"assignment_operator"#.to_string(),
@@ -2629,7 +2629,7 @@ mod v_ts2_0 {
                     GrammarElement::TokenReference { name: r#"RIGHT_SHIFT_EQUALS"#.to_string() },
                     GrammarElement::TokenReference { name: r#"UNSIGNED_RIGHT_SHIFT_EQUALS"#.to_string() },
                 ] },
-                line_number: 410,
+                line_number: 420,
             },
             GrammarRule {
                 name: r#"arrow_function"#.to_string(),
@@ -2638,7 +2638,7 @@ mod v_ts2_0 {
                     GrammarElement::TokenReference { name: r#"ARROW"#.to_string() },
                     GrammarElement::RuleReference { name: r#"concise_body"#.to_string() },
                 ] },
-                line_number: 426,
+                line_number: 436,
             },
             GrammarRule {
                 name: r#"arrow_parameters"#.to_string(),
@@ -2666,7 +2666,7 @@ mod v_ts2_0 {
                             ] }) },
                     ] },
                 ] },
-                line_number: 428,
+                line_number: 438,
             },
             GrammarRule {
                 name: r#"concise_body"#.to_string(),
@@ -2678,7 +2678,7 @@ mod v_ts2_0 {
                     ] },
                     GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                 ] },
-                line_number: 432,
+                line_number: 442,
             },
             GrammarRule {
                 name: r#"ts_as_expression"#.to_string(),
@@ -2687,7 +2687,7 @@ mod v_ts2_0 {
                     GrammarElement::Literal { value: r#"as"#.to_string() },
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                 ] },
-                line_number: 438,
+                line_number: 448,
             },
             GrammarRule {
                 name: r#"ts_non_null_expression"#.to_string(),
@@ -2695,7 +2695,7 @@ mod v_ts2_0 {
                     GrammarElement::RuleReference { name: r#"left_hand_side_expression"#.to_string() },
                     GrammarElement::TokenReference { name: r#"BANG"#.to_string() },
                 ] },
-                line_number: 442,
+                line_number: 452,
             },
             GrammarRule {
                 name: r#"ts_angle_bracket_assertion"#.to_string(),
@@ -2705,7 +2705,7 @@ mod v_ts2_0 {
                     GrammarElement::TokenReference { name: r#"GREATER_THAN"#.to_string() },
                     GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                 ] },
-                line_number: 445,
+                line_number: 455,
             },
             GrammarRule {
                 name: r#"conditional_expression"#.to_string(),
@@ -2718,7 +2718,7 @@ mod v_ts2_0 {
                             GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 449,
+                line_number: 459,
             },
             GrammarRule {
                 name: r#"logical_or_expression"#.to_string(),
@@ -2729,7 +2729,7 @@ mod v_ts2_0 {
                             GrammarElement::RuleReference { name: r#"logical_and_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 454,
+                line_number: 464,
             },
             GrammarRule {
                 name: r#"logical_and_expression"#.to_string(),
@@ -2740,7 +2740,7 @@ mod v_ts2_0 {
                             GrammarElement::RuleReference { name: r#"bitwise_or_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 456,
+                line_number: 466,
             },
             GrammarRule {
                 name: r#"bitwise_or_expression"#.to_string(),
@@ -2751,7 +2751,7 @@ mod v_ts2_0 {
                             GrammarElement::RuleReference { name: r#"bitwise_xor_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 460,
+                line_number: 470,
             },
             GrammarRule {
                 name: r#"bitwise_xor_expression"#.to_string(),
@@ -2762,7 +2762,7 @@ mod v_ts2_0 {
                             GrammarElement::RuleReference { name: r#"bitwise_and_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 462,
+                line_number: 472,
             },
             GrammarRule {
                 name: r#"bitwise_and_expression"#.to_string(),
@@ -2773,7 +2773,7 @@ mod v_ts2_0 {
                             GrammarElement::RuleReference { name: r#"equality_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 464,
+                line_number: 474,
             },
             GrammarRule {
                 name: r#"equality_expression"#.to_string(),
@@ -2789,7 +2789,7 @@ mod v_ts2_0 {
                             GrammarElement::RuleReference { name: r#"relational_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 468,
+                line_number: 478,
             },
             GrammarRule {
                 name: r#"relational_expression"#.to_string(),
@@ -2807,7 +2807,7 @@ mod v_ts2_0 {
                             GrammarElement::RuleReference { name: r#"shift_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 474,
+                line_number: 484,
             },
             GrammarRule {
                 name: r#"shift_expression"#.to_string(),
@@ -2822,7 +2822,7 @@ mod v_ts2_0 {
                             GrammarElement::RuleReference { name: r#"additive_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 480,
+                line_number: 490,
             },
             GrammarRule {
                 name: r#"additive_expression"#.to_string(),
@@ -2836,7 +2836,7 @@ mod v_ts2_0 {
                             GrammarElement::RuleReference { name: r#"multiplicative_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 485,
+                line_number: 495,
             },
             GrammarRule {
                 name: r#"multiplicative_expression"#.to_string(),
@@ -2851,7 +2851,7 @@ mod v_ts2_0 {
                             GrammarElement::RuleReference { name: r#"unary_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 488,
+                line_number: 498,
             },
             GrammarRule {
                 name: r#"unary_expression"#.to_string(),
@@ -2894,7 +2894,7 @@ mod v_ts2_0 {
                         GrammarElement::RuleReference { name: r#"unary_expression"#.to_string() },
                     ] },
                 ] },
-                line_number: 493,
+                line_number: 503,
             },
             GrammarRule {
                 name: r#"postfix_expression"#.to_string(),
@@ -2905,7 +2905,7 @@ mod v_ts2_0 {
                             GrammarElement::TokenReference { name: r#"MINUS_MINUS"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 506,
+                line_number: 516,
             },
             GrammarRule {
                 name: r#"left_hand_side_expression"#.to_string(),
@@ -2913,7 +2913,7 @@ mod v_ts2_0 {
                     GrammarElement::RuleReference { name: r#"call_expression"#.to_string() },
                     GrammarElement::RuleReference { name: r#"new_expression"#.to_string() },
                 ] },
-                line_number: 510,
+                line_number: 520,
             },
             GrammarRule {
                 name: r#"call_expression"#.to_string(),
@@ -2934,7 +2934,7 @@ mod v_ts2_0 {
                             GrammarElement::RuleReference { name: r#"template_literal"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 514,
+                line_number: 524,
             },
             GrammarRule {
                 name: r#"new_expression"#.to_string(),
@@ -2945,7 +2945,7 @@ mod v_ts2_0 {
                         GrammarElement::RuleReference { name: r#"new_expression"#.to_string() },
                     ] },
                 ] },
-                line_number: 518,
+                line_number: 528,
             },
             GrammarRule {
                 name: r#"member_expression"#.to_string(),
@@ -2982,7 +2982,7 @@ mod v_ts2_0 {
                         GrammarElement::RuleReference { name: r#"arguments"#.to_string() },
                     ] },
                 ] },
-                line_number: 521,
+                line_number: 531,
             },
             GrammarRule {
                 name: r#"arguments"#.to_string(),
@@ -2991,7 +2991,7 @@ mod v_ts2_0 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"argument_list"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RPAREN"#.to_string() },
                 ] },
-                line_number: 527,
+                line_number: 537,
             },
             GrammarRule {
                 name: r#"argument_list"#.to_string(),
@@ -3014,7 +3014,7 @@ mod v_ts2_0 {
                                 ] }) },
                         ] }) },
                 ] },
-                line_number: 529,
+                line_number: 539,
             },
             GrammarRule {
                 name: r#"primary_expression"#.to_string(),
@@ -3039,7 +3039,7 @@ mod v_ts2_0 {
                         GrammarElement::TokenReference { name: r#"RPAREN"#.to_string() },
                     ] },
                 ] },
-                line_number: 534,
+                line_number: 544,
             },
             GrammarRule {
                 name: r#"template_literal"#.to_string(),
@@ -3055,7 +3055,7 @@ mod v_ts2_0 {
                         GrammarElement::TokenReference { name: r#"TEMPLATE_TAIL"#.to_string() },
                     ] },
                 ] },
-                line_number: 556,
+                line_number: 566,
             },
             GrammarRule {
                 name: r#"array_literal"#.to_string(),
@@ -3064,7 +3064,7 @@ mod v_ts2_0 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"array_element_list"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACKET"#.to_string() },
                 ] },
-                line_number: 561,
+                line_number: 571,
             },
             GrammarRule {
                 name: r#"array_element_list"#.to_string(),
@@ -3076,7 +3076,7 @@ mod v_ts2_0 {
                         ] }) },
                     GrammarElement::Optional { element: Box::new(GrammarElement::TokenReference { name: r#"COMMA"#.to_string() }) },
                 ] },
-                line_number: 563,
+                line_number: 573,
             },
             GrammarRule {
                 name: r#"array_element"#.to_string(),
@@ -3087,7 +3087,7 @@ mod v_ts2_0 {
                     ] },
                     GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                 ] },
-                line_number: 565,
+                line_number: 575,
             },
             GrammarRule {
                 name: r#"object_literal"#.to_string(),
@@ -3103,7 +3103,7 @@ mod v_ts2_0 {
                         ] }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 570,
+                line_number: 580,
             },
             GrammarRule {
                 name: r#"property_definition"#.to_string(),
@@ -3169,7 +3169,7 @@ mod v_ts2_0 {
                     ] },
                     GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
                 ] },
-                line_number: 572,
+                line_number: 582,
             },
             GrammarRule {
                 name: r#"property_name"#.to_string(),
@@ -3183,7 +3183,7 @@ mod v_ts2_0 {
                         GrammarElement::TokenReference { name: r#"RBRACKET"#.to_string() },
                     ] },
                 ] },
-                line_number: 581,
+                line_number: 591,
             },
             GrammarRule {
                 name: r#"function_expression"#.to_string(),
@@ -3202,7 +3202,7 @@ mod v_ts2_0 {
                     GrammarElement::RuleReference { name: r#"function_body"#.to_string() },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 586,
+                line_number: 596,
             },
             GrammarRule {
                 name: r#"generator_expression"#.to_string(),
@@ -3222,7 +3222,7 @@ mod v_ts2_0 {
                     GrammarElement::RuleReference { name: r#"function_body"#.to_string() },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 590,
+                line_number: 600,
             },
             GrammarRule {
                 name: r#"ts_class_expression"#.to_string(),
@@ -3234,12 +3234,12 @@ mod v_ts2_0 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"ts_class_heritage"#.to_string() }) },
                     GrammarElement::RuleReference { name: r#"ts_class_body"#.to_string() },
                 ] },
-                line_number: 596,
+                line_number: 606,
             },
             GrammarRule {
                 name: r#"type_expression"#.to_string(),
                 body: GrammarElement::RuleReference { name: r#"conditional_type"#.to_string() },
-                line_number: 622,
+                line_number: 632,
             },
             GrammarRule {
                 name: r#"conditional_type"#.to_string(),
@@ -3254,7 +3254,7 @@ mod v_ts2_0 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 650,
+                line_number: 660,
             },
             GrammarRule {
                 name: r#"union_type"#.to_string(),
@@ -3265,7 +3265,7 @@ mod v_ts2_0 {
                             GrammarElement::RuleReference { name: r#"intersection_type"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 655,
+                line_number: 665,
             },
             GrammarRule {
                 name: r#"intersection_type"#.to_string(),
@@ -3276,7 +3276,7 @@ mod v_ts2_0 {
                             GrammarElement::RuleReference { name: r#"array_type"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 660,
+                line_number: 670,
             },
             GrammarRule {
                 name: r#"array_type"#.to_string(),
@@ -3287,7 +3287,7 @@ mod v_ts2_0 {
                             GrammarElement::TokenReference { name: r#"RBRACKET"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 665,
+                line_number: 675,
             },
             GrammarRule {
                 name: r#"primary_type"#.to_string(),
@@ -3322,7 +3322,7 @@ mod v_ts2_0 {
                         GrammarElement::TokenReference { name: r#"RPAREN"#.to_string() },
                     ] },
                 ] },
-                line_number: 670,
+                line_number: 680,
             },
             GrammarRule {
                 name: r#"predefined_type"#.to_string(),
@@ -3338,7 +3338,7 @@ mod v_ts2_0 {
                     GrammarElement::Literal { value: r#"null"#.to_string() },
                     GrammarElement::Literal { value: r#"never"#.to_string() },
                 ] },
-                line_number: 714,
+                line_number: 724,
             },
             GrammarRule {
                 name: r#"literal_type"#.to_string(),
@@ -3348,7 +3348,7 @@ mod v_ts2_0 {
                     GrammarElement::Literal { value: r#"true"#.to_string() },
                     GrammarElement::Literal { value: r#"false"#.to_string() },
                 ] },
-                line_number: 719,
+                line_number: 729,
             },
             GrammarRule {
                 name: r#"type_reference"#.to_string(),
@@ -3360,7 +3360,7 @@ mod v_ts2_0 {
                         ] }) },
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"type_arguments"#.to_string() }) },
                 ] },
-                line_number: 723,
+                line_number: 733,
             },
             GrammarRule {
                 name: r#"type_arguments"#.to_string(),
@@ -3369,7 +3369,7 @@ mod v_ts2_0 {
                     GrammarElement::RuleReference { name: r#"type_argument_list"#.to_string() },
                     GrammarElement::TokenReference { name: r#"GREATER_THAN"#.to_string() },
                 ] },
-                line_number: 725,
+                line_number: 735,
             },
             GrammarRule {
                 name: r#"type_argument_list"#.to_string(),
@@ -3380,7 +3380,7 @@ mod v_ts2_0 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 726,
+                line_number: 736,
             },
             GrammarRule {
                 name: r#"type_parameters"#.to_string(),
@@ -3389,7 +3389,7 @@ mod v_ts2_0 {
                     GrammarElement::RuleReference { name: r#"type_parameter_list"#.to_string() },
                     GrammarElement::TokenReference { name: r#"GREATER_THAN"#.to_string() },
                 ] },
-                line_number: 730,
+                line_number: 740,
             },
             GrammarRule {
                 name: r#"type_parameter_list"#.to_string(),
@@ -3400,7 +3400,7 @@ mod v_ts2_0 {
                             GrammarElement::RuleReference { name: r#"type_parameter"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 731,
+                line_number: 741,
             },
             GrammarRule {
                 name: r#"type_parameter"#.to_string(),
@@ -3415,7 +3415,7 @@ mod v_ts2_0 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 732,
+                line_number: 742,
             },
             GrammarRule {
                 name: r#"object_type"#.to_string(),
@@ -3424,7 +3424,7 @@ mod v_ts2_0 {
                     GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"type_member_semicolon"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 736,
+                line_number: 746,
             },
             GrammarRule {
                 name: r#"type_member_semicolon"#.to_string(),
@@ -3432,7 +3432,7 @@ mod v_ts2_0 {
                     GrammarElement::RuleReference { name: r#"type_member"#.to_string() },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 737,
+                line_number: 747,
             },
             GrammarRule {
                 name: r#"type_member"#.to_string(),
@@ -3443,7 +3443,7 @@ mod v_ts2_0 {
                     GrammarElement::RuleReference { name: r#"method_signature"#.to_string() },
                     GrammarElement::RuleReference { name: r#"property_signature"#.to_string() },
                 ] },
-                line_number: 738,
+                line_number: 748,
             },
             GrammarRule {
                 name: r#"property_signature"#.to_string(),
@@ -3456,7 +3456,7 @@ mod v_ts2_0 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 744,
+                line_number: 754,
             },
             GrammarRule {
                 name: r#"index_signature"#.to_string(),
@@ -3469,7 +3469,7 @@ mod v_ts2_0 {
                     GrammarElement::TokenReference { name: r#"COLON"#.to_string() },
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                 ] },
-                line_number: 745,
+                line_number: 755,
             },
             GrammarRule {
                 name: r#"method_signature"#.to_string(),
@@ -3485,7 +3485,7 @@ mod v_ts2_0 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 746,
+                line_number: 756,
             },
             GrammarRule {
                 name: r#"call_signature"#.to_string(),
@@ -3499,7 +3499,7 @@ mod v_ts2_0 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 747,
+                line_number: 757,
             },
             GrammarRule {
                 name: r#"construct_signature"#.to_string(),
@@ -3514,7 +3514,7 @@ mod v_ts2_0 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 748,
+                line_number: 758,
             },
             GrammarRule {
                 name: r#"mapped_type"#.to_string(),
@@ -3538,7 +3538,7 @@ mod v_ts2_0 {
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 790,
+                line_number: 800,
             },
             GrammarRule {
                 name: r#"readonly_modifier"#.to_string(),
@@ -3553,7 +3553,7 @@ mod v_ts2_0 {
                         GrammarElement::Literal { value: r#"readonly"#.to_string() },
                     ] },
                 ] },
-                line_number: 793,
+                line_number: 803,
             },
             GrammarRule {
                 name: r#"question_modifier"#.to_string(),
@@ -3568,7 +3568,7 @@ mod v_ts2_0 {
                         GrammarElement::TokenReference { name: r#"QUESTION"#.to_string() },
                     ] },
                 ] },
-                line_number: 798,
+                line_number: 808,
             },
             GrammarRule {
                 name: r#"tuple_type"#.to_string(),
@@ -3577,7 +3577,7 @@ mod v_ts2_0 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"tuple_element_list"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACKET"#.to_string() },
                 ] },
-                line_number: 804,
+                line_number: 814,
             },
             GrammarRule {
                 name: r#"tuple_element_list"#.to_string(),
@@ -3588,7 +3588,7 @@ mod v_ts2_0 {
                             GrammarElement::RuleReference { name: r#"tuple_element"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 805,
+                line_number: 815,
             },
             GrammarRule {
                 name: r#"tuple_element"#.to_string(),
@@ -3597,7 +3597,7 @@ mod v_ts2_0 {
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                     GrammarElement::Optional { element: Box::new(GrammarElement::TokenReference { name: r#"QUESTION"#.to_string() }) },
                 ] },
-                line_number: 806,
+                line_number: 816,
             },
             GrammarRule {
                 name: r#"function_type"#.to_string(),
@@ -3609,7 +3609,7 @@ mod v_ts2_0 {
                     GrammarElement::TokenReference { name: r#"ARROW"#.to_string() },
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                 ] },
-                line_number: 810,
+                line_number: 820,
             },
             GrammarRule {
                 name: r#"constructor_type"#.to_string(),
@@ -3622,7 +3622,7 @@ mod v_ts2_0 {
                     GrammarElement::TokenReference { name: r#"ARROW"#.to_string() },
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                 ] },
-                line_number: 814,
+                line_number: 824,
             },
             GrammarRule {
                 name: r#"interface_declaration"#.to_string(),
@@ -3633,7 +3633,7 @@ mod v_ts2_0 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"interface_heritage"#.to_string() }) },
                     GrammarElement::RuleReference { name: r#"object_type"#.to_string() },
                 ] },
-                line_number: 834,
+                line_number: 844,
             },
             GrammarRule {
                 name: r#"interface_heritage"#.to_string(),
@@ -3645,7 +3645,7 @@ mod v_ts2_0 {
                             GrammarElement::RuleReference { name: r#"type_reference"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 835,
+                line_number: 845,
             },
             GrammarRule {
                 name: r#"type_alias_declaration"#.to_string(),
@@ -3657,7 +3657,7 @@ mod v_ts2_0 {
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 850,
+                line_number: 860,
             },
             GrammarRule {
                 name: r#"enum_declaration"#.to_string(),
@@ -3669,7 +3669,7 @@ mod v_ts2_0 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"enum_body"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 860,
+                line_number: 870,
             },
             GrammarRule {
                 name: r#"enum_body"#.to_string(),
@@ -3681,7 +3681,7 @@ mod v_ts2_0 {
                         ] }) },
                     GrammarElement::Optional { element: Box::new(GrammarElement::TokenReference { name: r#"COMMA"#.to_string() }) },
                 ] },
-                line_number: 861,
+                line_number: 871,
             },
             GrammarRule {
                 name: r#"enum_member"#.to_string(),
@@ -3692,7 +3692,7 @@ mod v_ts2_0 {
                             GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 862,
+                line_number: 872,
             },
             GrammarRule {
                 name: r#"namespace_declaration"#.to_string(),
@@ -3706,7 +3706,7 @@ mod v_ts2_0 {
                     GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"namespace_element"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 874,
+                line_number: 884,
             },
             GrammarRule {
                 name: r#"qualified_name"#.to_string(),
@@ -3717,7 +3717,7 @@ mod v_ts2_0 {
                             GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 875,
+                line_number: 885,
             },
             GrammarRule {
                 name: r#"namespace_element"#.to_string(),
@@ -3735,7 +3735,7 @@ mod v_ts2_0 {
                     GrammarElement::RuleReference { name: r#"export_namespace_element"#.to_string() },
                     GrammarElement::RuleReference { name: r#"statement"#.to_string() },
                 ] },
-                line_number: 877,
+                line_number: 887,
             },
             GrammarRule {
                 name: r#"export_assignment"#.to_string(),
@@ -3745,7 +3745,7 @@ mod v_ts2_0 {
                     GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 890,
+                line_number: 900,
             },
             GrammarRule {
                 name: r#"export_namespace_element"#.to_string(),
@@ -3763,7 +3763,7 @@ mod v_ts2_0 {
                             GrammarElement::RuleReference { name: r#"variable_statement"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 892,
+                line_number: 902,
             },
             GrammarRule {
                 name: r#"ambient_declaration"#.to_string(),
@@ -3771,7 +3771,7 @@ mod v_ts2_0 {
                     GrammarElement::Literal { value: r#"declare"#.to_string() },
                     GrammarElement::RuleReference { name: r#"ambient_declaration_body"#.to_string() },
                 ] },
-                line_number: 912,
+                line_number: 922,
             },
             GrammarRule {
                 name: r#"ambient_declaration_body"#.to_string(),
@@ -3787,7 +3787,7 @@ mod v_ts2_0 {
                     GrammarElement::RuleReference { name: r#"ambient_module_declaration"#.to_string() },
                     GrammarElement::RuleReference { name: r#"ambient_global_augmentation"#.to_string() },
                 ] },
-                line_number: 913,
+                line_number: 923,
             },
             GrammarRule {
                 name: r#"ambient_module_declaration"#.to_string(),
@@ -3798,7 +3798,7 @@ mod v_ts2_0 {
                     GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"namespace_element"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 924,
+                line_number: 934,
             },
             GrammarRule {
                 name: r#"ambient_function_declaration"#.to_string(),
@@ -3815,7 +3815,7 @@ mod v_ts2_0 {
                         ] }) },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 928,
+                line_number: 938,
             },
             GrammarRule {
                 name: r#"ambient_global_augmentation"#.to_string(),
@@ -3825,7 +3825,7 @@ mod v_ts2_0 {
                     GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"namespace_element"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 932,
+                line_number: 942,
             },
             GrammarRule {
                 name: r#"type_predicate"#.to_string(),
@@ -3834,7 +3834,7 @@ mod v_ts2_0 {
                     GrammarElement::Literal { value: r#"is"#.to_string() },
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                 ] },
-                line_number: 955,
+                line_number: 965,
             },
             GrammarRule {
                 name: r#"type_annotation"#.to_string(),
@@ -3842,7 +3842,7 @@ mod v_ts2_0 {
                     GrammarElement::TokenReference { name: r#"COLON"#.to_string() },
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                 ] },
-                line_number: 961,
+                line_number: 971,
             },
         ],
             version: 1,
@@ -4783,19 +4783,19 @@ mod v_ts3_0 {
             GrammarRule {
                 name: r#"assignment_expression"#.to_string(),
                 body: GrammarElement::Alternation { choices: vec![
-                    GrammarElement::RuleReference { name: r#"conditional_expression"#.to_string() },
-                    GrammarElement::RuleReference { name: r#"arrow_function"#.to_string() },
-                    GrammarElement::RuleReference { name: r#"async_arrow_function"#.to_string() },
-                    GrammarElement::RuleReference { name: r#"yield_expression"#.to_string() },
-                    GrammarElement::RuleReference { name: r#"ts_as_expression"#.to_string() },
-                    GrammarElement::RuleReference { name: r#"ts_satisfies_expression"#.to_string() },
                     GrammarElement::Sequence { elements: vec![
                         GrammarElement::RuleReference { name: r#"left_hand_side_expression"#.to_string() },
                         GrammarElement::RuleReference { name: r#"assignment_operator"#.to_string() },
                         GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                     ] },
+                    GrammarElement::RuleReference { name: r#"arrow_function"#.to_string() },
+                    GrammarElement::RuleReference { name: r#"async_arrow_function"#.to_string() },
+                    GrammarElement::RuleReference { name: r#"yield_expression"#.to_string() },
+                    GrammarElement::RuleReference { name: r#"ts_as_expression"#.to_string() },
+                    GrammarElement::RuleReference { name: r#"ts_satisfies_expression"#.to_string() },
+                    GrammarElement::RuleReference { name: r#"conditional_expression"#.to_string() },
                 ] },
-                line_number: 362,
+                line_number: 372,
             },
             GrammarRule {
                 name: r#"assignment_operator"#.to_string(),
@@ -4814,7 +4814,7 @@ mod v_ts3_0 {
                     GrammarElement::TokenReference { name: r#"RIGHT_SHIFT_EQUALS"#.to_string() },
                     GrammarElement::TokenReference { name: r#"UNSIGNED_RIGHT_SHIFT_EQUALS"#.to_string() },
                 ] },
-                line_number: 370,
+                line_number: 380,
             },
             GrammarRule {
                 name: r#"conditional_expression"#.to_string(),
@@ -4827,7 +4827,7 @@ mod v_ts3_0 {
                             GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 376,
+                line_number: 386,
             },
             GrammarRule {
                 name: r#"logical_or_expression"#.to_string(),
@@ -4838,7 +4838,7 @@ mod v_ts3_0 {
                             GrammarElement::RuleReference { name: r#"logical_and_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 379,
+                line_number: 389,
             },
             GrammarRule {
                 name: r#"logical_and_expression"#.to_string(),
@@ -4849,7 +4849,7 @@ mod v_ts3_0 {
                             GrammarElement::RuleReference { name: r#"bitwise_or_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 381,
+                line_number: 391,
             },
             GrammarRule {
                 name: r#"bitwise_or_expression"#.to_string(),
@@ -4860,7 +4860,7 @@ mod v_ts3_0 {
                             GrammarElement::RuleReference { name: r#"bitwise_xor_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 383,
+                line_number: 393,
             },
             GrammarRule {
                 name: r#"bitwise_xor_expression"#.to_string(),
@@ -4871,7 +4871,7 @@ mod v_ts3_0 {
                             GrammarElement::RuleReference { name: r#"bitwise_and_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 385,
+                line_number: 395,
             },
             GrammarRule {
                 name: r#"bitwise_and_expression"#.to_string(),
@@ -4882,7 +4882,7 @@ mod v_ts3_0 {
                             GrammarElement::RuleReference { name: r#"equality_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 387,
+                line_number: 397,
             },
             GrammarRule {
                 name: r#"equality_expression"#.to_string(),
@@ -4898,7 +4898,7 @@ mod v_ts3_0 {
                             GrammarElement::RuleReference { name: r#"relational_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 389,
+                line_number: 399,
             },
             GrammarRule {
                 name: r#"relational_expression"#.to_string(),
@@ -4916,7 +4916,7 @@ mod v_ts3_0 {
                             GrammarElement::RuleReference { name: r#"shift_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 393,
+                line_number: 403,
             },
             GrammarRule {
                 name: r#"shift_expression"#.to_string(),
@@ -4931,7 +4931,7 @@ mod v_ts3_0 {
                             GrammarElement::RuleReference { name: r#"additive_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 397,
+                line_number: 407,
             },
             GrammarRule {
                 name: r#"additive_expression"#.to_string(),
@@ -4945,7 +4945,7 @@ mod v_ts3_0 {
                             GrammarElement::RuleReference { name: r#"multiplicative_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 400,
+                line_number: 410,
             },
             GrammarRule {
                 name: r#"multiplicative_expression"#.to_string(),
@@ -4960,7 +4960,7 @@ mod v_ts3_0 {
                             GrammarElement::RuleReference { name: r#"exponentiation_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 403,
+                line_number: 413,
             },
             GrammarRule {
                 name: r#"exponentiation_expression"#.to_string(),
@@ -4971,7 +4971,7 @@ mod v_ts3_0 {
                             GrammarElement::RuleReference { name: r#"exponentiation_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 406,
+                line_number: 416,
             },
             GrammarRule {
                 name: r#"unary_expression"#.to_string(),
@@ -5015,7 +5015,7 @@ mod v_ts3_0 {
                         GrammarElement::RuleReference { name: r#"unary_expression"#.to_string() },
                     ] },
                 ] },
-                line_number: 408,
+                line_number: 418,
             },
             GrammarRule {
                 name: r#"postfix_expression"#.to_string(),
@@ -5027,7 +5027,7 @@ mod v_ts3_0 {
                             GrammarElement::TokenReference { name: r#"BANG"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 428,
+                line_number: 438,
             },
             GrammarRule {
                 name: r#"left_hand_side_expression"#.to_string(),
@@ -5035,7 +5035,7 @@ mod v_ts3_0 {
                     GrammarElement::RuleReference { name: r#"call_expression"#.to_string() },
                     GrammarElement::RuleReference { name: r#"new_expression"#.to_string() },
                 ] },
-                line_number: 430,
+                line_number: 440,
             },
             GrammarRule {
                 name: r#"call_expression"#.to_string(),
@@ -5056,7 +5056,7 @@ mod v_ts3_0 {
                             GrammarElement::RuleReference { name: r#"template_literal"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 432,
+                line_number: 442,
             },
             GrammarRule {
                 name: r#"new_expression"#.to_string(),
@@ -5067,7 +5067,7 @@ mod v_ts3_0 {
                         GrammarElement::RuleReference { name: r#"new_expression"#.to_string() },
                     ] },
                 ] },
-                line_number: 436,
+                line_number: 446,
             },
             GrammarRule {
                 name: r#"member_expression"#.to_string(),
@@ -5109,7 +5109,7 @@ mod v_ts3_0 {
                         GrammarElement::Literal { value: r#"target"#.to_string() },
                     ] },
                 ] },
-                line_number: 439,
+                line_number: 449,
             },
             GrammarRule {
                 name: r#"arguments"#.to_string(),
@@ -5121,7 +5121,7 @@ mod v_ts3_0 {
                         ] }) },
                     GrammarElement::TokenReference { name: r#"RPAREN"#.to_string() },
                 ] },
-                line_number: 446,
+                line_number: 456,
             },
             GrammarRule {
                 name: r#"argument_list"#.to_string(),
@@ -5138,7 +5138,7 @@ mod v_ts3_0 {
                                 ] }) },
                         ] }) },
                 ] },
-                line_number: 448,
+                line_number: 458,
             },
             GrammarRule {
                 name: r#"spread_element"#.to_string(),
@@ -5146,7 +5146,7 @@ mod v_ts3_0 {
                     GrammarElement::TokenReference { name: r#"ELLIPSIS"#.to_string() },
                     GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                 ] },
-                line_number: 451,
+                line_number: 461,
             },
             GrammarRule {
                 name: r#"arrow_function"#.to_string(),
@@ -5155,7 +5155,7 @@ mod v_ts3_0 {
                     GrammarElement::TokenReference { name: r#"ARROW"#.to_string() },
                     GrammarElement::RuleReference { name: r#"concise_body"#.to_string() },
                 ] },
-                line_number: 453,
+                line_number: 463,
             },
             GrammarRule {
                 name: r#"arrow_parameters"#.to_string(),
@@ -5183,7 +5183,7 @@ mod v_ts3_0 {
                             ] }) },
                     ] },
                 ] },
-                line_number: 455,
+                line_number: 465,
             },
             GrammarRule {
                 name: r#"concise_body"#.to_string(),
@@ -5195,7 +5195,7 @@ mod v_ts3_0 {
                         GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                     ] },
                 ] },
-                line_number: 459,
+                line_number: 469,
             },
             GrammarRule {
                 name: r#"primary_expression"#.to_string(),
@@ -5221,7 +5221,7 @@ mod v_ts3_0 {
                         GrammarElement::TokenReference { name: r#"RPAREN"#.to_string() },
                     ] },
                 ] },
-                line_number: 462,
+                line_number: 472,
             },
             GrammarRule {
                 name: r#"array_literal"#.to_string(),
@@ -5230,7 +5230,7 @@ mod v_ts3_0 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"element_list"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACKET"#.to_string() },
                 ] },
-                line_number: 479,
+                line_number: 489,
             },
             GrammarRule {
                 name: r#"element_list"#.to_string(),
@@ -5247,7 +5247,7 @@ mod v_ts3_0 {
                                 ] }) },
                         ] }) },
                 ] },
-                line_number: 481,
+                line_number: 491,
             },
             GrammarRule {
                 name: r#"object_literal"#.to_string(),
@@ -5263,7 +5263,7 @@ mod v_ts3_0 {
                         ] }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 485,
+                line_number: 495,
             },
             GrammarRule {
                 name: r#"property_definition"#.to_string(),
@@ -5278,7 +5278,7 @@ mod v_ts3_0 {
                     GrammarElement::RuleReference { name: r#"async_method"#.to_string() },
                     GrammarElement::RuleReference { name: r#"object_spread_property"#.to_string() },
                 ] },
-                line_number: 487,
+                line_number: 497,
             },
             GrammarRule {
                 name: r#"object_spread_property"#.to_string(),
@@ -5286,7 +5286,7 @@ mod v_ts3_0 {
                     GrammarElement::TokenReference { name: r#"ELLIPSIS"#.to_string() },
                     GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                 ] },
-                line_number: 493,
+                line_number: 503,
             },
             GrammarRule {
                 name: r#"property_name"#.to_string(),
@@ -5300,7 +5300,7 @@ mod v_ts3_0 {
                         GrammarElement::TokenReference { name: r#"RBRACKET"#.to_string() },
                     ] },
                 ] },
-                line_number: 495,
+                line_number: 505,
             },
             GrammarRule {
                 name: r#"function_expression"#.to_string(),
@@ -5319,7 +5319,7 @@ mod v_ts3_0 {
                     GrammarElement::RuleReference { name: r#"function_body"#.to_string() },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 500,
+                line_number: 510,
             },
             GrammarRule {
                 name: r#"method_definition"#.to_string(),
@@ -5377,7 +5377,7 @@ mod v_ts3_0 {
                         GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                     ] },
                 ] },
-                line_number: 504,
+                line_number: 514,
             },
             GrammarRule {
                 name: r#"template_literal"#.to_string(),
@@ -5385,19 +5385,15 @@ mod v_ts3_0 {
                     GrammarElement::TokenReference { name: r#"TEMPLATE_NO_SUB"#.to_string() },
                     GrammarElement::Sequence { elements: vec![
                         GrammarElement::TokenReference { name: r#"TEMPLATE_HEAD"#.to_string() },
-                        GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"template_span"#.to_string() }) },
+                        GrammarElement::Repetition { element: Box::new(GrammarElement::Sequence { elements: vec![
+                                GrammarElement::RuleReference { name: r#"expression"#.to_string() },
+                                GrammarElement::TokenReference { name: r#"TEMPLATE_MIDDLE"#.to_string() },
+                            ] }) },
+                        GrammarElement::RuleReference { name: r#"expression"#.to_string() },
                         GrammarElement::TokenReference { name: r#"TEMPLATE_TAIL"#.to_string() },
                     ] },
                 ] },
-                line_number: 513,
-            },
-            GrammarRule {
-                name: r#"template_span"#.to_string(),
-                body: GrammarElement::Sequence { elements: vec![
-                    GrammarElement::RuleReference { name: r#"expression"#.to_string() },
-                    GrammarElement::TokenReference { name: r#"TEMPLATE_MIDDLE"#.to_string() },
-                ] },
-                line_number: 516,
+                line_number: 523,
             },
             GrammarRule {
                 name: r#"type_annotation"#.to_string(),
@@ -5405,12 +5401,12 @@ mod v_ts3_0 {
                     GrammarElement::TokenReference { name: r#"COLON"#.to_string() },
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                 ] },
-                line_number: 541,
+                line_number: 549,
             },
             GrammarRule {
                 name: r#"type_expression"#.to_string(),
                 body: GrammarElement::RuleReference { name: r#"conditional_type"#.to_string() },
-                line_number: 554,
+                line_number: 562,
             },
             GrammarRule {
                 name: r#"conditional_type"#.to_string(),
@@ -5426,7 +5422,7 @@ mod v_ts3_0 {
                         GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                     ] },
                 ] },
-                line_number: 567,
+                line_number: 575,
             },
             GrammarRule {
                 name: r#"union_type"#.to_string(),
@@ -5437,7 +5433,7 @@ mod v_ts3_0 {
                             GrammarElement::RuleReference { name: r#"intersection_type"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 574,
+                line_number: 582,
             },
             GrammarRule {
                 name: r#"intersection_type"#.to_string(),
@@ -5448,7 +5444,7 @@ mod v_ts3_0 {
                             GrammarElement::RuleReference { name: r#"array_type"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 581,
+                line_number: 589,
             },
             GrammarRule {
                 name: r#"array_type"#.to_string(),
@@ -5459,7 +5455,7 @@ mod v_ts3_0 {
                             GrammarElement::TokenReference { name: r#"RBRACKET"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 587,
+                line_number: 595,
             },
             GrammarRule {
                 name: r#"primary_type"#.to_string(),
@@ -5499,7 +5495,7 @@ mod v_ts3_0 {
                         GrammarElement::TokenReference { name: r#"RPAREN"#.to_string() },
                     ] },
                 ] },
-                line_number: 593,
+                line_number: 601,
             },
             GrammarRule {
                 name: r#"predefined_type"#.to_string(),
@@ -5517,7 +5513,7 @@ mod v_ts3_0 {
                     GrammarElement::Literal { value: r#"null"#.to_string() },
                     GrammarElement::Literal { value: r#"unknown"#.to_string() },
                 ] },
-                line_number: 630,
+                line_number: 638,
             },
             GrammarRule {
                 name: r#"literal_type"#.to_string(),
@@ -5527,7 +5523,7 @@ mod v_ts3_0 {
                     GrammarElement::Literal { value: r#"true"#.to_string() },
                     GrammarElement::Literal { value: r#"false"#.to_string() },
                 ] },
-                line_number: 638,
+                line_number: 646,
             },
             GrammarRule {
                 name: r#"type_reference"#.to_string(),
@@ -5539,7 +5535,7 @@ mod v_ts3_0 {
                         ] }) },
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"type_arguments"#.to_string() }) },
                 ] },
-                line_number: 643,
+                line_number: 651,
             },
             GrammarRule {
                 name: r#"type_arguments"#.to_string(),
@@ -5548,7 +5544,7 @@ mod v_ts3_0 {
                     GrammarElement::RuleReference { name: r#"type_argument_list"#.to_string() },
                     GrammarElement::TokenReference { name: r#"GREATER_THAN"#.to_string() },
                 ] },
-                line_number: 644,
+                line_number: 652,
             },
             GrammarRule {
                 name: r#"type_argument_list"#.to_string(),
@@ -5559,7 +5555,7 @@ mod v_ts3_0 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 645,
+                line_number: 653,
             },
             GrammarRule {
                 name: r#"type_parameters"#.to_string(),
@@ -5568,7 +5564,7 @@ mod v_ts3_0 {
                     GrammarElement::RuleReference { name: r#"type_parameter_list"#.to_string() },
                     GrammarElement::TokenReference { name: r#"GREATER_THAN"#.to_string() },
                 ] },
-                line_number: 651,
+                line_number: 659,
             },
             GrammarRule {
                 name: r#"type_parameter_list"#.to_string(),
@@ -5579,7 +5575,7 @@ mod v_ts3_0 {
                             GrammarElement::RuleReference { name: r#"type_parameter"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 652,
+                line_number: 660,
             },
             GrammarRule {
                 name: r#"type_parameter"#.to_string(),
@@ -5603,7 +5599,7 @@ mod v_ts3_0 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 653,
+                line_number: 661,
             },
             GrammarRule {
                 name: r#"object_type"#.to_string(),
@@ -5612,7 +5608,7 @@ mod v_ts3_0 {
                     GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"type_member"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 673,
+                line_number: 681,
             },
             GrammarRule {
                 name: r#"type_member"#.to_string(),
@@ -5638,7 +5634,7 @@ mod v_ts3_0 {
                         GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                     ] },
                 ] },
-                line_number: 675,
+                line_number: 683,
             },
             GrammarRule {
                 name: r#"property_signature"#.to_string(),
@@ -5651,7 +5647,7 @@ mod v_ts3_0 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 684,
+                line_number: 692,
             },
             GrammarRule {
                 name: r#"index_signature"#.to_string(),
@@ -5664,7 +5660,7 @@ mod v_ts3_0 {
                     GrammarElement::TokenReference { name: r#"COLON"#.to_string() },
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                 ] },
-                line_number: 690,
+                line_number: 698,
             },
             GrammarRule {
                 name: r#"method_signature"#.to_string(),
@@ -5680,7 +5676,7 @@ mod v_ts3_0 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 692,
+                line_number: 700,
             },
             GrammarRule {
                 name: r#"call_signature"#.to_string(),
@@ -5694,7 +5690,7 @@ mod v_ts3_0 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 695,
+                line_number: 703,
             },
             GrammarRule {
                 name: r#"construct_signature"#.to_string(),
@@ -5709,7 +5705,7 @@ mod v_ts3_0 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 697,
+                line_number: 705,
             },
             GrammarRule {
                 name: r#"tuple_type"#.to_string(),
@@ -5718,7 +5714,7 @@ mod v_ts3_0 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"tuple_element_list"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACKET"#.to_string() },
                 ] },
-                line_number: 709,
+                line_number: 717,
             },
             GrammarRule {
                 name: r#"tuple_element_list"#.to_string(),
@@ -5729,7 +5725,7 @@ mod v_ts3_0 {
                             GrammarElement::RuleReference { name: r#"tuple_element"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 710,
+                line_number: 718,
             },
             GrammarRule {
                 name: r#"tuple_element"#.to_string(),
@@ -5743,7 +5739,7 @@ mod v_ts3_0 {
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                     GrammarElement::Optional { element: Box::new(GrammarElement::TokenReference { name: r#"QUESTION"#.to_string() }) },
                 ] },
-                line_number: 711,
+                line_number: 719,
             },
             GrammarRule {
                 name: r#"function_type"#.to_string(),
@@ -5755,7 +5751,7 @@ mod v_ts3_0 {
                     GrammarElement::TokenReference { name: r#"ARROW"#.to_string() },
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                 ] },
-                line_number: 725,
+                line_number: 733,
             },
             GrammarRule {
                 name: r#"constructor_type"#.to_string(),
@@ -5780,7 +5776,7 @@ mod v_ts3_0 {
                         GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                     ] },
                 ] },
-                line_number: 727,
+                line_number: 735,
             },
             GrammarRule {
                 name: r#"mapped_type"#.to_string(),
@@ -5803,7 +5799,7 @@ mod v_ts3_0 {
                         ] }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 745,
+                line_number: 753,
             },
             GrammarRule {
                 name: r#"readonly_modifier"#.to_string(),
@@ -5818,7 +5814,7 @@ mod v_ts3_0 {
                         GrammarElement::Literal { value: r#"readonly"#.to_string() },
                     ] },
                 ] },
-                line_number: 749,
+                line_number: 757,
             },
             GrammarRule {
                 name: r#"question_modifier"#.to_string(),
@@ -5833,7 +5829,7 @@ mod v_ts3_0 {
                         GrammarElement::TokenReference { name: r#"QUESTION"#.to_string() },
                     ] },
                 ] },
-                line_number: 750,
+                line_number: 758,
             },
             GrammarRule {
                 name: r#"template_literal_type"#.to_string(),
@@ -5849,7 +5845,7 @@ mod v_ts3_0 {
                         GrammarElement::TokenReference { name: r#"TEMPLATE_TAIL"#.to_string() },
                     ] },
                 ] },
-                line_number: 765,
+                line_number: 773,
             },
             GrammarRule {
                 name: r#"typed_parameter_list"#.to_string(),
@@ -5867,7 +5863,7 @@ mod v_ts3_0 {
                     ] },
                     GrammarElement::RuleReference { name: r#"rest_typed_parameter"#.to_string() },
                 ] },
-                line_number: 783,
+                line_number: 791,
             },
             GrammarRule {
                 name: r#"typed_parameter"#.to_string(),
@@ -5893,7 +5889,7 @@ mod v_ts3_0 {
                             GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 786,
+                line_number: 794,
             },
             GrammarRule {
                 name: r#"rest_typed_parameter"#.to_string(),
@@ -5905,7 +5901,7 @@ mod v_ts3_0 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 790,
+                line_number: 798,
             },
             GrammarRule {
                 name: r#"interface_declaration"#.to_string(),
@@ -5916,7 +5912,7 @@ mod v_ts3_0 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"interface_heritage"#.to_string() }) },
                     GrammarElement::RuleReference { name: r#"object_type"#.to_string() },
                 ] },
-                line_number: 806,
+                line_number: 814,
             },
             GrammarRule {
                 name: r#"interface_heritage"#.to_string(),
@@ -5928,7 +5924,7 @@ mod v_ts3_0 {
                             GrammarElement::RuleReference { name: r#"type_reference"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 808,
+                line_number: 816,
             },
             GrammarRule {
                 name: r#"type_alias_declaration"#.to_string(),
@@ -5940,7 +5936,7 @@ mod v_ts3_0 {
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 819,
+                line_number: 827,
             },
             GrammarRule {
                 name: r#"enum_declaration"#.to_string(),
@@ -5952,7 +5948,7 @@ mod v_ts3_0 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"enum_body"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 834,
+                line_number: 842,
             },
             GrammarRule {
                 name: r#"enum_body"#.to_string(),
@@ -5964,7 +5960,7 @@ mod v_ts3_0 {
                         ] }) },
                     GrammarElement::Optional { element: Box::new(GrammarElement::TokenReference { name: r#"COMMA"#.to_string() }) },
                 ] },
-                line_number: 836,
+                line_number: 844,
             },
             GrammarRule {
                 name: r#"enum_member"#.to_string(),
@@ -5975,7 +5971,7 @@ mod v_ts3_0 {
                             GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 838,
+                line_number: 846,
             },
             GrammarRule {
                 name: r#"namespace_declaration"#.to_string(),
@@ -5989,7 +5985,7 @@ mod v_ts3_0 {
                     GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"namespace_element"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 855,
+                line_number: 863,
             },
             GrammarRule {
                 name: r#"qualified_name"#.to_string(),
@@ -6000,7 +5996,7 @@ mod v_ts3_0 {
                             GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 857,
+                line_number: 865,
             },
             GrammarRule {
                 name: r#"namespace_element"#.to_string(),
@@ -6018,7 +6014,7 @@ mod v_ts3_0 {
                     GrammarElement::RuleReference { name: r#"export_namespace_element"#.to_string() },
                     GrammarElement::RuleReference { name: r#"statement"#.to_string() },
                 ] },
-                line_number: 859,
+                line_number: 867,
             },
             GrammarRule {
                 name: r#"export_assignment"#.to_string(),
@@ -6028,7 +6024,7 @@ mod v_ts3_0 {
                     GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 864,
+                line_number: 872,
             },
             GrammarRule {
                 name: r#"export_namespace_element"#.to_string(),
@@ -6045,7 +6041,7 @@ mod v_ts3_0 {
                             GrammarElement::RuleReference { name: r#"variable_statement"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 866,
+                line_number: 874,
             },
             GrammarRule {
                 name: r#"ambient_declaration"#.to_string(),
@@ -6053,7 +6049,7 @@ mod v_ts3_0 {
                     GrammarElement::Literal { value: r#"declare"#.to_string() },
                     GrammarElement::RuleReference { name: r#"ambient_declaration_body"#.to_string() },
                 ] },
-                line_number: 882,
+                line_number: 890,
             },
             GrammarRule {
                 name: r#"ambient_declaration_body"#.to_string(),
@@ -6073,7 +6069,7 @@ mod v_ts3_0 {
                         GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                     ] },
                 ] },
-                line_number: 884,
+                line_number: 892,
             },
             GrammarRule {
                 name: r#"ambient_module_declaration"#.to_string(),
@@ -6084,7 +6080,7 @@ mod v_ts3_0 {
                     GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"namespace_element"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 889,
+                line_number: 897,
             },
             GrammarRule {
                 name: r#"ambient_function_declaration"#.to_string(),
@@ -6101,7 +6097,7 @@ mod v_ts3_0 {
                         ] }) },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 893,
+                line_number: 901,
             },
             GrammarRule {
                 name: r#"ts_class_declaration"#.to_string(),
@@ -6114,7 +6110,7 @@ mod v_ts3_0 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"ts_class_heritage"#.to_string() }) },
                     GrammarElement::RuleReference { name: r#"ts_class_body"#.to_string() },
                 ] },
-                line_number: 917,
+                line_number: 925,
             },
             GrammarRule {
                 name: r#"ts_class_expression"#.to_string(),
@@ -6127,7 +6123,7 @@ mod v_ts3_0 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"ts_class_heritage"#.to_string() }) },
                     GrammarElement::RuleReference { name: r#"ts_class_body"#.to_string() },
                 ] },
-                line_number: 920,
+                line_number: 928,
             },
             GrammarRule {
                 name: r#"ts_class_modifiers"#.to_string(),
@@ -6135,7 +6131,7 @@ mod v_ts3_0 {
                     GrammarElement::Literal { value: r#"abstract"#.to_string() },
                     GrammarElement::Literal { value: r#"declare"#.to_string() },
                 ] },
-                line_number: 923,
+                line_number: 931,
             },
             GrammarRule {
                 name: r#"ts_class_heritage"#.to_string(),
@@ -6161,7 +6157,7 @@ mod v_ts3_0 {
                             ] }) },
                     ] },
                 ] },
-                line_number: 925,
+                line_number: 933,
             },
             GrammarRule {
                 name: r#"ts_class_body"#.to_string(),
@@ -6170,7 +6166,7 @@ mod v_ts3_0 {
                     GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"ts_class_element"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 928,
+                line_number: 936,
             },
             GrammarRule {
                 name: r#"ts_class_element"#.to_string(),
@@ -6178,7 +6174,7 @@ mod v_ts3_0 {
                     GrammarElement::RuleReference { name: r#"ts_class_member"#.to_string() },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 930,
+                line_number: 938,
             },
             GrammarRule {
                 name: r#"ts_class_member"#.to_string(),
@@ -6189,7 +6185,7 @@ mod v_ts3_0 {
                     GrammarElement::RuleReference { name: r#"ts_accessor_declaration"#.to_string() },
                     GrammarElement::RuleReference { name: r#"index_signature"#.to_string() },
                 ] },
-                line_number: 933,
+                line_number: 941,
             },
             GrammarRule {
                 name: r#"ts_constructor_declaration"#.to_string(),
@@ -6207,7 +6203,7 @@ mod v_ts3_0 {
                     GrammarElement::RuleReference { name: r#"function_body"#.to_string() },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 939,
+                line_number: 947,
             },
             GrammarRule {
                 name: r#"ts_constructor_params"#.to_string(),
@@ -6225,7 +6221,7 @@ mod v_ts3_0 {
                     ] },
                     GrammarElement::RuleReference { name: r#"rest_typed_parameter"#.to_string() },
                 ] },
-                line_number: 943,
+                line_number: 951,
             },
             GrammarRule {
                 name: r#"ts_constructor_param"#.to_string(),
@@ -6235,7 +6231,7 @@ mod v_ts3_0 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::Literal { value: r#"readonly"#.to_string() }) },
                     GrammarElement::RuleReference { name: r#"typed_parameter"#.to_string() },
                 ] },
-                line_number: 946,
+                line_number: 954,
             },
             GrammarRule {
                 name: r#"accessibility_modifier"#.to_string(),
@@ -6244,7 +6240,7 @@ mod v_ts3_0 {
                     GrammarElement::Literal { value: r#"private"#.to_string() },
                     GrammarElement::Literal { value: r#"protected"#.to_string() },
                 ] },
-                line_number: 948,
+                line_number: 956,
             },
             GrammarRule {
                 name: r#"ts_method_declaration"#.to_string(),
@@ -6253,7 +6249,7 @@ mod v_ts3_0 {
                     GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"ts_member_modifier"#.to_string() }) },
                     GrammarElement::RuleReference { name: r#"ts_method_body"#.to_string() },
                 ] },
-                line_number: 950,
+                line_number: 958,
             },
             GrammarRule {
                 name: r#"ts_member_modifier"#.to_string(),
@@ -6267,7 +6263,7 @@ mod v_ts3_0 {
                     GrammarElement::Literal { value: r#"override"#.to_string() },
                     GrammarElement::Literal { value: r#"declare"#.to_string() },
                 ] },
-                line_number: 952,
+                line_number: 960,
             },
             GrammarRule {
                 name: r#"ts_method_body"#.to_string(),
@@ -6344,7 +6340,7 @@ mod v_ts3_0 {
                         GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                     ] },
                 ] },
-                line_number: 955,
+                line_number: 963,
             },
             GrammarRule {
                 name: r#"ts_property_declaration"#.to_string(),
@@ -6363,7 +6359,7 @@ mod v_ts3_0 {
                         ] }) },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 969,
+                line_number: 977,
             },
             GrammarRule {
                 name: r#"ts_accessor_declaration"#.to_string(),
@@ -6383,7 +6379,7 @@ mod v_ts3_0 {
                         ] }) },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 974,
+                line_number: 982,
             },
             GrammarRule {
                 name: r#"decorator"#.to_string(),
@@ -6391,12 +6387,12 @@ mod v_ts3_0 {
                     GrammarElement::TokenReference { name: r#"AT"#.to_string() },
                     GrammarElement::RuleReference { name: r#"decorator_expression"#.to_string() },
                 ] },
-                line_number: 991,
+                line_number: 999,
             },
             GrammarRule {
                 name: r#"decorator_expression"#.to_string(),
                 body: GrammarElement::RuleReference { name: r#"left_hand_side_expression"#.to_string() },
-                line_number: 993,
+                line_number: 1001,
             },
             GrammarRule {
                 name: r#"ts_as_expression"#.to_string(),
@@ -6405,7 +6401,7 @@ mod v_ts3_0 {
                     GrammarElement::Literal { value: r#"as"#.to_string() },
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                 ] },
-                line_number: 1010,
+                line_number: 1018,
             },
             GrammarRule {
                 name: r#"ts_satisfies_expression"#.to_string(),
@@ -6414,7 +6410,7 @@ mod v_ts3_0 {
                     GrammarElement::Literal { value: r#"satisfies"#.to_string() },
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                 ] },
-                line_number: 1021,
+                line_number: 1029,
             },
             GrammarRule {
                 name: r#"type_predicate"#.to_string(),
@@ -6430,7 +6426,7 @@ mod v_ts3_0 {
                         GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
                     ] },
                 ] },
-                line_number: 1031,
+                line_number: 1039,
             },
         ],
             version: 1,
@@ -7378,14 +7374,14 @@ mod v_ts4_0 {
                         GrammarElement::RuleReference { name: r#"assignment_operator"#.to_string() },
                         GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                     ] },
-                    GrammarElement::RuleReference { name: r#"conditional_expression"#.to_string() },
                     GrammarElement::RuleReference { name: r#"arrow_function"#.to_string() },
                     GrammarElement::RuleReference { name: r#"async_arrow_function"#.to_string() },
                     GrammarElement::RuleReference { name: r#"yield_expression"#.to_string() },
                     GrammarElement::RuleReference { name: r#"ts_as_expression"#.to_string() },
                     GrammarElement::RuleReference { name: r#"ts_satisfies_expression"#.to_string() },
+                    GrammarElement::RuleReference { name: r#"conditional_expression"#.to_string() },
                 ] },
-                line_number: 344,
+                line_number: 354,
             },
             GrammarRule {
                 name: r#"assignment_operator"#.to_string(),
@@ -7407,7 +7403,7 @@ mod v_ts4_0 {
                     GrammarElement::TokenReference { name: r#"OR_OR_EQUALS"#.to_string() },
                     GrammarElement::TokenReference { name: r#"NULLISH_EQUALS"#.to_string() },
                 ] },
-                line_number: 352,
+                line_number: 362,
             },
             GrammarRule {
                 name: r#"conditional_expression"#.to_string(),
@@ -7420,7 +7416,7 @@ mod v_ts4_0 {
                             GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 359,
+                line_number: 369,
             },
             GrammarRule {
                 name: r#"nullish_coalescing_expression"#.to_string(),
@@ -7431,7 +7427,7 @@ mod v_ts4_0 {
                             GrammarElement::RuleReference { name: r#"logical_or_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 366,
+                line_number: 376,
             },
             GrammarRule {
                 name: r#"logical_or_expression"#.to_string(),
@@ -7442,7 +7438,7 @@ mod v_ts4_0 {
                             GrammarElement::RuleReference { name: r#"logical_and_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 369,
+                line_number: 379,
             },
             GrammarRule {
                 name: r#"logical_and_expression"#.to_string(),
@@ -7453,7 +7449,7 @@ mod v_ts4_0 {
                             GrammarElement::RuleReference { name: r#"bitwise_or_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 371,
+                line_number: 381,
             },
             GrammarRule {
                 name: r#"bitwise_or_expression"#.to_string(),
@@ -7464,7 +7460,7 @@ mod v_ts4_0 {
                             GrammarElement::RuleReference { name: r#"bitwise_xor_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 373,
+                line_number: 383,
             },
             GrammarRule {
                 name: r#"bitwise_xor_expression"#.to_string(),
@@ -7475,7 +7471,7 @@ mod v_ts4_0 {
                             GrammarElement::RuleReference { name: r#"bitwise_and_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 375,
+                line_number: 385,
             },
             GrammarRule {
                 name: r#"bitwise_and_expression"#.to_string(),
@@ -7486,7 +7482,7 @@ mod v_ts4_0 {
                             GrammarElement::RuleReference { name: r#"equality_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 377,
+                line_number: 387,
             },
             GrammarRule {
                 name: r#"equality_expression"#.to_string(),
@@ -7502,7 +7498,7 @@ mod v_ts4_0 {
                             GrammarElement::RuleReference { name: r#"relational_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 379,
+                line_number: 389,
             },
             GrammarRule {
                 name: r#"relational_expression"#.to_string(),
@@ -7520,7 +7516,7 @@ mod v_ts4_0 {
                             GrammarElement::RuleReference { name: r#"shift_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 383,
+                line_number: 393,
             },
             GrammarRule {
                 name: r#"shift_expression"#.to_string(),
@@ -7535,7 +7531,7 @@ mod v_ts4_0 {
                             GrammarElement::RuleReference { name: r#"additive_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 387,
+                line_number: 397,
             },
             GrammarRule {
                 name: r#"additive_expression"#.to_string(),
@@ -7549,7 +7545,7 @@ mod v_ts4_0 {
                             GrammarElement::RuleReference { name: r#"multiplicative_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 390,
+                line_number: 400,
             },
             GrammarRule {
                 name: r#"multiplicative_expression"#.to_string(),
@@ -7564,7 +7560,7 @@ mod v_ts4_0 {
                             GrammarElement::RuleReference { name: r#"exponentiation_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 393,
+                line_number: 403,
             },
             GrammarRule {
                 name: r#"exponentiation_expression"#.to_string(),
@@ -7575,7 +7571,7 @@ mod v_ts4_0 {
                             GrammarElement::RuleReference { name: r#"exponentiation_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 396,
+                line_number: 406,
             },
             GrammarRule {
                 name: r#"unary_expression"#.to_string(),
@@ -7619,7 +7615,7 @@ mod v_ts4_0 {
                         GrammarElement::RuleReference { name: r#"unary_expression"#.to_string() },
                     ] },
                 ] },
-                line_number: 398,
+                line_number: 408,
             },
             GrammarRule {
                 name: r#"postfix_expression"#.to_string(),
@@ -7631,7 +7627,7 @@ mod v_ts4_0 {
                             GrammarElement::TokenReference { name: r#"BANG"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 413,
+                line_number: 423,
             },
             GrammarRule {
                 name: r#"left_hand_side_expression"#.to_string(),
@@ -7640,7 +7636,7 @@ mod v_ts4_0 {
                     GrammarElement::RuleReference { name: r#"optional_chain_expression"#.to_string() },
                     GrammarElement::RuleReference { name: r#"new_expression"#.to_string() },
                 ] },
-                line_number: 417,
+                line_number: 427,
             },
             GrammarRule {
                 name: r#"call_expression"#.to_string(),
@@ -7661,7 +7657,7 @@ mod v_ts4_0 {
                             GrammarElement::RuleReference { name: r#"template_literal"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 421,
+                line_number: 431,
             },
             GrammarRule {
                 name: r#"optional_chain_expression"#.to_string(),
@@ -7695,7 +7691,7 @@ mod v_ts4_0 {
                             GrammarElement::RuleReference { name: r#"template_literal"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 426,
+                line_number: 436,
             },
             GrammarRule {
                 name: r#"new_expression"#.to_string(),
@@ -7706,7 +7702,7 @@ mod v_ts4_0 {
                         GrammarElement::RuleReference { name: r#"new_expression"#.to_string() },
                     ] },
                 ] },
-                line_number: 435,
+                line_number: 445,
             },
             GrammarRule {
                 name: r#"member_expression"#.to_string(),
@@ -7748,7 +7744,7 @@ mod v_ts4_0 {
                         GrammarElement::Literal { value: r#"target"#.to_string() },
                     ] },
                 ] },
-                line_number: 438,
+                line_number: 448,
             },
             GrammarRule {
                 name: r#"arguments"#.to_string(),
@@ -7760,7 +7756,7 @@ mod v_ts4_0 {
                         ] }) },
                     GrammarElement::TokenReference { name: r#"RPAREN"#.to_string() },
                 ] },
-                line_number: 445,
+                line_number: 455,
             },
             GrammarRule {
                 name: r#"argument_list"#.to_string(),
@@ -7777,7 +7773,7 @@ mod v_ts4_0 {
                                 ] }) },
                         ] }) },
                 ] },
-                line_number: 447,
+                line_number: 457,
             },
             GrammarRule {
                 name: r#"spread_element"#.to_string(),
@@ -7785,7 +7781,7 @@ mod v_ts4_0 {
                     GrammarElement::TokenReference { name: r#"ELLIPSIS"#.to_string() },
                     GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                 ] },
-                line_number: 450,
+                line_number: 460,
             },
             GrammarRule {
                 name: r#"arrow_function"#.to_string(),
@@ -7794,7 +7790,7 @@ mod v_ts4_0 {
                     GrammarElement::TokenReference { name: r#"ARROW"#.to_string() },
                     GrammarElement::RuleReference { name: r#"concise_body"#.to_string() },
                 ] },
-                line_number: 452,
+                line_number: 462,
             },
             GrammarRule {
                 name: r#"arrow_parameters"#.to_string(),
@@ -7822,7 +7818,7 @@ mod v_ts4_0 {
                             ] }) },
                     ] },
                 ] },
-                line_number: 454,
+                line_number: 464,
             },
             GrammarRule {
                 name: r#"concise_body"#.to_string(),
@@ -7834,7 +7830,7 @@ mod v_ts4_0 {
                         GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                     ] },
                 ] },
-                line_number: 458,
+                line_number: 468,
             },
             GrammarRule {
                 name: r#"primary_expression"#.to_string(),
@@ -7863,7 +7859,7 @@ mod v_ts4_0 {
                         GrammarElement::TokenReference { name: r#"RPAREN"#.to_string() },
                     ] },
                 ] },
-                line_number: 461,
+                line_number: 471,
             },
             GrammarRule {
                 name: r#"dynamic_import"#.to_string(),
@@ -7873,7 +7869,7 @@ mod v_ts4_0 {
                     GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                     GrammarElement::TokenReference { name: r#"RPAREN"#.to_string() },
                 ] },
-                line_number: 482,
+                line_number: 492,
             },
             GrammarRule {
                 name: r#"import_meta"#.to_string(),
@@ -7882,7 +7878,7 @@ mod v_ts4_0 {
                     GrammarElement::TokenReference { name: r#"DOT"#.to_string() },
                     GrammarElement::Literal { value: r#"meta"#.to_string() },
                 ] },
-                line_number: 485,
+                line_number: 495,
             },
             GrammarRule {
                 name: r#"array_literal"#.to_string(),
@@ -7891,7 +7887,7 @@ mod v_ts4_0 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"element_list"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACKET"#.to_string() },
                 ] },
-                line_number: 487,
+                line_number: 497,
             },
             GrammarRule {
                 name: r#"element_list"#.to_string(),
@@ -7908,7 +7904,7 @@ mod v_ts4_0 {
                                 ] }) },
                         ] }) },
                 ] },
-                line_number: 489,
+                line_number: 499,
             },
             GrammarRule {
                 name: r#"object_literal"#.to_string(),
@@ -7924,7 +7920,7 @@ mod v_ts4_0 {
                         ] }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 492,
+                line_number: 502,
             },
             GrammarRule {
                 name: r#"property_definition"#.to_string(),
@@ -7939,7 +7935,7 @@ mod v_ts4_0 {
                     GrammarElement::RuleReference { name: r#"async_method"#.to_string() },
                     GrammarElement::RuleReference { name: r#"object_spread_property"#.to_string() },
                 ] },
-                line_number: 494,
+                line_number: 504,
             },
             GrammarRule {
                 name: r#"object_spread_property"#.to_string(),
@@ -7947,7 +7943,7 @@ mod v_ts4_0 {
                     GrammarElement::TokenReference { name: r#"ELLIPSIS"#.to_string() },
                     GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                 ] },
-                line_number: 500,
+                line_number: 510,
             },
             GrammarRule {
                 name: r#"property_name"#.to_string(),
@@ -7961,7 +7957,7 @@ mod v_ts4_0 {
                         GrammarElement::TokenReference { name: r#"RBRACKET"#.to_string() },
                     ] },
                 ] },
-                line_number: 502,
+                line_number: 512,
             },
             GrammarRule {
                 name: r#"function_expression"#.to_string(),
@@ -7980,7 +7976,7 @@ mod v_ts4_0 {
                     GrammarElement::RuleReference { name: r#"function_body"#.to_string() },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 507,
+                line_number: 517,
             },
             GrammarRule {
                 name: r#"method_definition"#.to_string(),
@@ -8038,7 +8034,7 @@ mod v_ts4_0 {
                         GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                     ] },
                 ] },
-                line_number: 511,
+                line_number: 521,
             },
             GrammarRule {
                 name: r#"template_literal"#.to_string(),
@@ -8046,19 +8042,15 @@ mod v_ts4_0 {
                     GrammarElement::TokenReference { name: r#"TEMPLATE_NO_SUB"#.to_string() },
                     GrammarElement::Sequence { elements: vec![
                         GrammarElement::TokenReference { name: r#"TEMPLATE_HEAD"#.to_string() },
-                        GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"template_span"#.to_string() }) },
+                        GrammarElement::Repetition { element: Box::new(GrammarElement::Sequence { elements: vec![
+                                GrammarElement::RuleReference { name: r#"expression"#.to_string() },
+                                GrammarElement::TokenReference { name: r#"TEMPLATE_MIDDLE"#.to_string() },
+                            ] }) },
+                        GrammarElement::RuleReference { name: r#"expression"#.to_string() },
                         GrammarElement::TokenReference { name: r#"TEMPLATE_TAIL"#.to_string() },
                     ] },
                 ] },
-                line_number: 520,
-            },
-            GrammarRule {
-                name: r#"template_span"#.to_string(),
-                body: GrammarElement::Sequence { elements: vec![
-                    GrammarElement::RuleReference { name: r#"expression"#.to_string() },
-                    GrammarElement::TokenReference { name: r#"TEMPLATE_MIDDLE"#.to_string() },
-                ] },
-                line_number: 523,
+                line_number: 530,
             },
             GrammarRule {
                 name: r#"type_annotation"#.to_string(),
@@ -8066,12 +8058,12 @@ mod v_ts4_0 {
                     GrammarElement::TokenReference { name: r#"COLON"#.to_string() },
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                 ] },
-                line_number: 529,
+                line_number: 537,
             },
             GrammarRule {
                 name: r#"type_expression"#.to_string(),
                 body: GrammarElement::RuleReference { name: r#"conditional_type"#.to_string() },
-                line_number: 531,
+                line_number: 539,
             },
             GrammarRule {
                 name: r#"conditional_type"#.to_string(),
@@ -8087,7 +8079,7 @@ mod v_ts4_0 {
                         GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                     ] },
                 ] },
-                line_number: 537,
+                line_number: 545,
             },
             GrammarRule {
                 name: r#"union_type"#.to_string(),
@@ -8098,7 +8090,7 @@ mod v_ts4_0 {
                             GrammarElement::RuleReference { name: r#"intersection_type"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 540,
+                line_number: 548,
             },
             GrammarRule {
                 name: r#"intersection_type"#.to_string(),
@@ -8109,7 +8101,7 @@ mod v_ts4_0 {
                             GrammarElement::RuleReference { name: r#"array_type"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 542,
+                line_number: 550,
             },
             GrammarRule {
                 name: r#"array_type"#.to_string(),
@@ -8120,7 +8112,7 @@ mod v_ts4_0 {
                             GrammarElement::TokenReference { name: r#"RBRACKET"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 544,
+                line_number: 552,
             },
             GrammarRule {
                 name: r#"primary_type"#.to_string(),
@@ -8164,7 +8156,7 @@ mod v_ts4_0 {
                         GrammarElement::TokenReference { name: r#"RPAREN"#.to_string() },
                     ] },
                 ] },
-                line_number: 550,
+                line_number: 558,
             },
             GrammarRule {
                 name: r#"predefined_type"#.to_string(),
@@ -8182,7 +8174,7 @@ mod v_ts4_0 {
                     GrammarElement::Literal { value: r#"null"#.to_string() },
                     GrammarElement::Literal { value: r#"unknown"#.to_string() },
                 ] },
-                line_number: 566,
+                line_number: 574,
             },
             GrammarRule {
                 name: r#"literal_type"#.to_string(),
@@ -8193,7 +8185,7 @@ mod v_ts4_0 {
                     GrammarElement::Literal { value: r#"true"#.to_string() },
                     GrammarElement::Literal { value: r#"false"#.to_string() },
                 ] },
-                line_number: 569,
+                line_number: 577,
             },
             GrammarRule {
                 name: r#"type_reference"#.to_string(),
@@ -8205,7 +8197,7 @@ mod v_ts4_0 {
                         ] }) },
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"type_arguments"#.to_string() }) },
                 ] },
-                line_number: 571,
+                line_number: 579,
             },
             GrammarRule {
                 name: r#"type_arguments"#.to_string(),
@@ -8214,7 +8206,7 @@ mod v_ts4_0 {
                     GrammarElement::RuleReference { name: r#"type_argument_list"#.to_string() },
                     GrammarElement::TokenReference { name: r#"GREATER_THAN"#.to_string() },
                 ] },
-                line_number: 572,
+                line_number: 580,
             },
             GrammarRule {
                 name: r#"type_argument_list"#.to_string(),
@@ -8225,7 +8217,7 @@ mod v_ts4_0 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 573,
+                line_number: 581,
             },
             GrammarRule {
                 name: r#"type_parameters"#.to_string(),
@@ -8234,7 +8226,7 @@ mod v_ts4_0 {
                     GrammarElement::RuleReference { name: r#"type_parameter_list"#.to_string() },
                     GrammarElement::TokenReference { name: r#"GREATER_THAN"#.to_string() },
                 ] },
-                line_number: 577,
+                line_number: 585,
             },
             GrammarRule {
                 name: r#"type_parameter_list"#.to_string(),
@@ -8245,7 +8237,7 @@ mod v_ts4_0 {
                             GrammarElement::RuleReference { name: r#"type_parameter"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 578,
+                line_number: 586,
             },
             GrammarRule {
                 name: r#"type_parameter"#.to_string(),
@@ -8269,7 +8261,7 @@ mod v_ts4_0 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 579,
+                line_number: 587,
             },
             GrammarRule {
                 name: r#"object_type"#.to_string(),
@@ -8278,7 +8270,7 @@ mod v_ts4_0 {
                     GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"type_member"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 586,
+                line_number: 594,
             },
             GrammarRule {
                 name: r#"type_member"#.to_string(),
@@ -8304,7 +8296,7 @@ mod v_ts4_0 {
                         GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                     ] },
                 ] },
-                line_number: 588,
+                line_number: 596,
             },
             GrammarRule {
                 name: r#"property_signature"#.to_string(),
@@ -8317,7 +8309,7 @@ mod v_ts4_0 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 594,
+                line_number: 602,
             },
             GrammarRule {
                 name: r#"index_signature"#.to_string(),
@@ -8330,7 +8322,7 @@ mod v_ts4_0 {
                     GrammarElement::TokenReference { name: r#"COLON"#.to_string() },
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                 ] },
-                line_number: 596,
+                line_number: 604,
             },
             GrammarRule {
                 name: r#"method_signature"#.to_string(),
@@ -8346,7 +8338,7 @@ mod v_ts4_0 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 598,
+                line_number: 606,
             },
             GrammarRule {
                 name: r#"call_signature"#.to_string(),
@@ -8360,7 +8352,7 @@ mod v_ts4_0 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 601,
+                line_number: 609,
             },
             GrammarRule {
                 name: r#"construct_signature"#.to_string(),
@@ -8387,7 +8379,7 @@ mod v_ts4_0 {
                             ] }) },
                     ] },
                 ] },
-                line_number: 606,
+                line_number: 614,
             },
             GrammarRule {
                 name: r#"tuple_type"#.to_string(),
@@ -8396,7 +8388,7 @@ mod v_ts4_0 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"tuple_element_list"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACKET"#.to_string() },
                 ] },
-                line_number: 618,
+                line_number: 626,
             },
             GrammarRule {
                 name: r#"tuple_element_list"#.to_string(),
@@ -8407,7 +8399,7 @@ mod v_ts4_0 {
                             GrammarElement::RuleReference { name: r#"tuple_element"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 619,
+                line_number: 627,
             },
             GrammarRule {
                 name: r#"tuple_element"#.to_string(),
@@ -8447,7 +8439,7 @@ mod v_ts4_0 {
                         GrammarElement::Optional { element: Box::new(GrammarElement::TokenReference { name: r#"QUESTION"#.to_string() }) },
                     ] },
                 ] },
-                line_number: 620,
+                line_number: 628,
             },
             GrammarRule {
                 name: r#"function_type"#.to_string(),
@@ -8459,7 +8451,7 @@ mod v_ts4_0 {
                     GrammarElement::TokenReference { name: r#"ARROW"#.to_string() },
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                 ] },
-                line_number: 631,
+                line_number: 639,
             },
             GrammarRule {
                 name: r#"constructor_type"#.to_string(),
@@ -8484,7 +8476,7 @@ mod v_ts4_0 {
                         GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                     ] },
                 ] },
-                line_number: 633,
+                line_number: 641,
             },
             GrammarRule {
                 name: r#"mapped_type"#.to_string(),
@@ -8507,7 +8499,7 @@ mod v_ts4_0 {
                         ] }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 646,
+                line_number: 654,
             },
             GrammarRule {
                 name: r#"readonly_modifier"#.to_string(),
@@ -8522,7 +8514,7 @@ mod v_ts4_0 {
                         GrammarElement::Literal { value: r#"readonly"#.to_string() },
                     ] },
                 ] },
-                line_number: 650,
+                line_number: 658,
             },
             GrammarRule {
                 name: r#"question_modifier"#.to_string(),
@@ -8537,7 +8529,7 @@ mod v_ts4_0 {
                         GrammarElement::TokenReference { name: r#"QUESTION"#.to_string() },
                     ] },
                 ] },
-                line_number: 651,
+                line_number: 659,
             },
             GrammarRule {
                 name: r#"template_literal_type"#.to_string(),
@@ -8553,7 +8545,7 @@ mod v_ts4_0 {
                         GrammarElement::TokenReference { name: r#"TEMPLATE_TAIL"#.to_string() },
                     ] },
                 ] },
-                line_number: 666,
+                line_number: 674,
             },
             GrammarRule {
                 name: r#"typed_parameter_list"#.to_string(),
@@ -8571,7 +8563,7 @@ mod v_ts4_0 {
                     ] },
                     GrammarElement::RuleReference { name: r#"rest_typed_parameter"#.to_string() },
                 ] },
-                line_number: 673,
+                line_number: 681,
             },
             GrammarRule {
                 name: r#"typed_parameter"#.to_string(),
@@ -8597,7 +8589,7 @@ mod v_ts4_0 {
                             GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 676,
+                line_number: 684,
             },
             GrammarRule {
                 name: r#"rest_typed_parameter"#.to_string(),
@@ -8609,7 +8601,7 @@ mod v_ts4_0 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 680,
+                line_number: 688,
             },
             GrammarRule {
                 name: r#"interface_declaration"#.to_string(),
@@ -8620,7 +8612,7 @@ mod v_ts4_0 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"interface_heritage"#.to_string() }) },
                     GrammarElement::RuleReference { name: r#"object_type"#.to_string() },
                 ] },
-                line_number: 686,
+                line_number: 694,
             },
             GrammarRule {
                 name: r#"interface_heritage"#.to_string(),
@@ -8632,7 +8624,7 @@ mod v_ts4_0 {
                             GrammarElement::RuleReference { name: r#"type_reference"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 688,
+                line_number: 696,
             },
             GrammarRule {
                 name: r#"type_alias_declaration"#.to_string(),
@@ -8644,7 +8636,7 @@ mod v_ts4_0 {
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 690,
+                line_number: 698,
             },
             GrammarRule {
                 name: r#"enum_declaration"#.to_string(),
@@ -8656,7 +8648,7 @@ mod v_ts4_0 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"enum_body"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 692,
+                line_number: 700,
             },
             GrammarRule {
                 name: r#"enum_body"#.to_string(),
@@ -8668,7 +8660,7 @@ mod v_ts4_0 {
                         ] }) },
                     GrammarElement::Optional { element: Box::new(GrammarElement::TokenReference { name: r#"COMMA"#.to_string() }) },
                 ] },
-                line_number: 694,
+                line_number: 702,
             },
             GrammarRule {
                 name: r#"enum_member"#.to_string(),
@@ -8679,7 +8671,7 @@ mod v_ts4_0 {
                             GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 696,
+                line_number: 704,
             },
             GrammarRule {
                 name: r#"namespace_declaration"#.to_string(),
@@ -8693,7 +8685,7 @@ mod v_ts4_0 {
                     GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"namespace_element"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 698,
+                line_number: 706,
             },
             GrammarRule {
                 name: r#"qualified_name"#.to_string(),
@@ -8704,7 +8696,7 @@ mod v_ts4_0 {
                             GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 700,
+                line_number: 708,
             },
             GrammarRule {
                 name: r#"namespace_element"#.to_string(),
@@ -8722,7 +8714,7 @@ mod v_ts4_0 {
                     GrammarElement::RuleReference { name: r#"export_namespace_element"#.to_string() },
                     GrammarElement::RuleReference { name: r#"statement"#.to_string() },
                 ] },
-                line_number: 702,
+                line_number: 710,
             },
             GrammarRule {
                 name: r#"export_assignment"#.to_string(),
@@ -8732,7 +8724,7 @@ mod v_ts4_0 {
                     GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 707,
+                line_number: 715,
             },
             GrammarRule {
                 name: r#"export_namespace_element"#.to_string(),
@@ -8749,7 +8741,7 @@ mod v_ts4_0 {
                             GrammarElement::RuleReference { name: r#"variable_statement"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 709,
+                line_number: 717,
             },
             GrammarRule {
                 name: r#"ambient_declaration"#.to_string(),
@@ -8757,7 +8749,7 @@ mod v_ts4_0 {
                     GrammarElement::Literal { value: r#"declare"#.to_string() },
                     GrammarElement::RuleReference { name: r#"ambient_declaration_body"#.to_string() },
                 ] },
-                line_number: 713,
+                line_number: 721,
             },
             GrammarRule {
                 name: r#"ambient_declaration_body"#.to_string(),
@@ -8777,7 +8769,7 @@ mod v_ts4_0 {
                         GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                     ] },
                 ] },
-                line_number: 715,
+                line_number: 723,
             },
             GrammarRule {
                 name: r#"ambient_module_declaration"#.to_string(),
@@ -8788,7 +8780,7 @@ mod v_ts4_0 {
                     GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"namespace_element"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 720,
+                line_number: 728,
             },
             GrammarRule {
                 name: r#"ambient_function_declaration"#.to_string(),
@@ -8805,7 +8797,7 @@ mod v_ts4_0 {
                         ] }) },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 724,
+                line_number: 732,
             },
             GrammarRule {
                 name: r#"ts_class_declaration"#.to_string(),
@@ -8818,7 +8810,7 @@ mod v_ts4_0 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"ts_class_heritage"#.to_string() }) },
                     GrammarElement::RuleReference { name: r#"ts_class_body"#.to_string() },
                 ] },
-                line_number: 739,
+                line_number: 747,
             },
             GrammarRule {
                 name: r#"ts_class_expression"#.to_string(),
@@ -8831,7 +8823,7 @@ mod v_ts4_0 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"ts_class_heritage"#.to_string() }) },
                     GrammarElement::RuleReference { name: r#"ts_class_body"#.to_string() },
                 ] },
-                line_number: 742,
+                line_number: 750,
             },
             GrammarRule {
                 name: r#"ts_class_modifiers"#.to_string(),
@@ -8839,7 +8831,7 @@ mod v_ts4_0 {
                     GrammarElement::Literal { value: r#"abstract"#.to_string() },
                     GrammarElement::Literal { value: r#"declare"#.to_string() },
                 ] },
-                line_number: 745,
+                line_number: 753,
             },
             GrammarRule {
                 name: r#"ts_class_heritage"#.to_string(),
@@ -8865,7 +8857,7 @@ mod v_ts4_0 {
                             ] }) },
                     ] },
                 ] },
-                line_number: 747,
+                line_number: 755,
             },
             GrammarRule {
                 name: r#"ts_class_body"#.to_string(),
@@ -8874,7 +8866,7 @@ mod v_ts4_0 {
                     GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"ts_class_element"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 750,
+                line_number: 758,
             },
             GrammarRule {
                 name: r#"ts_class_element"#.to_string(),
@@ -8882,7 +8874,7 @@ mod v_ts4_0 {
                     GrammarElement::RuleReference { name: r#"ts_class_member"#.to_string() },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 752,
+                line_number: 760,
             },
             GrammarRule {
                 name: r#"ts_class_member"#.to_string(),
@@ -8893,7 +8885,7 @@ mod v_ts4_0 {
                     GrammarElement::RuleReference { name: r#"ts_accessor_declaration"#.to_string() },
                     GrammarElement::RuleReference { name: r#"index_signature"#.to_string() },
                 ] },
-                line_number: 755,
+                line_number: 763,
             },
             GrammarRule {
                 name: r#"ts_constructor_declaration"#.to_string(),
@@ -8911,7 +8903,7 @@ mod v_ts4_0 {
                     GrammarElement::RuleReference { name: r#"function_body"#.to_string() },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 761,
+                line_number: 769,
             },
             GrammarRule {
                 name: r#"ts_constructor_params"#.to_string(),
@@ -8929,7 +8921,7 @@ mod v_ts4_0 {
                     ] },
                     GrammarElement::RuleReference { name: r#"rest_typed_parameter"#.to_string() },
                 ] },
-                line_number: 765,
+                line_number: 773,
             },
             GrammarRule {
                 name: r#"ts_constructor_param"#.to_string(),
@@ -8939,7 +8931,7 @@ mod v_ts4_0 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::Literal { value: r#"readonly"#.to_string() }) },
                     GrammarElement::RuleReference { name: r#"typed_parameter"#.to_string() },
                 ] },
-                line_number: 768,
+                line_number: 776,
             },
             GrammarRule {
                 name: r#"accessibility_modifier"#.to_string(),
@@ -8948,7 +8940,7 @@ mod v_ts4_0 {
                     GrammarElement::Literal { value: r#"private"#.to_string() },
                     GrammarElement::Literal { value: r#"protected"#.to_string() },
                 ] },
-                line_number: 770,
+                line_number: 778,
             },
             GrammarRule {
                 name: r#"ts_method_declaration"#.to_string(),
@@ -8957,7 +8949,7 @@ mod v_ts4_0 {
                     GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"ts_member_modifier"#.to_string() }) },
                     GrammarElement::RuleReference { name: r#"ts_method_body"#.to_string() },
                 ] },
-                line_number: 772,
+                line_number: 780,
             },
             GrammarRule {
                 name: r#"ts_member_modifier"#.to_string(),
@@ -8971,7 +8963,7 @@ mod v_ts4_0 {
                     GrammarElement::Literal { value: r#"override"#.to_string() },
                     GrammarElement::Literal { value: r#"declare"#.to_string() },
                 ] },
-                line_number: 774,
+                line_number: 782,
             },
             GrammarRule {
                 name: r#"ts_method_body"#.to_string(),
@@ -9048,7 +9040,7 @@ mod v_ts4_0 {
                         GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                     ] },
                 ] },
-                line_number: 777,
+                line_number: 785,
             },
             GrammarRule {
                 name: r#"ts_property_declaration"#.to_string(),
@@ -9067,7 +9059,7 @@ mod v_ts4_0 {
                         ] }) },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 791,
+                line_number: 799,
             },
             GrammarRule {
                 name: r#"ts_accessor_declaration"#.to_string(),
@@ -9087,7 +9079,7 @@ mod v_ts4_0 {
                         ] }) },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 794,
+                line_number: 802,
             },
             GrammarRule {
                 name: r#"decorator"#.to_string(),
@@ -9095,12 +9087,12 @@ mod v_ts4_0 {
                     GrammarElement::TokenReference { name: r#"AT"#.to_string() },
                     GrammarElement::RuleReference { name: r#"decorator_expression"#.to_string() },
                 ] },
-                line_number: 801,
+                line_number: 809,
             },
             GrammarRule {
                 name: r#"decorator_expression"#.to_string(),
                 body: GrammarElement::RuleReference { name: r#"left_hand_side_expression"#.to_string() },
-                line_number: 803,
+                line_number: 811,
             },
             GrammarRule {
                 name: r#"ts_as_expression"#.to_string(),
@@ -9109,7 +9101,7 @@ mod v_ts4_0 {
                     GrammarElement::Literal { value: r#"as"#.to_string() },
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                 ] },
-                line_number: 809,
+                line_number: 817,
             },
             GrammarRule {
                 name: r#"ts_satisfies_expression"#.to_string(),
@@ -9118,7 +9110,7 @@ mod v_ts4_0 {
                     GrammarElement::Literal { value: r#"satisfies"#.to_string() },
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                 ] },
-                line_number: 812,
+                line_number: 820,
             },
             GrammarRule {
                 name: r#"type_predicate"#.to_string(),
@@ -9134,7 +9126,7 @@ mod v_ts4_0 {
                         GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
                     ] },
                 ] },
-                line_number: 814,
+                line_number: 822,
             },
         ],
             version: 1,
@@ -10118,19 +10110,19 @@ mod v_ts5_0 {
             GrammarRule {
                 name: r#"assignment_expression"#.to_string(),
                 body: GrammarElement::Alternation { choices: vec![
-                    GrammarElement::RuleReference { name: r#"conditional_expression"#.to_string() },
-                    GrammarElement::RuleReference { name: r#"arrow_function"#.to_string() },
-                    GrammarElement::RuleReference { name: r#"async_arrow_function"#.to_string() },
-                    GrammarElement::RuleReference { name: r#"yield_expression"#.to_string() },
-                    GrammarElement::RuleReference { name: r#"ts_as_expression"#.to_string() },
-                    GrammarElement::RuleReference { name: r#"ts_satisfies_expression"#.to_string() },
                     GrammarElement::Sequence { elements: vec![
                         GrammarElement::RuleReference { name: r#"left_hand_side_expression"#.to_string() },
                         GrammarElement::RuleReference { name: r#"assignment_operator"#.to_string() },
                         GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                     ] },
+                    GrammarElement::RuleReference { name: r#"arrow_function"#.to_string() },
+                    GrammarElement::RuleReference { name: r#"async_arrow_function"#.to_string() },
+                    GrammarElement::RuleReference { name: r#"yield_expression"#.to_string() },
+                    GrammarElement::RuleReference { name: r#"ts_as_expression"#.to_string() },
+                    GrammarElement::RuleReference { name: r#"ts_satisfies_expression"#.to_string() },
+                    GrammarElement::RuleReference { name: r#"conditional_expression"#.to_string() },
                 ] },
-                line_number: 356,
+                line_number: 366,
             },
             GrammarRule {
                 name: r#"assignment_operator"#.to_string(),
@@ -10152,7 +10144,7 @@ mod v_ts5_0 {
                     GrammarElement::TokenReference { name: r#"AND_AND_EQUALS"#.to_string() },
                     GrammarElement::TokenReference { name: r#"NULLISH_COALESCE_EQUALS"#.to_string() },
                 ] },
-                line_number: 365,
+                line_number: 375,
             },
             GrammarRule {
                 name: r#"conditional_expression"#.to_string(),
@@ -10165,7 +10157,7 @@ mod v_ts5_0 {
                             GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 372,
+                line_number: 382,
             },
             GrammarRule {
                 name: r#"nullish_coalescing_expression"#.to_string(),
@@ -10176,7 +10168,7 @@ mod v_ts5_0 {
                             GrammarElement::RuleReference { name: r#"logical_or_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 375,
+                line_number: 385,
             },
             GrammarRule {
                 name: r#"logical_or_expression"#.to_string(),
@@ -10187,7 +10179,7 @@ mod v_ts5_0 {
                             GrammarElement::RuleReference { name: r#"logical_and_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 378,
+                line_number: 388,
             },
             GrammarRule {
                 name: r#"logical_and_expression"#.to_string(),
@@ -10198,7 +10190,7 @@ mod v_ts5_0 {
                             GrammarElement::RuleReference { name: r#"bitwise_or_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 380,
+                line_number: 390,
             },
             GrammarRule {
                 name: r#"bitwise_or_expression"#.to_string(),
@@ -10209,7 +10201,7 @@ mod v_ts5_0 {
                             GrammarElement::RuleReference { name: r#"bitwise_xor_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 382,
+                line_number: 392,
             },
             GrammarRule {
                 name: r#"bitwise_xor_expression"#.to_string(),
@@ -10220,7 +10212,7 @@ mod v_ts5_0 {
                             GrammarElement::RuleReference { name: r#"bitwise_and_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 384,
+                line_number: 394,
             },
             GrammarRule {
                 name: r#"bitwise_and_expression"#.to_string(),
@@ -10231,7 +10223,7 @@ mod v_ts5_0 {
                             GrammarElement::RuleReference { name: r#"equality_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 386,
+                line_number: 396,
             },
             GrammarRule {
                 name: r#"equality_expression"#.to_string(),
@@ -10247,7 +10239,7 @@ mod v_ts5_0 {
                             GrammarElement::RuleReference { name: r#"relational_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 388,
+                line_number: 398,
             },
             GrammarRule {
                 name: r#"relational_expression"#.to_string(),
@@ -10272,7 +10264,7 @@ mod v_ts5_0 {
                         GrammarElement::RuleReference { name: r#"shift_expression"#.to_string() },
                     ] },
                 ] },
-                line_number: 393,
+                line_number: 403,
             },
             GrammarRule {
                 name: r#"shift_expression"#.to_string(),
@@ -10287,7 +10279,7 @@ mod v_ts5_0 {
                             GrammarElement::RuleReference { name: r#"additive_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 398,
+                line_number: 408,
             },
             GrammarRule {
                 name: r#"additive_expression"#.to_string(),
@@ -10301,7 +10293,7 @@ mod v_ts5_0 {
                             GrammarElement::RuleReference { name: r#"multiplicative_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 401,
+                line_number: 411,
             },
             GrammarRule {
                 name: r#"multiplicative_expression"#.to_string(),
@@ -10316,7 +10308,7 @@ mod v_ts5_0 {
                             GrammarElement::RuleReference { name: r#"exponentiation_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 404,
+                line_number: 414,
             },
             GrammarRule {
                 name: r#"exponentiation_expression"#.to_string(),
@@ -10327,7 +10319,7 @@ mod v_ts5_0 {
                             GrammarElement::RuleReference { name: r#"exponentiation_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 407,
+                line_number: 417,
             },
             GrammarRule {
                 name: r#"unary_expression"#.to_string(),
@@ -10371,7 +10363,7 @@ mod v_ts5_0 {
                         GrammarElement::RuleReference { name: r#"unary_expression"#.to_string() },
                     ] },
                 ] },
-                line_number: 409,
+                line_number: 419,
             },
             GrammarRule {
                 name: r#"postfix_expression"#.to_string(),
@@ -10383,7 +10375,7 @@ mod v_ts5_0 {
                             GrammarElement::TokenReference { name: r#"BANG"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 421,
+                line_number: 431,
             },
             GrammarRule {
                 name: r#"left_hand_side_expression"#.to_string(),
@@ -10392,7 +10384,7 @@ mod v_ts5_0 {
                     GrammarElement::RuleReference { name: r#"optional_chain_expression"#.to_string() },
                     GrammarElement::RuleReference { name: r#"new_expression"#.to_string() },
                 ] },
-                line_number: 423,
+                line_number: 433,
             },
             GrammarRule {
                 name: r#"call_expression"#.to_string(),
@@ -10417,7 +10409,7 @@ mod v_ts5_0 {
                             GrammarElement::RuleReference { name: r#"template_literal"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 427,
+                line_number: 437,
             },
             GrammarRule {
                 name: r#"optional_chain_expression"#.to_string(),
@@ -10459,7 +10451,7 @@ mod v_ts5_0 {
                             GrammarElement::RuleReference { name: r#"template_literal"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 431,
+                line_number: 441,
             },
             GrammarRule {
                 name: r#"new_expression"#.to_string(),
@@ -10470,7 +10462,7 @@ mod v_ts5_0 {
                         GrammarElement::RuleReference { name: r#"new_expression"#.to_string() },
                     ] },
                 ] },
-                line_number: 442,
+                line_number: 452,
             },
             GrammarRule {
                 name: r#"member_expression"#.to_string(),
@@ -10516,7 +10508,7 @@ mod v_ts5_0 {
                         GrammarElement::Literal { value: r#"target"#.to_string() },
                     ] },
                 ] },
-                line_number: 446,
+                line_number: 456,
             },
             GrammarRule {
                 name: r#"arguments"#.to_string(),
@@ -10528,7 +10520,7 @@ mod v_ts5_0 {
                         ] }) },
                     GrammarElement::TokenReference { name: r#"RPAREN"#.to_string() },
                 ] },
-                line_number: 454,
+                line_number: 464,
             },
             GrammarRule {
                 name: r#"argument_list"#.to_string(),
@@ -10545,7 +10537,7 @@ mod v_ts5_0 {
                                 ] }) },
                         ] }) },
                 ] },
-                line_number: 456,
+                line_number: 466,
             },
             GrammarRule {
                 name: r#"spread_element"#.to_string(),
@@ -10553,7 +10545,7 @@ mod v_ts5_0 {
                     GrammarElement::TokenReference { name: r#"ELLIPSIS"#.to_string() },
                     GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                 ] },
-                line_number: 459,
+                line_number: 469,
             },
             GrammarRule {
                 name: r#"arrow_function"#.to_string(),
@@ -10562,7 +10554,7 @@ mod v_ts5_0 {
                     GrammarElement::TokenReference { name: r#"ARROW"#.to_string() },
                     GrammarElement::RuleReference { name: r#"concise_body"#.to_string() },
                 ] },
-                line_number: 461,
+                line_number: 471,
             },
             GrammarRule {
                 name: r#"arrow_parameters"#.to_string(),
@@ -10590,7 +10582,7 @@ mod v_ts5_0 {
                             ] }) },
                     ] },
                 ] },
-                line_number: 463,
+                line_number: 473,
             },
             GrammarRule {
                 name: r#"concise_body"#.to_string(),
@@ -10602,7 +10594,7 @@ mod v_ts5_0 {
                         GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                     ] },
                 ] },
-                line_number: 467,
+                line_number: 477,
             },
             GrammarRule {
                 name: r#"primary_expression"#.to_string(),
@@ -10631,7 +10623,7 @@ mod v_ts5_0 {
                         GrammarElement::TokenReference { name: r#"RPAREN"#.to_string() },
                     ] },
                 ] },
-                line_number: 470,
+                line_number: 480,
             },
             GrammarRule {
                 name: r#"dynamic_import"#.to_string(),
@@ -10641,7 +10633,7 @@ mod v_ts5_0 {
                     GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                     GrammarElement::TokenReference { name: r#"RPAREN"#.to_string() },
                 ] },
-                line_number: 490,
+                line_number: 500,
             },
             GrammarRule {
                 name: r#"import_meta"#.to_string(),
@@ -10650,7 +10642,7 @@ mod v_ts5_0 {
                     GrammarElement::TokenReference { name: r#"DOT"#.to_string() },
                     GrammarElement::Literal { value: r#"meta"#.to_string() },
                 ] },
-                line_number: 492,
+                line_number: 502,
             },
             GrammarRule {
                 name: r#"array_literal"#.to_string(),
@@ -10659,7 +10651,7 @@ mod v_ts5_0 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"element_list"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACKET"#.to_string() },
                 ] },
-                line_number: 494,
+                line_number: 504,
             },
             GrammarRule {
                 name: r#"element_list"#.to_string(),
@@ -10676,7 +10668,7 @@ mod v_ts5_0 {
                                 ] }) },
                         ] }) },
                 ] },
-                line_number: 496,
+                line_number: 506,
             },
             GrammarRule {
                 name: r#"object_literal"#.to_string(),
@@ -10692,7 +10684,7 @@ mod v_ts5_0 {
                         ] }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 499,
+                line_number: 509,
             },
             GrammarRule {
                 name: r#"property_definition"#.to_string(),
@@ -10707,7 +10699,7 @@ mod v_ts5_0 {
                     GrammarElement::RuleReference { name: r#"async_method"#.to_string() },
                     GrammarElement::RuleReference { name: r#"object_spread_property"#.to_string() },
                 ] },
-                line_number: 501,
+                line_number: 511,
             },
             GrammarRule {
                 name: r#"object_spread_property"#.to_string(),
@@ -10715,7 +10707,7 @@ mod v_ts5_0 {
                     GrammarElement::TokenReference { name: r#"ELLIPSIS"#.to_string() },
                     GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                 ] },
-                line_number: 507,
+                line_number: 517,
             },
             GrammarRule {
                 name: r#"property_name"#.to_string(),
@@ -10729,7 +10721,7 @@ mod v_ts5_0 {
                         GrammarElement::TokenReference { name: r#"RBRACKET"#.to_string() },
                     ] },
                 ] },
-                line_number: 509,
+                line_number: 519,
             },
             GrammarRule {
                 name: r#"function_expression"#.to_string(),
@@ -10748,7 +10740,7 @@ mod v_ts5_0 {
                     GrammarElement::RuleReference { name: r#"function_body"#.to_string() },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 514,
+                line_number: 524,
             },
             GrammarRule {
                 name: r#"method_definition"#.to_string(),
@@ -10806,7 +10798,7 @@ mod v_ts5_0 {
                         GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                     ] },
                 ] },
-                line_number: 518,
+                line_number: 528,
             },
             GrammarRule {
                 name: r#"template_literal"#.to_string(),
@@ -10814,19 +10806,15 @@ mod v_ts5_0 {
                     GrammarElement::TokenReference { name: r#"TEMPLATE_NO_SUB"#.to_string() },
                     GrammarElement::Sequence { elements: vec![
                         GrammarElement::TokenReference { name: r#"TEMPLATE_HEAD"#.to_string() },
-                        GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"template_span"#.to_string() }) },
+                        GrammarElement::Repetition { element: Box::new(GrammarElement::Sequence { elements: vec![
+                                GrammarElement::RuleReference { name: r#"expression"#.to_string() },
+                                GrammarElement::TokenReference { name: r#"TEMPLATE_MIDDLE"#.to_string() },
+                            ] }) },
+                        GrammarElement::RuleReference { name: r#"expression"#.to_string() },
                         GrammarElement::TokenReference { name: r#"TEMPLATE_TAIL"#.to_string() },
                     ] },
                 ] },
-                line_number: 527,
-            },
-            GrammarRule {
-                name: r#"template_span"#.to_string(),
-                body: GrammarElement::Sequence { elements: vec![
-                    GrammarElement::RuleReference { name: r#"expression"#.to_string() },
-                    GrammarElement::TokenReference { name: r#"TEMPLATE_MIDDLE"#.to_string() },
-                ] },
-                line_number: 530,
+                line_number: 537,
             },
             GrammarRule {
                 name: r#"type_annotation"#.to_string(),
@@ -10834,12 +10822,12 @@ mod v_ts5_0 {
                     GrammarElement::TokenReference { name: r#"COLON"#.to_string() },
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                 ] },
-                line_number: 536,
+                line_number: 544,
             },
             GrammarRule {
                 name: r#"type_expression"#.to_string(),
                 body: GrammarElement::RuleReference { name: r#"conditional_type"#.to_string() },
-                line_number: 538,
+                line_number: 546,
             },
             GrammarRule {
                 name: r#"conditional_type"#.to_string(),
@@ -10855,7 +10843,7 @@ mod v_ts5_0 {
                         GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                     ] },
                 ] },
-                line_number: 540,
+                line_number: 548,
             },
             GrammarRule {
                 name: r#"union_type"#.to_string(),
@@ -10866,7 +10854,7 @@ mod v_ts5_0 {
                             GrammarElement::RuleReference { name: r#"intersection_type"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 543,
+                line_number: 551,
             },
             GrammarRule {
                 name: r#"intersection_type"#.to_string(),
@@ -10877,7 +10865,7 @@ mod v_ts5_0 {
                             GrammarElement::RuleReference { name: r#"array_type"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 545,
+                line_number: 553,
             },
             GrammarRule {
                 name: r#"array_type"#.to_string(),
@@ -10888,7 +10876,7 @@ mod v_ts5_0 {
                             GrammarElement::TokenReference { name: r#"RBRACKET"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 547,
+                line_number: 555,
             },
             GrammarRule {
                 name: r#"primary_type"#.to_string(),
@@ -10932,7 +10920,7 @@ mod v_ts5_0 {
                         GrammarElement::TokenReference { name: r#"RPAREN"#.to_string() },
                     ] },
                 ] },
-                line_number: 553,
+                line_number: 561,
             },
             GrammarRule {
                 name: r#"predefined_type"#.to_string(),
@@ -10950,7 +10938,7 @@ mod v_ts5_0 {
                     GrammarElement::Literal { value: r#"null"#.to_string() },
                     GrammarElement::Literal { value: r#"unknown"#.to_string() },
                 ] },
-                line_number: 569,
+                line_number: 577,
             },
             GrammarRule {
                 name: r#"literal_type"#.to_string(),
@@ -10961,7 +10949,7 @@ mod v_ts5_0 {
                     GrammarElement::Literal { value: r#"true"#.to_string() },
                     GrammarElement::Literal { value: r#"false"#.to_string() },
                 ] },
-                line_number: 572,
+                line_number: 580,
             },
             GrammarRule {
                 name: r#"type_reference"#.to_string(),
@@ -10973,7 +10961,7 @@ mod v_ts5_0 {
                         ] }) },
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"type_arguments"#.to_string() }) },
                 ] },
-                line_number: 574,
+                line_number: 582,
             },
             GrammarRule {
                 name: r#"type_arguments"#.to_string(),
@@ -10982,7 +10970,7 @@ mod v_ts5_0 {
                     GrammarElement::RuleReference { name: r#"type_argument_list"#.to_string() },
                     GrammarElement::TokenReference { name: r#"GREATER_THAN"#.to_string() },
                 ] },
-                line_number: 575,
+                line_number: 583,
             },
             GrammarRule {
                 name: r#"type_argument_list"#.to_string(),
@@ -10993,7 +10981,7 @@ mod v_ts5_0 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 576,
+                line_number: 584,
             },
             GrammarRule {
                 name: r#"type_parameters"#.to_string(),
@@ -11002,7 +10990,7 @@ mod v_ts5_0 {
                     GrammarElement::RuleReference { name: r#"type_parameter_list"#.to_string() },
                     GrammarElement::TokenReference { name: r#"GREATER_THAN"#.to_string() },
                 ] },
-                line_number: 580,
+                line_number: 588,
             },
             GrammarRule {
                 name: r#"type_parameter_list"#.to_string(),
@@ -11013,7 +11001,7 @@ mod v_ts5_0 {
                             GrammarElement::RuleReference { name: r#"type_parameter"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 581,
+                line_number: 589,
             },
             GrammarRule {
                 name: r#"type_parameter"#.to_string(),
@@ -11037,7 +11025,7 @@ mod v_ts5_0 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 582,
+                line_number: 590,
             },
             GrammarRule {
                 name: r#"object_type"#.to_string(),
@@ -11046,7 +11034,7 @@ mod v_ts5_0 {
                     GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"type_member"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 589,
+                line_number: 597,
             },
             GrammarRule {
                 name: r#"type_member"#.to_string(),
@@ -11072,7 +11060,7 @@ mod v_ts5_0 {
                         GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                     ] },
                 ] },
-                line_number: 591,
+                line_number: 599,
             },
             GrammarRule {
                 name: r#"property_signature"#.to_string(),
@@ -11085,7 +11073,7 @@ mod v_ts5_0 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 597,
+                line_number: 605,
             },
             GrammarRule {
                 name: r#"index_signature"#.to_string(),
@@ -11098,7 +11086,7 @@ mod v_ts5_0 {
                     GrammarElement::TokenReference { name: r#"COLON"#.to_string() },
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                 ] },
-                line_number: 599,
+                line_number: 607,
             },
             GrammarRule {
                 name: r#"method_signature"#.to_string(),
@@ -11114,7 +11102,7 @@ mod v_ts5_0 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 601,
+                line_number: 609,
             },
             GrammarRule {
                 name: r#"call_signature"#.to_string(),
@@ -11128,7 +11116,7 @@ mod v_ts5_0 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 604,
+                line_number: 612,
             },
             GrammarRule {
                 name: r#"construct_signature"#.to_string(),
@@ -11155,7 +11143,7 @@ mod v_ts5_0 {
                             ] }) },
                     ] },
                 ] },
-                line_number: 606,
+                line_number: 614,
             },
             GrammarRule {
                 name: r#"tuple_type"#.to_string(),
@@ -11164,7 +11152,7 @@ mod v_ts5_0 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"tuple_element_list"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACKET"#.to_string() },
                 ] },
-                line_number: 613,
+                line_number: 621,
             },
             GrammarRule {
                 name: r#"tuple_element_list"#.to_string(),
@@ -11175,7 +11163,7 @@ mod v_ts5_0 {
                             GrammarElement::RuleReference { name: r#"tuple_element"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 614,
+                line_number: 622,
             },
             GrammarRule {
                 name: r#"tuple_element"#.to_string(),
@@ -11189,7 +11177,7 @@ mod v_ts5_0 {
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                     GrammarElement::Optional { element: Box::new(GrammarElement::TokenReference { name: r#"QUESTION"#.to_string() }) },
                 ] },
-                line_number: 615,
+                line_number: 623,
             },
             GrammarRule {
                 name: r#"function_type"#.to_string(),
@@ -11201,7 +11189,7 @@ mod v_ts5_0 {
                     GrammarElement::TokenReference { name: r#"ARROW"#.to_string() },
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                 ] },
-                line_number: 621,
+                line_number: 629,
             },
             GrammarRule {
                 name: r#"constructor_type"#.to_string(),
@@ -11226,7 +11214,7 @@ mod v_ts5_0 {
                         GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                     ] },
                 ] },
-                line_number: 623,
+                line_number: 631,
             },
             GrammarRule {
                 name: r#"mapped_type"#.to_string(),
@@ -11249,7 +11237,7 @@ mod v_ts5_0 {
                         ] }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 630,
+                line_number: 638,
             },
             GrammarRule {
                 name: r#"readonly_modifier"#.to_string(),
@@ -11264,7 +11252,7 @@ mod v_ts5_0 {
                         GrammarElement::Literal { value: r#"readonly"#.to_string() },
                     ] },
                 ] },
-                line_number: 634,
+                line_number: 642,
             },
             GrammarRule {
                 name: r#"question_modifier"#.to_string(),
@@ -11279,7 +11267,7 @@ mod v_ts5_0 {
                         GrammarElement::TokenReference { name: r#"QUESTION"#.to_string() },
                     ] },
                 ] },
-                line_number: 635,
+                line_number: 643,
             },
             GrammarRule {
                 name: r#"template_literal_type"#.to_string(),
@@ -11295,7 +11283,7 @@ mod v_ts5_0 {
                         GrammarElement::TokenReference { name: r#"TEMPLATE_TAIL"#.to_string() },
                     ] },
                 ] },
-                line_number: 641,
+                line_number: 649,
             },
             GrammarRule {
                 name: r#"typed_parameter_list"#.to_string(),
@@ -11313,7 +11301,7 @@ mod v_ts5_0 {
                     ] },
                     GrammarElement::RuleReference { name: r#"rest_typed_parameter"#.to_string() },
                 ] },
-                line_number: 648,
+                line_number: 656,
             },
             GrammarRule {
                 name: r#"typed_parameter"#.to_string(),
@@ -11339,7 +11327,7 @@ mod v_ts5_0 {
                             GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 651,
+                line_number: 659,
             },
             GrammarRule {
                 name: r#"rest_typed_parameter"#.to_string(),
@@ -11351,7 +11339,7 @@ mod v_ts5_0 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 655,
+                line_number: 663,
             },
             GrammarRule {
                 name: r#"interface_declaration"#.to_string(),
@@ -11362,7 +11350,7 @@ mod v_ts5_0 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"interface_heritage"#.to_string() }) },
                     GrammarElement::RuleReference { name: r#"object_type"#.to_string() },
                 ] },
-                line_number: 661,
+                line_number: 669,
             },
             GrammarRule {
                 name: r#"interface_heritage"#.to_string(),
@@ -11374,7 +11362,7 @@ mod v_ts5_0 {
                             GrammarElement::RuleReference { name: r#"type_reference"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 663,
+                line_number: 671,
             },
             GrammarRule {
                 name: r#"type_alias_declaration"#.to_string(),
@@ -11386,7 +11374,7 @@ mod v_ts5_0 {
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 665,
+                line_number: 673,
             },
             GrammarRule {
                 name: r#"enum_declaration"#.to_string(),
@@ -11398,7 +11386,7 @@ mod v_ts5_0 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"enum_body"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 667,
+                line_number: 675,
             },
             GrammarRule {
                 name: r#"enum_body"#.to_string(),
@@ -11410,7 +11398,7 @@ mod v_ts5_0 {
                         ] }) },
                     GrammarElement::Optional { element: Box::new(GrammarElement::TokenReference { name: r#"COMMA"#.to_string() }) },
                 ] },
-                line_number: 669,
+                line_number: 677,
             },
             GrammarRule {
                 name: r#"enum_member"#.to_string(),
@@ -11421,7 +11409,7 @@ mod v_ts5_0 {
                             GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 671,
+                line_number: 679,
             },
             GrammarRule {
                 name: r#"namespace_declaration"#.to_string(),
@@ -11435,7 +11423,7 @@ mod v_ts5_0 {
                     GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"namespace_element"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 673,
+                line_number: 681,
             },
             GrammarRule {
                 name: r#"qualified_name"#.to_string(),
@@ -11446,7 +11434,7 @@ mod v_ts5_0 {
                             GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 675,
+                line_number: 683,
             },
             GrammarRule {
                 name: r#"namespace_element"#.to_string(),
@@ -11464,7 +11452,7 @@ mod v_ts5_0 {
                     GrammarElement::RuleReference { name: r#"export_namespace_element"#.to_string() },
                     GrammarElement::RuleReference { name: r#"statement"#.to_string() },
                 ] },
-                line_number: 677,
+                line_number: 685,
             },
             GrammarRule {
                 name: r#"export_assignment"#.to_string(),
@@ -11474,7 +11462,7 @@ mod v_ts5_0 {
                     GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 682,
+                line_number: 690,
             },
             GrammarRule {
                 name: r#"export_namespace_element"#.to_string(),
@@ -11491,7 +11479,7 @@ mod v_ts5_0 {
                             GrammarElement::RuleReference { name: r#"variable_statement"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 684,
+                line_number: 692,
             },
             GrammarRule {
                 name: r#"ambient_declaration"#.to_string(),
@@ -11499,7 +11487,7 @@ mod v_ts5_0 {
                     GrammarElement::Literal { value: r#"declare"#.to_string() },
                     GrammarElement::RuleReference { name: r#"ambient_declaration_body"#.to_string() },
                 ] },
-                line_number: 688,
+                line_number: 696,
             },
             GrammarRule {
                 name: r#"ambient_declaration_body"#.to_string(),
@@ -11519,7 +11507,7 @@ mod v_ts5_0 {
                         GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                     ] },
                 ] },
-                line_number: 690,
+                line_number: 698,
             },
             GrammarRule {
                 name: r#"ambient_module_declaration"#.to_string(),
@@ -11530,7 +11518,7 @@ mod v_ts5_0 {
                     GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"namespace_element"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 695,
+                line_number: 703,
             },
             GrammarRule {
                 name: r#"ambient_function_declaration"#.to_string(),
@@ -11547,7 +11535,7 @@ mod v_ts5_0 {
                         ] }) },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 699,
+                line_number: 707,
             },
             GrammarRule {
                 name: r#"ts_class_declaration"#.to_string(),
@@ -11560,7 +11548,7 @@ mod v_ts5_0 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"ts_class_heritage"#.to_string() }) },
                     GrammarElement::RuleReference { name: r#"ts_class_body"#.to_string() },
                 ] },
-                line_number: 719,
+                line_number: 727,
             },
             GrammarRule {
                 name: r#"ts_class_expression"#.to_string(),
@@ -11573,7 +11561,7 @@ mod v_ts5_0 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"ts_class_heritage"#.to_string() }) },
                     GrammarElement::RuleReference { name: r#"ts_class_body"#.to_string() },
                 ] },
-                line_number: 722,
+                line_number: 730,
             },
             GrammarRule {
                 name: r#"ts_class_modifiers"#.to_string(),
@@ -11581,7 +11569,7 @@ mod v_ts5_0 {
                     GrammarElement::Literal { value: r#"abstract"#.to_string() },
                     GrammarElement::Literal { value: r#"declare"#.to_string() },
                 ] },
-                line_number: 725,
+                line_number: 733,
             },
             GrammarRule {
                 name: r#"ts_class_heritage"#.to_string(),
@@ -11607,7 +11595,7 @@ mod v_ts5_0 {
                             ] }) },
                     ] },
                 ] },
-                line_number: 727,
+                line_number: 735,
             },
             GrammarRule {
                 name: r#"ts_class_body"#.to_string(),
@@ -11616,7 +11604,7 @@ mod v_ts5_0 {
                     GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"ts_class_element"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 730,
+                line_number: 738,
             },
             GrammarRule {
                 name: r#"ts_class_element"#.to_string(),
@@ -11625,7 +11613,7 @@ mod v_ts5_0 {
                     GrammarElement::RuleReference { name: r#"static_block"#.to_string() },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 732,
+                line_number: 740,
             },
             GrammarRule {
                 name: r#"ts_class_member"#.to_string(),
@@ -11638,7 +11626,7 @@ mod v_ts5_0 {
                     GrammarElement::RuleReference { name: r#"ts_accessor_declaration"#.to_string() },
                     GrammarElement::RuleReference { name: r#"index_signature"#.to_string() },
                 ] },
-                line_number: 736,
+                line_number: 744,
             },
             GrammarRule {
                 name: r#"static_block"#.to_string(),
@@ -11648,7 +11636,7 @@ mod v_ts5_0 {
                     GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"statement"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 745,
+                line_number: 753,
             },
             GrammarRule {
                 name: r#"ts_private_field_declaration"#.to_string(),
@@ -11665,7 +11653,7 @@ mod v_ts5_0 {
                         ] }) },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 748,
+                line_number: 756,
             },
             GrammarRule {
                 name: r#"ts_private_method_declaration"#.to_string(),
@@ -11726,7 +11714,7 @@ mod v_ts5_0 {
                         GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                     ] },
                 ] },
-                line_number: 753,
+                line_number: 761,
             },
             GrammarRule {
                 name: r#"ts_constructor_declaration"#.to_string(),
@@ -11744,7 +11732,7 @@ mod v_ts5_0 {
                     GrammarElement::RuleReference { name: r#"function_body"#.to_string() },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 768,
+                line_number: 776,
             },
             GrammarRule {
                 name: r#"ts_constructor_params"#.to_string(),
@@ -11762,7 +11750,7 @@ mod v_ts5_0 {
                     ] },
                     GrammarElement::RuleReference { name: r#"rest_typed_parameter"#.to_string() },
                 ] },
-                line_number: 772,
+                line_number: 780,
             },
             GrammarRule {
                 name: r#"ts_constructor_param"#.to_string(),
@@ -11772,7 +11760,7 @@ mod v_ts5_0 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::Literal { value: r#"readonly"#.to_string() }) },
                     GrammarElement::RuleReference { name: r#"typed_parameter"#.to_string() },
                 ] },
-                line_number: 775,
+                line_number: 783,
             },
             GrammarRule {
                 name: r#"accessibility_modifier"#.to_string(),
@@ -11781,7 +11769,7 @@ mod v_ts5_0 {
                     GrammarElement::Literal { value: r#"private"#.to_string() },
                     GrammarElement::Literal { value: r#"protected"#.to_string() },
                 ] },
-                line_number: 777,
+                line_number: 785,
             },
             GrammarRule {
                 name: r#"ts_method_declaration"#.to_string(),
@@ -11790,7 +11778,7 @@ mod v_ts5_0 {
                     GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"ts_member_modifier"#.to_string() }) },
                     GrammarElement::RuleReference { name: r#"ts_method_body"#.to_string() },
                 ] },
-                line_number: 779,
+                line_number: 787,
             },
             GrammarRule {
                 name: r#"ts_member_modifier"#.to_string(),
@@ -11804,7 +11792,7 @@ mod v_ts5_0 {
                     GrammarElement::Literal { value: r#"override"#.to_string() },
                     GrammarElement::Literal { value: r#"declare"#.to_string() },
                 ] },
-                line_number: 781,
+                line_number: 789,
             },
             GrammarRule {
                 name: r#"ts_method_body"#.to_string(),
@@ -11881,7 +11869,7 @@ mod v_ts5_0 {
                         GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                     ] },
                 ] },
-                line_number: 784,
+                line_number: 792,
             },
             GrammarRule {
                 name: r#"ts_property_declaration"#.to_string(),
@@ -11900,7 +11888,7 @@ mod v_ts5_0 {
                         ] }) },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 798,
+                line_number: 806,
             },
             GrammarRule {
                 name: r#"ts_accessor_declaration"#.to_string(),
@@ -11920,7 +11908,7 @@ mod v_ts5_0 {
                         ] }) },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 804,
+                line_number: 812,
             },
             GrammarRule {
                 name: r#"decorator"#.to_string(),
@@ -11928,12 +11916,12 @@ mod v_ts5_0 {
                     GrammarElement::TokenReference { name: r#"AT"#.to_string() },
                     GrammarElement::RuleReference { name: r#"decorator_expression"#.to_string() },
                 ] },
-                line_number: 818,
+                line_number: 826,
             },
             GrammarRule {
                 name: r#"decorator_expression"#.to_string(),
                 body: GrammarElement::RuleReference { name: r#"left_hand_side_expression"#.to_string() },
-                line_number: 820,
+                line_number: 828,
             },
             GrammarRule {
                 name: r#"ts_as_expression"#.to_string(),
@@ -11942,7 +11930,7 @@ mod v_ts5_0 {
                     GrammarElement::Literal { value: r#"as"#.to_string() },
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                 ] },
-                line_number: 826,
+                line_number: 834,
             },
             GrammarRule {
                 name: r#"ts_satisfies_expression"#.to_string(),
@@ -11951,7 +11939,7 @@ mod v_ts5_0 {
                     GrammarElement::Literal { value: r#"satisfies"#.to_string() },
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                 ] },
-                line_number: 828,
+                line_number: 836,
             },
             GrammarRule {
                 name: r#"type_predicate"#.to_string(),
@@ -11967,7 +11955,7 @@ mod v_ts5_0 {
                         GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
                     ] },
                 ] },
-                line_number: 830,
+                line_number: 838,
             },
         ],
             version: 1,
@@ -12383,14 +12371,25 @@ mod v_ts5_8 {
             },
             GrammarRule {
                 name: r#"import_specifier"#.to_string(),
-                body: GrammarElement::Sequence { elements: vec![
+                body: GrammarElement::Alternation { choices: vec![
+                    GrammarElement::Sequence { elements: vec![
+                        GrammarElement::Literal { value: r#"type"#.to_string() },
+                        GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
+                        GrammarElement::Literal { value: r#"as"#.to_string() },
+                        GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
+                    ] },
+                    GrammarElement::Sequence { elements: vec![
+                        GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
+                        GrammarElement::Literal { value: r#"as"#.to_string() },
+                        GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
+                    ] },
+                    GrammarElement::Sequence { elements: vec![
+                        GrammarElement::Literal { value: r#"type"#.to_string() },
+                        GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
+                    ] },
                     GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
-                    GrammarElement::Optional { element: Box::new(GrammarElement::Sequence { elements: vec![
-                            GrammarElement::Literal { value: r#"as"#.to_string() },
-                            GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
-                        ] }) },
                 ] },
-                line_number: 238,
+                line_number: 245,
             },
             GrammarRule {
                 name: r#"namespace_import"#.to_string(),
@@ -12399,7 +12398,7 @@ mod v_ts5_8 {
                     GrammarElement::Literal { value: r#"as"#.to_string() },
                     GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
                 ] },
-                line_number: 240,
+                line_number: 250,
             },
             GrammarRule {
                 name: r#"from_clause"#.to_string(),
@@ -12407,12 +12406,12 @@ mod v_ts5_8 {
                     GrammarElement::Literal { value: r#"from"#.to_string() },
                     GrammarElement::TokenReference { name: r#"STRING"#.to_string() },
                 ] },
-                line_number: 242,
+                line_number: 252,
             },
             GrammarRule {
                 name: r#"module_specifier"#.to_string(),
                 body: GrammarElement::TokenReference { name: r#"STRING"#.to_string() },
-                line_number: 244,
+                line_number: 254,
             },
             GrammarRule {
                 name: r#"import_attributes"#.to_string(),
@@ -12422,7 +12421,7 @@ mod v_ts5_8 {
                     GrammarElement::RuleReference { name: r#"attribute_list"#.to_string() },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 247,
+                line_number: 257,
             },
             GrammarRule {
                 name: r#"attribute_list"#.to_string(),
@@ -12434,7 +12433,7 @@ mod v_ts5_8 {
                         ] }) },
                     GrammarElement::Optional { element: Box::new(GrammarElement::TokenReference { name: r#"COMMA"#.to_string() }) },
                 ] },
-                line_number: 249,
+                line_number: 259,
             },
             GrammarRule {
                 name: r#"import_attribute"#.to_string(),
@@ -12446,7 +12445,7 @@ mod v_ts5_8 {
                     GrammarElement::TokenReference { name: r#"COLON"#.to_string() },
                     GrammarElement::TokenReference { name: r#"STRING"#.to_string() },
                 ] },
-                line_number: 251,
+                line_number: 261,
             },
             GrammarRule {
                 name: r#"export_declaration"#.to_string(),
@@ -12531,7 +12530,7 @@ mod v_ts5_8 {
                         GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                     ] },
                 ] },
-                line_number: 265,
+                line_number: 275,
             },
             GrammarRule {
                 name: r#"named_exports"#.to_string(),
@@ -12547,18 +12546,29 @@ mod v_ts5_8 {
                         ] }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 287,
+                line_number: 297,
             },
             GrammarRule {
                 name: r#"export_specifier"#.to_string(),
-                body: GrammarElement::Sequence { elements: vec![
+                body: GrammarElement::Alternation { choices: vec![
+                    GrammarElement::Sequence { elements: vec![
+                        GrammarElement::Literal { value: r#"type"#.to_string() },
+                        GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
+                        GrammarElement::Literal { value: r#"as"#.to_string() },
+                        GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
+                    ] },
+                    GrammarElement::Sequence { elements: vec![
+                        GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
+                        GrammarElement::Literal { value: r#"as"#.to_string() },
+                        GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
+                    ] },
+                    GrammarElement::Sequence { elements: vec![
+                        GrammarElement::Literal { value: r#"type"#.to_string() },
+                        GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
+                    ] },
                     GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
-                    GrammarElement::Optional { element: Box::new(GrammarElement::Sequence { elements: vec![
-                            GrammarElement::Literal { value: r#"as"#.to_string() },
-                            GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
-                        ] }) },
                 ] },
-                line_number: 289,
+                line_number: 300,
             },
             GrammarRule {
                 name: r#"binding_pattern"#.to_string(),
@@ -12566,7 +12576,7 @@ mod v_ts5_8 {
                     GrammarElement::RuleReference { name: r#"object_binding_pattern"#.to_string() },
                     GrammarElement::RuleReference { name: r#"array_binding_pattern"#.to_string() },
                 ] },
-                line_number: 295,
+                line_number: 309,
             },
             GrammarRule {
                 name: r#"object_binding_pattern"#.to_string(),
@@ -12583,7 +12593,7 @@ mod v_ts5_8 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"object_rest_property"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 298,
+                line_number: 312,
             },
             GrammarRule {
                 name: r#"object_rest_property"#.to_string(),
@@ -12591,7 +12601,7 @@ mod v_ts5_8 {
                     GrammarElement::TokenReference { name: r#"ELLIPSIS"#.to_string() },
                     GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
                 ] },
-                line_number: 301,
+                line_number: 315,
             },
             GrammarRule {
                 name: r#"array_binding_pattern"#.to_string(),
@@ -12607,7 +12617,7 @@ mod v_ts5_8 {
                         ] }) },
                     GrammarElement::TokenReference { name: r#"RBRACKET"#.to_string() },
                 ] },
-                line_number: 303,
+                line_number: 317,
             },
             GrammarRule {
                 name: r#"binding_property"#.to_string(),
@@ -12625,7 +12635,7 @@ mod v_ts5_8 {
                             ] }) },
                     ] },
                 ] },
-                line_number: 305,
+                line_number: 319,
             },
             GrammarRule {
                 name: r#"binding_element"#.to_string(),
@@ -12645,7 +12655,7 @@ mod v_ts5_8 {
                         GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
                     ] },
                 ] },
-                line_number: 308,
+                line_number: 322,
             },
             GrammarRule {
                 name: r#"statement"#.to_string(),
@@ -12674,7 +12684,7 @@ mod v_ts5_8 {
                     GrammarElement::RuleReference { name: r#"await_using_declaration"#.to_string() },
                     GrammarElement::RuleReference { name: r#"expression_statement"#.to_string() },
                 ] },
-                line_number: 318,
+                line_number: 332,
             },
             GrammarRule {
                 name: r#"block"#.to_string(),
@@ -12683,7 +12693,7 @@ mod v_ts5_8 {
                     GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"statement"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 342,
+                line_number: 356,
             },
             GrammarRule {
                 name: r#"variable_statement"#.to_string(),
@@ -12692,7 +12702,7 @@ mod v_ts5_8 {
                     GrammarElement::RuleReference { name: r#"variable_declaration_list"#.to_string() },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 344,
+                line_number: 358,
             },
             GrammarRule {
                 name: r#"variable_declaration_list"#.to_string(),
@@ -12703,7 +12713,7 @@ mod v_ts5_8 {
                             GrammarElement::RuleReference { name: r#"variable_declaration"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 346,
+                line_number: 360,
             },
             GrammarRule {
                 name: r#"variable_declaration"#.to_string(),
@@ -12721,12 +12731,12 @@ mod v_ts5_8 {
                             GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 348,
+                line_number: 362,
             },
             GrammarRule {
                 name: r#"empty_statement"#.to_string(),
                 body: GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
-                line_number: 350,
+                line_number: 364,
             },
             GrammarRule {
                 name: r#"expression_statement"#.to_string(),
@@ -12734,7 +12744,7 @@ mod v_ts5_8 {
                     GrammarElement::RuleReference { name: r#"expression"#.to_string() },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 352,
+                line_number: 366,
             },
             GrammarRule {
                 name: r#"if_statement"#.to_string(),
@@ -12749,7 +12759,7 @@ mod v_ts5_8 {
                             GrammarElement::RuleReference { name: r#"statement"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 354,
+                line_number: 368,
             },
             GrammarRule {
                 name: r#"while_statement"#.to_string(),
@@ -12760,7 +12770,7 @@ mod v_ts5_8 {
                     GrammarElement::TokenReference { name: r#"RPAREN"#.to_string() },
                     GrammarElement::RuleReference { name: r#"statement"#.to_string() },
                 ] },
-                line_number: 356,
+                line_number: 370,
             },
             GrammarRule {
                 name: r#"do_while_statement"#.to_string(),
@@ -12773,7 +12783,7 @@ mod v_ts5_8 {
                     GrammarElement::TokenReference { name: r#"RPAREN"#.to_string() },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 358,
+                line_number: 372,
             },
             GrammarRule {
                 name: r#"for_statement"#.to_string(),
@@ -12802,7 +12812,7 @@ mod v_ts5_8 {
                     GrammarElement::TokenReference { name: r#"RPAREN"#.to_string() },
                     GrammarElement::RuleReference { name: r#"statement"#.to_string() },
                 ] },
-                line_number: 360,
+                line_number: 374,
             },
             GrammarRule {
                 name: r#"for_in_statement"#.to_string(),
@@ -12829,7 +12839,7 @@ mod v_ts5_8 {
                     GrammarElement::TokenReference { name: r#"RPAREN"#.to_string() },
                     GrammarElement::RuleReference { name: r#"statement"#.to_string() },
                 ] },
-                line_number: 369,
+                line_number: 383,
             },
             GrammarRule {
                 name: r#"for_of_statement"#.to_string(),
@@ -12860,7 +12870,7 @@ mod v_ts5_8 {
                     GrammarElement::TokenReference { name: r#"RPAREN"#.to_string() },
                     GrammarElement::RuleReference { name: r#"statement"#.to_string() },
                 ] },
-                line_number: 378,
+                line_number: 392,
             },
             GrammarRule {
                 name: r#"for_await_of_statement"#.to_string(),
@@ -12897,7 +12907,7 @@ mod v_ts5_8 {
                     GrammarElement::TokenReference { name: r#"RPAREN"#.to_string() },
                     GrammarElement::RuleReference { name: r#"statement"#.to_string() },
                 ] },
-                line_number: 387,
+                line_number: 401,
             },
             GrammarRule {
                 name: r#"continue_statement"#.to_string(),
@@ -12906,7 +12916,7 @@ mod v_ts5_8 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::TokenReference { name: r#"NAME"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 396,
+                line_number: 410,
             },
             GrammarRule {
                 name: r#"break_statement"#.to_string(),
@@ -12915,7 +12925,7 @@ mod v_ts5_8 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::TokenReference { name: r#"NAME"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 398,
+                line_number: 412,
             },
             GrammarRule {
                 name: r#"return_statement"#.to_string(),
@@ -12924,7 +12934,7 @@ mod v_ts5_8 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"expression"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 400,
+                line_number: 414,
             },
             GrammarRule {
                 name: r#"with_statement"#.to_string(),
@@ -12935,7 +12945,7 @@ mod v_ts5_8 {
                     GrammarElement::TokenReference { name: r#"RPAREN"#.to_string() },
                     GrammarElement::RuleReference { name: r#"statement"#.to_string() },
                 ] },
-                line_number: 402,
+                line_number: 416,
             },
             GrammarRule {
                 name: r#"switch_statement"#.to_string(),
@@ -12952,7 +12962,7 @@ mod v_ts5_8 {
                         ] }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 404,
+                line_number: 418,
             },
             GrammarRule {
                 name: r#"case_clause"#.to_string(),
@@ -12962,7 +12972,7 @@ mod v_ts5_8 {
                     GrammarElement::TokenReference { name: r#"COLON"#.to_string() },
                     GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"statement"#.to_string() }) },
                 ] },
-                line_number: 407,
+                line_number: 421,
             },
             GrammarRule {
                 name: r#"default_clause"#.to_string(),
@@ -12971,7 +12981,7 @@ mod v_ts5_8 {
                     GrammarElement::TokenReference { name: r#"COLON"#.to_string() },
                     GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"statement"#.to_string() }) },
                 ] },
-                line_number: 409,
+                line_number: 423,
             },
             GrammarRule {
                 name: r#"labelled_statement"#.to_string(),
@@ -12980,7 +12990,7 @@ mod v_ts5_8 {
                     GrammarElement::TokenReference { name: r#"COLON"#.to_string() },
                     GrammarElement::RuleReference { name: r#"statement"#.to_string() },
                 ] },
-                line_number: 411,
+                line_number: 425,
             },
             GrammarRule {
                 name: r#"try_statement"#.to_string(),
@@ -12995,7 +13005,7 @@ mod v_ts5_8 {
                             GrammarElement::RuleReference { name: r#"finally_clause"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 413,
+                line_number: 427,
             },
             GrammarRule {
                 name: r#"catch_clause"#.to_string(),
@@ -13008,7 +13018,7 @@ mod v_ts5_8 {
                         ] }) },
                     GrammarElement::RuleReference { name: r#"block"#.to_string() },
                 ] },
-                line_number: 415,
+                line_number: 429,
             },
             GrammarRule {
                 name: r#"finally_clause"#.to_string(),
@@ -13016,7 +13026,7 @@ mod v_ts5_8 {
                     GrammarElement::Literal { value: r#"finally"#.to_string() },
                     GrammarElement::RuleReference { name: r#"block"#.to_string() },
                 ] },
-                line_number: 417,
+                line_number: 431,
             },
             GrammarRule {
                 name: r#"throw_statement"#.to_string(),
@@ -13025,7 +13035,7 @@ mod v_ts5_8 {
                     GrammarElement::RuleReference { name: r#"expression"#.to_string() },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 419,
+                line_number: 433,
             },
             GrammarRule {
                 name: r#"debugger_statement"#.to_string(),
@@ -13033,7 +13043,7 @@ mod v_ts5_8 {
                     GrammarElement::Literal { value: r#"debugger"#.to_string() },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 421,
+                line_number: 435,
             },
             GrammarRule {
                 name: r#"expression"#.to_string(),
@@ -13044,24 +13054,24 @@ mod v_ts5_8 {
                             GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 427,
+                line_number: 441,
             },
             GrammarRule {
                 name: r#"assignment_expression"#.to_string(),
                 body: GrammarElement::Alternation { choices: vec![
-                    GrammarElement::RuleReference { name: r#"conditional_expression"#.to_string() },
-                    GrammarElement::RuleReference { name: r#"arrow_function"#.to_string() },
-                    GrammarElement::RuleReference { name: r#"async_arrow_function"#.to_string() },
-                    GrammarElement::RuleReference { name: r#"yield_expression"#.to_string() },
-                    GrammarElement::RuleReference { name: r#"ts_as_expression"#.to_string() },
-                    GrammarElement::RuleReference { name: r#"ts_satisfies_expression"#.to_string() },
                     GrammarElement::Sequence { elements: vec![
                         GrammarElement::RuleReference { name: r#"left_hand_side_expression"#.to_string() },
                         GrammarElement::RuleReference { name: r#"assignment_operator"#.to_string() },
                         GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                     ] },
+                    GrammarElement::RuleReference { name: r#"arrow_function"#.to_string() },
+                    GrammarElement::RuleReference { name: r#"async_arrow_function"#.to_string() },
+                    GrammarElement::RuleReference { name: r#"yield_expression"#.to_string() },
+                    GrammarElement::RuleReference { name: r#"ts_as_expression"#.to_string() },
+                    GrammarElement::RuleReference { name: r#"ts_satisfies_expression"#.to_string() },
+                    GrammarElement::RuleReference { name: r#"conditional_expression"#.to_string() },
                 ] },
-                line_number: 429,
+                line_number: 453,
             },
             GrammarRule {
                 name: r#"assignment_operator"#.to_string(),
@@ -13083,7 +13093,7 @@ mod v_ts5_8 {
                     GrammarElement::TokenReference { name: r#"AND_AND_EQUALS"#.to_string() },
                     GrammarElement::TokenReference { name: r#"NULLISH_COALESCE_EQUALS"#.to_string() },
                 ] },
-                line_number: 437,
+                line_number: 461,
             },
             GrammarRule {
                 name: r#"conditional_expression"#.to_string(),
@@ -13096,7 +13106,7 @@ mod v_ts5_8 {
                             GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 444,
+                line_number: 468,
             },
             GrammarRule {
                 name: r#"nullish_coalescing_expression"#.to_string(),
@@ -13107,7 +13117,7 @@ mod v_ts5_8 {
                             GrammarElement::RuleReference { name: r#"logical_or_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 447,
+                line_number: 471,
             },
             GrammarRule {
                 name: r#"logical_or_expression"#.to_string(),
@@ -13118,7 +13128,7 @@ mod v_ts5_8 {
                             GrammarElement::RuleReference { name: r#"logical_and_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 450,
+                line_number: 474,
             },
             GrammarRule {
                 name: r#"logical_and_expression"#.to_string(),
@@ -13129,7 +13139,7 @@ mod v_ts5_8 {
                             GrammarElement::RuleReference { name: r#"bitwise_or_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 452,
+                line_number: 476,
             },
             GrammarRule {
                 name: r#"bitwise_or_expression"#.to_string(),
@@ -13140,7 +13150,7 @@ mod v_ts5_8 {
                             GrammarElement::RuleReference { name: r#"bitwise_xor_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 454,
+                line_number: 478,
             },
             GrammarRule {
                 name: r#"bitwise_xor_expression"#.to_string(),
@@ -13151,7 +13161,7 @@ mod v_ts5_8 {
                             GrammarElement::RuleReference { name: r#"bitwise_and_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 456,
+                line_number: 480,
             },
             GrammarRule {
                 name: r#"bitwise_and_expression"#.to_string(),
@@ -13162,7 +13172,7 @@ mod v_ts5_8 {
                             GrammarElement::RuleReference { name: r#"equality_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 458,
+                line_number: 482,
             },
             GrammarRule {
                 name: r#"equality_expression"#.to_string(),
@@ -13178,7 +13188,7 @@ mod v_ts5_8 {
                             GrammarElement::RuleReference { name: r#"relational_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 460,
+                line_number: 484,
             },
             GrammarRule {
                 name: r#"relational_expression"#.to_string(),
@@ -13203,7 +13213,7 @@ mod v_ts5_8 {
                         GrammarElement::RuleReference { name: r#"shift_expression"#.to_string() },
                     ] },
                 ] },
-                line_number: 465,
+                line_number: 489,
             },
             GrammarRule {
                 name: r#"shift_expression"#.to_string(),
@@ -13218,7 +13228,7 @@ mod v_ts5_8 {
                             GrammarElement::RuleReference { name: r#"additive_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 470,
+                line_number: 494,
             },
             GrammarRule {
                 name: r#"additive_expression"#.to_string(),
@@ -13232,7 +13242,7 @@ mod v_ts5_8 {
                             GrammarElement::RuleReference { name: r#"multiplicative_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 473,
+                line_number: 497,
             },
             GrammarRule {
                 name: r#"multiplicative_expression"#.to_string(),
@@ -13247,7 +13257,7 @@ mod v_ts5_8 {
                             GrammarElement::RuleReference { name: r#"exponentiation_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 476,
+                line_number: 500,
             },
             GrammarRule {
                 name: r#"exponentiation_expression"#.to_string(),
@@ -13258,7 +13268,7 @@ mod v_ts5_8 {
                             GrammarElement::RuleReference { name: r#"exponentiation_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 479,
+                line_number: 503,
             },
             GrammarRule {
                 name: r#"unary_expression"#.to_string(),
@@ -13302,7 +13312,7 @@ mod v_ts5_8 {
                         GrammarElement::RuleReference { name: r#"unary_expression"#.to_string() },
                     ] },
                 ] },
-                line_number: 481,
+                line_number: 505,
             },
             GrammarRule {
                 name: r#"postfix_expression"#.to_string(),
@@ -13314,7 +13324,7 @@ mod v_ts5_8 {
                             GrammarElement::TokenReference { name: r#"BANG"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 494,
+                line_number: 518,
             },
             GrammarRule {
                 name: r#"left_hand_side_expression"#.to_string(),
@@ -13323,18 +13333,39 @@ mod v_ts5_8 {
                     GrammarElement::RuleReference { name: r#"optional_chain_expression"#.to_string() },
                     GrammarElement::RuleReference { name: r#"new_expression"#.to_string() },
                 ] },
-                line_number: 496,
+                line_number: 520,
             },
             GrammarRule {
                 name: r#"call_expression"#.to_string(),
                 body: GrammarElement::Sequence { elements: vec![
-                    GrammarElement::RuleReference { name: r#"member_expression"#.to_string() },
-                    GrammarElement::RuleReference { name: r#"arguments"#.to_string() },
+                    GrammarElement::Group { element: Box::new(GrammarElement::Alternation { choices: vec![
+                            GrammarElement::Sequence { elements: vec![
+                                GrammarElement::RuleReference { name: r#"member_expression"#.to_string() },
+                                GrammarElement::Optional { element: Box::new(GrammarElement::Sequence { elements: vec![
+                                        GrammarElement::PositiveLookahead { element: Box::new(GrammarElement::RuleReference { name: r#"call_type_arguments_ahead"#.to_string() }) },
+                                        GrammarElement::RuleReference { name: r#"type_arguments"#.to_string() },
+                                    ] }) },
+                                GrammarElement::RuleReference { name: r#"arguments"#.to_string() },
+                            ] },
+                            GrammarElement::Sequence { elements: vec![
+                                GrammarElement::Literal { value: r#"super"#.to_string() },
+                                GrammarElement::RuleReference { name: r#"arguments"#.to_string() },
+                            ] },
+                        ] }) },
                     GrammarElement::Repetition { element: Box::new(GrammarElement::Alternation { choices: vec![
                             GrammarElement::RuleReference { name: r#"arguments"#.to_string() },
                             GrammarElement::Sequence { elements: vec![
+                                GrammarElement::PositiveLookahead { element: Box::new(GrammarElement::RuleReference { name: r#"call_type_arguments_ahead"#.to_string() }) },
+                                GrammarElement::RuleReference { name: r#"type_arguments"#.to_string() },
+                                GrammarElement::RuleReference { name: r#"arguments"#.to_string() },
+                            ] },
+                            GrammarElement::Sequence { elements: vec![
                                 GrammarElement::TokenReference { name: r#"DOT"#.to_string() },
                                 GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
+                            ] },
+                            GrammarElement::Sequence { elements: vec![
+                                GrammarElement::TokenReference { name: r#"DOT"#.to_string() },
+                                GrammarElement::RuleReference { name: r#"reserved_word"#.to_string() },
                             ] },
                             GrammarElement::Sequence { elements: vec![
                                 GrammarElement::TokenReference { name: r#"DOT"#.to_string() },
@@ -13348,7 +13379,7 @@ mod v_ts5_8 {
                             GrammarElement::RuleReference { name: r#"template_literal"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 500,
+                line_number: 545,
             },
             GrammarRule {
                 name: r#"optional_chain_expression"#.to_string(),
@@ -13358,6 +13389,10 @@ mod v_ts5_8 {
                             GrammarElement::Sequence { elements: vec![
                                 GrammarElement::TokenReference { name: r#"OPTIONAL_CHAIN"#.to_string() },
                                 GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
+                            ] },
+                            GrammarElement::Sequence { elements: vec![
+                                GrammarElement::TokenReference { name: r#"OPTIONAL_CHAIN"#.to_string() },
+                                GrammarElement::RuleReference { name: r#"reserved_word"#.to_string() },
                             ] },
                             GrammarElement::Sequence { elements: vec![
                                 GrammarElement::TokenReference { name: r#"OPTIONAL_CHAIN"#.to_string() },
@@ -13374,8 +13409,18 @@ mod v_ts5_8 {
                                 GrammarElement::RuleReference { name: r#"arguments"#.to_string() },
                             ] },
                             GrammarElement::Sequence { elements: vec![
+                                GrammarElement::TokenReference { name: r#"OPTIONAL_CHAIN"#.to_string() },
+                                GrammarElement::PositiveLookahead { element: Box::new(GrammarElement::RuleReference { name: r#"call_type_arguments_ahead"#.to_string() }) },
+                                GrammarElement::RuleReference { name: r#"type_arguments"#.to_string() },
+                                GrammarElement::RuleReference { name: r#"arguments"#.to_string() },
+                            ] },
+                            GrammarElement::Sequence { elements: vec![
                                 GrammarElement::TokenReference { name: r#"DOT"#.to_string() },
                                 GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
+                            ] },
+                            GrammarElement::Sequence { elements: vec![
+                                GrammarElement::TokenReference { name: r#"DOT"#.to_string() },
+                                GrammarElement::RuleReference { name: r#"reserved_word"#.to_string() },
                             ] },
                             GrammarElement::Sequence { elements: vec![
                                 GrammarElement::TokenReference { name: r#"DOT"#.to_string() },
@@ -13387,10 +13432,141 @@ mod v_ts5_8 {
                                 GrammarElement::TokenReference { name: r#"RBRACKET"#.to_string() },
                             ] },
                             GrammarElement::RuleReference { name: r#"arguments"#.to_string() },
+                            GrammarElement::Sequence { elements: vec![
+                                GrammarElement::PositiveLookahead { element: Box::new(GrammarElement::RuleReference { name: r#"call_type_arguments_ahead"#.to_string() }) },
+                                GrammarElement::RuleReference { name: r#"type_arguments"#.to_string() },
+                                GrammarElement::RuleReference { name: r#"arguments"#.to_string() },
+                            ] },
                             GrammarElement::RuleReference { name: r#"template_literal"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 504,
+                line_number: 551,
+            },
+            GrammarRule {
+                name: r#"call_type_arguments_ahead"#.to_string(),
+                body: GrammarElement::Sequence { elements: vec![
+                    GrammarElement::TokenReference { name: r#"LESS_THAN"#.to_string() },
+                    GrammarElement::RuleReference { name: r#"type_scan_level_1"#.to_string() },
+                    GrammarElement::RuleReference { name: r#"type_scan_close"#.to_string() },
+                    GrammarElement::TokenReference { name: r#"LPAREN"#.to_string() },
+                ] },
+                line_number: 602,
+            },
+            GrammarRule {
+                name: r#"type_scan_level_1"#.to_string(),
+                body: GrammarElement::Repetition { element: Box::new(GrammarElement::Alternation { choices: vec![
+                        GrammarElement::RuleReference { name: r#"type_scan_token"#.to_string() },
+                        GrammarElement::Sequence { elements: vec![
+                            GrammarElement::TokenReference { name: r#"LESS_THAN"#.to_string() },
+                            GrammarElement::RuleReference { name: r#"type_scan_level_2"#.to_string() },
+                            GrammarElement::RuleReference { name: r#"type_scan_close"#.to_string() },
+                        ] },
+                    ] }) },
+                line_number: 604,
+            },
+            GrammarRule {
+                name: r#"type_scan_level_2"#.to_string(),
+                body: GrammarElement::Repetition { element: Box::new(GrammarElement::Alternation { choices: vec![
+                        GrammarElement::RuleReference { name: r#"type_scan_token"#.to_string() },
+                        GrammarElement::Sequence { elements: vec![
+                            GrammarElement::TokenReference { name: r#"LESS_THAN"#.to_string() },
+                            GrammarElement::RuleReference { name: r#"type_scan_level_3"#.to_string() },
+                            GrammarElement::RuleReference { name: r#"type_scan_close"#.to_string() },
+                        ] },
+                    ] }) },
+                line_number: 605,
+            },
+            GrammarRule {
+                name: r#"type_scan_level_3"#.to_string(),
+                body: GrammarElement::Repetition { element: Box::new(GrammarElement::Alternation { choices: vec![
+                        GrammarElement::RuleReference { name: r#"type_scan_token"#.to_string() },
+                        GrammarElement::Sequence { elements: vec![
+                            GrammarElement::TokenReference { name: r#"LESS_THAN"#.to_string() },
+                            GrammarElement::RuleReference { name: r#"type_scan_level_4"#.to_string() },
+                            GrammarElement::RuleReference { name: r#"type_scan_close"#.to_string() },
+                        ] },
+                    ] }) },
+                line_number: 606,
+            },
+            GrammarRule {
+                name: r#"type_scan_level_4"#.to_string(),
+                body: GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"type_scan_token"#.to_string() }) },
+                line_number: 607,
+            },
+            GrammarRule {
+                name: r#"type_scan_close"#.to_string(),
+                body: GrammarElement::Sequence { elements: vec![
+                    GrammarElement::NegativeLookahead { element: Box::new(GrammarElement::TokenReference { name: r#"RIGHT_SHIFT"#.to_string() }) },
+                    GrammarElement::NegativeLookahead { element: Box::new(GrammarElement::TokenReference { name: r#"UNSIGNED_RIGHT_SHIFT"#.to_string() }) },
+                    GrammarElement::TokenReference { name: r#"GREATER_THAN"#.to_string() },
+                ] },
+                line_number: 610,
+            },
+            GrammarRule {
+                name: r#"type_scan_token"#.to_string(),
+                body: GrammarElement::Alternation { choices: vec![
+                    GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
+                    GrammarElement::TokenReference { name: r#"COMMA"#.to_string() },
+                    GrammarElement::TokenReference { name: r#"DOT"#.to_string() },
+                    GrammarElement::TokenReference { name: r#"PIPE"#.to_string() },
+                    GrammarElement::TokenReference { name: r#"AMPERSAND"#.to_string() },
+                    GrammarElement::TokenReference { name: r#"QUESTION"#.to_string() },
+                    GrammarElement::TokenReference { name: r#"COLON"#.to_string() },
+                    GrammarElement::TokenReference { name: r#"ARROW"#.to_string() },
+                    GrammarElement::TokenReference { name: r#"ELLIPSIS"#.to_string() },
+                    GrammarElement::TokenReference { name: r#"STRING"#.to_string() },
+                    GrammarElement::TokenReference { name: r#"NUMBER"#.to_string() },
+                    GrammarElement::TokenReference { name: r#"BIGINT"#.to_string() },
+                    GrammarElement::TokenReference { name: r#"MINUS"#.to_string() },
+                    GrammarElement::TokenReference { name: r#"TEMPLATE_NO_SUB"#.to_string() },
+                    GrammarElement::TokenReference { name: r#"TEMPLATE_HEAD"#.to_string() },
+                    GrammarElement::TokenReference { name: r#"TEMPLATE_MIDDLE"#.to_string() },
+                    GrammarElement::TokenReference { name: r#"TEMPLATE_TAIL"#.to_string() },
+                    GrammarElement::Literal { value: r#"typeof"#.to_string() },
+                    GrammarElement::Literal { value: r#"new"#.to_string() },
+                    GrammarElement::Literal { value: r#"void"#.to_string() },
+                    GrammarElement::Literal { value: r#"null"#.to_string() },
+                    GrammarElement::Literal { value: r#"true"#.to_string() },
+                    GrammarElement::Literal { value: r#"false"#.to_string() },
+                    GrammarElement::Literal { value: r#"this"#.to_string() },
+                    GrammarElement::Literal { value: r#"extends"#.to_string() },
+                    GrammarElement::Literal { value: r#"in"#.to_string() },
+                    GrammarElement::Literal { value: r#"import"#.to_string() },
+                    GrammarElement::RuleReference { name: r#"type_scan_group"#.to_string() },
+                ] },
+                line_number: 615,
+            },
+            GrammarRule {
+                name: r#"type_scan_group"#.to_string(),
+                body: GrammarElement::Alternation { choices: vec![
+                    GrammarElement::Sequence { elements: vec![
+                        GrammarElement::TokenReference { name: r#"LPAREN"#.to_string() },
+                        GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"type_scan_group_token"#.to_string() }) },
+                        GrammarElement::TokenReference { name: r#"RPAREN"#.to_string() },
+                    ] },
+                    GrammarElement::Sequence { elements: vec![
+                        GrammarElement::TokenReference { name: r#"LBRACKET"#.to_string() },
+                        GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"type_scan_group_token"#.to_string() }) },
+                        GrammarElement::TokenReference { name: r#"RBRACKET"#.to_string() },
+                    ] },
+                    GrammarElement::Sequence { elements: vec![
+                        GrammarElement::TokenReference { name: r#"LBRACE"#.to_string() },
+                        GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"type_scan_group_token"#.to_string() }) },
+                        GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
+                    ] },
+                ] },
+                line_number: 626,
+            },
+            GrammarRule {
+                name: r#"type_scan_group_token"#.to_string(),
+                body: GrammarElement::Alternation { choices: vec![
+                    GrammarElement::RuleReference { name: r#"type_scan_token"#.to_string() },
+                    GrammarElement::TokenReference { name: r#"LESS_THAN"#.to_string() },
+                    GrammarElement::RuleReference { name: r#"type_scan_close"#.to_string() },
+                    GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
+                    GrammarElement::TokenReference { name: r#"PLUS"#.to_string() },
+                ] },
+                line_number: 630,
             },
             GrammarRule {
                 name: r#"new_expression"#.to_string(),
@@ -13401,7 +13577,7 @@ mod v_ts5_8 {
                         GrammarElement::RuleReference { name: r#"new_expression"#.to_string() },
                     ] },
                 ] },
-                line_number: 515,
+                line_number: 632,
             },
             GrammarRule {
                 name: r#"member_expression"#.to_string(),
@@ -13412,6 +13588,10 @@ mod v_ts5_8 {
                                 GrammarElement::Sequence { elements: vec![
                                     GrammarElement::TokenReference { name: r#"DOT"#.to_string() },
                                     GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
+                                ] },
+                                GrammarElement::Sequence { elements: vec![
+                                    GrammarElement::TokenReference { name: r#"DOT"#.to_string() },
+                                    GrammarElement::RuleReference { name: r#"reserved_word"#.to_string() },
                                 ] },
                                 GrammarElement::Sequence { elements: vec![
                                     GrammarElement::TokenReference { name: r#"DOT"#.to_string() },
@@ -13428,12 +13608,19 @@ mod v_ts5_8 {
                     GrammarElement::Sequence { elements: vec![
                         GrammarElement::Literal { value: r#"new"#.to_string() },
                         GrammarElement::RuleReference { name: r#"member_expression"#.to_string() },
+                        GrammarElement::Optional { element: Box::new(GrammarElement::Sequence { elements: vec![
+                                GrammarElement::PositiveLookahead { element: Box::new(GrammarElement::RuleReference { name: r#"call_type_arguments_ahead"#.to_string() }) },
+                                GrammarElement::RuleReference { name: r#"type_arguments"#.to_string() },
+                            ] }) },
                         GrammarElement::RuleReference { name: r#"arguments"#.to_string() },
                     ] },
                     GrammarElement::Sequence { elements: vec![
                         GrammarElement::Literal { value: r#"super"#.to_string() },
                         GrammarElement::TokenReference { name: r#"DOT"#.to_string() },
-                        GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
+                        GrammarElement::Group { element: Box::new(GrammarElement::Alternation { choices: vec![
+                                GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
+                                GrammarElement::RuleReference { name: r#"reserved_word"#.to_string() },
+                            ] }) },
                     ] },
                     GrammarElement::Sequence { elements: vec![
                         GrammarElement::Literal { value: r#"super"#.to_string() },
@@ -13447,7 +13634,7 @@ mod v_ts5_8 {
                         GrammarElement::Literal { value: r#"target"#.to_string() },
                     ] },
                 ] },
-                line_number: 518,
+                line_number: 640,
             },
             GrammarRule {
                 name: r#"arguments"#.to_string(),
@@ -13459,7 +13646,7 @@ mod v_ts5_8 {
                         ] }) },
                     GrammarElement::TokenReference { name: r#"RPAREN"#.to_string() },
                 ] },
-                line_number: 526,
+                line_number: 648,
             },
             GrammarRule {
                 name: r#"argument_list"#.to_string(),
@@ -13476,7 +13663,7 @@ mod v_ts5_8 {
                                 ] }) },
                         ] }) },
                 ] },
-                line_number: 528,
+                line_number: 650,
             },
             GrammarRule {
                 name: r#"spread_element"#.to_string(),
@@ -13484,7 +13671,7 @@ mod v_ts5_8 {
                     GrammarElement::TokenReference { name: r#"ELLIPSIS"#.to_string() },
                     GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                 ] },
-                line_number: 531,
+                line_number: 653,
             },
             GrammarRule {
                 name: r#"arrow_function"#.to_string(),
@@ -13493,7 +13680,7 @@ mod v_ts5_8 {
                     GrammarElement::TokenReference { name: r#"ARROW"#.to_string() },
                     GrammarElement::RuleReference { name: r#"concise_body"#.to_string() },
                 ] },
-                line_number: 533,
+                line_number: 655,
             },
             GrammarRule {
                 name: r#"arrow_parameters"#.to_string(),
@@ -13521,7 +13708,7 @@ mod v_ts5_8 {
                             ] }) },
                     ] },
                 ] },
-                line_number: 535,
+                line_number: 657,
             },
             GrammarRule {
                 name: r#"concise_body"#.to_string(),
@@ -13533,7 +13720,7 @@ mod v_ts5_8 {
                         GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                     ] },
                 ] },
-                line_number: 539,
+                line_number: 661,
             },
             GrammarRule {
                 name: r#"primary_expression"#.to_string(),
@@ -13562,7 +13749,7 @@ mod v_ts5_8 {
                         GrammarElement::TokenReference { name: r#"RPAREN"#.to_string() },
                     ] },
                 ] },
-                line_number: 542,
+                line_number: 664,
             },
             GrammarRule {
                 name: r#"dynamic_import"#.to_string(),
@@ -13580,7 +13767,7 @@ mod v_ts5_8 {
                         ] }) },
                     GrammarElement::TokenReference { name: r#"RPAREN"#.to_string() },
                 ] },
-                line_number: 563,
+                line_number: 685,
             },
             GrammarRule {
                 name: r#"import_meta"#.to_string(),
@@ -13589,7 +13776,7 @@ mod v_ts5_8 {
                     GrammarElement::TokenReference { name: r#"DOT"#.to_string() },
                     GrammarElement::Literal { value: r#"meta"#.to_string() },
                 ] },
-                line_number: 565,
+                line_number: 687,
             },
             GrammarRule {
                 name: r#"array_literal"#.to_string(),
@@ -13598,7 +13785,7 @@ mod v_ts5_8 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"element_list"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACKET"#.to_string() },
                 ] },
-                line_number: 567,
+                line_number: 689,
             },
             GrammarRule {
                 name: r#"element_list"#.to_string(),
@@ -13615,7 +13802,7 @@ mod v_ts5_8 {
                                 ] }) },
                         ] }) },
                 ] },
-                line_number: 569,
+                line_number: 691,
             },
             GrammarRule {
                 name: r#"object_literal"#.to_string(),
@@ -13631,7 +13818,7 @@ mod v_ts5_8 {
                         ] }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 572,
+                line_number: 694,
             },
             GrammarRule {
                 name: r#"property_definition"#.to_string(),
@@ -13646,7 +13833,7 @@ mod v_ts5_8 {
                     GrammarElement::RuleReference { name: r#"async_method"#.to_string() },
                     GrammarElement::RuleReference { name: r#"object_spread_property"#.to_string() },
                 ] },
-                line_number: 574,
+                line_number: 696,
             },
             GrammarRule {
                 name: r#"object_spread_property"#.to_string(),
@@ -13654,7 +13841,7 @@ mod v_ts5_8 {
                     GrammarElement::TokenReference { name: r#"ELLIPSIS"#.to_string() },
                     GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                 ] },
-                line_number: 580,
+                line_number: 702,
             },
             GrammarRule {
                 name: r#"property_name"#.to_string(),
@@ -13667,8 +13854,58 @@ mod v_ts5_8 {
                         GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                         GrammarElement::TokenReference { name: r#"RBRACKET"#.to_string() },
                     ] },
+                    GrammarElement::RuleReference { name: r#"reserved_word"#.to_string() },
                 ] },
-                line_number: 582,
+                line_number: 709,
+            },
+            GrammarRule {
+                name: r#"reserved_word"#.to_string(),
+                body: GrammarElement::Sequence { elements: vec![
+                    GrammarElement::NegativeLookahead { element: Box::new(GrammarElement::TokenReference { name: r#"STRING"#.to_string() }) },
+                    GrammarElement::Group { element: Box::new(GrammarElement::Alternation { choices: vec![
+                            GrammarElement::Literal { value: r#"break"#.to_string() },
+                            GrammarElement::Literal { value: r#"case"#.to_string() },
+                            GrammarElement::Literal { value: r#"catch"#.to_string() },
+                            GrammarElement::Literal { value: r#"class"#.to_string() },
+                            GrammarElement::Literal { value: r#"const"#.to_string() },
+                            GrammarElement::Literal { value: r#"continue"#.to_string() },
+                            GrammarElement::Literal { value: r#"debugger"#.to_string() },
+                            GrammarElement::Literal { value: r#"default"#.to_string() },
+                            GrammarElement::Literal { value: r#"delete"#.to_string() },
+                            GrammarElement::Literal { value: r#"do"#.to_string() },
+                            GrammarElement::Literal { value: r#"else"#.to_string() },
+                            GrammarElement::Literal { value: r#"export"#.to_string() },
+                            GrammarElement::Literal { value: r#"extends"#.to_string() },
+                            GrammarElement::Literal { value: r#"finally"#.to_string() },
+                            GrammarElement::Literal { value: r#"for"#.to_string() },
+                            GrammarElement::Literal { value: r#"function"#.to_string() },
+                            GrammarElement::Literal { value: r#"if"#.to_string() },
+                            GrammarElement::Literal { value: r#"import"#.to_string() },
+                            GrammarElement::Literal { value: r#"in"#.to_string() },
+                            GrammarElement::Literal { value: r#"instanceof"#.to_string() },
+                            GrammarElement::Literal { value: r#"let"#.to_string() },
+                            GrammarElement::Literal { value: r#"new"#.to_string() },
+                            GrammarElement::Literal { value: r#"return"#.to_string() },
+                            GrammarElement::Literal { value: r#"super"#.to_string() },
+                            GrammarElement::Literal { value: r#"switch"#.to_string() },
+                            GrammarElement::Literal { value: r#"this"#.to_string() },
+                            GrammarElement::Literal { value: r#"throw"#.to_string() },
+                            GrammarElement::Literal { value: r#"try"#.to_string() },
+                            GrammarElement::Literal { value: r#"typeof"#.to_string() },
+                            GrammarElement::Literal { value: r#"var"#.to_string() },
+                            GrammarElement::Literal { value: r#"void"#.to_string() },
+                            GrammarElement::Literal { value: r#"while"#.to_string() },
+                            GrammarElement::Literal { value: r#"with"#.to_string() },
+                            GrammarElement::Literal { value: r#"yield"#.to_string() },
+                            GrammarElement::Literal { value: r#"true"#.to_string() },
+                            GrammarElement::Literal { value: r#"false"#.to_string() },
+                            GrammarElement::Literal { value: r#"null"#.to_string() },
+                            GrammarElement::Literal { value: r#"enum"#.to_string() },
+                            GrammarElement::Literal { value: r#"async"#.to_string() },
+                            GrammarElement::Literal { value: r#"await"#.to_string() },
+                        ] }) },
+                ] },
+                line_number: 719,
             },
             GrammarRule {
                 name: r#"function_expression"#.to_string(),
@@ -13687,7 +13924,7 @@ mod v_ts5_8 {
                     GrammarElement::RuleReference { name: r#"function_body"#.to_string() },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 587,
+                line_number: 728,
             },
             GrammarRule {
                 name: r#"method_definition"#.to_string(),
@@ -13745,7 +13982,7 @@ mod v_ts5_8 {
                         GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                     ] },
                 ] },
-                line_number: 591,
+                line_number: 732,
             },
             GrammarRule {
                 name: r#"template_literal"#.to_string(),
@@ -13753,19 +13990,15 @@ mod v_ts5_8 {
                     GrammarElement::TokenReference { name: r#"TEMPLATE_NO_SUB"#.to_string() },
                     GrammarElement::Sequence { elements: vec![
                         GrammarElement::TokenReference { name: r#"TEMPLATE_HEAD"#.to_string() },
-                        GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"template_span"#.to_string() }) },
+                        GrammarElement::Repetition { element: Box::new(GrammarElement::Sequence { elements: vec![
+                                GrammarElement::RuleReference { name: r#"expression"#.to_string() },
+                                GrammarElement::TokenReference { name: r#"TEMPLATE_MIDDLE"#.to_string() },
+                            ] }) },
+                        GrammarElement::RuleReference { name: r#"expression"#.to_string() },
                         GrammarElement::TokenReference { name: r#"TEMPLATE_TAIL"#.to_string() },
                     ] },
                 ] },
-                line_number: 600,
-            },
-            GrammarRule {
-                name: r#"template_span"#.to_string(),
-                body: GrammarElement::Sequence { elements: vec![
-                    GrammarElement::RuleReference { name: r#"expression"#.to_string() },
-                    GrammarElement::TokenReference { name: r#"TEMPLATE_MIDDLE"#.to_string() },
-                ] },
-                line_number: 603,
+                line_number: 741,
             },
             GrammarRule {
                 name: r#"type_annotation"#.to_string(),
@@ -13773,17 +14006,16 @@ mod v_ts5_8 {
                     GrammarElement::TokenReference { name: r#"COLON"#.to_string() },
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                 ] },
-                line_number: 609,
+                line_number: 748,
             },
             GrammarRule {
                 name: r#"type_expression"#.to_string(),
                 body: GrammarElement::RuleReference { name: r#"conditional_type"#.to_string() },
-                line_number: 611,
+                line_number: 750,
             },
             GrammarRule {
                 name: r#"conditional_type"#.to_string(),
                 body: GrammarElement::Alternation { choices: vec![
-                    GrammarElement::RuleReference { name: r#"union_type"#.to_string() },
                     GrammarElement::Sequence { elements: vec![
                         GrammarElement::RuleReference { name: r#"union_type"#.to_string() },
                         GrammarElement::Literal { value: r#"extends"#.to_string() },
@@ -13793,53 +14025,56 @@ mod v_ts5_8 {
                         GrammarElement::TokenReference { name: r#"COLON"#.to_string() },
                         GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                     ] },
+                    GrammarElement::RuleReference { name: r#"union_type"#.to_string() },
                 ] },
-                line_number: 620,
+                line_number: 762,
             },
             GrammarRule {
                 name: r#"union_type"#.to_string(),
                 body: GrammarElement::Sequence { elements: vec![
+                    GrammarElement::Optional { element: Box::new(GrammarElement::TokenReference { name: r#"PIPE"#.to_string() }) },
                     GrammarElement::RuleReference { name: r#"intersection_type"#.to_string() },
                     GrammarElement::Repetition { element: Box::new(GrammarElement::Sequence { elements: vec![
                             GrammarElement::TokenReference { name: r#"PIPE"#.to_string() },
                             GrammarElement::RuleReference { name: r#"intersection_type"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 623,
+                line_number: 771,
             },
             GrammarRule {
                 name: r#"intersection_type"#.to_string(),
                 body: GrammarElement::Sequence { elements: vec![
+                    GrammarElement::Optional { element: Box::new(GrammarElement::TokenReference { name: r#"AMPERSAND"#.to_string() }) },
                     GrammarElement::RuleReference { name: r#"array_type"#.to_string() },
                     GrammarElement::Repetition { element: Box::new(GrammarElement::Sequence { elements: vec![
                             GrammarElement::TokenReference { name: r#"AMPERSAND"#.to_string() },
                             GrammarElement::RuleReference { name: r#"array_type"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 625,
+                line_number: 773,
             },
             GrammarRule {
                 name: r#"array_type"#.to_string(),
                 body: GrammarElement::Sequence { elements: vec![
                     GrammarElement::RuleReference { name: r#"primary_type"#.to_string() },
-                    GrammarElement::Repetition { element: Box::new(GrammarElement::Sequence { elements: vec![
-                            GrammarElement::TokenReference { name: r#"LBRACKET"#.to_string() },
-                            GrammarElement::TokenReference { name: r#"RBRACKET"#.to_string() },
+                    GrammarElement::Repetition { element: Box::new(GrammarElement::Alternation { choices: vec![
+                            GrammarElement::Sequence { elements: vec![
+                                GrammarElement::TokenReference { name: r#"LBRACKET"#.to_string() },
+                                GrammarElement::TokenReference { name: r#"RBRACKET"#.to_string() },
+                            ] },
+                            GrammarElement::Sequence { elements: vec![
+                                GrammarElement::TokenReference { name: r#"LBRACKET"#.to_string() },
+                                GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
+                                GrammarElement::TokenReference { name: r#"RBRACKET"#.to_string() },
+                            ] },
                         ] }) },
                 ] },
-                line_number: 627,
+                line_number: 777,
             },
             GrammarRule {
                 name: r#"primary_type"#.to_string(),
                 body: GrammarElement::Alternation { choices: vec![
                     GrammarElement::RuleReference { name: r#"predefined_type"#.to_string() },
-                    GrammarElement::RuleReference { name: r#"type_reference"#.to_string() },
-                    GrammarElement::RuleReference { name: r#"literal_type"#.to_string() },
-                    GrammarElement::RuleReference { name: r#"object_type"#.to_string() },
-                    GrammarElement::RuleReference { name: r#"tuple_type"#.to_string() },
-                    GrammarElement::RuleReference { name: r#"function_type"#.to_string() },
-                    GrammarElement::RuleReference { name: r#"constructor_type"#.to_string() },
-                    GrammarElement::RuleReference { name: r#"mapped_type"#.to_string() },
                     GrammarElement::Sequence { elements: vec![
                         GrammarElement::Literal { value: r#"typeof"#.to_string() },
                         GrammarElement::RuleReference { name: r#"left_hand_side_expression"#.to_string() },
@@ -13864,6 +14099,13 @@ mod v_ts5_8 {
                         GrammarElement::Literal { value: r#"readonly"#.to_string() },
                         GrammarElement::RuleReference { name: r#"array_type"#.to_string() },
                     ] },
+                    GrammarElement::RuleReference { name: r#"type_reference"#.to_string() },
+                    GrammarElement::RuleReference { name: r#"literal_type"#.to_string() },
+                    GrammarElement::RuleReference { name: r#"mapped_type"#.to_string() },
+                    GrammarElement::RuleReference { name: r#"object_type"#.to_string() },
+                    GrammarElement::RuleReference { name: r#"tuple_type"#.to_string() },
+                    GrammarElement::RuleReference { name: r#"function_type"#.to_string() },
+                    GrammarElement::RuleReference { name: r#"constructor_type"#.to_string() },
                     GrammarElement::RuleReference { name: r#"template_literal_type"#.to_string() },
                     GrammarElement::Sequence { elements: vec![
                         GrammarElement::TokenReference { name: r#"LPAREN"#.to_string() },
@@ -13871,7 +14113,7 @@ mod v_ts5_8 {
                         GrammarElement::TokenReference { name: r#"RPAREN"#.to_string() },
                     ] },
                 ] },
-                line_number: 633,
+                line_number: 791,
             },
             GrammarRule {
                 name: r#"predefined_type"#.to_string(),
@@ -13889,7 +14131,7 @@ mod v_ts5_8 {
                     GrammarElement::Literal { value: r#"null"#.to_string() },
                     GrammarElement::Literal { value: r#"unknown"#.to_string() },
                 ] },
-                line_number: 649,
+                line_number: 807,
             },
             GrammarRule {
                 name: r#"literal_type"#.to_string(),
@@ -13900,7 +14142,7 @@ mod v_ts5_8 {
                     GrammarElement::Literal { value: r#"true"#.to_string() },
                     GrammarElement::Literal { value: r#"false"#.to_string() },
                 ] },
-                line_number: 652,
+                line_number: 810,
             },
             GrammarRule {
                 name: r#"type_reference"#.to_string(),
@@ -13912,7 +14154,7 @@ mod v_ts5_8 {
                         ] }) },
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"type_arguments"#.to_string() }) },
                 ] },
-                line_number: 654,
+                line_number: 812,
             },
             GrammarRule {
                 name: r#"type_arguments"#.to_string(),
@@ -13921,7 +14163,7 @@ mod v_ts5_8 {
                     GrammarElement::RuleReference { name: r#"type_argument_list"#.to_string() },
                     GrammarElement::TokenReference { name: r#"GREATER_THAN"#.to_string() },
                 ] },
-                line_number: 655,
+                line_number: 813,
             },
             GrammarRule {
                 name: r#"type_argument_list"#.to_string(),
@@ -13932,7 +14174,7 @@ mod v_ts5_8 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 656,
+                line_number: 814,
             },
             GrammarRule {
                 name: r#"type_parameters"#.to_string(),
@@ -13941,7 +14183,7 @@ mod v_ts5_8 {
                     GrammarElement::RuleReference { name: r#"type_parameter_list"#.to_string() },
                     GrammarElement::TokenReference { name: r#"GREATER_THAN"#.to_string() },
                 ] },
-                line_number: 658,
+                line_number: 816,
             },
             GrammarRule {
                 name: r#"type_parameter_list"#.to_string(),
@@ -13952,7 +14194,7 @@ mod v_ts5_8 {
                             GrammarElement::RuleReference { name: r#"type_parameter"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 659,
+                line_number: 817,
             },
             GrammarRule {
                 name: r#"type_parameter"#.to_string(),
@@ -13976,7 +14218,7 @@ mod v_ts5_8 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 660,
+                line_number: 818,
             },
             GrammarRule {
                 name: r#"object_type"#.to_string(),
@@ -13985,33 +14227,53 @@ mod v_ts5_8 {
                     GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"type_member"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 667,
+                line_number: 829,
             },
             GrammarRule {
                 name: r#"type_member"#.to_string(),
                 body: GrammarElement::Alternation { choices: vec![
                     GrammarElement::Sequence { elements: vec![
                         GrammarElement::RuleReference { name: r#"construct_signature"#.to_string() },
-                        GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
+                        GrammarElement::Group { element: Box::new(GrammarElement::Alternation { choices: vec![
+                                GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
+                                GrammarElement::TokenReference { name: r#"COMMA"#.to_string() },
+                                GrammarElement::PositiveLookahead { element: Box::new(GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() }) },
+                            ] }) },
                     ] },
                     GrammarElement::Sequence { elements: vec![
                         GrammarElement::RuleReference { name: r#"call_signature"#.to_string() },
-                        GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
+                        GrammarElement::Group { element: Box::new(GrammarElement::Alternation { choices: vec![
+                                GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
+                                GrammarElement::TokenReference { name: r#"COMMA"#.to_string() },
+                                GrammarElement::PositiveLookahead { element: Box::new(GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() }) },
+                            ] }) },
                     ] },
                     GrammarElement::Sequence { elements: vec![
                         GrammarElement::RuleReference { name: r#"index_signature"#.to_string() },
-                        GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
+                        GrammarElement::Group { element: Box::new(GrammarElement::Alternation { choices: vec![
+                                GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
+                                GrammarElement::TokenReference { name: r#"COMMA"#.to_string() },
+                                GrammarElement::PositiveLookahead { element: Box::new(GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() }) },
+                            ] }) },
                     ] },
                     GrammarElement::Sequence { elements: vec![
                         GrammarElement::RuleReference { name: r#"method_signature"#.to_string() },
-                        GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
+                        GrammarElement::Group { element: Box::new(GrammarElement::Alternation { choices: vec![
+                                GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
+                                GrammarElement::TokenReference { name: r#"COMMA"#.to_string() },
+                                GrammarElement::PositiveLookahead { element: Box::new(GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() }) },
+                            ] }) },
                     ] },
                     GrammarElement::Sequence { elements: vec![
                         GrammarElement::RuleReference { name: r#"property_signature"#.to_string() },
-                        GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
+                        GrammarElement::Group { element: Box::new(GrammarElement::Alternation { choices: vec![
+                                GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
+                                GrammarElement::TokenReference { name: r#"COMMA"#.to_string() },
+                                GrammarElement::PositiveLookahead { element: Box::new(GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() }) },
+                            ] }) },
                     ] },
                 ] },
-                line_number: 669,
+                line_number: 831,
             },
             GrammarRule {
                 name: r#"property_signature"#.to_string(),
@@ -14024,7 +14286,7 @@ mod v_ts5_8 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 675,
+                line_number: 837,
             },
             GrammarRule {
                 name: r#"index_signature"#.to_string(),
@@ -14037,7 +14299,7 @@ mod v_ts5_8 {
                     GrammarElement::TokenReference { name: r#"COLON"#.to_string() },
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                 ] },
-                line_number: 677,
+                line_number: 839,
             },
             GrammarRule {
                 name: r#"method_signature"#.to_string(),
@@ -14053,7 +14315,7 @@ mod v_ts5_8 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 679,
+                line_number: 841,
             },
             GrammarRule {
                 name: r#"call_signature"#.to_string(),
@@ -14067,7 +14329,7 @@ mod v_ts5_8 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 682,
+                line_number: 844,
             },
             GrammarRule {
                 name: r#"construct_signature"#.to_string(),
@@ -14094,7 +14356,7 @@ mod v_ts5_8 {
                             ] }) },
                     ] },
                 ] },
-                line_number: 684,
+                line_number: 846,
             },
             GrammarRule {
                 name: r#"tuple_type"#.to_string(),
@@ -14103,7 +14365,7 @@ mod v_ts5_8 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"tuple_element_list"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACKET"#.to_string() },
                 ] },
-                line_number: 698,
+                line_number: 860,
             },
             GrammarRule {
                 name: r#"tuple_element_list"#.to_string(),
@@ -14114,7 +14376,7 @@ mod v_ts5_8 {
                             GrammarElement::RuleReference { name: r#"tuple_element"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 699,
+                line_number: 861,
             },
             GrammarRule {
                 name: r#"tuple_element"#.to_string(),
@@ -14128,7 +14390,7 @@ mod v_ts5_8 {
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                     GrammarElement::Optional { element: Box::new(GrammarElement::TokenReference { name: r#"QUESTION"#.to_string() }) },
                 ] },
-                line_number: 700,
+                line_number: 862,
             },
             GrammarRule {
                 name: r#"function_type"#.to_string(),
@@ -14140,7 +14402,7 @@ mod v_ts5_8 {
                     GrammarElement::TokenReference { name: r#"ARROW"#.to_string() },
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                 ] },
-                line_number: 706,
+                line_number: 868,
             },
             GrammarRule {
                 name: r#"constructor_type"#.to_string(),
@@ -14165,7 +14427,7 @@ mod v_ts5_8 {
                         GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                     ] },
                 ] },
-                line_number: 708,
+                line_number: 870,
             },
             GrammarRule {
                 name: r#"mapped_type"#.to_string(),
@@ -14186,9 +14448,13 @@ mod v_ts5_8 {
                             GrammarElement::TokenReference { name: r#"COLON"#.to_string() },
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
+                    GrammarElement::Optional { element: Box::new(GrammarElement::Alternation { choices: vec![
+                            GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
+                            GrammarElement::TokenReference { name: r#"COMMA"#.to_string() },
+                        ] }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 715,
+                line_number: 878,
             },
             GrammarRule {
                 name: r#"readonly_modifier"#.to_string(),
@@ -14203,7 +14469,7 @@ mod v_ts5_8 {
                         GrammarElement::Literal { value: r#"readonly"#.to_string() },
                     ] },
                 ] },
-                line_number: 719,
+                line_number: 882,
             },
             GrammarRule {
                 name: r#"question_modifier"#.to_string(),
@@ -14218,7 +14484,7 @@ mod v_ts5_8 {
                         GrammarElement::TokenReference { name: r#"QUESTION"#.to_string() },
                     ] },
                 ] },
-                line_number: 720,
+                line_number: 883,
             },
             GrammarRule {
                 name: r#"template_literal_type"#.to_string(),
@@ -14234,7 +14500,7 @@ mod v_ts5_8 {
                         GrammarElement::TokenReference { name: r#"TEMPLATE_TAIL"#.to_string() },
                     ] },
                 ] },
-                line_number: 726,
+                line_number: 889,
             },
             GrammarRule {
                 name: r#"typed_parameter_list"#.to_string(),
@@ -14245,14 +14511,17 @@ mod v_ts5_8 {
                                 GrammarElement::TokenReference { name: r#"COMMA"#.to_string() },
                                 GrammarElement::RuleReference { name: r#"typed_parameter"#.to_string() },
                             ] }) },
-                        GrammarElement::Optional { element: Box::new(GrammarElement::Sequence { elements: vec![
+                        GrammarElement::Optional { element: Box::new(GrammarElement::Alternation { choices: vec![
+                                GrammarElement::Sequence { elements: vec![
+                                    GrammarElement::TokenReference { name: r#"COMMA"#.to_string() },
+                                    GrammarElement::RuleReference { name: r#"rest_typed_parameter"#.to_string() },
+                                ] },
                                 GrammarElement::TokenReference { name: r#"COMMA"#.to_string() },
-                                GrammarElement::RuleReference { name: r#"rest_typed_parameter"#.to_string() },
                             ] }) },
                     ] },
                     GrammarElement::RuleReference { name: r#"rest_typed_parameter"#.to_string() },
                 ] },
-                line_number: 733,
+                line_number: 899,
             },
             GrammarRule {
                 name: r#"typed_parameter"#.to_string(),
@@ -14278,7 +14547,7 @@ mod v_ts5_8 {
                             GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 736,
+                line_number: 902,
             },
             GrammarRule {
                 name: r#"rest_typed_parameter"#.to_string(),
@@ -14290,7 +14559,7 @@ mod v_ts5_8 {
                             GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 740,
+                line_number: 906,
             },
             GrammarRule {
                 name: r#"interface_declaration"#.to_string(),
@@ -14301,7 +14570,7 @@ mod v_ts5_8 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"interface_heritage"#.to_string() }) },
                     GrammarElement::RuleReference { name: r#"object_type"#.to_string() },
                 ] },
-                line_number: 746,
+                line_number: 912,
             },
             GrammarRule {
                 name: r#"interface_heritage"#.to_string(),
@@ -14313,7 +14582,7 @@ mod v_ts5_8 {
                             GrammarElement::RuleReference { name: r#"type_reference"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 748,
+                line_number: 914,
             },
             GrammarRule {
                 name: r#"type_alias_declaration"#.to_string(),
@@ -14325,7 +14594,7 @@ mod v_ts5_8 {
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 750,
+                line_number: 916,
             },
             GrammarRule {
                 name: r#"enum_declaration"#.to_string(),
@@ -14337,7 +14606,7 @@ mod v_ts5_8 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"enum_body"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 752,
+                line_number: 918,
             },
             GrammarRule {
                 name: r#"enum_body"#.to_string(),
@@ -14349,7 +14618,7 @@ mod v_ts5_8 {
                         ] }) },
                     GrammarElement::Optional { element: Box::new(GrammarElement::TokenReference { name: r#"COMMA"#.to_string() }) },
                 ] },
-                line_number: 754,
+                line_number: 920,
             },
             GrammarRule {
                 name: r#"enum_member"#.to_string(),
@@ -14360,7 +14629,7 @@ mod v_ts5_8 {
                             GrammarElement::RuleReference { name: r#"assignment_expression"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 756,
+                line_number: 922,
             },
             GrammarRule {
                 name: r#"namespace_declaration"#.to_string(),
@@ -14374,7 +14643,7 @@ mod v_ts5_8 {
                     GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"namespace_element"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 758,
+                line_number: 924,
             },
             GrammarRule {
                 name: r#"qualified_name"#.to_string(),
@@ -14385,7 +14654,7 @@ mod v_ts5_8 {
                             GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 760,
+                line_number: 926,
             },
             GrammarRule {
                 name: r#"namespace_element"#.to_string(),
@@ -14403,7 +14672,7 @@ mod v_ts5_8 {
                     GrammarElement::RuleReference { name: r#"export_namespace_element"#.to_string() },
                     GrammarElement::RuleReference { name: r#"statement"#.to_string() },
                 ] },
-                line_number: 762,
+                line_number: 928,
             },
             GrammarRule {
                 name: r#"export_assignment"#.to_string(),
@@ -14413,7 +14682,7 @@ mod v_ts5_8 {
                     GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 767,
+                line_number: 933,
             },
             GrammarRule {
                 name: r#"export_namespace_element"#.to_string(),
@@ -14430,7 +14699,7 @@ mod v_ts5_8 {
                             GrammarElement::RuleReference { name: r#"variable_statement"#.to_string() },
                         ] }) },
                 ] },
-                line_number: 769,
+                line_number: 935,
             },
             GrammarRule {
                 name: r#"ambient_declaration"#.to_string(),
@@ -14438,7 +14707,7 @@ mod v_ts5_8 {
                     GrammarElement::Literal { value: r#"declare"#.to_string() },
                     GrammarElement::RuleReference { name: r#"ambient_declaration_body"#.to_string() },
                 ] },
-                line_number: 773,
+                line_number: 939,
             },
             GrammarRule {
                 name: r#"ambient_declaration_body"#.to_string(),
@@ -14458,7 +14727,7 @@ mod v_ts5_8 {
                         GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                     ] },
                 ] },
-                line_number: 775,
+                line_number: 941,
             },
             GrammarRule {
                 name: r#"ambient_module_declaration"#.to_string(),
@@ -14469,7 +14738,7 @@ mod v_ts5_8 {
                     GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"namespace_element"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 780,
+                line_number: 946,
             },
             GrammarRule {
                 name: r#"ambient_function_declaration"#.to_string(),
@@ -14486,7 +14755,7 @@ mod v_ts5_8 {
                         ] }) },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 784,
+                line_number: 950,
             },
             GrammarRule {
                 name: r#"ts_class_declaration"#.to_string(),
@@ -14499,7 +14768,7 @@ mod v_ts5_8 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"ts_class_heritage"#.to_string() }) },
                     GrammarElement::RuleReference { name: r#"ts_class_body"#.to_string() },
                 ] },
-                line_number: 800,
+                line_number: 966,
             },
             GrammarRule {
                 name: r#"ts_class_expression"#.to_string(),
@@ -14512,7 +14781,7 @@ mod v_ts5_8 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::RuleReference { name: r#"ts_class_heritage"#.to_string() }) },
                     GrammarElement::RuleReference { name: r#"ts_class_body"#.to_string() },
                 ] },
-                line_number: 803,
+                line_number: 969,
             },
             GrammarRule {
                 name: r#"ts_class_modifiers"#.to_string(),
@@ -14520,7 +14789,7 @@ mod v_ts5_8 {
                     GrammarElement::Literal { value: r#"abstract"#.to_string() },
                     GrammarElement::Literal { value: r#"declare"#.to_string() },
                 ] },
-                line_number: 806,
+                line_number: 972,
             },
             GrammarRule {
                 name: r#"ts_class_heritage"#.to_string(),
@@ -14546,7 +14815,7 @@ mod v_ts5_8 {
                             ] }) },
                     ] },
                 ] },
-                line_number: 808,
+                line_number: 974,
             },
             GrammarRule {
                 name: r#"ts_class_body"#.to_string(),
@@ -14555,7 +14824,7 @@ mod v_ts5_8 {
                     GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"ts_class_element"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 811,
+                line_number: 977,
             },
             GrammarRule {
                 name: r#"ts_class_element"#.to_string(),
@@ -14564,7 +14833,7 @@ mod v_ts5_8 {
                     GrammarElement::RuleReference { name: r#"static_block"#.to_string() },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 813,
+                line_number: 979,
             },
             GrammarRule {
                 name: r#"ts_class_member"#.to_string(),
@@ -14577,7 +14846,7 @@ mod v_ts5_8 {
                     GrammarElement::RuleReference { name: r#"ts_accessor_declaration"#.to_string() },
                     GrammarElement::RuleReference { name: r#"index_signature"#.to_string() },
                 ] },
-                line_number: 817,
+                line_number: 983,
             },
             GrammarRule {
                 name: r#"static_block"#.to_string(),
@@ -14587,7 +14856,7 @@ mod v_ts5_8 {
                     GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"statement"#.to_string() }) },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 825,
+                line_number: 991,
             },
             GrammarRule {
                 name: r#"ts_private_field_declaration"#.to_string(),
@@ -14604,7 +14873,7 @@ mod v_ts5_8 {
                         ] }) },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 827,
+                line_number: 993,
             },
             GrammarRule {
                 name: r#"ts_private_method_declaration"#.to_string(),
@@ -14665,7 +14934,7 @@ mod v_ts5_8 {
                         GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                     ] },
                 ] },
-                line_number: 831,
+                line_number: 997,
             },
             GrammarRule {
                 name: r#"ts_constructor_declaration"#.to_string(),
@@ -14683,7 +14952,7 @@ mod v_ts5_8 {
                     GrammarElement::RuleReference { name: r#"function_body"#.to_string() },
                     GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                 ] },
-                line_number: 846,
+                line_number: 1012,
             },
             GrammarRule {
                 name: r#"ts_constructor_params"#.to_string(),
@@ -14701,7 +14970,7 @@ mod v_ts5_8 {
                     ] },
                     GrammarElement::RuleReference { name: r#"rest_typed_parameter"#.to_string() },
                 ] },
-                line_number: 850,
+                line_number: 1016,
             },
             GrammarRule {
                 name: r#"ts_constructor_param"#.to_string(),
@@ -14711,7 +14980,7 @@ mod v_ts5_8 {
                     GrammarElement::Optional { element: Box::new(GrammarElement::Literal { value: r#"readonly"#.to_string() }) },
                     GrammarElement::RuleReference { name: r#"typed_parameter"#.to_string() },
                 ] },
-                line_number: 853,
+                line_number: 1019,
             },
             GrammarRule {
                 name: r#"accessibility_modifier"#.to_string(),
@@ -14720,7 +14989,7 @@ mod v_ts5_8 {
                     GrammarElement::Literal { value: r#"private"#.to_string() },
                     GrammarElement::Literal { value: r#"protected"#.to_string() },
                 ] },
-                line_number: 855,
+                line_number: 1021,
             },
             GrammarRule {
                 name: r#"ts_method_declaration"#.to_string(),
@@ -14729,7 +14998,7 @@ mod v_ts5_8 {
                     GrammarElement::Repetition { element: Box::new(GrammarElement::RuleReference { name: r#"ts_member_modifier"#.to_string() }) },
                     GrammarElement::RuleReference { name: r#"ts_method_body"#.to_string() },
                 ] },
-                line_number: 857,
+                line_number: 1023,
             },
             GrammarRule {
                 name: r#"ts_member_modifier"#.to_string(),
@@ -14743,7 +15012,7 @@ mod v_ts5_8 {
                     GrammarElement::Literal { value: r#"override"#.to_string() },
                     GrammarElement::Literal { value: r#"declare"#.to_string() },
                 ] },
-                line_number: 859,
+                line_number: 1025,
             },
             GrammarRule {
                 name: r#"ts_method_body"#.to_string(),
@@ -14820,7 +15089,7 @@ mod v_ts5_8 {
                         GrammarElement::TokenReference { name: r#"RBRACE"#.to_string() },
                     ] },
                 ] },
-                line_number: 862,
+                line_number: 1028,
             },
             GrammarRule {
                 name: r#"ts_property_declaration"#.to_string(),
@@ -14839,7 +15108,7 @@ mod v_ts5_8 {
                         ] }) },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 876,
+                line_number: 1042,
             },
             GrammarRule {
                 name: r#"ts_accessor_declaration"#.to_string(),
@@ -14859,16 +15128,26 @@ mod v_ts5_8 {
                         ] }) },
                     GrammarElement::TokenReference { name: r#"SEMICOLON"#.to_string() },
                 ] },
-                line_number: 879,
+                line_number: 1045,
             },
             GrammarRule {
                 name: r#"ts_as_expression"#.to_string(),
                 body: GrammarElement::Sequence { elements: vec![
                     GrammarElement::RuleReference { name: r#"conditional_expression"#.to_string() },
                     GrammarElement::Literal { value: r#"as"#.to_string() },
-                    GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
+                    GrammarElement::Group { element: Box::new(GrammarElement::Alternation { choices: vec![
+                            GrammarElement::Literal { value: r#"const"#.to_string() },
+                            GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
+                        ] }) },
+                    GrammarElement::Repetition { element: Box::new(GrammarElement::Sequence { elements: vec![
+                            GrammarElement::Literal { value: r#"as"#.to_string() },
+                            GrammarElement::Group { element: Box::new(GrammarElement::Alternation { choices: vec![
+                                    GrammarElement::Literal { value: r#"const"#.to_string() },
+                                    GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
+                                ] }) },
+                        ] }) },
                 ] },
-                line_number: 886,
+                line_number: 1054,
             },
             GrammarRule {
                 name: r#"ts_satisfies_expression"#.to_string(),
@@ -14877,7 +15156,7 @@ mod v_ts5_8 {
                     GrammarElement::Literal { value: r#"satisfies"#.to_string() },
                     GrammarElement::RuleReference { name: r#"type_expression"#.to_string() },
                 ] },
-                line_number: 888,
+                line_number: 1057,
             },
             GrammarRule {
                 name: r#"type_predicate"#.to_string(),
@@ -14893,7 +15172,7 @@ mod v_ts5_8 {
                         GrammarElement::TokenReference { name: r#"NAME"#.to_string() },
                     ] },
                 ] },
-                line_number: 893,
+                line_number: 1062,
             },
         ],
             version: 1,

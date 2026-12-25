@@ -25,3 +25,9 @@ slice. Old data-only snapshots are not upgraded by implication. Complete source/
 tool/dependency/body/effect/native-coverage/evidence/policy/owner binding remains
 open. F13 stays unavailable; no package is qualified or published. See
 [VER35az](../specs/VER35az-core-import-refusal-policy.md) and #21270/#21256.
+
+[VER35ek](../specs/VER35ek-direct-extern-import-controls.md) retains the same
+original alias/identity fixtures and immutable unqualified assertions, without
+replacing imported host functions. Direct controls reject non-byte callback
+objects and provider/parser/profile/allowlist overrides. They do not establish
+cold-import, ambient-host or kernel isolation. Production policy is unchanged.

@@ -58,7 +58,7 @@
         },
         {
           "t": "now-building",
-          "perGroup": 3
+          "perGroup": 2
         }
       ]
     },
@@ -72,7 +72,7 @@
         },
         {
           "t": "recent-lessons",
-          "limit": 5
+          "limit": 3
         },
         {
           "t": "p",

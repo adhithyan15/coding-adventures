@@ -9,7 +9,6 @@ import sys
 import unittest
 from dataclasses import FrozenInstanceError
 from pathlib import Path
-from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ver35_source_map as source_map
@@ -51,14 +50,11 @@ class SourceMapTests(unittest.TestCase):
         return source_map.decode_source_map(encode(self.value if value is UNSET else value), profile=profile,
                                             sources=self.sources if sources is UNSET else sources)
 
-    def test_both_closed_contexts_match_bytes_without_host_authority_or_mutation(self):
+    def test_both_closed_contexts_match_original_bytes_and_keep_data_immutable(self):
         for profile in CONTEXTS:
             sources, value = fixture(profile)
             before = copy.deepcopy((sources, value))
-            with patch("builtins.open", side_effect=AssertionError("no file")), patch(
-                "subprocess.Popen", side_effect=AssertionError("no process")
-            ):
-                result = self.check(value, sources, profile)
+            result = self.check(value, sources, profile)
             self.assertEqual((sources, value), before)
             self.assertEqual(result.canonical, encode(value))
             self.assertEqual(tuple(row.path for row in result.files), tuple(sources))
@@ -108,7 +104,7 @@ class SourceMapTests(unittest.TestCase):
             with self.assertRaises(source_map.SourceMapError):
                 self.check(profile=profile)
 
-    def test_exact_source_mapping_paths_types_and_pre_hash_size_limits(self):
+    def test_exact_source_mapping_paths_types_and_real_source_byte_limits(self):
         path = next(iter(self.sources))
         for sources in (None, [], {}, self.sources | {"/extra": b""},
                         {name: raw for name, raw in self.sources.items() if name != path},
@@ -123,10 +119,26 @@ class SourceMapTests(unittest.TestCase):
         for sources in (Mapping(self.sources), self.sources | {path: Bytes(b"text")}):
             with self.assertRaises(source_map.SourceMapError):
                 self.check(sources=sources)
-        with patch.object(source_map, "MAX_SOURCE", 1), patch.object(
-            source_map.hashlib, "sha256", side_effect=AssertionError("must bound before hashing")
-        ), self.assertRaises(source_map.SourceMapError):
-            self.check()
+        self.assertEqual(source_map.MAX_SOURCE, 8*1024*1024)
+        raw = b"x"*(8*1024*1024)
+        digest = hashlib.sha256(raw).hexdigest()
+        for profile in CONTEXTS:
+            sources, value = fixture(profile, values=(raw, raw))
+            result = self.check(value, sources, profile)
+            self.assertEqual(len(result.files), 2)
+            self.assertEqual(tuple(row.raw_length for row in result.files), (8*1024*1024,)*2)
+            self.assertEqual(tuple(row.normalized_length for row in result.files), (8*1024*1024,)*2)
+            self.assertEqual(tuple(row.raw_sha256 for row in result.files), (digest, digest))
+            self.assertEqual(tuple(row.normalized_sha256 for row in result.files), (digest, digest))
+            self.assertEqual(result.canonical, encode(value))
+            self.assertEqual(result.describe()["eligibility"], "not-evaluated")
+            for path in sources:
+                oversized = sources | {path: raw+b"x"}
+                # Distinct fixed errors expose source-budget-before-JSON
+                # refusal, without claiming instrumented hash call counts.
+                for packet in (encode(value), b"{"):
+                    with self.assertRaisesRegex(source_map.SourceMapError, "^expected source bytes exceed profile bounds$"):
+                        source_map.decode_source_map(packet, profile=profile, sources=oversized)
 
     def test_file_identity_kind_path_length_hash_and_order_mutations_refuse(self):
         mutations = {"index": (None, True, -1, 4096), "kind": ("imported", None),
@@ -185,6 +197,30 @@ class SourceMapTests(unittest.TestCase):
             with self.subTest(payload=type(payload)), self.assertRaises(source_map.SourceMapError) as error:
                 source_map.decode_source_map(payload, profile="fixed-fixture", sources=self.sources)
             self.assertNotIn("/input", str(error.exception))
+
+
+    def test_closed_data_api_has_no_provider_hooks_or_object_callbacks(self):
+        class Trap:
+            def __len__(self):
+                raise AssertionError("caller length callback")
+
+            def __bytes__(self):
+                raise AssertionError("caller bytes callback")
+
+            def __iter__(self):
+                raise AssertionError("caller iteration callback")
+
+        packet = encode(self.value)
+        with self.assertRaisesRegex(source_map.SourceMapError, "^source map JSON is unsupported$"):
+            source_map.decode_source_map(Trap(), profile="fixed-fixture", sources=self.sources)
+        with self.assertRaisesRegex(source_map.SourceMapError, "^expected source mapping is unsupported$"):
+            source_map.decode_source_map(packet, profile="fixed-fixture", sources=Trap())
+        path = next(iter(self.sources))
+        with self.assertRaisesRegex(source_map.SourceMapError, "^expected source bytes exceed profile bounds$"):
+            source_map.decode_source_map(packet, profile="fixed-fixture", sources=self.sources | {path: Trap()})
+        for key in ("provider", "backend", "parser", "source", "environment", "max_source", "max_bytes"):
+            with self.assertRaises(TypeError):
+                source_map.decode_source_map(packet, profile="fixed-fixture", sources=self.sources, **{key: object()})
 
 
 if __name__ == "__main__":

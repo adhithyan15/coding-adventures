@@ -1,0 +1,8 @@
+{
+  "manifest": "code/programs/typescript/forme-doc-demo/package.json",
+  "legacy_names": [
+    "@vitest/coverage-v8",
+    "jsdom",
+    "vitest"
+  ]
+}

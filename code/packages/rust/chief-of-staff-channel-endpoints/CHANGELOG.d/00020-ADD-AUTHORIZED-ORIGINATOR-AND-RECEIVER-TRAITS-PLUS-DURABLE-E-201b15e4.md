@@ -1,0 +1,1 @@
+- Add authorized originator and receiver traits plus durable endpoint facades.

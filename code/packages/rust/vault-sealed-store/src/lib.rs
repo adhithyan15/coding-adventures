@@ -3224,6 +3224,7 @@ fn get_u64(obj: &[(String, JsonValue)], name: &str) -> Result<u64, SealedStoreEr
     let v = get_field(obj, name)?;
     match v {
         JsonValue::Number(JsonNumber::Integer(n)) if *n >= 0 => Ok(*n as u64),
+        JsonValue::Number(JsonNumber::UInteger(n)) => Ok(*n),
         _ => Err(SealedStoreError::Validation {
             field: name.to_string(),
             message: "not a non-negative integer".to_string(),

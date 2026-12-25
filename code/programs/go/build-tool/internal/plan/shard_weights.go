@@ -146,38 +146,110 @@ const (
 	adaptivePRMaxShards   = 3
 )
 
+// windowsPRWeightFactor turns the Linux-measured durations into Windows
+// estimates for the adaptive Windows PR policy.
+//
+// The durations file is measured on main's Linux shards only. The daily
+// cross-OS full build runs the same shard indexes on both OSes at one commit,
+// so it is the cleanest comparison available. Over the packages built on
+// both, using the median BUILT duration of each:
+//
+//	run            packages   Linux s    Windows s   ratio
+//	50723490048       6,097   108,200      136,344   1.260
+//	50575704781       5,867   100,307      126,686   1.263
+//
+// 1.3 is that summed ratio rounded up (Rust alone was 1.52 and 1.30). Note
+// what the factor can and cannot change. Multiplying every weight by the same
+// number scales the fair share by the same number, so ComputeWeightedShards
+// places every closure exactly where it would have anyway, and the 80% and
+// 130% thresholds are ratios. Only the absolute adaptivePRMinSeconds floor
+// and the recorded estimated_cost values move. See build-plan-sharding.md,
+// "Adaptive Windows pull-request sharding".
+const windowsPRWeightFactor = 1.3
+
 // ComputeAdaptivePRShards returns a Linux-only incremental partition only
 // when the existing measured sharder can prove a useful split. The baseline
 // and candidates all use the same weighted closure assignment; no second
 // scheduling algorithm is introduced here.
 func ComputeAdaptivePRShards(bp *BuildPlan, weights *ShardWeights) ([]ShardEntry, bool, error) {
+	return computeAdaptivePlatformPRShards(bp, weights, "linux", 1)
+}
+
+// ComputeAdaptiveWindowsPRShards is ComputeAdaptivePRShards for the Windows
+// leg: the same sharder, candidates and thresholds, applied to the Windows
+// platform state (platform_overrides.windows) and to Linux weights scaled by
+// windowsPRWeightFactor. The result belongs in WindowsPRShards, never in
+// PRShards: the two legs build different package sets.
+func ComputeAdaptiveWindowsPRShards(bp *BuildPlan, weights *ShardWeights) ([]ShardEntry, bool, error) {
+	return computeAdaptivePlatformPRShards(bp, weights, "windows", windowsPRWeightFactor)
+}
+
+// platformLabel names a GOOS in errors the way a reader of CI logs says it.
+//
+//	"linux"   -> "Linux"
+//	"windows" -> "Windows"
+func platformLabel(goos string) string {
+	switch goos {
+	case "linux":
+		return "Linux"
+	case "windows":
+		return "Windows"
+	default:
+		return goos
+	}
+}
+
+// scaleShardWeights returns a copy of weights with every duration multiplied
+// by factor. The copy keeps the caller's map untouched, so the Linux decision
+// made from the same file earlier in the same run never sees Windows seconds.
+func scaleShardWeights(weights *ShardWeights, factor float64) *ShardWeights {
+	if factor == 1 {
+		return weights
+	}
+	scaled := *weights
+	scaled.Durations = make(map[string]float64, len(weights.Durations))
+	for name, seconds := range weights.Durations {
+		scaled.Durations[name] = seconds * factor
+	}
+	return &scaled
+}
+
+// computeAdaptivePlatformPRShards is the shared adaptive policy. goos picks
+// the platform state to partition; weightFactor converts the measured
+// (Linux) seconds into that platform's seconds.
+func computeAdaptivePlatformPRShards(bp *BuildPlan, weights *ShardWeights, goos string, weightFactor float64) ([]ShardEntry, bool, error) {
 	if bp == nil || bp.Force || weights == nil {
 		return nil, false, nil
 	}
-	linux := bp.StateForPlatform("linux")
-	if linux.AffectedPackages == nil || len(linux.AffectedPackages) < adaptivePRMinAffected {
+	state := bp.StateForPlatform(goos)
+	if state.AffectedPackages == nil || len(state.AffectedPackages) < adaptivePRMinAffected {
 		return nil, false, nil
 	}
 
-	linuxPlan := *bp
-	linuxPlan.Force = false
-	linuxPlan.AffectedPackages = append([]string(nil), linux.AffectedPackages...)
-	linuxPlan.DependencyEdges = append([][2]string(nil), linux.DependencyEdges...)
-	linuxPlan.PlatformOverrides = nil
-	linuxPlan.Shards = nil
-	linuxPlan.PRShards = nil
-	linuxPlan.PRShardingSelected = false
+	// A plan holding only this platform's state, so the union-folding
+	// platform sharder sees exactly this leg's affected set and edges.
+	platformPlan := *bp
+	platformPlan.Force = false
+	platformPlan.AffectedPackages = append([]string(nil), state.AffectedPackages...)
+	platformPlan.DependencyEdges = append([][2]string(nil), state.DependencyEdges...)
+	platformPlan.PlatformOverrides = nil
+	platformPlan.Shards = nil
+	platformPlan.PRShards = nil
+	platformPlan.PRShardingSelected = false
+	platformPlan.WindowsPRShards = nil
+	platformPlan.WindowsPRShardingSelected = false
+	platformWeights := scaleShardWeights(weights, weightFactor)
 
-	baseline := ComputePlatformShardsWithWeights(&linuxPlan, 1, weights)
+	baseline := ComputePlatformShardsWithWeights(&platformPlan, 1, platformWeights)
 	if len(baseline) != 1 {
-		return nil, false, fmt.Errorf("adaptive PR sharding: could not form the one-shard Linux baseline")
+		return nil, false, fmt.Errorf("adaptive PR sharding: could not form the one-shard %s baseline", platformLabel(goos))
 	}
 	baselineSeconds := baseline[0].EstimatedCost
 	if baselineSeconds < adaptivePRMinSeconds {
 		return nil, false, nil
 	}
 
-	// If no package in the actual Linux closure has an observed duration, the
+	// If no package in the actual closure has an observed duration, the
 	// resolver falls all the way back to heuristic units. Those are adequate
 	// for ordering, but not evidence for a seconds-based split threshold.
 	measured := false
@@ -192,11 +264,11 @@ func ComputeAdaptivePRShards(bp *BuildPlan, weights *ShardWeights) ([]ShardEntry
 	}
 
 	for shardCount := 2; shardCount <= adaptivePRMaxShards; shardCount++ {
-		candidate := ComputePlatformShardsWithWeights(&linuxPlan, shardCount, weights)
+		candidate := ComputePlatformShardsWithWeights(&platformPlan, shardCount, platformWeights)
 		if len(candidate) < 2 || len(candidate) > adaptivePRMaxShards {
 			continue
 		}
-		if err := validatePRShardEntries(&linuxPlan, candidate); err != nil {
+		if err := validatePRShardEntries(&platformPlan, candidate, goos); err != nil {
 			// The generated candidate is an optimization attempt. If it cannot
 			// prove a valid partition, leave the plan on its legacy route.
 			continue
@@ -233,34 +305,63 @@ func ComputeAdaptivePRShards(bp *BuildPlan, weights *ShardWeights) ([]ShardEntry
 // The ordinary build-plan reader intentionally keeps its historic fallback
 // semantics; only a row marked as a PR shard requires this proof.
 func ValidatePRShardPlan(bp *BuildPlan) error {
+	return validatePlatformPRShardPlan(bp, "linux")
+}
+
+// ValidateWindowsPRShardPlan is ValidatePRShardPlan for a Windows shard
+// worker: it proves windows_pr_shards against the Windows platform state.
+// A plan that split only Linux is rejected here rather than read as "build
+// nothing" or "build everything".
+func ValidateWindowsPRShardPlan(bp *BuildPlan) error {
+	return validatePlatformPRShardPlan(bp, "windows")
+}
+
+// validatePlatformPRShardPlan is the shared reader contract. goos picks the
+// partition and the platform state it must cover:
+//
+//	goos      selected by                    partition
+//	linux     pr_sharding_selected           pr_shards
+//	windows   windows_pr_sharding_selected   windows_pr_shards
+//
+// The Linux messages read exactly as they did before Windows existed; the
+// Windows ones name Windows.
+func validatePlatformPRShardPlan(bp *BuildPlan, goos string) error {
 	if bp == nil {
 		return fmt.Errorf("missing build plan")
 	}
 	if bp.SchemaVersion != CurrentSchemaVersion {
 		return fmt.Errorf("unsupported build plan version %d for PR shard worker", bp.SchemaVersion)
 	}
-	if !bp.PRShardingSelected {
-		return fmt.Errorf("build plan does not select PR sharding")
+	selected, shards, leg := bp.PRShardingSelected, bp.PRShards, ""
+	if goos == "windows" {
+		selected, shards, leg = bp.WindowsPRShardingSelected, bp.WindowsPRShards, "Windows "
+	}
+	if !selected {
+		return fmt.Errorf("build plan does not select %sPR sharding", leg)
 	}
 	if bp.Force {
 		return fmt.Errorf("forced build plan cannot be used by an incremental PR shard")
 	}
-	if err := validatePRShardEntries(bp, bp.PRShards); err != nil {
-		return fmt.Errorf("invalid PR shard partition: %w", err)
+	if err := validatePRShardEntries(bp, shards, goos); err != nil {
+		return fmt.Errorf("invalid %sPR shard partition: %w", leg, err)
 	}
 	return nil
 }
 
-func validatePRShardEntries(bp *BuildPlan, shards []ShardEntry) error {
+// validatePRShardEntries proves that shards is a usable partition of goos's
+// affected set: 2-3 contiguous shards, known unique packages, every affected
+// package assigned exactly once, and every shard closed under goos's edges.
+func validatePRShardEntries(bp *BuildPlan, shards []ShardEntry, goos string) error {
 	if bp == nil {
 		return fmt.Errorf("missing plan")
 	}
 	if len(shards) < 2 || len(shards) > adaptivePRMaxShards {
 		return fmt.Errorf("shard count %d is outside [2,%d]", len(shards), adaptivePRMaxShards)
 	}
-	linux := bp.StateForPlatform("linux")
-	if linux.AffectedPackages == nil || len(linux.AffectedPackages) == 0 {
-		return fmt.Errorf("Linux affected set is null or empty")
+	label := platformLabel(goos)
+	state := bp.StateForPlatform(goos)
+	if state.AffectedPackages == nil || len(state.AffectedPackages) == 0 {
+		return fmt.Errorf("%s affected set is null or empty", label)
 	}
 	known := make(map[string]bool, len(bp.Packages))
 	for _, pkg := range bp.Packages {
@@ -269,19 +370,19 @@ func validatePRShardEntries(bp *BuildPlan, shards []ShardEntry) error {
 		}
 		known[pkg.Name] = true
 	}
-	affected := make(map[string]bool, len(linux.AffectedPackages))
-	for _, name := range linux.AffectedPackages {
+	affected := make(map[string]bool, len(state.AffectedPackages))
+	for _, name := range state.AffectedPackages {
 		if !known[name] || affected[name] {
-			return fmt.Errorf("Linux affected set contains an unknown or duplicate package %q", name)
+			return fmt.Errorf("%s affected set contains an unknown or duplicate package %q", label, name)
 		}
 		affected[name] = true
 	}
-	for _, edge := range linux.DependencyEdges {
+	for _, edge := range state.DependencyEdges {
 		if !known[edge[0]] || !known[edge[1]] {
-			return fmt.Errorf("Linux dependency edge names an unknown package %q -> %q", edge[0], edge[1])
+			return fmt.Errorf("%s dependency edge names an unknown package %q -> %q", label, edge[0], edge[1])
 		}
 		if affected[edge[1]] && !affected[edge[0]] {
-			return fmt.Errorf("Linux affected set contains %q without prerequisite %q", edge[1], edge[0])
+			return fmt.Errorf("%s affected set contains %q without prerequisite %q", label, edge[1], edge[0])
 		}
 	}
 
@@ -306,14 +407,14 @@ func validatePRShardEntries(bp *BuildPlan, shards []ShardEntry) error {
 			}
 			assigned[name] = true
 		}
-		for _, edge := range linux.DependencyEdges {
+		for _, edge := range state.DependencyEdges {
 			if members[edge[1]] && !members[edge[0]] {
 				return fmt.Errorf("shard %d contains %q without prerequisite %q", index, edge[1], edge[0])
 			}
 		}
 	}
 	if len(assigned) != len(affected) {
-		return fmt.Errorf("assigned package count %d does not cover Linux affected count %d", len(assigned), len(affected))
+		return fmt.Errorf("assigned package count %d does not cover %s affected count %d", len(assigned), label, len(affected))
 	}
 	return nil
 }

@@ -38,6 +38,7 @@ type memoryBackend struct {
 	createScripts    map[runstore.ID]createScript
 	removeErrors     map[runstore.ID][]error
 	openErrors       map[runstore.ID]error
+	openHandleErrors map[runstore.ID]error
 	closeErrors      map[runstore.ID]error
 	removeCalls      []runstore.ID
 	openCalls        []runstore.ID
@@ -71,6 +72,7 @@ func newMemoryBackend() *memoryBackend {
 	return &memoryBackend{
 		files: make(map[runstore.ID]*memoryFile), createScripts: make(map[runstore.ID]createScript),
 		removeErrors: make(map[runstore.ID][]error), openErrors: make(map[runstore.ID]error), closeErrors: make(map[runstore.ID]error),
+		openHandleErrors: make(map[runstore.ID]error),
 	}
 }
 
@@ -95,10 +97,16 @@ func (backend *memoryBackend) CreateExclusive(id runstore.ID) (io.WriteCloser, r
 func (backend *memoryBackend) Open(id runstore.ID) (runstore.ReadAtCloser, int64, error) {
 	backend.events = append(backend.events, fmt.Sprintf("open:%d", id))
 	backend.openCalls = append(backend.openCalls, id)
+	file := backend.files[id]
+	if err := backend.openHandleErrors[id]; err != nil {
+		if file == nil {
+			return nil, 0, fs.ErrNotExist
+		}
+		return &memoryReader{data: bytes.Clone(file.data), closeErr: backend.closeErrors[id], backend: backend, id: id}, int64(len(file.data)), err
+	}
 	if err := backend.openErrors[id]; err != nil {
 		return nil, 0, err
 	}
-	file := backend.files[id]
 	if file == nil {
 		return nil, 0, fs.ErrNotExist
 	}
@@ -542,6 +550,40 @@ func TestExecuteOpenFailureClosesAcquiredReadersInInputOrderBeforeOutput(t *test
 	}
 	if store.Attempts() != 2 {
 		t.Fatalf("output was attempted: attempts=%d", store.Attempts())
+	}
+	_ = store.Close()
+}
+
+func TestExecuteRetainsFailedAdmissionCloseBeforeEarlierReaderSweep(t *testing.T) {
+	backend := newMemoryBackend()
+	store := makeStore(t, backend)
+	one := makeRun(t, store, []memtable.Entry{internalEntry(t, "a", 1, internalkey.KindValue, "a")})
+	two := makeRun(t, store, []memtable.Entry{internalEntry(t, "b", 1, internalkey.KindValue, "b")})
+	backend.openHandleErrors[two] = errOpen
+	backend.closeErrors[two] = errReaderClose
+	backend.closeErrors[one] = errClose
+	backend.events = nil
+
+	receipt, err := Execute(store, []runstore.ID{one, two}, Limits{MaxFanIn: 2, MaxRetainedHeadBytes: 1024})
+	if err != errOpen || receipt.Phase != PhaseNoOutputAttempt {
+		t.Fatalf("Execute()=(%+v,%v), want primary backend-open error before output", receipt, err)
+	}
+	wantCleanup := []CleanupFailure{
+		{Kind: CleanupReaderClose, ID: two, Err: errReaderClose},
+		{Kind: CleanupReaderClose, ID: one, Err: errClose},
+	}
+	if !reflect.DeepEqual(receipt.Cleanup, wantCleanup) {
+		t.Fatalf("cleanup=%+v, want failed admission before earlier reader sweep %+v", receipt.Cleanup, wantCleanup)
+	}
+	wantEvents := []string{
+		fmt.Sprintf("open:%d", one), fmt.Sprintf("open:%d", two),
+		fmt.Sprintf("close-reader:%d", two), fmt.Sprintf("close-reader:%d", one),
+	}
+	if !reflect.DeepEqual(backend.events, wantEvents) {
+		t.Fatalf("callbacks=%v, want %v", backend.events, wantEvents)
+	}
+	if store.Attempts() != 2 || len(backend.removeCalls) != 0 {
+		t.Fatalf("failed admission changed ownership or attempted output: attempts=%d removes=%v", store.Attempts(), backend.removeCalls)
 	}
 	_ = store.Close()
 }

@@ -288,11 +288,11 @@ struct HasherTests {
         #expect(checkedObject.isEqual(productionObject))
         #expect(!missingSelector.isEqual(productionObject))
         #expect(!extraSelector.isEqual(productionObject))
-        #expect(checked.languages.count == 23)
-        #expect(Set(checked.languages.map(\.language)).count == 23)
+        #expect(checked.languages.count == 24)
+        #expect(Set(checked.languages.map(\.language)).count == 24)
         #expect(
             Hasher.languageSourceInputRegistryDigest
-                == "9f9038afc62ae7d5fe3bab86c7ef9967ef61dcb646376f49261519e233beab03"
+                == "18d5d0d34389471f8830e93c6e9008b425e28eef6da3aaf885135c66c264ac25"
         )
         #expect(
             try Hasher.canonicalLanguageSourceInputRegistryDigest(from: checkedData)
@@ -317,12 +317,12 @@ struct HasherTests {
         )
 
         #expect(checkedObject.isEqual(productionObject))
-        #expect(checked.boundaries.count == 47)
-        #expect(checked.boundaries.flatMap(\.inputs).count == 62)
-        #expect(Set(checked.boundaries.flatMap(\.inputs).map(\.path)).count == 53)
+        #expect(checked.boundaries.count == 49)
+        #expect(checked.boundaries.flatMap(\.inputs).count == 73)
+        #expect(Set(checked.boundaries.flatMap(\.inputs).map(\.path)).count == 64)
         #expect(
             Hasher.repositorySourceInputBoundaryDigest
-                == "bbf4a70e64e22f53253a394e5fa25a8af122cff2242419260f600eb4b3a8c6a6"
+                == "23b2b7aab7aa683b8f41f6fd8d0418e5af911dc1700598954a67822bd961f280"
         )
         #expect(
             try Hasher.canonicalRepositorySourceInputBoundaryDigest(from: checkedData)
@@ -348,6 +348,7 @@ struct HasherTests {
         "source-collection-repository-typescript-program-shared.json",
         "source-collection-repository-typescript-shared.json",
         "source-collection-repository-typescript-game-input-frame-proof-inputs.json",
+        "source-collection-repository-typescript-snapshot-catalog-inputs.json",
         "source-collection-repository-visicalc-deno-cross-package.json",
     ])
     func consumesNeutralRepositoryBoundaryFixture(_ name: String) throws {

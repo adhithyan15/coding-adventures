@@ -1,0 +1,4 @@
+{
+  "description": "Medical extraction and typed knowledge assets: UTF-8 pointers, uncertainty/questions, grouped data, CAS integrity, bounded subprocess controls, approved real-text review sources, coverage/adjudication gates and local model adapter contracts. No weights or neural dependency; native ADJ integration is separately checked with built binaries.",
+  "commands": [["code/scripts/check_medical_shorthand.py"]]
+}

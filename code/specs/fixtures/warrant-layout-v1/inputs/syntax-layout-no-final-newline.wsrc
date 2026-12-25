@@ -1,0 +1,7 @@
+warrant corpus
+  assume platform:
+    none
+  assume environment:
+    none
+  example last:
+    true

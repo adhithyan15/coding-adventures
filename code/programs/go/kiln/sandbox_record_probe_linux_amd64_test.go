@@ -407,6 +407,9 @@ func TestSandboxRecordProbe(t *testing.T) {
 			Dir: runDir, Cfg: pre.Config, ConfigPath: cfgPath, ConfigSHA256: hex.EncodeToString(sum[:]), Action: action,
 			KilnExe: pre.Config.KilnExe, Strace: w.strace,
 			Env: []string{"KILN_ACTION=" + action, "KILN_STEP=0", "KILN_STEP_COUNT=1", "PATH=" + pre.Tools.Path},
+			// Cross-checked under KILN_TRACE_DIFF=1, like every other in-process
+			// parse of a real trace here (#22392).
+			TraceOptions: traceDiff,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -507,6 +510,9 @@ func TestSandboxRecordProbe(t *testing.T) {
 			Dir: runDir, Cfg: &cfg, ConfigPath: cfgPath, ConfigSHA256: hex.EncodeToString(sum[:]), Action: action,
 			KilnExe: pre.Config.KilnExe, Strace: w.strace,
 			Env: []string{"KILN_ACTION=" + action, "KILN_STEP=0", "KILN_STEP_COUNT=1", "PATH=" + pre.Tools.Path},
+			// Cross-checked under KILN_TRACE_DIFF=1, like every other in-process
+			// parse of a real trace here (#22392).
+			TraceOptions: traceDiff,
 		})
 		if err == nil || !strings.Contains(err.Error(), "probe walk") || !strings.Contains(err.Error(), "reachable") {
 			t.Fatalf("the walk probe did not find the FIFO: %v", err)

@@ -63,7 +63,7 @@
 //!                                       /System/Cryptexes/OS;
 //!                                       /private/preboot/Cryptexes/OS (dyld and its
 //!                                       shared cache)
-//!   file-read-data                      /dev/urandom, /dev/random
+//!   file-read-data                      /dev/urandom, /dev/random (ambient)
 //!   file-read-data, file-write-data     /dev/null
 //!   file-read-metadata                  any path (dyld stats its search path)
 //!   file-read-data                      the directory / itself (dyld opens it)
@@ -854,6 +854,38 @@ pub const VERIFICATION: LaunchVerification = LaunchVerification {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_base_profile_gives_entropy_and_the_clock_only_as_ambient() {
+        // D18S S-P1a, #22161. The profile is text, so what every agent gets
+        // is readable on any host.
+        let profile = seatbelt_profile("/opt/agent", &[]).unwrap();
+        // As a manifest declaring exactly this capability would be planned.
+        let claim = |category: Category, action: Action| {
+            let manifest = format!(
+                r#"{{"version": 1, "package": "rust/x", "justification": "x",
+                     "capabilities": [{{"category": "{category}", "action": "{action}",
+                                        "target": "*", "justification": "x"}}]}}"#
+            );
+            let os = capability_os_sandbox::OsFamily::Macos;
+            let plan = capability_os_sandbox::plan_from_json(&manifest, os).unwrap();
+            plan.rules[0].coverage.as_str()
+        };
+        // The only devices the base names: two entropy sources and the sink.
+        let devices: Vec<&str> = profile
+            .split('"')
+            .filter(|literal| literal.starts_with("/dev"))
+            .collect();
+        assert_eq!(devices, ["/dev/urandom", "/dev/random", "/dev/null"]);
+        assert_eq!(claim(Category::Rand, Action::Read), "ambient");
+        // Seatbelt has no operation for reading or waiting on the clock, so
+        // deny-default does not withhold it.
+        assert_eq!(claim(Category::Time, Action::Read), "ambient");
+        assert_eq!(claim(Category::Time, Action::Sleep), "ambient");
+        // What the plan does call brokered on macOS has no base allowance.
+        assert!(!profile.contains("network"), "{profile}");
+        assert!(!profile.contains("process-fork"), "{profile}");
+    }
 
     #[test]
     fn the_profile_denies_by_default_and_names_each_grant() {

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import type { ContentStore } from "@coding-adventures/forme-deploy-runner-core";
 import {
   bootstrapGitHubPagesOwnership,

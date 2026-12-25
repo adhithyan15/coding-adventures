@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 from fp_arithmetic import BF16, FP16, FP32, float_to_bits
 
 from gpu_core.registers import FPRegisterFile
@@ -39,12 +39,12 @@ class TestConstruction:
 
     def test_invalid_zero_registers(self) -> None:
         """Cannot create a register file with 0 registers."""
-        with pytest.raises(ValueError, match="num_registers must be 1-256"):
+        with raises(ValueError, match="num_registers must be 1-256"):
             FPRegisterFile(num_registers=0)
 
     def test_invalid_too_many_registers(self) -> None:
         """Cannot create a register file with >256 registers."""
-        with pytest.raises(ValueError, match="num_registers must be 1-256"):
+        with raises(ValueError, match="num_registers must be 1-256"):
             FPRegisterFile(num_registers=257)
 
     def test_fp16_format(self) -> None:
@@ -111,19 +111,19 @@ class TestReadWrite:
     def test_read_out_of_bounds(self) -> None:
         """Reading past the register count raises IndexError."""
         rf = FPRegisterFile(num_registers=8)
-        with pytest.raises(IndexError, match="Register index 8"):
+        with raises(IndexError, match="Register index 8"):
             rf.read(8)
 
     def test_write_out_of_bounds(self) -> None:
         """Writing past the register count raises IndexError."""
         rf = FPRegisterFile(num_registers=8)
-        with pytest.raises(IndexError, match="Register index 8"):
+        with raises(IndexError, match="Register index 8"):
             rf.write(8, float_to_bits(1.0, FP32))
 
     def test_negative_index(self) -> None:
         """Negative register indices are invalid."""
         rf = FPRegisterFile()
-        with pytest.raises(IndexError):
+        with raises(IndexError):
             rf.read(-1)
 
 

@@ -23,7 +23,11 @@ Creates a browser-first Vite + React app with:
 - `src/App.tsx`, `src/main.tsx`, and baseline Lattice styles
 - `src/styles/installLatticeStyles.ts` to transpile `.lattice` in the browser
 - `vite.config.ts` with the correct GitHub Pages base path
-- `BUILD`, `README.md`, `CHANGELOG.md`, and `required_capabilities.json`
+- `src/content.ts` (pure page data) with `tests/content.test.ts`, run by Node's
+  built-in test runner through `@coding-adventures/test-bootstrap`
+  (`tests/resolve-ts.mjs` is generated too); no Vitest, Jest or jsdom
+- `BUILD`, `BUILD_windows`, `README.md`, `CHANGELOG.md`, and
+  `required_capabilities.json`
 - `.github/workflows/deploy-<slug>.yml`
 
 ### `electron-wrapper`

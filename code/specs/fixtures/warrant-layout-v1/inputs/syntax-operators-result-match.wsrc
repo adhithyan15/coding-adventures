@@ -1,0 +1,6 @@
+warrant corpus
+  assume platform:
+    none
+  assume environment:
+    none
+  model value(r: Result<Int, E>) -> Int = match r with Ok(x) -> x | Err(e) -> 0

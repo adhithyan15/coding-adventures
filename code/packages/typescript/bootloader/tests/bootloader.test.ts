@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { Bootloader, defaultBootloaderConfig, DiskImage, DISK_KERNEL_OFFSET, BOOT_PROTOCOL_MAGIC } from "../src/index.js";
 
 describe("Bootloader", () => {

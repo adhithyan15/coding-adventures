@@ -1,0 +1,13 @@
+rule_id,decision,scope_or_severity_issue,proposed_change,counterexample,supporting_source
+r01_tmp_mtx,not_reviewed,,,,
+r02_clarithro_simvastatin,not_reviewed,,,,
+r03_cipro_tizanidine,not_reviewed,,,,
+r04_linezolid_sertraline,not_reviewed,,,,
+r05_tmp_spironolactone,not_reviewed,,,,
+r06_metro_warfarin,not_reviewed,,,,
+r07_azithro_longqt,not_reviewed,,,,
+r08_nitro_pyelo,not_reviewed,,,,
+r09_doxy_pregnancy,not_reviewed,,,,
+r10_levo_mg,not_reviewed,,,,
+r11_amox_allergy,not_reviewed,,,,
+r12_ctx_hepatorenal,not_reviewed,,,,

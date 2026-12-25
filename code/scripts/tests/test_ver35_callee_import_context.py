@@ -4,12 +4,10 @@ from __future__ import annotations
 
 import copy
 import dataclasses
-import importlib.util
 import json
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ver35_callee_import_context as context
@@ -199,22 +197,39 @@ class CalleeImportContextTests(unittest.TestCase):
         self.assertGreater(len(encode(value)), context.MAX_BYTES)
         with self.assertRaises(context.CalleeContextError):
             self.check(value)
-        for name in ("MAX_BYTES", "MAX_DEPTH", "MAX_NODES"):
-            with patch.object(context, name, 1), self.assertRaises(context.CalleeContextError):
-                self.check()
+        # Literal real transport/structure boundaries. At-cap arrays reach the
+        # outer schema refusal; they are not valid complete context witnesses.
+        depth = b"["*18+b"0"+b"]"*18
+        nodes = b"["+b",".join([b"0"]*100000)+b"]"
+        self.assertEqual((context.MAX_DEPTH, context.MAX_NODES), (18, 100000))
+        for at_cap, over in ((depth, b"["+depth+b"]"), (nodes, nodes[:-1]+b",0]")):
+            self.assertLess(len(over), context.MAX_BYTES)
+            with self.assertRaisesRegex(context.CalleeContextError, "^callee/import context fields differ$"):
+                context.decode_context(at_cap)
+            with self.assertRaisesRegex(context.CalleeContextError, "^callee/import context JSON refused$"):
+                context.decode_context(over)
+        padded = payload[:-1]+b" "*(512*1024-len(payload))+b"\n"
+        self.assertEqual(len(padded), context.MAX_BYTES)
+        with self.assertRaisesRegex(context.CalleeContextError, "^callee/import encoding is noncanonical$"):
+            context.decode_context(padded)
+        with self.assertRaisesRegex(context.CalleeContextError, "^callee/import context JSON refused$"):
+            context.decode_context(padded+b" ")
 
-    def test_cold_import_and_decode_acquire_no_host_backend(self):
-        name = "ver35_callee_context_pure_test"
-        spec = importlib.util.spec_from_file_location(name, context.__file__)
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[name] = module
-        self.addCleanup(sys.modules.pop, name, None)
+    def test_closed_byte_api_has_no_provider_limits_or_input_object_callbacks(self):
+        class Trap:
+            def __len__(self):
+                raise AssertionError("caller length callback")
+
+            def __bytes__(self):
+                raise AssertionError("caller bytes callback")
+
         payload = encode(self.value)
-        with patch("builtins.open", side_effect=AssertionError("no file")), patch(
-            "pathlib.Path.resolve", side_effect=AssertionError("no resolution")
-        ), patch("os.open", side_effect=AssertionError("no file")), patch("subprocess.Popen", side_effect=AssertionError("no process")):
-            spec.loader.exec_module(module)
-            self.assertEqual(module.decode_context(payload).describe()["eligibility"], "not-evaluated")
+        for value in (Trap(), memoryview(payload), True):
+            with self.assertRaisesRegex(context.CalleeContextError, "^callee/import context JSON refused$"):
+                context.decode_context(value)
+        for key in ("backend", "parser", "source", "environment", "command", "max_bytes", "max_depth", "max_nodes"):
+            with self.assertRaises(TypeError):
+                context.decode_context(payload, **{key: object()})
 
 
 if __name__ == "__main__":

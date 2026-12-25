@@ -230,3 +230,52 @@ func TestDispatchCompileGrammarDispatches(t *testing.T) {
 	}
 }
 
+// ----------------------------------------------------------------------------
+// compileGrammarTwigCommand and F12 relex sections
+// ----------------------------------------------------------------------------
+
+// writeTwigInputs writes a tiny .grammar and .tokens pair to a temp dir.
+func writeTwigInputs(t *testing.T, grammar string) (string, string) {
+	t.Helper()
+	dir := t.TempDir()
+	g := filepath.Join(dir, "tiny.grammar")
+	tk := filepath.Join(dir, "tiny.tokens")
+	if err := os.WriteFile(g, []byte(grammar), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(tk, []byte("NAME = /[a-z]+/\nSLASH = \"/\"\nREGEX = /\\/[a-z]+\\//\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return g, tk
+}
+
+func TestCompileGrammarTwigWithoutRelexStillWorks(t *testing.T) {
+	g, tk := writeTwigInputs(t, "program = NAME { SLASH NAME } ;\n")
+	out := filepath.Join(t.TempDir(), "cst-parser.tw")
+	if code := compileGrammarTwigCommand(g, tk, out, false); code != 0 {
+		t.Fatalf("expected exit 0, got %d", code)
+	}
+	if b, err := os.ReadFile(out); err != nil || !strings.Contains(string(b), "compiler/cst-parser") {
+		t.Fatalf("no Twig parser written: %v", err)
+	}
+}
+
+func TestCompileGrammarTwigRefusesARelexSection(t *testing.T) {
+	g, tk := writeTwigInputs(t, "relex:\n  REGEX from SLASH in mode regex\n\nprogram = NAME { SLASH NAME } [ REGEX ] ;\n")
+	out := filepath.Join(t.TempDir(), "cst-parser.tw")
+	for _, force := range []bool{false, true} {
+		if code := compileGrammarTwigCommand(g, tk, out, force); code != 1 {
+			t.Fatalf("force=%v: expected exit 1, got %d", force, code)
+		}
+	}
+	if _, err := os.Stat(out); !os.IsNotExist(err) {
+		t.Fatalf("a Twig parser was written for a grammar with a relex: section")
+	}
+}
+
+func TestCompileGrammarTwigRefusesAnEmptyRelexSection(t *testing.T) {
+	g, tk := writeTwigInputs(t, "relex:\n\nprogram = NAME ;\n")
+	if code := compileGrammarTwigCommand(g, tk, "", false); code != 1 {
+		t.Fatalf("expected exit 1, got %d", code)
+	}
+}

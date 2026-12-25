@@ -9,7 +9,7 @@ literal patterns, comments, keywords, error handling, and validation.
 
 from __future__ import annotations
 
-import pytest
+from _harness import parametrize, raises
 
 from grammar_tools.token_grammar import (
     PatternGroup,
@@ -183,37 +183,37 @@ NUMBER = /[0-9]+\\.?[0-9]*/
 
     def test_missing_pattern(self) -> None:
         """A line with name and = but no pattern raises an error."""
-        with pytest.raises(TokenGrammarError, match="Missing pattern"):
+        with raises(TokenGrammarError, match="Missing pattern"):
             parse_token_grammar("NUMBER =")
 
     def test_malformed_line_no_equals(self) -> None:
         """A line without = raises an error."""
-        with pytest.raises(TokenGrammarError, match="Expected token definition"):
+        with raises(TokenGrammarError, match="Expected token definition"):
             parse_token_grammar("NUMBER /[0-9]+/")
 
     def test_invalid_pattern_delimiters(self) -> None:
         """A pattern that is neither /regex/ nor \"literal\" raises an error."""
-        with pytest.raises(TokenGrammarError, match="must be /regex/ or"):
+        with raises(TokenGrammarError, match="must be /regex/ or"):
             parse_token_grammar("NUMBER = [0-9]+")
 
     def test_empty_regex_pattern(self) -> None:
         """An empty regex // raises an error."""
-        with pytest.raises(TokenGrammarError, match="Empty regex"):
+        with raises(TokenGrammarError, match="Empty regex"):
             parse_token_grammar("NUMBER = //")
 
     def test_empty_literal_pattern(self) -> None:
         """An empty literal \"\" raises an error."""
-        with pytest.raises(TokenGrammarError, match="Empty literal"):
+        with raises(TokenGrammarError, match="Empty literal"):
             parse_token_grammar('EMPTY = ""')
 
     def test_missing_token_name(self) -> None:
         """A line with = but no name before it raises an error."""
-        with pytest.raises(TokenGrammarError, match="Missing token name"):
+        with raises(TokenGrammarError, match="Missing token name"):
             parse_token_grammar(' = /foo/')
 
     def test_invalid_token_name(self) -> None:
         """A token name with invalid characters raises an error."""
-        with pytest.raises(TokenGrammarError, match="Invalid token name"):
+        with raises(TokenGrammarError, match="Invalid token name"):
             parse_token_grammar('123BAD = /foo/')
 
     def test_error_includes_line_number(self) -> None:
@@ -222,7 +222,7 @@ NUMBER = /[0-9]+\\.?[0-9]*/
 NUMBER = /[0-9]+/
 BADLINE
 """
-        with pytest.raises(TokenGrammarError) as exc_info:
+        with raises(TokenGrammarError) as exc_info:
             parse_token_grammar(source)
         assert exc_info.value.line_number == 3
 
@@ -347,7 +347,7 @@ mode: indentation
         assert grammar.mode is None
 
     def test_mode_empty_value_raises(self) -> None:
-        with pytest.raises(TokenGrammarError, match="Missing value"):
+        with raises(TokenGrammarError, match="Missing value"):
             parse_token_grammar("mode:")
 
     def test_mode_custom_value(self) -> None:
@@ -394,12 +394,12 @@ NAME = /[a-z]+/
         assert len(grammar.definitions) == 1
 
     def test_skip_bad_definition_raises(self) -> None:
-        with pytest.raises(TokenGrammarError, match="Expected skip pattern"):
+        with raises(TokenGrammarError, match="Expected skip pattern"):
             parse_token_grammar("skip:\n  NOT_A_DEFINITION")
 
     def test_skip_incomplete_definition_raises(self) -> None:
         """A skip pattern with = but empty name or pattern raises an error."""
-        with pytest.raises(TokenGrammarError, match="Incomplete skip"):
+        with raises(TokenGrammarError, match="Incomplete skip"):
             parse_token_grammar("skip:\n  = /foo/")
 
 
@@ -433,32 +433,32 @@ class TestParseAlias:
         assert grammar.definitions[0].alias is None
 
     def test_alias_missing_name_raises(self) -> None:
-        with pytest.raises(TokenGrammarError, match="Missing alias"):
+        with raises(TokenGrammarError, match="Missing alias"):
             parse_token_grammar('FOO = /bar/ ->')
 
     def test_literal_alias_missing_name_raises(self) -> None:
         """Missing alias after -> on a literal pattern raises an error."""
-        with pytest.raises(TokenGrammarError, match="Missing alias"):
+        with raises(TokenGrammarError, match="Missing alias"):
             parse_token_grammar('FOO = "bar" ->')
 
     def test_unexpected_text_after_regex(self) -> None:
         """Junk text after a regex closing / raises an error."""
-        with pytest.raises(TokenGrammarError, match="Unexpected text"):
+        with raises(TokenGrammarError, match="Unexpected text"):
             parse_token_grammar('FOO = /bar/ baz')
 
     def test_unexpected_text_after_literal(self) -> None:
         """Junk text after a literal closing " raises an error."""
-        with pytest.raises(TokenGrammarError, match="Unexpected text"):
+        with raises(TokenGrammarError, match="Unexpected text"):
             parse_token_grammar('FOO = "bar" baz')
 
     def test_unclosed_literal(self) -> None:
         """A literal missing its closing quote raises an error."""
-        with pytest.raises(TokenGrammarError, match="Unclosed literal"):
+        with raises(TokenGrammarError, match="Unclosed literal"):
             parse_token_grammar('FOO = "bar')
 
     def test_unclosed_regex(self) -> None:
         """A regex with only the opening / raises an error."""
-        with pytest.raises(TokenGrammarError, match="Unclosed regex"):
+        with raises(TokenGrammarError, match="Unclosed regex"):
             parse_token_grammar("FOO = /bar")
 
     def test_multiple_aliases_same_target(self) -> None:
@@ -606,7 +606,7 @@ STRING = /"[^"]*"/
 
     def test_escapes_empty_value_raises(self) -> None:
         """escapes: with no value raises an error."""
-        with pytest.raises(TokenGrammarError, match="Missing value"):
+        with raises(TokenGrammarError, match="Missing value"):
             parse_token_grammar("escapes:")
 
     def test_escapes_unknown_value_flagged(self) -> None:
@@ -667,12 +667,12 @@ NAME = /[a-z]+/
 
     def test_errors_bad_definition_raises(self) -> None:
         """Non-definition lines in errors: section raise an error."""
-        with pytest.raises(TokenGrammarError, match="Expected error pattern"):
+        with raises(TokenGrammarError, match="Expected error pattern"):
             parse_token_grammar("errors:\n  NOT_A_DEFINITION")
 
     def test_errors_incomplete_definition_raises(self) -> None:
         """An error pattern with = but empty value raises an error."""
-        with pytest.raises(TokenGrammarError, match="Incomplete error"):
+        with raises(TokenGrammarError, match="Incomplete error"):
             parse_token_grammar("errors:\n  = /foo/")
 
     def test_errors_validated(self) -> None:
@@ -706,7 +706,7 @@ class TestStarlarkTokens:
                 os.path.abspath(__file__))))))
         tokens_path = os.path.join(code_dir, "grammars", "starlark", "starlark.tokens")
         if not os.path.exists(tokens_path):
-            pytest.skip("starlark.tokens not found")
+            return
         with open(tokens_path) as f:
             source = f.read()
         grammar = parse_token_grammar(source)
@@ -908,37 +908,37 @@ class TestPatternGroupErrors:
     def test_missing_group_name(self):
         """'group :' with no name raises an error."""
         source = 'TEXT = /abc/\ngroup :\n  FOO = /x/\n'
-        with pytest.raises(TokenGrammarError, match="Missing group name"):
+        with raises(TokenGrammarError, match="Missing group name"):
             parse_token_grammar(source)
 
     def test_invalid_group_name_uppercase(self):
         """Uppercase group names are rejected."""
         source = 'TEXT = /abc/\ngroup Tag:\n  FOO = /x/\n'
-        with pytest.raises(TokenGrammarError, match="Invalid group name"):
+        with raises(TokenGrammarError, match="Invalid group name"):
             parse_token_grammar(source)
 
     def test_invalid_group_name_starts_with_digit(self):
         """Group names starting with a digit are rejected."""
         source = 'TEXT = /abc/\ngroup 1tag:\n  FOO = /x/\n'
-        with pytest.raises(TokenGrammarError, match="Invalid group name"):
+        with raises(TokenGrammarError, match="Invalid group name"):
             parse_token_grammar(source)
 
     def test_reserved_group_name_default(self):
         """'group default:' is rejected as reserved."""
         source = 'TEXT = /abc/\ngroup default:\n  FOO = /x/\n'
-        with pytest.raises(TokenGrammarError, match="Reserved group name"):
+        with raises(TokenGrammarError, match="Reserved group name"):
             parse_token_grammar(source)
 
     def test_reserved_group_name_skip(self):
         """'group skip:' is rejected as reserved."""
         source = 'TEXT = /abc/\ngroup skip:\n  FOO = /x/\n'
-        with pytest.raises(TokenGrammarError, match="Reserved group name"):
+        with raises(TokenGrammarError, match="Reserved group name"):
             parse_token_grammar(source)
 
     def test_reserved_group_name_keywords(self):
         """'group keywords:' is rejected as reserved."""
         source = 'TEXT = /abc/\ngroup keywords:\n  FOO = /x/\n'
-        with pytest.raises(TokenGrammarError, match="Reserved group name"):
+        with raises(TokenGrammarError, match="Reserved group name"):
             parse_token_grammar(source)
 
     def test_duplicate_group_name(self):
@@ -950,7 +950,7 @@ class TestPatternGroupErrors:
             'group tag:\n'
             '  BAR = /y/\n'
         )
-        with pytest.raises(TokenGrammarError, match="Duplicate group name"):
+        with raises(TokenGrammarError, match="Duplicate group name"):
             parse_token_grammar(source)
 
     def test_bad_definition_in_group(self):
@@ -960,7 +960,7 @@ class TestPatternGroupErrors:
             'group tag:\n'
             '  not a definition\n'
         )
-        with pytest.raises(TokenGrammarError, match="Expected token definition"):
+        with raises(TokenGrammarError, match="Expected token definition"):
             parse_token_grammar(source)
 
     def test_incomplete_definition_in_group(self):
@@ -970,7 +970,7 @@ class TestPatternGroupErrors:
             'group tag:\n'
             '  FOO = \n'
         )
-        with pytest.raises(TokenGrammarError, match="Incomplete definition"):
+        with raises(TokenGrammarError, match="Incomplete definition"):
             parse_token_grammar(source)
 
 
@@ -1149,26 +1149,22 @@ def test_f10_parse_in_guard() -> None:
 
 
 def test_f10_transition_missing_arrow_errors() -> None:
-    import pytest
-
     from grammar_tools.token_grammar import (
         TokenGrammarError,
         parse_token_grammar,
     )
 
-    with pytest.raises(TokenGrammarError, match="->"):
+    with raises(TokenGrammarError, match="->"):
         parse_token_grammar("NAME = /x/\ntransitions:\n  on NAME set-mode div\n")
 
 
 def test_f10_transition_unknown_action_errors() -> None:
-    import pytest
-
     from grammar_tools.token_grammar import (
         TokenGrammarError,
         parse_token_grammar,
     )
 
-    with pytest.raises(TokenGrammarError, match="Unknown transition action"):
+    with raises(TokenGrammarError, match="Unknown transition action"):
         parse_token_grammar("NAME = /x/\ntransitions:\n  on NAME -> teleport\n")
 
 
@@ -1223,7 +1219,7 @@ def test_f10_compiler_round_trips_transitions() -> None:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
+@parametrize(
     ("source", "needle"),
     [
         ("X = /x/ @line_start\n", "@line_start"),
@@ -1250,7 +1246,7 @@ def test_f10_compiler_round_trips_transitions() -> None:
     ],
 )
 def test_lang84_e1_e8_syntax_is_rejected(source: str, needle: str) -> None:
-    with pytest.raises(TokenGrammarError) as excinfo:
+    with raises(TokenGrammarError) as excinfo:
         parse_token_grammar(source)
     assert needle in str(excinfo.value)
 

@@ -1,0 +1,1 @@
+- Add safe package reload for stopped hosts with absent or exited supervisor authority.

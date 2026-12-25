@@ -1,0 +1,40 @@
+% Medical language-to-ADJ v2; model interpretations are inferred, not clinical truth.
+relate finding(patient, condition, hepatic_severe, affirmed, certain, current)
+    quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"condition\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"hepatic_severe\"}" at 0 snapshot "b61b92a79c482f3bb43cabeab4993661ac95a66d7f879c7205e7158d0e41a3eb" source "local medical note" trust inferred
+relate finding(patient, condition, renal_severe, denied, certain, current)
+    quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"denied\",\"predicate\":\"condition\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"renal_severe\"}" at 146 snapshot "b61b92a79c482f3bb43cabeab4993661ac95a66d7f879c7205e7158d0e41a3eb" source "local medical note" trust inferred
+rule { head: needs_clarification($S, $P, $V, $Pol, $T)
+    when: finding($S, $P, $V, $Pol, possible, $T)
+    quote "A possible finding requires clarification about its subject, predicate, value, polarity and time." at 0 snapshot "245eee4e4963441696830fc462877533c60a295c1adc2724d93e4062dbaedcc9" source "demonstration workflow policy v1" trust authoritative
+}
+rule { head: open_question($S, $P, $V, $T)
+    when: asked($S, $P, $V, $T), needs_clarification($S, $P, $V, $Pol, $T)
+    quote "A question about a finding requiring clarification in the same scope remains open." at 98 snapshot "245eee4e4963441696830fc462877533c60a295c1adc2724d93e4062dbaedcc9" source "demonstration workflow policy v1" trust authoritative
+}
+rule { head: open_question($S, $P, $V, unspecified)
+    when: asked($S, $P, $V, unspecified), needs_clarification($S, $P, $V, $Pol, $T)
+    quote "A question without an explicit time can request clarification about any time." at 181 snapshot "245eee4e4963441696830fc462877533c60a295c1adc2724d93e4062dbaedcc9" source "demonstration workflow policy v1" trust authoritative
+}
+rule { head: needs_review($Fragment)
+    when: uninterpreted($Fragment)
+    quote "Uninterpreted source text requires review." at 259 snapshot "245eee4e4963441696830fc462877533c60a295c1adc2724d93e4062dbaedcc9" source "demonstration workflow policy v1" trust authoritative
+}
+? finding($Subject, $Predicate, $Value, $Polarity, $Certainty, $Time)
+? asked($Subject, $Predicate, $Value, $Time)
+? uninterpreted($Fragment)
+? needs_clarification($Subject, $Predicate, $Value, $Polarity, $Time)
+? open_question($Subject, $Predicate, $Value, $Time)
+? needs_review($Fragment)
+rule { head: hepatorenal__input__finding(patient, $Slot1, $Slot2, affirmed, certain, current)
+    when: finding(patient, $Slot1, $Slot2, affirmed, certain, current)
+    quote "{\"input_constraints\":{\"finding\":[[\"patient\"],null,null,[\"affirmed\"],[\"certain\"],[\"current\"]]},\"interface\":\"filtered_rulebook_inputs_v1\",\"package\":\"hepatorenal\"}\n" at 0 snapshot "ccfa7ca55c163ec0535f4032b4c7a480c7458808d85cb300e4d4c0c9632ed09c" source "hepatorenal:input_interface" trust authoritative
+}
+rule { head: hepatorenal__dose_review(ceftriaxone)
+    when: hepatorenal__input__finding($Subject, condition, hepatic_severe, affirmed, certain, current), hepatorenal__input__finding($Subject, condition, renal_severe, affirmed, certain, current)
+    quote "Patients with hepatic impairment and significant renal impairment should not receive more than 2 grams per day of ceftriaxone." at 0 snapshot "c1e93d48ded84a5d964b7618af5d6eb9ddbd75c3730b1cb88737217a765610b8" source "hepatorenal:guideline" trust authoritative
+}
+rule { head: hepatorenal__dose_review(ceftriaxone)
+    when: hepatorenal__input__finding($Subject, condition, hepatic_severe, affirmed, certain, current), hepatorenal__input__finding($Subject, condition, renal_severe, affirmed, certain, current)
+    quote "Patients with hepatic impairment and significant renal impairment should not receive more than 2 grams per day of ceftriaxone." at 0 snapshot "c1e93d48ded84a5d964b7618af5d6eb9ddbd75c3730b1cb88737217a765610b8" source "hepatorenal:guideline" trust authoritative
+}
+? hepatorenal__dose_review($Drug)

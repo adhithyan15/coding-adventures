@@ -145,12 +145,15 @@ fn for_bounds_are_constants_so_the_trip_count_ignores_the_body() {
     // NIB00 N8: a `for` bound is a constant expression, so the trip count
     // cannot depend on the body: this loop runs 6 - 2 = 4 times however the
     // body treats other variables.  (This test used to give the loop variable
-    // bounds `lo..hi` and assign `hi = 0` inside it to show the end bound was
+    // bounds `lb..ub` and assign `ub = 0` inside it to show the end bound was
     // read once; NIB00 refuses variable bounds, `nib.E18-for-bound-nonconst`,
     // so the same property now holds by construction and is pinned with
     // literal bounds; the IR compiler does not read `const`s yet.)
-    let regs = run("fn main() { let hi: u4 = 6; let n: u4 = 0; \
-         for i: u4 in 2..6 { n = n +% 1; hi = 0; } }");
+    // The locals are `lb`/`ub`, not `lo`/`hi`: NIB00 0.3.0 (N17) reserves
+    // `lo`, `hi`, `widen` and `digit` as built-in names, so a local of that
+    // name is `nib.E12`.
+    let regs = run("fn main() { let ub: u4 = 6; let n: u4 = 0; \
+         for i: u4 in 2..6 { n = n +% 1; ub = 0; } }");
     assert_eq!(regs[3], 4);
 }
 
@@ -158,8 +161,8 @@ fn for_bounds_are_constants_so_the_trip_count_ignores_the_body() {
 fn variable_for_bounds_are_refused() {
     // The program the test above used to compile: NIB00 N8 refuses it.
     let error = compile_source(
-        "fn main() { let lo: u4 = 2; let hi: u4 = 6; let n: u4 = 0; \
-         for i: u4 in lo..hi { n = n +% 1; hi = 0; } }",
+        "fn main() { let lb: u4 = 2; let ub: u4 = 6; let n: u4 = 0; \
+         for i: u4 in lb..ub { n = n +% 1; ub = 0; } }",
     )
     .expect_err("a variable bound must be refused");
     assert!(error.contains("nib.E18-for-bound-nonconst"), "{error}");

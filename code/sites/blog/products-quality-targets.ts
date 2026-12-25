@@ -148,9 +148,13 @@ export const productsTargets: readonly QualityTarget[] = [
     // The prose pages.  The playbook and about ceilings leave about 40% headroom
     // over the built sizes (~27 KB and ~13 KB).  /factory/ and /factory/lessons/
     // carry the generated feeds, so their ceilings are looser; both cap their
-    // lists (3 items per product line and 5 lessons on /factory/, a byte-bounded feed on /factory/now-building/, 60 lessons) because an uncapped
+    // lists (a compact feed of at most 3 lines x 2 changes and 3 lessons on /factory/, a byte-bounded feed on /factory/now-building/, 60 lessons) because an uncapped
     // lessons list (368 items, ~235 KB) scored 0.81 on performance.
-    { id: "factory", path: "factory", total: 72 * 1024, performance: 0.97, selectors: ["main#main section#workflow ol.steps", "main#main section#now-building ul.recent", "main#main table", "main#main figure.chart svg[role=img]"], text: 4_000 },
+    // The 62 KiB ceiling is the 60 KiB bound the generators prove for /factory/
+    // under hostile input (products-site now-building-size.test.ts) plus response
+    // headers; the built page is ~54 KB.  It used to be 72 KB, which let the page drift to 0.96 before this
+    // size check noticed.
+    { id: "factory", path: "factory", total: 62 * 1024, performance: 0.97, selectors: ["main#main section#workflow ol.steps", "main#main section#now-building ul.recent", "main#main table", "main#main figure.chart svg[role=img]"], text: 4_000 },
     // The full "Now building" feed, split off /factory/ so the front page stays under ~53 KB.
     // Its size is bounded by construction (code/sites/products/now-building-budget.ts):
     // at most 10 product lines, 8 newest changes each, 3 product and 3 spec links per

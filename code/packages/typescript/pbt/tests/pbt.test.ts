@@ -87,15 +87,15 @@ function bytesToHex(bytes: Uint8Array): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-describe("PBT Engine Conformance Suite (VER05 / pbt-v1)", () => {
-  const corpusPath = path.resolve(
-    __dirname,
-    "../../../../specs/fixtures/pbt-v1/cases.json",
-  );
-  const corpusContent = fs.readFileSync(corpusPath, "utf-8");
-  const parsedCorpus = JSON.parse(corpusContent);
-  const cases: any[] = parsedCorpus.cases;
+// The corpus is read HERE, at module top level, and not inside `describe`.
+// node:test (v22) prints a throw from a `describe` body as a failed suite but
+// counts `fail 0` and exits 0, so an unreadable fixture would silently drop
+// every case in it.  A throw at top level fails the file and the run (#22716).
+const corpusPath = path.resolve(__dirname, "../../../../specs/fixtures/pbt-v1/cases.json");
+const cases: any[] = JSON.parse(fs.readFileSync(corpusPath, "utf-8")).cases;
+if (!Array.isArray(cases)) throw new Error(`${corpusPath} has no "cases" array`);
 
+describe("PBT Engine Conformance Suite (VER05 / pbt-v1)", () => {
   it("loads exactly 25 conformance cases from pbt-v1/cases.json", () => {
     assert.equal(cases.length, 25);
   });
@@ -445,7 +445,7 @@ describe("Verification, Shrinking, and Error Handling", () => {
   it("checkProperty captures property evaluation panic with FID_PANIC", () => {
     const verdict = checkProperty(
       1n,
-      { numTests: 10 },
+      { numTests: 10, isCi: false },
       () => 42,
       () => {
         throw new Error("simulated property crash");
@@ -461,7 +461,7 @@ describe("Verification, Shrinking, and Error Handling", () => {
   it("checkProperty captures sampling errors with FID_EXHAUSTED", () => {
     const verdict = checkProperty(
       1n,
-      { numTests: 10 },
+      { numTests: 10, isCi: false },
       () => {
         throw new Error("generator sampling exploded");
       },

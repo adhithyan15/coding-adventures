@@ -1,0 +1,32 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/ingot8-oracle-ledger",
+  "source_digest": "158cc101066dafd426002a7ad73e63f227fc567d6b8dbb1109f8eadf38509998",
+  "manifest_digest": "80a8110e40c2a7779b509f7ef12a89f8cf1ae27d9c7fe6d3d296be553a26ec6d",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "for_each_oracle",
+      "signature": "pub fn for_each_oracle(mut check: impl FnMut(&mut dyn Oracle))",
+      "effects": []
+    },
+    {
+      "name": "boot",
+      "signature": "pub fn boot(oracle: &mut dyn Oracle, program: &[u8])",
+      "effects": []
+    },
+    {
+      "name": "step_n",
+      "signature": "pub fn step_n(oracle: &mut dyn Oracle, n: usize)",
+      "effects": []
+    },
+    {
+      "name": "probe",
+      "signature": "pub fn probe(oracle: &mut dyn Oracle, bytes: &[u8]) -> Result<Trace, Intel8008Error>",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

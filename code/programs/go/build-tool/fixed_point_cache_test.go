@@ -2,14 +2,19 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	directedgraph "github.com/adhithyan15/coding-adventures/code/packages/go/directed-graph"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/cache"
@@ -220,6 +225,11 @@ func copyFixedPointReaderInputs(t *testing.T, repositoryRoot, root string) {
 	t.Helper()
 	inputs := append(append(append(append([]string{}, fixedPointInputPaths...), fixedPointReporterInputs...), fixedPointWarrantIRInputs...), warrantAssurancePaths...)
 	inputs = append(inputs, caAssuranceCompileInputPaths...)
+	// The reporter hashes its whole external closure (#22678). The lane package
+	// directories themselves are left out: only their hashed files and trees are
+	// needed, and a developer checkout may hold .venv or node_modules there.
+	inputs = append(inputs, caAssuranceReporterFileInputs()...)
+	inputs = append(inputs, caAssuranceReporterTreeInputs()...)
 	// Cache-plan subprocess fixtures now include the real Warrant provider as a
 	// prerequisite. Its typed external trees must exist in the synthetic repo
 	// root so the production package hasher can exercise the declared closure.
@@ -229,6 +239,9 @@ func copyFixedPointReaderInputs(t *testing.T, repositoryRoot, root string) {
 		boardVMResponseExchangesPath,
 		boardVMClientResetControlsPath,
 		boardVMClientResetControlsTestPath,
+		boardVMClientResetMetadataHelperPath,
+		boardVMClientResetMetadataTestPath,
+		boardVMClientResetMetadataFixturePath,
 		boardVMTypeScriptInputSupervisorPath,
 		boardVMClientRustCargoConfigPath,
 	)
@@ -239,6 +252,25 @@ func copyFixedPointReaderInputs(t *testing.T, repositoryRoot, root string) {
 		}
 		seen[input] = true
 		copyFixedPointFixturePath(t, repositoryRoot, root, input)
+	}
+	// A lane's real BUILD and manifest declare dependencies the synthetic
+	// repository does not carry. Their bytes are only hash inputs here, so stub
+	// the ones this helper copied for the reporter.
+	stubs := map[string]string{
+		"BUILD": "echo lane-cache-probe\n", "BUILD_windows": "echo lane-cache-probe\n",
+		"package.json": "{}\n", "pyproject.toml": "",
+	}
+	for _, input := range caAssuranceReporterFileInputs() {
+		for _, lane := range caAssuranceLanePackages {
+			for name, stub := range stubs {
+				if input != lane+"/"+name {
+					continue
+				}
+				if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(input)), []byte(stub), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
 	}
 	readerInventory, err := discoverWarrantGrammarReaderInputs(repositoryRoot)
 	if err != nil {
@@ -268,12 +300,17 @@ func copyFixedPointReaderInputs(t *testing.T, repositoryRoot, root string) {
 
 func ensureFixedPointReaderPackages(t *testing.T, root string) {
 	t.Helper()
-	for _, packageName := range []string{"board-vm-client", "fixed-point", "ca-assurance-report", "warrant-ir", "warrant-grammar"} {
+	// The adopter crates the reporter reads get a stub package too: their real
+	// Cargo.toml was copied in as an input, and a crate with no BUILD fails
+	// repository validation.
+	packageNames := append([]string{"board-vm-client", "fixed-point", "ca-assurance-report", "warrant-ir", "warrant-grammar"}, caAssuranceAdopters...)
+	for _, packageName := range packageNames {
 		packageRoot := filepath.Join(root, "code/packages/rust", packageName)
 		if err := os.MkdirAll(packageRoot, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if packageName == "fixed-point" || !fixedPointFixtureFileExists(filepath.Join(packageRoot, "Cargo.toml")) {
+		if packageName == "fixed-point" || containsExactPath(caAssuranceAdopters, packageName) ||
+			!fixedPointFixtureFileExists(filepath.Join(packageRoot, "Cargo.toml")) {
 			contents := "[package]\nname = \"" + packageName + "\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"
 			if err := os.WriteFile(filepath.Join(packageRoot, "Cargo.toml"), []byte(contents), 0o644); err != nil {
 				t.Fatal(err)
@@ -306,6 +343,7 @@ func copyFixedPointFixturePath(t *testing.T, fromRoot, toRoot, relative string) 
 	to := filepath.Join(toRoot, filepath.FromSlash(relative))
 	info, err := os.Stat(from)
 	if err != nil {
+		logMissingRootCargoConfig(t, fromRoot, relative, err)
 		t.Fatalf("stat real fixed-point reader input %s: %v", relative, err)
 	}
 	if info.IsDir() {
@@ -323,6 +361,7 @@ func copyFixedPointFixturePath(t *testing.T, fromRoot, toRoot, relative string) 
 	}
 	contents, err := os.ReadFile(from)
 	if err != nil {
+		logMissingRootCargoConfig(t, fromRoot, relative, err)
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
@@ -330,6 +369,133 @@ func copyFixedPointFixturePath(t *testing.T, fromRoot, toRoot, relative string) 
 	}
 	if err := os.WriteFile(to, contents, 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+var rootCargoConfigObjectID = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
+
+type rootCargoConfigIdentity struct {
+	directoryExists bool
+	fileExists      bool
+	indexTag        string
+	headBlob        string
+	worktreeBlob    string
+}
+
+func inspectRootCargoConfigIdentity(root string) rootCargoConfigIdentity {
+	configPath := filepath.Join(root, ".cargo", "config.toml")
+	directoryInfo, directoryErr := os.Stat(filepath.Join(root, ".cargo"))
+	fileInfo, fileErr := os.Stat(configPath)
+	state := rootCargoConfigIdentity{
+		directoryExists: directoryErr == nil && directoryInfo.IsDir(),
+		fileExists:      fileErr == nil && fileInfo.Mode().IsRegular(),
+		indexTag:        "unavailable",
+		headBlob:        "unavailable",
+		worktreeBlob:    "missing",
+	}
+	if output, err := rootCargoConfigGitOutput(root, "ls-files", "-t", "--", ".cargo/config.toml"); err == nil {
+		fields := strings.Fields(output)
+		if len(fields) == 2 && fields[1] == ".cargo/config.toml" && len(fields[0]) == 1 && strings.Contains("HSMRCK?!", fields[0]) {
+			state.indexTag = fields[0]
+		} else if len(fields) != 0 {
+			state.indexTag = "malformed"
+		} else {
+			state.indexTag = "missing"
+		}
+	}
+	if output, err := rootCargoConfigGitOutput(root, "rev-parse", "--verify", "HEAD:.cargo/config.toml"); err == nil {
+		candidate := strings.TrimSpace(output)
+		if rootCargoConfigObjectID.MatchString(candidate) {
+			state.headBlob = candidate
+		}
+	}
+	if state.fileExists {
+		if output, err := rootCargoConfigGitOutput(root, "hash-object", "--path=.cargo/config.toml", "--", ".cargo/config.toml"); err == nil {
+			candidate := strings.TrimSpace(output)
+			if rootCargoConfigObjectID.MatchString(candidate) {
+				state.worktreeBlob = candidate
+			} else {
+				state.worktreeBlob = "unavailable"
+			}
+		} else {
+			state.worktreeBlob = "unavailable"
+		}
+	}
+	return state
+}
+
+func rootCargoConfigGitOutput(root string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, "git", append([]string{"-C", root}, args...)...)
+	output, err := command.Output()
+	return string(output), err
+}
+
+func rootCargoConfigIdentityMatches(state rootCargoConfigIdentity) bool {
+	return state.directoryExists && state.fileExists && state.indexTag == "H" &&
+		rootCargoConfigObjectID.MatchString(state.headBlob) &&
+		state.worktreeBlob == state.headBlob
+}
+
+func logMissingRootCargoConfig(t *testing.T, repositoryRoot, relative string, err error) {
+	t.Helper()
+	if runtime.GOOS != "windows" || relative != ".cargo/config.toml" || !errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	state := inspectRootCargoConfigIdentity(repositoryRoot)
+	t.Logf("read-only checkout diagnostic stage=GoTest path=.cargo/config.toml directory=%t file=%t head_blob=%s index_tag=%s normalized_worktree_blob=%s", state.directoryExists, state.fileExists, state.headBlob, state.indexTag, state.worktreeBlob)
+}
+
+func TestRootCargoConfigIdentityDiagnostic(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, ".cargo"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	configPath := filepath.Join(root, ".cargo", "config.toml")
+	if err := os.WriteFile(configPath, []byte("temporary tracked test input\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := exec.Command("git", "init", "-q", root).Run(); err != nil {
+		t.Fatalf("initialize diagnostic fixture repository: %v", err)
+	}
+	fixedPointGit(t, root, "add", "--", ".cargo/config.toml")
+	fixedPointGit(t, root, "-c", "user.name=Fixture Test", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "baseline")
+
+	matching := inspectRootCargoConfigIdentity(root)
+	if !rootCargoConfigIdentityMatches(matching) {
+		t.Fatalf("matching tracked config identity = %+v", matching)
+	}
+
+	if err := os.WriteFile(configPath, []byte("changed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	changed := inspectRootCargoConfigIdentity(root)
+	if rootCargoConfigIdentityMatches(changed) || changed.worktreeBlob == matching.headBlob {
+		t.Fatalf("changed config was accepted by identity diagnostic: %+v", changed)
+	}
+
+	if err := os.Remove(configPath); err != nil {
+		t.Fatal(err)
+	}
+	missing := inspectRootCargoConfigIdentity(root)
+	if rootCargoConfigIdentityMatches(missing) || missing.fileExists || missing.worktreeBlob != "missing" {
+		t.Fatalf("missing config was accepted or recreated by identity diagnostic: %+v", missing)
+	}
+	if _, err := os.Stat(configPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("identity diagnostic recreated absent config: stat err = %v", err)
+	}
+
+	noRepository := t.TempDir()
+	if err := os.Mkdir(filepath.Join(noRepository, ".cargo"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(noRepository, ".cargo", "config.toml"), []byte("untracked diagnostic input\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	queryFailure := inspectRootCargoConfigIdentity(noRepository)
+	if rootCargoConfigIdentityMatches(queryFailure) || queryFailure.headBlob != "unavailable" || queryFailure.indexTag != "unavailable" {
+		t.Fatalf("missing Git identity queries were accepted: %+v", queryFailure)
 	}
 }
 

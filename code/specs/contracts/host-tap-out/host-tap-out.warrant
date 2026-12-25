@@ -1,0 +1,90 @@
+-- host-tap-out (VER38): writing a TAP 14 report, one typed record at a time.
+--
+-- The test-bootstrap harness writes TAP.  host-report cannot carry it: host-report puts a
+-- prefix on every line precisely so that nothing it writes can be read as TAP.  So TAP has its
+-- own port.  It has no operation that takes a line: each operation is one record of the
+-- report, and the implementation builds the text.  Forging a test point is then impossible
+-- through the port, whatever a test id or message contains.
+--
+-- HOW TO READ THIS FILE.  The `--|` lines are the interface, in PROPOSED SYNTAX THAT NO
+-- WARRANT CHECKER READS YET (VER38 section 3).  The rest is checked today.
+--
+--| host port TapOut
+--|   grant sink: stream
+--|   op header(lane: Text, seed: U64) -> Result<Unit, TapOutError>
+--|     needs stdout.write(sink)
+--|   op plan(total: U32) -> Result<Unit, TapOutError>
+--|     needs stdout.write(sink)
+--|   op ok(number: U32, id: Text) -> Result<Unit, TapOutError>
+--|     needs stdout.write(sink)
+--|   op not_ok(number: U32, id: Text, failure_id: Text, message: Text) -> Result<Unit, TapOutError>
+--|     needs stdout.write(sink)
+--|   op bail(reason: BailReason, id: Option<Text>) -> Result<Unit, TapOutError>
+--|     needs stdout.write(sink)
+--
+-- Every operation's only error is WRITE_FAILED.  HTAP-001.  It carries nothing (CWE-209).
+--
+-- THE TEXT, exactly (LF line ends).  These are the bytes harness.ts writes today, so the
+-- change is invisible for every legal id:
+--
+--     header      TAP version 14 / # tf-lane: <lane> / # tf-seed: <seed>
+--     plan        1..<total>
+--     ok          ok <number> - <id>
+--     not_ok      not ok <number> - <id> /   --- /   failure_id: <json> /   message: <json> /   ...
+--     bail        Bail out! invalid test id <id>
+--                 Bail out! duplicate test id <id>
+--                 Bail out! invalid failure id
+--
+-- <id> and <lane> are escaped by host-report's rule, so an id containing a line feed stays on
+-- its line.  Today's harness writes an INVALID id raw into the "Bail out!" line, which is a
+-- TAP injection (VER38 section 9.2).  <json> is a JSON string, with U+007F..U+009F, U+2028,
+-- U+2029 and the bidi controls also written as \uXXXX.
+warrant host_tap_out v1
+  error TapOutError = WRITE_FAILED
+  variant BailReason = InvalidTestId | DuplicateTestId | InvalidFailureId
+
+  -- A legal test id is one or more of A-Z a-z 0-9 . _ / -  (TF01 section 5.2).
+  model is_id_byte(b: U8) -> Bool = (b >= 65u8 and b <= 90u8) or (b >= 97u8 and b <= 122u8) or (b >= 48u8 and b <= 57u8) or b == 46u8 or b == 95u8 or b == 47u8 or b == 45u8
+
+  example letter_is_legal:
+    is_id_byte(97u8)
+  example line_feed_is_not_legal:
+    not is_id_byte(10u8)
+  example space_is_not_legal:
+    not is_id_byte(32u8)
+  claim no_control_byte_is_legal:
+    forall b: U8. if b < 32u8 then not is_id_byte(b) else true
+
+  -- Stand-ins: `Bytes` for Text, `Bool` (always true) for Unit.
+  op header(lane: Bytes, seed: U64) -> Result<Bool, TapOutError>
+  op plan(total: U32) -> Result<Bool, TapOutError>
+  op ok(number: U32, id: Bytes) -> Result<Bool, TapOutError>
+  op not_ok(number: U32, id: Bytes, failure_id: Bytes, message: Bytes) -> Result<Bool, TapOutError>
+  op bail(reason: BailReason, id: Option<Bytes>) -> Result<Bool, TapOutError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+  labels header:
+    lane public
+    seed public
+  labels plan:
+    total public
+  labels ok:
+    number public
+    id public
+  labels not_ok:
+    number public
+    id public
+    failure_id public
+    message public
+  labels bail:
+    reason public
+    id public
+  input ok.id:
+    hostile
+    ensures no_panic, terminates
+  input not_ok.message:
+    hostile
+    ensures no_panic, terminates

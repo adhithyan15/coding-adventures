@@ -12,3 +12,6 @@ type-declarations         = { path = "../type-declarations" }
 parser                    = { path = "../parser" }
 lang-refined-types        = { path = "../lang-refined-types" }
 lang-refinement-protocol  = { path = "../lang-refinement-protocol" }
+
+[dev-dependencies]
+coding_adventures_warrant_grammar = { path = "../warrant-grammar" }

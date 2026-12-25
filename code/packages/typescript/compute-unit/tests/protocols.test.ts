@@ -2,7 +2,7 @@
  * Tests for protocols.ts -- shared types and SharedMemory.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { ExecutionModel } from "@coding-adventures/parallel-execution-engine";
 
 import {

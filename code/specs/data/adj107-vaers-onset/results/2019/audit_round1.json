@@ -1,0 +1,40 @@
+{
+ "by_family_partial": {
+  "days": 2,
+  "relative_day": 3,
+  "sub_day": 4,
+  "weeks": 0,
+  "within": 0
+ },
+ "by_family_wrong": {
+  "days": 0,
+  "relative_day": 9,
+  "sub_day": 6,
+  "weeks": 0,
+  "within": 1
+ },
+ "clean": 175,
+ "clean_wilson95": [
+  0.822,
+  0.9139
+ ],
+ "filter": "v1 (commit ba29453)",
+ "gate_lower_bound_ge_0.85": false,
+ "n": 200,
+ "partial": 9,
+ "partial_categories": {
+  "end_of_symptom_period": 1,
+  "observation_or_presentation_time": 2,
+  "progression_or_later_symptom": 6
+ },
+ "reviewer": "Claude (sample review; README 4.4)",
+ "round": 1,
+ "wrong": 16,
+ "wrong_categories": {
+  "advice": 1,
+  "decimal_misparse": 2,
+  "duration_persistence_or_recovery": 5,
+  "same_day_co_administration_or_other_event": 6,
+  "timed_from_another_event": 2
+ }
+}

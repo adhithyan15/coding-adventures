@@ -1,0 +1,8 @@
+Name                          Stmts   Miss  Cover   Missing
+-----------------------------------------------------------
+model_knowledge/__init__.py       0      0   100%
+model_knowledge/app.py          105      5    95%   35, 90, 99, 110, 118
+model_knowledge/build.py         98      4    96%   21, 25, 28, 49
+model_knowledge/live.py          57      1    98%   45
+-----------------------------------------------------------
+TOTAL                           260     10    96%

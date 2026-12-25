@@ -1,0 +1,6 @@
+{
+  "description": "VER35dy fixed raw LLVM7 module/function envelope framing: original ELF admission, independent bounded headers/body/padding plans, exact opaque bytes and portable identities, real individual/combined limits and refusals; no decoded names, regions, source/effect/origin or eligibility authority.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_coverage_envelopes.py"]
+  ]
+}

@@ -1,0 +1,1 @@
+- Authorize every current daemon operation only after connection-local authentication.

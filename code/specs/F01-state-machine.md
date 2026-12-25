@@ -291,13 +291,13 @@ This is how regex engines work.
 DFA state per subset of NFA states). In practice, the blowup is usually modest,
 and DFA minimization can reduce the state count further.
 
-### DFA Minimization (Hopcroft's Algorithm)
+### DFA Minimization (partition refinement)
 
 Two DFA states are **equivalent** if, for every possible input sequence, they
 either both accept or both reject. Equivalent states can be merged.
 
 ```
-Algorithm: Hopcroft's DFA Minimization
+Algorithm: partition refinement (Moore)
 
 1. Start with two groups: {accepting states} and {non-accepting states}
 2. Repeat:
@@ -308,6 +308,12 @@ Algorithm: Hopcroft's DFA Minimization
    Until no group can be split further.
 3. Each remaining group becomes a single state in the minimized DFA.
 ```
+
+This is Moore's form of the algorithm: at most one round per state, so
+O(n^2 k) for n states and k symbols. Hopcroft's algorithm reaches the same
+result in O(k n log n) by choosing which group to split against; an
+implementation may use either, and must not claim the one it does not use. The
+TypeScript package uses Moore's.
 
 **Educational value:** This algorithm teaches the concept of **state
 equivalence** — the idea that different-looking states can be fundamentally the
@@ -756,7 +762,7 @@ class NFA:
 ```python
 def minimize(dfa: DFA) -> DFA:
     """
-    Minimize a DFA using Hopcroft's algorithm.
+    Minimize a DFA by partition refinement.
 
     Returns a new DFA with the minimum number of states that recognizes
     the same language. Unreachable states are removed. Equivalent states

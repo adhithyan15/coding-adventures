@@ -7,6 +7,13 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Ported the test suite (110 tests, unchanged) off `pytest` / `pytest-cov` onto the
+  zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner
+  (`tests/test_algol_lexer.py`, using the shared `raises` and `register_namespace` helpers from
+  `coding_adventures_test_bootstrap`). Dropped pytest dev dependencies and config.
+
 ### Added
 
 - Added a generated-grammar freshness test that recompiles

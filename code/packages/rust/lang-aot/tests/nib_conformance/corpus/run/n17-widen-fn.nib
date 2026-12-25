@@ -1,0 +1,1 @@
+static a: u8 = 0; static b: u8 = 0; static c: u8 = 0; static d: u8 = 0; static e: u8 = 0; static f: u8 = 0; fn conv(x: u4) -> u8 { return widen(x); } fn main() -> u8 { a = conv(0); b = conv(1); c = conv(9); d = conv(15); e = conv(8); f = conv(7); return d; }

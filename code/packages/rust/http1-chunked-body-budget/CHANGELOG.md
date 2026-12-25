@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — hostile chunk-sequence tests wired into BUILD
+
+- `tests/hostile_sequences.rs` (model-checked hostile chunk
+  sequences against the budget) now runs from both BUILD fronts,
+  so the suite gates in CI instead of only when run by hand.
+
 All notable changes to `http1-chunked-body-budget` will be documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),

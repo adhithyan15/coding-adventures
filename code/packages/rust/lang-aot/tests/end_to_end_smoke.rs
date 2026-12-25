@@ -1525,7 +1525,7 @@ fn end_to_end_nib_bcd_static_runs_from_intel4004_ram() {
     let bin = dir.path().join("bcd_static.bin");
     std::fs::write(
         &src,
-        b"static digit: bcd = 9; fn main() -> bcd { return digit; }\n",
+        b"static dgt: bcd = 9; fn main() -> bcd { return dgt; }\n",
     )
     .unwrap();
 

@@ -31,13 +31,13 @@ public sealed class HasherConformanceTests
 
         Assert.True(JsonElement.DeepEquals(checkedLanguage.RootElement, productionLanguage.RootElement));
         Assert.True(JsonElement.DeepEquals(checkedBoundary.RootElement, productionBoundary.RootElement));
-        Assert.Equal(23, checkedLanguage.RootElement.GetProperty("languages").GetArrayLength());
-        Assert.Equal(47, checkedBoundary.RootElement.GetProperty("boundaries").GetArrayLength());
+        Assert.Equal(24, checkedLanguage.RootElement.GetProperty("languages").GetArrayLength());
+        Assert.Equal(49, checkedBoundary.RootElement.GetProperty("boundaries").GetArrayLength());
         Assert.Equal(
-            "9f9038afc62ae7d5fe3bab86c7ef9967ef61dcb646376f49261519e233beab03",
+            "18d5d0d34389471f8830e93c6e9008b425e28eef6da3aaf885135c66c264ac25",
             Hasher.LanguageSourceInputRegistryDigest);
         Assert.Equal(
-            "bbf4a70e64e22f53253a394e5fa25a8af122cff2242419260f600eb4b3a8c6a6",
+            "23b2b7aab7aa683b8f41f6fd8d0418e5af911dc1700598954a67822bd961f280",
             Hasher.RepositorySourceInputBoundaryDigest);
         Assert.Equal(
             Hasher.LanguageSourceInputRegistryDigest,
@@ -57,7 +57,7 @@ public sealed class HasherConformanceTests
             .GetFiles(Path.Combine(FixtureDirectory, "cases"), "source-collection-*.json")
             .OrderBy(path => path, StringComparer.Ordinal)
             .ToArray();
-        Assert.Equal(25, fixturePaths.Length);
+        Assert.Equal(26, fixturePaths.Length);
 
         foreach (var fixturePath in fixturePaths)
         {

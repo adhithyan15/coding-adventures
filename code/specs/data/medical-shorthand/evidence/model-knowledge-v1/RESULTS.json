@@ -1,0 +1,73 @@
+{
+  "cards": 12,
+  "structural_controls": 249,
+  "passed": true,
+  "live_score": {
+    "byte_valid": true,
+    "complete": true,
+    "correct": 1,
+    "exact": false,
+    "gold": 3,
+    "predicted": 3
+  },
+  "live_reader": "Pinned Phi-4-mini 3.8B with task-specific glossary; no tiny-model accuracy claim",
+  "scope": "adult antibiotic review candidates, not clinical approval",
+  "correction": {
+    "changed_result": true,
+    "deliberately_seeded": true,
+    "model_calls": 0,
+    "mutated_asset": "c3ed5c4db1c4cd76552739d775f38dad51829dd9dea8622cbf235e9188f557ea",
+    "same_interpretation": true,
+    "test": {
+      "clinical_validation": "not_established_by_structural_tests",
+      "passed": false,
+      "tests": [
+        {
+          "actual": [],
+          "expected": [
+            [
+              "review_flag",
+              "r11_amox_allergy",
+              "amoxicillin"
+            ]
+          ],
+          "name": "r11_amox_allergy_historical",
+          "passed": false
+        }
+      ]
+    }
+  },
+  "offline_replay": {
+    "assets": [
+      "c684632e32d9126443144556be27d3aee317676703dc500dd49aa4fa91f1afa6",
+      "df53be8dab510df97774e2d7b9685b1bf06b644ca04ef999f9825a8b85572520"
+    ],
+    "matched": [
+      "verification.json",
+      "result.json",
+      "explanation.txt"
+    ],
+    "model_calls": 0,
+    "neural_runtime_loaded": false,
+    "record_sha256": "1acc6ef94eae4c05a555b29a980069e27463593ed30b7d791a8a2fd25e632984"
+  },
+  "model_authoring": "actual Codex pretrained-knowledge draft; not an API generation replay",
+  "full_cases_local": "/workspace/medical-extractor-design/model-knowledge-v2/checks",
+  "published_full_case_examples": 24,
+  "earlier_attempts": {
+    "first_cpu_run": "environment interruption; partial records retained locally in model-knowledge-v1",
+    "first_live_driver": "nested schema key error before model initialization; no completion; corrected and tested"
+  },
+  "second_reader_attempt": {
+    "score": {
+      "byte_valid": true,
+      "complete": true,
+      "correct": 1,
+      "exact": false,
+      "gold": 3,
+      "predicted": 3
+    },
+    "change": "General clause-scope prompt clarification only; no gold labels or output edits",
+    "outcome": "semantic failure retained; not a success-selected run"
+  }
+}

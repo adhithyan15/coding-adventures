@@ -192,6 +192,7 @@ raise SystemExit(not result.wasSuccessful())
                     )
                     env = os.environ.copy()
                     env["GO_BUILD_TOOL_NATIVE_RESOLVER_OUTPUT"] = "false"
+                    env["SAFEX_RUST_QUALIFICATION_OUTPUT"] = "false"
                     env["TORCH_EMBEDDING_WARRANT_MODEL_OUTPUT"] = emitted
                     completed = subprocess.run(
                         [os.sys.executable, "-c", script],
@@ -300,8 +301,11 @@ raise SystemExit(not result.wasSuccessful())
         env.update(
             EVENT_NAME="workflow_dispatch",
             PR_SHARDED="false",
+            WINDOWS_PR_SHARDED="false",
             NEURAL_FRAMEWORK_REQUIRED="false",
             NEURAL_FRAMEWORK_RESULT="skipped",
+            SAFEX_PROFILE_REQUIRED="false",
+            SAFEX_PROFILE_RESULT="skipped",
             ADJ_CONSUMER_REQUIRED="false",
             BUILD_TOOL_CONFORMANCE_REQUIRED="false",
             BUILD_TOOL_SOURCE_REGISTRY_REQUIRED="false",

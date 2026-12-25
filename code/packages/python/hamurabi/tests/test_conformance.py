@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
+from _harness import raises
 
 from hamurabi import (
     HamurabiError,
@@ -32,7 +32,6 @@ def load_fixtures() -> list[dict]:
         return json.load(f)["cases"]
 
 
-@pytest.mark.parametrize("case", load_fixtures(), ids=lambda c: c["id"])
 def test_case_conformance(case: dict) -> None:
     """Replays every case from the canonical hamurabi-v1 corpus."""
     if "initial_state" in case:
@@ -54,14 +53,14 @@ def test_case_conformance(case: dict) -> None:
             if "expected_error" in turn_data:
                 expected_err_name = turn_data["expected_error"]
 
-                with pytest.raises(HamurabiError) as val_exc:
+                with raises(HamurabiError) as val_exc:
                     validate_order(state, order)
                 assert (
                     val_exc.value.code == expected_err_name
                     or val_exc.value.__class__.__name__ == expected_err_name
                 )
 
-                with pytest.raises(HamurabiError) as step_exc:
+                with raises(HamurabiError) as step_exc:
                     step_year(state, order)
                 assert (
                     step_exc.value.code == expected_err_name
@@ -96,14 +95,14 @@ def test_case_conformance(case: dict) -> None:
         )
         expected_err_name = case["expected_error"]
 
-        with pytest.raises(HamurabiError) as val_exc:
+        with raises(HamurabiError) as val_exc:
             validate_order(state, order)
         assert (
             val_exc.value.code == expected_err_name
             or val_exc.value.__class__.__name__ == expected_err_name
         )
 
-        with pytest.raises(HamurabiError) as step_exc:
+        with raises(HamurabiError) as step_exc:
             step_year(state, order)
         assert (
             step_exc.value.code == expected_err_name

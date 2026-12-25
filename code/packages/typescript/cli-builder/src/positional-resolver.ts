@@ -38,8 +38,7 @@
  * @module positional-resolver
  */
 
-import { statSync } from "fs";
-import type { ArgDef } from "./types.js";
+import type { ArgDef, PathKind, PathKindFn } from "./types.js";
 import type { ParseError } from "./errors.js";
 
 // ---------------------------------------------------------------------------
@@ -47,13 +46,98 @@ import type { ParseError } from "./errors.js";
 // ---------------------------------------------------------------------------
 
 /**
+ * What a number looks like when a person types it: decimal digits, and for a
+ * float an optional point and exponent.
+ *
+ * `Number()` on its own is far more generous. It reads "" and "  " as 0,
+ * "0x10" as 16 and "Infinity" as a number, so the text is checked first.
+ *
+ *     integer   [+-] digits                               -5  +5  007
+ *     float     [+-] digits [. [digits]] [e [+-] digits]  2.  1e3
+ *               [+-] . digits [e [+-] digits]             .5
+ *
+ * The patterns are written here, never built from a spec or an argument.
+ */
+const DECIMAL_INTEGER = /^[+-]?[0-9]+$/;
+const DECIMAL_FLOAT = /^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/;
+
+/**
+ * Judge a `file` or `directory` value by asking the injected function. With
+ * no function the value is refused: a check that could not be made must not
+ * read as a check that passed.
+ *
+ * | pathKind says | type "file" | type "directory" |
+ * |---------------|-------------|------------------|
+ * | "file"        | accepted    | not a directory  |
+ * | "directory"   | not a file  | accepted         |
+ * | "other"       | not a file  | not a directory  |
+ * | "missing"     | not found   | not found        |
+ */
+function checkPath(
+  raw: string,
+  wanted: "file" | "directory",
+  argId: string,
+  context: string[],
+  pathKind: PathKindFn | undefined,
+): { value: unknown } | { error: ParseError } {
+  const refuse = (errorType: string, message: string) => ({
+    error: { errorType, message, value: raw, context },
+  });
+  const noun = wanted === "file" ? "File" : "Directory";
+  const notFound = () =>
+    refuse(
+      "invalid_value",
+      `${noun} not found or not accessible (for argument "${argId}")`,
+    );
+
+  // The empty string names nothing, so there is nothing to ask about.
+  if (raw.length === 0) return notFound();
+  if (pathKind === undefined) {
+    return refuse(
+      "path_check_unavailable",
+      `Cannot check the ${wanted} for "${argId}": no pathKind function was provided`,
+    );
+  }
+
+  let kind: PathKind;
+  try {
+    kind = pathKind(raw);
+  } catch {
+    kind = "missing"; // the exception text goes nowhere (CWE-209)
+  }
+  if (kind === wanted) return { value: raw };
+  if (kind === "missing") return notFound();
+  return refuse("invalid_value", `The value for argument "${argId}" is not a ${wanted}`);
+}
+
+/** How much of an enum's values a message lists. */
+const MAX_ENUM_LIST = 200;
+
+/**
+ * The allowed values of an enum for a message: "json, csv, table". A spec may
+ * have 64 values of 1024 bytes, and one command line many bad ones, so the
+ * list stops at `MAX_ENUM_LIST` characters and says how many there are. It
+ * never joins more than it shows.
+ */
+function enumList(values: string[]): string {
+  let list = "";
+  for (const value of values) {
+    const next = list ? `${list}, ${value}` : value;
+    if (next.length > MAX_ENUM_LIST) {
+      return `${next.slice(0, MAX_ENUM_LIST)}... (${values.length} values)`;
+    }
+    list = next;
+  }
+  return list;
+}
+
+/**
  * Coerce a string token to the native type specified by `type`.
  *
  * Returns the coerced value, or a ParseError if coercion fails.
  *
- * Filesystem existence checks (for `file` and `directory` types) are
- * performed here at parse time. Permission errors are treated as
- * invalid_value errors rather than crashes.
+ * `file` and `directory` values are judged by the injected `pathKind`; this
+ * module has no file system access of its own.
  */
 export function coerceValue(
   raw: string,
@@ -61,6 +145,7 @@ export function coerceValue(
   argId: string,
   context: string[],
   enumValues: string[] = [],
+  pathKind?: PathKindFn,
 ): { value: unknown } | { error: ParseError } {
   switch (type) {
     case "boolean":
@@ -86,16 +171,17 @@ export function coerceValue(
       return { value: raw };
 
     case "integer": {
-      const n = Number(raw);
-      if (!Number.isInteger(n) || isNaN(n)) {
+      if (!DECIMAL_INTEGER.test(raw)) {
         return {
           error: {
             errorType: "invalid_value",
-            message: `Invalid integer for "${argId}": '${raw}'`,
+            message: `Invalid integer for "${argId}"`,
+            value: raw,
             context,
           },
         };
       }
+      const n = Number(raw);
       // v1.1: int64 range validation.
       //
       // JavaScript's Number type uses IEEE 754 double-precision floats,
@@ -113,7 +199,8 @@ export function coerceValue(
         return {
           error: {
             errorType: "invalid_value",
-            message: `Integer value for "${argId}" is outside the safe range (${Number.MIN_SAFE_INTEGER} to ${Number.MAX_SAFE_INTEGER}): '${raw}'`,
+            message: `Integer value for "${argId}" is outside the safe range (${Number.MIN_SAFE_INTEGER} to ${Number.MAX_SAFE_INTEGER})`,
+            value: raw,
             context,
           },
         };
@@ -122,12 +209,14 @@ export function coerceValue(
     }
 
     case "float": {
-      const f = Number(raw);
-      if (isNaN(f)) {
+      // A value too large for a double ("1e999") becomes Infinity: refused.
+      const f = DECIMAL_FLOAT.test(raw) ? Number(raw) : NaN;
+      if (!Number.isFinite(f)) {
         return {
           error: {
             errorType: "invalid_value",
-            message: `Invalid float for "${argId}": '${raw}'`,
+            message: `Invalid float for "${argId}"`,
+            value: raw,
             context,
           },
         };
@@ -149,62 +238,17 @@ export function coerceValue(
       }
       return { value: raw };
 
-    case "file": {
-      // Must refer to an existing, readable file at parse time.
-      // We use a try/catch to handle permission errors gracefully.
-      try {
-        const stat = statSync(raw);
-        if (!stat.isFile()) {
-          return {
-            error: {
-              errorType: "invalid_value",
-              message: `"${raw}" is not a file (for argument "${argId}")`,
-              context,
-            },
-          };
-        }
-      } catch {
-        return {
-          error: {
-            errorType: "invalid_value",
-            message: `File not found or not accessible: "${raw}" (for argument "${argId}")`,
-            context,
-          },
-        };
-      }
-      return { value: raw };
-    }
-
-    case "directory": {
-      try {
-        const stat = statSync(raw);
-        if (!stat.isDirectory()) {
-          return {
-            error: {
-              errorType: "invalid_value",
-              message: `"${raw}" is not a directory (for argument "${argId}")`,
-              context,
-            },
-          };
-        }
-      } catch {
-        return {
-          error: {
-            errorType: "invalid_value",
-            message: `Directory not found or not accessible: "${raw}" (for argument "${argId}")`,
-            context,
-          },
-        };
-      }
-      return { value: raw };
-    }
+    case "file":
+    case "directory":
+      return checkPath(raw, type, argId, context, pathKind);
 
     case "enum":
       if (!enumValues.includes(raw)) {
         return {
           error: {
             errorType: "invalid_enum_value",
-            message: `Invalid value '${raw}' for "${argId}". Must be one of: ${enumValues.join(", ")}`,
+            message: `Invalid value for "${argId}". Must be one of: ${enumList(enumValues)}`,
+            value: raw,
             context,
           },
         };
@@ -219,6 +263,17 @@ export function coerceValue(
 // ---------------------------------------------------------------------------
 // PositionalResolver
 // ---------------------------------------------------------------------------
+
+/**
+ * Was the flag given? Absent, `false`, `null` and an empty list all mean no.
+ * Only the object's own keys count: see the note on reserved names above.
+ */
+function isFlagSupplied(parsedFlags: Record<string, unknown>, id: string): boolean {
+  if (!Object.hasOwn(parsedFlags, id)) return false;
+  const val = parsedFlags[id];
+  if (Array.isArray(val)) return val.length > 0;
+  return val !== undefined && val !== false && val !== null;
+}
 
 /**
  * Resolves a flat list of positional tokens into named argument slots.
@@ -236,9 +291,20 @@ export function coerceValue(
  */
 export class PositionalResolver {
   private readonly _argDefs: ArgDef[];
+  private readonly _pathKind: PathKindFn | undefined;
+  private readonly _maxErrors: number;
 
-  constructor(argDefs: ArgDef[]) {
+  /**
+   * @param options.maxErrors - Stop judging variadic values once this many
+   *   errors exist. There is no limit without it.
+   */
+  constructor(
+    argDefs: ArgDef[],
+    options: { pathKind?: PathKindFn; maxErrors?: number } = {},
+  ) {
     this._argDefs = argDefs;
+    this._pathKind = options.pathKind;
+    this._maxErrors = options.maxErrors ?? Infinity;
   }
 
   /**
@@ -254,84 +320,44 @@ export class PositionalResolver {
     parsedFlags: Record<string, unknown>,
     context: string[],
   ): { result: Record<string, unknown>; errors: ParseError[] } {
-    const result: Record<string, unknown> = {};
+    // A Map, not `{}`: an argument id is data from a spec, and on a plain
+    // object "__proto__" would set the prototype instead of storing a value.
+    const result = new Map<string, unknown>();
     const errors: ParseError[] = [];
 
-    // Filter argDefs to remove slots that are skipped due to required_unless_flag.
-    // When required_unless_flag is satisfied (i.e., one of the named flags is present),
-    // that argument becomes fully optional — and should not consume a positional token
-    // unless there are enough tokens for all other slots too.
-    // We use "effective argDefs" = only those that should participate in assignment.
-    const effectiveDefs = this._argDefs.filter((def) => {
-      if (def.requiredUnlessFlag.length === 0) return true;
-      // If the flag exemption is NOT satisfied, this arg IS required → include it.
-      const isExempt = def.requiredUnlessFlag.some(
-        (fid) => {
-          const val = parsedFlags[fid];
-          if (Array.isArray(val)) return val.length > 0;
-          return val !== undefined && val !== false && val !== null;
-        }
-      );
-      // If exempt: include only if there are enough tokens for all non-exempt defs.
-      // Simple heuristic: if exempt, move this to "optional" and only fill if tokens left.
-      return !isExempt; // will be placed as "optional" below
-    });
-
-    // Slots that are exempt (optional due to flag presence) — append at end as optional
-    const exemptDefs = this._argDefs.filter((def) => {
-      if (def.requiredUnlessFlag.length === 0) return false;
-      const isExempt = def.requiredUnlessFlag.some((fid) => {
-        const val = parsedFlags[fid];
-        if (Array.isArray(val)) return val.length > 0;
-        return val !== undefined && val !== false && val !== null;
-      });
-      return isExempt;
-    });
-
-    // Use effective defs for the main resolution algorithm.
-    // Exempt args default to null since they're already handled by their flag.
-    for (const def of exemptDefs) {
-      result[def.id] = def.default;
+    // An argument whose required_unless_flag is satisfied takes no positional
+    // token at all (`grep -e PATTERN FILE`): the flag already supplied it. It
+    // gets its default, and only the remaining slots are assigned.
+    const argDefs: ArgDef[] = [];
+    for (const def of this._argDefs) {
+      if (def.requiredUnlessFlag.some((fid) => isFlagSupplied(parsedFlags, fid))) {
+        result.set(def.id, def.default);
+      } else {
+        argDefs.push(def);
+      }
     }
-
-    const argDefs = effectiveDefs;
 
     // Find the variadic argument (if any)
     const variadicIdx = argDefs.findIndex((a) => a.variadic);
 
     if (variadicIdx === -1) {
       // No variadic: one-to-one assignment in order
-      this._resolveNonVariadic(
-        tokens,
-        argDefs,
-        parsedFlags,
-        context,
-        result,
-        errors,
-      );
+      this._resolveNonVariadic(tokens, argDefs, context, result, errors);
     } else {
       // Has a variadic: partition around it
-      this._resolveWithVariadic(
-        tokens,
-        argDefs,
-        variadicIdx,
-        parsedFlags,
-        context,
-        result,
-        errors,
-      );
+      this._resolveWithVariadic(tokens, argDefs, variadicIdx, context, result, errors);
     }
 
-    return { result, errors };
+    // Object.fromEntries defines own properties, whatever the key is called.
+    return { result: Object.fromEntries(result), errors };
   }
 
   /** Handle the simple case: no variadic argument. */
   private _resolveNonVariadic(
     tokens: string[],
     argDefs: ArgDef[],
-    parsedFlags: Record<string, unknown>,
     context: string[],
-    result: Record<string, unknown>,
+    result: Map<string, unknown>,
     errors: ParseError[],
   ): void {
     for (let i = 0; i < argDefs.length; i++) {
@@ -343,18 +369,16 @@ export class PositionalResolver {
           def.id,
           context,
           def.enumValues,
+          this._pathKind,
         );
         if ("error" in coerced) {
           errors.push(coerced.error);
         } else {
-          result[def.id] = coerced.value;
+          result.set(def.id, coerced.value);
         }
       } else {
         // No token for this slot
-        const isExempt = def.requiredUnlessFlag.some(
-          (fid) => parsedFlags[fid] !== undefined && parsedFlags[fid] !== false,
-        );
-        if (def.required && !isExempt) {
+        if (def.required) {
           errors.push({
             errorType: "missing_required_argument",
             message: `Missing required argument: <${def.display_name}>`,
@@ -362,7 +386,7 @@ export class PositionalResolver {
           });
         } else {
           // Use default value
-          result[def.id] = def.default;
+          result.set(def.id, def.default);
         }
       }
     }
@@ -382,9 +406,8 @@ export class PositionalResolver {
     tokens: string[],
     argDefs: ArgDef[],
     variadicIdx: number,
-    parsedFlags: Record<string, unknown>,
     context: string[],
-    result: Record<string, unknown>,
+    result: Map<string, unknown>,
     errors: ParseError[],
   ): void {
     const leadingDefs = argDefs.slice(0, variadicIdx);
@@ -401,24 +424,22 @@ export class PositionalResolver {
           def.id,
           context,
           def.enumValues,
+          this._pathKind,
         );
         if ("error" in coerced) {
           errors.push(coerced.error);
         } else {
-          result[def.id] = coerced.value;
+          result.set(def.id, coerced.value);
         }
       } else {
-        const isExempt = def.requiredUnlessFlag.some(
-          (fid) => parsedFlags[fid] !== undefined && parsedFlags[fid] !== false,
-        );
-        if (def.required && !isExempt) {
+        if (def.required) {
           errors.push({
             errorType: "missing_required_argument",
             message: `Missing required argument: <${def.display_name}>`,
             context,
           });
         } else {
-          result[def.id] = def.default;
+          result.set(def.id, def.default);
         }
       }
     }
@@ -458,24 +479,22 @@ export class PositionalResolver {
           def.id,
           context,
           def.enumValues,
+          this._pathKind,
         );
         if ("error" in coerced) {
           errors.push(coerced.error);
         } else {
-          result[def.id] = coerced.value;
+          result.set(def.id, coerced.value);
         }
       } else {
-        const isExempt = def.requiredUnlessFlag.some(
-          (fid) => parsedFlags[fid] !== undefined && parsedFlags[fid] !== false,
-        );
-        if (def.required && !isExempt) {
+        if (def.required) {
           errors.push({
             errorType: "missing_required_argument",
             message: `Missing required argument: <${def.display_name}>`,
             context,
           });
         } else {
-          result[def.id] = def.default;
+          result.set(def.id, def.default);
         }
       }
     }
@@ -491,10 +510,7 @@ export class PositionalResolver {
     const count = variadicTokens.length;
 
     // Validate variadic_min and variadic_max
-    const isExempt = variadicDef.requiredUnlessFlag.some(
-      (fid) => parsedFlags[fid] !== undefined && parsedFlags[fid] !== false,
-    );
-    if (count < variadicDef.variadicMin && !isExempt) {
+    if (count < variadicDef.variadicMin) {
       errors.push({
         errorType: "too_few_arguments",
         message: `Expected at least ${variadicDef.variadicMin} <${variadicDef.display_name}>, got ${count}`,
@@ -514,12 +530,16 @@ export class PositionalResolver {
     // Coerce and assign variadic values
     const coercedVariadic: unknown[] = [];
     for (const tok of variadicTokens) {
+      // Once the list is full the parse has failed, and more values could
+      // only add errors that nobody will see (CWE-400).
+      if (errors.length >= this._maxErrors) break;
       const coerced = coerceValue(
         tok,
         variadicDef.type,
         variadicDef.id,
         context,
         variadicDef.enumValues,
+        this._pathKind,
       );
       if ("error" in coerced) {
         errors.push(coerced.error);
@@ -530,9 +550,9 @@ export class PositionalResolver {
 
     // Apply default for variadic if no tokens (and no error)
     if (coercedVariadic.length === 0 && !errors.some(e => e.errorType === "too_few_arguments")) {
-      result[variadicDef.id] = variadicDef.default !== null ? [variadicDef.default] : [];
+      result.set(variadicDef.id, variadicDef.default !== null ? [variadicDef.default] : []);
     } else {
-      result[variadicDef.id] = coercedVariadic;
+      result.set(variadicDef.id, coercedVariadic);
     }
   }
 }

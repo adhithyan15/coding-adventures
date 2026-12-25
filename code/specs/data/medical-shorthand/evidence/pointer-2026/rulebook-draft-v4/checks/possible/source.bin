@@ -1,0 +1,2 @@
+{"certainty":"certain","kind":"fact","polarity":"affirmed","predicate":"condition","subject":"patient","time":"current","value":"hepatic_severe"}
+{"certainty":"possible","kind":"uncertainty","polarity":"affirmed","predicate":"condition","subject":"patient","time":"current","value":"renal_severe"}

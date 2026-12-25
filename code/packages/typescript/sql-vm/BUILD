@@ -1,3 +1,4 @@
+# build-tool: deps=typescript/test-bootstrap
 npm ci --prefix ../test-bootstrap --silent
 npm run build --prefix ../test-bootstrap
 cd ../sql-lexer && npm ci --quiet
@@ -12,4 +13,5 @@ cd ../sql-planner && npm ci --quiet
 cd ../sql-optimizer && npm ci --quiet
 cd ../sql-codegen && npm ci --quiet
 npm ci --quiet
-npx vitest run --coverage
+npm run build
+npm test

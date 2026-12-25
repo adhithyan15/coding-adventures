@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `tests/conformance_test.cpp` now initializes the `atan2` operands `yb`/`xb`
+  (and the single-operand `xb`) before handing them to `parse_hex16`. MSVC
+  could not see that the `||` chain only reads them after a successful parse
+  and raised C4701, which `/WX` turns into the C2220 error that has failed the
+  Windows full build in every daily run. The stores are dead (every read
+  follows a parse that assigned the value), so no compared value changes and
+  `/WX` stays on.
+
 ## [0.2.0] - 2026-11-16
 
 Converges the package on the shared reference algorithm TRIG-REF-1

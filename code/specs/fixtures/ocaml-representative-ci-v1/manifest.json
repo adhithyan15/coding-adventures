@@ -127,5 +127,5 @@
     "code/packages/ocaml/ca-capability-analyzer": "7642c575326123d2e832b0008ba319bd3aabfa33320b925e5cc6a3d9a2fb048a",
     "code/specs/fixtures/ocaml-representative-downstream-v1": "9fca51a47cacd9dc92f41e117eb1282b182b707472d9ef8f4fe58b188b550a40"
   },
-  "workflow_sha256": "0293cb2c0d5c0c97d2513251f1a8bbfca64f27cc8f04acbec88035dcf8a7ad74"
+  "workflow_sha256": "3ef682c84762c7134fc9738e34678ecb900e8d3f2c45c217ccc8e9c75fb98b2a"
 }

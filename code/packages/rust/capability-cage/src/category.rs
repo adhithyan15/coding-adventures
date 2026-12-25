@@ -360,6 +360,7 @@ mod tests {
 
         let expected_count = |key: &str| match lookup(key) {
             JsonValue::Number(JsonNumber::Integer(value)) => *value as usize,
+            JsonValue::Number(JsonNumber::UInteger(value)) => *value as usize,
             _ => panic!("{key} must be an integer"),
         };
         assert_eq!(valid_count, expected_count("expected_valid_pair_count"));

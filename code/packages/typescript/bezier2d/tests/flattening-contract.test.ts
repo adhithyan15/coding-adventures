@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 
 import { Point } from "@coding-adventures/point2d";
 import { CubicBezier, QuadraticBezier } from "../src/index.js";
@@ -46,17 +46,22 @@ describe("G2D02 safe flattening", () => {
     });
   }
 
-  it.each([0, -1, Infinity, -Infinity, NaN])("rejects tolerance %s", (tolerance) => {
-    const curve = new QuadraticBezier(new Point(0, 0), new Point(0.5, 0), new Point(1, 0));
-    expect(() => curve.toPolyline(tolerance)).toThrow(/tolerance/);
-  });
+  // test-bootstrap has no it.each: register one `it` per case instead.
+  for (const tolerance of [0, -1, Infinity, -Infinity, NaN]) {
+    it(`rejects tolerance ${tolerance}`, () => {
+      const curve = new QuadraticBezier(new Point(0, 0), new Point(0.5, 0), new Point(1, 0));
+      expect(() => curve.toPolyline(tolerance)).toThrow(/tolerance/);
+    });
+  }
 
-  it.each([Infinity, -Infinity, NaN])("rejects control %s", (coordinate) => {
-    const curve = new CubicBezier(
-      new Point(0, 0), new Point(coordinate, 1), new Point(0, -1), new Point(0, 0),
-    );
-    expect(() => curve.toPolyline(0.1)).toThrow(/control/);
-  });
+  for (const coordinate of [Infinity, -Infinity, NaN]) {
+    it(`rejects control ${coordinate}`, () => {
+      const curve = new CubicBezier(
+        new Point(0, 0), new Point(coordinate, 1), new Point(0, -1), new Point(0, 0),
+      );
+      expect(() => curve.toPolyline(0.1)).toThrow(/control/);
+    });
+  }
 
   it("fails closed on derived overflow", () => {
     const curve = new QuadraticBezier(new Point(1e308, 0), new Point(0, 1), new Point(-1e308, 0));

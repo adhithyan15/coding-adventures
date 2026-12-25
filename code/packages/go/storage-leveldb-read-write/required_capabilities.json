@@ -7,7 +7,7 @@
       "category": "fs",
       "action": "list",
       "target": "caller-provided existing LevelDB directory",
-      "justification": "Open lists the supplied directory to discover CURRENT, the selected manifest, live tables, and reusable WALs; RetryLockedRoot assesses bootstrap entries under LOCK before applying any canonical retry actions, and CreateLockedRoot checks that no unrelated entries can be adopted."
+      "justification": "Open lists the supplied directory to discover CURRENT, the selected manifest, live tables, and reusable WALs; OpenLockedRootWithRecoveryBudget uses the same directory listing capability through one bounded stream and counts LOCK among admitted entries. RetryLockedRoot assesses bootstrap entries under LOCK before applying any canonical retry actions, and CreateLockedRoot plus CreateLockedRootWithDirectoryBudgetReceipt check that no unrelated entries can be adopted. The budgeted entry point reuses this existing listing capability and adds no grant."
     },
     {
       "category": "fs",

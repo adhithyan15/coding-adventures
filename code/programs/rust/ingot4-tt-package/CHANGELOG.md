@@ -1,0 +1,47 @@
+# Changelog
+
+## Unreleased
+
+### Added: the Tiny Tapeout package for Ingot-4 (issue #21022, PF46 section 14)
+
+- `gen` writes `package/`, laid out like the root of a Tiny Tapeout project repository: `info.yaml`
+  (yaml_version 6, all 24 pins, `tiles` provisional, `clock_hz` 1000, owner placeholders), `docs/info.md`,
+  `LICENSE` (MIT), `src/ingot4_top_w8.v` (the W=8 core written by `hnl-verilog`; byte-identical to the
+  committed `hnl-verilog/golden/ingot4_top_w8.v`), `src/tt_um_ingot4.v` (the template top: PF46 7.3 pin map,
+  `uio_oe = 0111_1111`, a 2-flop reset synchronizer), `test/tb.v`, `test/Makefile`,
+  `test/<program>.hex` and `.exp`, and `.github/workflows/test.yaml`.
+- `check` regenerates every file in memory and fails on a missing, stray (a symlink is refused) or differing
+  file; the local `make` output (`test/results.xml`, `test/sim_build/`) is ignored.
+- The testbench is Verilog-2001 (owner decision: no cocotb, no Python). It serves the ROM with `$readmemh`,
+  resets the chip, runs G1-G7, G5e and U1 until `HALTED` within `2 * steps + 4` cycles, reads `R0..R15` with
+  the debug peek and `ACC`, `CY`, `PC` from the pins, compares with the golden expectation, and writes JUnit
+  `results.xml` itself. A black-box `reset_synchronizer` test runs first. It works for RTL and for
+  `GATES=yes` (`VPWR`/`VGND` connected under `GL_TEST`).
+- The Makefile writes a failing `results.xml` before simulating.
+- The package workflow's token is read-only (`permissions: contents: read`), and the one third-party
+  action (`test-summary/action`) is pinned to the commit of tag v2.6 instead of the movable tag
+  (security-review hardening).
+- The workflow's checkout step sets `persist-credentials: false`: no later step needs git
+  credentials, so the token is not left in `.git/config` (security-review hardening).
+- The wrapper is hand-written Verilog, not an HNL netlist: HNLF refuses a reset pin that depends on a flop
+  (`from_netlist: ... R and S must be functions of the non-clock inputs only`), and a reset synchronizer is
+  exactly that.
+
+### Changed: review round 1
+
+- The testbench now checks `uio_oe = 7F` and `uio_out[7] = 0` (reset test and every program), `PHASE` (0 after reset
+  and at halt; 1 for exactly `cycles - 2 - steps` cycles), a halted chip clocked five more times with a non-zero
+  `ui_in[7:4]`, and clears the expectation to X before each `$readmemh`. `rst_n` is released with a settle delay, never
+  in the time step of a rising edge.
+- New `testpin` module and programs `T1a`/`T1b`: a `JCN` on the `TEST` pin driven by `uio_in[7]` (`uio_in` = `80`
+  and `7F`). The expectation is from the `ingot4-isa` model, cross-checked on the netlist simulator by `gen`, and
+  labelled as such in the `.exp` files. `.exp` files now start with two `//` comment lines (source).
+- `gen` refuses a symlinked subdirectory of the output, not only a symlinked output directory.
+- `info.yaml` title and `docs/info.md` no longer say "verified"; the evidence table says which part carries which
+  evidence. `docs/info.md` loses the owner-actions section (they live in the README and PF46 14.3), loses its
+  box-drawing characters, recommends that the board drive `clk` itself, and says to hold `rst_n` low for at least one
+  clock period.
+- Workflow updated to the template's current versions (ubuntu-26.04, checkout v7, test-summary v2.6, upload-artifact v7).
+- README and spec: delete `src/project.v`, `test/test.py`, `test/requirements.txt` after copying onto the template; the
+  escaped net names are untested through hardening; cocotb is installed by the gate-level action whether or not
+  `requirements.txt` exists (our Makefile's exit code and `results.xml` decide).

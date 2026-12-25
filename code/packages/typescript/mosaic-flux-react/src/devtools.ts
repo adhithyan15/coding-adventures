@@ -57,6 +57,20 @@ export interface DevToolsOptions {
    * (per-tab Mosaic apps with sub-stores, for example).
    */
   storeName?: string;
+
+  /**
+   * Injected delivery channel. When supplied it is used instead of
+   * probing the ambient `window` / `WebSocket`, so tests (and any host
+   * with its own transport) can observe messages without touching
+   * globals. The application boundary typically passes
+   * `{ post: (m) => window.postMessage(m, "*") }`.
+   */
+  transport?: DevToolsTransport;
+}
+
+/** The one thing the postMessage-style sink needs from a channel. */
+export interface DevToolsTransport {
+  post(message: { source: string; payload: unknown }): void;
 }
 
 /**
@@ -99,8 +113,13 @@ interface Sink<State> {
 }
 
 function makeSink<State>(options: DevToolsOptions): Sink<State> {
+  if (options.transport) {
+    return new PostMessageSink<State>(options.transport);
+  }
   if (typeof window !== "undefined" && typeof window.postMessage === "function") {
-    return new PostMessageSink<State>();
+    return new PostMessageSink<State>({
+      post: (message) => window.postMessage(message, "*"),
+    });
   }
   if (options.ws && typeof globalThis.WebSocket !== "undefined") {
     return new WebSocketSink<State>("ws://localhost:9229");
@@ -109,15 +128,18 @@ function makeSink<State>(options: DevToolsOptions): Sink<State> {
 }
 
 class PostMessageSink<State> implements Sink<State> {
+  readonly #transport: DevToolsTransport;
+
+  constructor(transport: DevToolsTransport) {
+    this.#transport = transport;
+  }
+
   publish(event: DevToolsEvent<State> & { storeName: string }): void {
     // Browser extensions filter on source === "mosaic-flux-devtools".
     // We use a structured object rather than a string so the extension
     // can match without parsing.
     try {
-      window.postMessage(
-        { source: "mosaic-flux-devtools", payload: event },
-        "*",
-      );
+      this.#transport.post({ source: "mosaic-flux-devtools", payload: event });
     } catch {
       // postMessage can fail when payload isn't structured-cloneable
       // (e.g., contains functions). We don't try to recover — this is

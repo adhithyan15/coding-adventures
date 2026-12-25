@@ -1,0 +1,18 @@
+Argument for finding(Subject, Predicate, Value, Polarity, Certainty, Time):
+  premise finding(patient, condition, hepatic_severe, affirmed, possible, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"possible\",\"kind\":\"uncertainty\",\"polarity\":\"affirmed\",\"predicate\":\"condition\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"hepatic_severe\"}" @0]
+  premise finding(patient, condition, renal_severe, affirmed, possible, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"possible\",\"kind\":\"uncertainty\",\"polarity\":\"affirmed\",\"predicate\":\"condition\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"renal_severe\"}" @154]
+Argument for asked(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for uninterpreted(Fragment):
+  abstained: no grounded chain derives this
+Argument for needs_clarification(Subject, Predicate, Value, Polarity, Time):
+  needs_clarification(patient, condition, hepatic_severe, affirmed, current)  <= inference [source "demonstration workflow policy v1" trust authoritative quote "A possible finding requires clarification about its subject, predicate, value, polarity and time." @0]
+    premise finding(patient, condition, hepatic_severe, affirmed, possible, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"possible\",\"kind\":\"uncertainty\",\"polarity\":\"affirmed\",\"predicate\":\"condition\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"hepatic_severe\"}" @0]
+  needs_clarification(patient, condition, renal_severe, affirmed, current)  <= inference [source "demonstration workflow policy v1" trust authoritative quote "A possible finding requires clarification about its subject, predicate, value, polarity and time." @0]
+    premise finding(patient, condition, renal_severe, affirmed, possible, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"possible\",\"kind\":\"uncertainty\",\"polarity\":\"affirmed\",\"predicate\":\"condition\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"renal_severe\"}" @154]
+Argument for open_question(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for needs_review(Fragment):
+  abstained: no grounded chain derives this
+Argument for hepatorenal__dose_review(Drug):
+  abstained: no grounded chain derives this

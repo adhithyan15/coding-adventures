@@ -65,7 +65,7 @@
 //! |-------------------------|--------------------------------------------------------|
 //! | `TomlSyntax`            | `toml::de::Error` — file is not even valid TOML       |
 //! | `MissingField`          | a required `[section].field` is absent                |
-//! | `InvalidPackageName`    | `package.name` or a dependency key not kebab-case     |
+//! | `InvalidPackageName`    | `package.name` or a dependency key not kebab-case, or over 214 bytes |
 //! | `InvalidComponentName`  | an entry in `components.exports` not PascalCase       |
 //! | `InvalidKernelVersion`  | `kernel.version` is anything other than `"1"`         |
 //! | `InvalidSemverString`   | `package.version` or a dependency value not strict SemVer |
@@ -328,7 +328,10 @@ pub enum ManifestError {
     /// or `version` missing from `[package]`.
     MissingField { section: String, field: String },
     /// A package name (in `[package].name` or a key under `[dependencies]`)
-    /// did not match the kebab-case regex.
+    /// did not match the kebab-case regex, or is longer than
+    /// [`MAX_PACKAGE_NAME_BYTES`]. The payload is the whole name (at most
+    /// the pattern's 1 MiB input limit); the message prints a bounded
+    /// prefix of a name past the cap.
     InvalidPackageName(String),
     /// A component export name was not PascalCase.
     InvalidComponentName(String),
@@ -444,6 +447,17 @@ impl std::fmt::Display for ManifestError {
             Self::TomlSyntax(e) => write!(f, "TOML syntax error: {e}"),
             Self::MissingField { section, field } => {
                 write!(f, "missing required field [{section}].{field}")
+            }
+            Self::InvalidPackageName(n) if n.len() > MAX_PACKAGE_NAME_BYTES => {
+                // A name past the cap can be up to 1 MiB: print the first
+                // 64 characters (on a character boundary) and the length.
+                let prefix: String = n.chars().take(64).collect();
+                write!(
+                    f,
+                    "invalid package name `{prefix}…` ({} bytes; a package name is at most \
+                     {MAX_PACKAGE_NAME_BYTES} bytes)",
+                    n.len()
+                )
             }
             Self::InvalidPackageName(n) => {
                 write!(
@@ -678,6 +692,16 @@ use regex_engine::checked::{
     CheckedPattern, CompileError, CompileLimits, MatchError, MatchLimits, MatchMode,
 };
 use std::sync::OnceLock;
+
+/// The longest `[package].name` or `[dependencies]` key a manifest may
+/// hold, in bytes: npm's limit. The longest real Mosaic package name is 54.
+///
+/// The kebab-case pattern bounds a name's shape, not its length. The
+/// resolver writes a package's name into every qualified tag it inlines and
+/// every part it renames, so the name multiplies: a 60,000-character name
+/// under tens of thousands of nodes used 1.9 GB (#22373, UI34 §5.1.1).
+/// Bounding it here bounds every copy.
+pub const MAX_PACKAGE_NAME_BYTES: usize = 214;
 
 const MANIFEST_COMPILE_LIMITS: CompileLimits = CompileLimits {
     max_source_bytes: 256,
@@ -1050,7 +1074,11 @@ fn validate_package(raw: RawPackage) -> Result<PackageMeta, ManifestError> {
     let license = require(raw.license, "package", "license")?;
 
     // Structural checks.
-    if !manifest_pattern_matches(kebab_case_re()?, "kebab-case", &name, MANIFEST_MATCH_LIMITS)? {
+    // The length is checked after the shape, so a name past the pattern's
+    // input limit still reports that limit (`RegexMatchError`), as before.
+    if !manifest_pattern_matches(kebab_case_re()?, "kebab-case", &name, MANIFEST_MATCH_LIMITS)?
+        || name.len() > MAX_PACKAGE_NAME_BYTES
+    {
         return Err(ManifestError::InvalidPackageName(name));
     }
     // Strict SemVer, by the same parser a dependency's requirement is
@@ -1112,7 +1140,8 @@ fn validate_dependencies(
             "kebab-case",
             dep_name,
             MANIFEST_MATCH_LIMITS,
-        )? {
+        )? || dep_name.len() > MAX_PACKAGE_NAME_BYTES
+        {
             return Err(ManifestError::InvalidPackageName(dep_name.clone()));
         }
         match VersionReq::parse(requirement) {
@@ -2754,6 +2783,74 @@ handlers = [
 #[cfg(test)]
 mod checked_pattern_tests {
     use super::*;
+
+    #[test]
+    fn input_byte_limit_distinguishes_completion_from_exhaustion() {
+        let checked = compile_manifest_pattern(r"^[a-z]+$", "test-rule", MANIFEST_COMPILE_LIMITS)
+            .expect("test rule compiles");
+        let one_byte_limit = MatchLimits {
+            max_input_bytes: 1,
+            ..MANIFEST_MATCH_LIMITS
+        };
+
+        assert!(
+            manifest_pattern_matches(&checked, "test-rule", "a", one_byte_limit)
+                .expect("one byte at the input limit is matched")
+        );
+        assert!(
+            !manifest_pattern_matches(&checked, "test-rule", "!", one_byte_limit)
+                .expect("one byte at the input limit completes as a non-match")
+        );
+
+        for input in ["aa", "é"] {
+            assert!(
+                matches!(
+                    manifest_pattern_matches(&checked, "test-rule", input, one_byte_limit),
+                    Err(ManifestError::RegexMatchError {
+                        ref rule,
+                        resource: ManifestRegexMatchResource::InputBytes,
+                        ..
+                    }) if rule == "test-rule"
+                ),
+                "input over the byte limit must remain a typed error: {input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn parse_propagates_production_input_byte_exhaustion() {
+        let name = "a".repeat(MANIFEST_MATCH_LIMITS.max_input_bytes + 1);
+        let source = format!(
+            r#"
+[package]
+name = "{name}"
+version = "0.1.0"
+description = "probe"
+license = "MIT"
+
+[components]
+exports = ["Probe"]
+
+[dependencies]
+
+[kernel]
+version = "1"
+"#
+        );
+
+        let error = parse(&source).expect_err("the package name exceeds the production byte cap");
+        assert!(
+            matches!(
+                error,
+                ManifestError::RegexMatchError {
+                    ref rule,
+                    resource: ManifestRegexMatchResource::InputBytes,
+                    ..
+                } if rule == "kebab-case"
+            ),
+            "public parse must preserve kebab-case input exhaustion: {error}"
+        );
+    }
 
     #[test]
     fn checked_shape_patterns_accept_and_reject_the_same_examples() {

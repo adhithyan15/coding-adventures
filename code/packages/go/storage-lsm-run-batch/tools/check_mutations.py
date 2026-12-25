@@ -16,6 +16,14 @@ ENV.update({"GOWORK": "off", "GOTOOLCHAIN": "local", "GOPROXY": "off", "GOFLAGS"
 
 MUTATIONS = [
     {
+        "name": "retain-failed-admission-close-refusal",
+        "file": "batch.go",
+        "old": "if openReceipt.CloseAttempted && openReceipt.CloseError != nil {",
+        "new": "if false {",
+        "test": "TestExecuteRetainsFailedAdmissionCloseBeforeEarlierReaderSweep",
+        "witness": "cleanup=",
+    },
+    {
         "name": "abort-partial-output-after-source-error",
         "file": "batch.go",
         "old": "_ = writer.Abort()",

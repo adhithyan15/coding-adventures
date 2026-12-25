@@ -27,10 +27,30 @@ defmodule CodingAdventures.ChiefOfStaffChannelStore do
     metadata_error)
 
   defmodule ProfileError do
-    @moduledoc "One fail-closed D18P operation error with a stable portable code."
-    defexception [:code]
+    @moduledoc """
+    One fail-closed D18P operation error with a stable portable code.
+
+    `sequence`, `cause` and `release` are `nil` except for a
+    "reservation not released" report (D18P, "One-call append"): a one-call
+    append failed after reserving `sequence` and could not settle its own
+    reservation. `cause` is the failure of the commit, `release` is why the
+    reservation could not then be settled, and `code` is that of `cause`,
+    because that is what the operation failed with.
+
+    The channel may then still refuse appends with `pending_append`. Once
+    storage recovers, abandon the pending append explicitly. Whether the message
+    was stored may be unknown, so read `sequence` before publishing the same
+    payload again.
+    """
+    defexception [:code, :sequence, :cause, :release]
+
     @impl true
-    def message(%{code: code}), do: code
+    def message(%{code: code, sequence: nil}), do: code
+
+    # Both failures are named by code only, so no record contents leak.
+    def message(%{code: code, sequence: sequence, release: release}) do
+      "#{code}; the reservation at sequence #{sequence} was not released: #{release.code}"
+    end
   end
 
   defmodule OriginatorIdentity do

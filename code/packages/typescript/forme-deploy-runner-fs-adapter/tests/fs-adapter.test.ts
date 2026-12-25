@@ -15,74 +15,27 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, parse } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, it } from "@coding-adventures/test-bootstrap";
 import type { ContentStore } from "@coding-adventures/forme-deploy-runner-core";
-import {
-  FilesystemPublishError,
-  inspectFilesystemSite,
-  prepareFilesystemPublication,
-  publishFilesystemSite,
-} from "../src/index.js";
+import * as adapter from "../src/index.js";
+import type { FilesystemPublishOptions } from "../src/index.js";
+import { FilesystemPublishError } from "../src/index.js";
+import { createFaultingPort, emptyFaults, expect, failRemoveTree, failRename, itSkipIf } from "./support.js";
 
-const fsFaults = vi.hoisted(() => ({
-  rmNeedle: "",
-  rmRemaining: 0,
-  renameRules: [] as Array<{ readonly sourceNeedle: string; remaining: number }>,
-  afterRealpath: undefined as undefined | ((path: string) => Promise<boolean>),
-  beforeLstat: undefined as undefined | ((path: string) => Promise<boolean>),
-  afterLstat: undefined as undefined | ((path: string) => Promise<boolean>),
-}));
-
-vi.mock("node:fs/promises", async importOriginal => {
-  const actual = await importOriginal<typeof import("node:fs/promises")>();
-  return {
-    ...actual,
-    rm: async (...args: Parameters<typeof actual.rm>) => {
-      if (fsFaults.rmRemaining > 0 && String(args[0]).includes(fsFaults.rmNeedle)) {
-        fsFaults.rmRemaining -= 1;
-        throw Object.assign(new Error("injected rm failure"), { code: "EBUSY" });
-      }
-      return actual.rm(...args);
-    },
-    rename: async (...args: Parameters<typeof actual.rename>) => {
-      const rule = fsFaults.renameRules.find(candidate =>
-        candidate.remaining > 0 && String(args[0]).includes(candidate.sourceNeedle));
-      if (rule !== undefined) {
-        rule.remaining -= 1;
-        throw Object.assign(new Error("injected rename failure"), { code: "EBUSY" });
-      }
-      return actual.rename(...args);
-    },
-    realpath: async (...args: Parameters<typeof actual.realpath>) => {
-      const result = await actual.realpath(...args);
-      const callback = fsFaults.afterRealpath;
-      if (callback !== undefined && await callback(String(args[0]))) {
-        fsFaults.afterRealpath = undefined;
-      }
-      return result;
-    },
-    lstat: async (...args: Parameters<typeof actual.lstat>) => {
-      const path = String(args[0]);
-      const before = fsFaults.beforeLstat;
-      if (before !== undefined && await before(path)) fsFaults.beforeLstat = undefined;
-      const result = await actual.lstat(...args);
-      const after = fsFaults.afterLstat;
-      if (after !== undefined && await after(path)) fsFaults.afterLstat = undefined;
-      return result;
-    },
-  };
-});
+// Faults are injected by wrapping the real node port (see support.ts); the
+// publisher itself receives the port as an explicit `filesystem` option.
+const fsFaults = emptyFaults();
+const filesystem = createFaultingPort(fsFaults);
+type CaseOptions = Omit<FilesystemPublishOptions, "filesystem">;
+const publishFilesystemSite = (options: CaseOptions) => adapter.publishFilesystemSite({ filesystem, ...options });
+const inspectFilesystemSite = (options: CaseOptions) => adapter.inspectFilesystemSite({ filesystem, ...options });
+const prepareFilesystemPublication = (options: CaseOptions) => adapter.prepareFilesystemPublication({ filesystem, ...options });
 
 const encoder = new TextEncoder();
 const roots: string[] = [];
 
 afterEach(async () => {
-  fsFaults.rmNeedle = "";
-  fsFaults.rmRemaining = 0;
-  fsFaults.renameRules = [];
-  fsFaults.afterRealpath = undefined;
-  fsFaults.beforeLstat = undefined;
-  fsFaults.afterLstat = undefined;
+  fsFaults.rules = emptyFaults().rules;
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })));
 });
 
@@ -321,13 +274,13 @@ describe("publishFilesystemSite", () => {
     const controller = new AbortController();
     const files = { "index.html": "new" };
     let stageRootStats = 0;
-    fsFaults.afterLstat = async path => {
+    fsFaults.rules.push({ op: "lstat", after: async path => {
       if (!basename(path).includes("forme-stage-")) return false;
       stageRootStats += 1;
       if (stageRootStats < 6) return false;
       controller.abort("stop after final staged read");
       return true;
-    };
+    } });
 
     await expect(prepareFilesystemPublication({
       root,
@@ -342,14 +295,16 @@ describe("publishFilesystemSite", () => {
 
   it("preserves a content failure and still releases the lock when stage cleanup fails", async () => {
     const root = await temporarySite();
-    fsFaults.rmNeedle = ".forme-stage-";
-    fsFaults.rmRemaining = 1;
+    fsFaults.rules.push(failRemoveTree(".forme-stage-"));
 
     const failure = await publishFilesystemSite({
       root,
       manifest: manifest({ "index.html": "missing" }),
       contentStore: store({}),
-    }).catch(error => error as Error & { code?: string; secondaryErrors?: unknown[] });
+    }).then(
+      () => { throw new Error("expected the publication to reject"); },
+      error => error as Error & { code?: string; secondaryErrors?: unknown[] },
+    );
 
     expect(failure.code).toBe("CONTENT_MISSING");
     expect(failure.secondaryErrors).toHaveLength(1);
@@ -361,17 +316,17 @@ describe("publishFilesystemSite", () => {
     const root = await temporarySite();
     const old = { "index.html": "old" };
     await publishFilesystemSite({ root, manifest: manifest(old), contentStore: store(old) });
-    fsFaults.renameRules = [
-      { sourceNeedle: ".forme-stage-", remaining: 1 },
-      { sourceNeedle: ".forme-backup-", remaining: 1 },
-    ];
+    fsFaults.rules.push(failRename(".forme-stage-"), failRename(".forme-backup-"));
     const next = { "index.html": "new" };
 
     const failure = await publishFilesystemSite({
       root,
       manifest: manifest(next),
       contentStore: store(next),
-    }).catch(error => error as Error & { code?: string; secondaryErrors?: unknown[] });
+    }).then(
+      () => { throw new Error("expected the publication to reject"); },
+      error => error as Error & { code?: string; secondaryErrors?: unknown[] },
+    );
 
     expect(failure.code).toBe("COMMIT_FAILED");
     expect(failure.secondaryErrors?.some(error =>
@@ -459,11 +414,11 @@ describe("filesystem containment", () => {
     await mkdir(join(root, "nested"), { recursive: true });
     const disappearing = join(root, "nested", "vanish.txt");
     await writeFile(disappearing, "old");
-    fsFaults.beforeLstat = async path => {
+    fsFaults.rules.push({ op: "lstat", before: async path => {
       if (basename(path) !== "vanish.txt" || basename(dirname(path)) !== "nested") return false;
       await rm(disappearing, { force: true });
       return true;
-    };
+    } });
 
     await expect(publishFilesystemSite({ root, manifest: manifest({}), contentStore: store({}) }))
       .rejects.toMatchObject<Partial<FilesystemPublishError>>({ code: "TARGET_UNSAFE" });
@@ -472,7 +427,7 @@ describe("filesystem containment", () => {
     expect(await readdir(root)).toEqual(["nested"]);
   });
 
-  it.skipIf(process.platform === "win32")("rejects multiply linked target files", async () => {
+  itSkipIf(process.platform === "win32")("rejects multiply linked target files", async () => {
     const root = await temporarySite();
     const outside = join(dirname(root), "outside.txt");
     await mkdir(root);
@@ -564,7 +519,7 @@ describe("filesystem containment", () => {
     const next = { "index.html": "new" };
     const transaction = await prepareFilesystemPublication({ root, manifest: manifest(next), contentStore: store(next) });
     let replacementPath: string | undefined;
-    fsFaults.afterRealpath = async path => {
+    fsFaults.rules.push({ op: "realpath", after: async path => {
       if (basename(path) !== basename(root)) return false;
       const backupName = (await artifacts(root)).find(name => name.includes("forme-backup-"));
       if (backupName === undefined) return false;
@@ -573,7 +528,7 @@ describe("filesystem containment", () => {
       await mkdir(replacementPath);
       await writeFile(join(replacementPath, "sentinel.txt"), "replacement");
       return true;
-    };
+    } });
 
     await expect(transaction.commit())
       .rejects.toMatchObject<Partial<FilesystemPublishError>>({ code: "COMMIT_FAILED" });
@@ -729,8 +684,7 @@ describe("prepared filesystem transaction", () => {
     const next = { "new.txt": "new" };
     const transaction = await prepareFilesystemPublication({ root, manifest: manifest(next), contentStore: store(next) });
     await transaction.commit();
-    fsFaults.rmNeedle = ".forme-rollback-";
-    fsFaults.rmRemaining = 1;
+    fsFaults.rules.push(failRemoveTree(".forme-rollback-"));
 
     await expect(transaction.rollback())
       .rejects.toMatchObject<Partial<FilesystemPublishError>>({ code: "ROLLBACK_FAILED" });
@@ -752,7 +706,7 @@ describe("prepared filesystem transaction", () => {
     const transaction = await prepareFilesystemPublication({ root, manifest: manifest(next), contentStore: store(next) });
     await transaction.commit();
     let replacementPath: string | undefined;
-    fsFaults.afterRealpath = async path => {
+    fsFaults.rules.push({ op: "realpath", after: async path => {
       if (!path.endsWith("forme-lock")) return false;
       const rollbackName = (await artifacts(root)).find(name => name.includes("forme-rollback-"));
       if (rollbackName === undefined) return false;
@@ -761,7 +715,7 @@ describe("prepared filesystem transaction", () => {
       await mkdir(replacementPath);
       await writeFile(join(replacementPath, "sentinel.txt"), "replacement");
       return true;
-    };
+    } });
 
     await expect(transaction.rollback())
       .rejects.toMatchObject<Partial<FilesystemPublishError>>({ code: "ROLLBACK_FAILED" });
@@ -846,8 +800,7 @@ describe("prepared filesystem transaction", () => {
     const next = { "new.txt": "new" };
     const transaction = await prepareFilesystemPublication({ root, manifest: manifest(next), contentStore: store(next) });
     await transaction.commit();
-    fsFaults.rmNeedle = ".forme-backup-";
-    fsFaults.rmRemaining = 1;
+    fsFaults.rules.push(failRemoveTree(".forme-backup-"));
 
     await expect(transaction.finalize())
       .rejects.toMatchObject<Partial<FilesystemPublishError>>({ code: "CLEANUP_FAILED" });

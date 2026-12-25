@@ -1,0 +1,1 @@
+- Read-only supervisor checkpoint status inspection before draining.

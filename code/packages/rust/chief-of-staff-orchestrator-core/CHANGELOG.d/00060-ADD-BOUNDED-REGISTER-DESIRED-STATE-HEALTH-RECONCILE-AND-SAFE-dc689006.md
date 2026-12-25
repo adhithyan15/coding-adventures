@@ -1,0 +1,1 @@
+- Add bounded register, desired-state, health, reconcile, and safe-deregister APIs.

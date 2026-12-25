@@ -1,7 +1,7 @@
 /** NN40 supplies data, never executable mutations. The public native loader
  * owns every acceptance decision; valid controls catch an always-reject stub. */
 import { readFileSync } from "node:fs";
-import { expect, it } from "vitest";
+import { expect, it } from "@coding-adventures/test-bootstrap";
 import { DenseNetwork } from "../src/index.js";
 
 const corpus = JSON.parse(readFileSync(new URL(

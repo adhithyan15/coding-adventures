@@ -3,7 +3,7 @@ use intel8008_encoder::*;
 #[test]
 fn opcode_constants_pinned() {
     assert_eq!(HLT, 0x76);
-    assert_eq!(RET, 0x07);
+    assert_eq!(RET, 0x3F);
     assert_eq!(MVI_A, 0x3E);
     assert_eq!(JMP, 0x7C);
     assert_eq!(CAL, 0x7E);

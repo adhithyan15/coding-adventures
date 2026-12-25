@@ -112,11 +112,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n1' defined with type 'i64' but expected 'i1'",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -125,11 +121,7 @@
           "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I32, found I64",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -159,11 +151,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n1' defined with type 'i64' but expected 'i1'",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -172,11 +160,7 @@
           "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I32, found I64",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -275,62 +259,32 @@
     "audit-bool-eq": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -344,60 +298,29 @@
     "audit-bool-false-in-if": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -447,62 +370,32 @@
     "audit-bool-let-false-param": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -588,62 +481,32 @@
     "audit-bool-ne": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -670,60 +533,29 @@
     "audit-bool-not-not": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -737,62 +569,32 @@
     "audit-bool-param-and": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -806,62 +608,32 @@
     "audit-bool-param-not": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -875,62 +647,32 @@
     "audit-bool-param-not-true": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -944,62 +686,32 @@
     "audit-bool-param-or": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -1029,11 +741,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n2' defined with type 'i64' but expected 'i1'",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -1042,11 +750,7 @@
           "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I32, found I64",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -1089,11 +793,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n0' defined with type 'i64' but expected 'i1'",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -1102,11 +802,7 @@
           "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I32, found I64",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -1120,62 +816,32 @@
     "audit-bool-ret-false-if": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -1205,11 +871,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n1' defined with type 'i64' but expected 'i1'",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -1218,11 +880,7 @@
           "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I32, found I64",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -1252,11 +910,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n1' defined with type 'i64' but expected 'i1'",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -1265,11 +919,7 @@
           "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I32, found I64",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -1283,62 +933,32 @@
     "audit-bool-ret-true-if": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -1352,62 +972,32 @@
     "audit-bool-shortcircuit-call": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "interpreted",
+          "detail": "0/2 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -1423,62 +1013,32 @@
     "audit-bool-shortcircuit-call-or": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "interpreted",
+          "detail": "0/2 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -1510,11 +1070,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n1' defined with type 'i1' but expected 'i64'",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -1523,11 +1079,7 @@
           "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I64, found I32",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -1543,64 +1095,43 @@
     "audit-bool-static-assign": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "detail": "stage clr-load: System.InvalidProgramException",
           "issues": [
-            "#21476",
-            "#21479"
+            "#21476"
           ]
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "interpreted",
+          "detail": "0/2 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "detail": "stage llvm-clang: <path> error: instructions returning void cannot have a name",
           "issues": [
-            "#21476",
-            "#21478",
-            "#21479"
+            "#21476"
           ]
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "detail": "stage wasm-validate: ValidationError: StackUnderflow: not enough operands",
           "issues": [
-            "#21476",
-            "#21478",
-            "#21479"
+            "#21476"
           ]
         }
       },
@@ -2991,62 +2522,32 @@
     "audit-fn-mixed-type-args": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -5310,10 +4811,7 @@
     "audit-prec-add-and-mixed": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21520"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -5368,11 +4866,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -5395,10 +4889,7 @@
     "audit-prec-nibble-extract-noparen-mixed": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21520"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -5424,11 +4915,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -5451,10 +4938,7 @@
     "audit-prec-shr-add-mixed": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21520"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -6347,11 +5831,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -6681,11 +6161,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n0' defined with type 'i64' but expected 'i1'",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -6694,11 +6170,7 @@
           "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I32, found I64",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -8100,11 +7572,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -8352,11 +7820,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -12456,11 +11920,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -12499,11 +11959,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -12542,11 +11998,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -12585,11 +12037,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -12628,11 +12076,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -12671,11 +12115,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -13937,11 +13377,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -13980,11 +13416,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -14023,11 +13455,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -14066,11 +13494,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -14109,11 +13533,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -14152,11 +13572,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -14546,11 +13962,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -15603,11 +15015,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -15646,11 +15054,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -15689,11 +15093,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n0' defined with type 'i64' but expected 'i1'",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -15702,11 +15102,7 @@
           "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I32, found I64",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -15736,11 +15132,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n0' defined with type 'i64' but expected 'i1'",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -15749,11 +15141,7 @@
           "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I32, found I64",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -15788,10 +15176,9 @@
         },
         "llvm": {
           "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n2' defined with type 'i64' but expected 'i1'",
+          "detail": "stage llvm-clang: <path> error: instructions returning void cannot have a name",
           "issues": [
-            "#21476",
-            "#21478"
+            "#21476"
           ]
         },
         "native": {
@@ -15802,10 +15189,9 @@
         },
         "wasm": {
           "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I64, found I32",
+          "detail": "stage wasm-validate: ValidationError: StackUnderflow: not enough operands",
           "issues": [
-            "#21476",
-            "#21478"
+            "#21476"
           ]
         }
       },
@@ -15858,62 +15244,29 @@
     "issue21479-bool-let-true": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -15927,60 +15280,29 @@
     "issue21479-bool-true-literal": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -16091,6 +15413,2014 @@
       "family": "entry",
       "kind": "run",
       "origin": "reproducer for #21480"
+    },
+    "n17-arg-side-effect": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "interpreted",
+          "detail": "0/2 reached functions ran compiled (0 cached)",
+          "issues": [
+            "#21482"
+          ]
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "pass"
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 16,
+        "statics": {
+          "n": 2
+        }
+      },
+      "family": "conversions",
+      "kind": "run",
+      "origin": "NIB00 0.3.0 N17 (14a) the argument's side effect happens once, before the conversion"
+    },
+    "n17-argtype-digit-u4": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E08-arg-type"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) digit of a u4 variable"
+    },
+    "n17-argtype-digit-u8": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E08-arg-type"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) digit of a u8 variable"
+    },
+    "n17-argtype-hi-u4": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E08-arg-type"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) hi of a u4 variable"
+    },
+    "n17-argtype-lo-bcd": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E08-arg-type"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) lo of a bcd variable"
+    },
+    "n17-argtype-lo-comparison": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E08-arg-type"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) lo of a comparison (a bool)"
+    },
+    "n17-argtype-lo-u4": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E08-arg-type"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) lo of a u4 variable"
+    },
+    "n17-argtype-nested-digit-lo": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E08-arg-type"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) digit(lo(1)): u4 where bcd is wanted"
+    },
+    "n17-argtype-nested-lo-lo": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E08-arg-type"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) lo(lo(1)): the inner call is a u4, the outer wants a u8"
+    },
+    "n17-argtype-nested-widen-widen": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E08-arg-type"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) widen(widen(1)): the inner call is a u8, the outer wants a u4"
+    },
+    "n17-argtype-widen-bcd": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E08-arg-type"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) widen of a bcd variable"
+    },
+    "n17-argtype-widen-u8": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E08-arg-type"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) widen of a u8 variable"
+    },
+    "n17-arity-digit-none": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E07-arity"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) digit with no argument"
+    },
+    "n17-arity-hi-none": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E07-arity"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) hi with no argument"
+    },
+    "n17-arity-lo-none": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E07-arity"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) lo with no argument"
+    },
+    "n17-arity-lo-two": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E07-arity"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) lo with two arguments"
+    },
+    "n17-arity-widen-none": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E07-arity"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) widen with no argument"
+    },
+    "n17-arity-widen-two": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E07-arity"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) widen with two arguments"
+    },
+    "n17-bcd-roundtrip": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
+          "issues": [
+            "#21482"
+          ]
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "pass"
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 16,
+        "statics": {
+          "a": 7,
+          "b": 9
+        }
+      },
+      "family": "conversions",
+      "kind": "run",
+      "origin": "NIB00 0.3.0 N17 (14a) a bcd local and a bcd call result converted with digit"
+    },
+    "n17-clash-const-hi": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E11-duplicate-global"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) a const named hi"
+    },
+    "n17-clash-fn-after-main": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E11-duplicate-global"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) a fn named lo declared after main"
+    },
+    "n17-clash-fn-digit": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E11-duplicate-global"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) a fn named digit"
+    },
+    "n17-clash-fn-hi": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E11-duplicate-global"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) a fn named hi"
+    },
+    "n17-clash-fn-lo": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E11-duplicate-global"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) a fn named lo"
+    },
+    "n17-clash-fn-widen": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E11-duplicate-global"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) a fn named widen"
+    },
+    "n17-clash-for-digit": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E12-duplicate-local"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) a for variable named digit"
+    },
+    "n17-clash-let-hi": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E12-duplicate-local"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) a let named hi"
+    },
+    "n17-clash-let-nested-widen": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E12-duplicate-local"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) a nested-block let named widen"
+    },
+    "n17-clash-param-lo": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E12-duplicate-local"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) a parameter named lo"
+    },
+    "n17-clash-static-digit": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E11-duplicate-global"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) a static named digit"
+    },
+    "n17-const-init-lo": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E24-nonconst-init"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) a built-in call is never a constant expression (const)"
+    },
+    "n17-digit-fn": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
+          "issues": [
+            "#21482"
+          ]
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "pass"
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 9,
+        "statics": {
+          "a": 0,
+          "b": 1,
+          "c": 9,
+          "d": 5,
+          "e": 8,
+          "f": 2
+        }
+      },
+      "family": "conversions",
+      "kind": "run",
+      "origin": "NIB00 0.3.0 N17 (14a) digit of a bcd parameter, called from main"
+    },
+    "n17-digit-lit": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
+          "issues": [
+            "#21482"
+          ]
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "pass"
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 9,
+        "statics": {
+          "a": 0,
+          "b": 1,
+          "c": 9,
+          "d": 5,
+          "e": 8,
+          "f": 2
+        }
+      },
+      "family": "conversions",
+      "kind": "run",
+      "origin": "NIB00 0.3.0 N17 (14a) digit on literal arguments at the boundaries (0, 1, 9)"
+    },
+    "n17-digit-of-bcd-sum": {
+      "cells": {
+        "beam": {
+          "class": "wrong-result",
+          "detail": "r: want 8, got 18; a static of block 0 differs from the oracle",
+          "issues": [
+            "#21473"
+          ]
+        },
+        "clr": {
+          "class": "wrong-result",
+          "detail": "r: want 8, got 18; a static of block 0 differs from the oracle",
+          "issues": [
+            "#21473"
+          ]
+        },
+        "jit": {
+          "class": "wrong-result",
+          "detail": "r: want 8, got 18; a static of block 0 differs from the oracle",
+          "issues": [
+            "#21473"
+          ]
+        },
+        "jvm": {
+          "class": "wrong-result",
+          "detail": "r: want 8, got 18; a static of block 0 differs from the oracle",
+          "issues": [
+            "#21473"
+          ]
+        },
+        "llvm": {
+          "class": "wrong-result",
+          "detail": "r: want 8, got 18; a static of block 0 differs from the oracle",
+          "issues": [
+            "#21473"
+          ]
+        },
+        "native": {
+          "class": "wrong-result",
+          "detail": "r: want 8, got 18; a static of block 0 differs from the oracle",
+          "issues": [
+            "#21473"
+          ]
+        },
+        "vm": {
+          "class": "wrong-result",
+          "detail": "r: want 8, got 18; a static of block 0 differs from the oracle",
+          "issues": [
+            "#21473"
+          ]
+        },
+        "wasm": {
+          "class": "wrong-result",
+          "detail": "r: want 8, got 18; a static of block 0 differs from the oracle",
+          "issues": [
+            "#21473"
+          ]
+        }
+      },
+      "expect": {
+        "r": 8,
+        "statics": {
+          "a": 8,
+          "b": 9
+        }
+      },
+      "family": "conversions",
+      "kind": "run",
+      "origin": "NIB00 0.3.0 N17 (14a) digit of a bcd sum: oracle decimal-wraps/saturates (8 and 9); the backends do not adjust bcd +/+? (#21473), so digit inherits that defect"
+    },
+    "n17-digit-var": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
+          "issues": [
+            "#21482"
+          ]
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "pass"
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 9,
+        "statics": {
+          "a": 0,
+          "b": 1,
+          "c": 9,
+          "d": 5,
+          "e": 8,
+          "f": 2
+        }
+      },
+      "family": "conversions",
+      "kind": "run",
+      "origin": "NIB00 0.3.0 N17 (14a) digit on bcd variables"
+    },
+    "n17-e28-assignment": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E28-mixed-precedence"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14b) in an assignment"
+    },
+    "n17-e28-builtin-argument": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E28-mixed-precedence"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14b) inside the argument of a built-in"
+    },
+    "n17-e28-condition": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E28-mixed-precedence"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14b) in an if condition"
+    },
+    "n17-e28-const": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E28-mixed-precedence"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14b) in a const initialiser"
+    },
+    "n17-e28-double-parens": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E28-mixed-precedence"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14b) redundant parentheses around the whole mix"
+    },
+    "n17-e28-for-bound": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E28-mixed-precedence"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14b) in a for bound"
+    },
+    "n17-e28-inner-parens": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E28-mixed-precedence"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14b) the mix is inside parentheses"
+    },
+    "n17-e28-lit-only": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E28-mixed-precedence"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14b) a literal-only mix"
+    },
+    "n17-e28-long-left": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E28-mixed-precedence"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14b) the mix is the last operand of a long chain"
+    },
+    "n17-e28-nested-parens-deep": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E28-mixed-precedence"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14b) four levels of parentheses around the mix"
+    },
+    "n17-e28-other-function": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E28-mixed-precedence"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14b) in a function main never calls"
+    },
+    "n17-e28-outer-parens": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E28-mixed-precedence"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14b) parentheses around the whole mix do not cancel it"
+    },
+    "n17-e28-parens-left-chain": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E28-mixed-precedence"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14b) a parenthesised first operand does not hide the later mix"
+    },
+    "n17-e28-parenthesised": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
+          "issues": [
+            "#21482"
+          ]
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "pass"
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 3,
+        "statics": {
+          "a": 3,
+          "b": 3,
+          "c": 4,
+          "d": 32,
+          "e": 0,
+          "f": 3
+        }
+      },
+      "family": "parens-precedence",
+      "kind": "run",
+      "origin": "NIB00 0.3.0 N17 (14b) every mix is accepted once parenthesised, in both operand positions, redundantly too"
+    },
+    "n17-e28-return": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E28-mixed-precedence"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14b) in a return"
+    },
+    "n17-e28-same-level": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
+          "issues": [
+            "#21482"
+          ]
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "pass"
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 8,
+        "statics": {
+          "a": 0,
+          "b": 6,
+          "c": 3,
+          "d": 0,
+          "e": 8,
+          "f": 2
+        }
+      },
+      "family": "parens-precedence",
+      "kind": "run",
+      "origin": "NIB00 0.3.0 N17 (14b) same-level chains are accepted: a + b - c, a +% b +? c, a & b | c, a | b ^ c, a << 1 << 2"
+    },
+    "n17-e28-sat-shl": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E28-mixed-precedence"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14b) shift operand of +?"
+    },
+    "n17-e28-shr-add": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E28-mixed-precedence"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14b) shift operand of +"
+    },
+    "n17-e28-static": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E28-mixed-precedence"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14b) in a static initialiser"
+    },
+    "n17-e28-sub-or": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E28-mixed-precedence"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14b) additive operand of |"
+    },
+    "n17-e28-unary-and-compare": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
+          "issues": [
+            "#21482"
+          ]
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "pass"
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 2,
+        "statics": {
+          "a": 2,
+          "b": 254,
+          "c": 0
+        }
+      },
+      "family": "parens-precedence",
+      "kind": "run",
+      "origin": "NIB00 0.3.0 N17 (14b) ~ is not a binary level, and `<` separates the additive and bitwise levels: accepted"
+    },
+    "n17-e28-unary-between": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E28-mixed-precedence"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14b) a unary operand does not hide the mix"
+    },
+    "n17-e28-unary-shift": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E28-mixed-precedence"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14b) a unary operand inside the bitwise operand of <<"
+    },
+    "n17-e28-user-argument": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E28-mixed-precedence"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14b) inside the argument of a user function"
+    },
+    "n17-e28-wrap-xor": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E28-mixed-precedence"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14b) additive operand of ^"
+    },
+    "n17-e28-xor-shr": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E28-mixed-precedence"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14b) shift operand of ^"
+    },
+    "n17-every-byte": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
+          "issues": [
+            "#21482"
+          ]
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "pass"
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 113,
+        "statics": {
+          "s": 113,
+          "t": 113
+        }
+      },
+      "family": "conversions",
+      "kind": "run",
+      "origin": "NIB00 0.3.0 N17 (14a) every byte 0..254 through lo and hi, summed mod 256"
+    },
+    "n17-for-bound-lo": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E18-for-bound-nonconst"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) a built-in call is not a constant for bound"
+    },
+    "n17-hi-fn": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "interpreted",
+          "detail": "0/2 reached functions ran compiled (0 cached)",
+          "issues": [
+            "#21482"
+          ]
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "pass"
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 15,
+        "statics": {
+          "a": 15,
+          "b": 15,
+          "c": 0,
+          "d": 0,
+          "e": 1,
+          "f": 10
+        }
+      },
+      "family": "conversions",
+      "kind": "run",
+      "origin": "NIB00 0.3.0 N17 (14a) hi of a parameter, called from main"
+    },
+    "n17-hi-lit": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
+          "issues": [
+            "#21482"
+          ]
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "pass"
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 15,
+        "statics": {
+          "a": 15,
+          "b": 15,
+          "c": 0,
+          "d": 0,
+          "e": 1,
+          "f": 10
+        }
+      },
+      "family": "conversions",
+      "kind": "run",
+      "origin": "NIB00 0.3.0 N17 (14a) hi on literal arguments at the boundaries (255, 0xF0, 0, 15, 16, 0xAB)"
+    },
+    "n17-hi-var": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
+          "issues": [
+            "#21482"
+          ]
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "pass"
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 15,
+        "statics": {
+          "a": 15,
+          "b": 15,
+          "c": 0,
+          "d": 0,
+          "e": 1,
+          "f": 10
+        }
+      },
+      "family": "conversions",
+      "kind": "run",
+      "origin": "NIB00 0.3.0 N17 (14a) hi on variable arguments at the boundaries"
+    },
+    "n17-in-condition": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
+          "issues": [
+            "#21482"
+          ]
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "pass"
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 2,
+        "statics": {
+          "a": 1,
+          "b": 1
+        }
+      },
+      "family": "conversions",
+      "kind": "run",
+      "origin": "NIB00 0.3.0 N17 (14a) built-ins as operands of comparisons and &&"
+    },
+    "n17-in-expression": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
+          "issues": [
+            "#21482"
+          ]
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "pass"
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 24,
+        "statics": {
+          "a": 20,
+          "b": 4,
+          "c": 4,
+          "d": 15
+        }
+      },
+      "family": "conversions",
+      "kind": "run",
+      "origin": "NIB00 0.3.0 N17 (14a) built-ins as operands of <<, &, +, ~ and +?"
+    },
+    "n17-in-loop": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
+          "issues": [
+            "#21482"
+          ]
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "pass"
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 4,
+        "statics": {
+          "acc": 4
+        }
+      },
+      "family": "conversions",
+      "kind": "run",
+      "origin": "NIB00 0.3.0 N17 (14a) hi(i) is 0 for 0..16 and 1 for 16..20: 4 in total"
+    },
+    "n17-lo-fn": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "interpreted",
+          "detail": "0/2 reached functions ran compiled (0 cached)",
+          "issues": [
+            "#21482"
+          ]
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "pass"
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 15,
+        "statics": {
+          "a": 15,
+          "b": 0,
+          "c": 0,
+          "d": 15,
+          "e": 0,
+          "f": 11
+        }
+      },
+      "family": "conversions",
+      "kind": "run",
+      "origin": "NIB00 0.3.0 N17 (14a) lo of a parameter, called from main"
+    },
+    "n17-lo-lit": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
+          "issues": [
+            "#21482"
+          ]
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "pass"
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 15,
+        "statics": {
+          "a": 15,
+          "b": 0,
+          "c": 0,
+          "d": 15,
+          "e": 0,
+          "f": 11
+        }
+      },
+      "family": "conversions",
+      "kind": "run",
+      "origin": "NIB00 0.3.0 N17 (14a) lo on literal arguments at the boundaries (255, 0xF0, 0, 15, 16, 0xAB)"
+    },
+    "n17-lo-var": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
+          "issues": [
+            "#21482"
+          ]
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "pass"
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 15,
+        "statics": {
+          "a": 15,
+          "b": 0,
+          "c": 0,
+          "d": 15,
+          "e": 0,
+          "f": 11
+        }
+      },
+      "family": "conversions",
+      "kind": "run",
+      "origin": "NIB00 0.3.0 N17 (14a) lo on variable arguments at the boundaries"
+    },
+    "n17-nested": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
+          "issues": [
+            "#21482"
+          ]
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "pass"
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 41,
+        "statics": {
+          "a": 10,
+          "b": 21,
+          "c": 10,
+          "d": 15
+        }
+      },
+      "family": "conversions",
+      "kind": "run",
+      "origin": "NIB00 0.3.0 N17 (14a) built-ins nested in each other and combined with +"
+    },
+    "n17-not-a-call-edge": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "interpreted",
+          "detail": "0/3 reached functions ran compiled (0 cached)",
+          "issues": [
+            "#21482"
+          ]
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "pass"
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 2,
+        "statics": {}
+      },
+      "family": "conversions",
+      "kind": "run",
+      "origin": "NIB00 0.3.0 N17 (14a) built-ins are not call-graph edges: main -> f -> g is still depth 2"
+    },
+    "n17-range-digit-10": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E01-literal-range"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) digit(10): 10 does not fit bcd"
+    },
+    "n17-range-hi-256": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E01-literal-range"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) hi(256): 256 does not fit u8"
+    },
+    "n17-range-lo-300": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E01-literal-range"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) lo(300): 300 does not fit u8"
+    },
+    "n17-range-widen-16": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E01-literal-range"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) widen(16): 16 does not fit u4"
+    },
+    "n17-reassemble": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
+          "issues": [
+            "#21482"
+          ]
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "pass"
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 171,
+        "statics": {
+          "a": 171,
+          "b": 92
+        }
+      },
+      "family": "conversions",
+      "kind": "run",
+      "origin": "NIB00 0.3.0 N17 (14a) (widen(hi(x)) << 4) | widen(lo(x)) is x again"
+    },
+    "n17-result-digit-as-bcd": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E02-type-mismatch"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) digit gives u4, not bcd"
+    },
+    "n17-result-lo-as-u8": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E02-type-mismatch"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) lo gives u4, not u8"
+    },
+    "n17-result-widen-as-u4": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E02-type-mismatch"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) widen gives u8, not u4"
+    },
+    "n17-static-init-digit": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E24-nonconst-init"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) a built-in call is never a constant expression (static)"
+    },
+    "n17-value-assign-lo": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E09-unknown-name"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) the name lo as an assignment target"
+    },
+    "n17-value-widen": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E09-unknown-name"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) the name widen used as a value"
+    },
+    "n17-void-arg": {
+      "cells": {
+        "frontend": {
+          "class": "refused-ok"
+        }
+      },
+      "expect": {
+        "refusal": "nib.E23-void-value"
+      },
+      "family": "refusal",
+      "kind": "refuse",
+      "origin": "NIB00 0.3.0 N17 (14a) a void call as the argument of lo"
+    },
+    "n17-widen-fn": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
+          "issues": [
+            "#21482"
+          ]
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "pass"
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 15,
+        "statics": {
+          "a": 0,
+          "b": 1,
+          "c": 9,
+          "d": 15,
+          "e": 8,
+          "f": 7
+        }
+      },
+      "family": "conversions",
+      "kind": "run",
+      "origin": "NIB00 0.3.0 N17 (14a) widen of a u4 parameter, called from main"
+    },
+    "n17-widen-lit": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
+          "issues": [
+            "#21482"
+          ]
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "pass"
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 15,
+        "statics": {
+          "a": 0,
+          "b": 1,
+          "c": 9,
+          "d": 15,
+          "e": 8,
+          "f": 7
+        }
+      },
+      "family": "conversions",
+      "kind": "run",
+      "origin": "NIB00 0.3.0 N17 (14a) widen on literal arguments at the boundaries (0, 1, 9, 15)"
+    },
+    "n17-widen-no-sign-extension": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
+          "issues": [
+            "#21482"
+          ]
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "pass"
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 15,
+        "statics": {
+          "a": 15,
+          "b": 0
+        }
+      },
+      "family": "conversions",
+      "kind": "run",
+      "origin": "NIB00 0.3.0 N17 (14a) widen(15) is 15, never 255 or -1; widen(15 +% 1) is 0"
+    },
+    "n17-widen-var": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
+          "issues": [
+            "#21482"
+          ]
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "pass"
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 15,
+        "statics": {
+          "a": 0,
+          "b": 1,
+          "c": 9,
+          "d": 15,
+          "e": 8,
+          "f": 7
+        }
+      },
+      "family": "conversions",
+      "kind": "run",
+      "origin": "NIB00 0.3.0 N17 (14a) widen on u4 variables"
     },
     "spec-accepted-boundaries-01": {
       "cells": {
@@ -16369,11 +17699,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -16846,10 +18172,10 @@
           ]
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n1' defined with type 'i64' but expected 'i1'",
+          "class": "wrong-result",
+          "detail": "r: want 1, got 0",
           "issues": [
-            "#21478"
+            "#21473"
           ]
         },
         "native": {
@@ -16867,10 +18193,10 @@
           ]
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I32, found I64",
+          "class": "wrong-result",
+          "detail": "r: want 1, got 0",
           "issues": [
-            "#21478"
+            "#21473"
           ]
         }
       },
@@ -16901,11 +18227,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -17131,10 +18453,10 @@
           ]
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n1' defined with type 'i64' but expected 'i1'",
+          "class": "wrong-result",
+          "detail": "r: want 1, got 0",
           "issues": [
-            "#21478"
+            "#21473"
           ]
         },
         "native": {
@@ -17152,10 +18474,10 @@
           ]
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I32, found I64",
+          "class": "wrong-result",
+          "detail": "r: want 1, got 0",
           "issues": [
-            "#21478"
+            "#21473"
           ]
         }
       },
@@ -17429,59 +18751,35 @@
       "cells": {
         "beam": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "detail": "stage beam-emit: BeamBackendError(\"UnsupportedOp { function: <path> op: <path> many distinct variables (>25...",
           "issues": [
-            "#21479"
+            "#21505"
           ]
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "interpreted",
+          "detail": "0/1 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -17563,59 +18861,32 @@
       "cells": {
         "beam": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "detail": "stage beam-emit: BeamBackendError(\"UnsupportedOp { function: <path> op: <path> many distinct variables (>25... (static observer variant only)",
           "issues": [
-            "#21479"
+            "#21505"
           ]
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -17630,58 +18901,58 @@
       "cells": {
         "beam": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:1: input nests deeper than... (static observer variant only)",
           "issues": [
-            "#21479"
+            "#21507"
           ]
         },
         "clr": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:1: input nests deeper than... (static observer variant only)",
           "issues": [
-            "#21479"
+            "#21507"
           ]
         },
         "jit": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:1: input nests deeper than... (static observer variant only)",
           "issues": [
-            "#21479"
+            "#21507"
           ]
         },
         "jvm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:1: input nests deeper than... (static observer variant only)",
           "issues": [
-            "#21479"
+            "#21507"
           ]
         },
         "llvm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:1: input nests deeper than... (static observer variant only)",
           "issues": [
-            "#21479"
+            "#21507"
           ]
         },
         "native": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:1: input nests deeper than... (static observer variant only)",
           "issues": [
-            "#21479"
+            "#21507"
           ]
         },
         "vm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:1: input nests deeper than... (static observer variant only)",
           "issues": [
-            "#21479"
+            "#21507"
           ]
         },
         "wasm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:1: input nests deeper than... (static observer variant only)",
           "issues": [
-            "#21479"
+            "#21507"
           ]
         }
       },
@@ -18081,11 +19352,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -18633,62 +19900,29 @@
     "spec-n11-results-03": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -19479,11 +20713,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -19519,11 +20749,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -19559,11 +20785,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -19599,11 +20821,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -19639,11 +20857,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -19679,11 +20893,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -19745,62 +20955,36 @@
     "spec-n5-comparisons-and-logic-01": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "detail": "stage llvm-clang: <path> error: '%_n13' defined with type 'i64' but expected 'i1'",
           "issues": [
-            "#21478",
-            "#21479"
+            "#22212"
           ]
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -19814,62 +20998,33 @@
     "spec-n5-comparisons-and-logic-02": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "detail": "stage llvm-clang: <path> error: '%__ld4' defined with type 'i64' but expected 'i1'",
           "issues": [
-            "#21478",
-            "#21479"
+            "#22212"
           ]
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -19883,62 +21038,29 @@
     "spec-n5-comparisons-and-logic-03": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -19952,62 +21074,32 @@
     "spec-n5-short-circuit-01": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "interpreted",
+          "detail": "0/2 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -20023,62 +21115,32 @@
     "spec-n5-short-circuit-02": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "interpreted",
+          "detail": "0/2 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -20094,62 +21156,32 @@
     "spec-n5-short-circuit-03": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "interpreted",
+          "detail": "0/2 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -20165,62 +21197,32 @@
     "spec-n5-short-circuit-04": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "class": "interpreted",
+          "detail": "0/2 reached functions ran compiled (0 cached)",
           "issues": [
-            "#21479"
+            "#21482"
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21478",
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -20620,10 +21622,7 @@
     "spec-n6-precedence-01-mixed": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21520"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -20672,10 +21671,7 @@
     "spec-n6-precedence-02-mixed": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21520"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -20701,11 +21697,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -20728,10 +21720,7 @@
     "spec-n6-precedence-03-mixed": {
       "cells": {
         "frontend": {
-          "class": "accepted-but-should-refuse",
-          "issues": [
-            "#21520"
-          ]
+          "class": "refused-ok"
         }
       },
       "expect": {
@@ -20829,11 +21818,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-emit: LlvmBackendError(\"validation <path> UnsupportedOp: function <path> op <path> not in LLVM b...",
-          "issues": [
-            "#21477"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -20892,59 +21877,36 @@
     "spec-n6-precedence-08": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "detail": "stage llvm-clang: <path> error: '%_n8' defined with type 'i64' but expected 'i1'",
           "issues": [
-            "#21479"
+            "#22212"
           ]
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
           "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
+          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I64, found I32",
           "issues": [
-            "#21479"
+            "#22212"
           ]
         }
       },
@@ -20959,60 +21921,29 @@
     "spec-n6-precedence-09": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -21026,60 +21957,29 @@
     "spec-n6-precedence-10": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "jit": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "native": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "vm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
-          "issues": [
-            "#21479"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -21468,10 +22368,10 @@
           ]
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n12' defined with type 'i1' but expected 'i64' (static observer variant only)",
+          "class": "wrong-result",
+          "detail": "static c differs from the oracle",
           "issues": [
-            "#21478"
+            "#21473"
           ]
         },
         "native": {
@@ -21489,10 +22389,10 @@
           ]
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I64, found I32",
+          "class": "wrong-result",
+          "detail": "static c differs from the oracle",
           "issues": [
-            "#21478"
+            "#21473"
           ]
         }
       },

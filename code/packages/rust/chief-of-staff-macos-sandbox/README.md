@@ -58,7 +58,8 @@ until the spawn.
 
 - exec of the agent's own path;
 - reading and mapping the agent and the system libraries;
-- `/dev/null`, `/dev/urandom` and `/dev/random`;
+- `/dev/null`, `/dev/urandom` and `/dev/random` (randomness and the clock are
+  ambient: every agent has them, declared or not, D18S S-P1a);
 - metadata of any path, and a fixed list of `hw.*` and `kern.*` sysctls
   (not `kern.proc*`, which would expose other processes);
 - signals and process info for itself only;

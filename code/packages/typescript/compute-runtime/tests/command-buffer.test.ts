@@ -2,7 +2,7 @@
  * Tests for CommandBuffer -- recording and state transitions.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { limm, halt } from "@coding-adventures/gpu-core";
 import {
   RuntimeInstance,

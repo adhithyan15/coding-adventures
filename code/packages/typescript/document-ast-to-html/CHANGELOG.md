@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Migrate test suite from `vitest` / `@vitest/coverage-v8` to `@coding-adventures/test-bootstrap` and native `node --test --experimental-transform-types --experimental-test-coverage` (80% line threshold) with `tests/resolve-ts.mjs`; BUILD and BUILD_windows install and build test-bootstrap first, then run `npm run build` and `npm test`. Test count unchanged (53).
 - **Security:** Fixed CodeQL `js/double-escaping` alerts (`#1887`–`#1888`) in
   `tests/fenced-block.test.ts` by replacing chained `.replaceAll(...)` HTML
   entity decoding with single-pass `decodeSyntaxSpanText` lookup decoding, and

@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-25 (patched vite pin, GHSA-p4f5-76q4-ffq7)
+
+- Emitted projects pin `vite` 7.3.8 instead of 7.3.7. GHSA-p4f5-76q4-ffq7
+  (critical) allows remote code execution through a Vite dev server that is
+  exposed to the network; 7.3.8 is the patched release on the 7.x line. Its
+  dependency list is identical to 7.3.7's.
+
+## 2026-12-25 (patched jsdom pin)
+
+- Emitted projects pin `jsdom` 31.3.0 instead of 25.0.1. jsdom 25 resolves
+  `parse5` 7.x, affected by GHSA-wp8c-jm64-5g84; jsdom 31.3.0 brings 8.1.1.
+- Emitted `engines.node` moves from `>=20.19.0` to
+  `^22.22.2 || ^24.15.0 || >=26.0.0`, the range jsdom 31 supports.
+
 ## 2026-10-24 (patched vite and vitest pins)
 
 - **Emitted projects pin `vite` 7.3.7 and `vitest` 4.1.12.** `EmitOptions::default().pinned_vite` moves from 7.3.6, which GHSA-587h-7wmj-h5pm, GHSA-698v-4r3x-3vcv, GHSA-r825-w8mm-5pxw, GHSA-rq7h-c2jc-7f22 and GHSA-9jrq-w75r-8gcw cover (fixed in 7.3.7). The project `package.json` moves `vitest` from 3.2.7 to 4.1.12: vitest 3.x pulls `@vitest/mocker` 3.x, and GHSA-82fw-gwwq-j7x9 / GHSA-qxg6-89mg-rqv8 have no fix in that line. The `vitest run --environment jsdom` script is unchanged; vitest 4 accepts vite `^6 || ^7 || ^8`.

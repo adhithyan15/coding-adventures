@@ -104,6 +104,13 @@ type GrammarParser struct {
 	// postParseHooks holds functions that transform the AST after parsing.
 	// Multiple hooks compose left-to-right.
 	postParseHooks []PostParseHook
+
+	// F12 (relex.go): a parser built with NewGrammarParserWithLexer reads its
+	// tokens from lazy, once; lazyRan records that it did, and stats the
+	// accounting of that parse.
+	lazy    tokenSource
+	lazyRan bool
+	stats   RelexStats
 }
 
 // NewGrammarParser creates a new grammar-driven parser with memoization and
@@ -176,6 +183,17 @@ func fingerprintOf(g *grammartools.ParserGrammar) grammarFingerprint {
 			h = (h ^ uint64(r.Name[j])) * prime
 		}
 		h = (h ^ bodyShape(r.Body)) * prime
+	}
+	// F12: the relex rules too (nil and empty differ only in reporting, so
+	// the count alone is enough for "no rules").
+	h = (h ^ uint64(len(g.Relex))) * prime
+	for _, r := range g.Relex {
+		for _, name := range append(append([]string{r.Target, r.Mode}, r.From...), "") {
+			for j := 0; j < len(name); j++ {
+				h = (h ^ uint64(name[j])) * prime
+			}
+			h = (h ^ 0xff) * prime // a separator, so "AB"+"C" differs from "A"+"BC"
+		}
 	}
 	fp.hash = h
 	return fp
@@ -290,6 +308,9 @@ func (p *GrammarParser) Parse() (ast *ASTNode, err error) {
 	if p.compileErr != nil {
 		return nil, p.compileErr
 	}
+	if p.lazy != nil || p.lazyRan {
+		return p.parseLazy()
+	}
 	// A panicking pre-parse hook is reported as an error, like panics in
 	// post-parse hooks (those are recovered inside Compiled.Parse).
 	defer func() {
@@ -308,6 +329,25 @@ func (p *GrammarParser) Parse() (ast *ASTNode, err error) {
 	opts := p.opts
 	opts.PostParse = append(append([]PostParseHook(nil), opts.PostParse...), p.postParseHooks...)
 	return p.compiled.Parse(tokens, opts)
+}
+
+// parseLazy is Parse for a parser built with NewGrammarParserWithLexer: once
+// only, and without pre-parse hooks, which need the whole token list.
+func (p *GrammarParser) parseLazy() (*ASTNode, error) {
+	if p.lazyRan {
+		return nil, &GrammarParseError{Message: ErrLazyParserReused.Error(), Err: ErrLazyParserReused}
+	}
+	p.lazyRan = true
+	src := p.lazy
+	p.lazy = nil // the lexer is used up either way; let it be collected
+	if len(p.preParseHooks) > 0 {
+		return nil, &GrammarParseError{Message: ErrLazyPreParseHooks.Error(), Err: ErrLazyPreParseHooks}
+	}
+	opts := p.opts
+	opts.PostParse = append(append([]PostParseHook(nil), opts.PostParse...), p.postParseHooks...)
+	ast, stats, err := p.compiled.parseLazy(src, opts)
+	p.stats = stats
+	return ast, err
 }
 
 // tokenTypeName extracts the effective type name from a token.
@@ -363,6 +403,8 @@ func tokenTypeName(tok lexer.Token) string {
 		return "DOT"
 	case lexer.TokenBang:
 		return "BANG"
+	case lexer.TokenLexError:
+		return lexer.LexErrorTypeName
 	default:
 		return "UNKNOWN"
 	}

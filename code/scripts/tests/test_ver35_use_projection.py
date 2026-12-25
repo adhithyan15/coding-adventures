@@ -5,7 +5,6 @@ import dataclasses
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import test_ver35_extern_projection as data
@@ -37,10 +36,7 @@ class UseProjectionTests(unittest.TestCase):
         for profile in ("fixed-fixture", "core-alloc-v1"):
             value = fixture(profile)
             before = copy.deepcopy(value)
-            with patch("builtins.open", side_effect=AssertionError("no file")), patch(
-                "subprocess.Popen", side_effect=AssertionError("no process")
-            ):
-                result = self.check(value, profile)
+            result = self.check(value, profile)
             self.assertEqual(value, before)
             self.assertEqual(result.uses[0].alias, "benign")
             self.assertEqual(result.uses[0].namespaces[0].kind, "external")
@@ -149,6 +145,23 @@ class UseProjectionTests(unittest.TestCase):
                         payload.replace(b'"benign"', b'"\\u0062enign"', 1), b"x" * (512 * 1024 + 1)):
             with self.assertRaises(uses.UseProjectionError):
                 uses.decode_use_projection(invalid, profile="fixed-fixture")
+
+
+    def test_closed_byte_api_has_no_provider_or_budget_options(self):
+        class Trap:
+            def __len__(self):
+                raise AssertionError("caller length callback")
+
+            def __bytes__(self):
+                raise AssertionError("caller bytes callback")
+
+        raw = data.encode(fixture())
+        for value in (Trap(), memoryview(raw), True):
+            with self.assertRaisesRegex(uses.UseProjectionError, "^use projection JSON is unsupported$"):
+                uses.decode_use_projection(value, profile="fixed-fixture")
+        for key in ("provider", "backend", "parser", "source", "environment", "allowlist", "max_bytes"):
+            with self.assertRaises(TypeError):
+                uses.decode_use_projection(raw, profile="fixed-fixture", **{key: object()})
 
 
 if __name__ == "__main__":

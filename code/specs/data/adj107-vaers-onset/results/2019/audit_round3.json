@@ -1,0 +1,24 @@
+{
+ "clean": 96,
+ "clean_wilson95": [
+  0.9016,
+  0.9843
+ ],
+ "filter": "v2",
+ "gate_lower_bound_ge_0.85": true,
+ "grammar": "G2",
+ "n": 100,
+ "partial": 1,
+ "partial_categories": {
+  "later_symptom": 1
+ },
+ "pool": "train labels that G2 added (814 overall) or whose span G2 changed (234 overall)",
+ "reviewer": "Claude (sample review; README 4.6)",
+ "round": 3,
+ "wrong": 3,
+ "wrong_categories": {
+  "dose_schedule_interval": 1,
+  "felt_fine_read_as_onset": 1,
+  "fever_decreasing_read_as_onset": 1
+ }
+}

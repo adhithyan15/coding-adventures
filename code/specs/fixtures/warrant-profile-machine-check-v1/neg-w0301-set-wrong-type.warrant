@@ -1,0 +1,9 @@
+-- expect: W0301
+-- row: VER04y 3.5 set<acc>(s, bits<5>(1))
+-- phase: check
+-- message: TypeMismatch { expected: "Bits<4>", actual: "Bits<5>" }
+warrant t v1 profile hardware
+  record Acc(acc: Bits<4>, cy: Bool)
+  record Pair(lo: Acc, hi: Acc)
+  record Other(zz: Bits<4>)
+  model f(s: Acc) -> Acc = set<acc>(s, bits<5>(1))

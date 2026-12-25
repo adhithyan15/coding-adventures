@@ -614,6 +614,35 @@ func TestNativeGoBuildToolResolverGateSelectsItsInputsAndNotSiblingGoPackages(t 
 	}
 }
 
+func TestSafeXRustQualificationGateSelectsFixtureAndVerifierInputsAlone(t *testing.T) {
+	reg := loadRealRegistry(t)
+	const gateID = "safex-rust-qualification"
+	cases := []struct {
+		name string
+		path string
+		want bool
+	}{
+		{name: "source token fixture only", path: "code/specs/fixtures/safex-v0/source_tokens.json", want: true},
+		{name: "profile verifier only", path: "code/scripts/safex_rust_qualification.py", want: true},
+		{name: "profile verifier controls only", path: "code/scripts/tests/test_safex_rust_qualification.py", want: true},
+		{name: "SAFEX05 count authority only", path: "code/specs/SAFEX05-rust-language-evidence.md", want: true},
+		{name: "SAFEX18 checked program contract only", path: "code/specs/SAFEX18-rust-emitted-program-validation.md", want: true},
+		{name: "unrelated spec only", path: "code/specs/NN52-torch-embedding-autograd.md", want: false},
+		{name: "unrelated Rust package only", path: "code/packages/rust/bitset/src/lib.rs", want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := Evaluate(reg, map[string]bool{}, []string{tc.path}, false)
+			if err != nil {
+				t.Fatalf("Evaluate(%q): %v", tc.path, err)
+			}
+			if got[gateID] != tc.want {
+				t.Fatalf("gate %q for %q = %t, want %t", gateID, tc.path, got[gateID], tc.want)
+			}
+		})
+	}
+}
+
 func TestNativeGoBuildToolResolverGateRunsWhenChangedFilesAreUnavailable(t *testing.T) {
 	reg := loadRealRegistry(t)
 	got, err := Evaluate(reg, map[string]bool{}, nil, false)
@@ -1050,19 +1079,18 @@ func TestUnicodeGeneratorChangeFiresAllSixUnicodeGates(t *testing.T) {
 	}
 }
 
-// The macOS and Windows build legs run only on pull requests -- main builds
-// from ubuntu shards -- so trimming a leg has no main-merge safety net. Both
-// legs carry suites gated on runner.os alone, with no toolchain flag, and these
-// gates are what keep them from disappearing on the very change that touches
-// the code they cover.
-func TestContainmentChangeKeepsBothOSLegs(t *testing.T) {
+// The Windows build leg runs only on pull requests -- main builds from ubuntu
+// shards -- so trimming it has no main-merge safety net. It carries suites
+// gated on runner.os alone, with no toolchain flag, and this gate is what keeps
+// the leg from disappearing on the very change that touches the code it covers.
+// (macOS has no pull-request leg at all: its suites run in the daily cross-OS
+// build, so no gate may summon one -- see TestNoGateSummonsAMacOSLeg.)
+func TestContainmentChangeKeepsWindowsLeg(t *testing.T) {
 	reg := loadRealRegistry(t)
 	got := mustEvaluate(t, reg, map[string]bool{}, []string{"code/scripts/adj_stdlib_provenance.py"}, false)
 
-	for _, id := range []string{"build-macos-os-suites", "build-windows-os-suites"} {
-		if !got[id] {
-			t.Errorf("gate %q must fire when ADJ containment code changes", id)
-		}
+	if !got["build-windows-os-suites"] {
+		t.Error("gate build-windows-os-suites must fire when ADJ containment code changes")
 	}
 }
 
@@ -1072,9 +1100,6 @@ func TestMSVCBootstrapChangeKeepsWindowsLeg(t *testing.T) {
 
 	if !got["build-windows-os-suites"] {
 		t.Error("build-windows-os-suites must fire when the MSVC bootstrap changes")
-	}
-	if got["build-macos-os-suites"] {
-		t.Error("build-macos-os-suites should not fire on an MSVC-only change")
 	}
 }
 

@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Changed
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_graph.py`).
 - `shortest_path` now validates every stored edge weight before choosing a
   search strategy or taking the same-node shortcut. Negative, non-finite, and
   non-binary64-representable weights raise `ValueError` when retained by the

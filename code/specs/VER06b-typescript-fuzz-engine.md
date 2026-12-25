@@ -267,3 +267,63 @@ checker. The checker verifies those current IDs and contains negative controls
 that perturb producer and checker identities. The squash-merge anchor remains
 pending until integration; it must be set to the actual squash commit after
 merge, with the migrated blobs checked against that commit.
+
+## 9. The standalone `@coding-adventures/fuzz` package (#22716)
+
+`code/packages/typescript/fuzz` is the separate implementation that §8 excludes.
+This section states what it guarantees. It takes its report shape from §8.2 and
+its mutator and reporting rules from VER06 §9.2 and §9.3. It takes the numeric
+option ranges of §8.1 (§9.0) but **not** its seed or corpus validation or its
+byte budgets, and `test-bootstrap` is not changed by it.
+
+### 9.0 Numeric options
+
+`fuzzTarget` checks these before the first target call and throws `RangeError`
+unless each is a safe integer in range. Strings and other types are not
+coerced. An absent (or `null`) option takes its default.
+
+| option          | range          | default |
+|-----------------|----------------|---------|
+| `maxIterations` | 0 to 100,000   | 1,000   |
+| `maxInputLen`   | 0 to 1,048,576 | 4,096   |
+| `baseEnergy`    | 0 to 65,536    | 10      |
+
+An energy of `NaN` would never let the mutation loop advance.
+
+### 9.1 Returned outcomes
+
+- `FuzzReport` carries `triage` and `mutation` ledgers, each with `calls`,
+  `pass`, `crash`, `timeout` and `oom`; `calls` equals the sum of the other
+  four. `iterations` equals `mutation.calls`.
+- The status is read once per callback. A status outside the four throws
+  `TypeError`; a target exception propagates unchanged.
+- `usedFallbackSeed` is true when the caller's corpus was empty.
+- `clean` is true only if the caller supplied a seed, at least one mutation
+  call returned, and every call in both phases returned `pass`.
+
+### 9.2 Bounded crash records
+
+At most 1,024 distinct crash signatures are retained (`MAX_RECORDED_CRASHES`),
+looked up by signature in constant time. A crash whose signature is new once
+the table is full is counted in `unrecordedCrashOutcomes` (a count of crash
+outcomes, not of distinct signatures) and in its phase ledger. Retained
+signatures keep counting `hits`. A record holds its own copy of the frames and
+of the input. This bounds the number of records, not the size of one record's
+frames or input.
+
+### 9.3 Mutators and TAP
+
+- `bitFlip` and `byteFlip` require the offset and `count` to be non-negative
+  safe integers (`RangeError` otherwise, also for an empty buffer) and apply
+  wrapped windows by parity, so the cost is O(length) for any count.
+- `formatTapFailure` reduces each id to `[A-Za-z0-9._/-]` and the signature to
+  lowercase hex, replacing every other character with `_`; a test number that
+  is not a non-negative safe integer prints as 0. An id or signature that is not
+  a string primitive prints as `_`; its own methods are never called. No
+  argument can add a TAP line or a `#` directive.
+
+### 9.4 Not done
+
+`fuzzTarget` does not call `minimizeCrashingInput` (VER06 §5.3): the minimiser
+re-runs the target many times per new signature and needs its own execution
+budget and accounting first. `minimalInput` is the shortest input *seen*.

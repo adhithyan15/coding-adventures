@@ -194,3 +194,42 @@ claimed. The implementation adds ordinary Python list operations and no FFI.
 The scoped input-validation behavior is the CWE-20 concern tested here. This
 work claims no CWE-400 resource bound, no concurrency safety (the inherited
 core `no_grad()` state is process-global), and no native-memory safety proof.
+
+
+## Reproducible model runner admission (21305)
+
+A package-local development runner must accept an explicit trusted compiler
+module path, read only this package's `ml_framework_tf.warrant`, and call a
+pure helper supplied with the source, parser and evaluator. The helper has
+no host imports or default compiler. Its admitted results are exactly the six
+examples and two claims named in the Warrant above, in evaluator order, with
+matching names and kinds. It uses seed 20261212 and 128 samples for every
+claim in all three evaluations. Missing, extra, duplicated, renamed or
+downgraded results, contradictory verdicts, or exceptions cannot pass.
+
+The independent correct host selects one of two scalar rows and sums the
+matching contributions. Two actual alternative hosts must also execute:
+last-write scatter must fail only `scatter_duplicate_rows_sum` and
+`scatter_component_matches_model`; wrong-row lookup must fail only
+`lookup_row_zero`, `lookup_row_one` and `lookup_component_matches_model`.
+Example witnesses require `example-mismatch`, and claim witnesses require
+the evaluator's semantic counterexample code; parser/import/evaluator errors
+are not faulty-host rejection. Every other result must pass. Each faulty host
+changes only its declared operation, so accidental second-operation failures
+are rejected. A missing or unexecuted faulty control is not evidence.
+
+Actual CLI/evaluator tests precede implementation and retain their failures.
+They exercise removed/renamed/duplicate checks, claim-to-example conversion,
+malformed or contradictory evaluator results, changed sampling policy,
+wrong failure identities and escaped or unapplied hosts. The pure helper's
+coverage is measured separately from CLI filesystem/import/report operations.
+The compiler is an explicitly trusted qualification input; injected callbacks
+and a manifest do not establish a JavaScript sandbox. Development binding
+generation, whole-dependency effect analysis and OS confinement remain gaps.
+
+This increment adds a reproducible local runner only. CI registry selection,
+Node-job integration and protected roll-up adoption under issue 21305 remain
+incomplete. Python BUILD and BUILD_windows retain their Python-only contract.
+The bounded integer model is not bound to Python/Tensor/GradientTape source,
+shapes, ownership, binary64 arithmetic, typechecking, SAT or general CWE
+absence. Existing Python evidence remains separate and unchanged.

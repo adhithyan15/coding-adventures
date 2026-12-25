@@ -21,6 +21,7 @@ import {
   MAX_CHANNEL_CAS_ATTEMPTS,
   MAX_U64,
   MessageHeader,
+  ReservationNotReleasedError,
   bytesEqual,
   channelStateDeserialize,
   channelStateSerialize,
@@ -261,6 +262,30 @@ export class ChannelStore {
     return message;
   }
 
+  /**
+   * Reserve, encrypt, persist, and finalize one append.
+   *
+   * The caller never sees the reserved header, so only this call can tidy up
+   * after it. A channel allows one pending append; leaving ours behind after a
+   * failed commit would refuse every later append with `pending_append`. So a
+   * failed commit is settled before returning (D18P, "One-call append"):
+   *
+   * | message slot for our sequence | what happens            | outcome       |
+   * |-------------------------------|-------------------------|---------------|
+   * | empty                         | abandon our reservation | the error     |
+   * | holds our message             | clear the pending mark  | the message   |
+   * | holds anything else           | nothing                 | both failures |
+   * | cannot be read                | nothing                 | both failures |
+   *
+   * "Both failures" is `ReservationNotReleasedError`, which is also thrown when
+   * the abandon or the clear itself fails. The settlement is attempted once;
+   * `abandonPending()` recovers later.
+   *
+   * Think of a numbered ticket at a counter that serves one ticket at a time.
+   * If our turn goes wrong we hand the ticket back, unless our parcel is
+   * already on the shelf, in which case the job is done. If we cannot see the
+   * shelf, we touch nothing and say so.
+   */
   async append(
     request: AppendRequest,
     plaintext: Uint8Array,
@@ -268,15 +293,38 @@ export class ChannelStore {
     signingSecretKey: Uint8Array,
   ): Promise<D18Message> {
     const header = await this.reserveAppend(request, plaintext);
-    return this.commitReserved(header, plaintext, channelMasterKey, signingSecretKey);
+    try {
+      return await this.commitReserved(header, plaintext, channelMasterKey, signingSecretKey);
+    } catch (cause) {
+      let stored: D18Message | undefined;
+      try {
+        stored = await this.#settleFailedCommit(header, plaintext, channelMasterKey, signingSecretKey);
+      } catch (release) {
+        throw new ReservationNotReleasedError(header.sequence, cause, storageError(release));
+      }
+      if (stored === undefined) throw cause; // nothing stored: the commit's failure stands
+      return stored;
+    }
   }
 
   async abandonPending(): Promise<MessageHeader | undefined> {
+    return this.#abandonPendingIf(() => true);
+  }
+
+  /**
+   * Abandon the pending reservation only if `matches` accepts it. The check is
+   * repeated after every lost CAS race, so the header that is cleared is always
+   * one that was checked. `nextSequence` is written back unchanged: the
+   * sequence is part of the encryption nonce and is never handed out twice.
+   */
+  async #abandonPendingIf(
+    matches: (pending: MessageHeader) => boolean,
+  ): Promise<MessageHeader | undefined> {
     for (let attempt = 0; attempt < MAX_CHANNEL_CAS_ATTEMPTS; attempt += 1) {
       const record = await this.#stateRecord();
       if (record === undefined) fail("not_initialized");
       const current = decodeStateRecord(record, this.#channelId);
-      if (current.pendingHeader === undefined) return undefined;
+      if (current.pendingHeader === undefined || !matches(current.pendingHeader)) return undefined;
       try {
         await this.#backend.put(putInput(
           sequenceStateRecordKey(this.#channelId), CHANNEL_STATE_CONTENT_TYPE,
@@ -290,6 +338,50 @@ export class ChannelStore {
       }
     }
     fail("concurrent_update");
+  }
+
+  /**
+   * After a failed commit, settle the reservation named by `header`.
+   *
+   * The commit writes the message first and clears the pending mark second,
+   * and either write may report failure after taking effect. So the error
+   * alone does not say how far it got: the message slot does.
+   *
+   * Returns the message if it turned out to be stored, which makes the append
+   * a success. Receivers can already read it, so reporting failure would only
+   * invite the caller to publish the payload twice. Returns `undefined` when
+   * nothing of this append is stored or still pending. Throws when the
+   * reservation could not be settled.
+   */
+  async #settleFailedCommit(
+    header: MessageHeader,
+    plaintext: Uint8Array,
+    channelMasterKey: Uint8Array,
+    signingSecretKey: Uint8Array,
+  ): Promise<D18Message | undefined> {
+    const key = messageRecordKey(this.#channelId, header.sequence);
+    // If this read fails we cannot tell, so we abandon nothing.
+    const record = await storage(() => this.#backend.get(CHANNEL_STORAGE_NAMESPACE, key));
+    if (record === undefined) {
+      // Nothing stored. Match the whole header, so that a reservation another
+      // writer holds by now is left alone.
+      await this.#abandonPendingIf((pending) => pending.equals(header));
+      return undefined;
+    }
+    // Encryption is deterministic (the nonce comes from the sequence), so our
+    // message can be rebuilt and compared byte for byte.
+    const message = createMessage(header, plaintext, signingSecretKey, channelMasterKey);
+    if (
+      record.contentType !== CHANNEL_MESSAGE_CONTENT_TYPE ||
+      !bytesEqual(record.body, messageSerialize(message))
+    ) fail("conflicting_record");
+    try {
+      await this.#clearPending(header);
+    } catch (error) {
+      // A different reservation pending means ours is already cleared.
+      if (!(error instanceof ChannelProfileError) || error.code !== "pending_header_mismatch") throw error;
+    }
+    return message;
   }
 
   async readMessages(start: bigint, pageSize: number): Promise<MessagePage> {

@@ -25,6 +25,8 @@ a backward-compatible alias. New code should prefer `Storage` from
 ```typescript
 import { IndexedDBStorage } from "@coding-adventures/indexeddb";
 
+// The browser's IndexedDB factory is a host service, so it is injected. Wire
+// the real one here, at the application boundary; tests pass an in-memory fake.
 const storage = new IndexedDBStorage({
   dbName: "my-app",
   version: 1,
@@ -32,7 +34,7 @@ const storage = new IndexedDBStorage({
     { name: "users", keyPath: "id" },
     { name: "posts", keyPath: "id", indexes: [{ name: "authorId", keyPath: "authorId" }] },
   ],
-});
+}, globalThis.indexedDB);
 
 await storage.open();
 await storage.put("users", { id: "1", name: "Alice" });

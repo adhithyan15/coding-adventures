@@ -14,7 +14,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"time"
 	"unicode"
@@ -83,15 +82,15 @@ type wire struct {
 func checkText(name, s string, max int, required bool) error {
 	switch {
 	case required && s == "":
-		return fmt.Errorf("%s is empty", name)
+		return errTextEmpty(name)
 	case len(s) > max:
-		return fmt.Errorf("%s is %d bytes, limit %d", name, len(s), max)
+		return errTextTooLong(name, len(s), max)
 	case !utf8.ValidString(s):
-		return fmt.Errorf("%s is not valid UTF-8", name)
+		return errTextNotUTF8(name)
 	}
 	for _, r := range s {
 		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
-			return fmt.Errorf("%s contains control or format character U+%04X", name, r)
+			return errTextControl(name, r)
 		}
 	}
 	return nil
@@ -112,7 +111,7 @@ func (r Record) Validate() error {
 		}
 	}
 	if r.Kind != KindPass && r.Kind != KindTombstone {
-		return fmt.Errorf("unknown kind %q", r.Kind)
+		return errUnknownKind(r.Kind)
 	}
 	if r.At.IsZero() || r.At.Location() != time.UTC || r.At.Nanosecond() != 0 {
 		return errors.New("at must be a non-zero UTC time in whole seconds")
@@ -151,7 +150,7 @@ func (r Record) Encode() ([]byte, error) {
 // accepted line has exactly one spelling.
 func DecodeLine(line []byte) (Record, error) {
 	if len(line)+1 > MaxLineBytes {
-		return Record{}, fmt.Errorf("line is %d bytes, limit %d", len(line), MaxLineBytes-1)
+		return Record{}, errRecordLineTooLong(len(line))
 	}
 	if !utf8.Valid(line) {
 		return Record{}, errors.New("line is not valid UTF-8")
@@ -160,13 +159,13 @@ func DecodeLine(line []byte) (Record, error) {
 	dec.DisallowUnknownFields()
 	var w wire
 	if err := dec.Decode(&w); err != nil {
-		return Record{}, fmt.Errorf("bad JSON: %w", err)
+		return Record{}, wrap(msgBadJSON, err)
 	}
 	if _, err := dec.Token(); err != io.EOF {
 		return Record{}, errors.New("trailing data after the JSON value")
 	}
 	if len(w.Key) != 64 {
-		return Record{}, fmt.Errorf("key is %d characters, want 64", len(w.Key))
+		return Record{}, errKeyLength(len(w.Key))
 	}
 	for i := 0; i < 64; i++ {
 		if c := w.Key[i]; (c < '0' || c > '9') && (c < 'a' || c > 'f') {
@@ -175,7 +174,7 @@ func DecodeLine(line []byte) (Record, error) {
 	}
 	at, err := time.Parse(time.RFC3339, w.At)
 	if err != nil {
-		return Record{}, fmt.Errorf("bad at: %w", err)
+		return Record{}, wrap(msgBadAt, err)
 	}
 	rec := Record{Target: w.Target, OS: w.OS, Arch: w.Arch, Kiln: w.Kiln,
 		Revision: w.Revision, Run: w.Run, At: at.UTC(), Kind: w.Kind}
@@ -206,20 +205,20 @@ func parseSegment(r io.Reader, maxBytes int64, maxRecords int) ([]Record, error)
 		return nil, err
 	}
 	if int64(len(data)) > maxBytes {
-		return nil, fmt.Errorf("segment larger than %d bytes", maxBytes)
+		return nil, errSegmentLarger(maxBytes)
 	}
 	var out []Record
 	for n := 1; len(data) > 0; n++ {
 		i := bytes.IndexByte(data, '\n')
 		if i < 0 {
-			return nil, fmt.Errorf("line %d: missing final newline", n)
+			return nil, errLineMissingNewline(n)
 		}
 		if len(out) >= maxRecords {
-			return nil, fmt.Errorf("more than %d records", maxRecords)
+			return nil, errMoreRecords(maxRecords)
 		}
 		rec, err := DecodeLine(data[:i])
 		if err != nil {
-			return nil, fmt.Errorf("line %d: %w", n, err)
+			return nil, wrapLine(n, err)
 		}
 		out = append(out, rec)
 		data = data[i+1:]
@@ -231,17 +230,17 @@ func parseSegment(r io.Reader, maxBytes int64, maxRecords int) ([]Record, error)
 // the same caps ParseSegment enforces.
 func EncodeSegment(records []Record) ([]byte, error) {
 	if len(records) > MaxRecordsPerSegment {
-		return nil, fmt.Errorf("%d records exceed the segment limit %d", len(records), MaxRecordsPerSegment)
+		return nil, errRecordsExceed(len(records))
 	}
 	var out []byte
 	for i, r := range records {
 		line, err := r.Encode()
 		if err != nil {
-			return nil, fmt.Errorf("record %d: %w", i+1, err)
+			return nil, wrapRecord(i+1, err)
 		}
 		out = append(out, line...)
 		if len(out) > MaxSegmentBytes {
-			return nil, fmt.Errorf("segment exceeds %d bytes", MaxSegmentBytes)
+			return nil, errSegmentExceeds()
 		}
 	}
 	return out, nil

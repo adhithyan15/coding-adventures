@@ -422,4 +422,21 @@ class TestDiscovery < Minitest::Test
     assert_equal ["echo hi"], pkg.build_commands
     assert_equal "ruby", pkg.language
   end
+  # -- ADJ rulebook packages ---------------------------------------------------
+
+  # ADJ rulebook packages are named by their whole path below packages/adj.
+  def test_adj_packages_are_named_by_whole_path
+    dir = create_temp_dir
+    %w[facts/physics formulas/physics facts/python].each do |name|
+      write_file(dir / "code/packages/adj" / name / "BUILD", "echo stub\n")
+    end
+
+    packages = BuildTool::Discovery.discover_packages(dir)
+
+    assert_equal %w[adj/facts/physics adj/facts/python adj/formulas/physics], packages.map(&:name)
+    assert_equal %w[adj adj adj], packages.map(&:language)
+  ensure
+    FileUtils.rm_rf(dir)
+  end
+
 end

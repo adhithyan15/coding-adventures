@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Changed
+
+- I8-06a (#21760, #21761): `tests/encoders.rs` now asserts the fixed agreement. `RET` is `0x3F`
+  from the assembler and the encoder (the table's `RET`); the assembler emits `OUT` only for
+  ports 17 and 21 and refuses the rest, so the only remaining disagreements are the 27 `MOV`
+  pairs (F8), the aliases (F9) and the two unassemblable `OUT` bytes (`0x32`, `0x3A`).
+
 ### Added
 
 - New crate (Ingot-8 slice **I8-03**, `code/specs/ING07-ingot-8.md` section 9.1): the

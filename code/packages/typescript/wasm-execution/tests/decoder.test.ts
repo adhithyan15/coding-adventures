@@ -8,7 +8,7 @@
  * toVmInstructions strips byte-offset metadata.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   decodeFunctionBody,
   buildControlFlowMap,

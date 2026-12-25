@@ -16,6 +16,17 @@ internal static class SourceInputRegistryProjection
   },
   "languages": [
     {
+      "language": "adj",
+      "recursive_suffixes": [".adj"],
+      "recursive_exact_basenames": ["adj-lock.json", "adj-package.json"],
+      "root_exact_basenames": [],
+      "root_variable_suffixes": [],
+      "root_exact_relative_paths": [],
+      "package_exact_inputs": [],
+      "case_alias_groups": [],
+      "scoped_inputs": []
+    },
+    {
       "language": "c",
       "recursive_suffixes": [".S", ".c", ".h", ".s"],
       "recursive_exact_basenames": ["CMakeLists.txt", "meson.build"],
@@ -895,7 +906,7 @@ internal static class SourceInputRegistryProjection
         {
           "id": "typescript-products-site-authored-inputs",
           "package_root": "code/sites/products",
-          "paths": ["data/.adjudication.product.id.json", "data/.algol-60.product.id.json", "data/.barcodes.product.id.json", "data/.board-vm.product.id.json", "data/.brainfuck.product.id.json", "data/.build-a-computer.product.id.json", "data/.build-tool.product.id.json", "data/.capability-security.product.id.json", "data/.cas.product.id.json", "data/.chief-of-staff.product.id.json", "data/.cli-builder.product.id.json", "data/.closurec.product.id.json", "data/.compression.product.id.json", "data/.conduit.product.id.json", "data/.crypto-primitives.product.id.json", "data/.dartmouth-basic.product.id.json", "data/.database.product.id.json", "data/.daw-music.product.id.json", "data/.documents.product.id.json", "data/.engram.product.id.json", "data/.forme.product.id.json", "data/.games-and-emulation.product.id.json", "data/.grammar-engine.product.id.json", "data/.human-language-books.product.id.json", "data/.journal.product.id.json", "data/.kiln.product.id.json", "data/.lang-platform.product.id.json", "data/.lang-vm.product.id.json", "data/.lattice.product.id.json", "data/.mccarthy-lisp.product.id.json", "data/.mermaid.product.id.json", "data/.mini-redis.product.id.json", "data/.mosaic.product.id.json", "data/.neural.product.id.json", "data/.nib.product.id.json", "data/.nibble-4.product.id.json", "data/.paint-vm.product.id.json", "data/.proof-kernel.product.id.json", "data/.release-pipeline.product.id.json", "data/.safex.product.id.json", "data/.semantic-ir.product.id.json", "data/.smart-home.product.id.json", "data/.spice.product.id.json", "data/.sql.product.id.json", "data/.tls-x509.product.id.json", "data/.trestle.product.id.json", "data/.twig.product.id.json", "data/.unix-history.product.id.json", "data/.vault-pm.product.id.json", "data/.venture.product.id.json", "data/.vintage-cpus.product.id.json", "data/.visicalc.product.id.json", "data/.vos.product.id.json", "data/.warrant.product.id.json", "data/.wasm-runtime.product.id.json", "data/adjudication.product", "data/algol-60.product", "data/barcodes.product", "data/board-vm.product", "data/brainfuck.product", "data/build-a-computer.product", "data/build-tool.product", "data/capability-security.product", "data/cas.product", "data/chief-of-staff.product", "data/cli-builder.product", "data/closurec.product", "data/compression.product", "data/conduit.product", "data/crypto-primitives.product", "data/dartmouth-basic.product", "data/database.product", "data/daw-music.product", "data/documents.product", "data/engram.product", "data/forme.product", "data/games-and-emulation.product", "data/grammar-engine.product", "data/human-language-books.product", "data/journal.product", "data/kiln.product", "data/lang-platform.product", "data/lang-vm.product", "data/lattice.product", "data/mccarthy-lisp.product", "data/mermaid.product", "data/mini-redis.product", "data/mosaic.product", "data/neural.product", "data/nib.product", "data/nibble-4.product", "data/pages/about.page", "data/pages/factory-lessons.page", "data/pages/factory-playbook.page", "data/pages/factory.page", "data/paint-vm.product", "data/proof-kernel.product", "data/release-pipeline.product", "data/safex.product", "data/semantic-ir.product", "data/smart-home.product", "data/spice.product", "data/sql.product", "data/tls-x509.product", "data/trestle.product", "data/twig.product", "data/unix-history.product", "data/vault-pm.product", "data/venture.product", "data/vintage-cpus.product", "data/visicalc.product", "data/vos.product", "data/warrant.product", "data/wasm-runtime.product", "data/wayback.collection", "products.css"],
+          "paths": ["data/.adjudication.product.id.json", "data/.algol-60.product.id.json", "data/.barcodes.product.id.json", "data/.board-vm.product.id.json", "data/.brainfuck.product.id.json", "data/.build-a-computer.product.id.json", "data/.build-tool.product.id.json", "data/.capability-security.product.id.json", "data/.cas.product.id.json", "data/.cas02-object-store.product.id.json", "data/.chief-of-staff.product.id.json", "data/.cli-builder.product.id.json", "data/.closurec.product.id.json", "data/.compression.product.id.json", "data/.conduit.product.id.json", "data/.crypto-primitives.product.id.json", "data/.dartmouth-basic.product.id.json", "data/.database.product.id.json", "data/.daw-music.product.id.json", "data/.documents.product.id.json", "data/.engram.product.id.json", "data/.forme.product.id.json", "data/.games-and-emulation.product.id.json", "data/.grammar-engine.product.id.json", "data/.human-language-books.product.id.json", "data/.journal.product.id.json", "data/.kiln.product.id.json", "data/.lang-platform.product.id.json", "data/.lang-vm.product.id.json", "data/.lattice.product.id.json", "data/.mccarthy-lisp.product.id.json", "data/.mermaid.product.id.json", "data/.mini-redis.product.id.json", "data/.mosaic.product.id.json", "data/.neural.product.id.json", "data/.nib.product.id.json", "data/.nibble-4.product.id.json", "data/.paint-vm.product.id.json", "data/.proof-kernel.product.id.json", "data/.release-pipeline.product.id.json", "data/.safex.product.id.json", "data/.semantic-ir.product.id.json", "data/.smart-home.product.id.json", "data/.spice.product.id.json", "data/.sql.product.id.json", "data/.tls-x509.product.id.json", "data/.trestle.product.id.json", "data/.twig.product.id.json", "data/.unix-history.product.id.json", "data/.vault-pm.product.id.json", "data/.venture.product.id.json", "data/.vintage-cpus.product.id.json", "data/.visicalc.product.id.json", "data/.vos.product.id.json", "data/.warrant.product.id.json", "data/.wasm-runtime.product.id.json", "data/adjudication.product", "data/algol-60.product", "data/barcodes.product", "data/board-vm.product", "data/brainfuck.product", "data/build-a-computer.product", "data/build-tool.product", "data/capability-security.product", "data/cas.product", "data/cas02-object-store.product", "data/chief-of-staff.product", "data/cli-builder.product", "data/closurec.product", "data/compression.product", "data/conduit.product", "data/crypto-primitives.product", "data/dartmouth-basic.product", "data/database.product", "data/daw-music.product", "data/documents.product", "data/engram.product", "data/forme.product", "data/games-and-emulation.product", "data/grammar-engine.product", "data/human-language-books.product", "data/journal.product", "data/kiln.product", "data/lang-platform.product", "data/lang-vm.product", "data/lattice.product", "data/mccarthy-lisp.product", "data/mermaid.product", "data/mini-redis.product", "data/mosaic.product", "data/neural.product", "data/nib.product", "data/nibble-4.product", "data/pages/about.page", "data/pages/factory-lessons.page", "data/pages/factory-playbook.page", "data/pages/factory.page", "data/paint-vm.product", "data/proof-kernel.product", "data/release-pipeline.product", "data/safex.product", "data/semantic-ir.product", "data/smart-home.product", "data/spice.product", "data/sql.product", "data/tls-x509.product", "data/trestle.product", "data/twig.product", "data/unix-history.product", "data/vault-pm.product", "data/venture.product", "data/vintage-cpus.product", "data/visicalc.product", "data/vos.product", "data/warrant.product", "data/wasm-runtime.product", "data/wayback.collection", "products.css"],
           "reason": "The products Forme pipeline consumes exactly the reviewed product data files, their persisted identities, the prose pages under data/pages and the wayback collection data/wayback.collection (both read by the render stage, so with no identity files), and the root stylesheet; TypeScript code remains suffix-selected. Adding a product page means adding its two data files (a prose page or the wayback collection, its one file) here and re-running sync-boundary.",
           "owner": "build-tool-site-authored-resource-source-input-extension"
         }
@@ -1042,7 +1053,7 @@ internal static class SourceInputRegistryProjection
     internal const string RepositoryBoundaryJson = """
 {
   "schema_version": 1,
-  "language_source_input_registry_sha256": "9f9038afc62ae7d5fe3bab86c7ef9967ef61dcb646376f49261519e233beab03",
+  "language_source_input_registry_sha256": "18d5d0d34389471f8830e93c6e9008b425e28eef6da3aaf885135c66c264ac25",
   "boundaries": [
     {
       "id": "dart-hash-map-v1-corpus-input",
@@ -1127,21 +1138,15 @@ internal static class SourceInputRegistryProjection
         "exact_roots": [
           "code/packages/python/assembler",
           "code/packages/python/ca-capability-analyzer",
-          "code/packages/python/device-simulator",
-          "code/packages/python/gpu-core",
-          "code/packages/python/grammar-tools",
           "code/packages/python/indian-music-theory",
           "code/packages/python/indian-percussion",
           "code/packages/python/indian-plucked-drone",
           "code/packages/python/indian-wind-bowed-reed",
-          "code/packages/python/intel4004-simulator",
-          "code/packages/python/intel8008-gatelevel",
           "code/packages/python/jit-compiler",
           "code/packages/python/synth-fm-wavetable",
           "code/packages/python/synth-physical-granular",
           "code/packages/python/synth-subtractive",
-          "code/packages/python/test-bootstrap",
-          "code/packages/python/tree-set-native"
+          "code/packages/python/test-bootstrap"
         ],
         "descendant_roots": [],
         "excluded_roots": []
@@ -1669,6 +1674,29 @@ internal static class SourceInputRegistryProjection
       "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
     },
     {
+      "id": "repository-typescript-snapshot-catalog-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/typescript/capability-ts-generator"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/schemas/capability_operations.schema.json",
+          "role": "cross_package_exact"
+        },
+        {
+          "path": "code/specs/schemas/capability_operations.v1.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The TypeScript capability generator tests consume the exact shared snapshot operation catalog and schema; this source boundary grants no runtime authority.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
       "id": "rust-cargo-target-configuration",
       "input_origin": "rust",
       "applies_to": {
@@ -1813,9 +1841,13 @@ internal static class SourceInputRegistryProjection
           "code/packages/typescript/matrix-rust-napi",
           "code/programs/java/conduit-hello",
           "code/programs/mosaic/task-app/host/web",
+          "code/programs/rust/brick-proofs",
+          "code/programs/rust/hnl-flat-votes",
           "code/programs/rust/hnl-verilog-votes",
+          "code/programs/rust/ingot4-abc-votes",
           "code/programs/rust/ingot4-golden",
           "code/programs/rust/ingot4-proofs",
+          "code/programs/rust/ingot4-tt-package",
           "code/programs/rust/ircd",
           "code/programs/rust/vos-capacity-probe",
           "code/programs/rust/vos-link",
@@ -1970,7 +2002,6 @@ internal static class SourceInputRegistryProjection
         "exact_roots": [
           "code/packages/rust/adj-constraint-solver",
           "code/packages/rust/adjudication-adversarial",
-          "code/packages/rust/adjudication-audit-trail",
           "code/packages/rust/adjudication-clarification",
           "code/packages/rust/adjudication-clinical-demo",
           "code/packages/rust/adjudication-connector",
@@ -2007,8 +2038,6 @@ internal static class SourceInputRegistryProjection
           "code/packages/rust/llm-gateway",
           "code/packages/rust/llm-primitives",
           "code/packages/rust/llm-provider-ollama",
-          "code/packages/rust/logic-core",
-          "code/packages/rust/logic-engine",
           "code/packages/rust/pif-check",
           "code/packages/rust/pif-prelude",
           "code/packages/rust/pif-writer",
@@ -2096,6 +2125,57 @@ internal static class SourceInputRegistryProjection
       "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
     },
     {
+      "id": "typescript-snapshot-registry-fixture-inputs",
+      "input_origin": "typescript",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/typescript/capability-ts-generator"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/packages/typescript/capability-registry/package-lock.json",
+          "role": "cross_package_exact"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/package.json",
+          "role": "cross_package_exact"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/required_capabilities.json",
+          "role": "cross_package_exact"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/src/bytes.ts",
+          "role": "cross_package_exact"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/src/errors.ts",
+          "role": "cross_package_exact"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/src/host.ts",
+          "role": "cross_package_exact"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/src/index.ts",
+          "role": "cross_package_exact"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/src/internal.ts",
+          "role": "cross_package_exact"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/tsconfig.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The TypeScript generator fixed compiler fixture consumes these nine exact registry source/config/metadata files; this build boundary grants no runtime authority.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
       "id": "typescript-visicalc-deno-cross-package-inputs",
       "input_origin": "typescript",
       "applies_to": {
@@ -2179,6 +2259,7 @@ internal static class SourceInputRegistryProjection
           "code/packages/typescript/document-ast-sanitizer",
           "code/packages/typescript/document-ast-to-html",
           "code/packages/typescript/document-ast-to-layout",
+          "code/packages/typescript/dom-port",
           "code/packages/typescript/dot-parser",
           "code/packages/typescript/electronics",
           "code/packages/typescript/excel-lexer",
@@ -2322,7 +2403,9 @@ internal static class SourceInputRegistryProjection
           "code/packages/typescript/lisp-lexer",
           "code/packages/typescript/lisp-parser",
           "code/packages/typescript/logic-gates",
+          "code/packages/typescript/macsyma-compiler",
           "code/packages/typescript/macsyma-lexer",
+          "code/packages/typescript/macsyma-parser",
           "code/packages/typescript/macsyma-runtime",
           "code/packages/typescript/markov-chain",
           "code/packages/typescript/mermaid-diagram-image",
@@ -2397,6 +2480,7 @@ internal static class SourceInputRegistryProjection
           "code/packages/typescript/storage",
           "code/packages/typescript/store",
           "code/packages/typescript/symbolic-ir",
+          "code/packages/typescript/symbolic-vm",
           "code/packages/typescript/system-board",
           "code/packages/typescript/test-bootstrap",
           "code/packages/typescript/test-matchers",

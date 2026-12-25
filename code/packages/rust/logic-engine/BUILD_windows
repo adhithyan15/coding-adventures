@@ -1,1 +1,8 @@
-cargo test -p logic-engine -- --nocapture
+# needs-toolchain: python
+cargo test --locked -q -p logic-engine --lib --test test_family_relations --test test_governing_precedence --test test_lr_aggregation --test test_probabilistic_search --test test_quote_and_snapshot --test test_recursion_guards --test test_verify
+cargo run --locked -q -p coding_adventures_warrant_grammar --example gen_evidence -- --check logic-engine
+REM CI-S16 at package level (issue #21974): see BUILD.
+python ..\..\..\scripts\monkey_patch_policy.py check --only code/packages/rust/logic-engine
+set WARRANT_EVIDENCE_OUT=evidence/test-manifest.json&& cargo test --locked -q -p logic-engine --test warrant_evidence
+set WARRANT_EVIDENCE_FAULT=flip-result-bit&& set WARRANT_EVIDENCE_FILTER=/exhaustive/&& python ../../../scripts/warrant_negctl.py -- cargo test --locked -q -p logic-engine --test warrant_evidence
+set WARRANT_EVIDENCE_FAULT=drop-last-result-byte&& set WARRANT_EVIDENCE_FILTER=/exhaustive/&& python ../../../scripts/warrant_negctl.py -- cargo test --locked -q -p logic-engine --test warrant_evidence

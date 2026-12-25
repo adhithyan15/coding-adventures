@@ -57,10 +57,12 @@ Specs are numbered **top-down** — from the user-facing language down to silico
 | BVM04b | TypeScript Board VM Client 03b | Deferred upload/run and language-native hardware facade scope |
 | [BVM04d](BVM04d-go-board-vm-client-03a.md) | Go Board VM Protocol and Session, Slice 03a | Proposed bounded BVM01 codec and HELLO/PING session contract over injected raw-frame transport; no implementation or qualification claim |
 | [BVM04e](BVM04e-go-board-vm-client-03b.md) | Go Board VM Operations, Slice 03b | Proposed bounded CAPS/upload/RUN/STOP operation layer over the injected raw-frame transport; caller-supplied IR only, no implementation or qualification claim |
+| [BVM04f](BVM04f-c-cpp-encoder-input-extents.md) | C and C++ Encoder Input Extents | Valid input extents, empty appends and [15 literal expectations](fixtures/c-cpp-encoder-input-extents-v1/cases.json); source-only contract, no runtime qualification |
 | BVM05 | Board VM Blink MVP | First end-to-end Arduino-style blink scenario |
 | BVM06 | Board VM Target Matrix | Explicit board/ISA/backend support plan |
 | BVM09 | Board VM Protocol Conformance Corpus | Shared deterministic BVM01 protocol vectors and consumer contract |
 | BVM10 | Review-Only Board VM Verification Profiles | Per-package threat and evidence maps with explicit finite domains, assumptions, and open gaps |
+| [BVM10b](BVM10b-bounded-gcov-json-reader.md) | Bounded gcov JSON Report Reader | Proposed bounded gzip/JSON reader and [fixture definitions](fixtures/bounded-gcov-json-reader-v1/cases.json) for complete gcov records; reader and producer validation remain unrun |
 | BVM11 | Board VM Adoption into VER | Staged source-bound evidence roadmap, initial bounded Rust CRC adopter, and explicit tool/evidence limits |
 | [BVM11g](BVM11g-typescript-s7b-subject-adapter-proposal.md) | TypeScript S7b subject-call adapter proposal | Spec-only bounded next step toward generic TypeScript v2 subject invocation; no source loading, session, manifest, or adopter credit |
 | [PF-047b](PF47b-board-vm-browser-wasm-demo.md) | Board VM browser WASM demo | Spec-only contract for a static browser worker over the real in-process LoopbackBoard/FakeHal; no backend, API, radio, MCU, or AOT |
@@ -84,6 +86,7 @@ Specs are numbered **top-down** — from the user-facing language down to silico
 | [VER04l](VER04l-warrant-text.md) | Warrant text (WX-T) and alphabet domains (WX-AD): `Text`/`Char` as scalar sequences, `within`, the `v2` header, lane hazard table, corpus encoding, slice T1 and pilots |
 | [VER04m](VER04m-warrant-stateful-objects.md) | Warrant stateful objects (WX-S): explicit state through `inout` (S1), protocols through dispatch drivers (S2), deferred object blocks and proofs (S3); reach classes, state-completeness obligations, the `bounded-set` label, and the VER29 H3 rewording ("pure in its explicit state") |
 | [VER04n](VER04n-warrant-opaque-types.md) | Warrant opaque types (WX-O): handles as recipes with a declared observation interface (`make`, `observe`, `means`), foreign handles cited through VER29 (`contract.<pkg>.opaque.<T>`), five obligations, a `warrant-corpus-v2` encoding, a per-lane sealing vocabulary for eighteen lanes, eleven sabotage controls, `bounded-set` labels, pilot `rsa-public-operation`; amends VER29 and VER04m |
+| [VER04v](VER04v-warrant-guardian-byte-capture.md) | Guardian byte-capture contract: typed preflight, bounded config frames and [literal cases](fixtures/warrant-capture-config-v1/cases.json), owned transport, independent controls and separate delegated-provider qualification |
 | [Warrant design inventory](fixtures/warrant-v0/README.md) | Named future acceptance cases; not an executed conformance corpus |
 | [VER27](VER27-layered-validation-roadmap.md) | Layered validation roadmap: vision, layer ladder, per-language assumption tiers, thread order |
 | [VER29](VER29-layer-contract-linking.md) | Layer contract linking (LV-005): `contract.<lane>.<package>.<claim>` ids, the generated `contract` family, fail-closed discharge, strength propagation, coverage and reach-around rules, CI re-selection, implementation slices; amendments to VER04 and VER13 as text |

@@ -258,6 +258,10 @@ const SUPPORTED_OPS: &[&str] = &[
     // LLVM03 — arithmetic and bitwise/logical scalar ops
     "add", "sub", "mul", "div", "mod", "rem",
     "and", "or", "xor",
+    // logical shifts — `shl` / `shr`, with the NIB00 N4 count rule (a count of
+    // N or more, N the width, gives 0); see `lower_shift`. Unlocks Nib `<<` / `>>`
+    // and the `hi` built-in (#21477).
+    "shl", "shr",
     // bitwise NOT — synthesised as `xor x, -1` (LLVM has no `not`); unlocks
     // Nib N3-`~` and Oct O2-`~`.
     "not",
@@ -787,9 +791,12 @@ pub fn lower_iir_to_llvm(
         for (_, pty) in &f.params {
             params.push(llvm_type_for(pty, &f.name)?);
         }
+        let wraps = is_c_entry(module, &f.name) && c_main_return_extension(&f.return_type, ret).is_some();
+        let symbol = if wraps { C_ENTRY_BODY.to_string() } else { llvm_fn_ident(&f.name) };
         callee_sigs.insert(f.name.clone(), FnSig {
             param_types: params,
             return_type: ret,
+            symbol,
         });
     }
 
@@ -1337,9 +1344,13 @@ define internal void @__iir_windows_stdout_binary() {\n\
     for func in &module.functions {
         out.push('\n');
         let internal = module.entry_point.as_deref().is_some_and(|entry| entry != func.name);
+        // The C start-up code calls the entry `main` and reads its result as
+        // a C `int` exit status (see `c_main_return_extension`).
+        let c_entry = is_c_entry(module, &func.name);
         lower_function(
             func,
             internal,
+            c_entry,
             &callee_sigs,
             &globals,
             &global_types,
@@ -1622,6 +1633,11 @@ struct FnSig {
     param_types: Vec<&'static str>,
     /// LLVM return type name.
     return_type: &'static str,
+    /// The LLVM symbol a call site names: the function's own name, except
+    /// for a narrow C entry `main`, whose body is emitted under
+    /// [`C_ENTRY_BODY`] behind an `i32 @main` wrapper (see
+    /// [`c_main_return_extension`]).
+    symbol: String,
 }
 
 /// Per-function lowering state.
@@ -1742,6 +1758,59 @@ impl FnState<'_> {
     }
 }
 
+/// The symbol a narrow C entry `main`'s own body is emitted under; the
+/// exported `@main` is then a small `i32` wrapper around it.
+const C_ENTRY_BODY: &str = "__iir_c_entry_main";
+
+/// Whether `name` is the program's C entry: the module's entry point, named
+/// `main`, which the C start-up code calls.
+fn is_c_entry(module: &IIRModule, name: &str) -> bool {
+    module.entry_point.as_deref() == Some(name) && name == "main"
+}
+
+/// How a program's C entry `main` whose result is narrower than a C `int`
+/// must be widened to one: `Some("zext")`, `Some("sext")`, or `None` when the
+/// result already fills an `int` (or is wider, or `void`).
+///
+/// The C start-up code calls `main` and uses all 32 bits of its result as the
+/// process exit status. The x86-64 calling conventions do **not** require a
+/// callee to extend an `i1`/`i8`/`i16` result to 32 bits, so a bare
+/// `define i1 @main() { ret i1 true }` compiles to `movb $1, %al` and leaves
+/// whatever was in the upper bits of `eax`:
+///
+/// | host    | exit status seen      | why                                        |
+/// |---------|-----------------------|--------------------------------------------|
+/// | Linux   | 1 (by luck)           | `waitpid` keeps only the low 8 bits        |
+/// | Windows | e.g. 1827912449       | `GetExitCodeProcess` reports all 32 bits   |
+///
+/// A `zeroext` / `signext` return attribute is **not** enough: off Darwin,
+/// LLVM's x86 back end widens such a result only to 8 bits
+/// (`getTypeForExtReturn`), so `define zeroext i1 @main()` still compiles to
+/// `movb $1, %al` and Windows still sees garbage. Instead the program's body
+/// is emitted as an internal function [`C_ENTRY_BODY`] and the exported
+/// `main` is a wrapper that widens the result explicitly in IR:
+///
+/// ```text
+/// define i32 @main() {
+///   %.cmain.r = call i1 @__iir_c_entry_main()
+///   %.cmain.w = zext i1 %.cmain.r to i32
+///   ret i32 %.cmain.w
+/// }
+/// ```
+///
+/// `bool` and the unsigned widths zero-extend; the signed widths
+/// sign-extend, as a C `int main` would. A call to `main` from inside the
+/// program goes to the body (its [`FnSig::symbol`]), so it still sees the
+/// narrow value.
+fn c_main_return_extension(iir_return_type: &str, llvm_ret_ty: &str) -> Option<&'static str> {
+    match llvm_ret_ty {
+        "i1" => Some("zext"),
+        "i8" | "i16" if iir_return_type.starts_with('i') => Some("sext"),
+        "i8" | "i16" => Some("zext"),
+        _ => None,
+    }
+}
+
 /// Emit one LLVM `define` block for one IIR function.
 // One argument per module-wide table the body needs (LANG83 PR5a added the
 // string ceiling); bundling them into a struct would only rename the list.
@@ -1749,6 +1818,7 @@ impl FnState<'_> {
 fn lower_function(
     func: &IIRFunction,
     internal: bool,
+    c_entry: bool,
     callee_sigs: &HashMap<String, FnSig>,
     globals: &HashMap<String, String>,
     global_types: &HashMap<String, &'static str>,
@@ -1758,8 +1828,12 @@ fn lower_function(
 ) -> Result<(), IIRLlvmError> {
     // ── Header line: `define <ret> @<name>(<params>) {`
     let ret_ty = llvm_type_for(&func.return_type, &func.name)?;
-    let linkage = if internal { "internal " } else { "" };
-    out.push_str(&format!("define {linkage}{ret_ty} @{}(", llvm_fn_ident(&func.name)));
+    // A narrow C entry `main` is emitted under `C_ENTRY_BODY` (internal)
+    // behind an `i32 @main` wrapper written after the body.
+    let widen = if c_entry { c_main_return_extension(&func.return_type, ret_ty) } else { None };
+    let linkage = if internal || widen.is_some() { "internal " } else { "" };
+    let symbol = if widen.is_some() { C_ENTRY_BODY.to_string() } else { llvm_fn_ident(&func.name) };
+    out.push_str(&format!("define {linkage}{ret_ty} @{symbol}("));
     for (i, (pname, pty)) in func.params.iter().enumerate() {
         if i > 0 {
             out.push_str(", ");
@@ -1865,6 +1939,27 @@ fn lower_function(
     }
 
     out.push_str("}\n");
+
+    // ── The `i32 @main` wrapper of a narrow C entry (see
+    // `c_main_return_extension`): call the body, widen its result in IR so
+    // every bit of the exit status is defined, and return that. Its locals
+    // are `%.cmain.*`: a `.` cannot appear in a source identifier, so they
+    // never clash with a parameter's name.
+    if let Some(ext) = widen {
+        let mut params = Vec::with_capacity(func.params.len());
+        let mut args = Vec::with_capacity(func.params.len());
+        for (pname, pty) in &func.params {
+            let llvm_pty = llvm_type_for(pty, &func.name)?;
+            params.push(format!("{llvm_pty} %{pname}"));
+            args.push(format!("{llvm_pty} %{pname}"));
+        }
+        out.push_str(&format!(
+            "\ndefine i32 @{}({}) {{\n  %.cmain.r = call {ret_ty} @{C_ENTRY_BODY}({})\n  %.cmain.w = {ext} {ret_ty} %.cmain.r to i32\n  ret i32 %.cmain.w\n}}\n",
+            llvm_fn_ident(&func.name),
+            params.join(", "),
+            args.join(", "),
+        ));
+    }
     Ok(())
 }
 
@@ -2143,6 +2238,26 @@ fn lower_instr(
             let dest = require_dest(instr, "mov", fn_name)?;
             let src_operand =
                 resolve_operand(instr.srcs.first(), &state.env, &instr.type_hint, fn_name)?;
+            // A word-width `mov` of a *bare* `i1` — a `bool` call result or a
+            // `bool` global/parameter, whose `env` operand IS its `env_i1` form,
+            // unlike a comparison whose `env` operand is the `i64` zext — must
+            // widen it first.  Otherwise the destination (typically a promoted
+            // short-circuit slot, `r = mov big(x)` in `a() && b()`) would store
+            // `i1` into an `i64` slot: "defined with type 'i1' but expected 'i64'".
+            let bare_i1_src = match instr.srcs.first() {
+                Some(Operand::Var(src)) => {
+                    state.env_i1.get(src).is_some_and(|i1| *i1 == src_operand)
+                        && src_operand.starts_with('%')
+                }
+                _ => false,
+            };
+            if bare_i1_src && !matches!(instr.type_hint.as_str(), "bool" | "i1") {
+                let wide = state.fresh("bwide");
+                out.push_str(&format!("  {wide} = zext i1 {src_operand} to i64\n"));
+                state.env.insert(dest.to_string(), wide);
+                state.env_i1.insert(dest.to_string(), src_operand);
+                return Ok(());
+            }
             state.env.insert(dest.to_string(), src_operand);
             if matches!(instr.type_hint.as_str(), "bool" | "i1") {
                 if let Some(Operand::Var(src)) = instr.srcs.first() {
@@ -2194,6 +2309,14 @@ fn lower_instr(
                 out.push_str(&format!("  {h} = ptrtoint ptr {operand} to i64\n"));
                 operand = h;
             }
+            // A `bool` return type is an LLVM `i1`, but the value being returned
+            // may be an `i64` 0/1 (a comparison materialised at word width — see
+            // `bool_operand_as_i1`). Hand `ret i1` the i1 form.
+            if ty == "i1" {
+                if let Some(Operand::Var(name)) = instr.srcs.first() {
+                    operand = bool_operand_as_i1(name, state, out)?;
+                }
+            }
             out.push_str(&format!("  ret {ty} {operand}\n"));
             state.block_open = false; // `ret` terminates the block.
             Ok(())
@@ -2215,6 +2338,12 @@ fn lower_instr(
         // it is the usual bitwise operation.  The same IIR opcodes are used
         // by WASM/JVM/CLR/BEAM, so LLVM accepts them too.
         "and" | "or" | "xor" => lower_bitwise(instr.op.as_str(), instr, state, out),
+
+        // ── logical shifts ──────────────────────────────────────────────
+        //
+        // `shl` / `shr` with the NIB00 N4 rule: a count of N (the type's width)
+        // or more yields 0, never a wrapped count (#21477).
+        "shl" | "shr" => lower_shift(instr.op.as_str(), instr, state, out),
 
         // ── bitwise NOT ─────────────────────────────────────────────────
         //
@@ -3738,6 +3867,46 @@ fn global_type(
         })
 }
 
+/// The `i1` form of a boolean-valued variable.
+///
+/// ## Why a boolean has two shapes
+///
+/// This backend represents a boolean as an LLVM `i1` at every *boundary* —
+/// a `bool` function return, a `bool` parameter, a `bool` module global —
+/// but a comparison result is *also* kept as a word-width `i64` 0/1 (the
+/// `zext` of its `icmp`), because a frontend may type that value `i64` or
+/// `u8` and use it in arithmetic.  The i1 twin of such a value lives in
+/// `env_i1`.
+///
+/// Anything that needs a real `i1` — `ret i1`, an `i1` call argument, a store
+/// to an `i1` global — must therefore ask for the i1 form rather than use the
+/// plain `env` operand:
+///
+/// | the variable is...                    | the i1 operand is...            |
+/// |---------------------------------------|---------------------------------|
+/// | in `env_i1` (cmp result, bool param)  | that i1 value                   |
+/// | a `0`/`1`/`true`/`false` literal      | the literal itself              |
+/// | any other `i64` value                 | `icmp ne i64 <v>, 0` (fresh)    |
+fn bool_operand_as_i1(
+    name: &str,
+    state: &mut FnState,
+    out: &mut String,
+) -> Result<String, IIRLlvmError> {
+    if let Some(i1) = state.env_i1.get(name) {
+        return Ok(i1.clone());
+    }
+    let op = state.env.get(name).cloned().ok_or_else(|| IIRLlvmError::UndefinedVariable {
+        function: state.fn_name.into(),
+        name: name.into(),
+    })?;
+    if matches!(op.as_str(), "0" | "1" | "true" | "false") {
+        return Ok(op);
+    }
+    let i1 = state.fresh("tobool");
+    out.push_str(&format!("  {i1} = icmp ne i64 {op}, 0\n"));
+    Ok(i1)
+}
+
 /// Lower `global_load dest <- "g"` — read a typed module global `g`.
 ///
 /// ```llvm
@@ -3756,6 +3925,14 @@ fn lower_global_load(
     let ty = global_type(instr, state, "global_load")?;
     out.push_str(&format!("  %{dest} = load {ty}, ptr {sym}\n"));
     state.env.insert(dest.clone(), format!("%{dest}"));
+    // A `bool` global is an `i1` slot: record the i1 form so a branch or a
+    // `ret i1` consumes the loaded bit directly (an `icmp ne i64` / `trunc`
+    // of an `i1` is invalid IR).
+    if ty == "i1" {
+        state.env_i1.insert(dest.clone(), format!("%{dest}"));
+    } else {
+        state.env_i1.remove(&dest);
+    }
     Ok(())
 }
 
@@ -3778,6 +3955,12 @@ fn lower_global_store(
     let sym = global_symbol(instr, state, "global_store")?.to_string();
     let ty = global_type(instr, state, "global_store")?;
     let mut val = resolve_operand(instr.srcs.get(1), &state.env, ty, state.fn_name)?;
+    // A `bool` global is an `i1`; the stored value may be an `i64` 0/1.
+    if ty == "i1" {
+        if let Some(Operand::Var(name)) = instr.srcs.get(1) {
+            val = bool_operand_as_i1(name, state, out)?;
+        }
+    }
     // `str_const` records a literal as an LLVM global pointer. A string global
     // is an i64 handle, so materialize that pointer explicitly before storing;
     // runtime strings already arrive as i64 registers and pass through intact.
@@ -4432,6 +4615,90 @@ fn lower_bitwise(
     Ok(())
 }
 
+/// Lower a logical shift (`shl dest, a, n` / `shr dest, a, n`).
+///
+/// **The rule (NIB00 N4).** Shifts are logical (zero-fill), never arithmetic.
+/// For a type of width `N` bits and modulus `M = 2^N`:
+///
+/// ```text
+///   a << n  =  (a * 2^n) mod M     when n < N,   0 when n >= N
+///   a >> n  =  floor(a / 2^n)      when n < N,   0 when n >= N
+/// ```
+///
+/// A count of `N` or more gives 0. It is *not* an error and *not* a wrap of the
+/// count: `1 << 8` as `u8` is 0, not `1 << 0`. A count is never reduced modulo `N`.
+///
+/// **Why it needs more than one LLVM instruction.** LLVM's own `shl`/`lshr` return
+/// *poison* when the count is at least the operand width, and the values here live
+/// in `i64` slots anyway (see [`narrow_unsigned_width_mask`]), so a bare `shl i64`
+/// would happily shift a `u8` by 8 (the mask would hide the left-shift bits, but
+/// `x >> 8` would not be 0 unless the operand is already masked). The count is
+/// therefore range-checked explicitly:
+///
+/// ```text
+///   %ge  = icmp uge i64 n, N          ; is the count out of range? (unsigned, so
+///                                     ;   a stray negative count is "huge", not <0)
+///   %c   = select %ge, 0, n           ; a safe count, so the shift is never poison
+///   %t   = shl|lshr i64 a, %c
+///   %m   = and i64 %t, mask           ; wrap into the declared width (shl overflow)
+///   %dst = select %ge, 0, %m          ; the N4 rule itself
+/// ```
+///
+/// Worked examples: `u8: 255 << 4` -> `4080 & 255 = 240`; `u4: 9 << 1` -> `18 & 15 = 2`;
+/// `u8: 0xF0 >> 4 = 15`; `u4: x << 4`, `u8: x << 8`, `u8: x >> 200` -> 0.
+///
+/// Supported widths are the **unsigned** types only: `u4`/`u8`/`u16`/`u32` (masked to
+/// their width) and `u64` (N = 64, no mask). NIB00 N4 defines shifts for unsigned
+/// widths and nothing else, and the backends disagree about signed shifts (WASM uses
+/// the arithmetic `shr_s` for a signed hint; the JVM's `LSHR`/`ISHR` are arithmetic
+/// and reduce the count modulo the width), so `i64` and every other hint are
+/// refused rather than guessed.
+fn lower_shift(
+    iir_op: &str,
+    instr: &IIRInstr,
+    state: &mut FnState,
+    out: &mut String,
+) -> Result<(), IIRLlvmError> {
+    let dest = require_dest(instr, iir_op, state.fn_name)?.to_string();
+    let (width, mask) = match instr.type_hint.as_str() {
+        "u4" => (4, Some(0xF_i64)),
+        "u8" => (8, Some(0xFF)),
+        "u16" => (16, Some(0xFFFF)),
+        "u32" => (32, Some(0xFFFF_FFFF)),
+        "u64" => (64, None),
+        other => {
+            return Err(IIRLlvmError::InvalidOperand {
+                function: state.fn_name.into(),
+                detail: format!(
+                    "{iir_op} on type {other:?} is not supported: signed shift semantics \
+                     differ across backends and are not defined by NIB00 N4 \
+                     (only u4, u8, u16, u32 and u64 shift)"
+                ),
+            })
+        }
+    };
+    let a = resolve_operand(instr.srcs.first(), &state.env, &instr.type_hint, state.fn_name)?;
+    let n = resolve_operand(instr.srcs.get(1), &state.env, &instr.type_hint, state.fn_name)?;
+    let llvm_op = if iir_op == "shl" { "shl" } else { "lshr" };
+
+    let ge = state.fresh("shge");
+    let count = state.fresh("shc");
+    let raw = state.fresh("shr");
+    out.push_str(&format!("  {ge} = icmp uge i64 {n}, {width}\n"));
+    out.push_str(&format!("  {count} = select i1 {ge}, i64 0, i64 {n}\n"));
+    out.push_str(&format!("  {raw} = {llvm_op} i64 {a}, {count}\n"));
+    let masked = if let Some(mask) = mask {
+        let m = state.fresh("shm");
+        out.push_str(&format!("  {m} = and i64 {raw}, {mask}\n"));
+        m
+    } else {
+        raw
+    };
+    out.push_str(&format!("  %{dest} = select i1 {ge}, i64 0, i64 {masked}\n"));
+    state.env.insert(dest.clone(), format!("%{dest}"));
+    Ok(())
+}
+
 /// Lower a bitwise NOT (`not dest, src`).
 ///
 /// LLVM has no `not` instruction — bitwise complement is `xor x, -1` (every bit
@@ -4691,6 +4958,13 @@ fn lower_call(
             })?,
             other => render_literal(Some(other), pty, state.fn_name)?,
         };
+        // A `bool` parameter is an LLVM `i1`; the argument may be an `i64` 0/1
+        // (a comparison result at word width), so pass the i1 form.
+        if *pty == "i1" {
+            if let Operand::Var(name) = src {
+                op = bool_operand_as_i1(name, state, out)?;
+            }
+        }
         // E4-dyn: a `str` argument is passed as an i64 handle. A single-assignment
         // string literal is tracked as its `{i64 len,[N×i8]}` GLOBAL POINTER
         // (`@__twig_str_N`), so passing it directly would emit `call ...(i64
@@ -4711,7 +4985,7 @@ fn lower_call(
     let args_joined = arg_parts.join(", ");
 
     let ret_ty = sig.return_type;
-    let callee_ref = llvm_fn_ident(&callee);
+    let callee_ref = sig.symbol.clone();
     if let Some(dest) = &instr.dest {
         out.push_str(&format!(
             "  %{dest} = call {ret_ty} @{callee_ref}({args_joined})\n"

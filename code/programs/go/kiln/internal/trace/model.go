@@ -305,6 +305,20 @@ type Options struct {
 	// HelperRoot.  An exec of "/proc/self/exe" inside the init window is
 	// treated as the same binary.
 	HelperExe string
+
+	// CrossCheck runs the old scanner too, as the oracle, and PANICS with a
+	// *CrossCheckMismatch when the two readers disagree in a way spec section
+	// 4.9 does not allow (crosscheck.go).  The grammar path's answer is still
+	// the one returned.  It is a debugging switch for the kiln-sandbox tests:
+	// production callers leave it false.  The library never reads the
+	// environment for it; KILN_TRACE_DIFF=1 is read by the caller (the tests)
+	// and passed in here.
+	CrossCheck bool
+	// DiffLog, when non-nil and CrossCheck finds a mismatch, receives the
+	// mismatch with its bounded, sanitised window of trace lines before the
+	// panic.  Nil means it is not printed: the library never falls back to
+	// standard error.
+	DiffLog io.Writer
 }
 
 type model struct {
@@ -349,13 +363,17 @@ func Parse(r io.Reader, initialCwd string, limits Limits) (*Trace, error) {
 // ParseOptions is Parse with options.
 //
 // The grammar path reads the lines (D24 PR 6: it is the production default).
-// The hand-written scanner is kept only as an ORACLE on probation: when the
-// unexported crossCheck hook is set (by this package's tests, or by
-// KILN_TRACE_DIFF=1) it reads them too and the two answers are compared, but the
-// grammar path's answer is the one returned.  There is deliberately no switch
+// The hand-written scanner is kept only as an ORACLE on probation: when
+// opts.CrossCheck is set (the kiln-sandbox tests, under KILN_TRACE_DIFF=1), or
+// the unexported crossCheck hook is (this package's tests), it reads them too and
+// the two answers are compared, but the grammar path's answer is the one
+// returned.  There is deliberately no switch
 // that makes the old scanner the answer: it is the lenient reader, so that
 // would be a soundness downgrade.  See crosscheck.go.
 func ParseOptions(r io.Reader, initialCwd string, opts Options) (*Trace, error) {
+	if opts.CrossCheck {
+		return parseCrossChecked(r, initialCwd, opts)
+	}
 	if crossCheck != nil {
 		return crossCheck(r, initialCwd, opts)
 	}

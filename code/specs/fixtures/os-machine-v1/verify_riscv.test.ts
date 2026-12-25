@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { BOARD_CONFIGS } from "../../../packages/typescript/os-architecture-simulator/src/board.ts";
 import { RISCV_PROGRAM_ID, RISCV_PROGRAM_WORDS, runRiscVBoard } from "../../../packages/typescript/os-architecture-simulator/src/riscv-adapter.ts";

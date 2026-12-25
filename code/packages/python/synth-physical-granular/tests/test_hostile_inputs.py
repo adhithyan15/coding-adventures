@@ -8,7 +8,12 @@ from __future__ import annotations
 import math
 from collections import deque
 
-import pytest
+from coding_adventures_test_bootstrap import (
+    Suite,
+    raises,
+    register_namespace,
+    run_main,
+)
 
 from synth_physical_granular import (
     F64_MAX,
@@ -66,53 +71,53 @@ def _dft_mag(sig: list[float], freq: float, sr: float) -> float:
 def test_hostile_cwe_20_non_finite_rejected_across_all_processors() -> None:
     valid_src = [0.1, -0.2, 0.3, -0.4]
     for bad in NON_FINITES:
-        with pytest.raises(SynthError) as exc:
+        with raises(SynthError) as exc:
             flush_denormal(bad)
         assert exc.value.kind == "NonFiniteOutput"
 
-        with pytest.raises(SynthError) as exc:
+        with raises(SynthError) as exc:
             ms_to_samples_checked("dur", bad, 48_000.0, 1024)
         assert exc.value.kind == "NonFiniteInput"
         assert exc.value.field == "dur"
 
-        with pytest.raises(SynthError) as exc:
+        with raises(SynthError) as exc:
             KarplusStrongString(bad, KarplusStrongConfig())
         assert exc.value.kind == "NonFiniteInput"
         assert exc.value.field == "sample_rate_hz"
 
-        with pytest.raises(SynthError) as exc:
+        with raises(SynthError) as exc:
             KarplusStrongString(48_000.0, KarplusStrongConfig(frequency_hz=bad))
         assert exc.value.kind == "NonFiniteInput"
         assert exc.value.field == "frequency_hz"
 
-        with pytest.raises(SynthError) as exc:
+        with raises(SynthError) as exc:
             KarplusStrongString(48_000.0, KarplusStrongConfig(damping_gain=bad))
         assert exc.value.kind == "NonFiniteInput"
         assert exc.value.field == "damping_gain"
 
-        with pytest.raises(SynthError) as exc:
+        with raises(SynthError) as exc:
             BidirectionalWaveguide(
                 48_000.0, BidirectionalWaveguideConfig(bridge_damping_gain=bad)
             )
         assert exc.value.kind == "NonFiniteInput"
         assert exc.value.field == "bridge_damping_gain"
 
-        with pytest.raises(SynthError) as exc:
+        with raises(SynthError) as exc:
             ModalResonator(48_000.0, [ModalMode(freq_hz=bad)])
         assert exc.value.kind == "NonFiniteInput"
         assert exc.value.field == "freq_hz"
 
-        with pytest.raises(SynthError) as exc:
+        with raises(SynthError) as exc:
             ModalResonator(48_000.0, [ModalMode(decay_seconds=bad)])
         assert exc.value.kind == "NonFiniteInput"
         assert exc.value.field == "decay_seconds"
 
-        with pytest.raises(SynthError) as exc:
+        with raises(SynthError) as exc:
             GranularSynth(48_000.0, [bad, 0.0], GranularConfig())
         assert exc.value.kind == "NonFiniteInput"
         assert exc.value.field == "source"
 
-        with pytest.raises(SynthError) as exc:
+        with raises(SynthError) as exc:
             GranularSynth(
                 48_000.0,
                 valid_src,
@@ -121,7 +126,7 @@ def test_hostile_cwe_20_non_finite_rejected_across_all_processors() -> None:
         assert exc.value.kind == "NonFiniteInput"
         assert exc.value.field == "tukey_alpha"
 
-        with pytest.raises(SynthError) as exc:
+        with raises(SynthError) as exc:
             GranularSynth(
                 48_000.0,
                 valid_src,
@@ -132,59 +137,59 @@ def test_hostile_cwe_20_non_finite_rejected_across_all_processors() -> None:
 
 
 def test_hostile_cwe_369_zero_division_and_zero_dimension() -> None:
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         KarplusStrongString(0.0, KarplusStrongConfig())
     assert exc.value.kind == "ZeroDivision"
     assert exc.value.field == "sample_rate_hz"
 
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         KarplusStrongString(48_000.0, KarplusStrongConfig(frequency_hz=0.0))
     assert exc.value.kind == "ZeroDivision"
     assert exc.value.field == "frequency_hz"
 
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         BidirectionalWaveguide(
             48_000.0, BidirectionalWaveguideConfig(bridge_cutoff_hz=0.0)
         )
     assert exc.value.kind == "ZeroDivision"
     assert exc.value.field == "bridge_cutoff_hz"
 
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         ModalResonator(48_000.0, [])
     assert exc.value.kind == "ZeroDimension"
     assert exc.value.field == "modes"
 
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         ModalResonator(48_000.0, [ModalMode(freq_hz=0.0)])
     assert exc.value.kind == "ZeroDivision"
     assert exc.value.field == "freq_hz"
 
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         ModalResonator(48_000.0, [ModalMode(decay_seconds=0.0)])
     assert exc.value.kind == "ZeroDivision"
     assert exc.value.field == "decay_seconds"
 
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         GranularSynth(48_000.0, [], GranularConfig())
     assert exc.value.kind == "ZeroDimension"
     assert exc.value.field == "source"
 
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         GranularSynth(48_000.0, [0.5], GranularConfig(max_grains=0))
     assert exc.value.kind == "ZeroDimension"
     assert exc.value.field == "max_grains"
 
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         GranularSynth(48_000.0, [0.5], GranularConfig(grain_duration_ms=0.0))
     assert exc.value.kind == "ZeroDivision"
     assert exc.value.field == "grain_duration_ms"
 
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         GranularSynth(48_000.0, [0.5], GranularConfig(pitch_ratio=0.0))
     assert exc.value.kind == "ZeroDivision"
     assert exc.value.field == "pitch_ratio"
 
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         GranularSynth(
             48_000.0,
             [0.5],
@@ -195,12 +200,12 @@ def test_hostile_cwe_369_zero_division_and_zero_dimension() -> None:
 
 
 def test_hostile_cwe_400_limits_nyquist_and_bridge_stability_enforced() -> None:
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         KarplusStrongString(MAX_SAMPLE_RATE_HZ + 1.0, KarplusStrongConfig())
     assert exc.value.kind == "OutOfRange"
     assert exc.value.field == "sample_rate_hz"
 
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         KarplusStrongString(
             48_000.0,
             KarplusStrongConfig(frequency_hz=48_000.0 * NYQUIST_GUARD_RATIO),
@@ -214,53 +219,53 @@ def test_hostile_cwe_400_limits_nyquist_and_bridge_stability_enforced() -> None:
         MAX_BRIDGE_GAIN + 1.0e-5,
         -MAX_BRIDGE_GAIN - 1.0e-5,
     ):
-        with pytest.raises(SynthError) as exc:
+        with raises(SynthError) as exc:
             KarplusStrongString(48_000.0, KarplusStrongConfig(damping_gain=unity))
         assert exc.value.kind == "OutOfRange"
         assert exc.value.field == "damping_gain"
 
-        with pytest.raises(SynthError) as exc:
+        with raises(SynthError) as exc:
             BidirectionalWaveguide(
                 48_000.0, BidirectionalWaveguideConfig(bridge_damping_gain=unity)
             )
         assert exc.value.kind == "OutOfRange"
         assert exc.value.field == "bridge_damping_gain"
 
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         KarplusStrongString(48_000.0, KarplusStrongConfig(glide_ms=MAX_GLIDE_MS + 1.0))
     assert exc.value.kind == "OutOfRange"
     assert exc.value.field == "glide_ms"
 
     too_many_modes = [ModalMode() for _ in range(MAX_MODES + 1)]
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         ModalResonator(48_000.0, too_many_modes)
     assert exc.value.kind == "LimitExceeded"
     assert exc.value.limit == "MAX_MODES"
     assert exc.value.actual == 65
     assert exc.value.max == 64
 
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         ModalResonator(
             48_000.0, [ModalMode(freq_hz=48_000.0 * NYQUIST_GUARD_RATIO)]
         )
     assert exc.value.kind == "OutOfRange"
     assert exc.value.field == "freq_hz"
 
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         ModalResonator(
             48_000.0, [ModalMode(decay_seconds=MAX_DECAY_SECONDS + 1.0)]
         )
     assert exc.value.kind == "OutOfRange"
     assert exc.value.field == "decay_seconds"
 
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         GranularSynth(48_000.0, [0.1], GranularConfig(max_grains=MAX_GRAINS + 1))
     assert exc.value.kind == "LimitExceeded"
     assert exc.value.limit == "MAX_GRAINS"
     assert exc.value.actual == 129
     assert exc.value.max == 128
 
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         GranularSynth(
             48_000.0,
             [0.1],
@@ -269,7 +274,7 @@ def test_hostile_cwe_400_limits_nyquist_and_bridge_stability_enforced() -> None:
     assert exc.value.kind == "OutOfRange"
     assert exc.value.field == "grain_duration_ms"
 
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         GranularSynth(
             48_000.0,
             [0.1],
@@ -278,7 +283,7 @@ def test_hostile_cwe_400_limits_nyquist_and_bridge_stability_enforced() -> None:
     assert exc.value.kind == "OutOfRange"
     assert exc.value.field == "density_hz"
 
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         GranularSynth(
             48_000.0, [0.1], GranularConfig(pitch_ratio=MAX_PITCH_RATIO + 1.0)
         )
@@ -286,7 +291,7 @@ def test_hostile_cwe_400_limits_nyquist_and_bridge_stability_enforced() -> None:
     assert exc.value.field == "pitch_ratio"
 
     oversized_source = [0.0] * (MAX_SOURCE_SAMPLES + 1)
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         GranularSynth(48_000.0, oversized_source, GranularConfig())
     assert exc.value.kind == "LimitExceeded"
     assert exc.value.limit == "MAX_SOURCE_SAMPLES"
@@ -296,14 +301,14 @@ def test_hostile_cwe_400_limits_nyquist_and_bridge_stability_enforced() -> None:
     )
     gs.trigger_grain(0.5, 1.0, 0.0, 1.0)
     gs.trigger_grain(0.5, 1.0, 0.0, 1.0)
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         gs.trigger_grain(0.5, 1.0, 0.0, 1.0)
     assert exc.value.kind == "LimitExceeded"
     assert exc.value.limit == "MAX_GRAINS"
 
     big_out = [0.0] * (MAX_BLOCK_FRAMES + 1)
     ks = KarplusStrongString(48_000.0, KarplusStrongConfig())
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         ks.process_block(None, big_out)
     assert exc.value.kind == "LimitExceeded"
     assert exc.value.limit == "MAX_BLOCK_FRAMES"
@@ -357,7 +362,7 @@ def test_hostile_cwe_190_681_extreme_samples_and_no_subnormal_coeffs() -> None:
         assert_hygienic(s)
     assert_hygienic(ks_tiny.total_energy_sq())
 
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         ms_to_samples_checked("dur", 1.0e305, 48_000.0, U64_MAX)
     assert exc.value.kind == "CheckedOverflow"
     assert exc.value.field == "dur"
@@ -374,14 +379,14 @@ def test_hostile_strict_transactional_error_atomicity() -> None:
     ks_snapshot = ks.clone()
 
     out = sentinel.copy()
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         ks.process_block([0.1, 0.2, math.nan, 0.4], out)
     assert exc.value.kind == "NonFiniteInput"
     assert exc.value.field == "excitation"
     assert out == sentinel
     assert ks.total_energy_sq() == ks_snapshot.total_energy_sq()
 
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         ks.process_block_with_freq([440.0, 440.0, 24_000.0, 440.0], None, out)
     assert exc.value.kind == "OutOfRange"
     assert exc.value.field == "freq_hz_curve"
@@ -397,7 +402,7 @@ def test_hostile_strict_transactional_error_atomicity() -> None:
     wg.pluck(0.5, 99)
     wg_snapshot = wg.clone()
     out = sentinel.copy()
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         wg.process_block([0.1, math.inf, 0.0, 0.0], out)
     assert exc.value.kind == "NonFiniteInput"
     assert exc.value.field == "excitation"
@@ -412,7 +417,7 @@ def test_hostile_strict_transactional_error_atomicity() -> None:
     modal.strike(0.5)
     modal_snapshot = modal.clone()
     out = sentinel.copy()
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         modal.process_block([0.25, F64_MAX, 0.0, 0.0], out)
     assert exc.value.kind == "NonFiniteOutput"
     assert out == sentinel
@@ -436,14 +441,14 @@ def test_hostile_strict_transactional_error_atomicity() -> None:
     sentinel8 = [42.25, -17.5, 99.125, -3.5, 11.0, -22.0, 33.0, -44.0]
     l_buf = sentinel8.copy()
     r_buf = sentinel8.copy()
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         gs.render_block(l_buf, r_buf)
     assert exc.value.kind == "NonFiniteOutput"
     assert l_buf == sentinel8
     assert r_buf == sentinel8
     assert gs.active_grain_count == gs_snapshot.active_grain_count
 
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         gs.render_block(l_buf, [0.0] * 3)
     assert exc.value.kind == "ShapeMismatch"
     assert l_buf == sentinel8
@@ -566,28 +571,28 @@ def test_regression_extreme_pick_comb_and_granular_unity_overlap() -> None:
 def test_hostile_python_bool_huge_int_ftz_and_buffer_hygiene() -> None:
     # 1. Reject bool on int/float fields
     for bad_bool in (True, False):
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             KarplusStrongString(bad_bool, KarplusStrongConfig())  # type: ignore[arg-type]
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             KarplusStrongString(48_000.0, KarplusStrongConfig(frequency_hz=bad_bool))  # type: ignore[arg-type]
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             GranularSynth(48_000.0, [0.1], GranularConfig(max_grains=bad_bool))  # type: ignore[arg-type]
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             GranularSynth(48_000.0, [0.1], GranularConfig(seed=bad_bool))  # type: ignore[arg-type]
 
     # 2. Reject huge integers without OverflowError
     huge_int = 1 << 1021
     for huge in (huge_int, -huge_int, 1 << 2000):
-        with pytest.raises(SynthError) as exc:
+        with raises(SynthError) as exc:
             KarplusStrongString(huge, KarplusStrongConfig())
         assert exc.value.kind == "NonFiniteInput"
-        with pytest.raises(SynthError) as exc:
+        with raises(SynthError) as exc:
             flush_denormal(huge)
         assert exc.value.kind == "NonFiniteOutput"
 
     # 3. Bounds check BEFORE FTZ flushing: -5e-324 fails on [0.0, 1.0],
     #    while -0.0 and 5e-324 canonicalize to +0.0.
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         validate_range("pick_position", -5e-324, 0.0, 1.0)
     assert exc.value.kind == "OutOfRange"
     neg_zero_canon = validate_range("pick_position", -0.0, 0.0, 1.0)
@@ -595,16 +600,16 @@ def test_hostile_python_bool_huge_int_ftz_and_buffer_hygiene() -> None:
     assert neg_zero_canon == 0.0 and math.copysign(1.0, neg_zero_canon) > 0.0
     assert pos_sub_canon == 0.0 and math.copysign(1.0, pos_sub_canon) > 0.0
 
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         KarplusStrongString(48_000.0, KarplusStrongConfig(pick_position=-5e-324))
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         GranularSynth(48_000.0, [0.1], GranularConfig(gain=-5e-324))
 
     # 4. Reject u64 out-of-range seeds
     gs = GranularSynth(48_000.0, [0.1, -0.1], GranularConfig())
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         GranularSynth(48_000.0, [0.1], GranularConfig(seed=-1))
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         GranularSynth(48_000.0, [0.1], GranularConfig(seed=U64_MAX + 1))
 
     # 5. Reject non-list mutable output buffers (deque, tuple, None, str, bytes)
@@ -620,22 +625,22 @@ def test_hostile_python_bool_huge_int_ftz_and_buffer_hygiene() -> None:
         bytearray(b"00"),
     )
     for bad_buf in bad_bufs:
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             ks.process_block(None, bad_buf)  # type: ignore[arg-type]
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             wg.process_block(None, bad_buf)  # type: ignore[arg-type]
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             modal.process_block([0.0, 0.0], bad_buf)  # type: ignore[arg-type]
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             gs.render_block(bad_buf, [0.0, 0.0])  # type: ignore[arg-type]
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             gs.render_block([0.0, 0.0], bad_buf)  # type: ignore[arg-type]
 
     # 6. Reject aliased left is right (frames > 0) BEFORE mutating self state
     gs.reset()
     gs_snap = gs.clone()
     aliased = [1.0, 2.0, 3.0, 4.0]
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         gs.render_block(aliased, aliased)
     assert exc.value.kind == "ShapeMismatch"
     assert aliased == [1.0, 2.0, 3.0, 4.0]
@@ -672,10 +677,10 @@ def test_hostile_python_bool_huge_int_ftz_and_buffer_hygiene() -> None:
         validate_positive_bounded,
     )
 
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         validate_positive_bounded("x", 5e-324, 0.0, 1.0)
     assert exc.value.kind == "OutOfRange"
-    with pytest.raises(SynthError) as exc:
+    with raises(SynthError) as exc:
         validate_nyquist_freq("f", 5e-324, 48_000.0, 0.0)
     assert exc.value.kind == "OutOfRange"
 
@@ -703,14 +708,25 @@ def test_hostile_python_bool_huge_int_ftz_and_buffer_hygiene() -> None:
         lambda: GrainWindow.Gaussian(sigma=0.0),
         lambda: GrainWindow.Gaussian(sigma=-0.5),
     ):
-        with pytest.raises(SynthError):
+        with raises(SynthError):
             bad_call()
     # Direct eval with bypassed instance still raises SynthError
     bad_tukey = object.__new__(GrainWindow.Tukey)
     object.__setattr__(bad_tukey, "alpha", float("nan"))
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         bad_tukey.eval(0.5)
     bad_gauss = object.__new__(GrainWindow.Gaussian)
     object.__setattr__(bad_gauss, "sigma", 0.0)
-    with pytest.raises(SynthError):
+    with raises(SynthError):
         bad_gauss.eval(0.5)
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every ``test_*`` function of this module into ``suite``."""
+    register_namespace(suite, "synth-physical-granular/test_hostile_inputs", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

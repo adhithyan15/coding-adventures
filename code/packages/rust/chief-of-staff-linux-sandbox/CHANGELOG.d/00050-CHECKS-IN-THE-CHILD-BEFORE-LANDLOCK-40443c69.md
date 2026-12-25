@@ -1,0 +1,3 @@
+- **Checks in the child**, before Landlock:
+  - exactly one thread;
+  - fds 0-2 open, and every other descriptor close-on-exec.

@@ -11,10 +11,10 @@
     },
     {
       "category": "fs",
-      "action": "read",
+      "action": "list",
       "target": "caller-held root directory listing",
-      "justification": "Recovery obtains one ReadDir(\".\") listing to bind live table names and select WAL names."
+      "justification": "Legacy recovery lists one root through the caller-held filesystem view; bounded discovery consumes and closes one caller-owned directory stream to bind live table names and select WAL names. Neither path closes the borrowed filesystem view."
     }
   ],
-  "justification": "The package performs only bounded reads from one caller-owned directory and never writes or closes the directory."
+  "justification": "The package reads CURRENT and manifest files through the borrowed caller-held filesystem view and lists one root through either that view or a caller-opened owned stream. It closes only the stream it owns, never the borrowed filesystem view, and does not write."
 }

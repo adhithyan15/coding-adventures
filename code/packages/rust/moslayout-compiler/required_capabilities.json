@@ -1,0 +1,32 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/moslayout-compiler",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "*",
+      "justification": "IN THE regen_grammar DEV BIN ONLY: reads the canonical moslayout.grammar source plus the existing src/_grammar.rs. The library itself never touches the filesystem."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "*",
+      "justification": "IN THE regen_grammar DEV BIN ONLY: rewrites the parser-grammar section of src/_grammar.rs. The library itself never writes."
+    },
+    {
+      "category": "proc",
+      "action": "exec",
+      "target": "rustfmt",
+      "justification": "IN THE regen_grammar DEV BIN ONLY: runs rustfmt --edition 2021 on the regenerated file. The library spawns nothing."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "*",
+      "justification": "IN THE regen_grammar DEV BIN ONLY: prints the regeneration confirmation. The library has no stdio (its only printlns are doc comments)."
+    }
+  ],
+  "justification": "Layout compiler: the LIBRARY is pure computation (only thread spawn is a tests-only depth-guard proof); all four capabilities belong to the src/bin/regen_grammar.rs developer tool. No network, environment, clock, randomness, thread, FFI, or stdin access anywhere in the package."
+}

@@ -625,6 +625,18 @@ void main() {
           expect(e.which, equals('parser rule depth'));
           expect(e.limit, equals(190));
         }
+        // A zero or negative depth budget is a budget refusal, never a
+        // raw RangeError from the shared parser (#22210).
+        for (final depth in [0, -5]) {
+          try {
+            parsePythonAt(
+                'x = 1\n', release, FrontendBudgets(maxRuleDepth: depth));
+            fail('$release: parsed under maxRuleDepth $depth');
+          } on PythonBudgetExceeded catch (e) {
+            expect(e.which, equals('parser rule depth'),
+                reason: '$release: maxRuleDepth $depth');
+          }
+        }
       }
     });
 

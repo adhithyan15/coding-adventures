@@ -1,6 +1,6 @@
 # twig-type-checker
 
-Static type checker for the Twig language (TW05-B + TW05-C).
+Static type checker for the Twig language (TW05-B + TW05-C + TW06b).
 
 ## What it does
 
@@ -11,6 +11,20 @@ violations as `TypeErrorDiagnostic` spans.
 **TW05-C (LANG53)** extends TW05-B with refinement-type checking:
 call-site proof obligations for annotated parameters (`(Int 0 128)`,
 `(Member int …)`) and flow-sensitive narrowing from `if`-guards.
+
+**TW06b** checks explicit function return annotations against the final body
+expression. It proves integer literals and same-frame parameter identities
+with compatible range or membership annotations. Known kind mismatches are
+unsafe; calls and unsupported expressions are unknown. Strict mode refuses
+unsafe and unknown outcomes, lenient mode diagnoses only known unsafe results,
+and `any` opts out.
+
+`tests/return_warrant_binding.rs` checks both Warrant policy models, all 18
+admitted mode/opt-out/outcome encodings, and refusal of the other 14 encodings.
+It binds finite literal, parameter-range, membership, opaque and kind-mismatch
+cases to real parser/checker records in all three modes. Same-record wrong-input
+and parsed constant-true model controls test the binding. This evaluator-based
+contract does not generate an implementation or prove arbitrary Twig programs.
 
 ## Checks performed
 
@@ -134,6 +148,28 @@ narrows nothing and the call is not proven safe:
 `(and …)` from narrowing nor gets its arity checked against `(and a b c)`.
 `extract_module_exports` leaves out a builtin a module re-exports without
 defining it, so an importer does not take it for a shadowing definition.
+
+## Finite parsed-guard Warrant binding (TW06c)
+
+`tests/guard_warrant_binding.rs` parses 242 explicitly listed builtin integer
+guard fixtures, verifies their AST/formal annotations, and uses the production
+true/false fact extractors with name-resolution metadata built by the actual
+checker for that parsed program. It enumerates every pair of values in `-3..=3` and
+independently interprets the guard and each actual returned predicate. The
+unchanged `twig-refinement-branch-consequence.warrant` model evaluates the
+branch-implies-fact obligation using a declared canonical Boolean embedding.
+
+The harness checks 435 branch/fact records and 21,315 model evaluations, with
+7,545 fact evaluations on a taken branch. Empty conservative fact sets remain
+explicit. Separate complete-source checker controls exercise valid refined
+sinks and false-conjunction, builtin-shadowing and opaque-child refusal. The
+model truth table, wrong-input and parsed constant-true controls keep an
+independently false consequence observation fixed.
+
+See [TW06c](../../../specs/TW06c-parsed-guard-fact-warrant-binding.md) for the
+exact finite domain, model-input relation and limits. This is test-only binding
+to the existing model, not a production Warrant proof API, unbounded soundness,
+new accepted syntax, source/branch coverage or release qualification.
 
 ## Notes
 

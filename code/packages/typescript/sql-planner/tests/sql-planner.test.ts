@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "@coding-adventures/test-bootstrap";
 import { parseSQL } from "coding-adventures-sql-parser";
 import { plan, planAll, PlanError } from "../src/index.js";
 import type { LogicalPlan, ProjectNode, FilterNode, AggregateNode, SortNode, LimitNode, ScanNode } from "../src/index.js";

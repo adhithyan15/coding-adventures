@@ -52,7 +52,7 @@ impl Prepared {
                 needed: landlock::ABI_TRUNCATE,
             });
         }
-        use landlock::Target::{Executable, Grant, Interpreter, Optional, Required};
+        use landlock::Target::{Executable, Grant, Interpreter, Optional};
         let ruleset = landlock::Ruleset::new(abi)?;
         // The agent's own image: never also a grant (S-I6), or it could
         // rewrite the code it runs.
@@ -70,13 +70,13 @@ impl Prepared {
         for directory in LIBRARY_DIRECTORIES {
             ruleset.allow(Path::new(directory), landlock::READ_TREE, Optional)?;
         }
-        ruleset.allow(Path::new("/etc/ld.so.cache"), landlock::READ, Optional)?;
-        ruleset.allow(
-            Path::new("/dev/null"),
-            landlock::READ | landlock::WRITE,
-            Required,
-        )?;
-        ruleset.allow(Path::new("/dev/urandom"), landlock::READ, Optional)?;
+        // Every fixed base path belongs in `BASE_FILES` (or
+        // `LIBRARY_DIRECTORIES`), never inline here: the test that pins
+        // entropy to the `ambient` label reads those tables, so a path added
+        // anywhere else would escape it (D18S S-P1a).
+        for (path, rights, target) in BASE_FILES {
+            ruleset.allow(Path::new(path), rights, target)?;
+        }
         for grant in grants {
             let rights = if grant.write {
                 landlock::WRITE | landlock::TRUNCATE
@@ -129,6 +129,32 @@ fn high_descriptor(file: std::fs::File) -> std::fs::File {
 /// The system library directories: readable by every agent, and the only
 /// place its interpreter may live.
 const LIBRARY_DIRECTORIES: [&str; 4] = ["/lib", "/lib64", "/usr/lib", "/usr/lib64"];
+
+/// The single files every agent may open, whatever its plan says. Together
+/// with [`LIBRARY_DIRECTORIES`] and the agent's own image, this is the whole
+/// base filesystem.
+///
+/// ```text
+///   /etc/ld.so.cache   read         the dynamic loader
+///   /dev/null          read, write  stdio redirection
+///   /dev/urandom       read         entropy: AMBIENT, not per capability (S-P1a)
+/// ```
+///
+/// A table rather than a run of calls so that a test can read what the base
+/// grants without a kernel to install it on.
+const BASE_FILES: [(&str, u64, landlock::Target); 3] = [
+    (
+        "/etc/ld.so.cache",
+        landlock::READ,
+        landlock::Target::Optional,
+    ),
+    (
+        "/dev/null",
+        landlock::READ | landlock::WRITE,
+        landlock::Target::Required,
+    ),
+    ("/dev/urandom", landlock::READ, landlock::Target::Optional),
+];
 
 /// Resolve the interpreter an executable names, and refuse it unless it is
 /// in a system library directory.
@@ -778,7 +804,9 @@ pub(crate) mod seccomp {
 
     /// The syscalls a compiled agent may make with any arguments.
     ///
-    /// Memory, signals, futexes and threads' bookkeeping; time; reading,
+    /// Memory, signals, futexes and threads' bookkeeping; the clock and
+    /// `getrandom`, which every agent gets (`rand` and `time` are ambient,
+    /// S-P1a); reading,
     /// writing and polling its own descriptors; opening files (Landlock
     /// decides which); identity queries; and exiting. `execve` is not
     /// here: the only exec is the argument-matched `execveat` below.
@@ -1021,6 +1049,10 @@ pub(crate) mod seccomp {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use crate::linux::{BASE_FILES, LIBRARY_DIRECTORIES};
+        use capability_cage::{Action, Category};
+        use capability_os_sandbox::{plan_from_json, OsFamily};
+        use std::path::Path;
 
         /// A tiny interpreter for the subset of classic BPF the program
         /// uses, so the decision for any (nr, args) can be read directly.
@@ -1052,6 +1084,122 @@ pub(crate) mod seccomp {
                 AUDIT_ARCH_X86_64
             } else {
                 AUDIT_ARCH_AARCH64
+            }
+        }
+
+        /// The coverage the plan claims for one capability class on Linux.
+        fn claim(category: Category, action: Action) -> &'static str {
+            coverage(category, action, "*")
+        }
+
+        /// As a manifest declaring exactly this capability would be planned.
+        fn coverage(category: Category, action: Action, target: &str) -> &'static str {
+            let manifest = format!(
+                r#"{{"version": 1, "package": "rust/x", "justification": "x",
+                     "capabilities": [{{"category": "{category}", "action": "{action}",
+                                        "target": "{target}", "justification": "x"}}]}}"#
+            );
+            let plan = plan_from_json(&manifest, OsFamily::Linux).unwrap();
+            plan.rules[0].coverage.as_str()
+        }
+
+        /// Every syscall that reads the clock, waits on it, or draws
+        /// entropy, with the class it exercises.
+        fn clock_and_entropy_syscalls() -> Vec<(libc::c_long, Category, Action)> {
+            use Action::{Read, Sleep};
+            use Category::{Rand, Time};
+            let mut calls = vec![
+                (libc::SYS_getrandom, Rand, Read),
+                (libc::SYS_clock_gettime, Time, Read),
+                (libc::SYS_clock_getres, Time, Read),
+                (libc::SYS_gettimeofday, Time, Read),
+                (libc::SYS_clock_nanosleep, Time, Sleep),
+                (libc::SYS_nanosleep, Time, Sleep),
+            ];
+            #[cfg(target_arch = "x86_64")]
+            calls.push((libc::SYS_time, Time, Read));
+            calls
+        }
+
+        #[test]
+        fn the_base_grants_clock_and_entropy_only_to_classes_labelled_ambient() {
+            // Run the real program, so that an argument-matched rule is seen
+            // as well as the flat allowlist. No kernel is involved.
+            let program = program(BINARY, SOCKET).unwrap();
+            let mut granted = Vec::new();
+            for (nr, category, action) in clock_and_entropy_syscalls() {
+                if run(&program, arch(), nr as u32, [0; 6]) == ALLOW {
+                    assert_eq!(
+                        claim(category, action),
+                        "ambient",
+                        "syscall {nr} gives every agent {category}:{action}"
+                    );
+                    granted.push((category, action));
+                }
+            }
+            // And the other way: what is called ambient really is granted.
+            for class in [
+                (Category::Rand, Action::Read),
+                (Category::Time, Action::Read),
+                (Category::Time, Action::Sleep),
+            ] {
+                assert!(granted.contains(&class), "{class:?}");
+            }
+        }
+
+        #[test]
+        fn the_base_filesystem_gives_entropy_only_if_rand_is_labelled_ambient() {
+            let sources = ["/dev/urandom", "/dev/random", "/dev/hwrng"];
+            let granted: Vec<&str> = BASE_FILES
+                .iter()
+                .map(|(path, _, _)| *path)
+                .chain(LIBRARY_DIRECTORIES)
+                .filter(|path| {
+                    sources
+                        .iter()
+                        .any(|source| Path::new(source).starts_with(path))
+                })
+                .collect();
+            assert_eq!(granted, ["/dev/urandom"]);
+            assert_eq!(claim(Category::Rand, Action::Read), "ambient");
+        }
+
+        #[test]
+        fn a_brokered_class_has_no_syscall_of_its_own_in_the_base() {
+            // The other half of the honesty rule: "brokered" means the base
+            // denies it, so the broker really is the only way.
+            let program = program(BINARY, SOCKET).unwrap();
+            use Action::{Connect, Exec, Listen, Signal};
+            use Category::{Net, Proc};
+            let mut calls = vec![
+                (libc::SYS_socket, Net, Connect),
+                (libc::SYS_connect, Net, Connect),
+                (libc::SYS_bind, Net, Listen),
+                (libc::SYS_listen, Net, Listen),
+                (libc::SYS_accept4, Net, Listen),
+                (libc::SYS_execve, Proc, Exec),
+                (libc::SYS_kill, Proc, Signal),
+                (libc::SYS_tgkill, Proc, Signal),
+                (libc::SYS_tkill, Proc, Signal),
+            ];
+            #[cfg(target_arch = "x86_64")]
+            calls.extend([
+                (libc::SYS_fork, Proc, Action::Fork),
+                (libc::SYS_vfork, Proc, Action::Fork),
+            ]);
+            for (nr, category, action) in calls {
+                let target = if category == Net {
+                    "example.com:443"
+                } else {
+                    "/usr/bin/true"
+                };
+                let claimed = coverage(category, action, target);
+                assert_eq!(claimed, "brokered", "{category}:{action}");
+                assert_eq!(
+                    run(&program, arch(), nr as u32, [0; 6]),
+                    KILL,
+                    "syscall {nr} would be {category}:{action} without the broker"
+                );
             }
         }
 
@@ -1218,23 +1366,33 @@ pub(crate) mod elf {
     //! Landlock therefore has to allow.
 
     use super::*;
-    use std::io::Read;
+    use std::os::unix::fs::FileExt;
 
     const PT_INTERP: u32 = 3;
+    /// How much of the file is searched for the program headers.
+    const MAX_HEADER_BYTES: usize = 1 << 20;
 
     pub(crate) fn interpreter(
         executable: &std::fs::File,
     ) -> Result<Option<PathBuf>, ConfinementError> {
         let bad = |why: &str| ConfinementError::Executable(why.to_string());
+        // Read positionally from offset 0. A duplicated descriptor shares
+        // its open file description, and so its offset, with the original:
+        // a plain `read` would move that offset, and the next preparation of
+        // the same verified executable would start mid-file or at its end.
+        // `read_at` (pread) neither uses nor moves the offset, so the same
+        // program can be prepared any number of times.
         let mut bytes = Vec::new();
-        // Read through a duplicate of the descriptor. The offset it moves is
-        // shared, and irrelevant: the exec does not read through it.
-        executable
-            .try_clone()
-            .map_err(|_| bad("cannot read"))?
-            .take(1 << 20)
-            .read_to_end(&mut bytes)
-            .map_err(|_| bad("cannot read"))?;
+        let mut chunk = [0u8; 8192];
+        while bytes.len() < MAX_HEADER_BYTES {
+            let want = chunk.len().min(MAX_HEADER_BYTES - bytes.len());
+            match executable.read_at(&mut chunk[..want], bytes.len() as u64) {
+                Ok(0) => break,
+                Ok(n) => bytes.extend_from_slice(&chunk[..n]),
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => return Err(bad("cannot read")),
+            }
+        }
         // ELF64, little-endian: the only kind x86_64 and aarch64 run.
         if bytes.len() < 64 || &bytes[..4] != b"\x7fELF" || bytes[4] != 2 || bytes[5] != 1 {
             return Err(bad("not a 64-bit little-endian ELF file"));

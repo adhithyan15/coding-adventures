@@ -4,9 +4,10 @@
   "description": "XOR hidden-layer training example",
   "main": "src/index.ts",
   "scripts": {
-    "start": "tsx src/index.ts",
-    "build": "tsc",
-    "test": "vitest run"
+    "start": "tsx src/main.ts",
+    "build": "node node_modules/typescript/bin/tsc",
+    "test": "node --test --conditions=compiled --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../../../packages/** --test-coverage-exclude=src/main.ts --test-coverage-exclude=tests/** --test-coverage-lines=80 tests/*.test.ts",
+    "test:coverage": "node --test --conditions=compiled --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../../../packages/** --test-coverage-exclude=src/main.ts --test-coverage-exclude=tests/** --test-coverage-lines=80 tests/*.test.ts"
   },
   "author": "Adhithya Rajasekaran",
   "license": "MIT",
@@ -18,10 +19,10 @@
     "matrix": "file:../../../packages/typescript/matrix"
   },
   "devDependencies": {
+    "@coding-adventures/test-bootstrap": "file:../../../packages/typescript/test-bootstrap",
     "@types/node": "^22.0.0",
     "ts-node": "^10.9.2",
     "tsx": "^4.20.6",
-    "typescript": "^5.0.0",
-    "vitest": "^4.1.11"
+    "typescript": "^5.0.0"
   }
 }

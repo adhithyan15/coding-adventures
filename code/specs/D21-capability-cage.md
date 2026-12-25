@@ -35,6 +35,11 @@ The key insight from studying successful models (Deno, Apple entitlements, WASI)
 auditable grants enforced below the application layer**. Failed systems started from full
 authority and tried to subtract permissions via complex, optional, application-layer policy.
 
+**TypeScript lane.** [D21a](D21a-typescript-capability-lane.md) specifies how the TypeScript
+lane turns this manifest into generated, injected ports, a test-only simulated host, fault
+plans and generated failure suites, with no process-global backend. It also lists the taxonomy
+gaps (a parameter-scoped `arg:` target, `rename`, `watch`, and others) that need D21 review.
+
 ```
                     How Capability Cage avoids Java/CAS failures
 ┌────────────────────┬──────────────────────────┬──────────────────────────┐
@@ -328,14 +333,21 @@ Go cage generator             op.Rand.Read         op.Thread.Spawn      unsuppor
                                                                         pair error       pair error
 Rust capability-cage          taxonomy + summary   taxonomy + summary   taxonomy +       taxonomy +
                                                                         summary          summary
-capability-os-sandbox         brokered entropy     unsupported:         unsupported:     unsupported:
-                              (host_broker)        launch fails         launch fails     launch fails
+capability-os-sandbox         ambient: not         unsupported:         unsupported:     unsupported:
+                              enforced (D18S       launch fails         launch fails     launch fails
+                              S-P1a)
 Go analyzer                   math/rand, rand/v2   `go` statement       —                —
                               top-level calls,
                               crypto/rand import
 OCaml analyzer                Random.self_init,    Thread.create,       —                —
                               make_self_init       Domain.spawn
 ```
+
+The kernel sandbox does **not** enforce `rand:read` or `time:*`: every sandboxed agent
+has randomness and the clock whether or not its manifest declares them (D18S S-P1a).
+So a manifest without these capabilities is not evidence that the program is
+deterministic. That guarantee has to come from the analyzers and from the program
+reaching both only through its capability interface.
 
 "Unsupported" is the honest answer, not a gap to paper over. A thread and a DOM node live
 inside the agent's own process, so no kernel primitive can scope them to one target and

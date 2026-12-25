@@ -1,6 +1,9 @@
 """Tests for SimulatedDisk."""
 
-import pytest
+from __future__ import annotations
+
+from _harness import assert_raises, register_class_tests
+from coding_adventures_test_bootstrap import Suite
 
 from device_driver_framework.device import DeviceType
 from device_driver_framework.simulated_disk import SimulatedDisk
@@ -65,32 +68,35 @@ class TestSimulatedDisk:
     def test_read_block_out_of_range(self) -> None:
         """Reading past the last block should raise ValueError."""
         disk = SimulatedDisk(total_blocks=4)
-        with pytest.raises(ValueError, match="out of range"):
-            disk.read_block(4)
+        assert_raises(ValueError, lambda: disk.read_block(4), "out of range")
 
     def test_read_block_negative(self) -> None:
         """Reading a negative block number should raise ValueError."""
         disk = SimulatedDisk(total_blocks=4)
-        with pytest.raises(ValueError, match="out of range"):
-            disk.read_block(-1)
+        assert_raises(ValueError, lambda: disk.read_block(-1), "out of range")
 
     def test_write_block_out_of_range(self) -> None:
         """Writing past the last block should raise ValueError."""
         disk = SimulatedDisk(total_blocks=4)
-        with pytest.raises(ValueError, match="out of range"):
-            disk.write_block(4, b"\x00" * 512)
+        assert_raises(
+            ValueError, lambda: disk.write_block(4, b"\x00" * 512), "out of range"
+        )
 
     def test_write_block_wrong_size(self) -> None:
         """Writing data that is not exactly block_size should raise ValueError."""
         disk = SimulatedDisk(total_blocks=4)
-        with pytest.raises(ValueError, match="exactly 512 bytes"):
-            disk.write_block(0, b"\x00" * 100)
+        assert_raises(
+            ValueError,
+            lambda: disk.write_block(0, b"\x00" * 100),
+            "exactly 512 bytes",
+        )
 
     def test_write_block_negative(self) -> None:
         """Writing to a negative block number should raise ValueError."""
         disk = SimulatedDisk(total_blocks=4)
-        with pytest.raises(ValueError, match="out of range"):
-            disk.write_block(-1, b"\x00" * 512)
+        assert_raises(
+            ValueError, lambda: disk.write_block(-1, b"\x00" * 512), "out of range"
+        )
 
     def test_storage_property(self) -> None:
         """The storage property should expose the backing bytearray."""
@@ -110,3 +116,8 @@ class TestSimulatedDisk:
         disk.write_block(0, b"\xAA" * 512)
         disk.write_block(0, b"\xBB" * 512)
         assert disk.read_block(0) == b"\xBB" * 512
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all simulated disk tests."""
+    register_class_tests(suite, "simulated_disk", (TestSimulatedDisk,))

@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../hdl-ir -e ../gate-netlist-format -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/hdl-ir,python/gate-netlist-format
+PYTHONPATH="src:../test-bootstrap/src:../hdl-ir/src:../gate-netlist-format/src" python3 tests/run_tests.py

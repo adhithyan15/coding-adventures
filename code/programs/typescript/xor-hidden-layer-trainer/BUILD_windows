@@ -1,0 +1,14 @@
+# build-tool: deps=typescript/test-bootstrap
+npm ci --prefix ../../../packages/typescript/test-bootstrap --silent
+npm run build --prefix ../../../packages/typescript/test-bootstrap
+npm ci --prefix ../../../packages/typescript/matrix --quiet
+npm run build --prefix ../../../packages/typescript/matrix --silent
+npm ci --prefix ../../../packages/typescript/multi-directed-graph --quiet
+npm run build --prefix ../../../packages/typescript/multi-directed-graph
+npm ci --prefix ../../../packages/typescript/neural-network --quiet
+npm run build --prefix ../../../packages/typescript/neural-network
+npm ci --prefix ../../../packages/typescript/neural-graph-vm --quiet
+npm ci --prefix ../../../packages/typescript/single-layer-network --quiet
+npm ci --prefix ../../../packages/typescript/two-layer-network --quiet
+npm ci --quiet
+npm test

@@ -2,7 +2,7 @@
  * Tests for StreamingMultiprocessor -- NVIDIA SM simulator.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { limm, fmul, fadd, load, halt } from "@coding-adventures/gpu-core";
 import { WarpEngine, makeWarpConfig } from "@coding-adventures/parallel-execution-engine";
 

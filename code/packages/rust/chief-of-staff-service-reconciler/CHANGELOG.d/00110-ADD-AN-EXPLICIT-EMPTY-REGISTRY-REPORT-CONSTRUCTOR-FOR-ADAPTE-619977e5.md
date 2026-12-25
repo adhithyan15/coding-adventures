@@ -1,0 +1,1 @@
+- Add an explicit empty-registry report constructor for adapters and deterministic tests.

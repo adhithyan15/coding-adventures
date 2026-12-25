@@ -470,9 +470,12 @@ const MAX_METADATA_ENTRIES: usize = 256;
 ///
 /// Hard caps on input size are enforced (see the constants above)
 /// so an LLM-emitted pathological response cannot stack-overflow or
-/// OOM the calling process before `validate` runs. A response that
-/// exceeds any cap returns `None`, which the caller treats as a
-/// validation failure with a clear diagnostic.
+/// OOM the calling process before `validate` runs. Breach handling
+/// differs per cap: node/edge floods return `None` (the caller
+/// treats that as a validation failure with a clear diagnostic),
+/// an over-wide term filters its node, and an over-deep argument is
+/// dropped while its ancestors survive (truncation — the node is
+/// kept with a mutated term).
 ///
 /// Why not use `serde`: `adjudication-ir` doesn't ship serde
 /// derives (a deliberate decoupling — the IR is the canonical
@@ -1052,5 +1055,116 @@ mod tests {
         };
         assert_eq!(bad.model_label(), "b");
         assert!(!bad.is_acquired());
+    }
+
+    // ------------------------------------------------------------------
+    // Decoder-cap unit pins (slice-5 secrev finding 2: these caps had
+    // zero coverage). The length gates fire before any parsing, so
+    // the flood fixtures are nulls — cheap despite the scale.
+    // ------------------------------------------------------------------
+
+    #[test]
+    fn decoder_rejects_node_flood() {
+        let nodes = vec![serde_json::Value::Null; MAX_NODES + 1];
+        let doc = serde_json::json!({
+            "document_id": "flood",
+            "nodes": nodes,
+            "edges": []
+        });
+        assert!(
+            ir_from_json(&doc).is_none(),
+            "nodes past MAX_NODES must reject"
+        );
+    }
+
+    #[test]
+    fn decoder_rejects_edge_flood() {
+        let edges = vec![serde_json::Value::Null; MAX_EDGES + 1];
+        let doc = serde_json::json!({
+            "document_id": "flood",
+            "nodes": [],
+            "edges": edges
+        });
+        assert!(
+            ir_from_json(&doc).is_none(),
+            "edges past MAX_EDGES must reject"
+        );
+    }
+
+    #[test]
+    fn decoder_filters_over_wide_term_and_keeps_boundary() {
+        let wide = |nargs: usize| {
+            let args = vec![serde_json::json!({"atom": "a"}); nargs];
+            serde_json::json!({
+                "document_id": "wide",
+                "nodes": [{
+                    "id": "N-wide",
+                    "kind": "Fact",
+                    "term": { "functor": "f", "args": args },
+                    "source_spans": []
+                }],
+                "edges": []
+            })
+        };
+        // Past the cap the term is None, so the node is filtered —
+        // the document still decodes.
+        let decoded =
+            ir_from_json(&wide(MAX_TERM_ARGS + 1)).expect("over-wide args filter the node only");
+        assert!(
+            decoded.nodes.is_empty(),
+            "a 257-arg term must filter its node"
+        );
+        // Exactly at the cap the node survives with all args.
+        let decoded = ir_from_json(&wide(MAX_TERM_ARGS)).expect("boundary arg count must decode");
+        assert_eq!(decoded.nodes.len(), 1);
+        match &decoded.nodes[0].term {
+            logic_core::Term::Compound { args, .. } => assert_eq!(args.len(), MAX_TERM_ARGS),
+            other => panic!("expected compound term, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn decoder_truncates_over_deep_term_arg_only() {
+        // Secrev finding 1's mechanism, pinned exactly: the depth-65
+        // argument is dropped by filter_map, every ancestor survives
+        // — the node is KEPT with a truncated term, not removed.
+        fn nested(depth: usize) -> serde_json::Value {
+            let mut term = serde_json::json!({"atom": "leaf"});
+            for _ in 0..depth {
+                term = serde_json::json!({"functor": "f", "args": [term]});
+            }
+            term
+        }
+        let doc = serde_json::json!({
+            "document_id": "deep",
+            "nodes": [{
+                "id": "N-deep",
+                "kind": "Entity",
+                "term": nested(100),
+                "source_spans": []
+            }],
+            "edges": []
+        });
+        let decoded = ir_from_json(&doc).expect("over-deep term must not fail decode");
+        assert_eq!(decoded.nodes.len(), 1, "node survives truncation");
+        // Walk the spine: exactly MAX_TERM_DEPTH + 1 `f` frames, the
+        // innermost with zero args (its child was dropped).
+        let mut term = &decoded.nodes[0].term;
+        let mut frames = 0;
+        loop {
+            match term {
+                logic_core::Term::Compound { functor, args } => {
+                    assert_eq!(functor, "f");
+                    frames += 1;
+                    if args.is_empty() {
+                        break;
+                    }
+                    assert_eq!(args.len(), 1, "spine must stay unary");
+                    term = &args[0];
+                }
+                other => panic!("expected a compound spine, got {other:?}"),
+            }
+        }
+        assert_eq!(frames, MAX_TERM_DEPTH + 1);
     }
 }

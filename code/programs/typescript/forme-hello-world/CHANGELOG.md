@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Security
+
+- Refreshed the lockfile's record of the linked `forme-render-static` package to
+  `parse5` `^8.1.1` (was the stale `^7.3.0`), with npm 11.13.0. No installed
+  dependency changes.
+
+### Changed
+
+- Migrated off Vitest onto Node's built-in test runner plus
+  `@coding-adventures/test-bootstrap` (spec B06 Phase 1): `vitest.config.ts`
+  removed, `tests/resolve-ts.mjs` added, 30 s per-test timeout preserved via
+  `--test-timeout`. Both e2e tests kept (2 before, 2 after; real temp dirs, no
+  mocks); `src/` line coverage 100% against an 80% gate. The two per-stage
+  assertion messages are folded into the compared value because
+  test-bootstrap's `expect()` takes no message argument. BUILD runs
+  `npm test`; `BUILD_windows` added.
+
 ### Changed
 
 - Added `forme-router` as the third stage and made the five-stage topology

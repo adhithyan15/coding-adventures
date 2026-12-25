@@ -1,0 +1,1 @@
+static a: u4 = 0; static b: u4 = 0; fn main() -> u8 { let x: bcd = 9; a = digit(x + x); b = digit(x +? x); return widen(a); }

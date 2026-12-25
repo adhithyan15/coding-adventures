@@ -310,7 +310,7 @@ and the tests in this directory. Re-run `stress.ts` to refresh them.
 | Page weight | largest 76,731 B (the generated CLI Builder usage page, 353 linked spec files), median 19,235 B, 1,074,099 B in total |
 | Link checker (`link-check.ts`) | 44 pages, 1,328 internal links resolved to an emitted file and anchor, 147 links to other GitHub Pages deploys checked against the preserved/deployed route lists, 1,711 external links counted and not fetched; 0 broken. It runs in `verify.ts` after every build and in `product-build.test.ts` |
 | Two clean builds byte-identical | yes: `product-build.test.ts` builds twice and compares the sha256 of every file (docs pages and the generated pages included) |
-| Lighthouse (performance / accessibility, median of 5) | wayback 0.97 / 1.00 (was 0.95), wayback gate-level zoo 0.98 / 1.00, CLI Builder "Spec format reference" 0.98 / 1.00, Forme "Stages, the DAG and capabilities" 0.98 / 1.00; the catalog, kiln, lessons, playbook and about pages are unchanged at 0.97 to 0.99 and `/factory/` is still exactly 0.95 |
+| Lighthouse (performance / accessibility, median of 5) | wayback 0.97 / 1.00 (was 0.95), wayback gate-level zoo 0.98 / 1.00, CLI Builder "Spec format reference" 0.98 / 1.00, Forme "Stages, the DAG and capabilities" 0.98 / 1.00; the catalog, kiln, lessons, playbook and about pages are unchanged at 0.97 to 0.99 and `/factory/` is 0.97 on five of five samples at about 55 KB (it had drifted to 65 KB and 0.96 as the activity feed grew; the compact feed and capped lessons list now have a proved 60 KiB bound) |
 
 Not a Lighthouse target: the generated "Used across the repository" page. Linking
 all 353 spec files puts it at 76 KB, 0.95 to 0.96 on a bare probe, which is the

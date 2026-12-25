@@ -1,0 +1,8 @@
+-- TW06: a consequence obligation for ONE proposed fact on a conjunction's
+-- false branch. The inputs are exact Boolean observations in one environment,
+-- not unchecked Twig values or evidence that an extractor emitted a fact.
+-- The obligation holds if the true branch was taken, or the proposed fact
+-- holds. A consumer must quantify this over its declared environment domain.
+-- Generation/exhaustion of this finite kernel is not whole-Twig soundness.
+warrant twig_refinement_consequence v1 profile algorithm
+  model false_branch_fact_holds(left_guard: Bool, right_guard: Bool, proposed_fact: Bool) -> Bool = (left_guard and right_guard) or proposed_fact

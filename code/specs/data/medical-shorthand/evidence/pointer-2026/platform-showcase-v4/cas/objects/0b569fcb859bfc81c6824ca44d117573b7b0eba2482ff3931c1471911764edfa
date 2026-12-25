@@ -1,0 +1,9 @@
+rule { head: hepatorenal__dose_review(ceftriaxone)
+    when: finding($Subject, condition, hepatic_severe, affirmed, certain, current), finding($Subject, condition, renal_severe, affirmed, certain, current)
+    quote "Patients with hepatic impairment and significant renal impairment should not receive more than 2 grams per day of ceftriaxone." at 0 snapshot "c1e93d48ded84a5d964b7618af5d6eb9ddbd75c3730b1cb88737217a765610b8" source "hepatorenal:guideline" trust authoritative
+}
+rule { head: hepatorenal__dose_review(ceftriaxone)
+    when: finding($Subject, condition, hepatic_severe, affirmed, certain, current), finding($Subject, condition, renal_severe, affirmed, certain, current)
+    quote "Patients with hepatic impairment and significant renal impairment should not receive more than 2 grams per day of ceftriaxone." at 0 snapshot "c1e93d48ded84a5d964b7618af5d6eb9ddbd75c3730b1cb88737217a765610b8" source "hepatorenal:guideline" trust authoritative
+}
+? hepatorenal__dose_review($Drug)

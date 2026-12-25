@@ -4,8 +4,8 @@ import {
   type ExampleTrace,
   type MatrixData,
   type TrainingSnapshot,
-} from "coding-adventures-two-layer-network/src/index";
-import { SingleLayerNetwork } from "coding-adventures-single-layer-network/src/index";
+} from "coding-adventures-two-layer-network";
+import { SingleLayerNetwork } from "coding-adventures-single-layer-network";
 import { createXorNetwork } from "@coding-adventures/neural-network";
 import {
   compileBytecodeToMatrixPlan,
@@ -200,15 +200,4 @@ export function formatTrace(trace: ExampleTrace): string {
     }),
   ]);
   return `Trace for XOR row [${trace.inputs.join(", ")}] -> target [${trace.target?.join(", ")}]\n${lines.join("\n")}`;
-}
-
-if (require.main === module) {
-  const linear = runLinearFailureDemo();
-  const hidden = runXorDemo();
-  console.log(formatLinearFailure(linear));
-  console.log("");
-  console.log("With one hidden layer:");
-  console.log(formatXorRun(hidden));
-  console.log("");
-  console.log(formatTrace(hidden.trace));
 }

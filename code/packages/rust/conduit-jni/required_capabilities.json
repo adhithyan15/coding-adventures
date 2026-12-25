@@ -1,0 +1,26 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/conduit-jni",
+  "capabilities": [
+    {
+      "category": "net",
+      "action": "listen",
+      "target": "*",
+      "justification": "Drives ConduitServer::bind on the caller-named host and port. (a hostname bind target is resolved by the server's ToSocketAddrs). No outbound connections."
+    },
+    {
+      "category": "thread",
+      "action": "spawn",
+      "target": "serve-loop",
+      "justification": "Runs serve() on one background thread so the JNI call returns while the server lives. Request dispatch itself runs on that thread."
+    },
+    {
+      "category": "ffi",
+      "action": "call",
+      "target": "libjvm",
+      "justification": "Dispatches each request back into Java (CallObjectMethodA on the handler ref) and builds strings (NewStringUTF) through the in-repo jni-bridge JNIEnv wrappers. Also exports Java_* entry points the JVM calls."
+    }
+  ],
+  "justification": "Android bridge: serves a conduit app inside the host JVM's process. No filesystem, environment, clock, or randomness access."
+}

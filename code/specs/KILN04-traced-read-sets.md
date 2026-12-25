@@ -209,6 +209,7 @@ fchmod,fchown,fsetxattr,fremovexattr,\
 name_to_handle_at,mount,umount2,pivot_root,chroot,clone3,\
 io_uring_enter,io_uring_register,process_vm_writev,userfaultfd,\
 kexec_load,kexec_file_load,perf_event_open,add_key,request_key,keyctl \
+       -e verbose=!io_uring_setup \
        -o <trace-file> -- kiln sandbox-exec --config <cfg> \
        --stdout-fd <N> --stderr-fd <N> -- sh -c <line>
 ```
@@ -222,6 +223,11 @@ parser) instead of depending on which class strace puts it in. The six before
 them are in the classes already; they are listed too so that the set names
 **every** refused call, which a test checks.
 
+- `-e verbose=!io_uring_setup` (recorder version 22) prints that call's
+  parameter block as a bare address. The block is in/out, so strace could
+  split the line inside its braces, which the parser refuses; Node's libuv
+  makes this call when it sets up an event loop. The parser reads only its
+  result.
 - `--pidns-translation` (strace 5.9 or later) makes strace print the pid a
   tracee gets back from `fork`, `vfork`, `clone` and `clone3` **inside the
   sandbox's PID namespace** with its host pid:
@@ -3241,9 +3247,11 @@ Old and new run side by side under a differential `crossCheck` hook, so every
 existing test runs both parsers and compares the `Trace`, `Reason` and `Line`.
 Beyond that: a pass-1 record diff, `FuzzParseDiff` and `FuzzLineDiff` with a
 committed corpus (at least 30 minutes locally per PR, nightly in CI), and
-`KILN_TRACE_DIFF=1` in the kiln-sandbox job, which cross-checks real traces and
-panics on a mismatch after printing a bounded, sanitised window of the lines
-around it to the job log. No artifact is uploaded (the traces hold paths a pull
+`KILN_TRACE_DIFF=1` in the kiln-sandbox job, under which the tests cross-check
+real traces and panic on a mismatch after printing a bounded, sanitised window
+of the lines around it to the job log (the tests read the variable and pass the
+switch in; `internal/trace` reads no environment, see "Injected switches"
+below). No artifact is uploaded (the traces hold paths a pull
 request chose, so the only thing kept is that window, in the log).
 
 **The refusal diagnostic (D32).** A kiln-sandbox run once refused a real trace
@@ -3289,6 +3297,63 @@ multithreaded program execing has the race. It needs a matching pending
 code 0, an absolute path, the owner resuming `= 0`, and (pass 2) the same thread
 group; every miss is the old `unresumed-call`. The captured trace is a test,
 and both fuzzers seed it.
+
+**Injected switches (#22392).** `internal/trace` reads no environment variable
+and writes to no standard stream; a guard test (`go/parser`) fails on any
+`os.Getenv`, `os.LookupEnv`, `os.Environ`, `os.ExpandEnv`, `os.Stdin`,
+`os.Stdout` or `os.Stderr` in its non-test files. It also fails on:
+
+- `os.Args` and `os.NewFile`;
+- `syscall`'s environment, standard-stream, `Read` and `Write` names;
+- a dot import of `os`, `syscall` or `fmt`;
+- `log`, `fmt.Print*`, `print` and `println`;
+- `os.Getpid`;
+- a literal path to a standard stream, `/dev/fd`, `/dev/tty`,
+  `/proc/thread-self`, or `/proc/self`'s `environ`, `cmdline`, `fd` or
+  `fdinfo`, with or without a trailing slash. The two debugging switches
+are inputs:
+
+- `trace.Options.CrossCheck` runs both readers in `ParseOptions` (panicking on a
+  mismatch, as before), and `trace.Options.DiffLog` is where the mismatch and
+  its window are written first. A nil `DiffLog` prints nothing; the library
+  never falls back to standard error.
+- `trace.Diagnose(data, helperRoot, window)` adds the window only when `window`
+  is true.
+
+The kiln-sandbox tests are the boundary. They read `KILN_TRACE_DIFF` and pass
+`CrossCheck`, `DiffLog` (standard error) and `window` in, so the job log shows
+what it showed before:
+
+- `traceDiff` wraps every in-process `trace.ParseOptions` call in the root
+  tests;
+- `record.ProbeInput.TraceOptions` is a seam the probe subtests set to
+  `traceDiff`, because the probes parse their traces inside `internal/record`.
+
+No production code sets the switches or the seam, and
+`TestNoProductionCodeSetsTraceDebugSwitches` keeps it so. Before this, the
+package turned the cross-check on in an `init` that read the variable, and
+every parse in a process that had it was cross-checked. No production process
+is started with the variable: the record children's environments are sealed
+without it (D34), and `kiln record prepare` and `kiln record census` run
+without it in CI. So production behaviour is unchanged.
+
+Both guards are syntactic. Known gaps:
+
+- The ambient guard covers only this package's own files. It does not see a
+  wrapper in another package, of this module or a dependency, that reads the
+  environment or writes to a stream. (The shared grammar parser can trace to
+  standard error, but `strace-parser` does not expose that option.)
+- The ambient guard does not see `//go:linkname`.
+- The ambient guard matches whole string literals only. A path built at run
+  time, by concatenation or `fmt.Sprintf`, is not seen. `os.Getpid` is banned,
+  so `/proc/<pid>/` cannot be built from it here (#22407).
+- The switch guard does not follow a value through a function or a variable
+  of another type, for example `trace.Options` built by a helper that returns
+  it with `CrossCheck` already set. It does follow an element or map key
+  whose type is left out, through pointers and nested slices, arrays and maps
+  (#22407), but not through a named type such as `type opts []trace.Options`. It flags every assignment to a
+  `.CrossCheck` field except in the census file, which has its own
+  `CrossCheck` summary and function.
 
 **Cross-checking the traces the children wrote (D34).** The soak's coverage of
 real recordings was thin: `KILN_TRACE_DIFF=1` is set for the `go test` process,

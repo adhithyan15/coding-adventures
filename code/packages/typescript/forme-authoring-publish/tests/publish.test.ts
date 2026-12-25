@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, fn } from "@coding-adventures/test-bootstrap";
 
 import type {
   AuthoringProject,
@@ -137,14 +137,14 @@ function coordinator(
 describe("reviewed authoring publication", () => {
   it("builds, validates, deploys, retires, and records one exact revision", async () => {
     const session = new Session();
-    const release = vi.fn(async () => {});
-    const build = vi.fn(async (input) => {
+    const release = fn(async () => {});
+    const build = fn(async (input) => {
       expect(Object.isFrozen(input)).toBe(true);
       expect(Object.isFrozen(input.project)).toBe(true);
       expect(input.revision).toBe("revision-1");
       return prepared({ release });
     });
-    const publish = vi.fn<AuthoringPublishTarget["publish"]>(async (input) => {
+    const publish = fn<AuthoringPublishTarget["publish"]>(async (input) => {
       expect(Object.keys(input).sort()).toEqual(["contentStore", "manifest", "manifestSha256"]);
       expect(input.manifest.files["index.html"]!.sha256).toBe(DIGEST);
       expect(input.manifestSha256).toMatch(/^[A-Za-z0-9+/]{43}=$/);
@@ -204,7 +204,7 @@ describe("reviewed authoring publication", () => {
   });
 
   it("bounds publication content reads by abort state and manifest ownership", async () => {
-    const publish = vi.fn<AuthoringPublishTarget["publish"]>(async (input) => {
+    const publish = fn<AuthoringPublishTarget["publish"]>(async (input) => {
       const aborted = new AbortController();
       aborted.abort();
       await expect(input.contentStore.get(DIGEST, aborted.signal)).rejects.toThrow("aborted");
@@ -267,8 +267,8 @@ describe("reviewed authoring publication", () => {
 
   it("retires without deploying when the exact session revision changes during build", async () => {
     const session = new Session();
-    const release = vi.fn(async () => {});
-    const publish = vi.fn<AuthoringPublishTarget["publish"]>();
+    const release = fn(async () => {});
+    const publish = fn<AuthoringPublishTarget["publish"]>();
     const publisher = coordinator(async () => {
       session.storageRevision = "revision-newer";
       return prepared({ release });
@@ -283,7 +283,7 @@ describe("reviewed authoring publication", () => {
   });
 
   it("fails closed and redacts build, manifest, and content errors", async () => {
-    const releases = [vi.fn(async () => {}), vi.fn(async () => {})];
+    const releases = [fn(async () => {}), fn(async () => {})];
     const cases: Array<() => Promise<PreparedAuthoringPublication>> = [
       async () => { throw new Error("builder secret"); },
       async () => prepared({ manifest: { version: 999 }, release: releases[0] }),
@@ -555,7 +555,7 @@ describe("reviewed authoring publication", () => {
       .resolves.toMatchObject({ outcome: "indeterminate", diagnostics: [{ code: "E_PUBLISH_CLEANUP" }] });
     await expect(coordinator(async () => ({ ...prepared(), release: 1 } as never)).publish(new Session()))
       .resolves.toMatchObject({ outcome: "indeterminate", diagnostics: [{ code: "E_PUBLISH_CLEANUP" }] });
-    const extraRelease = vi.fn(async () => {});
+    const extraRelease = fn(async () => {});
     await expect(coordinator(async () => ({ ...prepared(), release: extraRelease, extra: true } as never)).publish(new Session()))
       .resolves.toMatchObject({ outcome: "failed" });
     expect(extraRelease).toHaveBeenCalledOnce();

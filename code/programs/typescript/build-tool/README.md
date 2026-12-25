@@ -57,6 +57,7 @@ This is one of several build tool implementations in the monorepo (Python, Ruby,
 | `discovery.ts`                  | Walks directory tree, finds BUILD files, infers language                              |
 | `resolver.ts`                   | Parses dependency metadata, builds directed graph (Kahn's algorithm)                  |
 | `gitdiff.ts`                    | Git-based change detection (`git diff --no-renames --name-only -z`)                   |
+| `gitexec.ts`                    | The only way the tool starts git: hardened arguments, environment and tree-only diffs |
 | `graph-diff.ts`                 | Pure bounded neutral graph and diff-selection operations                              |
 | `glob-match.ts`                 | Compiled Unicode-scalar portable globs with bounded dynamic programming               |
 | `hasher.ts`                     | SHA256 hashing of source files for cache-based change detection                       |
@@ -67,6 +68,15 @@ This is one of several build tool implementations in the monorepo (Python, Ruby,
 | `toolchain-detection.ts`        | Pure bounded extra-CI toolchain declaration evaluation                                |
 | `tracked-artifact-unicode17.ts` | Generated, source-pinned Unicode 17 normalization and casing substrate                |
 | `index.ts`                      | CLI entry point tying everything together                                             |
+
+## Which git, and with what environment
+
+Every git command goes through `src/gitexec.ts`. It finds `git` in absolute `PATH`
+entries only, resolves it through symlinks, and refuses one the repository
+holds or chose (including part-way through a symlink chain). Git's environment
+is built from nothing, so a caller's `GIT_DIR`, `GIT_WORK_TREE` or
+`GIT_INDEX_FILE` cannot redirect a pass. With no trustworthy git, the run
+builds more. The module's comment lists every variable and why.
 
 ## Supported languages
 

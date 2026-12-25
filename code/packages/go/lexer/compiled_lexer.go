@@ -205,6 +205,14 @@ type Compiled struct {
 	transitions []grammartools.ModeTransition
 	inheriting  map[string]bool
 
+	// roots, startRoot and actionRoots are the shared bottom nodes of the
+	// persistent group stack (mode_stack.go): one per group, the start
+	// mode's, and the one each set-mode action installs, indexed
+	// [transition][action]. Built by Compile.
+	roots       map[string]*modeNode
+	startRoot   *modeNode
+	actionRoots [][]*modeNode
+
 	// slow lists the rules that run on the regexp engine (see SlowRules).
 	slow []string
 }
@@ -363,6 +371,7 @@ func Compile(tg *grammartools.TokenGrammar) (*Compiled, error) {
 		c.tables[name] = newRuleTable(rules)
 	}
 	c.skip = newRuleTable(skipRules)
+	c.buildModeRoots()
 	return c, nil
 }
 

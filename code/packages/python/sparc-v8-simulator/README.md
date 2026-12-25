@@ -167,7 +167,10 @@ pip install -e .
 ## Testing
 
 ```bash
-pytest tests/ -v --cov=sparc_v8_simulator
+# Run from the package directory.  The suite runs on the zero-dependency
+# coding_adventures_test_bootstrap TAP harness; add `--seed N` to replay a
+# specific shuffle order.
+PYTHONPATH="src:../test-bootstrap/src:../simulator-protocol/src" python3 tests/run_tests.py
 ```
 
 ## How it fits in the Layer Stack

@@ -2,7 +2,7 @@
  * Tests for global memory -- VRAM / HBM simulation.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { SimpleGlobalMemory } from "../src/global-memory.js";
 
 // =========================================================================

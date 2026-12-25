@@ -1,0 +1,1425 @@
+# Pinned answers of every *.query.adj under this directory: file, query, outcome.
+# Checked by adj-lang-cli/tests/stdlib_query_examples_e2e.rs.
+agriculture/farm-animal-maintenance-level.query.adj	farm_animal_maintenance_level(Animal, low_maintenance)	{"Animal":"sheep"}
+agriculture/farm-animal-maintenance-level.query.adj	farm_animal_maintenance_level(goat, Level)	abstain no_grounded_support
+agriculture/farm-animal-maintenance-level.query.adj	farm_animal_maintenance_level(sheep, Level)	{"Level":"low_maintenance"}
+agriculture/farm-animal-product-processing.query.adj	farm_animal_product_processing(Animal, Product, pasteurized)	{"Animal":"goat","Product":"milk"}
+agriculture/farm-animal-product-processing.query.adj	farm_animal_product_processing(goat, milk, Processing)	{"Processing":"pasteurized"}
+agriculture/farm-animal-product-processing.query.adj	farm_animal_product_processing(sheep, wool, Processing)	abstain no_grounded_support
+agriculture/farm-animal-product-texture.query.adj	farm_animal_product_texture(Animal, Product, soft)	{"Animal":"rabbit","Product":"wool"}
+agriculture/farm-animal-product-texture.query.adj	farm_animal_product_texture(goat, milk, Texture)	abstain no_grounded_support
+agriculture/farm-animal-product-texture.query.adj	farm_animal_product_texture(rabbit, wool, Texture)	{"Texture":"soft"}
+agriculture/farm-animal-product-use.query.adj	farm_animal_product_use(Animal, Product, fiber_arts)	{"Animal":"rabbit","Product":"wool"}
+agriculture/farm-animal-product-use.query.adj	farm_animal_product_use(goat, milk, Use)	abstain no_grounded_support
+agriculture/farm-animal-product-use.query.adj	farm_animal_product_use(rabbit, wool, Use)	{"Use":"fiber_arts"}
+agriculture/farm-animal-secondary-product.query.adj	farm_animal_secondary_product(chicken, Product)	{"Product":"meat"}
+agriculture/farm-animal-secondary-product.query.adj	farm_animal_secondary_product(goat, Product)	abstain no_grounded_support
+agriculture/farm-animal-secondary-product.query.adj	farm_animal_secondary_product(sheep, Product)	{"Product":"meat"} | {"Product":"milk"}
+agriculture/farm-animals.query.adj	farm_animal_product(Animal, milk)	{"Animal":"goat"}
+agriculture/farm-animals.query.adj	farm_animal_product(chicken, Product)	{"Product":"eggs"}
+agriculture/farm-animals.query.adj	farm_animal_product(goat, Product)	{"Product":"milk"}
+agriculture/farm-animals.query.adj	farm_animal_product(sheep, Product)	{"Product":"wool"}
+agriculture/farm-animals.query.adj	farm_animal_product(tiger, Product)	abstain no_grounded_support
+anatomy/body-counts.query.adj	body_count(S, 206)	{"S":"bones_in_adult_body"}
+anatomy/body-counts.query.adj	body_count(carpals, N)	{"N":"8"}
+anatomy/body-counts.query.adj	body_count(chromosomes, N)	{"N":"46"}
+anatomy/body-counts.query.adj	body_count(heart_chambers, N)	{"N":"4"}
+anatomy/body-counts.query.adj	body_count(metacarpals, N)	{"N":"5"}
+anatomy/body-counts.query.adj	body_count(pairs_of_ribs, N)	{"N":"12"}
+anatomy/body-counts.query.adj	body_count(phalanges, N)	{"N":"14"}
+anatomy/body-counts.query.adj	body_count(spleens, N)	abstain no_grounded_support
+anatomy/brain-parts.query.adj	brain_part_function(Part, breathing)	{"Part":"brainstem"}
+anatomy/brain-parts.query.adj	brain_part_function(brainstem, Job)	{"Job":"breathing"} | {"Job":"coughing"} | {"Job":"digestion"} | {"Job":"heart_rate"} | {"Job":"respiration"} | {"Job":"sneezing"} | {"Job":"swallowing"} | {"Job":"temperature_regulation"} | {"Job":"vomiting"} | {"Job":"wake_sleep_cycles"}
+anatomy/brain-parts.query.adj	brain_part_function(cerebellum, Job)	{"Job":"coordination_of_voluntary_movement"}
+anatomy/brain-parts.query.adj	brain_part_function(hippocampus, Job)	{"Job":"memory"}
+anatomy/brain-parts.query.adj	brain_part_function(neuron, Job)	abstain no_grounded_support
+anatomy/digestive-organs.query.adj	organ_function(Organ, absorbs_water)	{"Organ":"large_intestine"}
+anatomy/digestive-organs.query.adj	organ_function(heart, Job)	abstain no_grounded_support
+anatomy/digestive-organs.query.adj	organ_function(liver, Job)	{"Job":"bile"}
+anatomy/digestive-organs.query.adj	organ_function(small_intestine, Job)	{"Job":"absorbs_nutrients"}
+anatomy/digestive-organs.query.adj	organ_function(stomach, Job)	{"Job":"break_down_food"}
+anatomy/ear-parts.query.adj	ear_structure_region(S, middle_ear)	{"S":"incus"} | {"S":"malleus"} | {"S":"stapes"}
+anatomy/ear-parts.query.adj	ear_structure_region(cochlea, R)	{"R":"inner_ear"}
+anatomy/ear-parts.query.adj	ear_structure_region(ear_canal, R)	{"R":"outer_ear"}
+anatomy/ear-parts.query.adj	ear_structure_region(malleus, R)	{"R":"middle_ear"}
+anatomy/ear-parts.query.adj	ear_structure_region(pinna, R)	abstain no_grounded_support
+anatomy/ear-structure-function.query.adj	ear_structure_function(Structure, amplifies_sound)	{"Structure":"incus"} | {"Structure":"malleus"} | {"Structure":"stapes"}
+anatomy/ear-structure-function.query.adj	ear_structure_function(ear_canal, Function)	abstain no_grounded_support
+anatomy/ear-structure-function.query.adj	ear_structure_function(malleus, Function)	{"Function":"amplifies_sound"}
+anatomy/eye-part-property.query.adj	eye_part_property(Part, dome_shaped)	{"Part":"cornea"}
+anatomy/eye-part-property.query.adj	eye_part_property(iris, Property)	{"Property":"colored_part_of_eye"}
+anatomy/eye-part-property.query.adj	eye_part_property(lens, Property)	abstain no_grounded_support
+anatomy/eye-parts.query.adj	eye_part_function(P, focuses_light)	{"P":"lens"}
+anatomy/eye-parts.query.adj	eye_part_function(cornea, F)	{"F":"bends_light"}
+anatomy/eye-parts.query.adj	eye_part_function(eardrum, F)	abstain no_grounded_support
+anatomy/eye-parts.query.adj	eye_part_function(optic_nerve, F)	{"F":"carries_signals_to_brain"}
+anatomy/eye-parts.query.adj	eye_part_function(retina, F)	{"F":"turns_light_into_signals"}
+anatomy/foot-bones.query.adj	foot_region(Group, toes)	{"Group":"phalanges"}
+anatomy/foot-bones.query.adj	foot_region(carpals, Region)	abstain no_grounded_support
+anatomy/foot-bones.query.adj	foot_region(metatarsals, Region)	{"Region":"midfoot"}
+anatomy/foot-bones.query.adj	foot_region(phalanges, Region)	{"Region":"toes"}
+anatomy/foot-bones.query.adj	foot_region(tarsals, Region)	{"Region":"heel_and_ankle"}
+anatomy/hand-bones.query.adj	hand_bone_region(Group, fingers)	{"Group":"phalanges"}
+anatomy/hand-bones.query.adj	hand_bone_region(carpals, Region)	{"Region":"base_of_hand"}
+anatomy/hand-bones.query.adj	hand_bone_region(femur, Region)	abstain no_grounded_support
+anatomy/hand-bones.query.adj	hand_bone_region(metacarpals, Region)	{"Region":"middle_of_hand"}
+anatomy/hand-bones.query.adj	hand_bone_region(phalanges, Region)	{"Region":"fingers"}
+anatomy/heart-chamber-vessel.query.adj	heart_chamber_vessel(Chamber, aortic_valve)	{"Chamber":"left_ventricle"}
+anatomy/heart-chamber-vessel.query.adj	heart_chamber_vessel(Chamber, superior_vena_cava)	{"Chamber":"right_atrium"}
+anatomy/heart-chamber-vessel.query.adj	heart_chamber_vessel(left_ventricle, Vessel)	{"Vessel":"aortic_valve"}
+anatomy/heart-chamber-vessel.query.adj	heart_chamber_vessel(septum, Vessel)	abstain no_grounded_support
+anatomy/heart-chambers.query.adj	heart_chamber_function(C, pumps_blood_to_body)	{"C":"left_ventricle"}
+anatomy/heart-chambers.query.adj	heart_chamber_function(aorta, Job)	abstain no_grounded_support
+anatomy/heart-chambers.query.adj	heart_chamber_function(left_atrium, Job)	{"Job":"receives_blood_from_lungs"}
+anatomy/heart-chambers.query.adj	heart_chamber_function(right_atrium, Job)	{"Job":"receives_blood_from_body"}
+anatomy/heart-chambers.query.adj	heart_chamber_function(right_ventricle, Job)	{"Job":"pumps_blood_to_lungs"}
+anatomy/heart-valves.query.adj	valve_separates(V, left_ventricle_and_aorta)	{"V":"aortic"}
+anatomy/heart-valves.query.adj	valve_separates(eustachian, B)	abstain no_grounded_support
+anatomy/heart-valves.query.adj	valve_separates(mitral, B)	{"B":"left_atrium_and_left_ventricle"}
+anatomy/heart-valves.query.adj	valve_separates(pulmonary, B)	{"B":"right_ventricle_and_pulmonary_trunk"}
+anatomy/heart-valves.query.adj	valve_separates(tricuspid, B)	{"B":"right_atrium_and_right_ventricle"}
+anatomy/joint-formed-by.query.adj	joint_formed_by(Type, trapezium)	{"Type":"saddle"}
+anatomy/joint-formed-by.query.adj	joint_formed_by(hinge, Bone)	abstain no_grounded_support
+anatomy/joint-formed-by.query.adj	joint_formed_by(pivot, Bone)	{"Bone":"atlas"} | {"Bone":"axis"}
+anatomy/joint-types.query.adj	joint_example(T, elbow)	{"T":"hinge"}
+anatomy/joint-types.query.adj	joint_example(ball_and_socket, Ex)	{"Ex":"hip"} | {"Ex":"shoulder"}
+anatomy/joint-types.query.adj	joint_example(hinge, Ex)	{"Ex":"elbow"}
+anatomy/joint-types.query.adj	joint_example(pivot, Ex)	{"Ex":"atlantoaxial"}
+anatomy/joint-types.query.adj	joint_example(saddle, Ex)	{"Ex":"thumb"}
+anatomy/joint-types.query.adj	joint_example(suture, Ex)	abstain no_grounded_support
+anatomy/kidney-parts.query.adj	kidney_part(Part, collects_urine)	{"Part":"renal_pelvis"}
+anatomy/kidney-parts.query.adj	kidney_part(alveolus, Role)	abstain no_grounded_support
+anatomy/kidney-parts.query.adj	kidney_part(nephron, Role)	{"Role":"filtering_unit"}
+anatomy/kidney-parts.query.adj	kidney_part(renal_cortex, Role)	{"Role":"outer_region"}
+anatomy/kidney-parts.query.adj	kidney_part(ureter, Role)	{"Role":"carries_urine_to_bladder"}
+anatomy/long-bone-parts.query.adj	long_bone_part(P, shaft)	{"P":"diaphysis"}
+anatomy/long-bone-parts.query.adj	long_bone_part(diaphysis, D)	{"D":"shaft"}
+anatomy/long-bone-parts.query.adj	long_bone_part(epiphyseal_plate, D)	{"D":"linear_bone_growth"}
+anatomy/long-bone-parts.query.adj	long_bone_part(epiphysis, D)	{"D":"tip_of_bone"}
+anatomy/long-bone-parts.query.adj	long_bone_part(metaphysis, D)	{"D":"between_diaphysis_and_epiphysis"}
+anatomy/long-bone-parts.query.adj	long_bone_part(periosteum, D)	{"D":"surrounds_bone_surface"}
+anatomy/long-bone-parts.query.adj	long_bone_part(tendon, D)	abstain no_grounded_support
+anatomy/lung-lobe-names.query.adj	lung_lobe_name(Lobe, right_lung)	{"Lobe":"right_lower_lobe"} | {"Lobe":"right_middle_lobe"} | {"Lobe":"right_upper_lobe"}
+anatomy/lung-lobe-names.query.adj	lung_lobe_name(left_upper_lobe, Lung)	{"Lung":"left_lung"}
+anatomy/lung-lobe-names.query.adj	lung_lobe_name(right_middle_lobe, Lung)	{"Lung":"right_lung"}
+anatomy/lung-lobe-names.query.adj	lung_lobe_name(trachea, Lung)	abstain no_grounded_support
+anatomy/lung-lobes.query.adj	lung_lobe_count(L, 3)	{"L":"right_lung"}
+anatomy/lung-lobes.query.adj	lung_lobe_count(left_lung, N)	{"N":"2"}
+anatomy/lung-lobes.query.adj	lung_lobe_count(right_lung, N)	{"N":"3"}
+anatomy/lung-lobes.query.adj	lung_lobe_count(trachea, N)	abstain no_grounded_support
+anatomy/lung-size-comparison.query.adj	lung_size_comparison(Lung, broader)	{"Lung":"right_lung"}
+anatomy/lung-size-comparison.query.adj	lung_size_comparison(left_lung, Comparison)	abstain no_grounded_support
+anatomy/lung-size-comparison.query.adj	lung_size_comparison(right_lung, Comparison)	{"Comparison":"broader"} | {"Comparison":"greater_volume"} | {"Comparison":"shorter"}
+anatomy/muscle-body-aspect.query.adj	muscle_body_aspect(Muscle, posterior)	{"Muscle":"gastrocnemius"}
+anatomy/muscle-body-aspect.query.adj	muscle_body_aspect(quadriceps, Aspect)	abstain no_grounded_support
+anatomy/muscle-body-aspect.query.adj	muscle_body_aspect(sartorius, Aspect)	{"Aspect":"anterior"}
+anatomy/muscle-groups.query.adj	muscle_region(M, arm)	{"M":"biceps_brachii"} | {"M":"triceps_brachii"}
+anatomy/muscle-groups.query.adj	muscle_region(biceps_brachii, R)	{"R":"arm"}
+anatomy/muscle-groups.query.adj	muscle_region(deltoid, R)	{"R":"shoulder"}
+anatomy/muscle-groups.query.adj	muscle_region(femur, R)	abstain no_grounded_support
+anatomy/muscle-groups.query.adj	muscle_region(quadriceps, R)	{"R":"thigh"}
+anatomy/respiratory-part-alt-name.query.adj	respiratory_part_alt_name(Part, air_sacs)	{"Part":"alveoli"}
+anatomy/respiratory-part-alt-name.query.adj	respiratory_part_alt_name(larynx, AltName)	abstain no_grounded_support
+anatomy/respiratory-part-alt-name.query.adj	respiratory_part_alt_name(trachea, AltName)	{"AltName":"windpipe"}
+anatomy/respiratory-parts.query.adj	part_function(Part, gas_exchange)	{"Part":"alveoli"}
+anatomy/respiratory-parts.query.adj	part_function(diaphragm, Function)	{"Function":"contracts_inspiration"}
+anatomy/respiratory-parts.query.adj	part_function(larynx, Function)	{"Function":"human_speech"}
+anatomy/respiratory-parts.query.adj	part_function(stomach, Function)	abstain no_grounded_support
+anatomy/respiratory-parts.query.adj	part_function(trachea, Function)	{"Function":"main_airway"}
+anatomy/skin-layer-alt-name.query.adj	skin_layer_alt_name(Layer, hypodermis)	{"Layer":"subcutaneous"}
+anatomy/skin-layer-alt-name.query.adj	skin_layer_alt_name(epidermis, AltName)	abstain no_grounded_support
+anatomy/skin-layer-alt-name.query.adj	skin_layer_alt_name(subcutaneous, AltName)	{"AltName":"hypodermis"}
+anatomy/skin-layer-function.query.adj	skin_layer_function(Layer, shock_absorber)	{"Layer":"subcutaneous"}
+anatomy/skin-layer-function.query.adj	skin_layer_function(dermis, Function)	abstain no_grounded_support
+anatomy/skin-layer-function.query.adj	skin_layer_function(epidermis, Function)	{"Function":"protects_body"}
+anatomy/skin-layers.query.adj	skin_layer_property(L, fat)	{"L":"subcutaneous"}
+anatomy/skin-layers.query.adj	skin_layer_property(bone, P)	abstain no_grounded_support
+anatomy/skin-layers.query.adj	skin_layer_property(dermis, P)	{"P":"thickest"}
+anatomy/skin-layers.query.adj	skin_layer_property(epidermis, P)	{"P":"outermost"}
+anatomy/skin-layers.query.adj	skin_layer_property(subcutaneous, P)	{"P":"fat"}
+anatomy/spine-regions.query.adj	spine_region_vertebrae(R, 5)	{"R":"lumbar"} | {"R":"sacral"}
+anatomy/spine-regions.query.adj	spine_region_vertebrae(cervical, N)	{"N":"7"}
+anatomy/spine-regions.query.adj	spine_region_vertebrae(coccygeal, N)	{"N":"4"}
+anatomy/spine-regions.query.adj	spine_region_vertebrae(skull, N)	abstain no_grounded_support
+anatomy/spine-regions.query.adj	spine_region_vertebrae(thoracic, N)	{"N":"12"}
+anatomy/tooth-part-property.query.adj	tooth_part_property(Part, calcified_material)	{"Part":"cementum"}
+anatomy/tooth-part-property.query.adj	tooth_part_property(dentin, Property)	{"Property":"harder_than_bone"}
+anatomy/tooth-part-property.query.adj	tooth_part_property(enamel, Property)	abstain no_grounded_support
+anatomy/tooth-parts.query.adj	tooth_part_role(Part, covers_roots)	{"Part":"cementum"}
+anatomy/tooth-parts.query.adj	tooth_part_role(dentin, Role)	{"Role":"beneath_enamel"}
+anatomy/tooth-parts.query.adj	tooth_part_role(enamel, Role)	{"Role":"outer_surface"}
+anatomy/tooth-parts.query.adj	tooth_part_role(femur, Role)	abstain no_grounded_support
+anatomy/tooth-parts.query.adj	tooth_part_role(pulp, Role)	{"Role":"blood_vessels_and_nerves"}
+anatomy/tooth-types.query.adj	tooth_function(T, grinding)	{"T":"molars"} | {"T":"premolars"}
+anatomy/tooth-types.query.adj	tooth_function(canines, Job)	{"Job":"tearing"}
+anatomy/tooth-types.query.adj	tooth_function(gums, Job)	abstain no_grounded_support
+anatomy/tooth-types.query.adj	tooth_function(incisors, Job)	{"Job":"cutting"}
+anatomy/tooth-types.query.adj	tooth_function(molars, Job)	{"Job":"grinding"}
+anatomy/valve-alternate-name.query.adj	valve_alternate_name(Valve, bicuspid)	{"Valve":"mitral"}
+anatomy/valve-alternate-name.query.adj	valve_alternate_name(mitral, AltName)	{"AltName":"bicuspid"}
+anatomy/valve-alternate-name.query.adj	valve_alternate_name(tricuspid, AltName)	abstain no_grounded_support
+anatomy/valve-kind.query.adj	valve_kind(Valve, semilunar)	{"Valve":"aortic"} | {"Valve":"pulmonary"}
+anatomy/valve-kind.query.adj	valve_kind(eustachian, Kind)	abstain no_grounded_support
+anatomy/valve-kind.query.adj	valve_kind(tricuspid, Kind)	{"Kind":"atrioventricular"}
+art/primary-colors.query.adj	primary_color(blue, Is)	{"Is":"yes"}
+art/primary-colors.query.adj	primary_color(green, Is)	abstain no_grounded_support
+art/primary-colors.query.adj	primary_color(red, Is)	{"Is":"yes"}
+astronomy/celestial-object-alt-name.query.adj	celestial_object_alt_name(asteroid, AltName)	{"AltName":"minor_planets"}
+astronomy/celestial-object-alt-name.query.adj	celestial_object_alt_name(moon, AltName)	{"AltName":"planetary_satellites"}
+astronomy/celestial-object-alt-name.query.adj	celestial_object_alt_name(star, AltName)	abstain no_grounded_support
+astronomy/celestial-objects.query.adj	celestial_property(Object, orbits_planet)	{"Object":"moon"}
+astronomy/celestial-objects.query.adj	celestial_property(asteroid, Property)	{"Property":"rocky"}
+astronomy/celestial-objects.query.adj	celestial_property(cloud, Property)	abstain no_grounded_support
+astronomy/celestial-objects.query.adj	celestial_property(planet, Property)	{"Property":"revolves_around_star"}
+astronomy/celestial-objects.query.adj	celestial_property(star, Property)	{"Property":"gives_off_light"}
+astronomy/comet-part.query.adj	comet_part(P, fuzzy_cloud_of_gas_and_dust_around_the_nucleus)	{"P":"coma"}
+astronomy/comet-part.query.adj	comet_part(nucleus, D)	{"D":"solid_frozen_core_at_the_heart_of_the_comet"}
+astronomy/comet-part.query.adj	comet_part(short_period_comet, D)	abstain no_grounded_support
+astronomy/comet-tail-type.query.adj	comet_tail_type(T, always_points_directly_away_from_the_sun)	{"T":"ion_tail"}
+astronomy/comet-tail-type.query.adj	comet_tail_type(coma, D)	abstain no_grounded_support
+astronomy/comet-tail-type.query.adj	comet_tail_type(dust_tail, D)	{"D":"traces_a_broad_gently_curving_path_away_from_the_sun"}
+astronomy/dwarf-planet-criterion-status.query.adj	dwarf_planet_criterion_status(Criterion, not_met)	{"Criterion":"cleared_orbit"}
+astronomy/dwarf-planet-criterion-status.query.adj	dwarf_planet_criterion_status(cleared_orbit, Status)	{"Status":"not_met"}
+astronomy/dwarf-planet-criterion-status.query.adj	dwarf_planet_criterion_status(mass, StatusMass)	abstain no_grounded_support
+astronomy/galaxy-types.query.adj	galaxy_shape(Type, round_to_oval)	{"Type":"elliptical"}
+astronomy/galaxy-types.query.adj	galaxy_shape(elliptical, Shape)	{"Shape":"round_to_oval"}
+astronomy/galaxy-types.query.adj	galaxy_shape(irregular, Shape)	{"Shape":"unusual_shapes"}
+astronomy/galaxy-types.query.adj	galaxy_shape(planet, Shape)	abstain no_grounded_support
+astronomy/galaxy-types.query.adj	galaxy_shape(spiral, Shape)	{"Shape":"spiral_arms"}
+astronomy/lunar-eclipse-type.query.adj	lunar_eclipse_type(T, the_moon_travels_through_earths_penumbra_the_faint_outer_part_of_its_shadow)	{"T":"penumbral_eclipse"}
+astronomy/lunar-eclipse-type.query.adj	lunar_eclipse_type(blood_moon, D)	abstain no_grounded_support
+astronomy/lunar-eclipse-type.query.adj	lunar_eclipse_type(total_lunar_eclipse, D)	{"D":"the_moon_moves_into_the_inner_part_of_earths_shadow_the_umbra"}
+astronomy/moon-phases.query.adj	moon_phase_order(Phase, 3)	{"Phase":"first_quarter"}
+astronomy/moon-phases.query.adj	moon_phase_order(eclipse, N)	abstain no_grounded_support
+astronomy/moon-phases.query.adj	moon_phase_order(full_moon, N)	{"N":"5"}
+astronomy/moon-phases.query.adj	moon_phase_order(new_moon, N)	{"N":"1"}
+astronomy/planet-criterion.query.adj	planet_criterion(C, orbits_its_host_star)	{"C":"orbit"}
+astronomy/planet-criterion.query.adj	planet_criterion(dwarf_planet, R)	abstain no_grounded_support
+astronomy/planet-criterion.query.adj	planet_criterion(roundness, R)	{"R":"is_mostly_round"}
+astronomy/planets.query.adj	planet_order(Planet, 1)	{"Planet":"mercury"}
+astronomy/planets.query.adj	planet_order(earth, N)	{"N":"3"}
+astronomy/planets.query.adj	planet_order(neptune, N)	{"N":"8"}
+astronomy/planets.query.adj	planet_order(pluto, N)	abstain no_grounded_support
+astronomy/solar-eclipse-type.query.adj	solar_eclipse_type(T, moon_at_or_near_its_farthest_point_from_earth)	{"T":"annular_solar_eclipse"}
+astronomy/solar-eclipse-type.query.adj	solar_eclipse_type(hybrid_solar_eclipse, D)	abstain no_grounded_support
+astronomy/solar-eclipse-type.query.adj	solar_eclipse_type(total_solar_eclipse, D)	{"D":"completely_blocking_the_face_of_the_sun"}
+astronomy/space-rock-alt-name.query.adj	space_rock_alt_name(Stage, fireball)	{"Stage":"meteor"}
+astronomy/space-rock-alt-name.query.adj	space_rock_alt_name(meteor, AltName)	{"AltName":"fireball"} | {"AltName":"shooting_star"}
+astronomy/space-rock-alt-name.query.adj	space_rock_alt_name(meteoroid, AltNameMeteoroid)	abstain no_grounded_support
+astronomy/space-rock-stage.query.adj	space_rock_stage(S, still_a_rock_in_space)	{"S":"meteoroid"}
+astronomy/space-rock-stage.query.adj	space_rock_stage(asteroid, D)	abstain no_grounded_support
+astronomy/space-rock-stage.query.adj	space_rock_stage(meteor, D)	{"D":"called_a_fireball_or_shooting_star_when_it_burns_up_in_the_atmosphere"}
+astronomy/spectral-class-order.query.adj	spectral_class_order(Class, 1)	{"Class":"o"}
+astronomy/spectral-class-order.query.adj	spectral_class_order(g, Order)	{"Order":"5"}
+astronomy/spectral-class-order.query.adj	spectral_class_order(z, OrderZ)	abstain no_grounded_support
+astronomy/spectral-classes.query.adj	spectral_class_color(Class, red)	{"Class":"m"}
+astronomy/spectral-classes.query.adj	spectral_class_color(g, Color)	{"Color":"yellow"}
+astronomy/spectral-classes.query.adj	spectral_class_color(m, Color)	{"Color":"red"}
+astronomy/spectral-classes.query.adj	spectral_class_color(o, Color)	{"Color":"blue"}
+astronomy/spectral-classes.query.adj	spectral_class_color(z, Color)	abstain no_grounded_support
+astronomy/sun-layer.query.adj	sun_layer(L, the_suns_outer_atmosphere)	{"L":"corona"}
+astronomy/sun-layer.query.adj	sun_layer(chromosphere, D)	abstain no_grounded_support
+astronomy/sun-layer.query.adj	sun_layer(photosphere, D)	{"D":"the_visible_surface_of_the_sun"}
+biology/abo-genotype-antigen.query.adj	abo_genotype_antigen(G, a_and_b_antigens)	{"G":"ia_ib"}
+biology/abo-genotype-antigen.query.adj	abo_genotype_antigen(ia_i, Antigen)	abstain no_grounded_support
+biology/abo-genotype-antigen.query.adj	abo_genotype_antigen(ia_ia, Antigen)	{"Antigen":"a_antigen"}
+biology/abo-genotype-antigen.query.adj	abo_genotype_antigen(ia_ib, Antigen)	{"Antigen":"a_and_b_antigens"}
+biology/abo-genotype-antigen.query.adj	abo_genotype_antigen(ib_ib, Antigen)	{"Antigen":"b_antigen"}
+biology/abo-genotype-phenotype.query.adj	abo_genotype_phenotype(G, ab)	{"G":"ia_ib"}
+biology/abo-genotype-phenotype.query.adj	abo_genotype_phenotype(ia_i, BloodType)	abstain no_grounded_support
+biology/abo-genotype-phenotype.query.adj	abo_genotype_phenotype(ia_ia, BloodType)	{"BloodType":"a"}
+biology/abo-genotype-phenotype.query.adj	abo_genotype_phenotype(ia_ib, BloodType)	{"BloodType":"ab"}
+biology/abo-genotype-phenotype.query.adj	abo_genotype_phenotype(ib_ib, BloodType)	{"BloodType":"b"}
+biology/amino-acid-three-letter-code.query.adj	amino_acid_three_letter_code(A, ala)	{"A":"alanine"}
+biology/amino-acid-three-letter-code.query.adj	amino_acid_three_letter_code(aspartic_acid, C)	{"C":"asp"}
+biology/amino-acid-three-letter-code.query.adj	amino_acid_three_letter_code(glycine, C)	{"C":"gly"}
+biology/amino-acid-three-letter-code.query.adj	amino_acid_three_letter_code(selenocysteine, C)	abstain no_grounded_support
+biology/amino-acids.query.adj	amino_acid_code(A, g)	{"A":"glycine"}
+biology/amino-acids.query.adj	amino_acid_code(alanine, C)	{"C":"a"}
+biology/amino-acids.query.adj	amino_acid_code(glycine, C)	{"C":"g"}
+biology/amino-acids.query.adj	amino_acid_code(selenocysteine, C)	abstain no_grounded_support
+biology/animal-adaptation.query.adj	animal_adaptation(X, hibernation)	{"X":"groundhog"}
+biology/animal-adaptation.query.adj	animal_adaptation(arctic_fox, A)	{"A":"camouflage"}
+biology/animal-adaptation.query.adj	animal_adaptation(penguin, A)	abstain no_grounded_support
+biology/animal-babies.query.adj	animal_baby(Animal, cub)	{"Animal":"bear"} | {"Animal":"cheetah"} | {"Animal":"lion"} | {"Animal":"tiger"} | {"Animal":"wolf"}
+biology/animal-babies.query.adj	animal_baby(deer, Baby)	{"Baby":"fawn"}
+biology/animal-babies.query.adj	animal_baby(dog, Baby)	{"Baby":"puppy"}
+biology/animal-babies.query.adj	animal_baby(horse, Baby)	{"Baby":"foal"}
+biology/animal-babies.query.adj	animal_baby(kangaroo, Baby)	{"Baby":"joey"}
+biology/animal-babies.query.adj	animal_baby(rock, Baby)	abstain no_grounded_support
+biology/animal-baby-sex.query.adj	animal_baby_sex(dog, male, Baby)	abstain no_grounded_support
+biology/animal-baby-sex.query.adj	animal_baby_sex(horse, female, Baby)	{"Baby":"filly"}
+biology/animal-baby-sex.query.adj	animal_baby_sex(horse, male, Baby)	{"Baby":"colt"}
+biology/animal-classes.query.adj	animal_class(bat, Class)	abstain no_grounded_support
+biology/animal-classes.query.adj	animal_class(cassowary, Class)	{"Class":"bird"}
+biology/animal-classes.query.adj	animal_class(cat, Class)	{"Class":"mammal"}
+biology/animal-classes.query.adj	animal_class(fox, Class)	{"Class":"mammal"}
+biology/animal-classes.query.adj	animal_class(ray, Class)	{"Class":"fish"}
+biology/animal-classes.query.adj	animal_class(rock, Class)	abstain no_grounded_support
+biology/animal-classes.query.adj	animal_class(shark, Class)	{"Class":"fish"}
+biology/animal-classes.query.adj	animal_class(snake, Class)	{"Class":"reptile"}
+biology/animal-diets.query.adj	diet_food(Category, plants)	{"Category":"herbivore"}
+biology/animal-diets.query.adj	diet_food(carnivore, Food)	{"Food":"animals"}
+biology/animal-diets.query.adj	diet_food(detritivore, Food)	abstain no_grounded_support
+biology/animal-diets.query.adj	diet_food(herbivore, Food)	{"Food":"plants"}
+biology/animal-diets.query.adj	diet_food(omnivore, Food)	{"Food":"anything"}
+biology/animal-habitat-definition.query.adj	animal_habitat_definition(A, open_regions_dominated_by_grass_with_a_warm_dry_climate)	{"A":"giraffe"}
+biology/animal-habitat-definition.query.adj	animal_habitat_definition(bactrian_camel, D)	{"D":"dry_areas_where_rainfall_is_less_than_50_centimeters_20_inches_per_year"}
+biology/animal-habitat-definition.query.adj	animal_habitat_definition(giraffe, D)	{"D":"open_regions_dominated_by_grass_with_a_warm_dry_climate"}
+biology/animal-habitat-definition.query.adj	animal_habitat_definition(polar_bear, D)	abstain no_grounded_support
+biology/animal-habitat.query.adj	animal_habitat(Animal, desert)	{"Animal":"bactrian_camel"}
+biology/animal-habitat.query.adj	animal_habitat(dog, Biome)	abstain no_grounded_support
+biology/animal-habitat.query.adj	animal_habitat(polar_bear, Biome)	{"Biome":"arctic"}
+biology/animal-homes.query.adj	animal_home(bee, Home)	{"Home":"hive"}
+biology/animal-homes.query.adj	animal_home(rock, Home)	abstain no_grounded_support
+biology/animal-homes.query.adj	animal_home(spider, Home)	{"Home":"web"}
+biology/animal-survival-adaptation.query.adj	animal_survival_adaptation(X, insulation)	{"X":"polar_bear"}
+biology/animal-survival-adaptation.query.adj	animal_survival_adaptation(bats, A)	{"A":"echolocation"}
+biology/animal-survival-adaptation.query.adj	animal_survival_adaptation(chameleon, A)	abstain no_grounded_support
+biology/basic-tastes.query.adj	basic_taste(spicy, Is)	abstain no_grounded_support
+biology/basic-tastes.query.adj	basic_taste(sweet, Is)	{"Is":"yes"}
+biology/basic-tastes.query.adj	basic_taste(umami, Is)	{"Is":"yes"}
+biology/biome-type.query.adj	biome_type(B, open_regions_dominated_by_grass_with_a_warm_dry_climate)	{"B":"grassland"}
+biology/biome-type.query.adj	biome_type(aquatic, D)	abstain no_grounded_support
+biology/biome-type.query.adj	biome_type(desert, D)	{"D":"dry_areas_where_rainfall_is_less_than_50_centimeters_20_inches_per_year"}
+biology/blood-cell-types.query.adj	blood_cell_function(C, fight_infection)	{"C":"white_blood_cells"}
+biology/blood-cell-types.query.adj	blood_cell_function(neuron, F)	abstain no_grounded_support
+biology/blood-cell-types.query.adj	blood_cell_function(platelets, F)	{"F":"clotting"}
+biology/blood-cell-types.query.adj	blood_cell_function(red_blood_cells, F)	{"F":"carry_oxygen"}
+biology/blood-groups.query.adj	blood_type_antigen(a, Antigen)	{"Antigen":"a_antigen"}
+biology/blood-groups.query.adj	blood_type_antigen(ab, Antigen)	{"Antigen":"a_and_b_antigens"}
+biology/blood-groups.query.adj	blood_type_antigen(o, Antigen)	{"Antigen":"no_antigens"}
+biology/blood-groups.query.adj	blood_type_antigen(rh_positive, Antigen)	abstain no_grounded_support
+biology/blood-vessels.query.adj	vessel_function(Vessel, toward_heart)	{"Vessel":"vein"}
+biology/blood-vessels.query.adj	vessel_function(artery, Function)	{"Function":"away_from_heart"}
+biology/blood-vessels.query.adj	vessel_function(capillary, Function)	{"Function":"exchange_of_materials"}
+biology/blood-vessels.query.adj	vessel_function(lymphatic, Function)	abstain no_grounded_support
+biology/blood-vessels.query.adj	vessel_function(vein, Function)	{"Function":"toward_heart"}
+biology/body-systems.query.adj	body_system_function(S, moves_blood)	{"S":"circulatory"}
+biology/body-systems.query.adj	body_system_function(digestive, F)	{"F":"breaks_down_food"}
+biology/body-systems.query.adj	body_system_function(elbow, F)	abstain no_grounded_support
+biology/body-systems.query.adj	body_system_function(respiratory, F)	{"F":"breathing"}
+biology/cell-division-daughter-cells.query.adj	cell_division_daughter_cells(Process, 4)	{"Process":"meiosis"}
+biology/cell-division-daughter-cells.query.adj	cell_division_daughter_cells(binary_fission, Count)	abstain no_grounded_support
+biology/cell-division-daughter-cells.query.adj	cell_division_daughter_cells(mitosis, Count)	{"Count":"2"}
+biology/cell-division-genetic-outcome.query.adj	cell_division_genetic_outcome(Process, haploid)	{"Process":"meiosis"}
+biology/cell-division-genetic-outcome.query.adj	cell_division_genetic_outcome(meiosis, Outcome2)	{"Outcome2":"haploid"}
+biology/cell-division-genetic-outcome.query.adj	cell_division_genetic_outcome(mitosis, Outcome)	{"Outcome":"genetically_identical"}
+biology/cell-organelles.query.adj	organelle_function(O, photosynthesis)	{"O":"chloroplast"}
+biology/cell-organelles.query.adj	organelle_function(mitochondrion, F)	{"F":"produces_energy"}
+biology/cell-organelles.query.adj	organelle_function(nucleus, F)	{"F":"maintains_dna"}
+biology/cell-organelles.query.adj	organelle_function(ribosome, F)	{"F":"makes_protein"}
+biology/cell-organelles.query.adj	organelle_function(smartphone, F)	abstain no_grounded_support
+biology/consumer-trophic-level.query.adj	consumer_trophic_level(L, primary_consumers)	{"L":"secondary_consumer"}
+biology/consumer-trophic-level.query.adj	consumer_trophic_level(decomposer, Eats)	abstain no_grounded_support
+biology/consumer-trophic-level.query.adj	consumer_trophic_level(primary_consumer, Eats)	{"Eats":"primary_producers"}
+biology/consumer-trophic-level.query.adj	consumer_trophic_level(secondary_consumer, Eats)	{"Eats":"primary_consumers"}
+biology/consumer-trophic-level.query.adj	consumer_trophic_level(tertiary_consumer, Eats)	{"Eats":"other_carnivores"}
+biology/dna-base-pairs.query.adj	dna_complement(adenine, Base)	{"Base":"thymine"}
+biology/dna-base-pairs.query.adj	dna_complement(guanine, Base)	{"Base":"cytosine"}
+biology/dna-base-pairs.query.adj	dna_complement(uracil, Base)	abstain no_grounded_support
+biology/five-senses.query.adj	sense_organ(balance, Organ)	abstain no_grounded_support
+biology/five-senses.query.adj	sense_organ(sight, Organ)	{"Organ":"eyes"}
+biology/five-senses.query.adj	sense_organ(taste, Organ)	{"Organ":"tongue"}
+biology/flower-parts.query.adj	flower_part_function(Part, male)	{"Part":"stamen"}
+biology/flower-parts.query.adj	flower_part_function(anther, Function)	{"Function":"carry_pollen"}
+biology/flower-parts.query.adj	flower_part_function(leaf, Function)	abstain no_grounded_support
+biology/flower-parts.query.adj	flower_part_function(ovary, Function)	{"Function":"contains_ovules"}
+biology/flower-parts.query.adj	flower_part_function(petal, Function)	{"Function":"attract_pollinators"}
+biology/flower-parts.query.adj	flower_part_function(stigma, Function)	{"Function":"traps_pollen"}
+biology/food-chain-roles.query.adj	food_chain_role(R, makes_food)	{"R":"producer"}
+biology/food-chain-roles.query.adj	food_chain_role(consumer, D)	{"D":"eats_others"}
+biology/food-chain-roles.query.adj	food_chain_role(decomposer, D)	{"D":"breaks_down"}
+biology/food-chain-roles.query.adj	food_chain_role(producer, D)	{"D":"makes_food"}
+biology/food-chain-roles.query.adj	food_chain_role(volcano, D)	abstain no_grounded_support
+biology/frog-life-cycle.query.adj	frog_life_stage(S, 1)	{"S":"egg"}
+biology/frog-life-cycle.query.adj	frog_life_stage(adult, N)	abstain no_grounded_support
+biology/frog-life-cycle.query.adj	frog_life_stage(tadpole, N)	{"N":"2"}
+biology/fungus-parts.query.adj	fungus_part_role(Part, made_of_hyphae)	{"Part":"mycelium"}
+biology/fungus-parts.query.adj	fungus_part_role(gills, Role)	{"Role":"holds_spores"}
+biology/fungus-parts.query.adj	fungus_part_role(hypha, Role)	{"Role":"thread_like"}
+biology/fungus-parts.query.adj	fungus_part_role(mycelium, Role)	{"Role":"made_of_hyphae"}
+biology/fungus-parts.query.adj	fungus_part_role(root, Role)	abstain no_grounded_support
+biology/fungus-parts.query.adj	fungus_part_role(stalk, Role)	{"Role":"lifts_cap"}
+biology/genetic-code.query.adj	codon_amino_acid(atg, A)	{"A":"m"}
+biology/genetic-code.query.adj	codon_amino_acid(gag, A)	{"A":"e"}
+biology/genetic-code.query.adj	codon_amino_acid(taa, A)	{"A":"stop"}
+biology/genetic-code.query.adj	codon_amino_acid(xyz, A)	abstain no_grounded_support
+biology/heredity-term.query.adj	heredity_term(T, a_specific_characteristic_of_an_individual)	{"T":"trait"}
+biology/heredity-term.query.adj	heredity_term(chromosome, D)	abstain no_grounded_support
+biology/heredity-term.query.adj	heredity_term(dominant, D)	{"D":"one_allele_is_expressed_and_the_effect_of_the_other_allele_is_masked"}
+biology/heredity-term.query.adj	heredity_term(gene, D)	{"D":"basic_unit_of_inheritance"}
+biology/hormone-glands.query.adj	hormone_gland(Hormone, pituitary)	{"Hormone":"growth_hormone"}
+biology/hormone-glands.query.adj	hormone_gland(aldosterone, Gland)	abstain no_grounded_support
+biology/hormone-glands.query.adj	hormone_gland(cortisol, Gland)	{"Gland":"adrenal_gland"}
+biology/hormone-glands.query.adj	hormone_gland(insulin, Gland)	{"Gland":"pancreas"}
+biology/hormone-glands.query.adj	hormone_gland(melatonin, Gland)	{"Gland":"pineal_gland"}
+biology/insect-parts.query.adj	insect_region_bears(Region, legs_and_wings)	{"Region":"thorax"}
+biology/insect-parts.query.adj	insect_region_bears(abdomen, Bears)	{"Bears":"digestion_and_reproduction"}
+biology/insect-parts.query.adj	insect_region_bears(head, Bears)	{"Bears":"eyes_antennae_and_mouthparts"}
+biology/insect-parts.query.adj	insect_region_bears(tail, Bears)	abstain no_grounded_support
+biology/insect-parts.query.adj	insect_region_bears(thorax, Bears)	{"Bears":"legs_and_wings"}
+biology/insulin-glucagon-trigger.query.adj	secretion_trigger(Hormone, low)	{"Hormone":"glucagon"}
+biology/insulin-glucagon-trigger.query.adj	secretion_trigger(glucagon, Level2)	{"Level2":"low"}
+biology/insulin-glucagon-trigger.query.adj	secretion_trigger(insulin, Level)	{"Level":"high"}
+biology/kingdoms.query.adj	kingdom_example(Kingdom, diatoms)	{"Kingdom":"protista"}
+biology/kingdoms.query.adj	kingdom_example(Kingdom, mushrooms)	{"Kingdom":"fungi"}
+biology/kingdoms.query.adj	kingdom_example(animalia, Example)	{"Example":"birds"} | {"Example":"crustaceans"} | {"Example":"humans"} | {"Example":"sponges"}
+biology/kingdoms.query.adj	kingdom_example(bacteria, Example)	{"Example":"actinobacteria"} | {"Example":"cyanobacteria"} | {"Example":"gram_negative_bacteria"} | {"Example":"gram_positive_bacteria"}
+biology/kingdoms.query.adj	kingdom_example(fungi, Example)	{"Example":"molds"} | {"Example":"mushrooms"} | {"Example":"yeast"}
+biology/kingdoms.query.adj	kingdom_example(virus, Example)	abstain no_grounded_support
+biology/leaf-parts.query.adj	leaf_part_role(Part, stalk)	{"Part":"petiole"}
+biology/leaf-parts.query.adj	leaf_part_role(blade, Role)	{"Role":"flattened"}
+biology/leaf-parts.query.adj	leaf_part_role(cuticle, Role)	{"Role":"prevents_water_loss"}
+biology/leaf-parts.query.adj	leaf_part_role(root, Role)	abstain no_grounded_support
+biology/leaf-parts.query.adj	leaf_part_role(stomata, Role)	{"Role":"gas_exchange"}
+biology/leaf-parts.query.adj	leaf_part_role(veins, Role)	{"Role":"xylem_and_phloem"}
+biology/macronutrients.query.adj	kcal_per_gram(Nutrient, 4)	{"Nutrient":"carbohydrate"} | {"Nutrient":"protein"}
+biology/macronutrients.query.adj	kcal_per_gram(alcohol, Kcal)	{"Kcal":"7"}
+biology/macronutrients.query.adj	kcal_per_gram(carbohydrate, Kcal)	{"Kcal":"4"}
+biology/macronutrients.query.adj	kcal_per_gram(fat, Kcal)	{"Kcal":"9"}
+biology/macronutrients.query.adj	kcal_per_gram(water, Kcal)	abstain no_grounded_support
+biology/major-organs.query.adj	organ_function(Organ, gas_exchange)	{"Organ":"lungs"}
+biology/major-organs.query.adj	organ_function(bone, Job)	abstain no_grounded_support
+biology/major-organs.query.adj	organ_function(heart, Job)	{"Job":"pumps_blood"}
+biology/major-organs.query.adj	organ_function(kidneys, Job)	{"Job":"filter_blood"}
+biology/mammal-origin.query.adj	mammal_origin(Animal, introduced)	{"Animal":"cat"} | {"Animal":"fox"} | {"Animal":"rabbit"}
+biology/mammal-origin.query.adj	mammal_origin(bandicoot, O2)	{"O2":"marsupial"}
+biology/mammal-origin.query.adj	mammal_origin(cat, O1)	{"O1":"introduced"}
+biology/mammal-origin.query.adj	mammal_origin(kangaroo, Origin)	{"Origin":"marsupial"}
+biology/mammal-origin.query.adj	mammal_origin(koala, O4)	{"O4":"marsupial"}
+biology/mammal-origin.query.adj	mammal_origin(quoll, O3)	{"O3":"marsupial"}
+biology/mitosis-phases.query.adj	mitosis_phase(P, chromosomes_line_up)	{"P":"metaphase"}
+biology/mitosis-phases.query.adj	mitosis_phase(anaphase, E)	{"E":"chromatids_separate"}
+biology/mitosis-phases.query.adj	mitosis_phase(interphase, E)	abstain no_grounded_support
+biology/mitosis-phases.query.adj	mitosis_phase(metaphase, E)	{"E":"chromosomes_line_up"}
+biology/mitosis-phases.query.adj	mitosis_phase(prophase, E)	{"E":"chromatin_forms_chromosomes"}
+biology/mitosis-phases.query.adj	mitosis_phase(telophase, E)	{"E":"nuclear_membrane_forms"}
+biology/monarch-life-cycle.query.adj	monarch_life_stage(S, 1)	{"S":"egg"}
+biology/monarch-life-cycle.query.adj	monarch_life_stage(nymph, N)	abstain no_grounded_support
+biology/monarch-life-cycle.query.adj	monarch_life_stage(pupa, N)	{"N":"3"}
+biology/muscle-nuclei-count.query.adj	muscle_nuclei_count(Muscle, single_nucleus)	{"Muscle":"cardiac"}
+biology/muscle-nuclei-count.query.adj	muscle_nuclei_count(skeletal, Nuclei)	{"Nuclei":"multinucleated"}
+biology/muscle-nuclei-count.query.adj	muscle_nuclei_count(smooth, NucleiSmooth)	abstain no_grounded_support
+biology/muscle-striation.query.adj	muscle_striated(Muscle, no)	{"Muscle":"smooth"}
+biology/muscle-striation.query.adj	muscle_striated(cardiac, Striated)	{"Striated":"yes"}
+biology/muscle-striation.query.adj	muscle_striated(skeletal, S1)	{"S1":"yes"}
+biology/muscle-striation.query.adj	muscle_striated(smooth, S2)	{"S2":"no"}
+biology/muscle-types.query.adj	muscle_trait(Muscle, involuntary)	{"Muscle":"smooth"}
+biology/muscle-types.query.adj	muscle_trait(bone, Trait)	abstain no_grounded_support
+biology/muscle-types.query.adj	muscle_trait(cardiac, Trait)	{"Trait":"intercalated_disks"}
+biology/muscle-types.query.adj	muscle_trait(skeletal, Trait)	{"Trait":"voluntary"}
+biology/muscle-types.query.adj	muscle_trait(smooth, Trait)	{"Trait":"involuntary"}
+biology/neuron-parts.query.adj	neuron_part_function(P, speeds_signals)	{"P":"myelin_sheath"}
+biology/neuron-parts.query.adj	neuron_part_function(axon, F)	{"F":"transmit_signals"}
+biology/neuron-parts.query.adj	neuron_part_function(dendrites, F)	{"F":"receive_signals"}
+biology/neuron-parts.query.adj	neuron_part_function(synapse, F)	abstain no_grounded_support
+biology/plant-life-cycle.query.adj	plant_life_stage(S, 1)	{"S":"seed"}
+biology/plant-life-cycle.query.adj	plant_life_stage(flowering, N)	abstain no_grounded_support
+biology/plant-life-cycle.query.adj	plant_life_stage(germination, N)	{"N":"2"}
+biology/plant-need.query.adj	plant_need(Need, combined_to_make_glucose)	{"Need":"carbon_dioxide"}
+biology/plant-need.query.adj	plant_need(soil, Role)	abstain no_grounded_support
+biology/plant-need.query.adj	plant_need(sunlight, Role)	{"Role":"excites_chlorophyll_electrons"}
+biology/plant-parts.query.adj	plant_part_function(Part, photosynthesis)	{"Part":"leaves"}
+biology/plant-parts.query.adj	plant_part_function(flower, Function)	{"Function":"reproduction"}
+biology/plant-parts.query.adj	plant_part_function(leaves, Function)	{"Function":"photosynthesis"}
+biology/plant-parts.query.adj	plant_part_function(mushroom, Function)	abstain no_grounded_support
+biology/plant-parts.query.adj	plant_part_function(roots, Function)	{"Function":"absorb_water"}
+biology/plant-tropisms.query.adj	tropism_stimulus(Tropism, gravity)	{"Tropism":"gravitropism"}
+biology/plant-tropisms.query.adj	tropism_stimulus(Tropism, temperature)	{"Tropism":"thermotropism"}
+biology/plant-tropisms.query.adj	tropism_stimulus(aerotropism, Stimulus)	{"Stimulus":"wind"}
+biology/plant-tropisms.query.adj	tropism_stimulus(hydrotropism, Stimulus)	{"Stimulus":"water"}
+biology/plant-tropisms.query.adj	tropism_stimulus(inotropism, Stimulus)	abstain no_grounded_support
+biology/plant-tropisms.query.adj	tropism_stimulus(phototropism, Stimulus)	{"Stimulus":"light"}
+biology/plant-tropisms.query.adj	tropism_stimulus(sound, Stimulus)	abstain no_grounded_support
+biology/plant-tropisms.query.adj	tropism_stimulus(thigmotropism, Stimulus)	{"Stimulus":"touch"}
+biology/pond-zone.query.adj	pond_zone(Z, deep_zone_located_below_the_range_of_effective_light_penetration)	{"Z":"profundal_zone"}
+biology/pond-zone.query.adj	pond_zone(benthic_zone, D)	abstain no_grounded_support
+biology/pond-zone.query.adj	pond_zone(littoral_zone, D)	{"D":"close_to_the_shore"}
+biology/rainforest-layer.query.adj	rainforest_layer(L, tallest_trees_dominate_skyline)	{"L":"emergent"}
+biology/rainforest-layer.query.adj	rainforest_layer(canopy, D)	{"D":"deep_treetop_vegetation_layer"}
+biology/rainforest-layer.query.adj	rainforest_layer(emergent, D)	{"D":"tallest_trees_dominate_skyline"}
+biology/rainforest-layer.query.adj	rainforest_layer(soil_layer, D)	abstain no_grounded_support
+biology/seed-dispersal-mechanism.query.adj	seed_dispersal_mechanism(M, seed_is_forcefully_ejected_by_explosive_dehiscence_of_the_fruit)	{"M":"ballochory"}
+biology/seed-dispersal-mechanism.query.adj	seed_dispersal_mechanism(barochory, D)	{"D":"uses_gravity_as_a_simple_means_of_seed_dispersal"}
+biology/seed-dispersal-mechanism.query.adj	seed_dispersal_mechanism(hydrochory, D)	abstain no_grounded_support
+biology/seed-parts.query.adj	seed_part_role(Part, food_storage)	{"Part":"cotyledon"}
+biology/seed-parts.query.adj	seed_part_role(cotyledon, Role)	{"Role":"food_storage"}
+biology/seed-parts.query.adj	seed_part_role(embryo, Role)	{"Role":"miniature_plant"}
+biology/seed-parts.query.adj	seed_part_role(petal, Role)	abstain no_grounded_support
+biology/seed-parts.query.adj	seed_part_role(radicle, Role)	{"Role":"rudimentary_root"}
+biology/seed-parts.query.adj	seed_part_role(seed_coat, Role)	{"Role":"covering"}
+biology/skeleton-bones.query.adj	bone_region(Bone, arm)	{"Bone":"humerus"} | {"Bone":"radius"} | {"Bone":"ulna"}
+biology/skeleton-bones.query.adj	bone_region(femur, Region)	{"Region":"leg"}
+biology/skeleton-bones.query.adj	bone_region(patella, Region)	{"Region":"knee"}
+biology/skeleton-bones.query.adj	bone_region(spleen, Region)	abstain no_grounded_support
+biology/skeleton-bones.query.adj	bone_region(sternum, Region)	{"Region":"chest"}
+biology/start-codon.query.adj	start_codon(atg, Role)	{"Role":"start"}
+biology/start-codon.query.adj	start_codon(ctg, Role)	{"Role":"start"}
+biology/start-codon.query.adj	start_codon(gcc, Role)	abstain no_grounded_support
+biology/symbiosis-type.query.adj	symbiosis_type(T, the_parasite_benefits_while_the_host_is_harmed)	{"T":"parasitism"}
+biology/symbiosis-type.query.adj	symbiosis_type(amensalism, D)	abstain no_grounded_support
+biology/symbiosis-type.query.adj	symbiosis_type(mutualism, D)	{"D":"both_parties_benefit"}
+biology/tissue-types.query.adj	tissue_example(Tissue, bone_or_blood)	{"Tissue":"connective"}
+biology/tissue-types.query.adj	tissue_example(epidermis, Example)	abstain no_grounded_support
+biology/tissue-types.query.adj	tissue_example(epithelial, Example)	{"Example":"covering_lining"}
+biology/tissue-types.query.adj	tissue_example(muscle, Example)	{"Example":"cardiac_or_skeletal"}
+biology/tissue-types.query.adj	tissue_example(nervous, Example)	{"Example":"brain_and_nerves"}
+biology/vertebrate-groups.query.adj	vertebrate_trait(Class, feathers)	{"Class":"bird"}
+biology/vertebrate-groups.query.adj	vertebrate_trait(bird, Trait)	{"Trait":"feathers"}
+biology/vertebrate-groups.query.adj	vertebrate_trait(insect, Trait)	abstain no_grounded_support
+biology/vertebrate-groups.query.adj	vertebrate_trait(mammal, Trait)	{"Trait":"hair"}
+biology/vertebrate-groups.query.adj	vertebrate_trait(reptile, Trait)	{"Trait":"dry_scaly_skin"}
+biology/vertebrate-thermoregulation.query.adj	vertebrate_thermoregulation(Class, ectothermic)	{"Class":"amphibian"} | {"Class":"fish"} | {"Class":"reptile"}
+biology/vertebrate-thermoregulation.query.adj	vertebrate_thermoregulation(amphibian, T2)	{"T2":"ectothermic"}
+biology/vertebrate-thermoregulation.query.adj	vertebrate_thermoregulation(bird, Type)	{"Type":"endothermic"}
+biology/vertebrate-thermoregulation.query.adj	vertebrate_thermoregulation(fish, T1)	{"T1":"ectothermic"}
+biology/vertebrate-thermoregulation.query.adj	vertebrate_thermoregulation(mammal, T4)	{"T4":"endothermic"}
+biology/vertebrate-thermoregulation.query.adj	vertebrate_thermoregulation(reptile, T3)	{"T3":"ectothermic"}
+biology/vitamin-deficiency-symptom.query.adj	vitamin_deficiency_symptom(V, tired_and_weak)	{"V":"vitamin_b12"}
+biology/vitamin-deficiency-symptom.query.adj	vitamin_deficiency_symptom(vitamin_c, SymptomC)	abstain no_grounded_support
+biology/vitamin-deficiency-symptom.query.adj	vitamin_deficiency_symptom(vitamin_d, Symptom)	{"Symptom":"soft_weak_deformed_painful_bones"}
+biology/vitamins.query.adj	deficiency_disease(V, megaloblastic_anemia)	{"V":"vitamin_b12"} | {"V":"vitamin_b9"}
+biology/vitamins.query.adj	deficiency_disease(vitamin_b1, Disease)	{"Disease":"beriberi"}
+biology/vitamins.query.adj	deficiency_disease(vitamin_b3, Disease)	{"Disease":"pellagra"}
+biology/vitamins.query.adj	deficiency_disease(vitamin_c, Disease)	{"Disease":"scurvy"}
+biology/vitamins.query.adj	deficiency_disease(vitamin_d, Disease)	{"Disease":"rickets"}
+biology/vitamins.query.adj	deficiency_disease(vitamin_e, Disease)	abstain no_grounded_support
+calendar/days-of-week.query.adj	iso_weekday(Day, 1)	{"Day":"monday"}
+calendar/days-of-week.query.adj	iso_weekday(funday, N)	abstain no_grounded_support
+calendar/days-of-week.query.adj	iso_weekday(monday, N)	{"N":"1"}
+calendar/days-of-week.query.adj	iso_weekday(sunday, N)	{"N":"7"}
+calendar/months.query.adj	month_number(Month, 1)	{"Month":"january"}
+calendar/months.query.adj	month_number(december, Number)	{"Number":"12"}
+calendar/months.query.adj	month_number(january, Number)	{"Number":"1"}
+calendar/months.query.adj	month_number(smarch, Number)	abstain no_grounded_support
+chemistry/acids-bases.query.adj	acid_or_base(S, base)	{"S":"barium_hydroxide"} | {"S":"caesium_hydroxide"} | {"S":"calcium_hydroxide"} | {"S":"lithium_hydroxide"} | {"S":"magnesium_hydroxide"} | {"S":"potassium_hydroxide"} | {"S":"rubidium_hydroxide"} | {"S":"sodium_hydroxide"} | {"S":"strontium_hydroxide"}
+chemistry/acids-bases.query.adj	acid_or_base(chloric_acid, Class)	{"Class":"acid"}
+chemistry/acids-bases.query.adj	acid_or_base(hydrochloric_acid, Class)	{"Class":"acid"}
+chemistry/acids-bases.query.adj	acid_or_base(rubidium_hydroxide, Class)	{"Class":"base"}
+chemistry/acids-bases.query.adj	acid_or_base(sodium_hydroxide, Class)	{"Class":"base"}
+chemistry/acids-bases.query.adj	acid_or_base(sulfuric_acid, Class)	{"Class":"acid"}
+chemistry/acids-bases.query.adj	acid_or_base(vinegar, Class)	abstain no_grounded_support
+chemistry/atomic-weights.query.adj	atomic_weight(E, 12.011)	{"E":"carbon"}
+chemistry/atomic-weights.query.adj	atomic_weight(adamantium, W)	abstain no_grounded_support
+chemistry/atomic-weights.query.adj	atomic_weight(carbon, W)	{"W":"12.011"}
+chemistry/atomic-weights.query.adj	atomic_weight(oxygen, W)	{"W":"15.999"}
+chemistry/chemical-bond-family.query.adj	bond_family(Bond, primary)	{"Bond":"covalent"} | {"Bond":"ionic"} | {"Bond":"metallic"}
+chemistry/chemical-bond-family.query.adj	bond_family(hydrogen, Family)	abstain no_grounded_support
+chemistry/chemical-bond-family.query.adj	bond_family(ionic, Family)	{"Family":"primary"}
+chemistry/chemical-bond-family.query.adj	bond_family(van_der_waals, Family)	{"Family":"secondary"}
+chemistry/chemical-bonds.query.adj	chemical_bond_token(B, weak)	{"B":"van_der_waals"}
+chemistry/chemical-bonds.query.adj	chemical_bond_token(covalent, T)	{"T":"sharing"}
+chemistry/chemical-bonds.query.adj	chemical_bond_token(hydrogen, T)	abstain no_grounded_support
+chemistry/chemical-bonds.query.adj	chemical_bond_token(ionic, T)	{"T":"transfer"}
+chemistry/chemical-bonds.query.adj	chemical_bond_token(metallic, T)	{"T":"gas"}
+chemistry/element-categories.query.adj	element_category_property(Category, poor_conductor)	{"Category":"nonmetal"}
+chemistry/element-categories.query.adj	element_category_property(compound, Property)	abstain no_grounded_support
+chemistry/element-categories.query.adj	element_category_property(metal, Property)	{"Property":"good_conductor"}
+chemistry/element-categories.query.adj	element_category_property(metalloid, Property)	{"Property":"semiconductor"}
+chemistry/element-categories.query.adj	element_category_property(nonmetal, Property)	{"Property":"poor_conductor"}
+chemistry/element-groups.query.adj	element_group_family(E, noble_gas)	{"E":"argon"} | {"E":"helium"} | {"E":"krypton"} | {"E":"neon"} | {"E":"radon"} | {"E":"xenon"}
+chemistry/element-groups.query.adj	element_group_family(caesium, Family)	{"Family":"alkali_metal"}
+chemistry/element-groups.query.adj	element_group_family(chlorine, Family)	{"Family":"halogen"}
+chemistry/element-groups.query.adj	element_group_family(cobalt, Family)	{"Family":"transition_metal"}
+chemistry/element-groups.query.adj	element_group_family(gold, Family)	abstain no_grounded_support
+chemistry/element-groups.query.adj	element_group_family(iron, Family)	{"Family":"transition_metal"}
+chemistry/element-groups.query.adj	element_group_family(sodium, Family)	{"Family":"alkali_metal"}
+chemistry/element-symbols.query.adj	element_symbol(E, k)	{"E":"potassium"}
+chemistry/element-symbols.query.adj	element_symbol(E, na)	{"E":"sodium"}
+chemistry/element-symbols.query.adj	element_symbol(oxygen, S)	{"S":"o"}
+chemistry/element-symbols.query.adj	element_symbol(sodium, S)	{"S":"na"}
+chemistry/element-symbols.query.adj	element_symbol(unobtainium, S)	abstain no_grounded_support
+chemistry/elements.query.adj	atomic_number(E, 6)	{"E":"carbon"}
+chemistry/elements.query.adj	atomic_number(hydrogen, Z)	{"Z":"1"}
+chemistry/elements.query.adj	atomic_number(kryptonite, Z)	abstain no_grounded_support
+chemistry/elements.query.adj	atomic_number(oxygen, Z)	{"Z":"8"}
+chemistry/flame-colors.query.adj	flame_color(Metal, red)	{"Metal":"lithium"} | {"Metal":"strontium"}
+chemistry/flame-colors.query.adj	flame_color(Metal, violet)	{"Metal":"potassium"}
+chemistry/flame-colors.query.adj	flame_color(calcium, Color)	{"Color":"red_orange"}
+chemistry/flame-colors.query.adj	flame_color(copper, Color)	abstain no_grounded_support
+chemistry/flame-colors.query.adj	flame_color(potassium, Color)	{"Color":"violet"}
+chemistry/flame-colors.query.adj	flame_color(sodium, Color)	{"Color":"orange"}
+chemistry/gas-laws.query.adj	gas_law_relates(Law, pressure_temperature)	{"Law":"gay_lussac"}
+chemistry/gas-laws.query.adj	gas_law_relates(avogadro, Pair)	{"Pair":"volume_moles"}
+chemistry/gas-laws.query.adj	gas_law_relates(boyle, Pair)	{"Pair":"pressure_volume"}
+chemistry/gas-laws.query.adj	gas_law_relates(charles, Pair)	{"Pair":"volume_temperature"}
+chemistry/gas-laws.query.adj	gas_law_relates(newton, Pair)	abstain no_grounded_support
+chemistry/lab-equipment.query.adj	equipment_use(E, heat)	{"E":"bunsen_burner"}
+chemistry/lab-equipment.query.adj	equipment_use(beaker, U)	{"U":"hold"}
+chemistry/lab-equipment.query.adj	equipment_use(funnel, U)	{"U":"transfer"}
+chemistry/lab-equipment.query.adj	equipment_use(graduated_cylinder, U)	{"U":"measuring"}
+chemistry/lab-equipment.query.adj	equipment_use(stir_rod, U)	abstain no_grounded_support
+chemistry/measuring-tools.query.adj	measuring_tool(T, volume)	{"T":"graduated_cylinder"}
+chemistry/measuring-tools.query.adj	measuring_tool(microscope, Q)	abstain no_grounded_support
+chemistry/measuring-tools.query.adj	measuring_tool(thermometer, Q)	{"Q":"temperature"}
+chemistry/meniscus-reading-point.query.adj	meniscus_reading_point(Shape, highest_point)	{"Shape":"convex"}
+chemistry/meniscus-reading-point.query.adj	meniscus_reading_point(Shape, lowest_point)	{"Shape":"concave"}
+chemistry/meniscus-reading-point.query.adj	meniscus_reading_point(concave, Point)	{"Point":"lowest_point"}
+chemistry/meniscus-reading-point.query.adj	meniscus_reading_point(convex, Point)	{"Point":"highest_point"}
+chemistry/meniscus-reading-point.query.adj	meniscus_reading_point(flat, Point)	abstain no_grounded_support
+chemistry/mixture-types.query.adj	mixture_example(Kind, vegetable_soup)	{"Kind":"heterogeneous"}
+chemistry/mixture-types.query.adj	mixture_example(alloy, Example)	abstain no_grounded_support
+chemistry/mixture-types.query.adj	mixture_example(colloid, Example)	{"Example":"milk"}
+chemistry/mixture-types.query.adj	mixture_example(heterogeneous, Example)	{"Example":"vegetable_soup"}
+chemistry/mixture-types.query.adj	mixture_example(suspension, Example)	{"Example":"salad_dressing"}
+chemistry/ph-scale.query.adj	substance_ph(S, 7)	{"S":"pure_water"}
+chemistry/ph-scale.query.adj	substance_ph(ammonia, P)	{"P":"12.5"}
+chemistry/ph-scale.query.adj	substance_ph(dish_soap, P)	abstain no_grounded_support
+chemistry/ph-scale.query.adj	substance_ph(lemon_juice, P)	{"P":"2.2"}
+chemistry/ph-scale.query.adj	substance_ph(milk, P)	{"P":"6.9"}
+chemistry/reaction-types.query.adj	reaction_defining(Type, breaks_down)	{"Type":"decomposition"}
+chemistry/reaction-types.query.adj	reaction_defining(combination, Defining)	{"Defining":"two_or_more_combine"}
+chemistry/reaction-types.query.adj	reaction_defining(combustion, Defining)	{"Defining":"reacts_with_oxygen"}
+chemistry/reaction-types.query.adj	reaction_defining(double_replacement, Defining)	{"Defining":"ions_exchange_places"}
+chemistry/reaction-types.query.adj	reaction_defining(neutralization, Defining)	abstain no_grounded_support
+chemistry/separation-methods.query.adj	separation_basis(Method, by_particle_size)	{"Method":"filtration"}
+chemistry/separation-methods.query.adj	separation_basis(centrifugation, Basis)	abstain no_grounded_support
+chemistry/separation-methods.query.adj	separation_basis(chromatography, Basis)	{"Basis":"by_different_rates"}
+chemistry/separation-methods.query.adj	separation_basis(distillation, Basis)	{"Basis":"by_volatility"}
+chemistry/separation-methods.query.adj	separation_basis(filtration, Basis)	{"Basis":"by_particle_size"}
+chemistry/states-of-matter.query.adj	matter_state(gas, Property)	{"Property":"fills_container"}
+chemistry/states-of-matter.query.adj	matter_state(liquid, Property)	{"Property":"takes_shape_of_container"}
+chemistry/states-of-matter.query.adj	matter_state(plasma, Property)	abstain no_grounded_support
+chemistry/states-of-matter.query.adj	matter_state(solid, Property)	{"Property":"fixed_shape"}
+chemistry/subatomic-particles.query.adj	particle_charge(P, negative)	{"P":"electron"}
+chemistry/subatomic-particles.query.adj	particle_charge(electron, C)	{"C":"negative"}
+chemistry/subatomic-particles.query.adj	particle_charge(neutron, C)	{"C":"neutral"}
+chemistry/subatomic-particles.query.adj	particle_charge(positron, C)	abstain no_grounded_support
+chemistry/subatomic-particles.query.adj	particle_charge(proton, C)	{"C":"positive"}
+civics/bill-stage-successor.query.adj	bill_stage_successor(P, presented_to_president)	{"P":"vote_on_same_version"}
+civics/bill-stage-successor.query.adj	bill_stage_successor(citizen_petition, N)	abstain no_grounded_support
+civics/bill-stage-successor.query.adj	bill_stage_successor(committee_review, N)	{"N":"first_chamber_vote"}
+civics/bill-stage-successor.query.adj	bill_stage_successor(introduced, N)	{"N":"committee_review"}
+civics/bill-stage-successor.query.adj	bill_stage_successor(president_considers, N)	abstain no_grounded_support
+civics/chamber-branch.query.adj	chamber_branch(C, legislative)	{"C":"house_of_representatives"} | {"C":"senate"}
+civics/chamber-branch.query.adj	chamber_branch(house_of_representatives, B)	{"B":"legislative"}
+civics/chamber-branch.query.adj	chamber_branch(president, B)	abstain no_grounded_support
+civics/chamber-branch.query.adj	chamber_branch(senate, B)	{"B":"legislative"}
+civics/chamber-branch.query.adj	chamber_branch(supreme_court, B)	abstain no_grounded_support
+civics/chamber-exclusive-power.query.adj	chamber_exclusive_power(C, initiate_tax_and_revenue_legislation)	{"C":"house_of_representatives"}
+civics/chamber-exclusive-power.query.adj	chamber_exclusive_power(C, majority_vote)	abstain no_grounded_support
+civics/chamber-exclusive-power.query.adj	chamber_exclusive_power(house_of_representatives, P)	{"P":"initiate_tax_and_revenue_legislation"}
+civics/chamber-exclusive-power.query.adj	chamber_exclusive_power(senate, P)	{"P":"draft_legislation_on_presidential_nominations_and_treaties"}
+civics/chamber-exclusive-power.query.adj	chamber_exclusive_power(supreme_court, P)	abstain no_grounded_support
+civics/checks-and-balances.query.adj	checks_and_balances(A, Act, president)	{"A":"congress","Act":"remove_from_office"}
+civics/checks-and-balances.query.adj	checks_and_balances(A, veto, O)	{"A":"president","O":"legislation_created_by_congress"}
+civics/checks-and-balances.query.adj	checks_and_balances(congress, declare_war, O)	abstain no_grounded_support
+civics/checks-and-balances.query.adj	checks_and_balances(justices, Act, O)	abstain no_grounded_support
+civics/checks-and-balances.query.adj	checks_and_balances(president, A, O)	{"A":"nominate","O":"federal_agency_heads_and_high_court_appointees"} | {"A":"veto","O":"legislation_created_by_congress"}
+civics/congress-chamber.query.adj	congress_chamber(C, congress)	{"C":"house_of_representatives"} | {"C":"senate"}
+civics/congress-chamber.query.adj	congress_chamber(president, P)	abstain no_grounded_support
+civics/congress-chamber.query.adj	congress_chamber(senate, P)	{"P":"congress"}
+civics/congress-chamber.query.adj	congress_chamber(supreme_court, P)	abstain no_grounded_support
+civics/elector-allocation-method.query.adj	elector_allocation_method(J, by_congressional_district)	abstain no_grounded_support
+civics/elector-allocation-method.query.adj	elector_allocation_method(J, proportional)	{"J":"maine"} | {"J":"nebraska"}
+civics/elector-allocation-method.query.adj	elector_allocation_method(california, M)	abstain no_grounded_support
+civics/elector-allocation-method.query.adj	elector_allocation_method(forty_eight_states_and_dc, M)	{"M":"winner_take_all"}
+civics/elector-allocation-method.query.adj	elector_allocation_method(maine, M)	{"M":"proportional"}
+civics/electoral-college-count.query.adj	electoral_college_count(Q, 2)	abstain no_grounded_support
+civics/electoral-college-count.query.adj	electoral_college_count(Q, 538)	{"Q":"total_electors"}
+civics/electoral-college-count.query.adj	electoral_college_count(electors_needed_to_win, N)	{"N":"270"}
+civics/electoral-college-count.query.adj	electoral_college_count(proportional_states, N)	abstain no_grounded_support
+civics/electoral-college-count.query.adj	electoral_college_count(total_electors, N)	{"N":"538"}
+civics/government-branch-member.query.adj	government_branch_member(B, senate)	abstain no_grounded_support
+civics/government-branch-member.query.adj	government_branch_member(B, supreme_court)	{"B":"judicial"}
+civics/government-branch-member.query.adj	government_branch_member(executive, M)	{"M":"president"} | {"M":"president_cabinet"} | {"M":"vice_president"}
+civics/government-branch-member.query.adj	government_branch_member(legislative, M)	{"M":"congress"}
+civics/veto-override.query.adj	veto_override(T, cannot_be_overridden_by_congress)	{"T":"pocket_veto"}
+civics/veto-override.query.adj	veto_override(T, congress_out_of_session)	abstain no_grounded_support
+civics/veto-override.query.adj	veto_override(line_item_veto, S)	abstain no_grounded_support
+civics/veto-override.query.adj	veto_override(pocket_veto, S)	{"S":"cannot_be_overridden_by_congress"}
+civics/veto-override.query.adj	veto_override(veto, S)	{"S":"congress_can_override_in_most_cases"}
+civics/voting-requirement-exception.query.adj	voting_requirement_exception(R, cannot_vote_for_president)	abstain no_grounded_support
+civics/voting-requirement-exception.query.adj	voting_requirement_exception(R, experiencing_homelessness_still_meets_it)	{"R":"state_residency"}
+civics/voting-requirement-exception.query.adj	voting_requirement_exception(age_eighteen_by_election_day, E)	{"E":"some_states_allow_seventeen_year_olds_in_primaries"}
+civics/voting-requirement-exception.query.adj	voting_requirement_exception(felony_conviction, E)	abstain no_grounded_support
+civics/voting-requirement-exception.query.adj	voting_requirement_exception(voter_registration_by_state_deadline, E)	{"E":"north_dakota_does_not_require_registration"}
+earth-layer-matter-behavior.query.adj	earth_layer_matter_behavior(L, fixed_shape)	{"L":"inner_core"}
+earth-layer-matter-behavior.query.adj	earth_layer_matter_behavior(crust, B)	abstain no_grounded_support
+earth-layer-matter-behavior.query.adj	earth_layer_matter_behavior(outer_core, B)	{"B":"takes_shape_of_container"}
+earth-science/atmosphere-layers.query.adj	atmosphere_layer_feature(Layer, auroras)	{"Layer":"thermosphere"}
+earth-science/atmosphere-layers.query.adj	atmosphere_layer_feature(exosphere, Feature)	{"Feature":"highest"}
+earth-science/atmosphere-layers.query.adj	atmosphere_layer_feature(mantle, Feature)	abstain no_grounded_support
+earth-science/atmosphere-layers.query.adj	atmosphere_layer_feature(stratosphere, Feature)	{"Feature":"ozone_layer"}
+earth-science/atmosphere-layers.query.adj	atmosphere_layer_feature(troposphere, Feature)	{"Feature":"weather"}
+earth-science/cloud-types.query.adj	cloud_altitude(altocumulus, Level)	{"Level":"middle"}
+earth-science/cloud-types.query.adj	cloud_altitude(cirrocumulus, Level)	{"Level":"high"}
+earth-science/cloud-types.query.adj	cloud_altitude(cirrus, Level)	{"Level":"high"}
+earth-science/cloud-types.query.adj	cloud_altitude(cumulus, Level)	{"Level":"low"}
+earth-science/cloud-types.query.adj	cloud_altitude(fog, Level)	abstain no_grounded_support
+earth-science/compound-speleothem-surface.query.adj	compound_speleothem_surface(C, cave_floor)	{"C":"column"}
+earth-science/compound-speleothem-surface.query.adj	compound_speleothem_surface(column, S)	{"S":"cave_ceiling"} | {"S":"cave_floor"}
+earth-science/compound-speleothem-surface.query.adj	compound_speleothem_surface(helictite, S)	abstain no_grounded_support
+earth-science/compound-speleothem-surface.query.adj	compound_speleothem_surface(stalactite, S)	abstain no_grounded_support
+earth-science/karst-process-water-table-position.query.adj	karst_process_water_table_position(P, above_the_water_table)	{"P":"speleothem_deposition"}
+earth-science/karst-process-water-table-position.query.adj	karst_process_water_table_position(cave_formation, P)	abstain no_grounded_support
+earth-science/karst-process-water-table-position.query.adj	karst_process_water_table_position(dissolution, P)	abstain no_grounded_support
+earth-science/karst-process-water-table-position.query.adj	karst_process_water_table_position(speleothem_deposition, P)	{"P":"above_the_water_table"}
+earth-science/karst-process-zone.query.adj	karst_process_zone(P, zone_of_aeration)	{"P":"speleothem_deposition"}
+earth-science/karst-process-zone.query.adj	karst_process_zone(P, zone_of_saturation)	abstain no_grounded_support
+earth-science/karst-process-zone.query.adj	karst_process_zone(cave_formation, Z)	{"Z":"zone_of_saturation_typically"}
+earth-science/karst-process-zone.query.adj	karst_process_zone(dissolution, Z)	abstain no_grounded_support
+earth-science/karst-process-zone.query.adj	karst_process_zone(speleothem_deposition, Z)	{"Z":"zone_of_aeration"}
+earth-science/metamorphism-cause.query.adj	metamorphism_cause(Cause, denser_more_compact_rock)	{"Cause":"heat"} | {"Cause":"hot_mineral_rich_fluids"} | {"Cause":"pressure"}
+earth-science/metamorphism-cause.query.adj	metamorphism_cause(heat, Effect)	{"Effect":"denser_more_compact_rock"}
+earth-science/metamorphism-cause.query.adj	metamorphism_cause(sunlight, Effect)	abstain no_grounded_support
+earth-science/plate-boundaries.query.adj	boundary_motion(Boundary, slide_past)	{"Boundary":"transform"}
+earth-science/plate-boundaries.query.adj	boundary_motion(convergent, Motion)	{"Motion":"subducts"}
+earth-science/plate-boundaries.query.adj	boundary_motion(divergent, Motion)	{"Motion":"rip_apart"}
+earth-science/plate-boundaries.query.adj	boundary_motion(equator, Motion)	abstain no_grounded_support
+earth-science/plate-boundaries.query.adj	boundary_motion(transform, Motion)	{"Motion":"slide_past"}
+earth-science/rock-types.query.adj	rock_formation(Type, compacted_sediment)	{"Type":"sedimentary"}
+earth-science/rock-types.query.adj	rock_formation(igneous, How)	{"How":"cooled_magma"}
+earth-science/rock-types.query.adj	rock_formation(magma, How)	abstain no_grounded_support
+earth-science/rock-types.query.adj	rock_formation(metamorphic, How)	{"How":"heat_and_pressure"}
+earth-science/seasons.query.adj	season_start_month(Season, december)	{"Season":"winter"}
+earth-science/seasons.query.adj	season_start_month(equinox, Month)	abstain no_grounded_support
+earth-science/seasons.query.adj	season_start_month(spring, Month)	{"Month":"march"}
+earth-science/seasons.query.adj	season_start_month(summer, Month)	{"Month":"june"}
+earth-science/sedimentary-rock-formation-step.query.adj	sedimentary_rock_formation_step(S, 3)	{"S":"compaction"}
+earth-science/sedimentary-rock-formation-step.query.adj	sedimentary_rock_formation_step(deposition, N)	abstain no_grounded_support
+earth-science/sedimentary-rock-formation-step.query.adj	sedimentary_rock_formation_step(erosion, N)	{"N":"2"}
+earth-science/sedimentary-rock-formation-step.query.adj	sedimentary_rock_formation_step(melting, N)	abstain no_grounded_support
+earth-science/sedimentary-rock-formation-step.query.adj	sedimentary_rock_formation_step(weathering, N)	{"N":"1"}
+earth-science/seismic-wave-arrival-order.query.adj	seismic_wave_arrival_order(W, are_the_next_waves_to_arrive_after_p_waves)	{"W":"s_wave"}
+earth-science/seismic-wave-arrival-order.query.adj	seismic_wave_arrival_order(p_wave, D)	{"D":"are_the_first_waves_to_arrive_after_an_earthquake"}
+earth-science/seismic-wave-arrival-order.query.adj	seismic_wave_arrival_order(surface_wave, D)	abstain no_grounded_support
+earth-science/soil-horizons.query.adj	horizon_material(Horizon, bedrock)	{"Horizon":"r"}
+earth-science/soil-horizons.query.adj	horizon_material(c, Material)	{"Material":"parent_material"}
+earth-science/soil-horizons.query.adj	horizon_material(humus, Material)	abstain no_grounded_support
+earth-science/soil-horizons.query.adj	horizon_material(o, Material)	{"Material":"organic_matter"}
+earth-science/soil-horizons.query.adj	horizon_material(r, Material)	{"Material":"bedrock"}
+earth-science/soil-texture-class.query.adj	soil_texture_class(C, larger_than_five_hundredths_of_a_millimeter_in_diameter)	{"C":"sand"}
+earth-science/soil-texture-class.query.adj	soil_texture_class(clay, D)	{"D":"less_than_two_thousandths_of_a_millimeter_in_diameter"}
+earth-science/soil-texture-class.query.adj	soil_texture_class(loam, D)	abstain no_grounded_support
+earth-science/speleothem-alt-name.query.adj	speleothem_alt_name(S, cave_bacon)	abstain no_grounded_support
+earth-science/speleothem-alt-name.query.adj	speleothem_alt_name(S, cave_popcorn)	abstain no_grounded_support
+earth-science/speleothem-alt-name.query.adj	speleothem_alt_name(S, organ_pipes)	{"S":"frozen_waterfall"}
+earth-science/speleothem-alt-name.query.adj	speleothem_alt_name(S, pillar)	{"S":"column"}
+earth-science/speleothem-alt-name.query.adj	speleothem_alt_name(column, N)	{"N":"pillar"}
+earth-science/speleothem-alt-name.query.adj	speleothem_alt_name(coralloid, N)	{"N":"corallite"}
+earth-science/speleothem-alt-name.query.adj	speleothem_alt_name(drapery, N)	{"N":"cave_bacon_when_characteristic_layers_present"}
+earth-science/speleothem-alt-name.query.adj	speleothem_alt_name(frozen_waterfall, N)	{"N":"cascades"} | {"N":"glaciers"} | {"N":"organ_pipes"} | {"N":"petrified_waterfall"} | {"N":"rivers"}
+earth-science/speleothem-alt-name.query.adj	speleothem_alt_name(stalactite, N)	abstain no_grounded_support
+earth-science/speleothem-component.query.adj	speleothem_component(Compound, stalagmite)	{"Compound":"column"}
+earth-science/speleothem-component.query.adj	speleothem_component(column, C)	{"C":"stalactite"} | {"C":"stalagmite"}
+earth-science/speleothem-component.query.adj	speleothem_component(pillar, C)	abstain no_grounded_support
+earth-science/speleothem-component.query.adj	speleothem_component(soda_straw, C)	abstain no_grounded_support
+earth-science/speleothem-component.query.adj	speleothem_component(stalactite, C)	abstain no_grounded_support
+earth-science/speleothem-growth-surface.query.adj	speleothem_growth_surface(P, cave_floor)	{"P":"stalagmite"}
+earth-science/speleothem-growth-surface.query.adj	speleothem_growth_surface(column, S)	abstain no_grounded_support
+earth-science/speleothem-growth-surface.query.adj	speleothem_growth_surface(helictite, S)	abstain no_grounded_support
+earth-science/speleothem-growth-surface.query.adj	speleothem_growth_surface(stalactite, S)	{"S":"cave_ceiling"}
+earth-science/speleothem-growth-surface.query.adj	speleothem_growth_surface(stalagmite, S)	{"S":"cave_floor"}
+earth-science/speleothem-substrate.query.adj	speleothem_substrate(P, cave_floor)	abstain no_grounded_support
+earth-science/speleothem-substrate.query.adj	speleothem_substrate(P, cave_wall)	{"P":"frostwork"} | {"P":"helictite"}
+earth-science/speleothem-substrate.query.adj	speleothem_substrate(P, ledge)	{"P":"frostwork"}
+earth-science/speleothem-substrate.query.adj	speleothem_substrate(P, slanted_surface)	abstain no_grounded_support
+earth-science/speleothem-substrate.query.adj	speleothem_substrate(frostwork, S)	{"S":"cave_ceiling"} | {"S":"cave_floor_less_occasionally"} | {"S":"cave_wall"} | {"S":"ledge"} | {"S":"stalactite"}
+earth-science/speleothem-substrate.query.adj	speleothem_substrate(helictite, S)	{"S":"carbonate_coating"} | {"S":"cave_ceiling"} | {"S":"cave_floor_less_often"} | {"S":"cave_wall"} | {"S":"crust"} | {"S":"soda_straw_sometimes"}
+earth-science/speleothem-substrate.query.adj	speleothem_substrate(stalagmite, S)	abstain no_grounded_support
+earth-science/water-cycle.query.adj	water_cycle_stage(Stage, 2)	{"Stage":"condensation"}
+earth-science/water-cycle.query.adj	water_cycle_stage(evaporation, N)	{"N":"1"}
+earth-science/water-cycle.query.adj	water_cycle_stage(precipitation, N)	{"N":"3"}
+earth-science/water-cycle.query.adj	water_cycle_stage(sun, N)	abstain no_grounded_support
+earth-science/water-movement-route.query.adj	water_movement_route(P, between_atmosphere_and_surface)	{"P":"evaporation"} | {"P":"evapotranspiration"} | {"P":"precipitation"}
+earth-science/water-movement-route.query.adj	water_movement_route(P, into_the_ground)	{"P":"groundwater_recharge"} | {"P":"infiltration"}
+earth-science/water-movement-route.query.adj	water_movement_route(condensation, R)	abstain no_grounded_support
+earth-science/water-movement-route.query.adj	water_movement_route(groundwater_recharge, R)	{"R":"into_the_ground"}
+earth-science/water-movement-route.query.adj	water_movement_route(runoff, R)	{"R":"across_the_surface"}
+earth-science/water-movement-route.query.adj	water_movement_route(sublimation, R)	abstain no_grounded_support
+earth-science/water-movement-route.query.adj	water_movement_route(transpiration, R)	abstain no_grounded_support
+earth-science/water-share.query.adj	water_share(P, S, all_earths_water)	{"P":"freshwater","S":"share_2_5_percent"} | {"P":"saline_water","S":"share_over_96_percent"}
+earth-science/water-share.query.adj	water_share(P, S, surface_freshwater)	{"P":"lakes","S":"share_20_9_percent"} | {"P":"rivers","S":"share_0_49_percent"}
+earth-science/water-share.query.adj	water_share(P, share_96_percent, B)	abstain no_grounded_support
+earth-science/water-share.query.adj	water_share(atmosphere, S, B)	abstain no_grounded_support
+earth-science/water-share.query.adj	water_share(ground, S, all_earths_water)	abstain no_grounded_support
+earth-science/water-share.query.adj	water_share(ice_and_glaciers, S, B)	{"B":"all_freshwater","S":"share_over_68_percent"}
+earth-science/water-share.query.adj	water_share(rivers, S, B)	{"B":"surface_freshwater","S":"share_0_49_percent"}
+earth-science/weathering-cause-type.query.adj	weathering_cause_type(C, chemical)	{"C":"acid_exposure"} | {"C":"oxygen_exposure"}
+earth-science/weathering-cause-type.query.adj	weathering_cause_type(C, physical)	{"C":"foreign_crystal_growth"} | {"C":"heating_and_cooling"} | {"C":"rock_collision"}
+earth-science/weathering-cause-type.query.adj	weathering_cause_type(acid_exposure, Type)	{"Type":"chemical"}
+earth-science/weathering-cause-type.query.adj	weathering_cause_type(erosion, Type)	abstain no_grounded_support
+earth-science/weathering-cause-type.query.adj	weathering_cause_type(heating_and_cooling, Type)	{"Type":"physical"}
+earth-science/well-aquifer-type.query.adj	well_aquifer_type(W, confined_aquifer)	{"W":"artesian_well"} | {"W":"flowing_artesian_well"}
+earth-science/well-aquifer-type.query.adj	well_aquifer_type(W, unconfined_aquifer)	{"W":"water_table_well"}
+earth-science/well-aquifer-type.query.adj	well_aquifer_type(artesian_well, A)	{"A":"confined_aquifer"}
+earth-science/well-aquifer-type.query.adj	well_aquifer_type(dug_well, A)	abstain no_grounded_support
+earth-science/well-aquifer-type.query.adj	well_aquifer_type(spring, A)	abstain no_grounded_support
+earth-science/well-aquifer-type.query.adj	well_aquifer_type(water_table_well, A)	{"A":"unconfined_aquifer"}
+earth-science/zone-water-table-position.query.adj	zone_water_table_position(Z, below_the_water_table)	{"Z":"zone_of_saturation"}
+earth-science/zone-water-table-position.query.adj	zone_water_table_position(capillary_fringe, P)	abstain no_grounded_support
+earth-science/zone-water-table-position.query.adj	zone_water_table_position(vadose_zone, P)	abstain no_grounded_support
+earth-science/zone-water-table-position.query.adj	zone_water_table_position(zone_of_aeration, P)	{"P":"above_the_water_table"}
+earth-science/zone-water-table-position.query.adj	zone_water_table_position(zone_of_saturation, P)	{"P":"below_the_water_table"}
+engineering/engineering-design-step.query.adj	engineering_design_step(S, select_a_design)	{"S":"step_4"}
+engineering/engineering-design-step.query.adj	engineering_design_step(step_1, A)	{"A":"identify_the_problem"}
+engineering/engineering-design-step.query.adj	engineering_design_step(step_3, A)	{"A":"brainstorm_possible_solutions"}
+engineering/engineering-design-step.query.adj	engineering_design_step(step_5, A)	abstain no_grounded_support
+engineering/engineering-design-step.query.adj	engineering_design_step(step_8, A)	{"A":"share_the_design"}
+environment/air-quality-index.query.adj	lookup air_quality_index min_aqi = -5 mode range give category	abstain below_table_domain
+environment/air-quality-index.query.adj	lookup air_quality_index min_aqi = 0 mode range give category	{"category":"good","min_aqi":"0"}
+environment/air-quality-index.query.adj	lookup air_quality_index min_aqi = 101 mode range give category	{"category":"unhealthy_for_sensitive_groups","min_aqi":"101"}
+environment/air-quality-index.query.adj	lookup air_quality_index min_aqi = 260 mode range give category	{"category":"very_unhealthy","min_aqi":"201"}
+environment/air-quality-index.query.adj	lookup air_quality_index min_aqi = 480 mode range give category	{"category":"hazardous","min_aqi":"301"}
+environment/air-quality-index.query.adj	lookup air_quality_index min_aqi = 75 mode range give category	{"category":"moderate","min_aqi":"51"}
+environment/aqi-category-color.query.adj	aqi_category_color(Category, orange)	{"Category":"unhealthy_for_sensitive_groups"}
+environment/aqi-category-color.query.adj	aqi_category_color(good, Color)	{"Color":"green"}
+environment/aqi-category-color.query.adj	aqi_category_color(hazardous, Color)	{"Color":"maroon"}
+environment/ecosystem-factor-type.query.adj	ecosystem_factor_type(F, a_non_living_part_of_an_ecosystem_that_shapes_its_environment)	{"F":"abiotic"}
+environment/ecosystem-factor-type.query.adj	ecosystem_factor_type(biotic, D)	{"D":"a_living_organism_that_shapes_its_environment"}
+environment/ecosystem-factor-type.query.adj	ecosystem_factor_type(producer, D)	abstain no_grounded_support
+geography/continents.query.adj	continent_size_rank(Continent, 3)	{"Continent":"north_america"}
+geography/continents.query.adj	continent_size_rank(asia, R)	{"R":"1"}
+geography/continents.query.adj	continent_size_rank(australia, R)	{"R":"7"}
+geography/continents.query.adj	continent_size_rank(greenland, R)	abstain no_grounded_support
+geography/landform-extent.query.adj	landform_extent(Landform, considerable_extent)	{"Landform":"plain"}
+geography/landform-extent.query.adj	landform_extent(canyon, Extent)	abstain no_grounded_support
+geography/landform-extent.query.adj	landform_extent(plateau, Extent)	{"Extent":"great_extent"}
+geography/landform-secondary-feature.query.adj	landform_secondary_feature(Landform, continuous_slope_at_bottom)	{"Landform":"canyon"}
+geography/landform-secondary-feature.query.adj	landform_secondary_feature(canyon, CanyonFeature)	{"CanyonFeature":"continuous_slope_at_bottom"} | {"CanyonFeature":"steep_sides"}
+geography/landform-secondary-feature.query.adj	landform_secondary_feature(mountain, Feature)	abstain no_grounded_support
+geography/landform-secondary-feature.query.adj	landform_secondary_feature(plain, Feature)	{"Feature":"uniform_slope"}
+geography/landform-secondary-feature.query.adj	landform_secondary_feature(valley, Feature)	{"Feature":"contains_stream_with_outlet"}
+geography/landforms.query.adj	landform_description(Landform, deep_narrow)	{"Landform":"canyon"}
+geography/landforms.query.adj	landform_description(canyon, Desc)	{"Desc":"deep_narrow"}
+geography/landforms.query.adj	landform_description(mountain, Desc)	{"Desc":"projects_above_surroundings"}
+geography/landforms.query.adj	landform_description(ocean, Desc)	abstain no_grounded_support
+geography/landforms.query.adj	landform_description(plateau, Desc)	{"Desc":"flat_elevated"}
+geography/map-type-classification.query.adj	map_type_classification(Type, reference_map)	{"Type":"topographic"}
+geography/map-type-classification.query.adj	map_type_classification(political, Classification)	abstain no_grounded_support
+geography/map-type-classification.query.adj	map_type_classification(topographic, Classification)	{"Classification":"reference_map"}
+geography/map-type.query.adj	map_type(T, shows_the_shape_of_earths_surface)	{"T":"topographic"}
+geography/map-type.query.adj	map_type(physical, D)	{"D":"shows_the_natural_landscape_features_of_earth"}
+geography/map-type.query.adj	map_type(weather, D)	abstain no_grounded_support
+geography/ocean-deepest.query.adj	ocean_is_deepest(Ocean, deepest)	{"Ocean":"pacific"}
+geography/ocean-deepest.query.adj	ocean_is_deepest(atlantic, Superlative)	abstain no_grounded_support
+geography/ocean-deepest.query.adj	ocean_is_deepest(pacific, Superlative)	{"Superlative":"deepest"}
+geography/oceans.query.adj	ocean_size_rank(Ocean, 2)	{"Ocean":"atlantic"}
+geography/oceans.query.adj	ocean_size_rank(arctic, R)	{"R":"5"}
+geography/oceans.query.adj	ocean_size_rank(mediterranean, R)	abstain no_grounded_support
+geography/oceans.query.adj	ocean_size_rank(pacific, R)	{"R":"1"}
+geography/reference-line-degree.query.adj	reference_line_degree(Line, -23.5)	{"Line":"tropic_of_capricorn"}
+geography/reference-line-degree.query.adj	reference_line_degree(equator, Degrees)	abstain no_grounded_support
+geography/reference-line-degree.query.adj	reference_line_degree(tropic_of_cancer, Degrees)	{"Degrees":"23.5"}
+geography/reference-line-hemisphere-location.query.adj	reference_line_hemisphere_location(Line, southern)	{"Line":"tropic_of_capricorn"}
+geography/reference-line-hemisphere-location.query.adj	reference_line_hemisphere_location(equator, Hemisphere)	abstain no_grounded_support
+geography/reference-line-hemisphere-location.query.adj	reference_line_hemisphere_location(tropic_of_cancer, Hemisphere)	{"Hemisphere":"northern"}
+geography/reference-line-hemisphere-split.query.adj	reference_line_hemisphere_split(Line, eastern_western)	{"Line":"prime_meridian"}
+geography/reference-line-hemisphere-split.query.adj	reference_line_hemisphere_split(equator, Hemispheres)	{"Hemispheres":"northern_southern"}
+geography/reference-line-hemisphere-split.query.adj	reference_line_hemisphere_split(tropic_of_cancer, Hemispheres)	abstain no_grounded_support
+geography/reference-lines.query.adj	reference_line(Line, zero_degrees_longitude)	{"Line":"prime_meridian"}
+geography/reference-lines.query.adj	reference_line(equator, Marks)	{"Marks":"zero_degrees_latitude"}
+geography/reference-lines.query.adj	reference_line(international_date_line, Marks)	abstain no_grounded_support
+geography/reference-lines.query.adj	reference_line(tropic_of_cancer, Marks)	{"Marks":"northernmost_sun_overhead"}
+geology/earth-layer-thickness.query.adj	earth_layer_thickness(Layer, 1250)	{"Layer":"inner_core"}
+geology/earth-layer-thickness.query.adj	earth_layer_thickness(crust, ThicknessKm)	abstain no_grounded_support
+geology/earth-layer-thickness.query.adj	earth_layer_thickness(inner_core, ThicknessKm)	{"ThicknessKm":"1250"}
+geology/earth-layer-thickness.query.adj	earth_layer_thickness(mantle, ThicknessKm)	{"ThicknessKm":"2900"}
+geology/earth-layer-thickness.query.adj	earth_layer_thickness(outer_core, ThicknessKm)	{"ThicknessKm":"2200"}
+geology/earth-layers.query.adj	has_state(Layer, liquid)	{"Layer":"outer_core"}
+geology/earth-layers.query.adj	has_state(atmosphere, State)	abstain no_grounded_support
+geology/earth-layers.query.adj	has_state(crust, State)	{"State":"rigid"}
+geology/earth-layers.query.adj	has_state(inner_core, State)	{"State":"solid"}
+geology/earth-layers.query.adj	has_state(mantle, State)	{"State":"semi_solid"}
+geology/earth-layers.query.adj	has_state(outer_core, State)	{"State":"liquid"}
+geology/fossil-formation-type.query.adj	fossil_formation_type(T, impression_of_a_living_organism)	{"T":"cast_or_mold"}
+geology/fossil-formation-type.query.adj	fossil_formation_type(amber, D)	{"D":"preserved_in_hardened_tree_sap"}
+geology/fossil-formation-type.query.adj	fossil_formation_type(freezing, D)	abstain no_grounded_support
+geology/fossil-preservation-subtype.query.adj	fossil_preservation_subtype(Subtype, cast, Description)	{"Description":"stony_cast_of_the_interior_of_a_shell_or_other_hollow_organic_structure_made_by_sediment_infilling","Subtype":"steinkern"}
+geology/fossil-preservation-subtype.query.adj	fossil_preservation_subtype(mold, ParentType, Description)	abstain no_grounded_support
+geology/fossil-preservation-subtype.query.adj	fossil_preservation_subtype(steinkern, ParentType, Description)	{"Description":"stony_cast_of_the_interior_of_a_shell_or_other_hollow_organic_structure_made_by_sediment_infilling","ParentType":"cast"}
+geology/fossil-preservation-type.query.adj	fossil_preservation_type(T, consists_of_the_evidence_of_living_organisms_but_not_the_actual_organism_itself)	{"T":"trace_fossil"}
+geology/fossil-preservation-type.query.adj	fossil_preservation_type(mold, D)	{"D":"three_dimensional_impression_of_all_or_part_of_a_body_fossil_or_trace_fossil"}
+geology/fossil-preservation-type.query.adj	fossil_preservation_type(steinkern, D)	abstain no_grounded_support
+geology/igneous-rock-type-eruption-location.query.adj	igneous_rock_type_eruption_location(Type, atmosphere)	{"Type":"extrusive"}
+geology/igneous-rock-type-eruption-location.query.adj	igneous_rock_type_eruption_location(extrusive, Location)	{"Location":"atmosphere"} | {"Location":"surface"}
+geology/igneous-rock-type-eruption-location.query.adj	igneous_rock_type_eruption_location(intrusive, LocationIntrusive)	abstain no_grounded_support
+geology/igneous-rock-type.query.adj	igneous_rock_type(T, erupted_onto_the_surface_or_into_the_atmosphere)	{"T":"extrusive"}
+geology/igneous-rock-type.query.adj	igneous_rock_type(hypabyssal, D)	abstain no_grounded_support
+geology/igneous-rock-type.query.adj	igneous_rock_type(intrusive, D)	{"D":"solidifies_within_earth"}
+geology/mineral-hardness.query.adj	mineral_hardness(M, 10)	{"M":"diamond"}
+geology/mineral-hardness.query.adj	mineral_hardness(corundum, H)	{"H":"9"}
+geology/mineral-hardness.query.adj	mineral_hardness(graphite, H)	abstain no_grounded_support
+geology/mineral-hardness.query.adj	mineral_hardness(quartz, H)	{"H":"7"}
+geology/mineral-hardness.query.adj	mineral_hardness(talc, H)	{"H":"1"}
+geology/rock-type-formation-component.query.adj	rock_type_formation_component(Rock, hot_mineral_rich_fluids)	{"Rock":"metamorphic"}
+geology/rock-type-formation-component.query.adj	rock_type_formation_component(igneous, ComponentIgneous)	abstain no_grounded_support
+geology/rock-type-formation-component.query.adj	rock_type_formation_component(metamorphic, Component)	{"Component":"high_heat"} | {"Component":"high_pressure"} | {"Component":"hot_mineral_rich_fluids"}
+geology/rock-type.query.adj	rock_type(R, heat_and_pressure_transformation)	{"R":"metamorphic"}
+geology/rock-type.query.adj	rock_type(coal, Process)	abstain no_grounded_support
+geology/rock-type.query.adj	rock_type(igneous, Process)	{"Process":"crystallized_molten_rock"}
+geology/volcano-type.query.adj	volcano_type(T, is_the_simplest_type_of_volcano)	{"T":"cinder_cone"}
+geology/volcano-type.query.adj	volcano_type(lava_dome, D)	abstain no_grounded_support
+geology/volcano-type.query.adj	volcano_type(shield_volcano, D)	{"D":"built_almost_entirely_of_fluid_lava_flows"}
+geometry/angle-pairs.query.adj	angle_pair(Rel, sum_to_180)	{"Rel":"supplementary"}
+geometry/angle-pairs.query.adj	angle_pair(acute, Cond)	abstain no_grounded_support
+geometry/angle-pairs.query.adj	angle_pair(adjacent, Cond)	{"Cond":"share_side_and_vertex"}
+geometry/angle-pairs.query.adj	angle_pair(complementary, Cond)	{"Cond":"sum_to_90"}
+geometry/angle-pairs.query.adj	angle_pair(supplementary, Cond)	{"Cond":"sum_to_180"}
+geometry/angle-pairs.query.adj	angle_pair(vertical, Cond)	{"Cond":"equal"}
+geometry/angle-types.query.adj	angle_condition(Type, equals_90)	{"Type":"right"}
+geometry/angle-types.query.adj	angle_condition(acute, Condition)	{"Condition":"between_0_and_90"}
+geometry/angle-types.query.adj	angle_condition(circle, Condition)	abstain no_grounded_support
+geometry/angle-types.query.adj	angle_condition(obtuse, Condition)	{"Condition":"between_90_and_180"}
+geometry/angle-types.query.adj	angle_condition(reflex, Condition)	{"Condition":"greater_than_180"}
+geometry/circle-parts.query.adj	circle_part(Part, perimeter)	{"Part":"circumference"}
+geometry/circle-parts.query.adj	circle_part(chord, D)	{"D":"ends_on_circle"}
+geometry/circle-parts.query.adj	circle_part(circumference, D)	{"D":"perimeter"}
+geometry/circle-parts.query.adj	circle_part(diameter, D)	{"D":"maximum_distance_across"}
+geometry/circle-parts.query.adj	circle_part(radius, D)	{"D":"center_to_perimeter"}
+geometry/circle-parts.query.adj	circle_part(vertex, D)	abstain no_grounded_support
+geometry/polygon-alt-name.query.adj	polygon_alt_name(Shape, trigon)	{"Shape":"triangle"}
+geometry/polygon-alt-name.query.adj	polygon_alt_name(quadrilateral, AltName)	abstain no_grounded_support
+geometry/polygon-alt-name.query.adj	polygon_alt_name(triangle, AltName)	{"AltName":"trigon"}
+geometry/quadrilateral-alt-name.query.adj	quadrilateral_alt_name(Shape, equilateral_parallelogram)	{"Shape":"rhombus"}
+geometry/quadrilateral-alt-name.query.adj	quadrilateral_alt_name(rhombus, AltName)	{"AltName":"equilateral_parallelogram"}
+geometry/quadrilateral-alt-name.query.adj	quadrilateral_alt_name(square, AltName)	abstain no_grounded_support
+geometry/quadrilateral-secondary-property.query.adj	quadrilateral_secondary_property(Shape, opposite_angles_equal)	{"Shape":"parallelogram"}
+geometry/quadrilateral-secondary-property.query.adj	quadrilateral_secondary_property(rectangle, Property)	{"Property":"opposite_sides_equal_length"}
+geometry/quadrilateral-secondary-property.query.adj	quadrilateral_secondary_property(square, Property)	abstain no_grounded_support
+geometry/quadrilateral-types.query.adj	quadrilateral_property(Shape, four_right_angles)	{"Shape":"rectangle"}
+geometry/quadrilateral-types.query.adj	quadrilateral_property(parallelogram, Property)	{"Property":"opposite_sides_parallel"}
+geometry/quadrilateral-types.query.adj	quadrilateral_property(rhombus, Property)	{"Property":"all_sides_same_length"}
+geometry/quadrilateral-types.query.adj	quadrilateral_property(trapezoid, Property)	{"Property":"two_sides_parallel"}
+geometry/quadrilateral-types.query.adj	quadrilateral_property(triangle, Property)	abstain no_grounded_support
+geometry/radius-definition.query.adj	radius_definition(Shape, center_to_perimeter)	{"Shape":"circle"}
+geometry/radius-definition.query.adj	radius_definition(cube, D)	abstain no_grounded_support
+geometry/radius-definition.query.adj	radius_definition(sphere, D)	{"D":"center_to_surface"}
+geometry/shape-composition.query.adj	triangle_decomposition_count(Shape, 2)	{"Shape":"parallelogram"} | {"Shape":"rectangle"} | {"Shape":"rhombus"} | {"Shape":"square"} | {"Shape":"trapezoid"}
+geometry/shape-composition.query.adj	triangle_decomposition_count(square, N)	{"N":"2"}
+geometry/shape-composition.query.adj	triangle_decomposition_count(trapezoid, N)	{"N":"2"}
+geometry/shape-composition.query.adj	triangle_decomposition_count(triangle, N)	abstain no_grounded_support
+geometry/shapes.query.adj	polygon_sides(circle, Sides)	abstain no_grounded_support
+geometry/shapes.query.adj	polygon_sides(hexagon, Sides)	{"Sides":"6"}
+geometry/shapes.query.adj	polygon_sides(octagon, Sides)	{"Sides":"8"}
+geometry/shapes.query.adj	polygon_sides(triangle, Sides)	{"Sides":"3"}
+geometry/solid-shapes.query.adj	solid_faces(cube, Faces)	{"Faces":"6"}
+geometry/solid-shapes.query.adj	solid_faces(icosahedron, Faces)	{"Faces":"20"}
+geometry/solid-shapes.query.adj	solid_faces(sphere, Faces)	abstain no_grounded_support
+geometry/solid-vertices-edges.query.adj	solid_edges(cube, E)	{"E":"12"}
+geometry/solid-vertices-edges.query.adj	solid_edges(icosahedron, E)	{"E":"30"}
+geometry/solid-vertices-edges.query.adj	solid_vertices(cube, V)	{"V":"8"}
+geometry/solid-vertices-edges.query.adj	solid_vertices(dodecahedron, V)	{"V":"20"}
+geometry/solid-vertices-edges.query.adj	solid_vertices(sphere, V)	abstain no_grounded_support
+geometry/triangle-alt-name.query.adj	triangle_alt_name(Triangle, regular)	{"Triangle":"equilateral"}
+geometry/triangle-alt-name.query.adj	triangle_alt_name(equilateral, AltName)	{"AltName":"regular"}
+geometry/triangle-alt-name.query.adj	triangle_alt_name(isosceles, AltName)	abstain no_grounded_support
+geometry/triangle-types.query.adj	triangle_sides(Type, three_equal_sides)	{"Type":"equilateral"}
+geometry/triangle-types.query.adj	triangle_sides(equilateral, Condition)	{"Condition":"three_equal_sides"}
+geometry/triangle-types.query.adj	triangle_sides(isosceles, Condition)	{"Condition":"two_equal_sides"}
+geometry/triangle-types.query.adj	triangle_sides(scalene, Condition)	{"Condition":"three_unequal_sides"}
+geometry/triangle-types.query.adj	triangle_sides(square, Condition)	abstain no_grounded_support
+language/adverb-type.query.adj	adverb_type(T, describes_how_long_an_action_lasts)	{"T":"duration"}
+language/adverb-type.query.adj	adverb_type(manner, D)	{"D":"describes_how_an_action_is_performed"}
+language/adverb-type.query.adj	adverb_type(time, D)	abstain no_grounded_support
+language/alphabet.query.adj	alphabet_position(3, N)	abstain no_grounded_support
+language/alphabet.query.adj	alphabet_position(L, 3)	{"L":"c"}
+language/alphabet.query.adj	alphabet_position(a, N)	{"N":"1"}
+language/alphabet.query.adj	alphabet_position(z, N)	{"N":"26"}
+language/author-purpose.query.adj	author_purpose(P, enlighten_the_readership_about_a_real_world_topic)	{"P":"inform"}
+language/author-purpose.query.adj	author_purpose(describe, D)	abstain no_grounded_support
+language/author-purpose.query.adj	author_purpose(persuade, D)	{"D":"convince_the_reader_of_the_merits_of_a_particular_point_of_view"}
+language/capitalization-rule.query.adj	capitalization_rule(R, capitalize_first_letter)	{"R":"first_word_of_sentence"}
+language/capitalization-rule.query.adj	capitalization_rule(pronoun_i, D)	{"D":"capitalized_anywhere_in_sentence"}
+language/capitalization-rule.query.adj	capitalization_rule(quotation, D)	abstain no_grounded_support
+language/clause-type.query.adj	clause_type(T, is_a_clause_that_alone_is_not_a_complete_sentence)	{"T":"dependent_clause"}
+language/clause-type.query.adj	clause_type(independent_clause, D)	{"D":"is_a_clause_that_alone_is_a_complete_sentence"}
+language/clause-type.query.adj	clause_type(noun_clause, D)	abstain no_grounded_support
+language/comma-rule.query.adj	comma_rule(R, set_off_the_name_with_commas_when_addressing_another_person_by_name)	{"R":"comma_with_direct_address"}
+language/comma-rule.query.adj	comma_rule(comma_in_a_series, D)	{"D":"use_commas_to_separate_elements_in_a_list_of_more_than_two_elements"}
+language/comma-rule.query.adj	comma_rule(oxford_comma, D)	abstain no_grounded_support
+language/comparative-adjective-rule.query.adj	comparative_adjective_rule(R, add_er_suffix)	{"R":"one_syllable_adjective"}
+language/comparative-adjective-rule.query.adj	comparative_adjective_rule(adjective_ending_in_y, D)	{"D":"change_y_to_i_before_er"}
+language/comparative-adjective-rule.query.adj	comparative_adjective_rule(two_syllable_adjective_not_ending_in_er_ow_le_or_y, D)	abstain no_grounded_support
+language/conjunction-type.query.adj	conjunction_type(T, are_pairs_of_conjunctions_that_work_together)	{"T":"correlative_conjunction"}
+language/conjunction-type.query.adj	conjunction_type(conjunctive_adverb, D)	abstain no_grounded_support
+language/conjunction-type.query.adj	conjunction_type(subordinating_conjunction, D)	{"D":"joins_dependent_clauses_to_independent_clauses"}
+language/contraction.query.adj	contraction(Word, will_not)	{"Word":"wont"}
+language/contraction.query.adj	contraction(dont, Expansion)	{"Expansion":"do_not"}
+language/contraction.query.adj	contraction(hes, Expansion)	abstain no_grounded_support
+language/contraction.query.adj	contraction(shouldnt, Expansion)	{"Expansion":"should_not"}
+language/determiner-type-alias.query.adj	determiner_type_alias(Type, demonstrative_adjective)	{"Type":"demonstrative_determiner"}
+language/determiner-type-alias.query.adj	determiner_type_alias(article, Alias)	abstain no_grounded_support
+language/determiner-type-alias.query.adj	determiner_type_alias(demonstrative_determiner, Alias)	{"Alias":"demonstrative_adjective"}
+language/determiner-type.query.adj	determiner_type(T, communicates_the_placement_of_a_noun_in_space_or_time)	{"T":"demonstrative_determiner"}
+language/determiner-type.query.adj	determiner_type(distributive_determiner, D)	{"D":"refers_to_a_group_or_individual_parts_within_a_group"}
+language/determiner-type.query.adj	determiner_type(possessive_determiner, D)	abstain no_grounded_support
+language/digraph-sound.query.adj	digraph_sound(D, ch_sound)	{"D":"ch"}
+language/digraph-sound.query.adj	digraph_sound(qu, Sound)	abstain no_grounded_support
+language/digraph-sound.query.adj	digraph_sound(sh, Sound)	{"Sound":"sh_sound"}
+language/digraph-sound.query.adj	digraph_sound(th, Sound)	{"Sound":"th_unvoiced_sound"} | {"Sound":"th_voiced_sound"}
+language/digraph-sound.query.adj	digraph_sound(wh, Sound)	{"Sound":"w_sound"}
+language/diphthong-sound.query.adj	diphthong_sound(D, oi_sound)	{"D":"oi"} | {"D":"oy"}
+language/diphthong-sound.query.adj	diphthong_sound(D, ow_sound)	{"D":"ou"} | {"D":"ow"}
+language/diphthong-sound.query.adj	diphthong_sound(au, Sound)	abstain no_grounded_support
+language/diphthong-sound.query.adj	diphthong_sound(oi, Sound)	{"Sound":"oi_sound"}
+language/diphthong-sound.query.adj	diphthong_sound(ou, Sound)	{"Sound":"ow_sound"}
+language/dolch-sight-word-level.query.adj	dolch_sight_word_level(W, first_grade)	{"W":"after"} | {"W":"again"} | {"W":"an"} | {"W":"any"} | {"W":"as"} | {"W":"ask"} | {"W":"by"} | {"W":"could"} | {"W":"every"} | {"W":"fly"} | {"W":"from"} | {"W":"give"} | {"W":"going"} | {"W":"had"} | {"W":"has"} | {"W":"her"} | {"W":"him"} | {"W":"his"} | {"W":"how"} | {"W":"just"} | {"W":"know"} | {"W":"let"} | {"W":"live"} | {"W":"may"} | {"W":"of"} | {"W":"old"} | {"W":"once"} | {"W":"open"} | {"W":"over"} | {"W":"put"} | {"W":"round"} | {"W":"some"} | {"W":"stop"} | {"W":"take"} | {"W":"thank"} | {"W":"them"} | {"W":"then"} | {"W":"think"} | {"W":"walk"} | {"W":"were"} | {"W":"when"}
+language/dolch-sight-word-level.query.adj	dolch_sight_word_level(W, pre_primer)	{"W":"a"} | {"W":"and"} | {"W":"away"} | {"W":"big"} | {"W":"blue"} | {"W":"can"} | {"W":"come"} | {"W":"down"} | {"W":"find"} | {"W":"for"} | {"W":"funny"} | {"W":"go"} | {"W":"help"} | {"W":"here"} | {"W":"i"} | {"W":"in"} | {"W":"is"} | {"W":"it"} | {"W":"jump"} | {"W":"little"} | {"W":"look"} | {"W":"make"} | {"W":"me"} | {"W":"my"} | {"W":"not"} | {"W":"one"} | {"W":"play"} | {"W":"red"} | {"W":"run"} | {"W":"said"} | {"W":"see"} | {"W":"the"} | {"W":"three"} | {"W":"to"} | {"W":"two"} | {"W":"up"} | {"W":"we"} | {"W":"where"} | {"W":"yellow"} | {"W":"you"}
+language/dolch-sight-word-level.query.adj	dolch_sight_word_level(W, primer)	{"W":"all"} | {"W":"am"} | {"W":"are"} | {"W":"at"} | {"W":"ate"} | {"W":"be"} | {"W":"black"} | {"W":"brown"} | {"W":"but"} | {"W":"came"} | {"W":"did"} | {"W":"do"} | {"W":"eat"} | {"W":"four"} | {"W":"get"} | {"W":"good"} | {"W":"have"} | {"W":"he"} | {"W":"into"} | {"W":"like"} | {"W":"must"} | {"W":"new"} | {"W":"no"} | {"W":"now"} | {"W":"on"} | {"W":"our"} | {"W":"out"} | {"W":"please"} | {"W":"pretty"} | {"W":"ran"} | {"W":"ride"} | {"W":"saw"} | {"W":"say"} | {"W":"she"} | {"W":"so"} | {"W":"soon"} | {"W":"that"} | {"W":"there"} | {"W":"they"} | {"W":"this"} | {"W":"too"} | {"W":"under"} | {"W":"want"} | {"W":"was"} | {"W":"well"} | {"W":"went"} | {"W":"what"} | {"W":"white"} | {"W":"who"} | {"W":"will"} | {"W":"with"} | {"W":"yes"}
+language/dolch-sight-word-level.query.adj	dolch_sight_word_level(W, second_grade)	{"W":"always"} | {"W":"around"} | {"W":"because"} | {"W":"been"} | {"W":"before"} | {"W":"best"} | {"W":"both"} | {"W":"buy"} | {"W":"call"} | {"W":"cold"} | {"W":"does"} | {"W":"dont"} | {"W":"fast"} | {"W":"first"} | {"W":"five"} | {"W":"found"} | {"W":"gave"} | {"W":"goes"} | {"W":"green"} | {"W":"its"} | {"W":"made"} | {"W":"many"} | {"W":"off"} | {"W":"or"} | {"W":"pull"} | {"W":"read"} | {"W":"right"} | {"W":"sing"} | {"W":"sit"} | {"W":"sleep"} | {"W":"tell"} | {"W":"their"} | {"W":"these"} | {"W":"those"} | {"W":"upon"} | {"W":"us"} | {"W":"use"} | {"W":"very"} | {"W":"wash"} | {"W":"which"} | {"W":"why"} | {"W":"wish"} | {"W":"work"} | {"W":"would"} | {"W":"write"} | {"W":"your"}
+language/dolch-sight-word-level.query.adj	dolch_sight_word_level(W, third_grade)	{"W":"about"} | {"W":"better"} | {"W":"bring"} | {"W":"carry"} | {"W":"clean"} | {"W":"cut"} | {"W":"done"} | {"W":"draw"} | {"W":"drink"} | {"W":"eight"} | {"W":"fall"} | {"W":"far"} | {"W":"full"} | {"W":"got"} | {"W":"grow"} | {"W":"hold"} | {"W":"hot"} | {"W":"hurt"} | {"W":"if"} | {"W":"keep"} | {"W":"kind"} | {"W":"laugh"} | {"W":"light"} | {"W":"long"} | {"W":"much"} | {"W":"myself"} | {"W":"never"} | {"W":"only"} | {"W":"own"} | {"W":"pick"} | {"W":"seven"} | {"W":"shall"} | {"W":"show"} | {"W":"six"} | {"W":"small"} | {"W":"start"} | {"W":"ten"} | {"W":"today"} | {"W":"together"} | {"W":"try"} | {"W":"warm"}
+language/dolch-sight-word-level.query.adj	dolch_sight_word_level(elephant, Level)	abstain no_grounded_support
+language/dolch-sight-word-level.query.adj	dolch_sight_word_level(funny, Level)	{"Level":"pre_primer"}
+language/dolch-sight-word-level.query.adj	dolch_sight_word_level(laugh, Level)	{"Level":"third_grade"}
+language/dolch-sight-word-level.query.adj	dolch_sight_word_level(many, Level)	{"Level":"second_grade"}
+language/dolch-sight-word-level.query.adj	dolch_sight_word_level(please, Level)	{"Level":"primer"}
+language/dolch-sight-word-level.query.adj	dolch_sight_word_level(thank, Level)	{"Level":"first_grade"}
+language/dolch-sight-word-level.query.adj	dolch_sight_word_level(the, Level)	{"Level":"pre_primer"}
+language/dolch-sight-word-level.query.adj	dolch_sight_word_level(would, Level)	{"Level":"second_grade"}
+language/end-punctuation-mark.query.adj	end_punctuation_mark(M, makes_sentences_exciting)	{"M":"exclamation_point"}
+language/end-punctuation-mark.query.adj	end_punctuation_mark(comma, D)	abstain no_grounded_support
+language/end-punctuation-mark.query.adj	end_punctuation_mark(period, D)	{"D":"ends_a_declarative_sentence"}
+language/fable-moral.query.adj	fable_moral(F, Moral)	{"F":"boy_and_the_filberts","Moral":"\"Do not attempt too much at once.\""} | {"F":"shepherds_boy_and_the_wolf","Moral":"\"There is no believing a liar, even when he speaks the truth.\""} | {"F":"tortoise_and_the_hare","Moral":"\"Slow but steady wins the race.\""}
+language/fable-moral.query.adj	fable_moral(the_fox_and_the_crow, Moral)	abstain no_grounded_support
+language/fable-moral.query.adj	fable_moral(tortoise_and_the_hare, Moral)	{"Moral":"\"Slow but steady wins the race.\""}
+language/figurative-language-type.query.adj	figurative_language_type(T, gives_human_characteristics_to_nonhuman_or_abstract_things)	{"T":"personification"}
+language/figurative-language-type.query.adj	figurative_language_type(allusion, D)	abstain no_grounded_support
+language/figurative-language-type.query.adj	figurative_language_type(hyperbole, D)	{"D":"a_great_exaggeration_used_to_add_emphasis"}
+language/greek-alphabet-standardization.query.adj	greek_alphabet_standardization(AlphabetName, fourth_century_bc)	{"AlphabetName":"euclidean_alphabet"}
+language/greek-alphabet-standardization.query.adj	greek_alphabet_standardization(attic_alphabet, Period)	abstain no_grounded_support
+language/greek-alphabet-standardization.query.adj	greek_alphabet_standardization(euclidean_alphabet, Period)	{"Period":"fourth_century_bc"}
+language/greek-alphabet.query.adj	greek_letter_position(L, 3)	{"L":"gamma"}
+language/greek-alphabet.query.adj	greek_letter_position(alpha, N)	{"N":"1"}
+language/greek-alphabet.query.adj	greek_letter_position(b, N)	abstain no_grounded_support
+language/greek-alphabet.query.adj	greek_letter_position(omega, N)	{"N":"24"}
+language/homophones.query.adj	homophone(Word, too)	{"Word":"to"}
+language/homophones.query.adj	homophone(here, Word)	abstain no_grounded_support
+language/homophones.query.adj	homophone(there, Word)	{"Word":"their"} | {"Word":"theyre"}
+language/homophones.query.adj	homophone(to, Word)	{"Word":"too"} | {"Word":"two"}
+language/idiom-meaning.query.adj	idiom_meaning(I, feeling_slightly_ill)	{"I":"under_the_weather"}
+language/idiom-meaning.query.adj	idiom_meaning(I, give_up)	{"I":"throw_in_the_towel"}
+language/idiom-meaning.query.adj	idiom_meaning(let_the_cat_out_of_the_bag, M)	{"M":"reveal_a_secret_by_mistake"}
+language/idiom-meaning.query.adj	idiom_meaning(piece_of_cake, M)	{"M":"very_easy_to_do"}
+language/idiom-meaning.query.adj	idiom_meaning(raining_cats_and_dogs, M)	abstain no_grounded_support
+language/long-vowel-team-sound.query.adj	long_vowel_team_sound(Sp, long_o_sound)	{"Sp":"oa"} | {"Sp":"oe"} | {"Sp":"ow_long_o"}
+language/long-vowel-team-sound.query.adj	long_vowel_team_sound(ai, Sound)	{"Sound":"long_a_sound"}
+language/long-vowel-team-sound.query.adj	long_vowel_team_sound(au, Sound)	abstain no_grounded_support
+language/long-vowel-team-sound.query.adj	long_vowel_team_sound(ow, Sound)	abstain no_grounded_support
+language/long-vowel-team-sound.query.adj	long_vowel_team_sound(ow_long_o, Sound)	{"Sound":"long_o_sound"}
+language/morse-code-origin.query.adj	morse_code_origin(CodeSystem, friedrich_gerke, Year)	{"CodeSystem":"international_morse_code","Year":"1848"}
+language/morse-code-origin.query.adj	morse_code_origin(american_morse_code, Originator, Year)	abstain no_grounded_support
+language/morse-code-origin.query.adj	morse_code_origin(international_morse_code, Originator, Year)	{"Originator":"friedrich_gerke","Year":"1848"}
+language/morse-code-standard.query.adj	morse_code_standard(CodeSystem, itu_r_m_1677_1)	{"CodeSystem":"international_morse_code"}
+language/morse-code-standard.query.adj	morse_code_standard(american_morse_code, StandardId)	abstain no_grounded_support
+language/morse-code-standard.query.adj	morse_code_standard(international_morse_code, StandardId)	{"StandardId":"itu_r_m_1677_1"}
+language/morse-code.query.adj	morse_code(5, P)	abstain no_grounded_support
+language/morse-code.query.adj	morse_code(L, dash)	{"L":"t"}
+language/morse-code.query.adj	morse_code(e, P)	{"P":"dot"}
+language/morse-code.query.adj	morse_code(o, P)	{"P":"dash_dash_dash"}
+language/morse-code.query.adj	morse_code(s, P)	{"P":"dot_dot_dot"}
+language/noun-type.query.adj	noun_type(T, cannot_be_perceived_by_the_senses)	{"T":"abstract_noun"}
+language/noun-type.query.adj	noun_type(T, impossible_to_count)	{"T":"uncountable_noun"}
+language/noun-type.query.adj	noun_type(common_noun, D)	{"D":"generic_name_of_an_item_in_a_class_or_group"}
+language/noun-type.query.adj	noun_type(concrete_noun, D)	{"D":"perceived_by_the_senses_physical_or_tangible"}
+language/noun-type.query.adj	noun_type(possessive_noun, D)	abstain no_grounded_support
+language/noun-type.query.adj	noun_type(proper_noun, D)	abstain no_grounded_support
+language/opposites.query.adj	opposite(big, Word)	{"Word":"little"} | {"Word":"miniature"} | {"Word":"minuscule"} | {"Word":"minute"} | {"Word":"small"} | {"Word":"tiny"}
+language/opposites.query.adj	opposite(happy, Word)	{"Word":"blue"} | {"Word":"depressed"} | {"Word":"down"} | {"Word":"miserable"} | {"Word":"moody"} | {"Word":"morose"} | {"Word":"sad"} | {"Word":"unhappy"}
+language/opposites.query.adj	opposite(hot, Word)	{"Word":"chilled"} | {"Word":"cold"}
+language/opposites.query.adj	opposite(purple, Word)	abstain no_grounded_support
+language/other-vowel-team-sound.query.adj	other_vowel_team_sound(Sp, long_u_sound)	{"Sp":"ew"} | {"Sp":"oo"} | {"Sp":"ue"} | {"Sp":"ui"}
+language/other-vowel-team-sound.query.adj	other_vowel_team_sound(au, Sound)	{"Sound":"aw_sound"}
+language/other-vowel-team-sound.query.adj	other_vowel_team_sound(ea, Sound)	abstain no_grounded_support
+language/other-vowel-team-sound.query.adj	other_vowel_team_sound(ea_short_e, Sound)	{"Sound":"short_e_sound"}
+language/other-vowel-team-sound.query.adj	other_vowel_team_sound(ey, Sound)	abstain no_grounded_support
+language/other-vowel-team-sound.query.adj	other_vowel_team_sound(oo, Sound)	{"Sound":"long_u_sound"} | {"Sound":"short_oo_sound"}
+language/part-of-speech.query.adj	part_of_speech(Word, preposition)	{"Word":"against"}
+language/part-of-speech.query.adj	part_of_speech(Word, verb)	{"Word":"run"}
+language/part-of-speech.query.adj	part_of_speech(queen, Category)	{"Category":"noun"}
+language/part-of-speech.query.adj	part_of_speech(quietly, Category)	{"Category":"adverb"}
+language/part-of-speech.query.adj	part_of_speech(slowly, Category)	abstain no_grounded_support
+language/past-tense-ed-sound-effect.query.adj	past_tense_ed_sound_effect(Sound, adds_a_whole_syllable)	{"Sound":"id_sound"}
+language/past-tense-ed-sound-effect.query.adj	past_tense_ed_sound_effect(id_sound, Effect)	{"Effect":"adds_a_whole_syllable"}
+language/past-tense-ed-sound-effect.query.adj	past_tense_ed_sound_effect(t_sound, Effect)	abstain no_grounded_support
+language/past-tense-ed-sound.query.adj	past_tense_ed_sound(W, id_sound)	{"W":"wanted"}
+language/past-tense-ed-sound.query.adj	past_tense_ed_sound(played, Sound)	abstain no_grounded_support
+language/past-tense-ed-sound.query.adj	past_tense_ed_sound(walked, Sound)	{"Sound":"t_sound"}
+language/plural-s-sound.query.adj	plural_s_sound(W, iz_sound)	{"W":"boxes"}
+language/plural-s-sound.query.adj	plural_s_sound(cats, Sound)	abstain no_grounded_support
+language/plural-s-sound.query.adj	plural_s_sound(hats, Sound)	{"Sound":"s_sound"}
+language/point-of-view.query.adj	point_of_view(T, uses_the_pronoun_you)	{"T":"second_person"}
+language/point-of-view.query.adj	point_of_view(first_person, D)	{"D":"the_reader_accesses_the_story_through_one_person"}
+language/point-of-view.query.adj	point_of_view(third_person_omniscient, D)	abstain no_grounded_support
+language/possessive-noun.query.adj	possessive_noun(Word, plural_possessive)	{"Word":"bottles"}
+language/possessive-noun.query.adj	possessive_noun(cat, Category)	abstain no_grounded_support
+language/possessive-noun.query.adj	possessive_noun(dog, Category)	{"Category":"singular_possessive"}
+language/prefix-meaning.query.adj	prefix_meaning(P, doing_again)	{"P":"re_"}
+language/prefix-meaning.query.adj	prefix_meaning(P, happening_before)	{"P":"pre_"}
+language/prefix-meaning.query.adj	prefix_meaning(inter_, M)	{"M":"among_between"}
+language/prefix-meaning.query.adj	prefix_meaning(over_, M)	abstain no_grounded_support
+language/prefix-meaning.query.adj	prefix_meaning(un_, M)	{"M":"negation_or_absence"}
+language/preposition-type.query.adj	preposition_type(T, shows_how_something_is_moving_or_which_way_its_going)	{"T":"preposition_of_direction"}
+language/preposition-type.query.adj	preposition_type(preposition_of_manner_cause_or_purpose, D)	abstain no_grounded_support
+language/preposition-type.query.adj	preposition_type(preposition_of_time, D)	{"D":"shows_when_something_happened_or_will_happen"}
+language/pronoun-type.query.adj	pronoun_type(T, changes_form_based_on_grammatical_person)	{"T":"personal_pronoun"}
+language/pronoun-type.query.adj	pronoun_type(distributive_pronoun, D)	{"D":"refers_to_nouns_as_individual_elements_of_larger_groups"}
+language/pronoun-type.query.adj	pronoun_type(interrogative_pronoun, D)	{"D":"used_in_questions"}
+language/pronoun-type.query.adj	pronoun_type(relative_pronoun, D)	abstain no_grounded_support
+language/r-controlled-vowel-word.query.adj	r_controlled_vowel_word(W, er)	{"W":"fern"}
+language/r-controlled-vowel-word.query.adj	r_controlled_vowel_word(barn, Pattern)	{"Pattern":"ar"}
+language/r-controlled-vowel-word.query.adj	r_controlled_vowel_word(star, Pattern)	abstain no_grounded_support
+language/sentence-type.query.adj	sentence_type(Example, imperative)	{"Example":"sweep_the_floor_before_you_mop_it"}
+language/sentence-type.query.adj	sentence_type(bears_dont_eat_when_they_hibernate, Type)	{"Type":"declarative"}
+language/sentence-type.query.adj	sentence_type(the_cat_sat_on_the_mat, Type)	abstain no_grounded_support
+language/silent-letter-sound.query.adj	silent_letter_sound(Sp, r_sound)	{"Sp":"wr"}
+language/silent-letter-sound.query.adj	silent_letter_sound(gh, Sound)	abstain no_grounded_support
+language/silent-letter-sound.query.adj	silent_letter_sound(kn, Sound)	{"Sound":"n_sound"}
+language/silent-letter-sound.query.adj	silent_letter_sound(mb, Sound)	{"Sound":"m_sound"}
+language/simile-meaning.query.adj	simile_meaning(S, free_or_unrestricted)	{"S":"as_free_as_a_bird"}
+language/simile-meaning.query.adj	simile_meaning(S, very_strong)	{"S":"as_strong_as_an_ox"}
+language/simile-meaning.query.adj	simile_meaning(as_brave_as_a_lion, M)	{"M":"extremely_courageous"}
+language/simile-meaning.query.adj	simile_meaning(as_busy_as_a_bee, M)	abstain no_grounded_support
+language/simile-meaning.query.adj	simile_meaning(like_a_fish_out_of_water, M)	{"M":"uncomfortable_or_out_of_place"}
+language/sound-device-type.query.adj	sound_device_type(D, repeating_consonant_sounds_right_next_to_each_other)	{"D":"alliteration"}
+language/sound-device-type.query.adj	sound_device_type(onomatopoeia, D)	{"D":"is_when_a_word_imitates_the_natural_sound_of_a_thing"}
+language/sound-device-type.query.adj	sound_device_type(simile, D)	abstain no_grounded_support
+language/subordinating-conjunction-relationship-type.query.adj	subordinating_conjunction_relationship_type(RelationshipType, coordinating_conjunction)	abstain no_grounded_support
+language/subordinating-conjunction-relationship-type.query.adj	subordinating_conjunction_relationship_type(RelationshipType, subordinating_conjunction)	{"RelationshipType":"cause_and_effect"} | {"RelationshipType":"comparison"} | {"RelationshipType":"contrast"} | {"RelationshipType":"time"}
+language/subordinating-conjunction-relationship-type.query.adj	subordinating_conjunction_relationship_type(cause_and_effect, ConjunctionType)	{"ConjunctionType":"subordinating_conjunction"}
+language/subordinating-conjunction-relationship-type.query.adj	subordinating_conjunction_relationship_type(concession, ConjunctionType)	abstain no_grounded_support
+language/superlative-adjective-rule.query.adj	superlative_adjective_rule(R, add_est_suffix)	{"R":"one_syllable_adjective"}
+language/superlative-adjective-rule.query.adj	superlative_adjective_rule(adjective_ending_in_y, D)	{"D":"change_y_to_i_before_est"}
+language/superlative-adjective-rule.query.adj	superlative_adjective_rule(three_or_more_syllable_adjective, D)	abstain no_grounded_support
+language/synonyms.query.adj	synonym(happy, Word)	{"Word":"cheerful"} | {"Word":"content"} | {"Word":"delighted"} | {"Word":"elated"} | {"Word":"exultant"} | {"Word":"glad"} | {"Word":"joyful"} | {"Word":"jubilant"} | {"Word":"merry"}
+language/synonyms.query.adj	synonym(purple, Word)	abstain no_grounded_support
+language/synonyms.query.adj	synonym(quick, Word)	{"Word":"fast"} | {"Word":"rapid"} | {"Word":"speedy"} | {"Word":"swift"}
+language/synonyms.query.adj	synonym(smart, Word)	{"Word":"bright"} | {"Word":"capable"} | {"Word":"sophisticated"} | {"Word":"witty"}
+language/verb-type.query.adj	verb_type(T, changes_another_verbs_tense_voice_or_mood)	{"T":"auxiliary_verb"}
+language/verb-type.query.adj	verb_type(T, describes_a_subjects_state_or_feeling)	{"T":"stative_verb"}
+language/verb-type.query.adj	verb_type(action_verb, D)	{"D":"physical_action_or_activity_that_can_be_seen_or_heard"}
+language/verb-type.query.adj	verb_type(stative_verb, D)	{"D":"describes_a_subjects_state_or_feeling"}
+language/verb-type.query.adj	verb_type(transitive_verb, D)	abstain no_grounded_support
+language/vowels.query.adj	vowel_letter(a, V)	{"V":"yes"}
+language/vowels.query.adj	vowel_letter(b, V)	abstain no_grounded_support
+language/vowels.query.adj	vowel_letter(u, V)	{"V":"yes"}
+mathematics/constants.query.adj	math_constant(C, 3.141592653589793238462643383279502884197)	{"C":"pi"}
+mathematics/constants.query.adj	math_constant(e, V)	{"V":"2.718281828459045235360287471352662497757"}
+mathematics/constants.query.adj	math_constant(golden_ratio, V)	{"V":"1.61803398874989484820458683436563811772"}
+mathematics/constants.query.adj	math_constant(pi, V)	{"V":"3.141592653589793238462643383279502884197"}
+mathematics/constants.query.adj	math_constant(tau, V)	abstain no_grounded_support
+mathematics/number-words.query.adj	number_word(1, W)	{"W":"one"}
+mathematics/number-words.query.adj	number_word(10, W)	{"W":"ten"}
+mathematics/number-words.query.adj	number_word(5, W)	{"W":"five"}
+mathematics/number-words.query.adj	number_word(99, W)	abstain no_grounded_support
+mathematics/number-words.query.adj	number_word(N, five)	{"N":"5"}
+mathematics/ordinal-numbers.query.adj	ordinal_number(1, Word)	{"Word":"first"}
+mathematics/ordinal-numbers.query.adj	ordinal_number(11, Word)	abstain no_grounded_support
+mathematics/ordinal-numbers.query.adj	ordinal_number(4, Word)	{"Word":"fourth"}
+mathematics/ordinal-numbers.query.adj	ordinal_number(N, third)	{"N":"3"}
+mathematics/place-value.query.adj	place_value(Place, 1000)	{"Place":"thousands"}
+mathematics/place-value.query.adj	place_value(dozen, V)	abstain no_grounded_support
+mathematics/place-value.query.adj	place_value(hundreds, V)	{"V":"100"}
+mathematics/place-value.query.adj	place_value(tens, V)	{"V":"10"}
+mathematics/roman-numerals.query.adj	roman_numeral_value(S, 50)	{"S":"l"}
+mathematics/roman-numerals.query.adj	roman_numeral_value(m, V)	{"V":"1000"}
+mathematics/roman-numerals.query.adj	roman_numeral_value(q, V)	abstain no_grounded_support
+mathematics/roman-numerals.query.adj	roman_numeral_value(x, V)	{"V":"10"}
+measuring-tool-si-unit.query.adj	measuring_tool_si_unit(T, kelvin, S)	{"S":"\"K\"","T":"thermometer"}
+measuring-tool-si-unit.query.adj	measuring_tool_si_unit(graduated_cylinder, U, S)	abstain no_grounded_support
+measuring-tool-si-unit.query.adj	measuring_tool_si_unit(thermometer, U, S)	{"S":"\"K\"","U":"kelvin"}
+meteorology/cloud-signal.query.adj	cloud_signal(Cloud, upper_level_jet_streak)	{"Cloud":"cirrus"}
+meteorology/cloud-signal.query.adj	cloud_signal(cumulonimbus, SignalCumulonimbus)	abstain no_grounded_support
+meteorology/cloud-signal.query.adj	cloud_signal(stratus, Signal)	{"Signal":"drizzle"} | {"Signal":"light_precipitation"} | {"Signal":"precipitation_free"}
+meteorology/cloud-type.query.adj	cloud_type(C, heavy_rain_thunderstorm)	{"C":"cumulonimbus"}
+meteorology/cloud-type.query.adj	cloud_type(altocumulus, W)	abstain no_grounded_support
+meteorology/cloud-type.query.adj	cloud_type(cirrus, W)	{"W":"approaching_warm_front"}
+meteorology/hurricane-categories.query.adj	damage_level(Category, catastrophic_damage)	{"Category":"category_4"} | {"Category":"category_5"}
+meteorology/hurricane-categories.query.adj	damage_level(category_1, Descriptor)	{"Descriptor":"some_damage"}
+meteorology/hurricane-categories.query.adj	damage_level(category_2, Descriptor)	{"Descriptor":"extensive_damage"}
+meteorology/hurricane-categories.query.adj	damage_level(category_3, Descriptor)	{"Descriptor":"devastating_damage"}
+meteorology/hurricane-categories.query.adj	damage_level(category_4, Descriptor)	{"Descriptor":"catastrophic_damage"}
+meteorology/hurricane-categories.query.adj	damage_level(category_5, Descriptor)	{"Descriptor":"catastrophic_damage"}
+meteorology/hurricane-categories.query.adj	damage_level(category_6, Descriptor)	abstain no_grounded_support
+meteorology/hurricane-category-home-damage.query.adj	hurricane_home_damage(Category, total_roof_failure_and_wall_collapse)	{"Category":"category_5"}
+meteorology/hurricane-category-home-damage.query.adj	hurricane_home_damage(category_1, HomeDamageEffect)	{"HomeDamageEffect":"damage_to_roof_shingles_vinyl_siding_and_gutters"}
+meteorology/hurricane-category-home-damage.query.adj	hurricane_home_damage(category_5, HomeDamageEffect)	{"HomeDamageEffect":"total_roof_failure_and_wall_collapse"}
+meteorology/hurricane-category-home-damage.query.adj	hurricane_home_damage(category_6, HomeDamageEffect)	abstain no_grounded_support
+meteorology/precipitation-alternate-form.query.adj	precipitation_alternate_form(Precip, irregular_pellets)	{"Precip":"hail"}
+meteorology/precipitation-alternate-form.query.adj	precipitation_alternate_form(hail, Form)	{"Form":"irregular_pellets"}
+meteorology/precipitation-alternate-form.query.adj	precipitation_alternate_form(rain, FormRain)	abstain no_grounded_support
+meteorology/precipitation-freeze-threshold.query.adj	precipitation_freeze_threshold_f(Precip, 32)	{"Precip":"freezing_rain"}
+meteorology/precipitation-freeze-threshold.query.adj	precipitation_freeze_threshold_f(freezing_rain, TemperatureF)	{"TemperatureF":"32"}
+meteorology/precipitation-freeze-threshold.query.adj	precipitation_freeze_threshold_f(rain, TemperatureRain)	abstain no_grounded_support
+meteorology/precipitation-minimum-diameter.query.adj	precipitation_min_diameter(Precip, 0.5)	{"Precip":"rain"}
+meteorology/precipitation-minimum-diameter.query.adj	precipitation_min_diameter(hail, MinDiameterMm)	{"MinDiameterMm":"5"}
+meteorology/precipitation-minimum-diameter.query.adj	precipitation_min_diameter(rain, MinDiameterMm)	{"MinDiameterMm":"0.5"}
+meteorology/precipitation-minimum-diameter.query.adj	precipitation_min_diameter(snow, MinDiameterMm)	abstain no_grounded_support
+meteorology/precipitation-source-cloud.query.adj	precipitation_source_cloud(Precip, cumulonimbus)	{"Precip":"hail"}
+meteorology/precipitation-source-cloud.query.adj	precipitation_source_cloud(hail, Cloud)	{"Cloud":"cumulonimbus"}
+meteorology/precipitation-source-cloud.query.adj	precipitation_source_cloud(rain, CloudRain)	abstain no_grounded_support
+meteorology/precipitation-types.query.adj	precip_form(Precip, balls_of_ice)	{"Precip":"hail"}
+meteorology/precipitation-types.query.adj	precip_form(fog, Form)	abstain no_grounded_support
+meteorology/precipitation-types.query.adj	precip_form(freezing_rain, Form)	{"Form":"glaze_of_ice"}
+meteorology/precipitation-types.query.adj	precip_form(sleet, Form)	{"Form":"frozen_raindrops"}
+meteorology/precipitation-types.query.adj	precip_form(snow, Form)	{"Form":"ice_crystals"}
+meteorology/weather-instruments.query.adj	weather_instrument(I, humidity)	{"I":"hygrometer"}
+meteorology/weather-instruments.query.adj	weather_instrument(barometer, Q)	{"Q":"atmospheric_pressure"}
+meteorology/weather-instruments.query.adj	weather_instrument(seismometer, Q)	abstain no_grounded_support
+meteorology/wind-scale.query.adj	beaufort_force_name(0, Name)	{"Name":"calm"}
+meteorology/wind-scale.query.adj	beaufort_force_name(12, Name)	{"Name":"hurricane"}
+meteorology/wind-scale.query.adj	beaufort_force_name(13, Name)	abstain no_grounded_support
+meteorology/wind-scale.query.adj	beaufort_force_name(6, Name)	{"Name":"strong_breeze"}
+meteorology/wind-scale.query.adj	beaufort_force_name(F, hurricane)	{"F":"12"}
+metrology/metric-prefixes.query.adj	si_prefix_power(Prefix, 6)	{"Prefix":"mega"}
+metrology/metric-prefixes.query.adj	si_prefix_power(dozen, P)	abstain no_grounded_support
+metrology/metric-prefixes.query.adj	si_prefix_power(kilo, P)	{"P":"3"}
+metrology/metric-prefixes.query.adj	si_prefix_power(milli, P)	{"P":"-3"}
+metrology/si-base-units.query.adj	si_base_unit(Quantity, second, Symbol)	{"Quantity":"time","Symbol":"\"s\""}
+metrology/si-base-units.query.adj	si_base_unit(luminance, Unit, Symbol)	abstain no_grounded_support
+metrology/si-base-units.query.adj	si_base_unit(mass, Unit, Symbol)	{"Symbol":"\"kg\"","Unit":"kilogram"}
+metrology/si-base-units.query.adj	si_base_unit(temperature, Unit, Symbol)	{"Symbol":"\"K\"","Unit":"kelvin"}
+metrology/si-derived-units.query.adj	si_derived_unit(area, Symbol)	{"Symbol":"\"m2\""}
+metrology/si-derived-units.query.adj	si_derived_unit(luminance, Symbol)	abstain no_grounded_support
+metrology/si-derived-units.query.adj	si_derived_unit(velocity, Symbol)	{"Symbol":"\"m/s\""}
+metrology/time-unit-composition.query.adj	time_unit_composition(Unit, minute, 60)	{"Unit":"hour"}
+metrology/time-unit-composition.query.adj	time_unit_composition(hour, SubUnit, Count)	{"Count":"60","SubUnit":"minute"}
+metrology/time-unit-composition.query.adj	time_unit_composition(minute, SubUnit, Count)	abstain no_grounded_support
+metrology/time-units.query.adj	time_unit_seconds(Unit, 86400)	{"Unit":"day"}
+metrology/time-units.query.adj	time_unit_seconds(day, S)	{"S":"86400"}
+metrology/time-units.query.adj	time_unit_seconds(fortnight, S)	abstain no_grounded_support
+metrology/time-units.query.adj	time_unit_seconds(hour, S)	{"S":"3600"}
+mitosis-phase-ordinal-position.query.adj	mitosis_phase_ordinal_position(P, first)	{"P":"prophase"}
+mitosis-phase-ordinal-position.query.adj	mitosis_phase_ordinal_position(anaphase, O)	{"O":"third"}
+mitosis-phase-ordinal-position.query.adj	mitosis_phase_ordinal_position(interphase, O)	abstain no_grounded_support
+money/bill-back-vignette.query.adj	bill_back_vignette(20, Vignette)	{"Vignette":"white_house"}
+money/bill-back-vignette.query.adj	bill_back_vignette(5, Vignette)	abstain no_grounded_support
+money/bill-back-vignette.query.adj	bill_back_vignette(Dollars, us_capitol)	{"Dollars":"50"}
+money/coin-penny-discontinued.query.adj	coin_status(nickel, Status, Year, ProductionYears)	abstain no_grounded_support
+money/coin-penny-discontinued.query.adj	coin_status(penny, Status, Year, ProductionYears)	{"ProductionYears":"232","Status":"discontinued","Year":"2025"}
+money/us-bills.query.adj	bill_portrait(1, Who)	{"Who":"washington"}
+money/us-bills.query.adj	bill_portrait(100, Who)	{"Who":"franklin"}
+money/us-bills.query.adj	bill_portrait(3, Who)	abstain no_grounded_support
+money/us-bills.query.adj	bill_portrait(Dollars, lincoln)	{"Dollars":"5"}
+money/us-coins.query.adj	coin_cents(Coin, 5)	{"Coin":"nickel"}
+money/us-coins.query.adj	coin_cents(dime, Cents)	{"Cents":"10"}
+money/us-coins.query.adj	coin_cents(doubloon, Cents)	abstain no_grounded_support
+money/us-coins.query.adj	coin_cents(quarter, Cents)	{"Cents":"25"}
+moon-phase-ordinal-position.query.adj	moon_phase_ordinal_position(P, eighth)	{"P":"waning_crescent"}
+moon-phase-ordinal-position.query.adj	moon_phase_ordinal_position(eclipse, O)	abstain no_grounded_support
+moon-phase-ordinal-position.query.adj	moon_phase_ordinal_position(full_moon, O)	{"O":"fifth"}
+music/solfege-alt-name.query.adj	solfege_alt_name(Syllable, si)	{"Syllable":"ti"}
+music/solfege-alt-name.query.adj	solfege_alt_name(do, Alt)	{"Alt":"doh"}
+music/solfege-alt-name.query.adj	solfege_alt_name(mi, Alt)	abstain no_grounded_support
+music/solfege.query.adj	solfege_degree(S, 3)	{"S":"mi"}
+music/solfege.query.adj	solfege_degree(di, N)	abstain no_grounded_support
+music/solfege.query.adj	solfege_degree(do, N)	{"N":"1"}
+music/solfege.query.adj	solfege_degree(sol, N)	{"N":"5"}
+nutrition/food-group-alternative-form.query.adj	food_group_alternative_form(Group, hundred_percent_vegetable_juice)	{"Group":"vegetables"}
+nutrition/food-group-alternative-form.query.adj	food_group_alternative_form(fruits, Form)	{"Form":"hundred_percent_fruit_juice"}
+nutrition/food-group-alternative-form.query.adj	food_group_alternative_form(grains, Form)	abstain no_grounded_support
+nutrition/food-groups.query.adj	food_group(apple, Group)	{"Group":"fruits"}
+nutrition/food-groups.query.adj	food_group(chicken, Group)	{"Group":"protein"}
+nutrition/food-groups.query.adj	food_group(rock, Group)	abstain no_grounded_support
+nutrition/vegetable-subgroup.query.adj	vegetable_subgroup(Vegetable, red_and_orange)	{"Vegetable":"carrots"} | {"Vegetable":"tomatoes"}
+nutrition/vegetable-subgroup.query.adj	vegetable_subgroup(broccoli, Subgroup)	{"Subgroup":"dark_green"}
+nutrition/vegetable-subgroup.query.adj	vegetable_subgroup(corn, Subgroup)	{"Subgroup":"starchy"}
+oceanography/ocean-current-drivers.query.adj	ocean_current_driver(C, tides)	{"C":"tidal_currents"}
+oceanography/ocean-current-drivers.query.adj	ocean_current_driver(gulf_stream, D)	abstain no_grounded_support
+oceanography/ocean-current-drivers.query.adj	ocean_current_driver(wind_driven_currents, D)	{"D":"wind"}
+oceanography/ocean-current-strongest-location.query.adj	ocean_current_strongest_location(CurrentType, near_the_shore_and_in_bays_and_estuaries_along_the_coast)	{"CurrentType":"tidal_currents"}
+oceanography/ocean-current-strongest-location.query.adj	ocean_current_strongest_location(thermohaline_circulation, Location)	abstain no_grounded_support
+oceanography/ocean-current-strongest-location.query.adj	ocean_current_strongest_location(tidal_currents, Location)	{"Location":"near_the_shore_and_in_bays_and_estuaries_along_the_coast"}
+oceanography/ocean-current-surface-position.query.adj	ocean_current_surface_position(CurrentType, at_or_near_the_oceans_surface)	{"CurrentType":"wind_driven_currents"}
+oceanography/ocean-current-surface-position.query.adj	ocean_current_surface_position(thermohaline_circulation, Position)	abstain no_grounded_support
+oceanography/ocean-current-surface-position.query.adj	ocean_current_surface_position(wind_driven_currents, Position)	{"Position":"at_or_near_the_oceans_surface"}
+oceanography/ocean-instrument-secondary-quantity.query.adj	ocean_instrument_secondary_quantity(Instrument, orientation_of_object)	{"Instrument":"sonar"}
+oceanography/ocean-instrument-secondary-quantity.query.adj	ocean_instrument_secondary_quantity(sonar, SecondaryQuantity)	{"SecondaryQuantity":"orientation_of_object"}
+oceanography/ocean-instrument-secondary-quantity.query.adj	ocean_instrument_secondary_quantity(tide_gauge, SecondaryQuantity)	abstain no_grounded_support
+oceanography/ocean-observing-instruments.query.adj	ocean_instrument(I, underwater_sound)	{"I":"hydrophone"}
+oceanography/ocean-observing-instruments.query.adj	ocean_instrument(ctd, Q)	abstain no_grounded_support
+oceanography/ocean-observing-instruments.query.adj	ocean_instrument(tide_gauge, Q)	{"Q":"sea_level"}
+oceanography/ocean-zone-depth.query.adj	ocean_zone_depth(Zone, 4000)	{"Zone":"midnight_zone"}
+oceanography/ocean-zone-depth.query.adj	ocean_zone_depth(abyssal_zone, MaxDepthMeters)	abstain no_grounded_support
+oceanography/ocean-zone-depth.query.adj	ocean_zone_depth(twilight_zone, MaxDepthMeters)	{"MaxDepthMeters":"1000"}
+oceanography/ocean-zone-scientific-name.query.adj	ocean_zone_scientific_name(Zone, bathypelagic)	{"Zone":"midnight_zone"}
+oceanography/ocean-zone-scientific-name.query.adj	ocean_zone_scientific_name(midnight_zone, ScientificName)	{"ScientificName":"bathypelagic"}
+oceanography/ocean-zone-scientific-name.query.adj	ocean_zone_scientific_name(sunlight_zone, ScientificName)	abstain no_grounded_support
+oceanography/ocean-zones.query.adj	ocean_zone(Z, 1)	{"Z":"sunlight_zone"}
+oceanography/ocean-zones.query.adj	ocean_zone(abyssal_zone, N)	abstain no_grounded_support
+oceanography/ocean-zones.query.adj	ocean_zone(twilight_zone, N)	{"N":"2"}
+optics/rainbow-colors.query.adj	rainbow_color_order(Color, 1)	{"Color":"red"}
+optics/rainbow-colors.query.adj	rainbow_color_order(brown, N)	abstain no_grounded_support
+optics/rainbow-colors.query.adj	rainbow_color_order(green, N)	{"N":"4"}
+optics/rainbow-colors.query.adj	rainbow_color_order(violet, N)	{"N":"7"}
+physics/band-emitter.query.adj	band_emitter(Band, sun)	{"Band":"ultraviolet"}
+physics/band-emitter.query.adj	band_emitter(radio, EmitterRadio)	abstain no_grounded_support
+physics/band-emitter.query.adj	band_emitter(ultraviolet, Emitter)	{"Emitter":"sun"}
+physics/band-secondary-use.query.adj	band_secondary_use(Band, airport_security)	{"Band":"x_ray"}
+physics/band-secondary-use.query.adj	band_secondary_use(microwave, Application)	{"Application":"astronomy"}
+physics/band-secondary-use.query.adj	band_secondary_use(radio, Application)	abstain no_grounded_support
+physics/circuit-parts.query.adj	circuit_part_role(Part, carries_current)	{"Part":"wire"}
+physics/circuit-parts.query.adj	circuit_part_role(battery, Role)	{"Role":"provides_dc_power"}
+physics/circuit-parts.query.adj	circuit_part_role(capacitor, Role)	abstain no_grounded_support
+physics/circuit-parts.query.adj	circuit_part_role(lamp, Role)	{"Role":"converts_to_light"}
+physics/circuit-parts.query.adj	circuit_part_role(resistor, Role)	{"Role":"slows_current"}
+physics/circuit-parts.query.adj	circuit_part_role(switch, Role)	{"Role":"opens_or_closes"}
+physics/em-spectrum.query.adj	band_use(Band, night_vision)	{"Band":"infrared"}
+physics/em-spectrum.query.adj	band_use(microwave, Application)	{"Application":"cooking"}
+physics/em-spectrum.query.adj	band_use(radio, Application)	{"Application":"radio_stations"}
+physics/em-spectrum.query.adj	band_use(sound, Application)	abstain no_grounded_support
+physics/em-spectrum.query.adj	band_use(x_ray, Application)	{"Application":"teeth"}
+physics/energy-conversion-example.query.adj	energy_conversion_example(P, chemical, Out)	{"Out":"mechanical","P":"car_engine_burning_gasoline"}
+physics/energy-conversion-example.query.adj	energy_conversion_example(bicycle_going_downhill, In, Out)	abstain no_grounded_support
+physics/energy-conversion-example.query.adj	energy_conversion_example(solar_photovoltaic_cell, In, Out)	{"In":"radiant","Out":"electrical"}
+physics/energy-conversion-example.query.adj	energy_conversion_example(toaster, In, Out)	abstain no_grounded_support
+physics/energy-form-family.query.adj	energy_form_family(Form, kinetic)	{"Form":"electrical"} | {"Form":"motion"} | {"Form":"radiant"} | {"Form":"thermal"}
+physics/energy-form-family.query.adj	energy_form_family(chemical, Family)	{"Family":"potential"}
+physics/energy-form-family.query.adj	energy_form_family(sound, Family)	abstain no_grounded_support
+physics/energy-forms.query.adj	energy_form_token(F, heat)	{"F":"thermal"}
+physics/energy-forms.query.adj	energy_form_token(chemical, T)	{"T":"bonds"}
+physics/energy-forms.query.adj	energy_form_token(electrical, T)	{"T":"electrons"}
+physics/energy-forms.query.adj	energy_form_token(magnetic, T)	abstain no_grounded_support
+physics/energy-forms.query.adj	energy_form_token(nuclear, T)	{"T":"nucleus"}
+physics/energy-forms.query.adj	energy_form_token(thermal, T)	{"T":"heat"}
+physics/energy-sources.query.adj	energy_source_class(Source, nonrenewable)	{"Source":"coal"} | {"Source":"natural_gas"} | {"Source":"petroleum"}
+physics/energy-sources.query.adj	energy_source_class(coal, Class)	{"Class":"nonrenewable"}
+physics/energy-sources.query.adj	energy_source_class(magnetic, Class)	abstain no_grounded_support
+physics/energy-sources.query.adj	energy_source_class(nuclear, Class)	abstain no_grounded_support
+physics/energy-sources.query.adj	energy_source_class(solar, Class)	{"Class":"renewable"}
+physics/energy-sources.query.adj	energy_source_class(wind, Class)	{"Class":"renewable"}
+physics/force-causes-acceleration.query.adj	force_causes_acceleration(F, wheels)	{"F":"friction"}
+physics/force-causes-acceleration.query.adj	force_causes_acceleration(gravity, Ex)	{"Ex":"waterfall"}
+physics/force-causes-acceleration.query.adj	force_causes_acceleration(magnetism, Ex)	abstain no_grounded_support
+physics/forces.query.adj	force_example(F, ropes)	{"F":"tension"}
+physics/forces.query.adj	force_example(applied, Ex)	{"Ex":"ball"}
+physics/forces.query.adj	force_example(booster, Ex)	{"Ex":"rocket"}
+physics/forces.query.adj	force_example(friction, Ex)	{"Ex":"wheels"}
+physics/forces.query.adj	force_example(gravity, Ex)	{"Ex":"waterfall"}
+physics/forces.query.adj	force_example(magnetism, Ex)	abstain no_grounded_support
+physics/friction-types.query.adj	friction_context(Friction, sliding_motion)	{"Friction":"sliding"}
+physics/friction-types.query.adj	friction_context(fluid, Context)	{"Context":"fluid_layers"}
+physics/friction-types.query.adj	friction_context(gravity, Context)	abstain no_grounded_support
+physics/friction-types.query.adj	friction_context(rolling, Context)	{"Context":"spherical_object"}
+physics/friction-types.query.adj	friction_context(static, Context)	{"Context":"at_rest"}
+physics/heat-causes-phase-change.query.adj	causes_phase_change(cooling, Name)	{"Name":"condensation"} | {"Name":"freezing"}
+physics/heat-causes-phase-change.query.adj	causes_phase_change(heating, Name)	{"Name":"melting"} | {"Name":"vaporization"}
+physics/heat-transfer-example.query.adj	heat_transfer_example(Mode, warm_air_rising)	{"Mode":"convection"}
+physics/heat-transfer-example.query.adj	heat_transfer_example(conduction, Example)	{"Example":"hot_chocolate_cup"}
+physics/heat-transfer-example.query.adj	heat_transfer_example(evaporation, ExampleEvap)	abstain no_grounded_support
+physics/heat-transfer.query.adj	heat_transfer_mode(Mode, light_waves)	{"Mode":"radiation"}
+physics/heat-transfer.query.adj	heat_transfer_mode(conduction, Mechanism)	{"Mechanism":"direct_contact"}
+physics/heat-transfer.query.adj	heat_transfer_mode(convection, Mechanism)	{"Mechanism":"motion_of_gasses_and_liquids"}
+physics/heat-transfer.query.adj	heat_transfer_mode(evaporation, Mechanism)	abstain no_grounded_support
+physics/heat-transfer.query.adj	heat_transfer_mode(radiation, Mechanism)	{"Mechanism":"light_waves"}
+physics/lens-types.query.adj	optic_action(Optic, converges_light)	{"Optic":"concave_mirror"} | {"Optic":"convex_lens"}
+physics/lens-types.query.adj	optic_action(concave_lens, Action)	{"Action":"diverges_light"}
+physics/lens-types.query.adj	optic_action(convex_lens, Action)	{"Action":"converges_light"}
+physics/lens-types.query.adj	optic_action(convex_mirror, Action)	{"Action":"diverges_light"}
+physics/lens-types.query.adj	optic_action(prism, Action)	abstain no_grounded_support
+physics/light-behaviors.query.adj	light_behavior(B, bounces_off)	{"B":"reflection"}
+physics/light-behaviors.query.adj	light_behavior(diffraction, E)	{"E":"bends_and_spreads"}
+physics/light-behaviors.query.adj	light_behavior(gravity, E)	abstain no_grounded_support
+physics/light-behaviors.query.adj	light_behavior(reflection, E)	{"E":"bounces_off"}
+physics/light-behaviors.query.adj	light_behavior(refraction, E)	{"E":"changes_direction"}
+physics/light-behaviors.query.adj	light_behavior(scattering, E)	{"E":"variety_of_directions"}
+physics/light-colors.query.adj	light_primary(Color, white)	{"Color":"blue"} | {"Color":"green"} | {"Color":"red"}
+physics/light-colors.query.adj	light_primary(red, Makes)	{"Makes":"white"}
+physics/light-colors.query.adj	light_primary(yellow, Makes)	abstain no_grounded_support
+physics/magnet-poles.query.adj	magnet_pole_interaction(P, attract)	{"P":"north_to_south"} | {"P":"opposite_poles"}
+physics/magnet-poles.query.adj	magnet_pole_interaction(like_poles, Out)	{"Out":"repel"}
+physics/magnet-poles.query.adj	magnet_pole_interaction(north_to_north, Out)	{"Out":"repel"}
+physics/magnet-poles.query.adj	magnet_pole_interaction(north_to_south, Out)	{"Out":"attract"}
+physics/magnet-poles.query.adj	magnet_pole_interaction(opposite_poles, Out)	{"Out":"attract"}
+physics/magnet-poles.query.adj	magnet_pole_interaction(single_pole, Out)	abstain no_grounded_support
+physics/mirror-focal-length-sign.query.adj	mirror_focal_length_sign(Mirror, negative)	{"Mirror":"convex_mirror"}
+physics/mirror-focal-length-sign.query.adj	mirror_focal_length_sign(concave_mirror, Sign)	{"Sign":"positive"}
+physics/mirror-focal-length-sign.query.adj	mirror_focal_length_sign(convex_lens, SignLens)	abstain no_grounded_support
+physics/newton-laws.query.adj	newton_law(1, Name)	{"Name":"inertia"}
+physics/newton-laws.query.adj	newton_law(2, Name)	{"Name":"force"}
+physics/newton-laws.query.adj	newton_law(3, Name)	{"Name":"action_reaction"}
+physics/newton-laws.query.adj	newton_law(4, Name)	abstain no_grounded_support
+physics/newton-laws.query.adj	newton_law(N, action_reaction)	{"N":"3"}
+physics/optic-focal-point-location.query.adj	optic_focal_point_location(Optic, behind_the_mirror)	{"Optic":"convex_mirror"}
+physics/optic-focal-point-location.query.adj	optic_focal_point_location(concave_lens, LocationLens)	abstain no_grounded_support
+physics/optic-focal-point-location.query.adj	optic_focal_point_location(convex_lens, Location)	{"Location":"opposite_side_of_the_lens"}
+physics/phase-change-alt-name.query.adj	phase_change_alt_name(Change, boiling)	{"Change":"liquid_to_gas"}
+physics/phase-change-alt-name.query.adj	phase_change_alt_name(gas_to_liquid, AltName)	abstain no_grounded_support
+physics/phase-change-alt-name.query.adj	phase_change_alt_name(solid_to_liquid, AltName)	{"AltName":"fusion"}
+physics/physical-constants.query.adj	physical_constant(C, 299792458)	{"C":"speed_of_light"}
+physics/physical-constants.query.adj	physical_constant(elementary_charge, V)	{"V":"0.0000000000000000001602176634"}
+physics/physical-constants.query.adj	physical_constant(gravitational_constant, V)	abstain no_grounded_support
+physics/physical-constants.query.adj	physical_constant(planck_constant, V)	{"V":"0.000000000000000000000000000000000662607015"}
+physics/physical-constants.query.adj	physical_constant(speed_of_light, V)	{"V":"299792458"}
+physics/simple-machine-alt-example.query.adj	simple_machine_alt_example(M, stairs)	{"M":"inclined_plane"}
+physics/simple-machine-alt-example.query.adj	simple_machine_alt_example(lever, AltEx)	{"AltEx":"scissors"}
+physics/simple-machine-alt-example.query.adj	simple_machine_alt_example(screw, AltEx)	abstain no_grounded_support
+physics/simple-machine-function.query.adj	simple_machine_function(M, fastens_objects_together)	{"M":"screw"}
+physics/simple-machine-function.query.adj	simple_machine_function(gear, FunctionGear)	abstain no_grounded_support
+physics/simple-machine-function.query.adj	simple_machine_function(lever, Function)	{"Function":"moves_object_over_fulcrum"}
+physics/simple-machines.query.adj	simple_machine_example(M, seesaw)	{"M":"lever"}
+physics/simple-machines.query.adj	simple_machine_example(gear, Ex)	abstain no_grounded_support
+physics/simple-machines.query.adj	simple_machine_example(inclined_plane, Ex)	{"Ex":"ramp"}
+physics/simple-machines.query.adj	simple_machine_example(lever, Ex)	{"Ex":"seesaw"}
+physics/simple-machines.query.adj	simple_machine_example(pulley, Ex)	{"Ex":"elevator"}
+physics/simple-machines.query.adj	simple_machine_example(wheel_and_axle, Ex)	{"Ex":"bicycle"}
+physics/sound-properties.query.adj	sound_property(X, frequency)	{"X":"pitch"}
+physics/sound-properties.query.adj	sound_property(loudness, P)	{"P":"amplitude"}
+physics/sound-properties.query.adj	sound_property(pitch, P)	{"P":"frequency"}
+physics/sound-properties.query.adj	sound_property(rhythm, P)	abstain no_grounded_support
+physics/sound-properties.query.adj	sound_property(timbre, P)	{"P":"waveform"}
+physics/states-of-matter.query.adj	phase_change_name(Change, sublimation)	{"Change":"solid_to_gas"}
+physics/states-of-matter.query.adj	phase_change_name(gas_to_liquid, Name)	{"Name":"condensation"}
+physics/states-of-matter.query.adj	phase_change_name(solid_to_liquid, Name)	{"Name":"melting"}
+physics/states-of-matter.query.adj	phase_change_name(solid_to_plasma, Name)	abstain no_grounded_support
+physics/temperature-scales.query.adj	temperature_reference_point(P, 100)	{"P":"water_boils_celsius"}
+physics/temperature-scales.query.adj	temperature_reference_point(water_boils_celsius, V)	{"V":"100"}
+physics/temperature-scales.query.adj	temperature_reference_point(water_freezes_celsius, V)	{"V":"0"}
+physics/temperature-scales.query.adj	temperature_reference_point(water_freezes_fahrenheit, V)	abstain no_grounded_support
+physics/temperature-scales.query.adj	temperature_reference_point(zero_celsius_in_kelvin, V)	{"V":"273.15"}
+physics/wave-family-mechanism.query.adj	wave_family_mechanism(Family, oscillations_of_matter)	{"Family":"mechanical"}
+physics/wave-family-mechanism.query.adj	wave_family_mechanism(electromagnetic, Mechanism)	{"Mechanism":"oscillations_of_electric_and_magnetic_fields"}
+physics/wave-family-mechanism.query.adj	wave_family_mechanism(radio, MechanismRadio)	abstain no_grounded_support
+physics/wave-properties.query.adj	wave_property(Property, time_for_one_cycle)	{"Property":"period"}
+physics/wave-properties.query.adj	wave_property(amplitude, Definition)	{"Definition":"max_displacement_from_rest"}
+physics/wave-properties.query.adj	wave_property(color, Definition)	abstain no_grounded_support
+physics/wave-properties.query.adj	wave_property(frequency, Definition)	{"Definition":"waves_per_second"}
+physics/wave-properties.query.adj	wave_property(wavelength, Definition)	{"Definition":"distance_between_identical_parts"}
+physics/wave-types.query.adj	wave_family(W, electromagnetic)	{"W":"gamma"} | {"W":"infrared"} | {"W":"microwave"} | {"W":"radio"} | {"W":"ultraviolet"} | {"W":"visible_light"} | {"W":"xray"}
+physics/wave-types.query.adj	wave_family(gamma, F)	{"F":"electromagnetic"}
+physics/wave-types.query.adj	wave_family(microwave, F)	{"F":"electromagnetic"}
+physics/wave-types.query.adj	wave_family(radio, F)	{"F":"electromagnetic"}
+physics/wave-types.query.adj	wave_family(seismic, F)	abstain no_grounded_support
+physics/wave-types.query.adj	wave_family(sound, F)	{"F":"mechanical"}
+physics/wave-types.query.adj	wave_family(ultraviolet, F)	{"F":"electromagnetic"}
+physics/wave-types.query.adj	wave_family(water, F)	{"F":"mechanical"}
+planet-ordinal-position.query.adj	planet_ordinal_position(P, eighth)	{"P":"neptune"}
+planet-ordinal-position.query.adj	planet_ordinal_position(earth, O)	{"O":"third"}
+planet-ordinal-position.query.adj	planet_ordinal_position(pluto, O)	abstain no_grounded_support
+science/scientific-method-step.query.adj	scientific_method_step(S, analyze_the_data)	{"S":"step_6"}
+science/scientific-method-step.query.adj	scientific_method_step(step_1, A)	{"A":"ask_a_question_or_state_a_hypothesis"}
+science/scientific-method-step.query.adj	scientific_method_step(step_4, A)	{"A":"design_the_experiment"}
+science/scientific-method-step.query.adj	scientific_method_step(step_7, A)	{"A":"draw_conclusions_and_write_a_report"}
+science/scientific-method-step.query.adj	scientific_method_step(step_8, A)	abstain no_grounded_support
+science/scientific-model-type.query.adj	scientific_model_type(T, ties_together_many_ideas_to_explain_a_phenomenon_or_event)	{"T":"conceptual"}
+science/scientific-model-type.query.adj	scientific_model_type(computer, D)	abstain no_grounded_support
+science/scientific-model-type.query.adj	scientific_model_type(mathematical, D)	{"D":"sets_of_equations_that_take_into_account_many_factors_to_represent_a_phenomenon"}
+science/scientific-model-type.query.adj	scientific_model_type(physical, D)	{"D":"smaller_and_simpler_representation_of_the_thing_being_studied"}
+season-start-month-number.query.adj	season_start_month_number(S, 12)	{"S":"winter"}
+season-start-month-number.query.adj	season_start_month_number(monsoon, N)	abstain no_grounded_support
+season-start-month-number.query.adj	season_start_month_number(summer, N)	{"N":"6"}
+transportation/green-signal-permitted-movement.query.adj	green_signal_permitted_movement(Movement)	{"Movement":"straight_through"} | {"Movement":"turn_left"} | {"Movement":"turn_right"} | {"Movement":"u_turn"}
+transportation/red-signal-permitted-movement.query.adj	green_signal_permitted_movement(Movement)	{"Movement":"straight_through"} | {"Movement":"turn_left"} | {"Movement":"turn_right"} | {"Movement":"u_turn"}
+transportation/red-signal-permitted-movement.query.adj	red_signal_permitted_movement(Movement)	{"Movement":"turn_left_from_one_way_street_into_one_way_street_after_stopping"} | {"Movement":"turn_right_after_stopping"}
+transportation/sign-element-color.query.adj	sign_element_color(S, background, red)	{"S":"stop_sign"}
+transportation/sign-element-color.query.adj	sign_element_color(no_passing_zone_sign, E, C)	abstain no_grounded_support
+transportation/sign-element-color.query.adj	sign_element_color(regulatory_sign, E, C)	abstain no_grounded_support
+transportation/sign-element-color.query.adj	sign_element_color(stop_sign, background, C)	{"C":"red"}
+transportation/sign-element-color.query.adj	sign_element_color(stop_sign, legend, C)	{"C":"white"}
+transportation/sign-element-color.query.adj	sign_element_color(warning_sign, background, C)	{"C":"yellow"}
+transportation/sign-element-color.query.adj	sign_element_color(yield_sign, E, red)	{"E":"border"} | {"E":"legend"}
+transportation/sign-element-color.query.adj	sign_element_color(yield_sign, background, C)	{"C":"white"}
+transportation/sign-shape.query.adj	sign_shape(Sign, diamond_shaped)	abstain no_grounded_support
+transportation/sign-shape.query.adj	sign_shape(Sign, octagon)	{"Sign":"stop_sign"}
+transportation/sign-shape.query.adj	sign_shape(Sign, rectangular)	abstain no_grounded_support
+transportation/sign-shape.query.adj	sign_shape(no_passing_zone_sign, S)	{"S":"pennant_shaped_isosceles_triangle"}
+transportation/sign-shape.query.adj	sign_shape(regulatory_sign, S)	{"S":"rectangular_unless_specifically_designated_otherwise"}
+transportation/sign-shape.query.adj	sign_shape(speed_limit_sign, S)	abstain no_grounded_support
+transportation/sign-shape.query.adj	sign_shape(stop_sign, S)	{"S":"octagon"}
+transportation/sign-shape.query.adj	sign_shape(warning_sign, S)	{"S":"diamond_shaped_unless_specifically_designated_otherwise"}
+transportation/sign-shape.query.adj	sign_shape(yield_sign, S)	{"S":"downward_pointing_equilateral_triangle"}
+transportation/traffic-lights.query.adj	traffic_light_meaning(blue, Meaning)	abstain no_grounded_support
+transportation/traffic-lights.query.adj	traffic_light_meaning(green, Meaning)	{"Meaning":"proceed"}
+transportation/traffic-lights.query.adj	traffic_light_meaning(red, Meaning)	{"Meaning":"stop"}

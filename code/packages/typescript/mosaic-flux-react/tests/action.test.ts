@@ -1,6 +1,6 @@
 // action.test.ts — MosaicAction interface and type guard.
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { isMosaicAction, type MosaicAction } from "../src/action.js";
 
 interface CounterState {

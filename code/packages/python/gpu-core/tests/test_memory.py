@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import approx, raises
 from fp_arithmetic import BF16, FP16, FP32, bits_to_float, float_to_bits
 
 from gpu_core.memory import LocalMemory
@@ -23,7 +23,7 @@ class TestConstruction:
 
     def test_invalid_size(self) -> None:
         """Cannot create memory with size < 1."""
-        with pytest.raises(ValueError, match="positive"):
+        with raises(ValueError, match="positive"):
             LocalMemory(size=0)
 
     def test_initialized_to_zero(self) -> None:
@@ -58,25 +58,25 @@ class TestByteAccess:
     def test_out_of_bounds_read(self) -> None:
         """Reading past memory bounds raises IndexError."""
         mem = LocalMemory(size=8)
-        with pytest.raises(IndexError, match="out of bounds"):
+        with raises(IndexError, match="out of bounds"):
             mem.read_byte(8)
 
     def test_out_of_bounds_write(self) -> None:
         """Writing past memory bounds raises IndexError."""
         mem = LocalMemory(size=8)
-        with pytest.raises(IndexError, match="out of bounds"):
+        with raises(IndexError, match="out of bounds"):
             mem.write_byte(8, 0)
 
     def test_negative_address(self) -> None:
         """Negative addresses are out of bounds."""
         mem = LocalMemory()
-        with pytest.raises(IndexError):
+        with raises(IndexError):
             mem.read_byte(-1)
 
     def test_multi_byte_out_of_bounds(self) -> None:
         """Multi-byte access that extends past the end fails."""
         mem = LocalMemory(size=8)
-        with pytest.raises(IndexError):
+        with raises(IndexError):
             mem.read_bytes(6, 4)  # bytes 6,7,8,9 — 8 and 9 out of bounds
 
 
@@ -89,7 +89,7 @@ class TestFloatAccess:
         value = float_to_bits(3.14, FP32)
         mem.store_float(0, value)
         result = mem.load_float(0, FP32)
-        assert bits_to_float(result) == pytest.approx(3.14, rel=1e-5)
+        assert bits_to_float(result) == approx(3.14, rel=1e-5)
 
     def test_store_load_fp16(self) -> None:
         """Store and load an FP16 value (2 bytes)."""
@@ -158,7 +158,7 @@ class TestFloatAccess:
     def test_float_out_of_bounds(self) -> None:
         """Loading a float past memory end raises IndexError."""
         mem = LocalMemory(size=8)
-        with pytest.raises(IndexError):
+        with raises(IndexError):
             mem.load_float(6, FP32)  # needs 4 bytes at 6, goes to 10
 
 

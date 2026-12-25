@@ -11,7 +11,7 @@ Coverage targets:
 
 from __future__ import annotations
 
-import pytest
+from coding_adventures_test_bootstrap import raises
 
 from fpga.bitstream import Bitstream
 from fpga.fabric import FPGA, SimResult
@@ -123,7 +123,7 @@ class TestFPGACLBEvaluation:
     def test_missing_clb_raises_key_error(self) -> None:
         bs = Bitstream.from_dict(make_simple_config())
         fpga = FPGA(bs)
-        with pytest.raises(KeyError, match="not found"):
+        with raises(KeyError, match="not found"):
             fpga.evaluate_clb(
                 "nonexistent",
                 [0, 0, 0, 0], [0, 0, 0, 0],
@@ -144,7 +144,7 @@ class TestFPGARouting:
     def test_missing_switch_raises_key_error(self) -> None:
         bs = Bitstream.from_dict(make_simple_config())
         fpga = FPGA(bs)
-        with pytest.raises(KeyError, match="not found"):
+        with raises(KeyError, match="not found"):
             fpga.route("nonexistent", {"a": 1})
 
 
@@ -172,19 +172,19 @@ class TestFPGAIO:
     def test_missing_pin_set_input_raises(self) -> None:
         bs = Bitstream.from_dict(make_simple_config())
         fpga = FPGA(bs)
-        with pytest.raises(KeyError, match="not found"):
+        with raises(KeyError, match="not found"):
             fpga.set_input("nonexistent", 1)
 
     def test_missing_pin_read_output_raises(self) -> None:
         bs = Bitstream.from_dict(make_simple_config())
         fpga = FPGA(bs)
-        with pytest.raises(KeyError, match="not found"):
+        with raises(KeyError, match="not found"):
             fpga.read_output("nonexistent")
 
     def test_missing_pin_drive_output_raises(self) -> None:
         bs = Bitstream.from_dict(make_simple_config())
         fpga = FPGA(bs)
-        with pytest.raises(KeyError, match="not found"):
+        with raises(KeyError, match="not found"):
             fpga.drive_output("nonexistent", 1)
 
 

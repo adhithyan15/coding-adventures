@@ -1,0 +1,1 @@
+- Document production daemon injection for non-empty typed authority declarations.

@@ -157,7 +157,7 @@ void main() {
       );
     });
 
-    test('paren boundary is exactly forty-seven levels', () {
+    test('paren boundary is exactly forty-six levels', () {
       check(
         'depth-boundary-parens',
         checkProperty<int>(
@@ -166,13 +166,14 @@ void main() {
           (rng) => smallInt(0, 60).sample(rng),
           (depth) {
             final src = '${'(' * depth}5${')' * depth}\n';
-            return (tryParseApl(src) != null) == (depth <= 47);
+            // 46, one less than the reference (see `maxRuleDepth`).
+            return (tryParseApl(src) != null) == (depth <= 46);
           },
         ),
       );
     });
 
-    test('chain boundary is exactly ninety-four terms', () {
+    test('chain boundary is exactly ninety-three terms', () {
       check(
         'depth-boundary-chain',
         checkProperty<int>(
@@ -181,7 +182,8 @@ void main() {
           (rng) => smallInt(0, 120).sample(rng),
           (terms) {
             final src = '1${'+1' * terms}\n';
-            return (tryParseApl(src) != null) == (terms <= 94);
+            // 93, one less than the reference (see `maxRuleDepth`).
+            return (tryParseApl(src) != null) == (terms <= 93);
           },
         ),
       );

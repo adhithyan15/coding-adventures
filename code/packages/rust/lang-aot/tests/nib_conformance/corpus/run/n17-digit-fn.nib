@@ -1,0 +1,1 @@
+static a: u4 = 0; static b: u4 = 0; static c: u4 = 0; static d: u4 = 0; static e: u4 = 0; static f: u4 = 0; fn conv(x: bcd) -> u4 { return digit(x); } fn main() -> u8 { a = conv(0); b = conv(1); c = conv(9); d = conv(5); e = conv(8); f = conv(2); return widen(c); }

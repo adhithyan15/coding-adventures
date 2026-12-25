@@ -122,6 +122,50 @@ Every harness must prove it detects failures. Running with `--sabotage` intentio
 2. The exit code is strictly non-zero (1).
 3. The failure ID matches the closed failure vocabulary.
 
+### 6.1 `never-pass` for real test files
+
+The corpus sabotage above says nothing about a package's own test files. For
+those, the preload
+`node --import @coding-adventures/test-bootstrap/never-pass --test ...` makes
+every assertion helper of this package fail (KILN22 §4.2, decision P19). The
+library reads no environment variable: the preload injects the mode, which can
+be set only once and not after the first test definition or assertion. This
+replaces the `TF_SABOTAGE` variable KILN22 §4.2 names. The CLI adds the preload
+for `--sabotage never-pass` with test files and rejects every other mode there
+(exit 2). `Suite.run` writes TAP only to an
+injected `HostTapOut` and other diagnostics only to a `HostReport`
+(`src/host-ports.ts`); with neither, the report is in `Summary.tapOutput`. Ids
+and messages are escaped as `host-tap-out` (VER38) fixes, so none can forge a
+TAP line. A failing property reports only a
+digest, with no input and no thrown text, unless its caller passes
+`revealCounterexamples: true`; no `CI` variable is read. Assertions in this package's hooks and in `describe` bodies keep their real
+verdict.
+
+Each test defined with this package's `it`/`test` reports whether its own body
+reached an assertion. Assertions made by subtests or subtest hooks do not count.
+A test declared or marked `todo` or `skip` is never reported as asserted. A
+judge requires for every test name: `not ok`, no `TODO`/`SKIP`/cancellation, and
+an `asserted` line. A missing line is a failure. A `t.todo()` or `t.skip()`
+written after an assertion never runs under sabotage (the assertion throws
+first), so the judge must also reject `TODO` and `SKIP` in the normal run.
+
+**Marker grammar.** The marker is a node:test diagnostic:
+
+```text
+marker  = "tf-never-pass: " kind " " name
+kind    = "asserted" | "no-assertion"
+name    = JSON string of the full test name ("suite > test"), with U+2028 and
+          U+2029 also written as \u2028 and \u2029
+wire    = indent "# " tap-escape(marker)
+```
+
+`tap-escape` is node's TAP reporter escaping: every `\` is written `\\` and every
+`#` is written `\#` (this includes the backslashes of the JSON escapes). A reader
+strips the indent and `# `, replaces `\\` with `\` and `\#` with `#` in one
+left-to-right pass, then parses the name as JSON. Test output on stdout also
+appears as `#` lines, so the marker is evidence against mistakes, not against a
+test that forges it. The package README lists the other limits.
+
 ---
 
 ## 7. Migration Pilot: `code/packages/typescript/bitset`
@@ -134,3 +178,128 @@ As the first proof of Vitest retirement:
    node --test --experimental-test-coverage
    ```
 4. All existing tests pass with zero third-party packages installed.
+
+---
+
+## 8. Level 1 Parity Surface (Vitest/Jest exit)
+
+Goal (owner directive): drop `vitest`, then `jest`, completely. Level 1 grows
+only by what the remaining test suites measurably use. Two policies bound the
+growth; both follow CLAUDE.md rules 16-19 (host services behind narrow injected
+interfaces):
+
+* **No module mocking** (`vi.mock`, `jest.mock`, `vi.hoisted`, `vi.resetModules`,
+  import interception) and **no global stubbing** (`vi.stubGlobal`, `vi.stubEnv`).
+  Code under test takes a narrow interface (filesystem, DOM wrapper, env, fetch,
+  randomness) as a constructor/factory parameter; the test passes a fake of that
+  interface. The real adapter is wired only at the application boundary.
+* **No fake timers** (`useFakeTimers`, `advanceTimersByTime`, `runAllTimers`,
+  `setSystemTime`; no patching of `setTimeout`/`Date`). Code that needs time takes
+  an injected clock/scheduler interface (candidate: the D21a time capability,
+  spec PR #21778). Components are tested in isolation; when composed, tests use
+  spies to assert that components call each other in the right order.
+
+### 8.1 Survey (origin/main, 2026-12-17)
+
+Scope: every test file (`tests/`, `test/`, `__tests__/`, `*.test|spec.ts(x)`) of
+the 119 packages whose `package.json` still declares `vitest` (118) or `jest`
+(1: `gradient-descent`): 1,104 test files, 119 packages. Counts are "files /
+packages". Provided = already present before this change or added in section 8.2.
+
+| API | files / pkgs | Provided |
+|---|---|---|
+| `toBe` 897/115, `toEqual` 781/88, `toContain` 485/68, `toHaveLength` 418/56, `toBeGreaterThan(OrEqual)` 275+127, `toBeLessThan(OrEqual)` 126+144, `toBeNull` 141/39, `toBeDefined` 148/31, `toBeUndefined` 110/22, `toBeTruthy` 34/11, `toBeInstanceOf` 29/18, `toBeCloseTo` 25/14, `toBeNaN` 6/3, `toStrictEqual` 3/1, `.not` 382/77 | | existing |
+| `toThrow` 233/80 (regex 932 uses, string 132, Error class ~308, none 292), `toThrowError` 3/3 | | existing; `toThrowError` + Error-instance + asymmetric arg added |
+| `toMatch` | 331/24 | added |
+| `toMatchObject` | 206/26 | added |
+| `toHaveBeenCalled` 21/13, `CalledTimes` 22/12, `CalledWith` 25/12, `CalledOnce` 7/7, `LastCalledWith` 2/2 | | added (+ `NthCalledWith`) |
+| `toHaveProperty` | 32/3 | added |
+| `toContainEqual` 5/5, `toBeTypeOf` 5/5 | | added |
+| `.rejects` 45/18, `.resolves` 29/16 | | added |
+| `expect.arrayContaining` 34/8, `objectContaining` 8/7, `any` 7/6, `stringContaining` 2/1, `stringMatching` 2/2, `anything` 1/1, `expect.fail` 1/1 | | added |
+| `it.each`/`test.each` 68/23 (array rows; 2 files use template-literal tables), `describe.each` | | added (array, object, template rows) |
+| `it.skipIf` 9/4, `it.runIf` 5/4, `describe.skipIf/runIf` 5/4 | | added (reported as skipped, never as passed) |
+| test timeout argument / option | 15/9 | added (`it(name, fn, ms)`, `it(name, {timeout}, fn)`) |
+| `beforeAll` 37/10, `afterAll` 9/7, `beforeEach` 49/18, `afterEach` 80/23 | | existing |
+| `it.skip/only/todo`, `toMatchSnapshot`, `toSatisfy`, `toBeOneOf`, `expect.assertions/hasAssertions/extend/soft/poll` | 0 | not needed; `skip/only/todo` are node's |
+| `vi.fn` 44/21, `vi.spyOn` 28/8 | | added (`fn`, `spyOn`, `vi.fn/spyOn`) |
+| `mockImplementation(Once)` 26/9, `mockReturnValue(Once)` 2/2, `mockResolved/RejectedValue(Once)` 4/4, `mockClear/Reset/Restore` 14/9, `.mock.calls/results/lastCall` 11/7 | | added |
+| `vi.restoreAllMocks` 17/7, `clearAllMocks` 2/2, `vi.mocked` 3/3, `isMockFunction` | | added |
+| `vi.useFakeTimers` 5/4, `advanceTimersByTime*`, `runOnlyPendingTimersAsync`, `useRealTimers` 5/4, `setSystemTime` 1/1 | | **not provided** (clock interface) |
+| `vi.mock`/`jest.mock` 2/2, `vi.hoisted` 1/1, `vi.resetModules` 1/1 | | **not provided** (dependency inversion) |
+| `vi.stubGlobal` 6/3, `vi.stubEnv` 1/1 | | **not provided** (inject the capability) |
+| `vi.waitFor` / `vi.setConfig` | 1/1, 1/1 | not provided (use awaited promises) |
+| jest-dom matchers (`toBeInTheDocument` 17/8, `toHaveAttribute` 8/4, `toHaveTextContent` 6/6, `toHaveClass`, `toHaveValue`, `toHaveFocus`, `toBeDisabled`, `toBeEmptyDOMElement`) and `@testing-library`/`jsdom` imports | 55/21 | **not provided**: needs a DOM wrapper interface plus a simulated DOM; separate wave |
+| tests importing `node:fs`/`node:os`/`node:child_process` directly | 281/27 | not a runner feature: filesystem capability fakes (rule 17) |
+
+Only `gradient-descent` uses Jest. It needs `describe/it/expect`, `toBe`,
+`toBeCloseTo`, `toEqual`, `toBeLessThan` and nothing in the "not provided" rows.
+
+**Packages that need a dependency-inversion refactor** (cannot migrate by an
+import swap):
+
+| Package | Uses | Interface to extract |
+|---|---|---|
+| `forme-deploy-runner-fs-adapter` | `vi.mock("node:fs/promises")` + `vi.hoisted` | a narrow `FileSystem` port (read/write/rename/rm of the exact paths used) injected into the adapter factory |
+| `human-language-data` | `vi.mock("node:child_process")` + fake timers (`modality-owner-read`) | `ProcessSpawner { spawn(cmd, args): ChildHandle }` port and `Scheduler` (20 s timeout) injected into `readAnchoredModalityTrack` |
+| `forme-authoring-preview` | fake timers (~38 uses in `preview.test.ts`) | `Scheduler { setTimeout(fn, ms): Handle; clear(h) }` |
+| `ui-components` (`CalendarView`, `useAnimatedNumber`) | fake timers, `setSystemTime` | `Clock { now() }` and `FrameScheduler`; DOM through a wrapper |
+| `logic-gates-visualizer` | fake timers (`SequentialLogic`) | `Scheduler` |
+| `todo-app` | fake timers, `setSystemTime`, `stubGlobal("crypto"/"localStorage")` | `Clock`, `IdGenerator { randomUUID() }`, `KeyValueStorage` |
+| `unix-history-simulator` | `vi.resetModules` | factory for the browser entry (no module-level singleton) |
+| `forme-cli` | `stubGlobal`, `stubEnv` (`deploy.test.ts`) | `Fetch` port and `Environment` port |
+| `ml-learning-visualizer` | `stubGlobal("navigator")` | `Navigator`-shaped capability wrapper |
+| `visicalc` | `stubGlobal` of `requestAnimationFrame`, `matchMedia`, `ResizeObserver`, file pickers, `navigator`, `isSecureContext` | DOM/host wrapper (`FrameScheduler`, `MediaQuery`, `FilePicker`, ...) |
+
+### 8.2 Provided Level 1 surface
+
+Matchers: everything in section 5, plus `toMatch`, `toMatchObject` (recursive
+subset; arrays must have equal length), `toContainEqual`, `toHaveProperty(path[,
+value])` (`"a.b[0].c"` or an array path), `toBeTypeOf`, `toThrowError` (alias),
+`toThrow(Error instance | asymmetric matcher)`, `.resolves`/`.rejects` (for
+`.rejects`, the rejection reason is the thrown value, so
+`rejects.toThrow("msg")` works), and the mock matchers `toHaveBeenCalled`,
+`CalledTimes`, `CalledOnce`, `CalledWith`, `LastCalledWith`, `NthCalledWith`
+(1-based) and `toHaveBeenCalledBefore`. Asymmetric matchers: `expect.any`,
+`anything`, `objectContaining`, `arrayContaining`, `stringContaining`,
+`stringMatching`; they work inside `toEqual`, `toHaveBeenCalledWith` and
+`toHaveProperty`. `expect.fail(msg)`.
+
+Test definition (`describe`, `it`, `test`): `.each` (array rows spread as
+arguments, scalar rows as one argument, object rows, tagged-template tables;
+titles use `%s %d %i %f %j %o %O %p %# %%` or `$key.path`), `.skipIf`, `.runIf`
+(skipped tests appear as `# SKIP` in TAP; they are never reported as passes,
+see issue #21696 for the L0 `Skip` verdict), `.skip/.only/.todo` from `node:test`,
+and a Vitest-style timeout argument.
+
+Call recording: `fn()` and `spyOn(obj, method)` with `mockImplementation(Once)`,
+`mockReturnValue(Once)`, `mockResolvedValue(Once)`, `mockRejectedValue(Once)`,
+`mockClear/Reset/Restore`, `.mock.calls/results/contexts/lastCall`, and
+`.mock.invocationCallOrder`: a process-wide strictly increasing sequence number
+per call, so spies on different objects can be ordered. `expectCallOrder(a, b,
+c)` and `toHaveBeenCalledBefore` compare the *first* call of each spy.
+`mockReset` returns to the original implementation (Vitest >= 3 semantics);
+`restoreAllMocks` restores `spyOn` spies only. `spyOn` refuses non-configurable
+properties with a message pointing at dependency injection.
+
+`vi` is a namespace exposing only `fn, spyOn, isMockFunction, mocked,
+clearAllMocks, resetAllMocks, restoreAllMocks`, so a migration can be an import
+change for suites that only record calls, and fails to compile (a deliberate
+signal, pinned by `@ts-expect-error` fixtures) for suites that need
+`vi.mock`/timers/stubs.
+
+### 8.3 Set / Map equality
+
+Vitest's `toEqual` treats `Set` and `Map` as unordered. Level 1 now does too:
+`Map` entries already matched in any order; a `Set` is encoded by `toValue` as a
+one-entry map keyed by a reserved sentinel (`"\0set"`) whose value is a map of
+members, so Set equality is order-insensitive with multiplicity, and a Set never
+equals an array, Map or plain object. 53 `toEqual(new Set(...))` call sites in 23
+files rely on this. The TF01 conformance corpus is unaffected: it compares
+`Value`s directly (`valuesEqual`) and never calls `toValue`; the corpus stays
+green. L0 `deep_equal` on a `list` is still order-sensitive.
+
+Known remaining Level 1 differences from Vitest `toEqual` (unchanged here, not
+relied on by the survey): `undefined` and `null` are equal; `Date`, `RegExp` and
+`Error` objects compare as empty maps; class identity is ignored;
+`toStrictEqual` is an alias of `toEqual`; `toContain` uses deep equality.

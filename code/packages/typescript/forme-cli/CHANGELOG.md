@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `forme deploy` now wires the filesystem adapter's real node-backed port
+  (`createNodeFilesystemPort()` from the adapter's `./node` subpath) explicitly
+  at the CLI boundary, as the adapter no longer has a built-in filesystem.
 - `bootstrap.mjs` now builds a local dependency in a development install when
   one of its `exports` targets points into `./dist/` and it has a `build`
   script (`exportsBuiltOutput`). Node resolves the `import` condition to the

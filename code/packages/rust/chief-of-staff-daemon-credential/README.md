@@ -3,14 +3,40 @@
 Race-resistant owner-only local credential persistence for the D18 Chief daemon.
 
 `load_or_create_credential` accepts one bounded absolute path whose parent already
-exists. It loads a canonical 64-byte lowercase-hex credential or claims the absent
-file name without ever truncating or replacing an existing object. Returned secret
+exists. It loads a canonical 64-byte lowercase-hex credential or creates one under
+the absent file name without ever truncating or replacing an existing object. Returned secret
 text is wiped on drop.
 
 The Unix implementation walks from `/` with directory file descriptors and
-`openat(O_NOFOLLOW)`. New content is written and synchronized at mode `000`, then
-published as `0600`; existing files must be regular, owned by the effective user,
+`openat(O_NOFOLLOW)`. Existing files must be regular, owned by the effective user,
 and grant no group/world access.
+
+### Publication (Unix)
+
+The final name only ever holds a complete `0600` credential:
+
+1. Create `.<name>.tmp-<pid>-<n>` in the same directory (`O_CREAT | O_EXCL`,
+   mode `0600`).
+2. Write the credential and `fsync` it.
+3. `linkat` it to the final name. This never replaces an existing file; a creator
+   that loses the race loads the winner's credential.
+4. `unlinkat` the temporary name and `fsync` the directory.
+
+The temporary name is removed on every error path. The parent directory must be on
+a filesystem with hard links; without them creation fails with `AccessFailed`, and
+there is no non-atomic fallback.
+
+### Recovery
+
+`IncompletePublication` means the file at the final name has mode `000`. Older
+versions of this crate created the final name first and could leave it that way
+after a failed write or a crash. The adapter never removes or overwrites it:
+remove the file and restart.
+
+A crash or power loss during publication can leave a `.<name>.tmp-*` file. It is
+owner-only and never read, and the adapter does not scan for or delete it. It may
+hold a credential (possibly the live one, as a second hard link), so remove it
+when no daemon is starting, and in any case when rotating the credential.
 
 The Windows implementation holds every ancestor directory without delete sharing,
 rejects reparse points, and supplies an explicit protected security descriptor to

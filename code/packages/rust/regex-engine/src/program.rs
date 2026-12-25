@@ -16,6 +16,7 @@
 //! to are epsilon no-ops in the first two modes.
 
 use crate::ast::{Assertion, Ast, Class, Flags, ParseError};
+use crate::scalar::scalar_range_relation;
 use std::rc::Rc;
 
 /// One VM instruction.
@@ -1675,12 +1676,12 @@ impl Program {
             meter.charge()?;
             let mid = low + (high - low) / 2;
             let range = class.ranges[mid];
-            if ch < range.start {
-                high = mid;
-            } else if ch > range.end {
-                low = mid + 1;
-            } else {
-                return Ok(!class.negated);
+            match scalar_range_relation(u32::from(ch), u32::from(range.start), u32::from(range.end))
+            {
+                0 => high = mid,
+                1 => return Ok(!class.negated),
+                2 => low = mid + 1,
+                _ => unreachable!("scalar range relation has three result codes"),
             }
         }
         Ok(class.negated)

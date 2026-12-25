@@ -1,8 +1,11 @@
-use board_vm_host::{write_blink_module, BlinkProgram, HostError, HostSession, DEFAULT_HOST_NAME};
+use board_vm_host::{
+    crc32_ieee, write_blink_module, BlinkProgram, HostError, HostSession, DEFAULT_HOST_NAME,
+};
 use board_vm_protocol::{
     decode_caps_report_header, decode_error_payload, decode_frame, decode_hello_ack,
     decode_program_begin, decode_program_chunk, decode_program_end, decode_run_report_header,
-    ErrorPayload, HelloAck, MessageType, ProgramBegin, ProgramChunk, ProgramEnd, ProtocolError,
+    ErrorPayload, HelloAck, MessageType, ProgramBegin, ProgramChunk, ProgramEnd, ProgramFormat,
+    ProtocolError,
     RunReportHeader, RunStatus, Value, FLAG_IS_ERROR_RESPONSE, FLAG_IS_RESPONSE,
     FLAG_RESPONSE_REQUIRED, PROTOCOL_VERSION,
 };
@@ -367,6 +370,19 @@ where
         let payload =
             self.exchange_checked(written.request_id, written.len, MessageType::PROGRAM_BEGIN)?;
         let begin = decode_program_begin(payload)?;
+        // program_begin_frame already rejects lengths above u32::MAX.
+        let expected_begin = ProgramBegin {
+            program_id,
+            format: ProgramFormat::BvmModule,
+            total_len: module.len() as u32,
+            program_crc32: crc32_ieee(module),
+        };
+        if begin != expected_begin {
+            return Err(ClientError::UnexpectedMessage {
+                expected: MessageType::PROGRAM_BEGIN,
+                actual: MessageType::PROGRAM_BEGIN,
+            });
+        }
 
         let written = self.session.program_chunk_frame(
             program_id,
@@ -378,7 +394,7 @@ where
         let payload =
             self.exchange_checked(written.request_id, written.len, MessageType::PROGRAM_CHUNK)?;
         let chunk = decode_program_chunk(payload)?;
-        if chunk.program_id != program_id || chunk.offset != 0 || chunk.bytes.len() != module.len()
+        if chunk.program_id != program_id || chunk.offset != 0 || chunk.bytes != module
         {
             return Err(ClientError::UnexpectedMessage {
                 expected: MessageType::PROGRAM_CHUNK,

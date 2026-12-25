@@ -13,13 +13,18 @@ Coverage targets: 95%+
 from __future__ import annotations
 
 import itertools
+import math
 import os
+import re
 import subprocess
 import sys
 import textwrap
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
-import pytest
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from graph import (
     Graph,
@@ -34,14 +39,45 @@ from graph import (
 )
 
 # ---------------------------------------------------------------------------
-# Fixtures
+# Fixtures & test-bootstrap helpers
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture(params=[GraphRepr.ADJACENCY_LIST, GraphRepr.ADJACENCY_MATRIX])
-def empty_graph(request: pytest.FixtureRequest) -> Graph[str]:
-    """Empty graph in each representation."""
-    return Graph(repr=request.param)
+def _parametrize(
+    argname: str, values: Sequence[GraphRepr]
+) -> Callable[[Callable[..., None]], Callable[..., None]]:
+    def _decorator(fn: Callable[..., None]) -> Callable[..., None]:
+        fn._param_cases = (argname, list(values))  # type: ignore[attr-defined]
+        return fn
+
+    return _decorator
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException], match: str | None = None
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _approx(expected: float, rel: float = 1e-6, abs_tol: float = 1e-12) -> object:
+    class _Approx:
+        def __eq__(self, other: object) -> bool:
+            if not isinstance(other, int | float):
+                return False
+            return math.isclose(
+                float(other), expected, rel_tol=rel, abs_tol=abs_tol
+            )
+
+    return _Approx()
 
 
 def make_graph(repr: GraphRepr = GraphRepr.ADJACENCY_LIST) -> Graph[str]:
@@ -117,7 +153,9 @@ class TestConstruction:
         g: Graph[str] = Graph(repr=GraphRepr.ADJACENCY_MATRIX)
         assert g._repr is GraphRepr.ADJACENCY_MATRIX
 
-    def test_empty_graph_has_zero_nodes(self, empty_graph: Graph[str]) -> None:
+    @_parametrize("repr", list(GraphRepr))
+    def test_empty_graph_has_zero_nodes(self, repr: GraphRepr) -> None:
+        empty_graph: Graph[str] = Graph(repr=repr)
         assert len(empty_graph) == 0
         assert empty_graph.nodes() == frozenset()
 
@@ -136,14 +174,14 @@ class TestConstruction:
 class TestNodeOperations:
     """add_node, remove_node, has_node, nodes."""
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_add_node(self, repr: GraphRepr) -> None:
         g: Graph[str] = Graph(repr=repr)
         g.add_node("A")
         assert g.has_node("A")
         assert len(g) == 1
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_add_node_idempotent(self, repr: GraphRepr) -> None:
         """Adding the same node twice is a no-op."""
         g: Graph[str] = Graph(repr=repr)
@@ -151,19 +189,19 @@ class TestNodeOperations:
         g.add_node("A")
         assert len(g) == 1
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_has_node_false(self, repr: GraphRepr) -> None:
         g: Graph[str] = Graph(repr=repr)
         assert not g.has_node("X")
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_nodes_returns_frozenset(self, repr: GraphRepr) -> None:
         g: Graph[str] = Graph(repr=repr)
         g.add_node("A")
         g.add_node("B")
         assert g.nodes() == frozenset({"A", "B"})
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_remove_node(self, repr: GraphRepr) -> None:
         g: Graph[str] = Graph(repr=repr)
         g.add_edge("A", "B")
@@ -173,20 +211,20 @@ class TestNodeOperations:
         assert not g.has_edge("B", "A")
         assert g.has_node("B")
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_remove_node_missing_raises(self, repr: GraphRepr) -> None:
         g: Graph[str] = Graph(repr=repr)
-        with pytest.raises(KeyError):
+        with _raises(KeyError):
             g.remove_node("X")
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_contains(self, repr: GraphRepr) -> None:
         g: Graph[str] = Graph(repr=repr)
         g.add_node("A")
         assert "A" in g
         assert "B" not in g
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_len(self, repr: GraphRepr) -> None:
         g: Graph[str] = Graph(repr=repr)
         for c in "ABCDE":
@@ -202,7 +240,7 @@ class TestNodeOperations:
 class TestEdgeOperations:
     """add_edge, remove_edge, has_edge, edges, edge_weight."""
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_add_edge_both_directions(self, repr: GraphRepr) -> None:
         """An undirected edge is accessible from both endpoints."""
         g: Graph[str] = Graph(repr=repr)
@@ -210,7 +248,7 @@ class TestEdgeOperations:
         assert g.has_edge("A", "B")
         assert g.has_edge("B", "A")
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_add_edge_creates_nodes(self, repr: GraphRepr) -> None:
         """add_edge implicitly creates missing nodes."""
         g: Graph[str] = Graph(repr=repr)
@@ -218,20 +256,20 @@ class TestEdgeOperations:
         assert g.has_node("A")
         assert g.has_node("B")
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_default_weight_is_one(self, repr: GraphRepr) -> None:
         g: Graph[str] = Graph(repr=repr)
         g.add_edge("A", "B")
         assert g.edge_weight("A", "B") == 1.0
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_update_edge_weight(self, repr: GraphRepr) -> None:
         g: Graph[str] = Graph(repr=repr)
         g.add_edge("A", "B", weight=3.0)
         g.add_edge("A", "B", weight=7.0)  # update
         assert g.edge_weight("A", "B") == 7.0
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_remove_edge(self, repr: GraphRepr) -> None:
         g: Graph[str] = Graph(repr=repr)
         g.add_edge("A", "B")
@@ -242,15 +280,15 @@ class TestEdgeOperations:
         assert g.has_node("A")
         assert g.has_node("B")
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_remove_missing_edge_raises(self, repr: GraphRepr) -> None:
         g: Graph[str] = Graph(repr=repr)
         g.add_node("A")
         g.add_node("B")
-        with pytest.raises(KeyError):
+        with _raises(KeyError):
             g.remove_edge("A", "B")
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_edges_no_duplicates(self, repr: GraphRepr) -> None:
         """Each undirected edge appears exactly once in edges()."""
         g: Graph[str] = Graph(repr=repr)
@@ -258,15 +296,15 @@ class TestEdgeOperations:
         g.add_edge("B", "C", weight=2.0)
         assert len(g.edges()) == 2
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_edge_weight_missing_raises(self, repr: GraphRepr) -> None:
         g: Graph[str] = Graph(repr=repr)
         g.add_node("A")
         g.add_node("B")
-        with pytest.raises(KeyError):
+        with _raises(KeyError):
             g.edge_weight("A", "B")
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_has_edge_false_unknown_node(self, repr: GraphRepr) -> None:
         g: Graph[str] = Graph(repr=repr)
         assert not g.has_edge("X", "Y")
@@ -280,7 +318,7 @@ class TestEdgeOperations:
 class TestPropertyBags:
     """Graph, node, and edge property bags."""
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_graph_properties(self, repr: GraphRepr) -> None:
         g: Graph[str] = Graph(repr=repr)
         g.set_graph_property("name", "city-map")
@@ -290,7 +328,7 @@ class TestPropertyBags:
         g.remove_graph_property("version")
         assert g.graph_properties() == {"name": "city-map"}
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_node_properties_merge_and_copy(self, repr: GraphRepr) -> None:
         g: Graph[str] = Graph(repr=repr)
         g.add_node("A", {"kind": "input"})
@@ -312,7 +350,7 @@ class TestPropertyBags:
             "trainable": False,
         }
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_edge_properties_include_canonical_weight(self, repr: GraphRepr) -> None:
         g: Graph[str] = Graph(repr=repr)
         g.add_edge("A", "B", weight=2.5, properties={"role": "distance"})
@@ -337,29 +375,29 @@ class TestPropertyBags:
             "weight": 7.0,
         }
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_removing_structure_removes_properties(self, repr: GraphRepr) -> None:
         g: Graph[str] = Graph(repr=repr)
         g.add_node("A", {"kind": "input"})
         g.add_edge("A", "B", weight=3, properties={"role": "data"})
 
         g.remove_edge("A", "B")
-        with pytest.raises(KeyError):
+        with _raises(KeyError):
             g.edge_properties("A", "B")
 
         g.add_edge("A", "B", weight=3, properties={"role": "data"})
         g.remove_node("A")
-        with pytest.raises(KeyError):
+        with _raises(KeyError):
             g.node_properties("A")
-        with pytest.raises(KeyError):
+        with _raises(KeyError):
             g.edge_properties("A", "B")
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_weight_property_validation_and_reset(self, repr: GraphRepr) -> None:
         g: Graph[str] = Graph(repr=repr)
         g.add_edge("A", "B", weight=3)
 
-        with pytest.raises(ValueError, match="must be numeric"):
+        with _raises(ValueError, match="must be numeric"):
             g.set_edge_property("A", "B", "weight", True)
 
         g.remove_edge_property("B", "A", "weight")
@@ -375,31 +413,31 @@ class TestPropertyBags:
 class TestNeighborhood:
     """neighbors, neighbors_weighted, degree."""
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_neighbors(self, repr: GraphRepr) -> None:
         g = make_graph(repr)
         assert g.neighbors("Amsterdam") == frozenset({"London", "Berlin", "Brussels"})
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_neighbors_weighted(self, repr: GraphRepr) -> None:
         g = make_graph(repr)
         nw = g.neighbors_weighted("Amsterdam")
         assert nw["London"] == 520.0
         assert nw["Brussels"] == 180.0
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_degree(self, repr: GraphRepr) -> None:
         g = make_graph(repr)
         assert g.degree("Amsterdam") == 3
         assert g.degree("Brussels") == 1
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_neighbors_unknown_raises(self, repr: GraphRepr) -> None:
         g: Graph[str] = Graph(repr=repr)
-        with pytest.raises(KeyError):
+        with _raises(KeyError):
             g.neighbors("X")
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_isolated_node_has_degree_zero(self, repr: GraphRepr) -> None:
         g: Graph[str] = Graph(repr=repr)
         g.add_node("A")
@@ -413,20 +451,20 @@ class TestNeighborhood:
 
 
 class TestBFS:
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_bfs_connected(self, repr: GraphRepr) -> None:
         g = make_path(repr)
         result = bfs(g, "A")
         assert result[0] == "A"
         assert set(result) == {"A", "B", "C"}
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_bfs_single_node(self, repr: GraphRepr) -> None:
         g: Graph[str] = Graph(repr=repr)
         g.add_node("A")
         assert bfs(g, "A") == ["A"]
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_bfs_disconnected_only_reachable(self, repr: GraphRepr) -> None:
         """BFS only visits nodes reachable from start."""
         g: Graph[str] = Graph(repr=repr)
@@ -434,7 +472,7 @@ class TestBFS:
         g.add_node("C")  # isolated
         assert set(bfs(g, "A")) == {"A", "B"}
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_bfs_level_order(self, repr: GraphRepr) -> None:
         """A star graph: centre visited before all leaves."""
         g: Graph[str] = Graph(repr=repr)
@@ -451,25 +489,25 @@ class TestBFS:
 
 
 class TestDFS:
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_dfs_visits_all_reachable(self, repr: GraphRepr) -> None:
         g = make_path(repr)
         assert set(dfs(g, "A")) == {"A", "B", "C"}
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_dfs_single_node(self, repr: GraphRepr) -> None:
         g: Graph[str] = Graph(repr=repr)
         g.add_node("X")
         assert dfs(g, "X") == ["X"]
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_dfs_disconnected_only_reachable(self, repr: GraphRepr) -> None:
         g: Graph[str] = Graph(repr=repr)
         g.add_edge("A", "B")
         g.add_node("C")
         assert set(dfs(g, "A")) == {"A", "B"}
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_dfs_start_is_first(self, repr: GraphRepr) -> None:
         g = make_path(repr)
         assert dfs(g, "A")[0] == "A"
@@ -481,22 +519,22 @@ class TestDFS:
 
 
 class TestIsConnected:
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_connected(self, repr: GraphRepr) -> None:
         assert is_connected(make_graph(repr))
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_disconnected(self, repr: GraphRepr) -> None:
         g: Graph[str] = Graph(repr=repr)
         g.add_edge("A", "B")
         g.add_node("C")
         assert not is_connected(g)
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_empty_graph_is_connected(self, repr: GraphRepr) -> None:
         assert is_connected(Graph(repr=repr))
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_single_node_is_connected(self, repr: GraphRepr) -> None:
         g: Graph[str] = Graph(repr=repr)
         g.add_node("A")
@@ -509,7 +547,7 @@ class TestIsConnected:
 
 
 class TestConnectedComponents:
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_three_components(self, repr: GraphRepr) -> None:
         g: Graph[str] = Graph(repr=repr)
         g.add_edge("A", "B")
@@ -522,12 +560,12 @@ class TestConnectedComponents:
         assert frozenset({"D", "E"}) in comps
         assert frozenset({"F"}) in comps
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_connected_graph_one_component(self, repr: GraphRepr) -> None:
         comps = connected_components(make_graph(repr))
         assert len(comps) == 1
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_empty_graph_no_components(self, repr: GraphRepr) -> None:
         assert connected_components(Graph(repr=repr)) == []
 
@@ -538,25 +576,25 @@ class TestConnectedComponents:
 
 
 class TestHasCycle:
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_triangle_has_cycle(self, repr: GraphRepr) -> None:
         assert has_cycle(make_triangle(repr))
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_path_no_cycle(self, repr: GraphRepr) -> None:
         assert not has_cycle(make_path(repr))
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_empty_graph_no_cycle(self, repr: GraphRepr) -> None:
         assert not has_cycle(Graph(repr=repr))
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_single_node_no_cycle(self, repr: GraphRepr) -> None:
         g: Graph[str] = Graph(repr=repr)
         g.add_node("A")
         assert not has_cycle(g)
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_disconnected_one_component_cyclic(self, repr: GraphRepr) -> None:
         """Cycle in one component; other is acyclic — overall has_cycle is True."""
         g: Graph[str] = Graph(repr=repr)
@@ -566,7 +604,7 @@ class TestHasCycle:
         g.add_edge("D", "E")  # path, no cycle
         assert has_cycle(g)
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_star_no_cycle(self, repr: GraphRepr) -> None:
         """Star graph (centre + leaves) has no cycle."""
         g: Graph[str] = Graph(repr=repr)
@@ -581,7 +619,7 @@ class TestHasCycle:
 
 
 class TestShortestPath:
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_unweighted_path(self, repr: GraphRepr) -> None:
         g: Graph[str] = Graph(repr=repr)
         g.add_edge("A", "B")
@@ -590,7 +628,7 @@ class TestShortestPath:
         path = shortest_path(g, "A", "D")
         assert path == ["A", "B", "C", "D"]
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_weighted_prefers_lower_weight(self, repr: GraphRepr) -> None:
         """Dijkstra picks the cheaper route even if it has more hops."""
         g: Graph[str] = Graph(repr=repr)
@@ -602,33 +640,33 @@ class TestShortestPath:
         path = shortest_path(g, "A", "D")
         assert path == ["A", "C", "D"]
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_same_start_end(self, repr: GraphRepr) -> None:
         g: Graph[str] = Graph(repr=repr)
         g.add_node("A")
         assert shortest_path(g, "A", "A") == ["A"]
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_no_path_returns_empty(self, repr: GraphRepr) -> None:
         g: Graph[str] = Graph(repr=repr)
         g.add_node("A")
         g.add_node("B")
         assert shortest_path(g, "A", "B") == []
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_weighted_city_graph(self, repr: GraphRepr) -> None:
         """The lower-weight London-to-Berlin route goes through Amsterdam."""
         g = make_graph(repr)
         path = shortest_path(g, "London", "Berlin")
         assert path == ["London", "Amsterdam", "Berlin"]
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_direct_edge(self, repr: GraphRepr) -> None:
         g: Graph[str] = Graph(repr=repr)
         g.add_edge("A", "B", weight=5.0)
         assert shortest_path(g, "A", "B") == ["A", "B"]
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_invalid_weights_are_rejected_before_shortcuts_and_search(
         self, repr: GraphRepr
     ) -> None:
@@ -722,37 +760,37 @@ class TestShortestPath:
                 text=True,
                 timeout=5,
             )
-        except subprocess.TimeoutExpired:
-            pytest.fail(
+        except subprocess.TimeoutExpired as exc:
+            raise AssertionError(
                 "shortest_path did not reject an invalid weight within five seconds"
-            )
+            ) from exc
         assert result.returncode == 0, result.stdout + result.stderr
         assert "all invalid-weight cases rejected without mutation" in result.stdout
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_huge_integer_weight_raises_value_error(self, repr: GraphRepr) -> None:
         """Both representations retain huge ints until shortest-path validation."""
         g: Graph[str] = Graph(repr=repr)
         g.add_edge("A", "B", weight=10**400)
-        with pytest.raises(ValueError, match="finite nonnegative"):
+        with _raises(ValueError, match="finite nonnegative"):
             shortest_path(g, "A", "B")
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_valid_missing_endpoint_behavior_is_preserved(
         self, repr: GraphRepr
     ) -> None:
         """Keep the existing BFS and weighted-search missing-node behavior."""
         unit: Graph[str] = Graph(repr=repr)
         unit.add_edge("A", "B", weight=1.0)
-        with pytest.raises(KeyError):
+        with _raises(KeyError):
             shortest_path(unit, "missing", "B")
         assert shortest_path(unit, "A", "missing") == []
 
         weighted: Graph[str] = Graph(repr=repr)
         weighted.add_edge("A", "B", weight=2.0)
-        with pytest.raises(KeyError):
+        with _raises(KeyError):
             shortest_path(weighted, "missing", "B")
-        with pytest.raises(KeyError):
+        with _raises(KeyError):
             shortest_path(weighted, "A", "missing")
 
     def test_zero_weight_edge_remains_valid_in_adjacency_list(self) -> None:
@@ -764,7 +802,7 @@ class TestShortestPath:
 
         assert shortest_path(g, "A", "C") == ["A", "B", "C"]
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_shortest_path_matches_bounded_simple_path_oracle(
         self, repr: GraphRepr
     ) -> None:
@@ -806,13 +844,13 @@ class TestShortestPath:
 
 
 class TestMinimumSpanningTree:
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_mst_has_v_minus_one_edges(self, repr: GraphRepr) -> None:
         g = make_graph(repr)
         mst = minimum_spanning_tree(g)
         assert len(mst) == len(g) - 1
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_mst_covers_all_nodes(self, repr: GraphRepr) -> None:
         g = make_graph(repr)
         mst = minimum_spanning_tree(g)
@@ -822,7 +860,7 @@ class TestMinimumSpanningTree:
             nodes_in_mst.add(v)
         assert nodes_in_mst == set(g.nodes())
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_mst_minimum_weight(self, repr: GraphRepr) -> None:
         """Triangle A—1—B—2—C—4—A: MST uses the two cheapest edges."""
         g: Graph[str] = Graph(repr=repr)
@@ -831,9 +869,9 @@ class TestMinimumSpanningTree:
         g.add_edge("C", "A", weight=4.0)
         mst = minimum_spanning_tree(g)
         total = sum(w for _, _, w in mst)
-        assert total == pytest.approx(3.0)
+        assert total == _approx(3.0)
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_mst_keeps_finite_negative_weight_support(self, repr: GraphRepr) -> None:
         """Kruskal can order finite negative weights without changing storage."""
         g: Graph[str] = Graph(repr=repr)
@@ -846,22 +884,22 @@ class TestMinimumSpanningTree:
         assert sum(weight for _, _, weight in mst) == -6.0
         assert {weight for _, _, weight in mst} == {-4.0, -2.0}
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_mst_empty_graph(self, repr: GraphRepr) -> None:
         assert minimum_spanning_tree(Graph(repr=repr)) == frozenset()
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_mst_single_node(self, repr: GraphRepr) -> None:
         g: Graph[str] = Graph(repr=repr)
         g.add_node("A")
         assert minimum_spanning_tree(g) == frozenset()
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_mst_disconnected_raises(self, repr: GraphRepr) -> None:
         g: Graph[str] = Graph(repr=repr)
         g.add_edge("A", "B")
         g.add_node("C")  # isolated
-        with pytest.raises(ValueError, match="not connected"):
+        with _raises(ValueError, match="not connected"):
             minimum_spanning_tree(g)
 
 
@@ -871,7 +909,7 @@ class TestMinimumSpanningTree:
 
 
 class TestEdgeCases:
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_integer_nodes(self, repr: GraphRepr) -> None:
         g: Graph[int] = Graph(repr=repr)
         g.add_edge(1, 2)
@@ -879,7 +917,7 @@ class TestEdgeCases:
         assert g.has_edge(1, 2)
         assert shortest_path(g, 1, 3) == [1, 2, 3]
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_tuple_nodes(self, repr: GraphRepr) -> None:
         g: Graph[tuple[int, int]] = Graph(repr=repr)
         g.add_edge((0, 0), (0, 1))
@@ -900,7 +938,7 @@ class TestEdgeCases:
         assert is_connected(g)
         assert not has_cycle(g)
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_complete_graph_k4(self, repr: GraphRepr) -> None:
         """K4: 4 nodes, 6 edges — fully connected, has many cycles."""
         g: Graph[str] = Graph(repr=repr)
@@ -914,10 +952,63 @@ class TestEdgeCases:
         mst = minimum_spanning_tree(g)
         assert len(mst) == 3
 
-    @pytest.mark.parametrize("repr", list(GraphRepr))
+    @_parametrize("repr", list(GraphRepr))
     def test_self_loop_not_added_as_neighbour(self, repr: GraphRepr) -> None:
         """A self-loop adds both endpoints; the node is its own neighbour."""
         g: Graph[str] = Graph(repr=repr)
         g.add_edge("A", "A", weight=1.0)
         assert g.has_edge("A", "A")
         assert "A" in g.neighbors("A")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test method to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all graph tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for method_name, member in obj.__dict__.items():
+                if not (method_name.startswith("test_") and callable(member)):
+                    continue
+                param_spec: tuple[str, list[GraphRepr]] | None = getattr(
+                    member, "_param_cases", None
+                )
+                if param_spec is None:
+
+                    def _call(cls: type[Any] = obj, m: str = method_name) -> None:
+                        getattr(cls(), m)()
+
+                    suite.add(f"{obj.__name__}.{method_name}", _wrap(_call))
+                else:
+                    argname, values = param_spec
+                    for value in values:
+
+                        def _call_param(
+                            cls: type[Any] = obj,
+                            m: str = method_name,
+                            key: str = argname,
+                            val: GraphRepr = value,
+                        ) -> None:
+                            getattr(cls(), m)(**{key: val})
+
+                        suite.add(
+                            f"{obj.__name__}.{method_name}.{value.name}",
+                            _wrap(_call_param),
+                        )
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

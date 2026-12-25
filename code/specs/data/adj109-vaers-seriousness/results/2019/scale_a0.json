@@ -1,0 +1,18 @@
+{
+ "arm": "A0",
+ "cited_spans": 3079,
+ "cited_spans_byte_ok": 3079,
+ "cores": 1,
+ "decisions_sha256": "3bf69c378c22ce52eb7c3524dc3ad5e08b9bb14ee2073f9ef4f6592aa421d8ae",
+ "ms_per_report": 0.2058,
+ "outputs": {
+  "insufficient_evidence": 39,
+  "not_serious": 49060,
+  "serious": 1643
+ },
+ "peak_rss_mb": 212.5,
+ "replay_identical": true,
+ "reports": 50742,
+ "reports_per_second": 4859,
+ "seconds": 10.44
+}

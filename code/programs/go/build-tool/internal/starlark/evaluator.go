@@ -113,12 +113,38 @@ func IsStarlarkBuild(content string) bool {
 	return false
 }
 
+// PanicError is a Starlark runtime error, caught from the VM's panic. Value
+// is untrusted: escape it before printing.
+type PanicError struct{ Value string }
+
+func (e *PanicError) Error() string { return "starlark evaluation panicked: " + e.Value }
+
+// panicText reads what the VM panicked with: a string, or a Go runtime error.
+func panicText(value any) string {
+	switch v := value.(type) {
+	case string:
+		return v
+	case error:
+		return v.Error()
+	}
+	return "unprintable panic value"
+}
+
 // EvaluateBuildFile runs the Starlark interpreter on a BUILD file and
 // extracts the declared targets. The pkgDir is used to resolve glob()
 // patterns, and repoRoot is used to resolve load() file paths.
 //
 // Returns an error if the file cannot be read, parsed, or evaluated.
-func EvaluateBuildFile(buildFilePath, pkgDir, repoRoot string) (*BuildResult, error) {
+func EvaluateBuildFile(buildFilePath, pkgDir, repoRoot string) (built *BuildResult, failure error) {
+	// The VM reports a runtime error by panicking, and the message can hold
+	// text from the BUILD file (a missing dict key, say). Unrecovered, Go
+	// would print it raw, where the CI runner reads it as commands.
+	defer func() {
+		if value := recover(); value != nil {
+			built, failure = nil, &PanicError{Value: panicText(value)}
+		}
+	}()
+
 	content, err := os.ReadFile(buildFilePath)
 	if err != nil {
 		return nil, fmt.Errorf("reading BUILD file: %w", err)

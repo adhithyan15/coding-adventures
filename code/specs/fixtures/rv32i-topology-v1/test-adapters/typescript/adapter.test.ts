@@ -5,6 +5,7 @@ import { Core, defaultCoreConfig } from "../../../../../packages/typescript/core
 import { StageCategory, type PipelineConfig } from "../../../../../packages/typescript/cpu-pipeline/src/index.js";
 import { RiscVSimulator } from "../../../../../packages/typescript/riscv-simulator/src/index.js";
 import { RiscVCoreAdapter } from "../../../../../packages/typescript/riscv-core-adapter/src/index.js";
+import { describe, expect, it } from "../../../../../packages/typescript/test-bootstrap/dist/index.js";
 
 interface TopologyStage {
   name: string;

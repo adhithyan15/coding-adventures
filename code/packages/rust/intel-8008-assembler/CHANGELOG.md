@@ -7,6 +7,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **`RET` assembles to `0x3F`** (the unconditional return both Intel 8008
+  oracles decode), no longer to `0x03` which is `RFC` (return if carry clear).
+  ING07 F7 / #21761 (slice I8-06a). `RFC` is unchanged.
+- **`OUT p` accepts only ports 17 and 21** (`0x22`, `0x2A`); any other port is
+  now a typed `AssemblerError`. Previously `p << 1` was emitted for 0..=23, which
+  for 22 of those ports is a different instruction (`OUT 0` = `INR B`, `OUT 1` =
+  `RLC`, `OUT 3` = `MVI B`). ING07 F4 / #21760, Q1. Behaviour change: source that
+  used other ports now fails to assemble (the `ir-to-intel-8008-compiler` backend
+  still emits such `OUT p` text; redesign is slice I8-08e).
+
 ### Added
 
 - Add required_capabilities.json (pure computation).

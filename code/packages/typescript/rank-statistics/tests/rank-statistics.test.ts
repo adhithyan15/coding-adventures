@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { median, medianInterval } from "../src/index.js";
 import { finiteBinary64Campaign, permuted, seededIntegerArray, XorShift32 } from "./campaigns.js";
 import {
@@ -416,8 +416,8 @@ describe("bounded deterministic property campaigns", () => {
   });
 
   describe("the 2,048-array finite-binary64 campaign", () => {
-    // Generate the stream once. Each ordinary `it.each` case below owns one
-    // disjoint contiguous slice, so Vitest's per-test timer applies to a
+    // Generate the stream once. Each ordinary registered `it` case below owns
+    // one disjoint contiguous slice, so the per-test timer applies to a
     // bounded portion without changing the input sequence or oracle work.
     const campaign = finiteBinary64Campaign(0x52414e4b, 2048);
     const slices = [
@@ -431,7 +431,7 @@ describe("bounded deterministic property campaigns", () => {
       [1792, 2048],
     ] as const;
 
-    it.each(slices)("checks finite-binary64 array indices [%i, %i)", (start, end) => {
+    for (const [start, end] of slices) it(`checks finite-binary64 array indices [${start}, ${end})`, { timeout: 20_000 }, () => {
       expect(campaign.arrays).toHaveLength(2048);
       expect(Number.isSafeInteger(campaign.rejectedNonFiniteBitPatterns)).toBe(true);
       expect(end - start).toBe(256);
@@ -452,7 +452,7 @@ describe("bounded deterministic property campaigns", () => {
       expect(medianAssertions).toBe(256);
       expect(intervalAssertions).toBe(256 * 99);
       expect(confidenceOccurrences.slice(1).every((count) => count === 256)).toBe(true);
-    }, 20_000);
+    });
   });
 });
 

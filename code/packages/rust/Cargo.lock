@@ -100,6 +100,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "adj-provenance-graph"
+version = "0.1.0"
+dependencies = [
+ "adjudication-ir",
+ "coding_adventures_bounded_json",
+ "coding_adventures_sha256",
+]
+
+[[package]]
 name = "adjudication-adversarial"
 version = "0.1.1"
 dependencies = [
@@ -114,6 +123,8 @@ dependencies = [
 name = "adjudication-audit-trail"
 version = "0.3.0"
 dependencies = [
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
  "serde",
  "serde_json",
 ]
@@ -697,6 +708,16 @@ name = "audio-device-sink"
 version = "0.1.0"
 dependencies = [
  "coding_adventures_test_bootstrap",
+]
+
+[[package]]
+name = "audio-edit-core"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "pcm-audio",
 ]
 
 [[package]]
@@ -1448,6 +1469,13 @@ dependencies = [
  "gate-netlist-format",
  "hnl-builder",
  "hnl-flat",
+ "hw-proof",
+]
+
+[[package]]
+name = "brick-models"
+version = "0.1.0"
+dependencies = [
  "hw-proof",
 ]
 
@@ -2293,6 +2321,7 @@ name = "chief-of-staff-daemon-keyring"
 version = "0.1.0"
 dependencies = [
  "chief-of-staff-daemon-config",
+ "chief-of-staff-daemon-secret-file",
  "chief-of-staff-host-runtime",
  "chief-of-staff-tool-api",
  "coding_adventures_ed25519",
@@ -2464,12 +2493,15 @@ name = "chief-of-staff-net-fetch"
 version = "0.1.0"
 dependencies = [
  "chief-of-staff-agent-manifest",
+ "chief-of-staff-host-control-protocol",
  "chief-of-staff-tool-api",
+ "coding-adventures-json-serializer",
  "coding-adventures-json-value",
  "coding_adventures_zeroize",
  "http-core",
  "http1",
  "operation-primitives",
+ "serde_json",
  "tls-platform",
 ]
 
@@ -5552,6 +5584,7 @@ version = "0.1.0"
 name = "coding_adventures_vault_sealed_store"
 version = "0.1.0"
 dependencies = [
+ "chief-of-staff-daemon-secret-file",
  "coding_adventures_argon2id",
  "coding_adventures_bounded_json",
  "coding_adventures_chacha20_poly1305",
@@ -5608,7 +5641,7 @@ dependencies = [
 
 [[package]]
 name = "coding_adventures_warrant_grammar"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "coding_adventures_ct_compare",
  "coding_adventures_sha256",
@@ -6525,6 +6558,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "dialogue-quest-vm"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7250,6 +7292,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "game-asset-pack"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "game-breakout"
 version = "0.1.0"
 dependencies = [
@@ -7381,6 +7432,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "game-render-list"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "game-replay-checkpoint"
 version = "0.1.0"
 dependencies = [
@@ -7389,6 +7449,17 @@ dependencies = [
  "coding_adventures_test_bootstrap",
  "game-clock",
  "game-input-frame",
+]
+
+[[package]]
+name = "game-rollback-net"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "game-input-frame",
+ "game-replay-checkpoint",
 ]
 
 [[package]]
@@ -7898,6 +7969,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "hnl-bricks-io"
+version = "0.1.0"
+dependencies = [
+ "gate-netlist-format",
+ "hardware-vm",
+ "hnl-bricks-comb",
+ "hnl-builder",
+]
+
+[[package]]
 name = "hnl-bricks-mem"
 version = "0.1.1"
 dependencies = [
@@ -7926,6 +8007,14 @@ dependencies = [
  "hardware-vm",
  "hnl-bricks-mem",
  "hnl-builder",
+]
+
+[[package]]
+name = "hnl-flat-check"
+version = "0.1.0"
+dependencies = [
+ "gate-netlist-format",
+ "hnl-flat",
 ]
 
 [[package]]
@@ -8848,6 +8937,16 @@ dependencies = [
  "coding-adventures-intel8008-gatelevel",
  "coding-adventures-intel8008-simulator",
  "coding_adventures_sha256",
+ "intel-8008-assembler",
+ "intel8008-encoder",
+]
+
+[[package]]
+name = "ingot8-oracle-ledger"
+version = "0.1.0"
+dependencies = [
+ "coding-adventures-intel8008-gatelevel",
+ "coding-adventures-intel8008-simulator",
  "intel-8008-assembler",
  "intel8008-encoder",
 ]
@@ -9800,6 +9899,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "lighting2d-visibility"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "linux-job-backend-systemd-files"
 version = "0.1.0"
 dependencies = [
@@ -9906,6 +10014,8 @@ name = "logic-core"
 version = "0.2.1"
 dependencies = [
  "bignum-core",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
 ]
 
 [[package]]
@@ -9914,6 +10024,7 @@ version = "0.56.0"
 dependencies = [
  "bignum-core",
  "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
  "logic-core",
 ]
 
@@ -10897,6 +11008,7 @@ dependencies = [
  "directed-graph",
  "grammar-tools",
  "lexer",
+ "moslayout-compiler",
  "parser",
  "serde",
  "serde_json",
@@ -11840,6 +11952,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "particles2d-pool"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "paste"
 version = "1.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -12504,6 +12625,10 @@ dependencies = [
 name = "regex-engine"
 version = "0.6.0"
 dependencies = [
+ "bit-blaster",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "coding_adventures_warrant_ir",
  "regex",
  "serde",
  "serde_json",
@@ -16502,6 +16627,7 @@ dependencies = [
 name = "twig-type-checker"
 version = "0.10.0"
 dependencies = [
+ "coding_adventures_warrant_grammar",
  "grammar-type-checker",
  "lang-refined-types",
  "lang-refinement-protocol",
@@ -16579,6 +16705,16 @@ dependencies = [
 [[package]]
 name = "udp-client"
 version = "0.1.0"
+
+[[package]]
+name = "ui2d-hud-layout"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "game-render-list",
+]
 
 [[package]]
 name = "unescaper"

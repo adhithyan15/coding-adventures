@@ -1,0 +1,15 @@
+-- expect: W0815
+-- row: VER04y 4.3 a required row missing: step
+-- phase: check
+-- message: is missing its `step` row
+warrant t v1 profile machine
+  record S(a: Bits<4>, c: Bool)
+  record I(x: Bits<4>)
+  model s_init(s: S) -> Bool = not s.c
+  model s_step(s: S, e: I) -> S = S(e.x, s.c)
+  model s_inv(s: S) -> Bool = true
+  model s_out(s: S) -> Bits<4> = s.a
+  machine M:
+    state S
+    inputs I
+    init s_init

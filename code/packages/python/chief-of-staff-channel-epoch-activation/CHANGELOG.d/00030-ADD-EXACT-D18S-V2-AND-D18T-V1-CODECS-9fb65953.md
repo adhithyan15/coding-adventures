@@ -1,0 +1,1 @@
+- Add exact D18S v2 and D18T v1 codecs.

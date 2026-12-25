@@ -1,7 +1,23 @@
 -- Generated from the reviewed language source-input registry.
 -- Reviewed package-data projection; tests check the full registry and digest.
-return { digest = "9f9038afc62ae7d5fe3bab86c7ef9967ef61dcb646376f49261519e233beab03", data = {
+return { digest = "18d5d0d34389471f8830e93c6e9008b425e28eef6da3aaf885135c66c264ac25", data = {
   ["languages"] = {
+    {
+      ["case_alias_groups"] = {},
+      ["language"] = "adj",
+      ["package_exact_inputs"] = {},
+      ["recursive_exact_basenames"] = {
+        "adj-lock.json",
+        "adj-package.json",
+      },
+      ["recursive_suffixes"] = {
+        ".adj",
+      },
+      ["root_exact_basenames"] = {},
+      ["root_exact_relative_paths"] = {},
+      ["root_variable_suffixes"] = {},
+      ["scoped_inputs"] = {},
+    },
     {
       ["case_alias_groups"] = {
         {
@@ -1730,6 +1746,7 @@ return { digest = "9f9038afc62ae7d5fe3bab86c7ef9967ef61dcb646376f49261519e233bea
             "data/.build-tool.product.id.json",
             "data/.capability-security.product.id.json",
             "data/.cas.product.id.json",
+            "data/.cas02-object-store.product.id.json",
             "data/.chief-of-staff.product.id.json",
             "data/.cli-builder.product.id.json",
             "data/.closurec.product.id.json",
@@ -1785,6 +1802,7 @@ return { digest = "9f9038afc62ae7d5fe3bab86c7ef9967ef61dcb646376f49261519e233bea
             "data/build-tool.product",
             "data/capability-security.product",
             "data/cas.product",
+            "data/cas02-object-store.product",
             "data/chief-of-staff.product",
             "data/cli-builder.product",
             "data/closurec.product",

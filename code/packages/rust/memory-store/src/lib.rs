@@ -1329,6 +1329,7 @@ fn required_f64(object: &[(String, JsonValue)], field: &str) -> Result<f64, Stor
     match required_value(object, field)? {
         JsonValue::Number(JsonNumber::Float(value)) => Ok(*value),
         JsonValue::Number(JsonNumber::Integer(value)) => Ok(*value as f64),
+        JsonValue::Number(JsonNumber::UInteger(value)) => Ok(*value as f64),
         _ => Err(validation(field, "field must be numeric")),
     }
 }
@@ -1336,6 +1337,7 @@ fn required_f64(object: &[(String, JsonValue)], field: &str) -> Result<f64, Stor
 fn required_u64(object: &[(String, JsonValue)], field: &str) -> Result<u64, StorageError> {
     match required_value(object, field)? {
         JsonValue::Number(JsonNumber::Integer(value)) if *value >= 0 => Ok(*value as u64),
+        JsonValue::Number(JsonNumber::UInteger(value)) => Ok(*value),
         _ => Err(validation(field, "field must be a non-negative integer")),
     }
 }
@@ -1344,6 +1346,7 @@ fn optional_u64(object: &[(String, JsonValue)], field: &str) -> Result<Option<u6
     match required_value(object, field)? {
         JsonValue::Null => Ok(None),
         JsonValue::Number(JsonNumber::Integer(value)) if *value >= 0 => Ok(Some(*value as u64)),
+        JsonValue::Number(JsonNumber::UInteger(value)) => Ok(Some(*value)),
         _ => Err(validation(
             field,
             "field must be null or a non-negative integer",

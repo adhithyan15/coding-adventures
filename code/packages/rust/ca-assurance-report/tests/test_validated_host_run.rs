@@ -415,3 +415,45 @@ fn validate_legacy_host(
     })
     .unwrap()
 }
+
+#[test]
+fn host_snapshot_accepts_the_two_document_shapes_and_nothing_else() {
+    let spec = b"warrant legacy_empty v1\n  model truth() -> Bool = true\n";
+    let source = [b"warrant-src-v1\0".as_slice(), &0u64.to_le_bytes()].concat();
+    let attempt = |path: &str| {
+        let manifest = format!(
+            "{{\"schema\":\"warrant-test-evidence-v1\",\"module\":\"legacy_empty\",\
+\"spec\":{},\"spec_sha256\":\"{}\",\"source_sha256\":\"{}\",\"tests\":[]}}",
+            JsonValue::String(path.into()).to_pretty_string(0),
+            sha256_hex(spec),
+            sha256_hex(&source)
+        );
+        validate_host_snapshot(HostSnapshotInput {
+            package_id: "rust/legacy-empty",
+            expected_spec_path: path,
+            spec_bytes: spec,
+            bindings_bytes: None,
+            source_frame: &source,
+            test_manifest: manifest.as_bytes(),
+            expected: HostSnapshotExpectations::default(),
+        })
+    };
+    for good in [
+        "code/specs/legacy-empty.warrant",
+        "code/specs/contracts/legacy-empty/legacy-empty.warrant",
+    ] {
+        attempt(good).expect(good);
+    }
+    for bad in [
+        "/code/specs/legacy-empty.warrant",
+        "code/specs/../specs/legacy-empty.warrant",
+        "code\\specs\\legacy-empty.warrant",
+        "code/specs/contracts/other/other.warrant",
+        "code/specs/contracts/legacy-empty/other.warrant",
+        "code/specs/contracts/other/legacy-empty.warrant",
+        "code/specs/contracts/legacy-empty.warrant",
+    ] {
+        let e = attempt(bad).expect_err(bad);
+        assert!(e.0.contains("canonical package assembly"), "{bad}: {e}");
+    }
+}

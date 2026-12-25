@@ -1,0 +1,1 @@
+- Timestamp and call-id scalar accessors for replay checkpoints.

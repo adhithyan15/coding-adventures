@@ -510,12 +510,12 @@ impl VaultToolBridge {
                 ),
                 (
                     "expires_at_ms".to_string(),
-                    // `expires_at_ms` is a u64 from the lease layer and JSON
-                    // integers are i64. A value past i64::MAX would be a clock
-                    // roughly 292 million years out, but saturating is still
-                    // cheaper than reasoning about it: an absurd-but-finite
-                    // expiry is better than a wrapped one that reads as the
-                    // distant past.
+                    // `expires_at_ms` is a u64 from the lease layer. A value
+                    // past i64::MAX would be a clock roughly 292 million
+                    // years out; saturating keeps the receipt in the
+                    // universally readable `Integer` arm (an
+                    // absurd-but-finite expiry is better than a wrapped
+                    // one that reads as the distant past).
                     JsonValue::Number(JsonNumber::Integer(
                         i64::try_from(receipt.expires_at_ms).unwrap_or(i64::MAX),
                     )),
@@ -647,19 +647,24 @@ fn required_ttl_ms(arguments: &JsonValue) -> Result<u64, ToolCallError> {
             // `u64::try_from` on an i64 fails exactly for the negatives.
             let ttl_ms =
                 u64::try_from(*value).map_err(|_| validation_error(errors::TTL_NEGATIVE))?;
-            // The lease layer's own ceiling is 90 days, which is far too long
-            // for an agent-issued handle to squat a bounded shared table with.
-            if ttl_ms > MAX_AGENT_LEASE_TTL_MS {
-                return Err(validation_error(errors::TTL_TOO_LONG));
-            }
-            Ok(ttl_ms)
+            check_ttl_ceiling(ttl_ms)
         }
+        Some(JsonValue::Number(JsonNumber::UInteger(value))) => check_ttl_ceiling(*value),
         // A float is a type error rather than something to round. `ttl_ms: 1.5`
         // has no defensible interpretation and the schema declares Integer.
         Some(JsonValue::Number(JsonNumber::Float(_))) => Err(validation_error(errors::TTL_TYPE)),
         Some(JsonValue::Null) | None => Err(validation_error(errors::TTL_REQUIRED)),
         Some(_) => Err(validation_error(errors::TTL_TYPE)),
     }
+}
+
+fn check_ttl_ceiling(ttl_ms: u64) -> Result<u64, ToolCallError> {
+    // The lease layer's own ceiling is 90 days, which is far too long
+    // for an agent-issued handle to squat a bounded shared table with.
+    if ttl_ms > MAX_AGENT_LEASE_TTL_MS {
+        return Err(validation_error(errors::TTL_TOO_LONG));
+    }
+    Ok(ttl_ms)
 }
 
 // ===========================================================================

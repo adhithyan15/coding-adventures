@@ -1,0 +1,1 @@
+- **MEDIUM**: a lease was not bound to a destination. V-S7 adds that binding.

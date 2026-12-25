@@ -251,7 +251,7 @@ pub fn check_plan(plan: &SandboxPlan) -> Result<(), ConfinementError> {
 ///   Direct fs:read   C:\data\in.txt   →  "C:\data\in.txt"
 ///   Direct fs:write  ...                →  Unsupported: no-write-up
 ///   Direct fs:create / delete / list    →  Unsupported: a whole directory
-///   Brokered or LaunchTime rules        →  not a grant; skipped
+///   Brokered, LaunchTime or Ambient     →  not a grant; skipped
 /// ```
 ///
 /// The paths are only syntactically exact here (`capability-os-sandbox`

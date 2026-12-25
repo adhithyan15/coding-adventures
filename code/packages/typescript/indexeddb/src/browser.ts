@@ -1,6 +1,7 @@
 /** Browser-safe CRUD entrypoint with no SQL storage dependency. */
 
 export type {
+  IndexedDBFactory,
   IndexSchema,
   KVStorage,
   StorageConfig,

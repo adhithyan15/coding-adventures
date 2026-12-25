@@ -324,13 +324,14 @@ fails there first. No oracle, assembler or encoder crate was edited.
 
 | Finding | Assembler / encoder | Oracles (the table) |
 |---|---|---|
-| **F7 / #21761** `RET` | the assembler's `RET` is `0x03`; the encoder's `RET` constant is `0x07` | `0x03` is `RFC` (return if carry clear), `0x07` is `RTC` (return if carry **set**); the unconditional return is `0x3F` |
-| **F4 / #21760** `OUT` | `OUT p` is the byte `p << 1`, ports 0..=23 only | only `0x22` (17) and `0x2A` (21) decode as `OUT` with a latch; the other **22** assembler ports become `INR`, `DCR`, rotates, `MVI` or an **undefined** byte (listed in the test); `0x32` (25) and `0x3A` (29) decode but the assembler cannot produce them |
+| **F7 / #21761** `RET` (**fixed by I8-06a**) | was: the assembler's `RET` `0x03`, the encoder's `RET` constant `0x07`. Now both are `0x3F` | `0x03` is `RFC` (return if carry clear), `0x07` is `RTC` (return if carry **set**); the unconditional return is `0x3F` |
+| **F4 / #21760** `OUT` (**fixed by I8-06a**) | was: `OUT p` is the byte `p << 1`, ports 0..=23. Now only `OUT 17` (`0x22`) and `OUT 21` (`0x2A`) assemble; every other port is a typed assembler error | only `0x22` (17) and `0x2A` (21) decode as `OUT` with a latch; the other **22** former assembler ports would be `INR`, `DCR`, rotates, `MVI` or an **undefined** byte; `0x32` (25) and `0x3A` (29) decode but the assembler cannot produce them |
 | **F8** `MOV` | `MOV d,s` is `0x40 \| d<<3 \| s` for all 64 pairs | 37 are `MOV`; the other **27** are 8 conditional jumps, 8 conditional calls, 8 `IN`, and `HLT` (`MOV M,M` = `0x76`), `JMP` (`MOV A,H` = `0x7C`), `CAL` (`MOV A,M` = `0x7E`) |
 | **F9** aliases | one byte per mnemonic | seven conditional-return mnemonics own a second byte (`0x23 0x2B 0x33 0x3B 0x27 0x2F 0x37`), and `HLT` owns `0x76` and `0xFF` (the assembler uses `0xFF`, the encoder `0x76`; both halt) |
 
-Everything else agrees: **182 of the 193 defined rows are reproduced byte for byte by the
-assembler's own mnemonic** (193 less 8 aliases less 3: `RET`, `OUT 25`, `OUT 29`), and the
+Everything else agrees: **183 of the 193 defined rows are reproduced byte for byte by the
+assembler's own mnemonic** (193 less 8 aliases less 2: `OUT 25`, `OUT 29`; before I8-06a it was 182,
+because `RET` was also missing), and the
 encoder's `HLT`, `MVI A`, `JMP` and `CAL` constants and `encode_*` functions agree with the table
 (`encode_jmp` masks to 14 bits, like the oracles).
 

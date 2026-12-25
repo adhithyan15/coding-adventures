@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Changed
+
+- Migrated tests from Vitest (`vitest`, `vitest.config.ts`, jsdom) to `@coding-adventures/test-bootstrap`
+  and Node's native test runner (`--experimental-transform-types`, `--test-coverage-lines=80`, coverage
+  scoped to `src/**`). The test moved to `tests/` so `tsc -b` and the Pages build never type-check it.
+  Tests 6 -> 15; the 6 originals are unchanged and `transpile-core.ts` is covered at 100% lines.
+- The Lattice pipeline moved from `browser-transpiler.ts` into `transpile-core.ts` as
+  `createLatticeTranspiler({ tokensText, grammarText })`, so the grammar text is a parameter.
+  `browser-transpiler.ts` remains the Vite boundary: it imports the `?raw` grammar strings and exports
+  the same `transpileLatticeBrowser`, so the playground code is unchanged.
+- Kept: Vite and `@vitejs/plugin-react` for dev server and bundling. `BUILD` runs `npm test`; added
+  `BUILD_windows`. The deploy workflow is untouched (it only runs `npm install` and `npm run build`).
+
 ### Fixed
 
 - The playground builds again. `src/browser-transpiler.ts` inlined the Lattice

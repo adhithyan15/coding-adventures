@@ -1,0 +1,228 @@
+-- Warrant: logic-core unification (slice 3: unify evidence), v1.
+--
+-- Binds the unify_evidence.rs shims: six scripted case families (ground,
+-- var-bind, var-var, compound, occurs-check, cons-list) resolved through the
+-- real unify entry point and projected to bytes ([ok_flag, binding_count,
+-- (var_id, term_code)...] with bindings in ascending id order and 0xFF for
+-- anything outside the closed alphabet). Every op is total over u64 (codes
+-- select by remainder); None is an in-domain failure carried by the flag
+-- byte, so there is no Result twin and no missing-error fault. Models are
+-- single-line case dispatches (layout phase); claims compare full bytes.
+--
+-- Stated gaps (recorded, not faked): Display policies, to_f64_lossy,
+-- general Exact values, fresh() id allocation, terms deeper than the family
+-- cap, and the unimplemented LP00 get/reify API (see the gap ledger).
+
+warrant logic_core v1
+  -- Section 1: API contract (ops + labels).
+  --
+  -- Outcome bytes: [0x01, count, entries...] on success, [0x00] on
+  -- failure. Term codes: atoms a/b/[] 0x10/0x11/0x12, ints 0..=4
+  -- 0x20+n, string "s" 0x30, vars 0..=2 0x40+i, p/1 0x50, f/2 0x60,
+  -- ./2 0x61, floats 1.0/-0.0/+0.0/NaN 0x70/0x71/0x73/0x72,
+  -- Exact(1) 0x78. The shapes q, p/2, f/1 sit outside the alphabet:
+  -- q and f/1 appear only in failing pairs, and no success binding ever
+  -- holds a non-alphabet term, so none of the three ever reaches a
+  -- projection.
+
+  op ground_bytes(code: Nat) -> Bytes
+  op var_bind_bytes(code: Nat) -> Bytes
+  op var_var_bytes(code: Nat) -> Bytes
+  op compound_bytes(code: Nat) -> Bytes
+  op occurs_bytes(code: Nat) -> Bytes
+  op list_bytes(code: Nat) -> Bytes
+
+  -- Secrecy labels: every parameter is public (case codes carry no
+  -- secrets; the harness needs one labels block per parameterized op).
+  labels ground_bytes:
+    code public
+  labels var_bind_bytes:
+    code public
+  labels var_var_bytes:
+    code public
+  labels compound_bytes:
+    code public
+  labels occurs_bytes:
+    code public
+  labels list_bytes:
+    code public
+
+  -- Section 2: projection table (case -> outcome bytes).
+  --
+  -- Ground (10): equalities succeed bare ([01,00]); every wall fails
+  -- ([00]): a/b, int/float, NaN/NaN (IEEE !=), str/atom, Exact/int.
+  -- -0.0/0.0 succeeds (IEEE ==); Exact(1)/Exact(1) succeeds. Var-bind
+  -- (6): single binds project the one binding; the pre-bound match
+  -- replays it; the pre-bound mismatch fails; same-var succeeds bare.
+  -- Var-var (4): the LEFT variable binds to the right one in both
+  -- orders (not lower-id; the rustdoc line to that effect is fixed in
+  -- this slice); chained and pre-bound cases project both bindings in
+  -- id order. Compound (7): argument pairs thread left to right;
+  -- shared-var conflict, functor mismatch, and arity mismatch fail.
+  -- Occurs (6): direct, nested, deep, and indirect cyclic shapes fail;
+  -- the two negative controls bind. List (6): element binds, length
+  -- mismatch fails, nil and nesting behave.
+
+  -- Section 3: fault registry (negctl must catch each in an /exhaustive/ suite).
+  --
+  -- Byte faults (every op): drop-last-result-byte shortens Ok bytes
+  -- (full-equality claims catch it); flip-result-bit flips the lowest
+  -- bit of the FIRST byte (full-equality claims catch it: flag 0x01
+  -- becomes 0x00 and every success vector changes). Both are
+  -- deterministic positions, so exhaustive suites catch them on every
+  -- in-domain value, not by luck. There is no missing-error fault:
+  -- unification failure is an in-domain outcome (flag byte), not an
+  -- error, so these ops have no Result twin. Faults attach per op (see
+  -- evidence.bindings); every fault below is caught inside the
+  -- /exhaustive/ suites the negative controls filter to.
+
+  -- Section 4: claims (6) + models (6). Refinements are narrow (4..10
+  -- of the Nat 0..=64 generation domain) because case tables are small;
+  -- exhaustive suites determine every arm and sampling is supplementary
+  -- (the IR grid-claim precedent: narrow refinements with full
+  -- exhaustive cover). Remainder selection past the tables is pinned by
+  -- the _huge examples and by Rust saturation unit tests. Models are
+  -- total by construction (trailing else arm) but specified in-domain
+  -- only, like their callers.
+
+  model ground_model(c: Nat) -> Bytes = if c == 0 then b"0100" else if c == 1 then b"00" else if c == 2 then b"0100" else if c == 3 then b"00" else if c == 4 then b"0100" else if c == 5 then b"00" else if c == 6 then b"0100" else if c == 7 then b"00" else if c == 8 then b"00" else b"0100"
+  claim ground_law:
+    forall c: Nat | c <= 9. ground_bytes(c) == ground_model(c)
+
+  model var_bind_model(c: Nat) -> Bytes = if c == 0 then b"01010010" else if c == 1 then b"01010110" else if c == 2 then b"010100604111" else if c == 3 then b"01010010" else if c == 4 then b"00" else b"0100"
+  claim var_bind_law:
+    forall c: Nat | c <= 5. var_bind_bytes(c) == var_bind_model(c)
+
+  model var_var_model(c: Nat) -> Bytes = if c == 0 then b"01010041" else if c == 1 then b"01010140" else if c == 2 then b"010200110111" else b"010200100110"
+  claim var_var_law:
+    forall c: Nat | c <= 3. var_var_bytes(c) == var_var_model(c)
+
+  model compound_model(c: Nat) -> Bytes = if c == 0 then b"010200210122" else if c == 1 then b"01010010" else if c == 2 then b"00" else if c == 3 then b"00" else if c == 4 then b"00" else if c == 5 then b"0100" else b"01010041"
+  claim compound_law:
+    forall c: Nat | c <= 6. compound_bytes(c) == compound_model(c)
+
+  model occurs_model(c: Nat) -> Bytes = if c == 0 then b"00" else if c == 1 then b"00" else if c == 2 then b"00" else if c == 3 then b"00" else if c == 4 then b"010100604110" else b"010100601011"
+  claim occurs_law:
+    forall c: Nat | c <= 5. occurs_bytes(c) == occurs_model(c)
+
+  model list_model(c: Nat) -> Bytes = if c == 0 then b"0100" else if c == 1 then b"01010010" else if c == 2 then b"00" else if c == 3 then b"010200100111" else if c == 4 then b"0100" else b"01010010"
+  claim list_law:
+    forall c: Nat | c <= 5. list_bytes(c) == list_model(c)
+
+  -- Section 5: invariants (I1-I6, machine-checked via the claims above).
+  -- I1 (ground equalities/walls): see ground_law. I2 (single binds):
+  -- see var_bind_law. I3 (var-var order): see var_var_law. I4
+  -- (compound threading): see compound_law. I5 (occurs refusals): see
+  -- occurs_law. I6 (cons lists): see list_law.
+
+  -- Section 6: gap ledger (stated non-goals, each with its cover story).
+  -- G1 Display policies: out of scope (unit tests in lib.rs pin every
+  -- Display arm, including the Exact superset law). G2 to_f64_lossy:
+  -- out of scope (one-line match, no claim). G3 general Exact: only
+  -- Exact(1) is cased (equality is BigDecimal's, covered by its own
+  -- crate). G4 fresh(): id allocation is history-dependent and cannot
+  -- be a pure op (shims use explicit ids; lib.rs pins distinctness).
+  -- G5 deep terms: families cap depth at 6 (Rust recursion has no
+  -- guard, so depth is a construction constant, never a quantified
+  -- domain). G6 LP00 get/reify: unimplemented in the Rust port
+  -- (nothing to bind yet). G7 remainder regime: codes past the tables
+  -- select by remainder (_huge examples + Rust saturation tests).
+
+  -- Section 7: coverage map (claim -> suites -> what the evidence shows).
+  -- Each law: exh over Nat (0..=64 filtered to its table, every arm
+  -- determined) + fuzz/property over the same refinement (thin but
+  -- non-vacuous: 4..10 admitted of 65) + exact-byte examples per case.
+  -- Negctl: flip and drop faults caught by full-equality comparison in
+  -- /exhaustive/ (every success vector changes under either fault; the
+  -- flag byte flips 0x01 to 0x00).
+
+  example ground_0:
+    ground_bytes(0) == b"0100"
+  example ground_1:
+    ground_bytes(1) == b"00"
+  example ground_2:
+    ground_bytes(2) == b"0100"
+  example ground_3:
+    ground_bytes(3) == b"00"
+  example ground_4:
+    ground_bytes(4) == b"0100"
+  example ground_5:
+    ground_bytes(5) == b"00"
+  example ground_6:
+    ground_bytes(6) == b"0100"
+  example ground_7:
+    ground_bytes(7) == b"00"
+  example ground_8:
+    ground_bytes(8) == b"00"
+  example ground_9:
+    ground_bytes(9) == b"0100"
+  example ground_huge:
+    ground_bytes(1000000) == b"0100"
+  example var_bind_0:
+    var_bind_bytes(0) == b"01010010"
+  example var_bind_1:
+    var_bind_bytes(1) == b"01010110"
+  example var_bind_2:
+    var_bind_bytes(2) == b"010100604111"
+  example var_bind_3:
+    var_bind_bytes(3) == b"01010010"
+  example var_bind_4:
+    var_bind_bytes(4) == b"00"
+  example var_bind_5:
+    var_bind_bytes(5) == b"0100"
+  example var_bind_huge:
+    var_bind_bytes(1000000) == b"00"
+  example var_var_0:
+    var_var_bytes(0) == b"01010041"
+  example var_var_1:
+    var_var_bytes(1) == b"01010140"
+  example var_var_2:
+    var_var_bytes(2) == b"010200110111"
+  example var_var_3:
+    var_var_bytes(3) == b"010200100110"
+  example var_var_huge:
+    var_var_bytes(1000000) == b"01010041"
+  example compound_0:
+    compound_bytes(0) == b"010200210122"
+  example compound_1:
+    compound_bytes(1) == b"01010010"
+  example compound_2:
+    compound_bytes(2) == b"00"
+  example compound_3:
+    compound_bytes(3) == b"00"
+  example compound_4:
+    compound_bytes(4) == b"00"
+  example compound_5:
+    compound_bytes(5) == b"0100"
+  example compound_6:
+    compound_bytes(6) == b"01010041"
+  example compound_huge:
+    compound_bytes(1000000) == b"01010010"
+  example occurs_0:
+    occurs_bytes(0) == b"00"
+  example occurs_1:
+    occurs_bytes(1) == b"00"
+  example occurs_2:
+    occurs_bytes(2) == b"00"
+  example occurs_3:
+    occurs_bytes(3) == b"00"
+  example occurs_4:
+    occurs_bytes(4) == b"010100604110"
+  example occurs_5:
+    occurs_bytes(5) == b"010100601011"
+  example occurs_huge:
+    occurs_bytes(1000000) == b"010100604110"
+  example list_0:
+    list_bytes(0) == b"0100"
+  example list_1:
+    list_bytes(1) == b"01010010"
+  example list_2:
+    list_bytes(2) == b"00"
+  example list_3:
+    list_bytes(3) == b"010200100111"
+  example list_4:
+    list_bytes(4) == b"0100"
+  example list_5:
+    list_bytes(5) == b"01010010"
+  example list_huge:
+    list_bytes(1000000) == b"0100"

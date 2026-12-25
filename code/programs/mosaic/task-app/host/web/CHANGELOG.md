@@ -4,6 +4,27 @@ All notable changes to the `task-app-web` host are documented here.
 
 ## [0.1.0] - Unreleased
 
+### Security
+
+- **Security:** the lockfile resolves `vite` 8.3.8 (was 8.3.4), clearing
+  GHSA-p4f5-76q4-ffq7 (critical: remote code execution through a dev server
+  exposed to the network). `rolldown` moves 1.2.14 to 1.2.18 with it.
+  Development dependency only; `package.json` is unchanged.
+
+### Fixed — jsdom 31 clears GHSA-wp8c-jm64-5g84
+
+The test dependency moves from jsdom `^25.0.0` to `^31.1.0`, so the lockfile
+resolves `parse5` 8.1.1 instead of the vulnerable 7.3.0. Test-only; the shipped
+bundle is unchanged.
+
+### Changed — IndexedDB factory injected at the boundary
+
+- `openWorkspaceStorage` in `src/persistence.ts` now passes `globalThis.indexedDB` as the second argument to
+  `IndexedDBStorage`, which takes its IndexedDB factory by injection instead of
+  reading the global (Vitest-exit wave 41). Behaviour is unchanged: when the
+  factory is missing, `open()` still rejects and the app falls back to
+  `MemoryStorage`.
+
 ### Fixed — every typed name is trimmed as task-mosaic-app trims it (6e2b)
 
 Every place a typed name or label was trimmed with `.trim()` now uses
