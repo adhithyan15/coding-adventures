@@ -128,7 +128,7 @@ non-writable, non-configurable descriptors.
 | Tests | `window.matchMedia = fake` | `TypeError` at run time; JS2 where the CI-S16 check runs |
 | Libraries, including `dom-env` | `globalThis.document = doc` | `TypeError` under `--dom`; JS2 where the CI-S16 check runs. `dom-env` returns values and never installs them |
 | Any later redefinition, the preload's own included | a second `defineProperties` | the preload throws if a DOM exists; descriptors are non-configurable |
-| A second exempted file | another preload in another package | the pinned path, where `check-realm` or the CI-S16 check runs |
+| A second exempted file | another preload in another package | `check-realm` rejects a second `runner-realm` entry. An unlisted preload elsewhere is only a JS2 finding, caught only by the full check, which is disabled until #21974 |
 | Widening the one exempted file | a new global, a second statement | the pinned content hash, where `check-realm` runs |
 | Loading the preload as a module | `import "@coding-adventures/test-bootstrap/dom"` | JS4 (below), where `check-realm` runs |
 | Writing through an object | `window.navigator.clipboard = x` | the object is frozen ([BR05 §7.2](BR05-react-testing-dom.md#72-mechanism)); JS2 does not see it |
@@ -180,13 +180,17 @@ negative-control test:
    `node --import` in a BUILD file or `package.json` is not a JavaScript string
    and is not matched.
 7. Tests: the exempted shape passes; each of these fails: the same statement
-   at another path, a changed byte in the preload, a second statement, a
-   second `runner-realm` entry, a cap of 2, a `runner-realm` entry for another
-   key under `--base-ref`, a changed key when the base has one, a `::JS4`
-   allowlist key, and a JS4 import written each way.
+   at another path (a full-check test, run only once #21974 is resolved), a
+   changed byte in the preload, a second statement, a second `runner-realm`
+   entry, a cap of 2, a `runner-realm` entry for another key under
+   `--base-ref`, a changed key when the base has one, a `::JS4` allowlist
+   key, and a JS4 import written each way.
 8. `.github/CODEOWNERS` names the preload and `monkey_patch_policy.py`
    (added with this spec), so that changing the exemption or its gate asks for
    the owner's review where the branch ruleset requires code-owner review.
+   `.github/workflows/ci.yml`, which could drop the `check-realm` step, is not
+   code-owned; code-owner review is effective only if the branch ruleset
+   requires it, and neither point has been verified.
 9. `.gitattributes` pins the preload to `eol=lf` (added with this spec), so the
    content hash is the same on every checkout.
 

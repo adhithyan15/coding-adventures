@@ -549,6 +549,7 @@ right. This is to the best of our abilities and is reported that way, never as
    suites (§10).
 
 Every slice ships its CWE emulation tests (§8.1) with its code.
+
 9. `ui-components`, `logic-gates-visualizer`, `arithmetic-visualizer`,
    `eniac-visualizer`.
 10. forme, store, journal, todo and the rest; then remove jsdom (Testing
