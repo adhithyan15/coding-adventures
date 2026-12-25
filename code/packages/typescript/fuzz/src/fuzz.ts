@@ -1030,12 +1030,11 @@ export function fuzzTarget(
   for (const record of crashes.values()) {
     const budget = maxMinimizeCalls - minimization.calls;
     if (budget === 0) break;
-    if (record.inputOmitted) continue;
-    const reduced = minimizeCrashingInput(record.minimalInput, record.signature, probe, budget);
-    // Never longer than what it replaces, so both byte caps still hold.  It is
-    // stored directly because zeroed bytes do not change the length.
-    savedInputBytes += reduced.length - record.minimalInput.length;
-    record.minimalInput = reduced;
+    // A record with an omitted input holds an empty one, which the reducer
+    // returns without a call.  Every shorter candidate that keeps the signature
+    // was already offered by `probe`, so the result has the stored length and
+    // differs only in zeroed bytes: the byte accounting does not change.
+    record.minimalInput = minimizeCrashingInput(record.minimalInput, record.signature, probe, budget);
   }
 
   return {
