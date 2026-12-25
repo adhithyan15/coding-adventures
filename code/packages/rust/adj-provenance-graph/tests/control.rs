@@ -202,3 +202,49 @@ fn the_control_executable_refuses_facts_and_marks_its_output() {
         );
     }
 }
+
+/// Golden output of the control executable's own text, written against the
+/// hand-rolled argument parser and unchanged by the move to `cli-builder`: the
+/// warning comes first on every run, even a help or usage one, and the refusal
+/// comes after the command line is checked but before any file is opened.
+#[cfg(feature = "control-skip-v5")]
+#[test]
+fn golden_control_warning_and_refusals() {
+    use std::process::Command;
+
+    const WARNING: &str =
+        "pgraph: WARNING: built with control-skip-v5, a test-only build that skips check V5\n";
+    const USAGE: &str = "usage:
+  pgraph verify  --schema S --doc D --graph G
+  pgraph canon   --schema S --doc D --graph G
+  pgraph lower   --schema S --doc D --graph G --atom A
+  pgraph compare --schema S --doc D --graph G --atom A
+  pgraph batch   --schema S   (JSON lines on stdin)
+";
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_pgraph"))
+            .args(args)
+            .output()
+            .unwrap();
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    assert_eq!(
+        run(&["--help"]),
+        (Some(0), USAGE.to_string(), WARNING.to_string())
+    );
+    assert_eq!(run(&[]), (Some(2), USAGE.to_string(), WARNING.to_string()));
+    for (command, atom) in [("canon", false), ("lower", true), ("compare", true)] {
+        let mut args = vec![command, "--schema", "nope", "--doc", "d", "--graph", "g"];
+        if atom {
+            args.extend(["--atom", "c0"]);
+        }
+        let refusal = format!(
+            "{WARNING}pgraph: {command} is refused in the control-skip-v5 build (it skips V5)\n{USAGE}"
+        );
+        assert_eq!(run(&args), (Some(2), String::new(), refusal));
+    }
+}

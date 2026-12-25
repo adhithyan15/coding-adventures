@@ -278,3 +278,355 @@ fn batch_lines() {
     let out = pgraph(&["batch", "--schema", &s], format!("{good}\n").as_bytes());
     assert_eq!(out.status.code(), Some(0));
 }
+
+// ---------------------------------------------------------------------------
+// Golden tests: every byte of stdout, stderr and the exit status.
+//
+// These were written against the hand-rolled argument parser, before `pgraph`
+// moved to `cli-builder`, and passed there unchanged. They are what proves the
+// move changed no behaviour. The child runs inside the fixture directory, so
+// every path in a message is the short relative one given here.
+// ---------------------------------------------------------------------------
+
+const USAGE: &str = "usage:
+  pgraph verify  --schema S --doc D --graph G
+  pgraph canon   --schema S --doc D --graph G
+  pgraph lower   --schema S --doc D --graph G --atom A
+  pgraph compare --schema S --doc D --graph G --atom A
+  pgraph batch   --schema S   (JSON lines on stdin)
+";
+
+/// `(exit status, stdout, stderr)` of `pgraph args` run in the fixture dir.
+fn golden(f: &Files, args: &[&str], stdin: &[u8]) -> (Option<i32>, String, String) {
+    let mut child = Command::new(PGRAPH)
+        .args(args)
+        .current_dir(&f.dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // A usage error exits without reading stdin, so a broken pipe is fine.
+    let _ = child.stdin.take().unwrap().write_all(stdin);
+    let out = child.wait_with_output().unwrap();
+    (out.status.code(), text(&out.stdout), text(&out.stderr))
+}
+
+/// What a usage or I/O error prints: nothing on stdout, exit status 2.
+fn refused(message: &str) -> (Option<i32>, String, String) {
+    (
+        Some(2),
+        String::new(),
+        format!("pgraph: {message}\n{USAGE}"),
+    )
+}
+
+fn ok(stdout: &str) -> (Option<i32>, String, String) {
+    (Some(0), stdout.to_string(), String::new())
+}
+
+/// The operating system's own text for opening a path that is not there.
+fn missing(path: &str) -> String {
+    format!("{path}: {}", std::fs::File::open(path).unwrap_err())
+}
+
+fn golden_files(name: &str) -> Files {
+    let f = Files::new(name);
+    f.write("s", SCHEMA.as_bytes());
+    f.write("d", DOC);
+    f.write("g", graph().as_bytes());
+    f.write(
+        "bad",
+        graph().replace("troponin_test", "myocarditis").as_bytes(),
+    );
+    f
+}
+
+const BASE: [&str; 6] = ["--schema", "s", "--doc", "d", "--graph", "g"];
+
+fn with(command: &'static str, tail: &[&'static str]) -> Vec<&'static str> {
+    [&[command][..], &BASE, tail].concat()
+}
+
+#[test]
+fn golden_help_and_no_arguments() {
+    let f = golden_files("golden-help");
+    assert_eq!(
+        golden(&f, &[], b""),
+        (Some(2), USAGE.to_string(), String::new())
+    );
+    assert_eq!(golden(&f, &["--help"], b""), ok(USAGE));
+    // `--help` counts only as the first argument, and hides what follows it.
+    assert_eq!(golden(&f, &["--help", "bogus"], b""), ok(USAGE));
+}
+
+#[test]
+fn golden_verify() {
+    let f = golden_files("golden-verify");
+    let report = "{\"ok\":true,\"failures\":[],\"digest\":\"16d0000343be930c8db622df88735326fe43a8216e5374c7745e3c6681a4d498\",\"unaccounted\":7}\n";
+    assert_eq!(golden(&f, &with("verify", &[]), b""), ok(report));
+    // Flag order is free.
+    assert_eq!(
+        golden(
+            &f,
+            &["verify", "--graph", "g", "--doc", "d", "--schema", "s"],
+            b""
+        ),
+        ok(report)
+    );
+}
+
+const BAD_REPORT: &str = "{\"ok\":false,\"failures\":[{\"code\":\"V5\",\"message\":\"node n2: type \\\"myocarditis\\\" is not in cli's Fact vocabulary\"},{\"code\":\"V5\",\"message\":\"edge e4: result_of is not allowed from result_value to myocarditis\"}],\"digest\":null,\"unaccounted\":7}\n";
+
+#[test]
+fn golden_failing_graph() {
+    let f = golden_files("golden-bad");
+    let bad = |command: &'static str, tail: &[&'static str]| {
+        let mut args = vec![command, "--schema", "s", "--doc", "d", "--graph", "bad"];
+        args.extend_from_slice(tail);
+        golden(&f, &args, b"")
+    };
+    assert_eq!(
+        bad("verify", &[]),
+        (Some(1), BAD_REPORT.to_string(), String::new())
+    );
+    let on_stderr = (Some(1), String::new(), BAD_REPORT.to_string());
+    assert_eq!(bad("canon", &[]), on_stderr);
+    assert_eq!(bad("lower", &["--atom", "c0"]), on_stderr);
+    assert_eq!(bad("compare", &["--atom", "c0"]), on_stderr);
+}
+
+#[test]
+fn golden_canon_lower_compare() {
+    let f = golden_files("golden-ok");
+    assert_eq!(golden(&f, &with("canon", &[]), b""), ok(&graph()));
+    let facts = "relate node(c3, n0, document, affirmed, present, structural)
+relate node(c3, n2, troponin_test, affirmed, present, extracted)
+relate node(c3, n1, sentence, affirmed, present, structural)
+relate node(c3, n3, result_value, affirmed, present, extracted)
+relate value(c3, n3, quantity(0.05, ng_per_ml))
+relate node(c3, n4, reference_limit, affirmed, present, extracted)
+relate value(c3, n4, quantity(0.04, ng_per_ml))
+relate edge(c3, e0, contains, n0, n1, structural)
+relate edge(c3, e1, contains, n1, n2, structural)
+relate edge(c3, e2, contains, n1, n3, structural)
+relate edge(c3, e3, contains, n1, n4, structural)
+relate edge(c3, e4, result_of, n3, n2, extracted)
+relate edge(c3, e5, limit_of, n4, n3, extracted)
+";
+    assert_eq!(
+        golden(&f, &with("lower", &["--atom", "c3"]), b""),
+        ok(facts)
+    );
+    assert_eq!(
+        golden(&f, &with("compare", &["--atom", "c3"]), b""),
+        ok("relate cmp(c3, n3, n4, gt)\n")
+    );
+    for command in ["lower", "compare"] {
+        for atom in ["C3", ""] {
+            assert_eq!(
+                golden(&f, &with(command, &["--atom", atom]), b""),
+                refused(&format!(
+                    "document atom \"{atom}\" is not a lowercase Adj-Lang atom"
+                ))
+            );
+        }
+    }
+}
+
+#[test]
+fn golden_usage_errors() {
+    let f = golden_files("golden-usage");
+    // In the order the parser decides them: each argument after the command,
+    // then --schema, then the command's name, then --doc/--graph, then --atom.
+    let cases: &[(&[&str], &str)] = &[
+        // Anything in first place is the command, so these lack --schema.
+        (&[""], "--schema is required"),
+        (&["-h"], "--schema is required"),
+        (&["help"], "--schema is required"),
+        (&["--version"], "--schema is required"),
+        (&["bogus"], "--schema is required"),
+        (&["verify"], "--schema is required"),
+        (&["batch"], "--schema is required"),
+        (&["--schema", "s"], "unknown argument \"s\""),
+        (&["--schema", "s", "verify"], "unknown argument \"s\""),
+        // Only the four long flags, each followed by its value.
+        (&["verify", "--help"], "unknown argument \"--help\""),
+        (&["verify", "-h"], "unknown argument \"-h\""),
+        (&["verify", "--version"], "unknown argument \"--version\""),
+        (&["verify", "--"], "unknown argument \"--\""),
+        (&["verify", "-"], "unknown argument \"-\""),
+        (&["verify", ""], "unknown argument \"\""),
+        (&["verify", "s"], "unknown argument \"s\""),
+        (&["verify", "--schema=s"], "unknown argument \"--schema=s\""),
+        (&["verify", "--sche", "s"], "unknown argument \"--sche\""),
+        (
+            &["verify", "--colour", "red"],
+            "unknown argument \"--colour\"",
+        ),
+        (&["bogus", "--colour"], "unknown argument \"--colour\""),
+        (&["verify", "a\"b\n"], "unknown argument \"a\\\"b\\n\""),
+        (&["verify", "--schema"], "--schema needs a value"),
+        (&["verify", "--doc"], "--doc needs a value"),
+        (&["verify", "--graph"], "--graph needs a value"),
+        (&["verify", "--atom"], "--atom needs a value"),
+        (
+            &["verify", "--schema", "s", "--schema"],
+            "--schema needs a value",
+        ),
+        (
+            &["verify", "--schema", "s", "--schema", "t"],
+            "--schema given twice",
+        ),
+        (
+            &["verify", "--atom", "a", "--atom", "a"],
+            "--atom given twice",
+        ),
+        (&["bogus", "--schema", "s"], "unknown command \"bogus\""),
+        (
+            &["--help-me", "--schema", "s"],
+            "unknown command \"--help-me\"",
+        ),
+        (
+            &["verify", "--schema", "s"],
+            "verify takes --doc and --graph",
+        ),
+        (
+            &["canon", "--schema", "s", "--doc", "d"],
+            "canon takes --doc and --graph",
+        ),
+        (
+            &["lower", "--schema", "s", "--graph", "g"],
+            "lower takes --doc and --graph",
+        ),
+        (
+            &["compare", "--schema", "s", "--atom", "a"],
+            "compare takes --doc and --graph",
+        ),
+        (
+            &["batch", "--schema", "s", "--doc", "d"],
+            "batch takes neither --doc nor --graph",
+        ),
+        (
+            &["batch", "--schema", "s", "--graph", "g", "--atom", "a"],
+            "batch takes neither --doc nor --graph",
+        ),
+        (
+            &["batch", "--schema", "s", "--atom", "a"],
+            "batch does not take --atom",
+        ),
+        (
+            &[
+                "verify", "--schema", "s", "--doc", "d", "--graph", "g", "--atom", "c",
+            ],
+            "verify does not take --atom",
+        ),
+        (
+            &[
+                "canon", "--schema", "s", "--doc", "d", "--graph", "g", "--atom", "c",
+            ],
+            "canon does not take --atom",
+        ),
+        (
+            &["lower", "--schema", "s", "--doc", "d", "--graph", "g"],
+            "lower requires --atom",
+        ),
+        (
+            &["compare", "--schema", "s", "--doc", "d", "--graph", "g"],
+            "compare requires --atom",
+        ),
+    ];
+    for (args, message) in cases {
+        assert_eq!(golden(&f, args, b""), refused(message), "{args:?}");
+    }
+}
+
+#[test]
+fn golden_io_errors_and_values_taken_verbatim() {
+    let f = golden_files("golden-io");
+    // A flag's value is the next argument whatever it looks like, so each of
+    // these is opened as a file name.
+    for value in [
+        "nope", "--doc", "--help", "-h", "--", "-", "-d", "a=b", "=", "",
+    ] {
+        assert_eq!(
+            golden(
+                &f,
+                &["verify", "--schema", value, "--doc", "d", "--graph", "g"],
+                b""
+            ),
+            refused(&missing(value)),
+            "{value:?}"
+        );
+    }
+    for command in ["verify", "canon"] {
+        for args in [
+            [command, "--schema", "s", "--doc", "nope", "--graph", "g"],
+            [command, "--schema", "s", "--doc", "d", "--graph", "nope"],
+        ] {
+            assert_eq!(golden(&f, &args, b""), refused(&missing("nope")));
+        }
+    }
+    assert_eq!(
+        golden(&f, &["batch", "--schema", "nope"], b""),
+        refused(&missing("nope"))
+    );
+    assert_eq!(
+        golden(
+            &f,
+            &["verify", "--schema", "d", "--doc", "d", "--graph", "g"],
+            b""
+        ),
+        refused("schema: schema file: not JSON (UnexpectedToken)")
+    );
+}
+
+#[test]
+fn golden_batch() {
+    let f = golden_files("golden-batch");
+    let batch = |stdin: &[u8]| golden(&f, &["batch", "--schema", "s"], stdin);
+    assert_eq!(batch(b""), ok(""));
+    let not_an_object = "{\"error\":\"the line is not a JSON object\"}\n";
+    assert_eq!(
+        batch(b"not json\n\n{}\n"),
+        (
+            Some(1),
+            format!(
+                "{not_an_object}{not_an_object}{{\"error\":\"doc_hex and atom are required\"}}\n"
+            ),
+            String::new()
+        )
+    );
+    // One byte past the 64 MiB line cap, then an ordinary line: the long one
+    // is answered and skipped, and reading goes on.
+    let mut long = vec![b'x'; (64 << 20) + 1];
+    long.extend_from_slice(b"\n{}\n");
+    assert_eq!(
+        batch(&long),
+        (
+            Some(1),
+            "{\"error\":\"the line is longer than 67108864 bytes\"}\n{\"error\":\"doc_hex and atom are required\"}\n"
+                .to_string(),
+            String::new()
+        )
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn golden_arguments_that_are_not_utf8() {
+    use std::os::unix::ffi::OsStrExt;
+    let bad = std::ffi::OsStr::from_bytes(b"\xff");
+    for args in [
+        vec![bad],
+        vec![std::ffi::OsStr::new("--help"), bad], // checked before --help
+    ] {
+        let out = Command::new(PGRAPH).args(&args).output().unwrap();
+        assert_eq!(out.status.code(), Some(2));
+        assert_eq!(text(&out.stdout), "");
+        assert_eq!(
+            text(&out.stderr),
+            format!("pgraph: arguments must be UTF-8\n{USAGE}")
+        );
+    }
+}
