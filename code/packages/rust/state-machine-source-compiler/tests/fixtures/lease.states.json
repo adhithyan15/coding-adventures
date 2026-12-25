@@ -1,0 +1,23 @@
+{
+  "format": "state-machine/v1",
+  "name": "lease",
+  "kind": "transducer",
+  "profile": "control/v1",
+  "initial": "ready",
+  "alphabet": ["ack", "claim", "expire"],
+  "guards": [{"id": "attempts_left"}, {"id": "token_is_current"}],
+  "states": [
+    {"id": "acked", "final": true},
+    {"id": "dead-lettered", "final": true},
+    {"id": "leased"},
+    {"id": "ready", "initial": true}
+  ],
+  "transitions": [
+    {"from": "leased", "on": "ack", "to": "acked", "guard": "token_is_current"},
+    {"from": "leased", "on": "ack", "to": "leased", "actions": ["report_stale"]},
+    {"from": "leased", "on": "expire", "to": "ready", "guard": "attempts_left", "actions": ["requeue"]},
+    {"from": "leased", "on": "expire", "to": "dead-lettered", "actions": ["dead_letter", "report_stale"]},
+    {"from": "ready", "on": "claim", "to": "leased", "actions": ["issue_token"]}
+  ],
+  "refusals": [{"from": "ready", "on": "ack"}, {"from": "ready", "on": "expire"}, {"from": "leased", "on": "claim"}, {"from": "acked", "on": "ack"}, {"from": "acked", "on": "claim"}, {"from": "acked", "on": "expire"}, {"from": "dead-lettered", "on": "ack"}, {"from": "dead-lettered", "on": "claim"}, {"from": "dead-lettered", "on": "expire"}]
+}
