@@ -443,6 +443,8 @@ function walk(a: unknown, e: unknown, subset: boolean, state: Walk): boolean {
 
   if (!isObject(a) || !isObject(e)) {
     if (matcher !== undefined) return matcher.asymmetricMatch(other, state);
+    // The same value needs no encoding, which is by far the common case.
+    if (Object.is(a, e)) return true;
     // An object never equals a primitive or a function; do not encode it.
     return !isObject(a) && !isObject(e) && valuesEqual(toValue(a), toValue(e));
   }
