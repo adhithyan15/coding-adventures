@@ -72,7 +72,7 @@ main runs."
 | G02 | Drift is caught by **one** reconciliation job (#22957) that runs only on pushes to `main` and on `workflow_dispatch`. It runs the same scripts, reports on a tracking issue, and never blocks a PR. |
 | G03 | The per-package BUILD tests of a changed package are unaffected. No repo-wide or cross-column campaign is wired into a BUILD file. |
 | G04 | A negative control runs in the same script as the check it controls, so it runs locally and in the main-only job. A script also tests that the job's step which invokes it is present and not commented out. |
-| G05 | Existing every-PR checks are left as they are. Changing one needs an owner decision. |
+| G05 | Existing heavy, repo-wide every-PR checks move to the same pattern: a local script plus the main-only job. The owner confirmed this on 2026-12-25 for `lang_matrix` (#22957). Per-package BUILD tests stay as they are. |
 
 In this spec, a check that "fails" fails its local script and the main-only job. A missing or skipped
 run is reported as not run, never as passed.
