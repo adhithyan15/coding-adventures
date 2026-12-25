@@ -34,7 +34,7 @@ cd package/test && GATES=yes PDK_ROOT=... make   # gate-level, needs the hardene
 | `src/tt_um_ingot4.v` | top module: pin map (PF46 7.3), `uio_oe = 8'b0111_1111`, reset synchronizer | fixed template in `src/wrapper.rs` |
 | `info.yaml` | yaml_version 6, 24 pins, `tiles: "1x1"` (provisional), `clock_hz: 1000` | `src/files.rs` |
 | `docs/info.md` | how it works, pins, how to run, evidence words, owner actions | `src/files.rs` |
-| `LICENSE` | MIT; copyright holder is `OWNER-TODO` | `src/files.rs` |
+| `LICENSE` | MIT; `Copyright (c) 2026 Adhithya Rajasekaran` | `src/files.rs` |
 | `test/tb.v` | the Verilog-2001 testbench; writes `results.xml` | `src/tb.rs` |
 | `test/<G1..U1>.hex`, `.exp` | program image (one byte per line) and expected final state | the golden corpus |
 | `test/Makefile` | `make` (RTL), `GATES=yes make`, `make clean` | `src/files.rs` |
@@ -125,9 +125,11 @@ Verilog text, the synchronizer or the board. Nothing here is "proved".
 * **ROM condition** (`gate.rom.latency-zero`, still open): the board's microcontroller must put the byte for
   `uo_out` on `ui_in` before the next rising edge, so the chip runs at a slow clock. The testbench ROM is
   combinational, so it satisfies the condition by construction; a real board is untested.
-* Owner placeholders (`grep -r OWNER-TODO package`): `author` and `discord` in `info.yaml`, the copyright holder in
-  `LICENSE`, a unique `tt_um_` name (rename the module, `top_module`, `source_files` and the file together), the real
-  `tiles` and `clock_hz`. No person's name is in the package.
+* Owner values filled in: `author` is "Adhithya Rajasekaran" and `discord` is `""` (the owner has no Discord
+  account; the template allows it to be empty) in `info.yaml`; `LICENSE` stays MIT with that name as copyright
+  holder. The name appears in those two files only.
+* Still open (`grep -r OWNER-TODO package`): a unique `tt_um_` name (rename the module, `top_module`,
+  `source_files` and the file together), the real `tiles`, and confirming the ROM condition (`clock_hz`).
 * Copying `package/` over a fresh template leaves three template files to delete: `src/project.v`, `test/test.py` and
   `test/requirements.txt`.
 * Watch the escaped net names (`#` and `@` in the flattened core): untested through hardening and the gate-level netlist.

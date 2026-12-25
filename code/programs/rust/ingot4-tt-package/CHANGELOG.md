@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Changed: the owner's author, Discord and copyright values
+
+- `info.yaml` now has `author: "Adhithya Rajasekaran"` and `discord: ""` (the owner has no Discord account; the
+  Tiny Tapeout template allows an empty value). `LICENSE` stays MIT and reads
+  `Copyright (c) 2026 Adhithya Rajasekaran`. `package/` is regenerated.
+- Tests assert these values, that no `OWNER-TODO` remains for the three fields, and that the name appears in no
+  other file of the package. The ROM condition, the tile size and the `top_module` name remain `OWNER-TODO`.
+
 ### Added: the Tiny Tapeout package for Ingot-4 (issue #21022, PF46 section 14)
 
 - `gen` writes `package/`, laid out like the root of a Tiny Tapeout project repository: `info.yaml`

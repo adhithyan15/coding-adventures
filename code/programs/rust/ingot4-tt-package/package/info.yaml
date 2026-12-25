@@ -4,8 +4,8 @@ yaml_version: 6
 
 project:
   title: "Ingot-4: a 4-bit CPU built from gate-level netlists"
-  author: "OWNER-TODO: author name"
-  discord: "OWNER-TODO: discord handle (may be empty)"
+  author: "Adhithya Rajasekaran"
+  discord: ""
   description: "A 4-bit CPU in the Intel 4004 subset that Nib compiles to, built from gate-level netlists. The program ROM is external: the chip outputs the program counter and reads the instruction byte."
   language: "Verilog"
   # Slow on purpose: the board's microcontroller must read uo_out and present

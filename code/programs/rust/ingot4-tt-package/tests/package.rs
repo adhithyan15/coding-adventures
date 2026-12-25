@@ -148,16 +148,35 @@ fn info_yaml_is_version_6_with_all_24_pins_and_existing_sources() {
     }
 }
 
+/// The owner's name is in `info.yaml` and `LICENSE` and nowhere else.
 #[test]
-fn no_person_is_named_and_the_owner_fields_are_placeholders() {
+fn the_owner_is_named_only_as_author_and_copyright_holder() {
     for (n, b) in package(&default_golden()).unwrap() {
         let t = String::from_utf8(b).unwrap();
         assert!(!t.contains("@users.noreply"), "{n}");
-        assert!(!t.to_lowercase().contains("adhithya"), "{n}");
+        if n != "info.yaml" && n != "LICENSE" {
+            assert!(!t.to_lowercase().contains("adhithya"), "{n}");
+        }
     }
-    assert!(text("info.yaml").contains("OWNER-TODO: author name"));
-    assert!(text("LICENSE").contains("OWNER-TODO"));
+    let y = text("info.yaml");
+    assert!(y.contains("\n  author: \"Adhithya Rajasekaran\"\n"));
+    assert!(y.contains("\n  discord: \"\"\n"));
     assert!(text("LICENSE").starts_with("MIT License"));
+    assert!(text("LICENSE").contains("\nCopyright (c) 2026 Adhithya Rajasekaran\n"));
+}
+
+#[test]
+fn no_placeholder_remains_for_author_discord_or_copyright_holder() {
+    let y = text("info.yaml");
+    for field in ["author:", "discord:"] {
+        let lines: Vec<_> = y
+            .lines()
+            .filter(|l| l.trim_start().starts_with(field))
+            .collect();
+        assert_eq!(lines.len(), 1, "{field}");
+        assert!(!lines[0].contains("OWNER-TODO"), "{field}");
+    }
+    assert!(!text("LICENSE").contains("OWNER-TODO"));
 }
 
 /// The gate-level action installs cocotb when `test/requirements.txt` exists

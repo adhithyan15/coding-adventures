@@ -7,7 +7,7 @@
 //! ```text
 //!   package/
 //!   ├── info.yaml                   title, pins, clock, tiles (provisional), sources
-//!   ├── LICENSE                     MIT (copyright holder: OWNER-TODO)
+//!   ├── LICENSE                     MIT (copyright holder: the owner)
 //!   ├── docs/info.md                how it works, pin table, how to run, evidence words
 //!   ├── src/
 //!   │   ├── ingot4_top_w8.v         the core, written by hnl-verilog (== the committed golden)
