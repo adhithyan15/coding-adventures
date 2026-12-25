@@ -235,3 +235,28 @@ fn control_flow_alignment_and_every_malformed_family_are_atomic() {
         assert_eq!(cpu.get_state(), before, "raw {raw:08x}");
     }
 }
+
+/// ARM ARM "ADD (immediate)" / "ORR (immediate)": register 31 names SP, not
+/// XZR, except as the destination of a flag-setting form. The functional
+/// simulator and this gate model both had it wrong, so lockstep could not see
+/// it (LANG109 NJ21); the expected values here are written out.
+#[test]
+fn register_31_in_immediate_forms_is_sp() {
+    let words = [
+        enc::add_sub_immediate(1, 1, 0, 32, 0, 31, 31), // sub sp, sp, #32
+        enc::add_sub_immediate(1, 0, 0, 8, 0, 31, 3),   // add x3, sp, #8
+        enc::add_sub_immediate(1, 1, 1, 8, 0, 31, 31),  // cmp sp, #8
+        enc::logical_immediate(1, 1, 1, 0, 3, 3, 31),   // orr sp, x3, #0xf
+    ];
+    let mut cpu = AArch64GateLevel::new();
+    cpu.load_checked(&enc::program(&words)).unwrap();
+    cpu.set_stack_pointer(0x1000);
+    for _ in 0..3 {
+        cpu.step_checked().unwrap();
+    }
+    assert_eq!(cpu.read_register(3), Ok(0x1000 - 32 + 8));
+    assert_eq!(cpu.stack_pointer(), 0x1000 - 32);
+    assert_eq!(cpu.nzcv(), 0b0010);
+    cpu.step_checked().unwrap();
+    assert_eq!(cpu.stack_pointer(), (0x1000 - 32 + 8) | 0xF);
+}

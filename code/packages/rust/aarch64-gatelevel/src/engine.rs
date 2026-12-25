@@ -563,7 +563,13 @@ impl WorkingCpu {
             let subtract = bits(raw, 30, 30) != 0;
             let set_flags = bits(raw, 29, 29) != 0;
             let immediate = u64::from(bits(raw, 21, 10)) << (12 * bits(raw, 22, 22));
-            let rn = read_gpr(&before, bits(raw, 9, 5) as usize, sf);
+            // Register 31 is SP here, except as the ADDS/SUBS destination.
+            let source = bits(raw, 9, 5) as usize;
+            let rn = if source == XZR {
+                before.sp & width_mask(sf)
+            } else {
+                read_gpr(&before, source, sf)
+            };
             let result = if set_flags {
                 let (result, flags) = arithmetic_flags(rn, immediate, sf, subtract);
                 self.state.nzcv = flags;
@@ -573,7 +579,12 @@ impl WorkingCpu {
             } else {
                 gate_add(rn, immediate) & width_mask(sf)
             };
-            write_gpr(&mut self.state, bits(raw, 4, 0) as usize, result, sf);
+            let destination = bits(raw, 4, 0) as usize;
+            if destination == XZR && !set_flags {
+                self.state.sp = result;
+            } else {
+                write_gpr(&mut self.state, destination, result, sf);
+            }
             mnemonic = match (subtract, set_flags) {
                 (false, false) => "add",
                 (false, true) => "adds",
@@ -625,7 +636,13 @@ impl WorkingCpu {
             if opcode == 3 {
                 self.state.nzcv = logical_flags(result, sf);
             }
-            write_gpr(&mut self.state, bits(raw, 4, 0) as usize, result, sf);
+            // AND/ORR/EOR (immediate) write `<Xd|SP>`; ANDS writes XZR.
+            let destination = bits(raw, 4, 0) as usize;
+            if destination == XZR && opcode != 3 {
+                self.state.sp = result;
+            } else {
+                write_gpr(&mut self.state, destination, result, sf);
+            }
             mnemonic = ["and", "orr", "eor", "ands"][opcode as usize];
         } else if bits(raw, 29, 27) == 0b111 && bits(raw, 26, 26) == 0 && bits(raw, 25, 24) == 0b01
         {

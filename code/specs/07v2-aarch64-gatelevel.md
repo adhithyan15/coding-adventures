@@ -11,6 +11,10 @@ The model does not reproduce analog timing, a physical pipeline, caches,
 floating point or SIMD, privileged state, an MMU, interrupts, package pins, or
 transistor placement.
 
+Register 31 is SP in ADD/SUB and AND/ORR/EOR (immediate), and XZR as the
+destination of the flag-setting forms, as in Spec 07v. This model implements the
+07v teaching profile only, not its native profile.
+
 ## Persistent topology
 
 The machine contains exactly **526,469 D flip-flops**:
