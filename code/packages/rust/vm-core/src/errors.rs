@@ -17,6 +17,7 @@
 //!   │                            — the call stack's register files outgrew the VM budget
 //!   ├── InvalidModule { errors } — the module failed a load-time IIR check
 //!   │                            (the LANG83 string ceiling, #18800)
+//!   ├── Collection(GcError)  — a collection ran out of working memory
 //!   └── Custom(String)           — for type_assert and other domain errors
 //! ```
 
@@ -114,8 +115,20 @@ pub enum VMError {
         /// Every violation, as `interpreter-ir` words it.
         errors: Vec<String>,
     },
+    /// A garbage collection could not get the working memory it needed.
+    ///
+    /// The collector freed, moved and rewrote nothing before reporting it, so
+    /// the VM's heap is still valid: a later `execute` on the same `VMCore`
+    /// collects normally once memory is available.
+    Collection(gc_core::GcError),
     /// A custom error raised by language-specific opcode handlers.
     Custom(String),
+}
+
+impl From<gc_core::GcError> for VMError {
+    fn from(error: gc_core::GcError) -> Self {
+        VMError::Collection(error)
+    }
 }
 
 impl fmt::Display for VMError {
@@ -161,6 +174,7 @@ impl fmt::Display for VMError {
             VMError::InvalidModule { errors } => {
                 write!(f, "invalid IIR module: {}", errors.join("; "))
             }
+            VMError::Collection(error) => write!(f, "{error}"),
             VMError::Custom(msg) => write!(f, "{msg}"),
         }
     }

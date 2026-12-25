@@ -1803,8 +1803,18 @@ fn push_heap_ref_roots(values: &mut [Value], roots: &mut Vec<usize>) {
 /// No conservative stack scan, unlike the native-AOT `gc-core-capi` path: an
 /// interpreter already knows exactly where every reference lives, so there
 /// is nothing to scan conservatively.
-fn build_roots(ctx: &mut DispatchCtx) -> Vec<usize> {
+///
+/// The list is sized before it is filled: count the references, reserve that
+/// many through the heap (so running out of memory is a typed
+/// [`VMError::Collection`], not an abort), then push.
+fn build_roots(ctx: &mut DispatchCtx) -> Result<Vec<usize>, VMError> {
+    let is_ref = |v: &&Value| matches!(v, Value::HeapRef(_));
+    let count = ctx.frames.iter().flat_map(|f| f.registers.iter()).filter(is_ref).count()
+        + ctx.globals.values().filter(is_ref).count()
+        + ctx.memory.values().filter(is_ref).count()
+        + ctx.arrays.iter().flatten().filter(is_ref).count();
     let mut roots: Vec<usize> = Vec::new();
+    ctx.heap.reserve_roots(&mut roots, count)?;
     for frame in ctx.frames.iter_mut() {
         push_heap_ref_roots(&mut frame.registers, &mut roots);
     }
@@ -1817,24 +1827,25 @@ fn build_roots(ctx: &mut DispatchCtx) -> Vec<usize> {
     for arr in ctx.arrays.iter_mut() {
         push_heap_ref_roots(arr, &mut roots);
     }
-    roots
+    Ok(roots)
 }
 
 /// Run one **non-moving** `collect_mixed` cycle on `ctx.heap`, unconditionally,
 /// rooted at [`build_roots`]. The explicit-request path (`gc_collect`); see
 /// [`run_safepoint`] for the paced, possibly-compacting alternative.
-fn collect_now(ctx: &mut DispatchCtx) {
-    let roots = build_roots(ctx);
+fn collect_now(ctx: &mut DispatchCtx) -> Result<(), VMError> {
+    let roots = build_roots(ctx)?;
     // SAFETY: every collected address is the interior field of a live
     // Value::HeapRef owned by frames/globals/memory/arrays, all reachable
     // through `ctx` for the duration of this call, so they stay valid and
     // exclusively-writable across the collection.
-    let stats = unsafe { ctx.heap.collect_mixed(&roots, &[]) };
+    let stats = unsafe { ctx.heap.collect_mixed(&roots, &[]) }?;
     // Keep gc_object_count (the aggregate-cap input for handle_gc_alloc)
     // accurate: a relocated survivor under a future compacting collect is
     // not `freed`, so it correctly stays counted; only genuinely-dead
     // objects decrement it.
     *ctx.gc_object_count = ctx.gc_object_count.saturating_sub(stats.freed);
+    Ok(())
 }
 
 /// Collect on `ctx.heap` only if its threshold says a collection is due —
@@ -1869,11 +1880,11 @@ fn collect_now(ctx: &mut DispatchCtx) {
 /// `collect_minor_compacting` shares that same root-rewrite mechanism (the
 /// moving-minor analogue), and `collect_minor_mixed` never relocates, so no
 /// rewrite applies there either.
-fn run_safepoint(ctx: &mut DispatchCtx) {
+fn run_safepoint(ctx: &mut DispatchCtx) -> Result<(), VMError> {
     if !ctx.heap.should_collect() {
-        return;
+        return Ok(());
     }
-    let roots = build_roots(ctx);
+    let roots = build_roots(ctx)?;
     // SAFETY: same argument as `collect_now` — every address is the interior
     // field of a live Value::HeapRef reachable through `ctx` for the
     // duration of this call.
@@ -1889,16 +1900,17 @@ fn run_safepoint(ctx: &mut DispatchCtx) {
         } else {
             ctx.heap.collect_mixed(&roots, &[])
         }
-    };
+    }?;
     // See collect_now's identical comment: only genuinely-dead objects
     // decrement the aggregate-cap counter; a compacted survivor stays counted.
     *ctx.gc_object_count = ctx.gc_object_count.saturating_sub(stats.freed);
+    Ok(())
 }
 
 /// `safepoint` (no operands, no dest) — a **paced** collection point: only
 /// collects if `ctx.heap` is over threshold. See [`run_safepoint`].
 fn handle_safepoint(ctx: &mut DispatchCtx, _instr: &IIRInstr) -> Result<Option<Value>, VMError> {
-    run_safepoint(ctx);
+    run_safepoint(ctx)?;
     Ok(None)
 }
 
@@ -1910,7 +1922,7 @@ fn handle_safepoint(ctx: &mut DispatchCtx, _instr: &IIRInstr) -> Result<Option<V
 /// guaranteed collection point calls this instead of allocating enough
 /// garbage to cross the threshold incidentally.
 fn handle_gc_collect(ctx: &mut DispatchCtx, _instr: &IIRInstr) -> Result<Option<Value>, VMError> {
-    collect_now(ctx);
+    collect_now(ctx)?;
     Ok(None)
 }
 
@@ -2654,7 +2666,7 @@ pub(crate) fn run_dispatch_loop(
         // heap unbounded. `run_safepoint` itself no-ops unless `ctx.heap` is over
         // threshold, so this is a cheap counter check on every other tick.
         if ctx.metrics_instrs.is_multiple_of(AUTO_SAFEPOINT_INTERVAL) {
-            run_safepoint(ctx);
+            run_safepoint(ctx)?;
         }
 
         // Enforce per-execution instruction budget (sandbox / untrusted-IIR mode).
