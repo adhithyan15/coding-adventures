@@ -5,7 +5,7 @@ import {
   parseManifest,
   signManifest,
 } from "@coding-adventures/forme-manifest";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   preparePluginInstallSnapshot,
   type PluginPackageFile,

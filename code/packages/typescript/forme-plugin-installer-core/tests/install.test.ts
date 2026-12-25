@@ -1,7 +1,7 @@
 import { chmod, mkdtemp, mkdir, readFile, readdir, realpath, stat, symlink, writeFile, link } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   PluginInstallError,
   installPreparedPlugin,

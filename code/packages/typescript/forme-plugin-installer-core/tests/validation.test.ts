@@ -1,6 +1,6 @@
 import { generateKeypair } from "@coding-adventures/ed25519";
 import { canonicalManifestToml, parseManifest, signManifest } from "@coding-adventures/forme-manifest";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   installPreparedPlugin,
   preparePluginInstallSnapshot,

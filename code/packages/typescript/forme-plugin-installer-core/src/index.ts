@@ -301,7 +301,7 @@ export async function installPreparedPlugin(
     try {
       await materializePreparedSnapshot(stage, prepared, options.signal);
       const staged = await inspectTree(stage.path, prepared, stage, options.signal, "STAGING_FAILED");
-      /* v8 ignore next -- only an out-of-band mutation can alter the private stage between write and verification */
+      /* node:coverage ignore next */ // -- only an out-of-band mutation can alter the private stage between write and verification
       if (!staged.matches) throw new PluginInstallError("STAGING_FAILED", "staged files did not match the prepared snapshot");
       await requireOwnedDirectory(stage, "STAGING_FAILED");
     } catch (cause) {
@@ -366,7 +366,7 @@ export async function installPreparedPlugin(
     }
     try { await removeOwnedDirectory(lock, "CLEANUP_FAILED"); } catch (cause) { cleanupError ??= cause; }
     if (cleanupError !== undefined) {
-      /* v8 ignore next -- requires an injected cleanup failure concurrent with another primary failure */
+      /* node:coverage ignore next */ // -- requires an injected cleanup failure concurrent with another primary failure
       if (primaryFailure !== undefined) attachSecondary(primaryFailure, cleanupError);
       else throw cleanupError;
     }
@@ -398,7 +398,7 @@ async function requireSafeRoot(
 ): Promise<OwnedDirectory> {
   try {
     const lexicalRoot = resolve(rootPath);
-    /* v8 ignore next -- prepared snapshots derive destinationPath directly from this root */
+    /* node:coverage ignore next 3 */ // -- prepared snapshots derive destinationPath directly from this root
     if (dirname(resolve(destinationPath)) !== lexicalRoot) {
       throw new Error("destination path is not an immediate child of the install root");
     }
@@ -407,7 +407,7 @@ async function requireSafeRoot(
     const canonicalRoot = await realpath(lexicalRoot);
     if (canonicalRoot !== lexicalRoot) throw new Error("install root must use its canonical path");
     const canonicalInfo = await lstat(canonicalRoot, { bigint: true });
-    /* v8 ignore next -- concurrent ancestor replacement race, guarded fail-closed */
+    /* node:coverage ignore next */ // -- concurrent ancestor replacement race, guarded fail-closed
     if (!sameIdentity(identity(info), identity(canonicalInfo))) throw new Error("install root changed during resolution");
     if (typeof process.getuid === "function" && canonicalInfo.uid !== BigInt(process.getuid())) {
       throw new Error("install root is not owned by the current host user");
@@ -415,7 +415,7 @@ async function requireSafeRoot(
     if (isSharedWritable(canonicalInfo)) {
       throw new Error("install root must not be writable by group or other users");
     }
-    /* v8 ignore next 4 -- exercised by BUILD_windows; Windows has no trustworthy POSIX mode bits */
+    /* node:coverage ignore next 4 */ // -- exercised by BUILD_windows; Windows has no trustworthy POSIX mode bits
     if (process.platform === "win32" &&
         (verifyWindowsAcl === undefined || !await verifyWindowsAcl(canonicalRoot, "install-root"))) {
       throw new Error("install root ACL was not verified as private to the current host user");
@@ -429,11 +429,11 @@ async function requireSafeRoot(
 async function requireRootStable(root: OwnedDirectory): Promise<void> {
   try {
     const info = await lstat(root.path, { bigint: true });
-    /* v8 ignore next -- concurrent install-root replacement race, guarded fail-closed */
+    /* node:coverage ignore next 3 */ // -- concurrent install-root replacement race, guarded fail-closed
     if (!info.isDirectory() || info.isSymbolicLink() || !sameIdentity(root.identity, identity(info))) {
       throw new Error("install root identity changed during installation");
     }
-    /* v8 ignore next -- concurrent canonical-path replacement race, guarded fail-closed */
+    /* node:coverage ignore next */ // -- concurrent canonical-path replacement race, guarded fail-closed
     if (await realpath(root.path) !== root.path) throw new Error("install root canonical path changed");
   } catch (cause) {
     throw new PluginInstallError("ROOT_UNSAFE", message(cause), cause);
@@ -447,7 +447,7 @@ async function acquireLock(root: OwnedDirectory, path: string): Promise<OwnedDir
     return await ownedDirectory(path, "TARGET_BUSY", root);
   } catch (cause) {
     if (isErrno(cause, "EEXIST")) throw new PluginInstallError("TARGET_BUSY", "another installer holds the plugin lock", cause);
-    /* v8 ignore next -- only a concurrent lock-path replacement can make ownedDirectory fail here */
+    /* node:coverage ignore next */ // -- only a concurrent lock-path replacement can make ownedDirectory fail here
     if (cause instanceof PluginInstallError) throw cause;
     throw new PluginInstallError("TARGET_BUSY", message(cause), cause);
   }
@@ -460,7 +460,7 @@ async function createOwnedDirectory(parent: OwnedDirectory, prefix: string): Pro
       await mkdir(path, { mode: 0o700 });
       return await ownedDirectory(path, "STAGING_FAILED", parent);
     } catch (cause) {
-      /* v8 ignore next -- a cryptographic random-name collision is operationally unreachable */
+      /* node:coverage ignore next */ // -- a cryptographic random-name collision is operationally unreachable
       if (isErrno(cause, "EEXIST")) continue;
       throw cause;
     }
@@ -470,7 +470,7 @@ async function createOwnedDirectory(parent: OwnedDirectory, prefix: string): Pro
 
 async function ownedDirectory(path: string, code: PluginInstallErrorCode, expectedParent?: OwnedDirectory): Promise<OwnedDirectory> {
   const info = await lstat(path, { bigint: true });
-  /* v8 ignore next -- mkdir just created this private path; only an out-of-band replacement can violate it */
+  /* node:coverage ignore next 5 */ // -- mkdir just created this private path; only an out-of-band replacement can violate it
   if (info.isSymbolicLink() || !info.isDirectory() ||
       (expectedParent !== undefined &&
        (info.uid !== expectedParent.ownerUid || info.dev !== expectedParent.identity.dev))) {
@@ -482,7 +482,7 @@ async function ownedDirectory(path: string, code: PluginInstallErrorCode, expect
 async function requireOwnedDirectory(directory: OwnedDirectory, code: PluginInstallErrorCode): Promise<void> {
   try {
     const info = await lstat(directory.path, { bigint: true });
-    /* v8 ignore next -- concurrent replacement of a private transaction directory */
+    /* node:coverage ignore next 3 */ // -- concurrent replacement of a private transaction directory
     if (!info.isDirectory() || info.isSymbolicLink() || !sameIdentity(directory.identity, identity(info))) {
       throw new Error(`${directory.path} changed identity`);
     }
@@ -505,7 +505,7 @@ async function materializePreparedSnapshot(
       for (let cursor = parent; cursor !== "."; cursor = dirname(cursor)) madeDirectories.add(cursor);
     }
     const path = join(stage.path, file.path);
-    /* v8 ignore next -- fallback is only used on platforms without O_NOFOLLOW */
+    /* node:coverage ignore next */ // -- fallback is only used on platforms without O_NOFOLLOW
     const noFollow = "O_NOFOLLOW" in fsConstants ? fsConstants.O_NOFOLLOW : 0;
     const handle = await open(path, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | noFollow, 0o600);
     try {
@@ -530,7 +530,7 @@ async function inspectExistingTree(
     rootInfo = await lstat(targetPath, { bigint: true });
   } catch (cause) {
     if (isErrno(cause, "ENOENT")) return undefined;
-    /* v8 ignore next -- requires an injected metadata failure after the cooperative lock is held */
+    /* node:coverage ignore next */ // -- requires an injected metadata failure after the cooperative lock is held
     throw new PluginInstallError("TARGET_UNSAFE", message(cause), cause);
   }
   if (rootInfo.isSymbolicLink() || !rootInfo.isDirectory() ||
@@ -540,7 +540,7 @@ async function inspectExistingTree(
   if (isSharedWritable(rootInfo)) {
     throw new PluginInstallError("TARGET_UNSAFE", "existing plugin target is writable by group or other users");
   }
-  /* v8 ignore next 4 -- exercised by BUILD_windows after a target exists */
+  /* node:coverage ignore next 4 */ // -- exercised by BUILD_windows after a target exists
   if (process.platform === "win32" &&
       (verifyWindowsAcl === undefined || !await verifyWindowsAcl(targetPath, "existing-target-tree"))) {
     throw new PluginInstallError("TARGET_UNSAFE", "existing plugin target ACL was not verified as private");
@@ -609,7 +609,7 @@ async function inspectTree(
     if (seen.size !== expected.size || [...expected.keys()].some(path => !seen.has(path))) matches = false;
     const finalRoot = await lstat(rootPath, { bigint: true });
     const rootIdentity = knownIdentity ?? identity(finalRoot);
-    /* v8 ignore next -- concurrent target-root replacement during the bounded scan */
+    /* node:coverage ignore next 4 */ // -- concurrent target-root replacement during the bounded scan
     if (!finalRoot.isDirectory() || finalRoot.isSymbolicLink() || finalRoot.uid !== owner.ownerUid ||
         finalRoot.dev !== owner.identity.dev || !sameIdentity(rootIdentity, identity(finalRoot))) {
       throw new Error("installed tree root changed during inspection");
@@ -622,18 +622,18 @@ async function inspectTree(
 }
 
 async function regularFileEquals(path: string, before: BigIntStats, expected: Uint8Array): Promise<boolean> {
-  /* v8 ignore next -- fallback is only used on platforms without O_NOFOLLOW */
+  /* node:coverage ignore next */ // -- fallback is only used on platforms without O_NOFOLLOW
   const noFollow = "O_NOFOLLOW" in fsConstants ? fsConstants.O_NOFOLLOW : 0;
   const handle = await open(path, fsConstants.O_RDONLY | noFollow);
   try {
     const opened = await handle.stat({ bigint: true });
-    /* v8 ignore next -- concurrent replacement between lstat and no-follow open */
+    /* node:coverage ignore next 3 */ // -- concurrent replacement between lstat and no-follow open
     if (!opened.isFile() || opened.nlink !== 1n || !sameIdentity(identity(before), identity(opened))) {
       throw new Error(`${path} changed during open`);
     }
     const bytes = await handle.readFile();
     const after = await handle.stat({ bigint: true });
-    /* v8 ignore next -- concurrent mutation during a single bounded file read */
+    /* node:coverage ignore next 4 */ // -- concurrent mutation during a single bounded file read
     if (!sameIdentity(identity(opened), identity(after)) || opened.size !== after.size ||
         opened.mtimeNs !== after.mtimeNs || opened.ctimeNs !== after.ctimeNs) {
       throw new Error(`${path} changed during read`);
@@ -674,19 +674,19 @@ function isErrno(error: unknown, code: string): boolean {
 }
 
 function message(error: unknown): string {
-  /* v8 ignore next -- Node filesystem APIs and all internal callers throw Error instances */
+  /* node:coverage ignore next */ // -- Node filesystem APIs and all internal callers throw Error instances
   return error instanceof Error ? error.message : String(error);
 }
 
 function privateFilesFor(prepared: PreparedPluginInstall): readonly PluginPackageFile[] {
   const files = PREPARED_FILES.get(prepared);
-  /* v8 ignore next -- the WeakMap is populated atomically with the WeakSet membership */
+  /* node:coverage ignore next */ // -- the WeakMap is populated atomically with the WeakSet membership
   if (files === undefined) throw new PluginInstallError("INVALID_SNAPSHOT", "prepared snapshot bytes are unavailable");
   return files;
 }
 
 function attachSecondary(primary: unknown, secondary: unknown): void {
-  /* v8 ignore next -- only filesystem cleanup failure injection reaches this diagnostic path */
+  /* node:coverage ignore next */ // -- only filesystem cleanup failure injection reaches this diagnostic path
   if (!(primary instanceof Error)) return;
   const record = primary as Error & { secondaryErrors?: unknown[] };
   record.secondaryErrors = [...(record.secondaryErrors ?? []), secondary];
@@ -812,7 +812,7 @@ function resolveCapability(entry: CapabilityEntry, environment: TemplateEnv): Ca
     ? `${entry.realm}:${entry.scope}:${entry.detail}`
     : `${entry.realm}:${entry.scope}`;
   const resolved = resolveCapabilityTemplate(template, environment);
-  /* v8 ignore next -- manifest validation plus reversible path encoding guarantees parseability */
+  /* node:coverage ignore next */ // -- manifest validation plus reversible path encoding guarantees parseability
   if (!tryParseCapability(resolved)) throw new TypeError(`manifest declares invalid capability ${JSON.stringify(resolved)}`);
   return resolved;
 }
@@ -852,6 +852,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function compareText(left: string, right: string): number {
-  /* v8 ignore next -- duplicate package paths are rejected before sorting */
+  /* node:coverage ignore next */ // -- duplicate package paths are rejected before sorting
   return left < right ? -1 : left > right ? 1 : 0;
 }
