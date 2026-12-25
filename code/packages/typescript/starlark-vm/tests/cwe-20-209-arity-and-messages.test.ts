@@ -11,7 +11,7 @@
 import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { VMError, VMTypeError } from "@coding-adventures/virtual-machine";
 
-import { Op, createStarlarkVM } from "../src/index.js";
+import { Op, StarlarkFunction, createStarlarkVM } from "../src/index.js";
 
 /** Run instructions over a constant pool and return the finished VM. */
 function run(
@@ -242,13 +242,9 @@ describe("CWE-20: MAKE_FUNCTION accepts only compiled code", () => {
   }
 
   it("CWE-20: calling a function without a compiled body is a VM error", () => {
-    // What the compiler emits for ``def f(a)``: names, then body, then flags.
-    const body = { instructions: [], constants: [], names: [] };
-    const define = [load(0), load(1), { opcode: Op.MAKE_FUNCTION, operand: 0x08 }];
-    // Defining it still works, as before.
-    expect(() => run(define, ["a", body])).not.toThrow();
+    const broken = new StarlarkFunction("a" as never);
     expect(() =>
-      run([...define, { opcode: Op.CALL_FUNCTION, operand: 0 }], ["a", body]),
+      run([load(0), { opcode: Op.CALL_FUNCTION, operand: 0 }], [broken]),
     ).toThrow(VMError);
   });
 });

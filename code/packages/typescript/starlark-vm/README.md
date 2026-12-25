@@ -101,9 +101,10 @@ What this does **not** cover:
 
 ## Known limitation
 
-A `def` compiled by `starlark-ast-to-bytecode-compiler` can be defined but not
-called: the compiler pushes the parameter names and the body in the opposite
-order to the one `MAKE_FUNCTION` pops. Calling it raises a `VMError`.
+A `def` compiled by `starlark-ast-to-bytecode-compiler` does not run: the
+compiler pushes the parameter names and the body in the opposite order to the
+one `MAKE_FUNCTION` pops, so the definition raises a `VMError`. `lambda`, which
+passes no names, is not affected.
 
 ## Dependencies
 

@@ -171,6 +171,9 @@ is being fixed separately.
   cannot subscript them, iterate them, or read their internals.
 - List, tuple and string indexes and slice bounds are integers (or `None` for
   an omitted slice bound). Any other value is a type error.
+- Bytecode operands are not trusted. A jump target is the index of an
+  instruction, and a function body is compiled code from the running code's
+  constant pool.
 - **Host objects are never reachable from a program**, and no program value is
   converted to text through a host conversion hook.
 

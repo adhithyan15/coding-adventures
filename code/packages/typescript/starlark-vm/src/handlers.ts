@@ -823,6 +823,25 @@ export function handleNot(
 // =========================================================================
 
 /**
+ * The operand of a jump, checked to be the index of an instruction.
+ *
+ * A stale or computed target must stop the program (CWE-129). It is checked
+ * whether or not the jump is taken.
+ */
+function jumpTarget(instr: Instruction, code: CodeObject): number {
+  const target = instr.operand;
+  if (
+    typeof target !== "number" ||
+    !Number.isInteger(target) ||
+    target < 0 ||
+    target >= code.instructions.length
+  ) {
+    throw new VMError(`Jump target ${String(target)} is out of range`);
+  }
+  return target;
+}
+
+/**
  * JUMP -- Unconditional jump to target.
  *
  * The operand is the instruction index to jump to. This is used for
@@ -832,10 +851,9 @@ export function handleNot(
 export function handleJump(
   vm: GenericVM,
   instr: Instruction,
-  _code: CodeObject,
+  code: CodeObject,
 ): string | null {
-  const target = instr.operand as number;
-  vm.jumpTo(target);
+  vm.jumpTo(jumpTarget(instr, code));
   return null;
 }
 
@@ -848,9 +866,9 @@ export function handleJump(
 export function handleJumpIfFalse(
   vm: GenericVM,
   instr: Instruction,
-  _code: CodeObject,
+  code: CodeObject,
 ): string | null {
-  const target = instr.operand as number;
+  const target = jumpTarget(instr, code);
   const value = vm.pop();
   if (!isTruthy(value)) {
     vm.jumpTo(target);
@@ -866,9 +884,9 @@ export function handleJumpIfFalse(
 export function handleJumpIfTrue(
   vm: GenericVM,
   instr: Instruction,
-  _code: CodeObject,
+  code: CodeObject,
 ): string | null {
-  const target = instr.operand as number;
+  const target = jumpTarget(instr, code);
   const value = vm.pop();
   if (isTruthy(value)) {
     vm.jumpTo(target);
@@ -891,9 +909,9 @@ export function handleJumpIfTrue(
 export function handleJumpIfFalseOrPop(
   vm: GenericVM,
   instr: Instruction,
-  _code: CodeObject,
+  code: CodeObject,
 ): string | null {
-  const target = instr.operand as number;
+  const target = jumpTarget(instr, code);
   const value = vm.peek();
   if (!isTruthy(value)) {
     vm.jumpTo(target); // Keep falsy value on stack
@@ -914,9 +932,9 @@ export function handleJumpIfFalseOrPop(
 export function handleJumpIfTrueOrPop(
   vm: GenericVM,
   instr: Instruction,
-  _code: CodeObject,
+  code: CodeObject,
 ): string | null {
-  const target = instr.operand as number;
+  const target = jumpTarget(instr, code);
   const value = vm.peek();
   if (isTruthy(value)) {
     vm.jumpTo(target); // Keep truthy value on stack
@@ -947,7 +965,7 @@ export function handleJumpIfTrueOrPop(
 export function handleMakeFunction(
   vm: GenericVM,
   instr: Instruction,
-  _code: CodeObject,
+  code: CodeObject,
 ): string | null {
   const flags = (instr.operand as number) || 0;
 
@@ -964,15 +982,13 @@ export function handleMakeFunction(
   }
 
   // Pop the CodeObject
+  // Only bytecode the compiler put in this code's constant pool can become a
+  // function: not a variable, and not a dict a program built to look like one.
   const body = vm.pop();
-  // A string gets through only here: the compiler pushes the parameter names
-  // as one string *below* the body, the reverse of the order popped above, so
-  // for a ``def`` this value is that string. Calling such a function fails in
-  // ``executeFunction``.
-  if (!isCodeObject(body) && typeof body !== "string") {
-    throw new VMError(`Cannot make a function from ${starlarkTypeName(body)}`);
+  if (!(code.constants as unknown[]).includes(body) || !isCodeObject(body)) {
+    throw new VMError("MAKE_FUNCTION needs a function body from the constant pool");
   }
-  const funcCode = body as CodeObject;
+  const funcCode = body;
 
   const defaults: VMValue[] = [];
 
@@ -980,7 +996,7 @@ export function handleMakeFunction(
     funcCode,
     defaults,
     "<function>",
-    paramNames.length > 0 ? paramNames.length : (funcCode.names?.length ?? 0),
+    paramNames.length > 0 ? paramNames.length : funcCode.names.length,
     paramNames,
   );
   vm.push(func as unknown as VMValue);
@@ -1519,9 +1535,9 @@ export function handleGetIter(
 export function handleForIter(
   vm: GenericVM,
   instr: Instruction,
-  _code: CodeObject,
+  code: CodeObject,
 ): string | null {
-  const target = instr.operand as number;
+  const target = jumpTarget(instr, code);
   const iterator = vm.peek();
 
   if (iterator instanceof StarlarkIterator) {

@@ -29,7 +29,11 @@
   needs a value for every `{}`.
 - Error messages use Starlark type names. `str()`, `%s`, `format()` and
   `print()` show a dict's entries instead of `[object Object]`.
-- `MAKE_FUNCTION` on anything but compiled code is a `VMError`.
+- `MAKE_FUNCTION` accepts only compiled code from the running code's constant
+  pool. A `def` from the current compiler, which pushes its operands in the
+  other order, is now refused when defined instead of failing when called.
+- Every jump target must be the index of an instruction; a bad one is a
+  `VMError`.
 - `min()` and `max()` of one argument require a list; `abs`, `range` and
   `enumerate` require numbers or ints (not bools); `hasattr` and `getattr`
   require a string name; `insert()` requires two arguments.
