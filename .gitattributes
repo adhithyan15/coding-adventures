@@ -112,6 +112,21 @@ code/specs/data/medical-shorthand/evidence/model-knowledge-v1/** -text
 code/specs/data/medical-shorthand/evidence/model-knowledge-v1/corroboration/*-excerpt.txt whitespace=-trailing-space
 code/specs/data/medical-shorthand/evidence/synthetic-bootstrap-v1/** -text
 
+# The full-corpus experiment preserves model/CAS bytes and third-party metadata
+# verbatim. Original licence/metadata whitespace is evidence, not source style.
+code/specs/data/medical-shorthand/evidence/full-million-curriculum-v1/** -text
+code/specs/data/medical-shorthand/evidence/full-million-curriculum-v1/numerical-dependency-review/installed-metadata/*.txt -whitespace
+code/specs/data/medical-shorthand/evidence/full-million-curriculum-v1/numerical-dependency-review/wheel-metadata/*.txt -whitespace
+code/specs/data/medical-shorthand/evidence/full-million-curriculum-v1/numerical-dependency-review/licenses/** -whitespace
+# Captured CSV uses standard CRLF; Matplotlib SVG and pinned source tables keep
+# their original spaces. These exact payloads are checked by the inventory.
+code/specs/data/medical-shorthand/evidence/full-million-curriculum-v1/figures/development.csv whitespace=cr-at-eol
+code/specs/data/medical-shorthand/evidence/full-million-curriculum-v1/figures/fresh-holdout.csv whitespace=cr-at-eol
+code/specs/data/medical-shorthand/evidence/full-million-curriculum-v1/figures/results.svg whitespace=-blank-at-eol
+code/specs/data/medical-shorthand/evidence/full-million-curriculum-v1/frozen-runtime/source_synth/basis/PMC10289492.txt whitespace=-blank-at-eol
+code/specs/data/medical-shorthand/evidence/full-million-curriculum-v1/frozen-runtime/source_synth/basis/PMC11975561.txt whitespace=-blank-at-eol
+code/specs/data/medical-shorthand/evidence/full-million-curriculum-v1/frozen-runtime/source_synth/basis/PMC9218361.txt whitespace=-blank-at-eol
+
 # D21l byte-preserving changelog shards and optional local views.
 code/specs/data/medical-shorthand/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/typescript/capability-ts-generator/CHANGELOG.d/*.md whitespace=-blank-at-eof
