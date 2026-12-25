@@ -60,6 +60,7 @@ export {
 export type {
   FileResolver,
   FileResolverFn,
+  SourceReader,
   StarlarkResult,
   CompileFn,
   CreateVMFn,

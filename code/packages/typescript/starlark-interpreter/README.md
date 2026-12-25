@@ -88,12 +88,22 @@ console.log(result.variables["result"]); // 42
 
 ## Key Concepts
 
+### Running untrusted programs
+
+`load()` cycles and load chains deeper than `maxRecursionDepth` are refused;
+`range()` is limited to 10,000,000 elements; names, dict keys and module symbols
+only ever find entries the program itself created. There is no instruction or
+time budget: a host that must bound running time has to do that itself.
+
+`interpretFile(path, files)` reads through the `SourceReader` you pass
+(`{ readText(path) }`); the library opens no files.
+
 ### File Resolvers
 
 The interpreter does not know where files live on disk. A **file resolver** maps labels to file contents:
 
 - **Dict resolver** -- a plain object for testing: `{ "//rules/test.star": "x = 42" }`
-- **Function resolver** -- a function for production: `(label) => fs.readFileSync(label)`
+- **Function resolver** -- a function for production: `(label) => files.readText(label)`
 
 ### Load Caching
 

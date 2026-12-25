@@ -2,6 +2,23 @@
 
 All notable changes to this package will be documented in this file.
 
+## [Unreleased] - hostile input
+
+### Security
+
+- `load()` cycles and very long load chains are refused instead of overflowing
+  the host stack (CWE-674).
+- `range()` checks its length before building, up to 10,000,000 elements, and
+  accepts only exact integers and a non-zero step (CWE-770, CWE-20).
+- Variable names, dict keys, list indexes, resolver labels and module symbols no
+  longer reach `Object.prototype` or array internals (CWE-1321, CWE-94). A
+  missing dict key or list index is now an error.
+
+### Changed
+
+- **Breaking:** `interpretFile(path, files, options?)` takes a `SourceReader`;
+  the package no longer imports `fs`.
+
 ## [Unreleased]
 
 ### Fixed

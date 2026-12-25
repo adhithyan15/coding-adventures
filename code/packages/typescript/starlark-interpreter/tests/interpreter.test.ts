@@ -18,9 +18,6 @@
  */
 
 import { describe, it, expect } from "@coding-adventures/test-bootstrap";
-import { writeFileSync, mkdtempSync, rmSync } from "fs";
-import { join } from "path";
-import { tmpdir } from "os";
 import {
   StarlarkInterpreter,
   interpret,
@@ -1325,41 +1322,29 @@ describe("Module-level interpret() function", () => {
 // =========================================================================
 
 describe("interpretFile", () => {
-  let tmpDir: string;
+  /** A reader over an in-memory "disk". */
+  const disk = (files: Record<string, string>) => ({ readText: (path: string) => files[path]! });
 
   it("class method should read and interpret a file", () => {
-    tmpDir = mkdtempSync(join(tmpdir(), "starlark-test-"));
-    const filePath = join(tmpDir, "test.star");
-    writeFileSync(filePath, "x = 42\n");
-
     const mockCompile: CompileFn = () => makeAssign("x", 42);
     const interp = new StarlarkInterpreter({ compileFn: mockCompile });
-    const result = interp.interpretFile(filePath);
+    const result = interp.interpretFile("test.star", disk({ "test.star": "x = 42\n" }));
     expect(result.variables["x"]).toBe(42);
-    rmSync(tmpDir, { recursive: true });
   });
 
   it("class method should append newline if missing", () => {
-    tmpDir = mkdtempSync(join(tmpdir(), "starlark-test-"));
-    const filePath = join(tmpDir, "test.star");
-    writeFileSync(filePath, "x = 42");  // No trailing newline
-
-    const mockCompile: CompileFn = () => makeAssign("x", 42);
+    let compiled = "";
+    const mockCompile: CompileFn = (source) => ((compiled = source), makeAssign("x", 42));
     const interp = new StarlarkInterpreter({ compileFn: mockCompile });
-    const result = interp.interpretFile(filePath);
+    const result = interp.interpretFile("test.star", disk({ "test.star": "x = 42" }));
     expect(result.variables["x"]).toBe(42);
-    rmSync(tmpDir, { recursive: true });
+    expect(compiled).toBe("x = 42\n");
   });
 
   it("module-level function should read and interpret a file", () => {
-    tmpDir = mkdtempSync(join(tmpdir(), "starlark-test-"));
-    const filePath = join(tmpDir, "test.star");
-    writeFileSync(filePath, "y = 99\n");
-
     const mockCompile: CompileFn = () => makeAssign("y", 99);
-    const result = interpretFile(filePath, { compileFn: mockCompile });
+    const result = interpretFile("test.star", disk({ "test.star": "y = 99\n" }), { compileFn: mockCompile });
     expect(result.variables["y"]).toBe(99);
-    rmSync(tmpDir, { recursive: true });
   });
 });
 
@@ -1955,4 +1940,50 @@ describe("opcode refusals", () => {
       interp.interpretBytecode(codeOf([{ opcode: Op.LOAD_MODULE, operand: 0 }], [], ["a.star"])),
     ).toThrow("no compile function configured");
   });
+});
+
+// =========================================================================
+// Tests: a file resolver that misbehaves
+// =========================================================================
+//
+// The resolver is the interpreter's one door to "the filesystem", and it is
+// injected, so a broken disk is just another function we can hand in. Two
+// things must hold whatever goes wrong: the failure reaches the caller, and
+// nothing half-loaded is remembered -- the next load() asks again.
+describe("load() with a faulty resolver", () => {
+  const compileFn: CompileFn = (source: string) => {
+    if (source.startsWith("MAIN")) return makeLoad("//lib.star", "x");
+    if (source.startsWith("MODULE")) return makeAssign("x", 7);
+    throw new SyntaxError(`cannot compile: ${source.trim()}`);
+  };
+
+  /** A resolver that plays one scripted answer per call, and counts them. */
+  function scripted(...answers: (() => string)[]) {
+    const asked: string[] = [];
+    const resolver = (label: string): string => {
+      const answer = answers[Math.min(asked.length, answers.length - 1)];
+      asked.push(label);
+      return answer();
+    };
+    return { resolver, asked };
+  }
+
+  const healthy = () => "MODULE\n";
+
+  for (const [fault, answer, message] of [
+    ["a read error", () => { throw new Error("EIO: i/o error"); }, "EIO"],
+    ["a refused read", () => { throw new Error("EACCES: permission denied"); }, "EACCES"],
+    ["a missing file", () => { throw new FileNotFoundError("gone"); }, "gone"],
+    ["a truncated file", () => "MODU", "cannot compile: MODU"],
+    ["an empty file", () => "", "cannot compile"],
+  ] as const) {
+    it(`CWE-703: surfaces ${fault} and does not cache it`, () => {
+      const { resolver, asked } = scripted(answer, healthy);
+      const interp = new StarlarkInterpreter({ compileFn, fileResolver: resolver });
+
+      expect(() => interp.interpret("MAIN\n")).toThrow(message);
+      expect(interp.interpret("MAIN\n").variables["x"]).toBe(7);
+      expect(asked).toEqual(["//lib.star", "//lib.star"]);
+    });
+  }
 });

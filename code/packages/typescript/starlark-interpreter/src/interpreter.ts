@@ -91,7 +91,6 @@
  * @module
  */
 
-import { readFileSync } from "fs";
 
 import {
   GenericVM,
@@ -238,7 +237,7 @@ export type FileResolver = FileResolverFn | Record<string, string> | null;
  */
 export function dictResolver(files: Record<string, string>): FileResolverFn {
   return (label: string): string => {
-    if (label in files) {
+    if (Object.hasOwn(files, label)) {
       return files[label];
     }
     throw new FileNotFoundError(
@@ -296,7 +295,9 @@ export function resolveFile(
 
   // Case 2: Dict resolver — look up the label as a key.
   if (typeof resolver === "object") {
-    if (label in resolver) {
+    // Own keys only: `"toString" in {}` is true, and a label comes from the
+    // program being interpreted (CWE-20).
+    if (Object.hasOwn(resolver, label)) {
       return resolver[label];
     }
     throw new FileNotFoundError(
@@ -358,6 +359,34 @@ export interface StarlarkResult {
  * @returns A CodeObject ready for VM execution.
  */
 export type CompileFn = (source: string) => CodeObject;
+
+/**
+ * Set an own property, whatever it is called. Plain assignment to a key named
+ * `__proto__` would replace the object's prototype instead of storing a value.
+ */
+function setOwn(target: object, key: string, value: unknown): void {
+  Object.defineProperty(target, key, { value, writable: true, enumerable: true, configurable: true });
+}
+
+/** `key` as an index of an existing element of `list`, or an error. */
+function listIndex(list: readonly unknown[], key: unknown): number {
+  if (typeof key !== "number" || !Number.isInteger(key) || key < 0 || key >= list.length) {
+    throw new RangeError(`list index out of range: ${String(key)}`);
+  }
+  return key;
+}
+
+/** The longest list `range()` will build. */
+const MAX_RANGE_LENGTH = 10_000_000;
+
+/**
+ * Somewhere `interpretFile` can read a program from. The library does not open
+ * files itself: the application hands in a reader, for instance
+ * `{ readText: (path) => fs.readFileSync(path, "utf-8") }`.
+ */
+export interface SourceReader {
+  readText(path: string): string;
+}
 
 /**
  * A function that creates a configured Starlark VM.
@@ -469,7 +498,7 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
       const nameIndex = instr.operand as number;
       const name = code.names[nameIndex];
       const value = vm.pop();
-      vm.variables[name] = value;
+      setOwn(vm.variables, name, value);
       vm.advancePc();
       return `Stored ${String(value)} in ${name}`;
     },
@@ -481,7 +510,8 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
     (vm, instr, code) => {
       const nameIndex = instr.operand as number;
       const name = code.names[nameIndex];
-      const value = vm.variables[name];
+      // Own names only: `x = constructor` must not reach Object.prototype.
+      const value = Object.hasOwn(vm.variables, name) ? vm.variables[name] : undefined;
       if (value === undefined) {
         // Check builtins before throwing
         const builtin = vm.getBuiltin(name);
@@ -865,7 +895,7 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
         pairs.unshift([key, value]);
       }
       for (const [key, value] of pairs) {
-        dict[String(key)] = value;
+        setOwn(dict, String(key), value);
       }
       vm.push(dict as unknown as never);
       vm.advancePc();
@@ -877,9 +907,15 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
   vm.registerOpcode(Op.LOAD_SUBSCRIPT, (vm) => {
     const key = vm.pop();
     const obj = vm.pop() as unknown;
+    // The key comes from the interpreted program, so it may only name an
+    // element or an own entry -- never `constructor`, `length` or
+    // `__proto__` (CWE-1321).
     if (Array.isArray(obj)) {
-      vm.push((obj as unknown[])[key as number] as never);
+      vm.push((obj as unknown[])[listIndex(obj, key)] as never);
     } else if (typeof obj === "object" && obj !== null) {
+      if (!Object.hasOwn(obj, String(key))) {
+        throw new Error(`key not found: ${String(key)}`);
+      }
       vm.push((obj as Record<string, unknown>)[String(key)] as never);
     } else {
       throw new Error(`Cannot subscript ${typeof obj}`);
@@ -894,9 +930,9 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
     const key = vm.pop();
     const obj = vm.pop() as unknown;
     if (Array.isArray(obj)) {
-      (obj as unknown[])[key as number] = value;
+      (obj as unknown[])[listIndex(obj, key)] = value;
     } else if (typeof obj === "object" && obj !== null) {
-      (obj as Record<string, unknown>)[String(key)] = value;
+      setOwn(obj as Record<string, unknown>, String(key), value);
     } else {
       throw new Error(`Cannot subscript ${typeof obj}`);
     }
@@ -943,7 +979,9 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
       if (typeof moduleDict !== "object" || moduleDict === null) {
         throw new Error(`IMPORT_FROM: expected module dict, got ${typeof moduleDict}`);
       }
-      const value = moduleDict[name];
+      // Own keys only, or `load("m.star", "constructor")` would hand the
+      // program a host function off Object.prototype (CWE-1321).
+      const value = Object.hasOwn(moduleDict, name) ? moduleDict[name] : undefined;
       if (value === undefined) {
         throw new Error(`IMPORT_FROM: symbol '${name}' not found in module`);
       }
@@ -1001,26 +1039,25 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
   });
 
   // -- Register range builtin -----------------------------------------------
+  //
+  // range() builds a real list, so the program being interpreted decides how
+  // much memory the host allocates. The length is computed and checked before
+  // the first element exists (CWE-770).
   vm.registerBuiltin("range", (...args: unknown[]) => {
-    let start = 0;
-    let stop: number;
-    let step = 1;
-    if (args.length === 1) {
-      stop = args[0] as number;
-    } else if (args.length === 2) {
-      start = args[0] as number;
-      stop = args[1] as number;
-    } else {
-      start = args[0] as number;
-      stop = args[1] as number;
-      step = args[2] as number;
+    if (args.length < 1 || args.length > 3 || !args.every((a) => Number.isSafeInteger(a))) {
+      throw new RangeError("range() takes one to three exact integers");
     }
-    const result: number[] = [];
-    if (step > 0) {
-      for (let i = start; i < stop; i += step) result.push(i);
-    } else if (step < 0) {
-      for (let i = start; i > stop; i += step) result.push(i);
+    const numbers = args as number[];
+    const [start, stop, step] =
+      numbers.length === 1 ? [0, numbers[0]!, 1] : [numbers[0]!, numbers[1]!, numbers[2] ?? 1];
+    if (step === 0) {
+      throw new RangeError("range() step must not be zero");
     }
+    const length = Math.max(0, Math.ceil((stop - start) / step));
+    if (length > MAX_RANGE_LENGTH) {
+      throw new RangeError(`range() is limited to ${MAX_RANGE_LENGTH} elements`);
+    }
+    const result: number[] = Array.from({ length }, (_, i) => start + i * step);
     return result as unknown as VMValue;
   });
 }
@@ -1111,6 +1148,9 @@ export class StarlarkInterpreter {
    */
   private _loadCache: Map<string, Record<string, unknown>> = new Map();
 
+  /** The labels whose load() is still running, outermost first. */
+  private readonly _loading: string[] = [];
+
   /**
    * Create a new StarlarkInterpreter.
    *
@@ -1185,14 +1225,18 @@ export class StarlarkInterpreter {
   }
 
   /**
-   * Execute a Starlark file by reading it from the filesystem.
+   * Execute a Starlark file read through an injected reader.
    *
-   * @param path - Path to the Starlark file.
+   * @param path  - Path to the Starlark file.
+   * @param files - Where to read it from.
    * @returns The execution result.
    * @throws {Error} If no compile function is configured.
    */
-  interpretFile(path: string): StarlarkResult {
-    let source = readFileSync(path, "utf-8");
+  interpretFile(path: string, files: SourceReader): StarlarkResult {
+    let source = files.readText(path);
+    if (typeof source !== "string") {
+      throw new TypeError(`source reader returned ${typeof source}, not text, for ${path}`);
+    }
     // Ensure source ends with newline (parser requirement)
     if (!source.endsWith("\n")) {
       source += "\n";
@@ -1271,6 +1315,17 @@ export class StarlarkInterpreter {
 
         // Check cache -- each file is evaluated at most once.
         if (!interpreter._loadCache.has(moduleLabel)) {
+          // A file is cached only once it has finished, so a cycle, or a very
+          // long chain, would otherwise recurse until the host stack
+          // overflows (CWE-674).
+          const loading = interpreter._loading;
+          if (loading.includes(moduleLabel)) {
+            throw new Error(`load() cycle: ${[...loading, moduleLabel].join(" -> ")}`);
+          }
+          if (loading.length >= interpreter.maxRecursionDepth) {
+            throw new Error(`load() nested deeper than ${interpreter.maxRecursionDepth}`);
+          }
+
           // Resolve and execute the file
           const contents = resolveFile(
             interpreter.fileResolver,
@@ -1284,7 +1339,12 @@ export class StarlarkInterpreter {
           // resolver), so transitive loads are also cached.
           let result: StarlarkResult;
           if (interpreter.compileFn) {
-            result = interpreter.interpret(source);
+            loading.push(moduleLabel);
+            try {
+              result = interpreter.interpret(source);
+            } finally {
+              loading.pop();
+            }
           } else {
             // Without a compiler, we cannot interpret source code.
             throw new Error(
@@ -1389,11 +1449,13 @@ export function interpretBytecode(
  * Execute a Starlark file by path.
  *
  * @param path    - Path to the Starlark file.
+ * @param files   - Where to read it from.
  * @param options - Configuration options.
  * @returns The execution result.
  */
 export function interpretFile(
   path: string,
+  files: SourceReader,
   options?: {
     fileResolver?: FileResolver;
     maxRecursionDepth?: number;
@@ -1402,5 +1464,5 @@ export function interpretFile(
   },
 ): StarlarkResult {
   const interp = new StarlarkInterpreter(options);
-  return interp.interpretFile(path);
+  return interp.interpretFile(path, files);
 }
