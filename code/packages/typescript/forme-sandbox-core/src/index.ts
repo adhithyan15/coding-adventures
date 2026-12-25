@@ -534,6 +534,10 @@ function minimalEnvironment(
     TMPDIR: workingDirectory,
     TMP: workingDirectory,
     TEMP: workingDirectory,
+    // Node copies NODE_V8_COVERAGE from the parent into every child, even one
+    // given an explicit environment.  An empty value keeps the host's
+    // directory path, and the order to write into it, out of the sandbox.
+    NODE_V8_COVERAGE: "",
   };
   if (process.platform === "win32") {
     const systemRoot = configuredSystemRoot ?? process.env.SystemRoot;

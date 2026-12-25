@@ -25,6 +25,7 @@ if (process.platform === "win32") {
 const leaked = Object.keys(process.env)
   .filter(name => !permitted.has(process.platform === "win32" ? name.toUpperCase() : name));
 if (leaked.length > 0) process.exit(90);
+if (process.env.NODE_V8_COVERAGE) process.exit(96);
 if (values["--runtime-kind"] !== "node") process.exit(94);
 if (values["--expect-fd-limit"] !== undefined
     && values["--fd-limit"] !== values["--expect-fd-limit"]) process.exit(95);
