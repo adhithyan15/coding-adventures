@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { createLinuxSandboxFactory, linuxSandboxContract } from "../src/index.js";
 
 describe("Linux sandbox policy", () => {

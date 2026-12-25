@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { computeManifestHash, type Manifest } from "@coding-adventures/forme-manifest";
 import type { SandboxLaunchRequest } from "@coding-adventures/forme-sandbox-core";
 import { createMacosSandboxFactory } from "../src/index.js";
@@ -55,6 +55,12 @@ async function nodeRequest(): Promise<SandboxLaunchRequest> {
   };
 }
 
+/** Attach captured diagnostics (a child's stderr) to a failing assertion. */
+function withDiagnostic(diagnostic: string, assertion: () => void): void {
+  try { assertion(); }
+  catch (error) { throw new Error(`${(error as Error).message}\n${diagnostic}`, { cause: error }); }
+}
+
 describe.skipIf(process.platform !== "darwin")("macOS native sandbox", () => {
   it("boots the trusted Node runtime after installing the sandbox", async () => {
     const child = await createMacosSandboxFactory({ launcherPath, readinessTimeoutMs: 5_000 })
@@ -62,7 +68,7 @@ describe.skipIf(process.platform !== "darwin")("macOS native sandbox", () => {
     const stderr: Buffer[] = [];
     child.stderr.on("data", chunk => stderr.push(Buffer.from(chunk)));
     const exit = await child.exited;
-    expect(exit, Buffer.concat(stderr).toString("utf8")).toEqual({ code: 0, signal: null });
+    withDiagnostic(Buffer.concat(stderr).toString("utf8"), () => expect(exit).toEqual({ code: 0, signal: null }));
   });
 
   it.each(["filesystem", "network", "process", "memory", "descriptors", "environment", "cpu", "wall-clock", "process-group"])(

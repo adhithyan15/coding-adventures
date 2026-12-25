@@ -5,7 +5,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { computeManifestHash, type Manifest } from "@coding-adventures/forme-manifest";
 import type { SandboxLaunchRequest } from "@coding-adventures/forme-sandbox-core";
 import { createWindowsInstallAclVerifier, createWindowsSandboxFactory } from "../src/index.js";
@@ -85,7 +85,7 @@ shutil.copytree(source, destination, dirs_exist_ok=True, symlinks=True, ignore=i
     // (#17972), so allow three minutes here and four for the first test below.
     ], { timeout: 180_000, maxBuffer: 16_384 });
     const destinationVerification = await verifyRuntimeRoot(root);
-    expect(destinationVerification.accepted, destinationVerification.stderr).toBe(true);
+    withDiagnostic(destinationVerification.stderr, () => expect(destinationVerification.accepted).toBe(true));
     return { executable: join(root, executableRelativePath), root };
   })();
   return trustedPythonPromise;
@@ -199,6 +199,12 @@ async function verifyRuntimeRoot(path: string): Promise<{
   });
 }
 
+/** Attach captured diagnostics (a child's stderr) to a failing assertion. */
+function withDiagnostic(diagnostic: string, assertion: () => void): void {
+  try { assertion(); }
+  catch (error) { throw new Error(`${(error as Error).message}\n${diagnostic}`, { cause: error }); }
+}
+
 describe.skipIf(process.platform !== "win32")("Windows native sandbox", () => {
   it("accepts an owned tree and rejects reparse points or untrusted writers", async () => {
     // Hosted-runner temp roots are intentionally shared and therefore fail
@@ -241,7 +247,7 @@ describe.skipIf(process.platform !== "win32")("Windows native sandbox", () => {
     child.stdout.on("data", chunk => stdout.push(Buffer.from(chunk)));
     child.stdin.end("sandbox protocol probe");
     const result = await exitWithStderr(child);
-    expect(result.exit, result.stderr).toEqual({ code: 0, signal: null });
+    withDiagnostic(result.stderr, () => expect(result.exit).toEqual({ code: 0, signal: null }));
     expect(Buffer.concat(stdout).toString("utf8")).toBe("sandbox protocol probe");
   });
 
@@ -253,7 +259,7 @@ describe.skipIf(process.platform !== "win32")("Windows native sandbox", () => {
     const alias = join(root, "alias");
     await symlink(contained, alias, "junction");
     let verification = await verifyRuntimeRoot(root);
-    expect(verification.accepted, verification.stderr).toBe(true);
+    withDiagnostic(verification.stderr, () => expect(verification.accepted).toBe(true));
     await rm(alias, { force: true });
 
     await execFileAsync("icacls.exe", [root, "/grant", "*S-1-1-0:(OI)(CI)(IO)M", "/Q"]);
@@ -264,7 +270,7 @@ describe.skipIf(process.platform !== "win32")("Windows native sandbox", () => {
     expect(verification.stderr).toContain(escapedDiagnosticPath(root));
     await execFileAsync("icacls.exe", [root, "/remove:g", "*S-1-1-0", "/Q"]);
     verification = await verifyRuntimeRoot(root);
-    expect(verification.accepted, verification.stderr).toBe(true);
+    withDiagnostic(verification.stderr, () => expect(verification.accepted).toBe(true));
 
     const outside = await mkdtemp(join(homedir(), "forme-windows-runtime-outside-"));
     roots.push(outside);
@@ -294,7 +300,7 @@ describe.skipIf(process.platform !== "win32")("Windows native sandbox", () => {
   it("round-trips protocol bytes through a trusted Python distribution", async () => {
     const python = await pythonRequest();
     const verification = await verifyRuntimeRoot(python.root);
-    expect(verification.accepted, verification.stderr).toBe(true);
+    withDiagnostic(verification.stderr, () => expect(verification.accepted).toBe(true));
     const child = await createWindowsSandboxFactory({
       launcherPath,
       readinessTimeoutMs: 5_000,
@@ -305,7 +311,7 @@ describe.skipIf(process.platform !== "win32")("Windows native sandbox", () => {
     child.stdout.on("data", chunk => stdout.push(Buffer.from(chunk)));
     child.stdin.end("sandbox python protocol probe");
     const result = await exitWithStderr(child);
-    expect(result.exit, result.stderr).toEqual({ code: 0, signal: null });
+    withDiagnostic(result.stderr, () => expect(result.exit).toEqual({ code: 0, signal: null }));
     expect(Buffer.concat(stdout).toString("utf8")).toBe("sandbox python protocol probe");
   }, 240_000);
 
@@ -330,7 +336,7 @@ try {
 }
 `));
     const result = await exitWithStderr(child);
-    expect(result.exit, result.stderr).toEqual({ code: 0, signal: null });
+    withDiagnostic(result.stderr, () => expect(result.exit).toEqual({ code: 0, signal: null }));
   }, 20_000);
 
   it("serializes overlapping Python runtime-root grants and revocations", async () => {
@@ -349,10 +355,10 @@ try {
     first.stdin.end();
     second.stdin.end();
     const results = await Promise.all([exitWithStderr(first), exitWithStderr(second)]);
-    expect(results.map(result => result.exit), results.map(result => result.stderr).join("\n")).toEqual([
+    withDiagnostic(results.map(result => result.stderr).join("\n"), () => expect(results.map(result => result.exit)).toEqual([
       { code: 0, signal: null },
       { code: 0, signal: null },
-    ]);
+    ]));
   }, 30_000);
 
   it("serializes overlapping trusted-runtime ACL grants and revocations", async () => {
@@ -363,10 +369,10 @@ try {
     first.stdin.end();
     second.stdin.end();
     const results = await Promise.all([exitWithStderr(first), exitWithStderr(second)]);
-    expect(results.map(result => result.exit), results.map(result => result.stderr).join("\n")).toEqual([
+    withDiagnostic(results.map(result => result.stderr).join("\n"), () => expect(results.map(result => result.exit)).toEqual([
       { code: 0, signal: null },
       { code: 0, signal: null },
-    ]);
+    ]));
   }, 15_000);
 
   it.each(["filesystem", "network", "process", "snapshot", "memory", "descriptors", "environment", "cpu", "wall-clock"])(

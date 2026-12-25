@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { computeManifestHash, type Manifest } from "@coding-adventures/forme-manifest";
 import type { SandboxLaunchRequest } from "@coding-adventures/forme-sandbox-core";
 import { createLinuxSandboxFactory } from "../src/index.js";
