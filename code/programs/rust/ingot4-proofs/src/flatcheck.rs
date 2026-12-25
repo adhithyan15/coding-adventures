@@ -49,17 +49,29 @@ use crate::blocks::{self, Blocks};
 use crate::cpu::{self, Cpus};
 use crate::cpu_dbg::dbg_cut;
 
-/// Every committed receipt that cites a flat netlist.  This is wider than
+/// Which rules [`citations`] applies to a receipt.  The **caller** says which, from the fixed
+/// [`RECEIPTS`] table; the text under check does not choose it (#22657; the same rule as for
+/// every checker that re-proves nothing: it is told what it checks by its caller, not by the
+/// artefact).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReceiptKind {
+    /// A proof or mutation receipt: every `claim` line names both `netlist` and `module-sha`.
+    Standard,
+    /// The boundary receipt (A5 #22658): its `claim` lines may omit `module-sha`.
+    Boundary,
+}
+
+/// Every committed receipt that cites a flat netlist, each with its kind.  This is wider than
 /// [`crate::evidence::RECEIPTS`] (the two that become claim rows): the frame claims and the two
 /// mutation receipts name netlists too, and so does the boundary receipt.  `tests/flatten.rs` fails if a file in `receipts/` is
 /// missing here.
-pub const RECEIPTS: [&str; 6] = [
-    "receipts/blocks.txt",
-    "receipts/cpu.txt",
-    "receipts/cpu-frame.txt",
-    "receipts/mutation.txt",
-    "receipts/mutation-sample.txt",
-    "receipts/boundary.txt",
+pub const RECEIPTS: [(&str, ReceiptKind); 6] = [
+    ("receipts/blocks.txt", ReceiptKind::Standard),
+    ("receipts/cpu.txt", ReceiptKind::Standard),
+    ("receipts/cpu-frame.txt", ReceiptKind::Standard),
+    ("receipts/mutation.txt", ReceiptKind::Standard),
+    ("receipts/mutation-sample.txt", ReceiptKind::Standard),
+    ("receipts/boundary.txt", ReceiptKind::Boundary),
 ];
 
 /// The first line of the boundary receipt (`boundary.rs`).
@@ -199,22 +211,62 @@ pub fn check_items(items: &[Item]) -> Result<Vec<Row>, String> {
         .collect()
 }
 
+/// How every netlist identity in a receipt starts.
+const ID_PREFIX: &str = "hnlf-sha256:";
+
 /// Every `(identity, module)` a receipt cites, in a `netlist` or `module-sha` field of a `claim`
-/// line, and in the `netlist` field of a `mutation` line (which has no `module-sha`).  The claim
-/// lines of the boundary receipt (the one whose first line is [`BOUNDARY_HEADER`]) have only
-/// `netlist`; a `module-sha` there is read and bound like any other, never skipped.  A line
-/// that cites two identities for one module is read as two citations.  An identity on any other
-/// kind of line is refused, so a new row type cannot cite a netlist unnoticed.
-pub fn citations(receipt: &str) -> Result<Vec<(String, String)>, String> {
-    let boundary = receipt.lines().next() == Some(BOUNDARY_HEADER);
+/// line, and in the `netlist` field of a `mutation` line.
+///
+/// # The rule: every identity is bound or refused
+///
+/// [`bind`] only sees what this function returns, so an identity that is *skipped* here is never
+/// held against a checked netlist, and the receipt looks checked when it is not.  So each
+/// `hnlf-sha256:` in a receipt has one of two fates, returned or an error (#22657, hardening the
+/// parser of A4 #22635 and A5 #22658):
+///
+/// | line       | keys an identity may sit under | a `module-sha` is                        |
+/// |------------|--------------------------------|------------------------------------------|
+/// | `claim`    | `netlist`, `module-sha`        | required (optional in a boundary receipt)|
+/// | `mutation` | `netlist`                      | refused                                  |
+/// | any other  | none                           | refused                                  |
+///
+/// Two checks enforce the table on `claim` and `mutation` lines, because each sees something the
+/// other does not:
+///
+/// 1. **By key.**  A word holding an identity must be the value of an allowed key.  This names
+///    the culprit: `module-sha: hnlf-sha256:..` (note the colon) is refused as an unknown key
+///    rather than read as a line that happens to have no `module-sha`.
+/// 2. **By count.**  The identities written on the line (counted in the raw text) must be as
+///    many as the identities read.  A second identity glued onto an allowed value
+///    (`hnlf-sha256:aahnlf-sha256:bb`) is one word under a good key, and only the count sees it.
+///
+/// # Who may omit `module-sha`
+///
+/// The boundary receipt's `claim` lines carry only `netlist`.  That relaxation needs both the
+/// caller to say [`ReceiptKind::Boundary`] and the first line to be the boundary header: a
+/// receipt that merely *starts with* that header does not earn it.  A `module-sha` there is read
+/// and bound like any other, never skipped.
+///
+/// A line that cites two identities for one module is read as two citations.  An identity on any
+/// other kind of line is refused, so a new row type cannot cite a netlist unnoticed.
+pub fn citations(receipt: &str, kind: ReceiptKind) -> Result<Vec<(String, String)>, String> {
+    let boundary = kind == ReceiptKind::Boundary && receipt.lines().next() == Some(BOUNDARY_HEADER);
     let mut out = Vec::new();
     for (n, line) in receipt.lines().enumerate() {
         let toks: Vec<&str> = line.split_whitespace().collect();
-        let keys: &[&str] = match toks.first() {
-            Some(&"claim") if boundary && !toks.contains(&"module-sha") => &["netlist"],
-            Some(&"claim") => &["netlist", "module-sha"],
-            Some(&"mutation") => &["netlist"],
-            _ if line.contains("hnlf-sha256:") => {
+        // What kind of line this is, the keys an identity may sit under, and the keys read.
+        let (what, allowed, keys): (&str, &[&str], &[&str]) = match toks.first() {
+            Some(&"claim") => (
+                "claim",
+                &["netlist", "module-sha"],
+                if boundary && !toks.contains(&"module-sha") {
+                    &["netlist"]
+                } else {
+                    &["netlist", "module-sha"]
+                },
+            ),
+            Some(&"mutation") => ("mutation", &["netlist"], &["netlist"]),
+            _ if line.contains(ID_PREFIX) => {
                 return Err(format!(
                     "line {}: a netlist identity on a line that is neither a claim nor a mutation",
                     n + 1
@@ -222,6 +274,28 @@ pub fn citations(receipt: &str) -> Result<Vec<(String, String)>, String> {
             }
             _ => continue,
         };
+        // Check 1: by key.  The "key" of a word that is itself the identity is the word before
+        // it; a word with something in front of the identity (`netlist=hnlf-..`) is its own.
+        for (i, tok) in toks.iter().enumerate() {
+            let Some(at) = tok.find(ID_PREFIX) else {
+                continue;
+            };
+            let key = match (at, i) {
+                (0, 0) => "",
+                (0, _) => toks[i - 1],
+                _ => &tok[..at],
+            };
+            if at != 0 || !allowed.contains(&key) {
+                // The key is receipt text: cut and escape it before it reaches a terminal.
+                let key: String = key.chars().take(40).collect();
+                return Err(format!(
+                    "line {}: a {what} line has a netlist identity under the key `{}`; a {what} line may cite only under: {}",
+                    n + 1,
+                    key.escape_debug(),
+                    allowed.join(", ")
+                ));
+            }
+        }
         // A key must appear exactly once: with two `netlist` fields, which one the reader of the
         // line means would be a matter of which it looks at first.
         let after = |key: &str| -> Result<&str, String> {
@@ -238,13 +312,24 @@ pub fn citations(receipt: &str) -> Result<Vec<(String, String)>, String> {
         let module = after("module")?;
         for &key in keys {
             let id = after(key)?;
-            if !id.starts_with("hnlf-sha256:") {
+            if !id.starts_with(ID_PREFIX) {
                 return Err(format!(
-                    "line {}: {key} {id} is not an hnlf-sha256 identity",
-                    n + 1
+                    "line {}: {key} {} is not an hnlf-sha256 identity",
+                    n + 1,
+                    id.escape_debug()
                 ));
             }
             out.push((id.to_string(), module.to_string()));
+        }
+        // Check 2: by count.
+        let written = line.matches(ID_PREFIX).count();
+        if written != keys.len() {
+            return Err(format!(
+                "line {}: a {what} line writes {written} netlist identities but {} were read (keys: {})",
+                n + 1,
+                keys.len(),
+                keys.join(", ")
+            ));
         }
     }
     Ok(out)
