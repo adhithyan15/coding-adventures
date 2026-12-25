@@ -221,7 +221,8 @@ is also `UnknownOp`.
 
 At the `Portable` stage, a `lowered_only` op is `LoweredOnlyOp`. LANG108 §6.5 lists them: `gc_alloc`,
 `gc_field_load`, `gc_field_store`, `gc_collect`, `safepoint`, `box`, `unbox`, `load_reg` and
-`store_reg`. `alloc`, `field_load` and `field_store` are portable.
+`store_reg`. `alloc`, `field_load` and `field_store` are portable. A `call_builtin` to a name that is
+not in the registry is lowered-only too (`LoweredOnlyOp`), and so is the type hint `any` (§2.9).
 
 An `ExtensionOp` name MUST NOT equal a registry name. `vm-core` consults `extra_opcodes` before the
 standard table (`dispatch.rs:2635`), so an extension could change what a standard op means.
@@ -311,7 +312,7 @@ Three notes on the table.
 
 | ID | Rule |
 |---|---|
-| V11 | `call_builtin` `srcs[0]` is `Operand::Var` naming the builtin. If the name is a registry entry, `Builtin` **or `Op`**, V12 to V14 apply to the remaining operands (that entry's arity and operand kinds; arity excludes the name), except that `dest` MAY be absent. If it is not in the registry, only the name is checked; an unbound builtin is a typed run-time error. |
+| V11 | `call_builtin` `srcs[0]` is `Operand::Var` naming the builtin. If the name is a registry entry, `Builtin` **or `Op`**, V12 to V14 apply to the remaining operands (that entry's arity and operand kinds; arity excludes the name), except that `dest` MAY be absent. If it is not in the registry, the `Portable` stage refuses it (§2.4); at a `Lowered` stage only the name is checked, and an unbound builtin is a typed run-time error. |
 | V12 | Operand count is within the registry row's range. |
 | V13 | Operand kinds match. Registry `operand_types` map as follows: `int`, `i64`: `Var` or `Int`. `f64`: `Var` or `Float`. `num`: `Var`, `Int` or `Float`, plus `Bool` for `cmp_eq` and `cmp_ne`. `str`: `Var` or `Str`. `dyn`: `Var`. `literal`: `Str`, or `Bytes` for `str_const`. `kind`: `Str` in the closed trap table (`exception_kind::is_trap_kind`). |
 | V14 | `dest` is present if the registry row requires it, absent if it forbids it. |
@@ -419,6 +420,8 @@ T := "u4" | "u8" | "u16" | "u32" | "u64" | "i8" | "i16" | "i32" | "i64"
   version.
 - `dyn` means a tagged dynamic value (LANG85 §2.1). `any` keeps its machine meaning.
 - Nesting depth is at most 16.
+- The hint `any` is lowered-only (LANG108 §6.5): at the `Portable` stage it is `BadTypeHint`.
+  `ref<any>` is not affected.
 - The concurrency hints are those of `opcodes::is_concurrency_type` (`opcodes.rs:982-989`; the
   prefixes are at `:924-926`).
 - `u64` is **not** valid on integer arithmetic, compare or shift ops (`BadTypeHint`) until an
@@ -633,11 +636,11 @@ pub trait Host {
     fn read_input(&mut self, request: InputRequest) -> Result<Value, HostError>;
     fn io_in(&mut self, port: i64) -> Result<Value, HostError>;
     fn io_out(&mut self, port: i64, value: &Value) -> Result<(), HostError>;
-    fn builtin(&mut self, name: &str, args: &[Value]) -> Result<Value, HostError>;
 }
 ```
 
-`Host` is the narrow interface for output, input, ports and unregistered builtins. It has two output
+`Host` is the narrow interface for output, input and ports. It has no method for unregistered
+builtins, because portable IIR has none (§2.4). It has two output
 methods, `write_stdout` and `write_stderr`. The bytes of each stream, in order, are part of the
 observable contract (LANG108 §8.2). The two streams are compared separately: how they interleave, and
 how writes are chunked, are unspecified. Only program output goes through them. An engine never
@@ -705,7 +708,7 @@ text; this section restates it.
 | promote check | `i64_add_overflows i64_sub_overflows i64_mul_overflows i64_neg_overflows`, each returning `bool` | Smalltalk, Python, Ruby and Lisp promotion to bignums |
 
 - **Checked ops.** Let `T` be the instruction's `type_hint`, one of `u4 u8 u16 u32 i8 i16 i32 i64`
-  (`any` or untyped means `i64`). If the exact mathematical result is outside `T`'s range, `add sub
+  (untyped, or `any` at a `Lowered` stage, means `i64`). If the exact mathematical result is outside `T`'s range, `add sub
   mul neg` raise `Trap.Overflow`. Float operands follow IEEE and never trap.
 - **`u64`.** It is not a valid hint on integer arithmetic, compare or shift ops (`BadTypeHint`)
   until an unsigned family exists. No front end emits `"u64"`.
@@ -1249,7 +1252,8 @@ features. A new op, type or trap kind is a new feature.
 
 - fixes for ranked findings;
 - platform-interface migrations (§6.3);
-- ops and LANG83 amendments required by an owner decision on #22579 (amendment A1 is one).
+- ops and LANG83 amendments required by an owner decision on #22579 (amendment A1 is one);
+- the Tetrad front end, under the owner exemption on #22854.
 
 **The pause lifts when all of these hold:**
 
@@ -1347,8 +1351,9 @@ independent review; the owner may override** it.
 | #22843 | no icache flush in in-process arm64 exec | §6.2 `CodeMemory`, F05 |
 | #22856 | `serialise` panics on oversized counts | §2.10, §2.13 |
 
-The order of work: the spec first. Phase 1 runs in parallel. #22812 precedes #22813, and #22814 can
-run beside them. #22815 needs #22814. #22814 needs #22861. #22842 precedes the other platform slices, and the slices for
+The order of work: the spec first. Phase 1 runs in parallel. #22812 precedes #22813. The engine
+contract types (LANG108 slice 25a) follow both, and #22814 and #22815 need them. #22815 needs
+#22814. #22814 needs #22861. #22842 precedes the other platform slices, and the slices for
 a seam precede that seam's work in #22819. #22820 needs #22819 and #22815.
 
 ## 12. Forward compatibility (pending #22831)
