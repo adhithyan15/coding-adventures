@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **Contract Warrant documents (#22593).** The reporter accepts the same two document paths per
+  package as `EvidenceBindingFile::validate_paths`, through the shared `is_package_spec_path`:
+  `code/specs/<p>.warrant` and `code/specs/contracts/<p>/<p>.warrant`. `Evidence::load` requires the
+  manifests to name exactly the `spec` line of `evidence.bindings` (without bindings, the top-level
+  file only); `validate_host_snapshot` accepts either shape for its caller-trusted path. The package
+  id for lane lookup now comes from the package directory name, not from stripping the spec path.
+  `effect_certificate.json` regenerated (only `source_digest`).
+- **Proposal count after A5.** `test_hardware.rs` now expects 13 proposed ids: A5 (#22228,
+  #22658) added `tcb.hw-proof.boundary-check-correct` to `code/assumptions/ingot4-ids.proposed.json`,
+  and the test also checks that id's bucket (`c`) and that it is not a floor. That change did not
+  run this crate's tests, because the build tool does not count the proposal file as one of this
+  crate's inputs (#22678), so main carried the stale count of 12. Test only.
+
 - **Bricks in the hardware evidence reader (ING05 K1b).** `hardware_receipts` reads the brick trailer
   words (`brick <name> v<N> params <p> contract <sha256|->`, after `kind bounded cites`), the
   `brick-claim` line and the `brick-cite` line, with code written separately from `hw-proof`'s

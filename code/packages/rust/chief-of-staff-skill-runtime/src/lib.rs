@@ -319,11 +319,18 @@ impl<'a> LevelOneSkillRuntime<'a> {
     }
 
     /// Bind the exact instructions retained by sealed-package verification.
+    ///
+    /// This hands a package's instructions to a model without a
+    /// [`LevelOneLaunchPlan`], so it is an admission point of its own and
+    /// applies the same check (D18V V-D2a) before reading them. A good
+    /// signature does not say the signer may ask for that tier.
     pub fn from_verified_package(
         package: &VerifiedAgentPackage,
         client: &'a dyn LlmClient,
         config: LevelOneRuntimeConfig,
     ) -> Result<Self, LevelOneRuntimeError> {
+        check_package_manifest(package)
+            .map_err(|error| LevelOneRuntimeError::Admission(Box::new(error)))?;
         Self::new(load_verified_skill(package)?, client, config)
     }
 
@@ -822,6 +829,43 @@ mod tests {
         assert!(matches!(
             LevelOneLaunchPlan::from_verified_package(&package, &wired_bindings()),
             Err(LevelOneRuntimeError::Admission(error))
+                if matches!(*error, HostRuntimeError::PackageTierExceeded { .. })
+        ));
+        std::fs::remove_dir_all(path).unwrap();
+    }
+
+    /// D18V V-D2a: binding instructions straight to a model is an admission
+    /// too. A package above its key's ceiling gets no runtime through here
+    /// either, with or without a launch plan.
+    #[test]
+    fn skill_runtime_refuses_a_tier_above_the_signing_keys_ceiling() {
+        let path = package_dir("runtime-over-ceiling");
+        let (public_key, secret_key) = generate_keypair(&[65; 32]);
+        let over = WIRED_SKILL.replace("privilege_tier: 0", "privilege_tier: 3");
+        assert_ne!(over, WIRED_SKILL);
+        build_signed_skill_package(&path, &over, "dev-over-runtime", &secret_key).unwrap();
+        let mut keyring = PackageKeyring::new();
+        keyring
+            .trust(
+                TrustedPackageKey::new(
+                    "dev-over-runtime",
+                    PackageKeyType::Developer,
+                    public_key,
+                    PrivilegeTier::Tier1,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        let package = verify_agent_package(&path, &keyring).unwrap();
+        let client = MockLlmClient::new().with_strict_default();
+        assert!(matches!(
+            LevelOneSkillRuntime::from_verified_package(
+                &package,
+                &client,
+                LevelOneRuntimeConfig::deterministic(MODEL),
+            )
+            .err(),
+            Some(LevelOneRuntimeError::Admission(error))
                 if matches!(*error, HostRuntimeError::PackageTierExceeded { .. })
         ));
         std::fs::remove_dir_all(path).unwrap();

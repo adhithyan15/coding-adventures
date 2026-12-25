@@ -641,36 +641,46 @@ func TestSandboxExecHeadRenameByAnotherProcessNeverFalselyConfirms(t *testing.T)
 }
 
 func TestSandboxExecHeadThreadSwapNeverFalselyConfirms(t *testing.T) {
-	f := newSandboxFixture(t)
-	var loop strings.Builder
-	for i := 0; i < 30; i++ {
-		loop.WriteString(` {bin} ` + execHeadProbeCommand + ` race {tmp}/ra {tmp}/rb;`)
-	}
 	// Each child execs a path whose last byte another thread flips between ra and
 	// rb, so the kernel may run a file other than the one the supervisor pinned.
-	// Whatever happens, a `confirmed` line must name the file that really ran:
-	// the step prints the inode of /proc/self/exe after each exec.
-	r := f.ehScript(t, `cp {bin} {tmp}/ra && cp {bin} {tmp}/rb;`+loop.String()+` true`, ehOpt{})
-	r.clean()
-	inos := r.printed("ino")
-	var raced []exechead.Line
-	for _, l := range r.file.Lines {
-		if l.Path == f.tmp+"/ra" || l.Path == f.tmp+"/rb" {
-			raced = append(raced, l)
+	// Whatever happens, every exec that ran has exactly one line, and a
+	// `confirmed` line names the file that really ran: the new image prints the
+	// inode of /proc/self/exe.  judgeThreadSwap holds the rules.
+	//
+	// strace can die half way through (its PTRACE_LISTEN race).  Such a run is
+	// judged like any other, and only then is the step run again from a fresh
+	// fixture, so that all the tries are judged too.
+	const tries = 30
+	for attempt := 1; ; attempt++ {
+		f := newSandboxFixture(t)
+		var loop strings.Builder
+		for k := 0; k < tries; k++ {
+			loop.WriteString(` {bin} ` + execHeadProbeCommand + ` race {tmp}/ra {tmp}/rb ` + strconv.Itoa(k) + `;`)
 		}
-	}
-	if len(raced) != 30 || len(inos) != 30 {
-		t.Fatalf("%d lines for the raced exec and %d reports, want 30 each", len(raced), len(inos))
-	}
-	counts := map[exechead.Status]int{}
-	for i, l := range raced {
-		counts[l.Status]++
-		if l.Status != exechead.StatusConfirmed {
-			continue
+		r := f.ehScript(t, `cp {bin} {tmp}/ra && cp {bin} {tmp}/rb;`+loop.String()+` true`, ehOpt{})
+		r.clean()
+		cut := stracePtraceListenRace(r.exit, []byte(r.straceStderr))
+		run := threadSwapRun{tries: tries, probe: r.bin, a: f.tmp + "/ra", b: f.tmp + "/rb", stdout: r.stdout, lines: r.file.Lines,
+			notified: r.res.Notified, dropped: r.res.Dropped, cutShort: cut}
+		if problems := judgeThreadSwap(run); len(problems) != 0 {
+			t.Fatalf("attempt %d (strace died: %t):\n%s", attempt, cut, strings.Join(problems, "\n"))
 		}
-		if got := strconv.FormatUint(l.Ino, 10); got != inos[i] {
-			t.Errorf("exec %d: confirmed as inode %s, but the process that ran is inode %s", i, got, inos[i])
+		counts := map[exechead.Status]int{}
+		for _, l := range r.file.Lines {
+			if l.Path == run.a || l.Path == run.b {
+				counts[l.Status]++
+			}
 		}
+		t.Logf("statuses of the raced execs: %v", counts)
+		switch {
+		case !cut && r.exit == 0 && r.straceStderr == "":
+			return
+		case !cut:
+			t.Fatalf("the step exited %d; strace stderr, which must be empty: %q", r.exit, r.straceStderr)
+		case !straceShouldRetry(attempt, true):
+			t.Fatalf("strace hit its PTRACE_LISTEN race on all %d attempts", attempt)
+		}
+		t.Logf("strace hit its PTRACE_LISTEN race (attempt %d of %d): what it left is sound; running the step again for all %d tries",
+			attempt, stracePtraceListenAttempts, tries)
 	}
-	t.Logf("statuses of the 30 raced execs: %v", counts)
 }

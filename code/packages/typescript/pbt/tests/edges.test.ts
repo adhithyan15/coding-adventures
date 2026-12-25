@@ -1,0 +1,386 @@
+/**
+ * Edge cases and verdict honesty (VER05 §7.1).
+ *
+ * The conformance corpus pins the happy paths.  These tests pin what happens at
+ * the edges: a property that never ran, a shrinker that lies, an exception that
+ * quotes a secret, and each branch of the two shrinkers.
+ */
+import { describe, it } from "node:test";
+import * as assert from "node:assert/strict";
+
+import {
+  SplitMix64,
+  Gen,
+  FID_COUNTEREXAMPLE,
+  FID_EXHAUSTED,
+  FID_PANIC,
+  assertProperty,
+  boundedU64,
+  checkProperty,
+  shrinkInt,
+  shrinkList,
+  simulateReplay,
+  type PbtOptions,
+  type Verdict,
+} from "../dist/index.js";
+
+/** The message of a verdict that must be a failure with the given id. */
+function failure(verdict: Verdict, id: string): string {
+  assert.equal(verdict.status, "fail");
+  if (verdict.status !== "fail") return "";
+  assert.equal(verdict.failureId, id);
+  return verdict.message;
+}
+
+describe("a property that never ran is not a pass", () => {
+  const rejected: [string, unknown, string][] = [
+    ["0", 0, "got 0"],
+    ["-1", -1, "got -1"],
+    ["0.5", 0.5, "got 0.5"],
+    ["1.5", 1.5, "got 1.5"],
+    ["NaN", Number.NaN, "got NaN"],
+    ["Infinity", Number.POSITIVE_INFINITY, "got Infinity"],
+    ["2^53", 2 ** 53, "got 9007199254740992"],
+    ["the string 5", "5", "got of type string"],
+    ["true", true, "got of type boolean"],
+    ["null", null, "got of type object"],
+    ["a bigint", 5n, "got of type bigint"],
+    ["a symbol", Symbol("five"), "got of type symbol"],
+  ];
+  for (const [name, numTests, got] of rejected) {
+    it(`numTests=${name} fails as exhausted without generating or evaluating`, () => {
+      let calls = 0;
+      const verdict = checkProperty(
+        1n,
+        { numTests } as PbtOptions,
+        () => ++calls,
+        () => {
+          calls++;
+          return true;
+        },
+      );
+      assert.equal(
+        failure(verdict, FID_EXHAUSTED),
+        `no cases were evaluated: numTests must be a safe integer of at least 1, ${got}`,
+      );
+      assert.equal(calls, 0);
+    });
+  }
+
+  it("numTests=1 evaluates exactly once", () => {
+    let calls = 0;
+    const verdict = checkProperty(1n, { numTests: 1 }, () => ++calls, () => true);
+    assert.equal(verdict.status, "pass");
+    assert.equal(calls, 1);
+  });
+
+  it("assertProperty throws for numTests=0", () => {
+    assert.throws(
+      () => assertProperty(Gen.bool(), () => true, { numTests: 0 }),
+      /\[property-exhausted\] no cases were evaluated/,
+    );
+  });
+
+  it("numTests defaults to 100", () => {
+    let calls = 0;
+    const verdict = checkProperty(1n, {}, () => 1, () => {
+      calls++;
+      return true;
+    });
+    assert.equal(verdict.status, "pass");
+    assert.equal(calls, 100);
+  });
+});
+
+describe("the reported witness is re-checked against the property", () => {
+  const options: PbtOptions = { numTests: 1, isCi: false };
+  const small = (x: number): boolean => x < 10;
+
+  it("keeps a shrunk value that still falsifies", () => {
+    const verdict = checkProperty(1n, options, () => 100, small, () => [10, 3]);
+    assert.match(failure(verdict, FID_COUNTEREXAMPLE), /minimal=10 after 3 shrink steps/);
+  });
+
+  it("rejects a shrunk value that passes", () => {
+    const verdict = checkProperty(1n, options, () => 100, small, () => [0, 7]);
+    assert.match(failure(verdict, FID_COUNTEREXAMPLE), /initial=100, minimal=100 after 0 shrink steps/);
+  });
+
+  it("rejects a shrunk value on which the property throws", () => {
+    const prop = (x: number): boolean => {
+      if (x === 0) throw new Error("boom");
+      return x < 10;
+    };
+    const verdict = checkProperty(1n, options, () => 100, prop, () => [0, 7]);
+    assert.match(failure(verdict, FID_COUNTEREXAMPLE), /minimal=100 after 0 shrink steps/);
+  });
+
+  it("falls back to the original when the shrinker itself throws", () => {
+    const verdict = checkProperty(1n, options, () => 100, small, () => {
+      throw new Error("shrinker broke");
+    });
+    assert.match(failure(verdict, FID_COUNTEREXAMPLE), /minimal=100 after 0 shrink steps/);
+  });
+
+  it("passes maxShrinkSteps to the shrinker, 1000 by default", () => {
+    const seen: (number | undefined)[] = [];
+    const shrink = (v: number, _p: unknown, maxSteps?: number): [number, number] => {
+      seen.push(maxSteps);
+      return [v, 0];
+    };
+    checkProperty(1n, options, () => 100, small, shrink);
+    checkProperty(1n, { ...options, maxShrinkSteps: 5 }, () => 100, small, shrink);
+    assert.deepEqual(seen, [1000, 5]);
+  });
+});
+
+describe("CI mode says nothing that was thrown", () => {
+  // A thrown error often quotes the input (a failed assertion does), so its
+  // text is as sensitive as the counterexample that CI mode already redacts.
+  const secret = "secret-input-4242";
+  const throwing = (): never => {
+    throw new Error(secret);
+  };
+
+  it("redacts a property panic", () => {
+    const verdict = checkProperty(1n, { isCi: true }, () => 1, throwing);
+    assert.equal(failure(verdict, FID_PANIC), "property evaluation panicked at iteration 1");
+  });
+
+  it("redacts a generator error", () => {
+    const verdict = checkProperty(1n, { isCi: true }, throwing, () => true);
+    assert.equal(failure(verdict, FID_EXHAUSTED), "generator error at iteration 1");
+  });
+
+  it("keeps the text outside CI, for Errors and for other thrown values", () => {
+    const options: PbtOptions = { isCi: false };
+    const prop = checkProperty(1n, options, () => 1, () => {
+      throw "a bare string";
+    });
+    assert.equal(failure(prop, FID_PANIC), "property evaluation panicked at iteration 1: a bare string");
+    const gen = checkProperty(1n, options, () => {
+      throw 7;
+    }, () => true);
+    assert.equal(failure(gen, FID_EXHAUSTED), "generator error at iteration 1: 7");
+  });
+});
+
+describe("CI mode is injected and fails closed (VER05a §6.1)", () => {
+  /** The failure message of a falsified property under `options`. */
+  const message = (options: PbtOptions): string =>
+    failure(checkProperty(1n, options, () => 100, () => false), FID_COUNTEREXAMPLE);
+
+  /** Run `body` while `globalThis.process` is a getter that counts its reads. */
+  function countingProcessReads(body: () => void): number {
+    const original = Object.getOwnPropertyDescriptor(globalThis, "process")!;
+    let reads = 0;
+    Object.defineProperty(globalThis, "process", {
+      configurable: true,
+      get() {
+        reads++;
+        return { env: { CI: "" } };
+      },
+    });
+    try {
+      body();
+    } finally {
+      Object.defineProperty(globalThis, "process", original);
+    }
+    return reads;
+  }
+
+  it("shows the witness only when isCi is false", () => {
+    assert.match(message({ isCi: false }), /minimal=100/);
+  });
+
+  for (const isCi of [true, undefined, null, 0, "false"]) {
+    it(`redacts when isCi is ${JSON.stringify(isCi) ?? "absent"}`, () => {
+      const text = message({ isCi } as PbtOptions);
+      assert.match(text, /repro-fnv: [0-9a-f]{16}/);
+      assert.doesNotMatch(text, /100/);
+    });
+  }
+
+  it("ignores an inherited isCi", () => {
+    Object.defineProperty(Object.prototype, "isCi", { value: false, configurable: true });
+    try {
+      for (const options of [{}, Object.create({ isCi: false }) as PbtOptions]) {
+        const text = message(options);
+        assert.match(text, /repro-fnv/);
+        assert.doesNotMatch(text, /100/);
+      }
+    } finally {
+      delete (Object.prototype as { isCi?: boolean }).isCi;
+    }
+    assert.equal("isCi" in {}, false);
+  });
+
+  it("never reads the host environment", () => {
+    let text = "";
+    const reads = countingProcessReads(() => {
+      text = message({});
+      message({ isCi: false });
+    });
+    assert.equal(reads, 0);
+    assert.doesNotMatch(text, /100/);
+  });
+});
+
+describe("a hostile thrown value still yields a verdict (VER05a §6.3)", () => {
+  const hostile: [string, () => unknown][] = [
+    [
+      "a Proxy whose getPrototypeOf trap throws",
+      () =>
+        new Proxy(
+          {},
+          {
+            getPrototypeOf() {
+              throw new Error("trap-secret");
+            },
+          },
+        ),
+    ],
+    ["an object with no prototype", () => Object.create(null)],
+    [
+      "an Error whose message getter throws",
+      () =>
+        Object.defineProperty(new Error(), "message", {
+          get() {
+            throw new Error("getter-secret");
+          },
+        }),
+    ],
+  ];
+
+  for (const [name, make] of hostile) {
+    for (const isCi of [true, false]) {
+      const suffix = isCi ? "" : ": [unprintable thrown value]";
+
+      it(`from a generator: ${name}, isCi=${isCi}`, () => {
+        const verdict = checkProperty(1n, { isCi }, () => {
+          throw make();
+        }, () => true);
+        assert.equal(failure(verdict, FID_EXHAUSTED), `generator error at iteration 1${suffix}`);
+      });
+
+      it(`from a property: ${name}, isCi=${isCi}`, () => {
+        const verdict = checkProperty(1n, { isCi }, () => 1, () => {
+          throw make();
+        });
+        assert.equal(failure(verdict, FID_PANIC), `property evaluation panicked at iteration 1${suffix}`);
+      });
+    }
+  }
+});
+
+describe("the shrink step count is checked before it is printed", () => {
+  const secret = "secret-steps-7777";
+  for (const steps of [secret, 1.5, Number.NaN, Number.POSITIVE_INFINITY, undefined]) {
+    for (const isCi of [true, false]) {
+      it(`prints 0 for ${String(steps)}, isCi=${isCi}`, () => {
+        const verdict = checkProperty(
+          1n,
+          { numTests: 1, isCi },
+          () => 100,
+          () => false,
+          () => [10, steps as number],
+        );
+        const text = failure(verdict, FID_COUNTEREXAMPLE);
+        assert.match(text, isCi ? /shrunk in 0 steps/ : /after 0 shrink steps/);
+        assert.ok(!text.includes(secret));
+      });
+    }
+  }
+});
+
+describe("the shrink step count is clamped to the limit (VER05a §6.4)", () => {
+  const cases: [number | undefined, number, number][] = [
+    // maxShrinkSteps, reported by the shrinker, printed
+    [undefined, 4242, 1000],
+    [undefined, -7, 0],
+    [undefined, 1000, 1000],
+    [5, 4242, 5],
+    [5, 3, 3],
+    [0, 3, 0],
+    [2000, 1500, 1500],
+    [Number.NaN, 4242, 1000],
+    [-1, 4242, 1000],
+    [Number.POSITIVE_INFINITY, 4242, 1000],
+  ];
+  for (const [maxShrinkSteps, reported, printed] of cases) {
+    for (const isCi of [true, false]) {
+      it(`limit ${maxShrinkSteps}, reported ${reported}, isCi=${isCi}`, () => {
+        const verdict = checkProperty(
+          1n,
+          { numTests: 1, isCi, maxShrinkSteps },
+          () => 100,
+          () => false,
+          () => [10, reported],
+        );
+        const words = isCi ? `shrunk in ${printed} steps` : `after ${printed} shrink steps`;
+        assert.ok(failure(verdict, FID_COUNTEREXAMPLE).includes(words));
+      });
+    }
+  }
+});
+
+describe("reporting a value that cannot be serialised", () => {
+  it("still returns a verdict", () => {
+    // A cycle defeats JSON.stringify, and a null prototype defeats String().
+    const value = Object.create(null) as Record<string, unknown>;
+    value.self = value;
+    const verdict = checkProperty(1n, { isCi: false }, () => value, () => false);
+    assert.match(failure(verdict, FID_COUNTEREXAMPLE), /initial=\[unserializable\]/);
+  });
+
+  it("writes bigints as decimal strings", () => {
+    const verdict = checkProperty(1n, { isCi: false }, () => [5n], () => false);
+    assert.match(failure(verdict, FID_COUNTEREXAMPLE), /initial=\["5"\]/);
+  });
+});
+
+describe("assertProperty defaults", () => {
+  it("uses seed 42 and treats a void result as a pass", () => {
+    const seen: bigint[] = [];
+    assertProperty(Gen.u64(), (x) => {
+      seen.push(x);
+    });
+    const rng = new SplitMix64(42n);
+    assert.deepEqual(seen, Array.from({ length: 100 }, () => rng.nextU64()));
+  });
+
+  it("treats a false result as a failure", () => {
+    assert.throws(() => assertProperty(Gen.bool(), () => false), /\[property-counterexample\]/);
+  });
+});
+
+describe("shrinker branches", () => {
+  const without99 = (xs: bigint[]): boolean => !xs.includes(99n);
+
+  it("boundedU64 uses the 32-bit draw for a small bound", () => {
+    const a = new SplitMix64(7n);
+    const b = new SplitMix64(7n);
+    for (let i = 0; i < 20; i++) assert.equal(boundedU64(a, 10n), BigInt(b.bounded(10)));
+  });
+
+  it("shrinkInt takes no step when it starts at the target", () => {
+    assert.deepEqual(shrinkInt(5n, 5n, 0n, 10n, () => false), [5n, 0]);
+  });
+
+  it("shrinkList bisects to the left half", () => {
+    assert.deepEqual(shrinkList([99n, 1n, 2n, 3n], 0n, without99), [[99n], 2]);
+  });
+
+  it("shrinkList bisects to the right half", () => {
+    assert.deepEqual(shrinkList([1n, 2n, 3n, 99n], 0n, without99), [[99n], 2]);
+  });
+
+  it("shrinkList raises negative elements towards the target", () => {
+    // -10 -> -5 by halving, then -4 by one step; -3 would pass.
+    assert.deepEqual(shrinkList([-10n], 0n, (xs) => xs.every((x) => x > -4n)), [[-4n], 2]);
+  });
+
+  it("simulateReplay refuses a property nothing falsifies", () => {
+    assert.throws(() => simulateReplay(1n, () => true), /not falsified within 1000 draws/);
+  });
+});

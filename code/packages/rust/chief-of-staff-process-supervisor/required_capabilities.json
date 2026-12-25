@@ -25,13 +25,13 @@
       "category": "time",
       "action": "read",
       "target": "*",
-      "justification": "Samples monotonic receipt, launch, and graceful-shutdown deadline times."
+      "justification": "Samples monotonic receipt, launch, bootstrap, and graceful-shutdown deadline times."
     },
     {
       "category": "time",
       "action": "sleep",
       "target": "*",
-      "justification": "Performs bounded short waits while enforcing a graceful-shutdown deadline."
+      "justification": "Performs bounded short waits for a finished host's reader and pump threads."
     }
   ],
   "justification": "Concrete process authority that verifies package files, launches and reaps configured children, transports authenticated control records over pipes, and enforces bounded monotonic deadlines."

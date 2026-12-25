@@ -13,6 +13,16 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./sabotage": null,
+    "./sabotage.host": null,
+    "./runner": {
+      "types": "./dist/runner.host.d.ts",
+      "import": "./dist/runner.host.js"
+    },
+    "./never-pass": {
+      "types": "./dist/never-pass.d.ts",
+      "import": "./dist/never-pass.js"
+    },
     "./*": {
       "types": "./dist/*.d.ts",
       "import": "./dist/*.js"
@@ -20,12 +30,13 @@
   },
   "scripts": {
     "build": "tsc",
-    "test": "node --experimental-strip-types --test tests/matchers.test.ts tests/conformance.test.ts tests/sabotage.test.ts tests/cli.test.ts tests/pbt.test.ts tests/fuzz.test.ts tests/warrant.test.ts tests/sat.test.ts tests/parity.test.ts tests/frozen.test.ts"
+    "test": "node --experimental-strip-types --test tests/matchers.test.ts tests/conformance.test.ts tests/sabotage.test.ts tests/cli.test.ts tests/pbt.test.ts tests/fuzz.test.ts tests/warrant.test.ts tests/sat.test.ts tests/parity.test.ts tests/frozen.test.ts tests/never-pass.test.ts tests/host-free.test.ts tests/tap-out.test.ts tests/strict-equal.test.ts tests/runner.test.ts tests/edges.test.ts tests/sabotage-host.test.ts tests/coverage-gate.test.ts"
   },
   "license": "MIT",
   "author": "Adhithya Rajasekaran",
   "dependencies": {},
   "devDependencies": {
+    "@types/node": "^22.20.1",
     "typescript": "^5.0.0"
   }
 }

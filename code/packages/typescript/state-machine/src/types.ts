@@ -19,6 +19,8 @@
  * @module types
  */
 
+import { SmError, StateMachineError } from "./errors.js";
+
 // === Type Aliases ===
 //
 // States and events are just strings. We use type aliases for clarity
@@ -87,7 +89,9 @@ export type Action = (source: string, event: string, target: string) => void;
  * - source: the state before the transition
  * - event: the input that triggered it (null for epsilon transitions)
  * - target: the state after the transition
- * - actionName: the name of the action that fired, if any
+ * - actionName: the name of the action that fired. null if no action fired,
+ *   or if the action has no name (an inline arrow function, say). The
+ *   function's source code is never recorded.
  *
  * @example
  * ```typescript
@@ -105,7 +109,7 @@ export interface TransitionRecord {
   readonly event: Event | null;
   /** The state after the transition. */
   readonly target: State;
-  /** The name of the action that fired, if any. */
+  /** The name of the action that fired; null if none, or if it is unnamed. */
   readonly actionName: string | null;
 }
 
@@ -113,22 +117,59 @@ export interface TransitionRecord {
 //
 // In TypeScript, Maps cannot use tuples as keys (object identity, not
 // value equality). We encode (state, event) pairs as a single string
-// using a null byte separator. The null byte (\0) is chosen because it
-// cannot appear in normal state or event names, avoiding ambiguity.
+// using a null byte separator.
 //
 // For example, the Python key ("locked", "coin") becomes "locked\0coin"
 // in TypeScript. This is a common pattern when porting from languages
 // with tuple-keyed dicts.
+//
+// The separator only works if no name contains it. If names could hold NUL,
+// two different pairs would share one key:
+//
+//     ("a",    "b\0c")  -> "a\0b\0c"
+//     ("a\0b", "c")     -> "a\0b\0c"
+//
+// So NUL is refused in every name, and a key is only read back if it holds
+// exactly one separator.
+//
+// Names must also really be strings. A JavaScript caller can pass anything,
+// and a template string turns it into text: undefined becomes "undefined",
+// ["q0"] becomes "q0" -- each the key of some other name.
+
+/**
+ * Refuse names that are not strings or that contain NUL.
+ *
+ * @param kind - What the names are ("State", "Alphabet symbol", ...). It goes
+ *   into the fixed error message; the offending name does not.
+ * @param names - The names to check.
+ * @throws Error if any name is not a string or contains NUL.
+ */
+export function assertNoNul(kind: string, names: Iterable<string>): void {
+  for (const name of names) {
+    if (typeof name !== "string") {
+      throw new StateMachineError(
+        SmError.INVALID_NAME,
+        `${kind} names must be strings`,
+        name,
+      );
+    }
+    if (name.includes("\0")) {
+      throw new StateMachineError(
+        SmError.INVALID_NAME,
+        `${kind} names must not contain NUL`,
+        name,
+      );
+    }
+  }
+}
 
 /**
  * Encode a (state, event) pair as a single string key for Map lookup.
  *
- * Uses null byte (\0) as separator to avoid ambiguity — no valid state
- * or event name should contain a null byte.
- *
  * @param state - The state part of the key
  * @param event - The event part of the key
  * @returns A string key like "locked\0coin"
+ * @throws Error if either part is not a string or contains NUL.
  *
  * @example
  * ```typescript
@@ -137,5 +178,25 @@ export interface TransitionRecord {
  * ```
  */
 export function transitionKey(state: string, event: string): string {
+  assertNoNul("State and event", [state, event]);
   return `${state}\0${event}`;
+}
+
+/**
+ * Read a transition key back into its (state, event) pair.
+ *
+ * @param key - A key made by {@link transitionKey}.
+ * @returns The two parts.
+ * @throws Error unless the key holds exactly one separator.
+ */
+export function splitTransitionKey(key: string): [string, string] {
+  const parts = key.split("\0");
+  if (parts.length !== 2) {
+    throw new StateMachineError(
+      SmError.INVALID_NAME,
+      "Malformed transition key: use transitionKey(state, event)",
+      key,
+    );
+  }
+  return [parts[0], parts[1]];
 }

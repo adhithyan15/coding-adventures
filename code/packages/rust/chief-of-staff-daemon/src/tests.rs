@@ -107,8 +107,10 @@ use chief_of_staff_channel_endpoints::AgentId as ChannelAgentId;
 use chief_of_staff_host_control_protocol::{
     ChannelBinding, ChannelBindingAccess, LaunchBindings, LevelOneModelBinding,
 };
+use chief_of_staff_host_runtime::{sign_agent_package, PackageKeyType, TrustedPackageKey};
 use chief_of_staff_pipeline_bindings::{HostPipelineBinding, PipelineId};
 use chief_of_staff_service_registry::{HostName, HostRegistration, PackagePath, RestartPolicy};
+use chief_of_staff_tool_api::PrivilegeTier as ManifestTier;
 use smart_home_automation_runtime::{
     AutomationAction, AutomationCondition, AutomationDefinition, AutomationTrigger,
 };
@@ -180,7 +182,16 @@ fn test_model_binding() -> HostPipelineBinding {
     test_model_binding_for("home-host")
 }
 
+/// A registration whose package does not exist, so no manifest can be read.
 fn test_model_binding_for(host_name: &str) -> HostPipelineBinding {
+    binding_for_package(host_name, "/srv/home.agent", [7; 32])
+}
+
+fn binding_for_package(
+    host_name: &str,
+    package_path: &str,
+    package_hash: [u8; 32],
+) -> HostPipelineBinding {
     let mut pipeline_id = [0; 16];
     pipeline_id[6] = 0x70;
     pipeline_id[8] = 0x80;
@@ -188,8 +199,8 @@ fn test_model_binding_for(host_name: &str) -> HostPipelineBinding {
         PipelineId::new(pipeline_id).unwrap(),
         HostRegistration::new(
             HostName::new(host_name).unwrap(),
-            PackagePath::new("/srv/home.agent").unwrap(),
-            [7; 32],
+            PackagePath::new(package_path).unwrap(),
+            package_hash,
             RestartPolicy::Always,
         ),
         ChannelAgentId::new(b"home-agent".to_vec()).unwrap(),
@@ -199,6 +210,80 @@ fn test_model_binding_for(host_name: &str) -> HostPipelineBinding {
         )
         .unwrap(),
     )
+}
+
+/// The publisher key [`write_trusted_key`] installs, and that the signed
+/// agent packages below are signed with.
+const TRUSTED_SEED: [u8; 32] = [3; 32];
+
+fn trusted_keyring() -> Arc<PackageKeyring> {
+    let (public_key, _) = coding_adventures_ed25519::generate_keypair(&TRUSTED_SEED);
+    let mut keyring = PackageKeyring::new();
+    keyring
+        .trust(
+            TrustedPackageKey::new(
+                "prod-001",
+                PackageKeyType::Production,
+                public_key,
+                ManifestTier::Tier3,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    Arc::new(keyring)
+}
+
+/// A signed agent package on disk whose manifest declares exactly this tier,
+/// these tools and these tool capabilities. The smart-home source reads all
+/// three before it offers or runs anything.
+struct SignedAgent {
+    directory: TestDir,
+    digest: [u8; 32],
+}
+
+impl SignedAgent {
+    fn new(tier: u8, tools: &[&str], tool_capabilities: &[&str]) -> Self {
+        let list = |items: &[&str]| serde_json::to_string(items).unwrap();
+        let manifest = format!(
+            r#"{{
+              "version": 4,
+              "agent": "home-agent",
+              "description": "Looks after the home.",
+              "privilege_tier": {tier},
+              "channels": {{"reads": {{"home-requests": 1}}, "writes": {{"home-reports": 1}}}},
+              "capabilities": [],
+              "allowed_tools": {},
+              "tool_capabilities": {},
+              "justification": "Manages the home."
+            }}"#,
+            list(tools),
+            list(tool_capabilities)
+        );
+        let directory = TestDir::new();
+        fs::write(directory.0.join("manifest.json"), manifest).unwrap();
+        fs::write(directory.0.join("SKILL.md"), "# Fixture\n").unwrap();
+        let (_, secret_key) = coding_adventures_ed25519::generate_keypair(&TRUSTED_SEED);
+        let digest = sign_agent_package(&directory.0, "prod-001", &secret_key).unwrap();
+        Self { directory, digest }
+    }
+
+    /// An agent that declares the whole production smart-home surface.
+    fn with_every_smart_home_tool() -> Self {
+        Self::new(
+            2,
+            PRODUCTION_SMART_HOME_MODEL_TOOLS,
+            &["smart_home:command", "smart_home:pair", "smart_home:read"],
+        )
+    }
+
+    /// An agent that declares only the read-only device listing.
+    fn listing_devices() -> Self {
+        Self::new(0, &[SMART_HOME_LIST_DEVICES_TOOL_ID], &["smart_home:read"])
+    }
+
+    fn binding(&self, host_name: &str) -> HostPipelineBinding {
+        binding_for_package(host_name, self.directory.0.to_str().unwrap(), self.digest)
+    }
 }
 
 const VALID_CONFIG: &str = r#"
@@ -943,15 +1028,16 @@ fn production_model_catalog_uses_host_identity_and_current_request_time() {
         })
         .unwrap();
     let clock = Arc::new(TestUnixTimeClock::new(1_500));
-    let tools = D18dSmartHomeModelTools {
-        bridge: SmartHomeToolBridge::new(
+    let tools = D18dSmartHomeModelTools::new(
+        SmartHomeToolBridge::new(
             controller,
             SmartHomeAgentId::trusted("chief-daemon-model-tools"),
         ),
-        clock: clock.clone(),
-        offered: OnceLock::new(),
-    };
-    let binding = test_model_binding();
+        clock.clone(),
+        trusted_keyring(),
+    );
+    let agent = SignedAgent::with_every_smart_home_tool();
+    let binding = agent.binding("home-host");
     let definitions = tools.definitions(&binding).unwrap();
     assert_eq!(definitions.len(), PRODUCTION_SMART_HOME_MODEL_TOOLS.len());
     assert!(definitions
@@ -997,19 +1083,80 @@ fn production_model_catalog_uses_host_identity_and_current_request_time() {
 }
 
 #[test]
+fn production_model_tools_hold_tier2_pairing_tools_for_approval() {
+    let controller = SmartHomeControllerRuntime::restore(InMemoryStorageBackend::new()).unwrap();
+    controller
+        .transaction(1_000, |runtime, _| {
+            for tool in [SmartHomeTool::PairBridge, SmartHomeTool::CompletePairing] {
+                runtime.registry_mut().upsert_capability_grant(
+                    CapabilityGrant::for_tool(
+                        CapabilityGrantId::trusted(format!("grant-{tool:?}")),
+                        AgentId::trusted("home-host"),
+                        tool,
+                        "user:test",
+                        1_000,
+                    )
+                    .with_expiry(5_000),
+                );
+            }
+            Ok::<(), Infallible>(())
+        })
+        .unwrap();
+    let tools = D18dSmartHomeModelTools::new(
+        production_smart_home_bridge(controller),
+        Arc::new(TestUnixTimeClock::new(1_500)),
+        trusted_keyring(),
+    );
+    let agent = SignedAgent::with_every_smart_home_tool();
+    let binding = agent.binding("home-host");
+
+    for (name, arguments) in [
+        (
+            SMART_HOME_PAIR_BRIDGE_TOOL_ID,
+            serde_json::json!({
+                "session_id": "pairing-1",
+                "bridge_id": "bridge-1",
+                "ttl_ms": 2_500,
+            }),
+        ),
+        (
+            SMART_HOME_COMPLETE_PAIRING_TOOL_ID,
+            serde_json::json!({ "session_id": "pairing-1" }),
+        ),
+    ] {
+        let result = tools
+            .execute(
+                &binding,
+                &ModelToolCall {
+                    call_id: format!("call-{name}"),
+                    name: name.to_string(),
+                    arguments,
+                },
+            )
+            .unwrap();
+        assert!(result.is_error, "{name} ran without an approval");
+        assert_eq!(
+            result.output["kind"], "ToolApprovalRequired",
+            "{name} was not held for approval"
+        );
+    }
+}
+
+#[test]
 fn production_model_tools_fail_closed_when_unix_time_is_unavailable() {
     let controller =
         SmartHomeControllerRuntime::restore(InMemoryStorageBackend::new()).unwrap();
     let controller_probe = controller.clone();
-    let tools = D18dSmartHomeModelTools {
-        bridge: SmartHomeToolBridge::new(
+    let tools = D18dSmartHomeModelTools::new(
+        SmartHomeToolBridge::new(
             controller,
             SmartHomeAgentId::trusted("chief-daemon-model-tools"),
         ),
-        clock: Arc::new(UnavailableUnixTimeClock),
-        offered: OnceLock::new(),
-    };
-    let binding = test_model_binding();
+        Arc::new(UnavailableUnixTimeClock),
+        trusted_keyring(),
+    );
+    let agent = SignedAgent::listing_devices();
+    let binding = agent.binding("home-host");
     let call = ModelToolCall {
         call_id: "call-1".to_string(),
         name: SMART_HOME_LIST_DEVICES_TOOL_ID.to_string(),
@@ -1030,6 +1177,200 @@ fn production_model_tools_fail_closed_when_unix_time_is_unavailable() {
             .authorization_decisions,
         0
     );
+}
+
+/// A controller holding an operator grant for *every* smart-home tool under
+/// `home-host`: the broadest owner authority, so that only the manifest is
+/// left to say no.
+fn controller_granting_everything() -> SmartHomeControllerRuntime<InMemoryStorageBackend> {
+    let controller = SmartHomeControllerRuntime::restore(InMemoryStorageBackend::new()).unwrap();
+    controller
+        .transaction(1_000, |runtime, _| {
+            runtime
+                .registry_mut()
+                .upsert_capability_grant(CapabilityGrant::for_all_smart_home(
+                    CapabilityGrantId::trusted("grant-everything"),
+                    AgentId::trusted("home-host"),
+                    PrivilegeTier::HighRisk,
+                    "user:test",
+                    1_000,
+                ));
+            Ok::<(), Infallible>(())
+        })
+        .unwrap();
+    controller
+}
+
+fn smart_home_tools_over(
+    controller: SmartHomeControllerRuntime<InMemoryStorageBackend>,
+) -> D18dSmartHomeModelTools<InMemoryStorageBackend> {
+    D18dSmartHomeModelTools::new(
+        production_smart_home_bridge(controller),
+        Arc::new(TestUnixTimeClock::new(1_500)),
+        trusted_keyring(),
+    )
+}
+
+fn offered_names(
+    tools: &D18dSmartHomeModelTools<InMemoryStorageBackend>,
+    binding: &HostPipelineBinding,
+) -> Vec<String> {
+    tools
+        .definitions(binding)
+        .unwrap()
+        .into_iter()
+        .map(|definition| definition.name)
+        .collect()
+}
+
+/// Every production tool not in `admitted` is refused outright, and refusing
+/// it reaches neither the grants (no decision is recorded) nor the store.
+fn assert_refused_before_any_effect(
+    tools: &D18dSmartHomeModelTools<InMemoryStorageBackend>,
+    controller: &SmartHomeControllerRuntime<InMemoryStorageBackend>,
+    binding: &HostPipelineBinding,
+    admitted: &[&str],
+) {
+    let revision = controller.revision().unwrap();
+    let decisions = |controller: &SmartHomeControllerRuntime<InMemoryStorageBackend>| {
+        let runtime = controller.runtime_handle();
+        let runtime = runtime.lock().unwrap();
+        runtime.registry().counts().authorization_decisions
+    };
+    let before = decisions(controller);
+    for name in PRODUCTION_SMART_HOME_MODEL_TOOLS
+        .iter()
+        .filter(|name| !admitted.contains(name))
+    {
+        let call = ModelToolCall {
+            call_id: format!("call-{name}"),
+            name: name.to_string(),
+            arguments: serde_json::json!({}),
+        };
+        assert_eq!(
+            tools.execute(binding, &call),
+            Err(DataPlaneFailure::Unauthorized),
+            "{name} ran without the manifest declaring it"
+        );
+    }
+    assert_eq!(decisions(controller), before);
+    assert_eq!(controller.revision().unwrap(), revision);
+}
+
+#[test]
+fn a_manifest_without_smart_home_tools_gets_none_whatever_the_grants_say() {
+    let controller = controller_granting_everything();
+    let tools = smart_home_tools_over(controller.clone());
+    // Another tool, or no tools at all.
+    for agent in [
+        SignedAgent::new(2, &["artifact.write"], &["smart_home:read"]),
+        SignedAgent::new(2, &[], &["smart_home:read"]),
+    ] {
+        let binding = agent.binding("home-host");
+        assert!(offered_names(&tools, &binding).is_empty());
+        assert_refused_before_any_effect(&tools, &controller, &binding, &[]);
+    }
+}
+
+#[test]
+fn a_manifest_naming_one_smart_home_tool_gets_exactly_that_one() {
+    let controller = controller_granting_everything();
+    let tools = smart_home_tools_over(controller.clone());
+    let agent = SignedAgent::listing_devices();
+    let binding = agent.binding("home-host");
+
+    assert_eq!(
+        offered_names(&tools, &binding),
+        [SMART_HOME_LIST_DEVICES_TOOL_ID]
+    );
+    let result = tools
+        .execute(
+            &binding,
+            &ModelToolCall {
+                call_id: "call-1".to_string(),
+                name: SMART_HOME_LIST_DEVICES_TOOL_ID.to_string(),
+                arguments: serde_json::json!({}),
+            },
+        )
+        .unwrap();
+    assert!(!result.is_error, "{:?}", result.output);
+    assert_refused_before_any_effect(
+        &tools,
+        &controller,
+        &binding,
+        &[SMART_HOME_LIST_DEVICES_TOOL_ID],
+    );
+}
+
+#[test]
+fn a_declared_smart_home_tool_still_needs_an_operator_grant() {
+    let controller = controller_granting_everything();
+    let tools = smart_home_tools_over(controller);
+    let agent = SignedAgent::listing_devices();
+    // The same signed package under a host name nobody granted anything to.
+    let binding = agent.binding("ungranted-host");
+
+    assert_eq!(
+        offered_names(&tools, &binding),
+        [SMART_HOME_LIST_DEVICES_TOOL_ID]
+    );
+    let result = tools
+        .execute(
+            &binding,
+            &ModelToolCall {
+                call_id: "call-1".to_string(),
+                name: SMART_HOME_LIST_DEVICES_TOOL_ID.to_string(),
+                arguments: serde_json::json!({}),
+            },
+        )
+        .unwrap();
+    assert!(result.is_error, "{:?}", result.output);
+}
+
+#[test]
+fn a_named_tool_also_needs_its_tool_capability_and_tier() {
+    let controller = controller_granting_everything();
+    let tools = smart_home_tools_over(controller.clone());
+    let named = [
+        SMART_HOME_LIST_DEVICES_TOOL_ID,
+        SMART_HOME_COMMAND_TOOL_ID,
+        SMART_HOME_PAIR_BRIDGE_TOOL_ID,
+    ];
+    let every_capability = ["smart_home:command", "smart_home:pair", "smart_home:read"];
+    let cases: [(SignedAgent, &[&str]); 3] = [
+        // `command` is Tier 1 and `pair_bridge` Tier 2: above a Tier 0 agent.
+        (SignedAgent::new(0, &named, &every_capability), &named[..1]),
+        (SignedAgent::new(1, &named, &every_capability), &named[..2]),
+        // Named, at a high enough tier, but without the capabilities.
+        (
+            SignedAgent::new(2, &named, &["smart_home:read"]),
+            &named[..1],
+        ),
+    ];
+    for (agent, admitted) in cases {
+        let binding = agent.binding("home-host");
+        assert_eq!(offered_names(&tools, &binding), admitted);
+        assert_refused_before_any_effect(&tools, &controller, &binding, admitted);
+    }
+}
+
+#[test]
+fn a_host_whose_manifest_cannot_be_verified_gets_no_smart_home_tool() {
+    let controller = controller_granting_everything();
+    let tools = smart_home_tools_over(controller.clone());
+    let agent = SignedAgent::with_every_smart_home_tool();
+    let pinned_elsewhere =
+        binding_for_package("home-host", agent.directory.0.to_str().unwrap(), [9; 32]);
+    let altered = SignedAgent::with_every_smart_home_tool();
+    fs::write(altered.directory.0.join("SKILL.md"), "# Edited\n").unwrap();
+    for binding in [
+        test_model_binding(),
+        pinned_elsewhere,
+        altered.binding("home-host"),
+    ] {
+        assert!(offered_names(&tools, &binding).is_empty());
+        assert_refused_before_any_effect(&tools, &controller, &binding, &[]);
+    }
 }
 
 #[test]
@@ -2625,14 +2966,15 @@ fn configured_host_tool_grants_commit_durably_and_support_revocation() {
         assert_eq!(grant.expires_at_ms, Some(2_000));
         assert_eq!(grant.status, CapabilityGrantStatus::Active);
     }
-    let tools = D18dSmartHomeModelTools {
-        bridge: SmartHomeToolBridge::new(
+    let tools = D18dSmartHomeModelTools::new(
+        SmartHomeToolBridge::new(
             controller.clone(),
             SmartHomeAgentId::trusted("chief-daemon-model-tools"),
         ),
-        clock: clock.clone(),
-        offered: OnceLock::new(),
-    };
+        clock.clone(),
+        trusted_keyring(),
+    );
+    let agent = SignedAgent::listing_devices();
     let call = ModelToolCall {
         call_id: "configured-grant-call".to_string(),
         name: SMART_HOME_LIST_DEVICES_TOOL_ID.to_string(),
@@ -2640,7 +2982,7 @@ fn configured_host_tool_grants_commit_durably_and_support_revocation() {
     };
     assert!(
         !tools
-            .execute(&test_model_binding_for("weather-level-one"), &call)
+            .execute(&agent.binding("weather-level-one"), &call)
             .unwrap()
             .is_error
     );
@@ -2690,17 +3032,17 @@ fn configured_host_tool_grants_commit_durably_and_support_revocation() {
             .status,
         CapabilityGrantStatus::Revoked
     );
-    let revoked_tools = D18dSmartHomeModelTools {
-        bridge: SmartHomeToolBridge::new(
+    let revoked_tools = D18dSmartHomeModelTools::new(
+        SmartHomeToolBridge::new(
             restored,
             SmartHomeAgentId::trusted("chief-daemon-model-tools"),
         ),
         clock,
-        offered: OnceLock::new(),
-    };
+        trusted_keyring(),
+    );
     assert!(
         revoked_tools
-            .execute(&test_model_binding_for("weather-level-one"), &call)
+            .execute(&agent.binding("weather-level-one"), &call)
             .unwrap()
             .is_error
     );
@@ -2764,7 +3106,7 @@ fn configured_host_tool_grants_reject_uninstalled_tools_and_missing_time() {
 fn write_trusted_key(directory: &TestDir) {
     let keys = directory.0.join(".chief-of-staff/keys");
     fs::create_dir_all(&keys).unwrap();
-    let (public_key, _) = coding_adventures_ed25519::generate_keypair(&[3; 32]);
+    let (public_key, _) = coding_adventures_ed25519::generate_keypair(&TRUSTED_SEED);
     fs::write(keys.join("prod.pub"), public_key).unwrap();
 }
 

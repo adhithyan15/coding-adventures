@@ -1586,7 +1586,8 @@ through S-I3 before two weeks are spent on Windows.
          sandbox denies agents process creation in the first place. Joining
          the reader is bounded at 2 s;
        - a host still `Starting` when the bootstrap timeout has passed is
-         ended.
+         ended. That one deadline runs from the spawn and covers both the
+         host's hello and its Ready (issue 22138).
      - Length bounds already exist on every frame and field, and are
        unchanged.
    - **P2.6c, beneath-resolution (S-K5).** It lives in
@@ -1982,6 +1983,10 @@ through S-I3 before two weeks are spent on Windows.
             broker. The relay only queues writes to the broker, to a
             writer thread, so a broker that stops reading is caught by
             the deadline rather than holding the relay.
+          - `VerifiedExecutable` takes an optional **read gate** (issue
+            22659), asked before each read it makes while hashing. It can
+            delay or fail a read and never sees or supplies bytes, so it
+            cannot make a binary pass. Tests use it to stall the hash.
           - Residuals, recorded:
             - The `Ready` check cannot see a wrong *channel master key*:
               it has no public half. A broker with a wrong one publishes
@@ -1998,7 +2003,11 @@ through S-I3 before two weeks are spent on Windows.
               the system's.
 
         **2b, supervisor wiring, behind `[hosts.broker]`.**
-        - The broker launches before its host. The host's end ends the
+        - The broker is verified and launched on its relay's thread, off the
+          daemon's control-plane lock (issue 22659), and the supervisor does
+          not wait for it or for its Ready (issue 22645): the host's process
+          is spawned at once and is offered its secure channel only after
+          Ready has passed (D18R). The host's end ends the
           broker; the broker's end, or a violation, ends the host. Both are
           killed and reaped.
         - At most one live broker per agent: a relaunch waits until the old
@@ -2013,7 +2022,10 @@ through S-I3 before two weeks are spent on Windows.
           digest is the trust anchor, so a table without one is refused.
           The daemon verifies the binary at startup, so a wrong one stops
           the daemon rather than every launch. The launcher verifies it
-          again before each launch, through the descriptor it executes.
+          again before each launch, through the descriptor it executes, on the
+          thread that then executes it (issue 22659). The hash is not cached:
+          the open descriptor fixes *which* file runs, not its bytes, which
+          root or the daemon's user could rewrite in place after startup.
         - The broker's key table is `[data_plane] channel_keys`, slot for
           slot. The daemon opens none of those files for the broker: the
           launcher opens one agent's files when it launches that agent's

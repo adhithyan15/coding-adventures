@@ -179,7 +179,8 @@ type Pack interface {
   (host directories the tools may read), `dependency_roots` (directories a
   fetch fills) and `actions`: `{name, rule, kind: fetch|exec, argv, env,
   inputs, absent, uses, outputs, network}`.
-- `Judge` turns a `TestRunResult` `{status, tap, lcov}` and the package's
+- `Judge` turns a `TestRunResult` `{status, tap, lcov}` (with §4.5's raw
+  range coverage and built files) and the package's
   sources into `{passed, tests, failures, line_coverage, branch_coverage}`.
   Parsing output is language-specific, so it lives in the plugin. It is the one
   canonical judge (P23). An output it cannot parse is a failure, never a pass.
@@ -589,6 +590,161 @@ It holds only under three conditions, which the core must meet:
 Not traced: test-bootstrap, the `never-pass` preload, and §4.3's include and
 `lcov` flags. Slice 1's traced run covers them.
 
+### 4.5 The range judge (issue #22620)
+
+**The gap in §4.3.** Line, branch and function counts are per line or per
+block, not per amount of code. A large block that is never taken, written on
+one line inside a function that is called, counts as one covered line and costs
+one branch. In a file with 20 or more covered branches it passes 95/95.
+
+The range judge closes this. It is part of the same `Judge`, for every
+`ts-node-test` action, and it is **only additive**: every rule of §4.2 and
+§4.3 stays, and the range rules can add failures but never remove one.
+
+**Input.** The last step (the test run) gets `NODE_V8_COVERAGE` set to a
+directory in the run's scratch space. Node 22's runner keeps its own temporary
+directory while it works and then moves the raw files there, so one run gives
+both `lcov` and the raw coverage (observed on 22.23.5). Each
+`coverage-*.json` file is one process's V8 precise block coverage: per script
+`url`, a list of functions, each a list of ranges
+`{startOffset, endOffset, count}`; the first range is the function.
+
+**Which script, and which offsets.** Tests run the JavaScript that `tsc` wrote
+(`node --test dist-unit/tests/*.js`); Node does not transform it. So the ranges
+refer to the emitted `.js` file, and offsets are **UTF-16 code units** of that
+file's text. The `Judge` requires each entry for a measured script to hold a
+range from 0 to exactly that length. The script is matched by its whole path
+(the staged work directory plus the output path), never by suffix, so a copy
+elsewhere covers nothing.
+
+**Built files are captured before the tests run.** For each declared source
+except the barrel, the core reads the emitted `.js` and `.js.map` after the
+compile step and before the test step, and hands those bytes to the `Judge`.
+If either differs after the test step, the action fails. So a test that
+rewrites a map does not change what is judged.
+
+**Intervals.** Within one process, ranges nest: a range's count replaces its
+parent's over its own extent. Ranges that overlap without nesting are refused.
+A code unit is **executed**, meaning **V8 reports it as executed**, if in at
+least one process the innermost range holding it has a non-zero count. That is
+not the same as having run: V8 gives no range of its own to some skipped code,
+which then takes the enclosing count (see the end of this section). Two ranges with the same extent take the
+smaller count. A function is **uncalled** if no process gives its first range a
+non-zero count.
+
+**The source map.** There is no earlier map parser to reuse. What slice 1d
+validates, and what this rests on, is that only the compiler writes maps
+(`"sourceMap": true` in the configuration; no `sourceMappingURL` or
+`sourceURL` in any source or test) and that sources are plain text every tool
+reads alike (`source-text-encoding`, now applied to the emitted `.js` too). The
+`Judge` also requires: version 3; exactly one entry in `sources`, resolving to
+the declared source; no `sections`; every position inside its file; and the
+`.js` ending with the `sourceMappingURL` of its own map.
+
+**The metric: source positions.** A *position* is a distinct (line, column) of
+the TypeScript source that the map names. ("Covered" and "not run" are V8's report,
+as above.) A segment covers the generated text
+from its column to the next segment's column on the same line, or to the end of
+the line. A segment whose text is blank, only `{ } ( ) ; ,`, or a comment
+carries no code and is ignored. A position is **covered** only if every code
+unit of every segment naming it, white space aside, was executed.
+
+Positions follow the compiler's syntax nodes, not the layout: joining lines,
+adding comments or adding types does not change the count. Source bytes were
+rejected as the unit, because comments and erased types would dilute an
+uncovered block unless the `Judge` lexed TypeScript.
+
+**Code with no mapping counts against the file.** Unexecuted generated text
+that no segment covers is never dropped: each white-space separated run of it
+that carries code adds one position that is not covered. Comments are not code,
+including the inner lines of a block comment that a mapped segment opens.
+
+**Thresholds, per source file.**
+
+| Code | Fails when |
+|---|---|
+| `range-coverage` | covered positions are under 95% of all positions (integers: `covered*100 < total*95`) |
+| `range-uncalled-function` | any function of the script is uncalled |
+| `range-not-measured` | the script appears in no process, or the file has code but no position |
+| `range-unreadable` | raw coverage, built file or map is absent, malformed, inconsistent or over a limit |
+| `built-file-changed` | a captured file differs after the test step (the core's rule) |
+
+95% is P11's number and, like the other two floors, a constant in the plugin.
+The barrel stays exempt because it may hold only re-exports.
+
+**Bounds (CWE-400).** Each is an error, never a truncation:
+
+| What | Limit |
+|---|---|
+| raw coverage files; bytes, all together | 256; 64 MiB |
+| scripts; functions; ranges, all files together | 100,000; 1,000,000; 2,000,000 |
+| one built `.js` or map | 4 MiB |
+| nesting inside a raw coverage value that is not read | 64 deep |
+| map segments, one file | 500,000 |
+
+The interval work sorts the ranges and sweeps them once per function list, so
+it is `O(n log n)` and never `ranges × file length`. The directory is read
+without following links, and anything in it that is not a regular `.json` file
+is refused.  Raw coverage is decoded token by token, so a limit applies before
+what it limits is held in memory, and as strictly as configurations are: a key
+is spelled exactly, appears once, and is one the runtime writes.
+
+**Trust.** The raw coverage directory is written by the processes under test,
+so it has exactly the standing of the `lcov` file, which Node derives from the
+same directory: ordinary code cannot shape it, and hostile test code can. It
+may forge a coverage file, or rewrite the script before loading it. That is the
+run-time forgery limit of §5.4, unchanged, until the tracer and sandbox slices.
+Because the range rules are additive, a forgery can at worst bring the verdict
+back to what §4.3 alone would give.
+
+**What it still does not show.**
+
+*Skipped code that V8 reports as executed.* V8 block coverage counts at certain
+constructs only (conditionals, loops, `switch`, `try`, `return`, `throw`,
+`await`, `yield`, `&&`, `||`, `??`, `?:`, optional chaining). Where skipped
+code has no counter, it inherits the enclosing count and reads as covered. The
+amount is **not bounded** by the 95% threshold or by anything else: a whole
+function body can read as covered. Observed on Node 22.23.5 with `tsc` ES2022
+output, each pinned by the `gaps` fixture:
+
+| Skipped, and reported as executed | Example |
+|---|---|
+| the rest of a block after a call (or any expression) that throws, also inside `try` | `boom(); a(); b();` |
+| the right side of `??=`, `\|\|=`, `&&=` when not needed | `c.v ??= [a(), b()]` |
+| a parameter default when the argument is supplied | `f(x = a() + b())` |
+| a destructuring default when the value is there | `const { x = a() } = o` |
+| the arguments after one that throws | `g(boom(), a())` |
+| the update of a loop that always leaves from its body | `for (;; i += a()) { return i; }` |
+| the update of a loop whose body never runs | `for (let i = 0; i < 0; i += a()) {}` |
+| the condition of a `do`-`while` that the body always leaves | `do { return 1 } while (a())` |
+
+The fixtures hold what one runtime version reported, and each records it
+(`node-version`). A test compares that with the plugin's pin, so moving the pin
+fails until `testdata/range/generate.sh` has been run with the new version.
+The blind spots are therefore looked at again on every pin change, not on their
+own.
+
+The list is what was looked for and found, not a proof that there is nothing
+else. Code after an `if` or a loop that an exception leaves, code after
+`yield` or an `await` that does not return, and optional-call arguments are
+reported correctly.
+
+No mode of the runtime closes this: the runner and `NODE_V8_COVERAGE` already
+collect block-granularity ("detailed") coverage, which is where these ranges
+come from. A rewrite of the compiled output before the run could make most of
+it observable: an empty block `{}` after each expression statement gets a
+continuation count of 0 when the statement threw (observed, also with
+`if (0);`); `a ??= e` written as `a ?? (a = e)` counts its right side
+(observed for `||`); a default written as `if (a === undefined) a = e` counts
+it. That changes what runs, needs the maps rewritten with it, and does not help
+with a throw inside one expression, so it is not done here. The **tracer slice**
+is where execution is to be observed independently of these counters.
+
+*Other limits.* Positions are a proxy for amount of code: one long literal is
+one position. Code under 5% of a file can stay unexecuted, and covered code
+added to a file raises the share. As in §5.4, the gate finds code that was not
+run, not tests that assert too little.
+
 ## 5. Who judges a pull request (P13)
 
 A pull request's content never judges itself.
@@ -678,6 +834,9 @@ Say this plainly, because every pull request self-merges:
   assert too little.
 - **A hostile test can forge a sabotage marker** by printing a look-alike line.
   The markers catch mistakes.
+- **A hostile test can forge coverage at run time** (`eval` or `vm` with an
+  assembled `sourceURL`, an assembled loader name, or writing into the raw
+  coverage directory of §4.5).
 
 ### 5.5 A check outside the pull request (P17, P20)
 

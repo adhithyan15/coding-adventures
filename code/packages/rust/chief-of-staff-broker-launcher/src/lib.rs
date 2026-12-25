@@ -10,6 +10,14 @@
 //!                                        on its handle list), Bootstrap, and
 //!                                        check Ready's public keys against the
 //!                                        channel definitions
+//!   spawn(program, binding, keys)        the same up to the exec, and no wait:
+//!                                        a PendingBroker
+//!   start_relay_launching(launch, ..)    the relay thread runs `spawn`, sends
+//!                                        Bootstrap and checks Ready, then
+//!                                        relays; its caller waits for none of
+//!                                        it, neither the disk work (issue
+//!                                        22659) nor the broker (issue 22645);
+//!                                        the process arrives in a BrokerSlot
 //!   BrokerChild                          the running broker, on any OS: its id,
 //!                                        whether it has exited, and its end
 //!   start_relay(broker, ..)              one thread: relay each channel request,
@@ -39,7 +47,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -62,7 +70,7 @@ use storage_core::StorageBackend;
 
 /// A binary verified against its pinned digest (Linux, macOS and Windows).
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
-pub use chief_of_staff_spawn_isolation::{VerifiedExecutable, VerifyError};
+pub use chief_of_staff_spawn_isolation::{ReadGate, VerifiedExecutable, VerifyError};
 
 // ---------------------------------------------------------------------------
 // The program
@@ -418,7 +426,7 @@ pub fn check_ready(
 ///
 /// The launcher, the relay and the supervisor hold this one type, so what
 /// they do with a broker is the same code on every OS. It is created only
-/// by [`launch`].
+/// by [`spawn`] (and so by [`launch`]).
 #[derive(Debug)]
 pub struct BrokerChild {
     #[cfg(unix)]
@@ -473,6 +481,82 @@ impl BrokerChild {
         drop(self.process);
         #[cfg(not(any(unix, windows)))]
         match self.never {}
+    }
+}
+
+/// A broker that has been started and not yet asked to prove anything (issue
+/// 22645): no Bootstrap has been sent to it, so no `Ready` has been checked.
+///
+/// ```text
+///   spawn ──▶ PendingBroker ──┬─ launch waits here ──▶ LaunchedBroker
+///                             └─ start_relay_launching: the relay thread waits
+/// ```
+///
+/// It holds its agent's keys already, so whoever holds this value must end
+/// it ([`Self::discard`]) or hand it to the relay.
+pub struct PendingBroker {
+    broker: LaunchedBroker,
+    /// What the broker's `Ready` will be checked against.
+    binding: HostPipelineBinding,
+    slots: Vec<KeySlot>,
+    /// The encoded Bootstrap message, still to be sent.
+    bootstrap: Vec<u8>,
+}
+
+impl PendingBroker {
+    /// The broker process, for the supervisor to watch, kill and reap.
+    pub fn child(&mut self) -> &mut BrokerChild {
+        self.broker.child()
+    }
+
+    /// Kill and reap a broker that will not be used after all, and close
+    /// its pipes.
+    pub fn discard(self) {
+        self.broker.discard();
+    }
+
+    /// Send Bootstrap and wait, on this thread, up to `ready_timeout` for a
+    /// `Ready` that passes [`check_ready`]. On any failure the broker is
+    /// ended and its pipes closed.
+    fn await_ready(
+        self,
+        backend: &dyn StorageBackend,
+        ready_timeout: Duration,
+    ) -> Result<LaunchedBroker, LaunchError> {
+        let Self {
+            mut broker,
+            binding,
+            slots,
+            bootstrap,
+        } = self;
+        let ready = write_frame(&mut broker.stdin, &bootstrap)
+            .map_err(|_| LaunchError::NotReady)
+            .and_then(|()| {
+                let frame = broker.frames.recv_timeout(ready_timeout);
+                accept_ready(frame, backend, &binding, &slots)
+            });
+        if let Err(error) = ready {
+            broker.discard();
+            return Err(error);
+        }
+        Ok(broker)
+    }
+}
+
+/// Judge the first thing a bootstrapped broker said (or did not say): only a
+/// `Ready` that passes [`check_ready`] will do. Shared by the blocking
+/// launch and the relay thread, so neither checks less than the other.
+fn accept_ready(
+    frame: Result<Result<FromBroker, ProtocolError>, RecvTimeoutError>,
+    backend: &dyn StorageBackend,
+    binding: &HostPipelineBinding,
+    slots: &[KeySlot],
+) -> Result<(), LaunchError> {
+    match frame {
+        Ok(Ok(FromBroker::Ready { public_keys })) => {
+            check_ready(backend, binding, slots, &public_keys)
+        }
+        _ => Err(LaunchError::NotReady),
     }
 }
 
@@ -620,10 +704,25 @@ fn spawn_reader(
     Ok((receiver, reader))
 }
 
-/// Check the secret directories, open `binding`'s key files, start
-/// `program` confined and holding them at 3..3+n, send Bootstrap, and wait
-/// up to `ready_timeout` for a `Ready` that passes [`check_ready`]. On any
-/// failure the broker is killed and reaped.
+/// [`spawn`] the broker, send Bootstrap, and wait up to `ready_timeout` for a
+/// `Ready` that passes [`check_ready`]. On any failure the broker is killed
+/// and reaped.
+///
+/// This blocks its caller. One who must not wait (the supervisor, under the
+/// daemon's control-plane lock) uses [`start_relay_launching`].
+pub fn launch(
+    program: &BrokerProgram,
+    binding: &HostPipelineBinding,
+    keys: &BrokerKeyFiles,
+    backend: &dyn StorageBackend,
+    ready_timeout: Duration,
+) -> Result<LaunchedBroker, LaunchError> {
+    spawn(program, binding, keys)?.await_ready(backend, ready_timeout)
+}
+
+/// Check the secret directories, open `binding`'s key files, and start
+/// `program` confined and holding them at 3..3+n. Nothing is sent to it and
+/// nothing is waited for. On any failure the broker is killed and reaped.
 ///
 /// The broker runs under [`broker_plan`], a plan with no capabilities.
 ///
@@ -640,13 +739,11 @@ fn spawn_reader(
 ///
 /// What it holds is its keys, on those descriptors, and its pipes.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub fn launch(
+pub fn spawn(
     program: &BrokerProgram,
     binding: &HostPipelineBinding,
     keys: &BrokerKeyFiles,
-    backend: &dyn StorageBackend,
-    ready_timeout: Duration,
-) -> Result<LaunchedBroker, LaunchError> {
+) -> Result<PendingBroker, LaunchError> {
     use std::os::fd::OwnedFd;
     use std::process::{Command, Stdio};
 
@@ -681,14 +778,7 @@ pub fn launch(
     drop(command);
     let mut process = spawned.map_err(|_| LaunchError::Spawn)?;
     let pipes = (process.stdin.take(), process.stdout.take());
-    bootstrap(
-        BrokerChild { process },
-        pipes,
-        binding,
-        &slots,
-        backend,
-        ready_timeout,
-    )
+    pending(BrokerChild { process }, pipes, binding, slots)
 }
 
 /// The same on Windows (D18S P2.8b-2): the applier creates the broker
@@ -704,13 +794,11 @@ pub fn launch(
 ///                      own one-process job
 /// ```
 #[cfg(windows)]
-pub fn launch(
+pub fn spawn(
     program: &BrokerProgram,
     binding: &HostPipelineBinding,
     keys: &BrokerKeyFiles,
-    backend: &dyn StorageBackend,
-    ready_timeout: Duration,
-) -> Result<LaunchedBroker, LaunchError> {
+) -> Result<PendingBroker, LaunchError> {
     use chief_of_staff_windows_sandbox::{SpawnRequest, WindowsConfinement};
     use std::os::windows::io::OwnedHandle;
 
@@ -745,31 +833,22 @@ pub fn launch(
         })
         .map_err(|_| LaunchError::Spawn)?;
     let pipes = (process.stdin.take(), process.stdout.take());
-    bootstrap(
-        BrokerChild { process },
-        pipes,
-        binding,
-        &slots,
-        backend,
-        ready_timeout,
-    )
+    pending(BrokerChild { process }, pipes, binding, slots)
 }
 
-/// Bootstrap a started broker and wait up to `ready_timeout` for a `Ready`
-/// that passes [`check_ready`]: the part of [`launch`] every platform
-/// shares. On any failure the broker is ended and its pipes closed.
+/// Wrap a just-started broker's pipes, and encode the Bootstrap it is still
+/// to be sent: the part of [`spawn`] every platform shares. On any failure
+/// the broker is ended and its pipes closed.
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
-fn bootstrap(
+fn pending(
     child: BrokerChild,
     pipes: (
         Option<impl std::io::Write + Send + 'static>,
         Option<impl std::io::Read + Send + 'static>,
     ),
     binding: &HostPipelineBinding,
-    slots: &[KeySlot],
-    backend: &dyn StorageBackend,
-    ready_timeout: Duration,
-) -> Result<LaunchedBroker, LaunchError> {
+    slots: Vec<KeySlot>,
+) -> Result<PendingBroker, LaunchError> {
     let (Some(stdin), Some(stdout)) = pipes else {
         child.end();
         return Err(LaunchError::Spawn);
@@ -778,30 +857,25 @@ fn bootstrap(
         child.end();
         return Err(LaunchError::Spawn);
     };
-    let mut broker = LaunchedBroker {
+    let broker = LaunchedBroker {
         child,
         stdin: Box::new(stdin),
         frames,
         reader: Some(reader),
     };
-    let bootstrap = encode_to_broker(&ToBroker::Bootstrap {
+    let Ok(bootstrap) = encode_to_broker(&ToBroker::Bootstrap {
         binding: binding.clone(),
-        slots: slots.to_vec(),
-    })
-    .map_err(|_| LaunchError::Spawn);
-    let ready = bootstrap
-        .and_then(|body| write_frame(&mut broker.stdin, &body).map_err(|_| LaunchError::NotReady))
-        .and_then(|()| match broker.frames.recv_timeout(ready_timeout) {
-            Ok(Ok(FromBroker::Ready { public_keys })) => {
-                check_ready(backend, binding, slots, &public_keys)
-            }
-            _ => Err(LaunchError::NotReady),
-        });
-    if let Err(error) = ready {
+        slots: slots.clone(),
+    }) else {
         broker.discard();
-        return Err(error);
-    }
-    Ok(broker)
+        return Err(LaunchError::Spawn);
+    };
+    Ok(PendingBroker {
+        broker,
+        binding: binding.clone(),
+        slots,
+        bootstrap,
+    })
 }
 
 /// The broker's sandbox plan: a manifest with no capabilities, for this
@@ -852,13 +926,11 @@ fn prepare_confinement(
 /// Elsewhere there is no verified launch yet, and no [`BrokerProgram`] can
 /// exist to call this with.
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-pub fn launch(
+pub fn spawn(
     program: &BrokerProgram,
     _binding: &HostPipelineBinding,
     _keys: &BrokerKeyFiles,
-    _backend: &dyn StorageBackend,
-    _ready_timeout: Duration,
-) -> Result<LaunchedBroker, LaunchError> {
+) -> Result<PendingBroker, LaunchError> {
     match program.never {}
 }
 
@@ -921,6 +993,9 @@ pub enum RelayEnd {
     Write,
     /// The host could not be given the response.
     HostGone,
+    /// It never became ready, or its `Ready` was refused. Only a relay
+    /// started by [`start_relay_launching`] reports this.
+    Launch(LaunchError),
 }
 
 /// The relay's settings.
@@ -953,6 +1028,8 @@ pub enum RelayRefused {
 pub struct BrokerRelay {
     commands: Option<SyncSender<DataPlaneRequest>>,
     ended: Receiver<RelayEnd>,
+    /// Set once, by whoever checked the broker's `Ready`.
+    readiness: Arc<OnceLock<Result<(), LaunchError>>>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -966,6 +1043,13 @@ impl BrokerRelay {
         })
     }
 
+    /// Whether the broker passed its `Ready` check: `None` while it is still
+    /// awaited. A relay over an already launched broker answers `Ok` at
+    /// once. Never blocks.
+    pub fn readiness(&self) -> Option<Result<(), LaunchError>> {
+        self.readiness.get().copied()
+    }
+
     /// Why the relay ended, once it has.
     pub fn ended(&self) -> Option<RelayEnd> {
         self.ended.try_recv().ok()
@@ -974,6 +1058,14 @@ impl BrokerRelay {
     /// Whether the relay thread has finished.
     pub fn is_finished(&self) -> bool {
         self.thread.as_ref().is_none_or(JoinHandle::is_finished)
+    }
+
+    /// Refuse further requests, without waiting for the thread. For a relay
+    /// whose broker was never started: it has nothing to commit, and it may
+    /// be busy in a slow disk read ([`start_relay_launching`]).
+    /// [`Self::is_finished`] still says when it is gone.
+    pub fn close(&mut self) {
+        self.commands = None;
     }
 
     /// Stop the relay and join it, bounded. Kill the broker first: a relay
@@ -1017,13 +1109,193 @@ pub fn start_relay(
     let (child, io) = broker.into_parts();
     // The relay thread owns the I/O; if it cannot start, the broker is
     // killed and reaped here rather than left running unrelayed.
-    match spawn_relay(io, backend, metadata, resolver, sink, config) {
+    let source = move || Ok((io, None));
+    match spawn_relay(source, true, backend, metadata, resolver, sink, config) {
         Ok(relay) => Ok((child, relay)),
         Err(error) => {
             child.end();
             Err(error)
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Starting the process on the relay thread
+// ---------------------------------------------------------------------------
+
+/// Where a broker started by [`start_relay_launching`] appears, shared by its
+/// relay thread, which puts it there, and its supervisor, which watches,
+/// kills and reaps it.
+///
+/// ```text
+///                  the thread stores it        end()
+///   empty ───────────────────────▶ running ─────────▶ ended
+///     │                                                 ▲
+///     └── end(): cancelled ─────────────────────────────┘
+///           the thread then starts nothing, or ends what it had
+///           already started, and never sends it Bootstrap
+/// ```
+///
+/// Both moves happen under one lock, so whichever side comes second ends the
+/// process: a broker cannot slip in behind an [`Self::end`]. The lock is held
+/// only for those moves, never while anything is read, spawned or reaped.
+#[derive(Clone, Debug, Default)]
+pub struct BrokerSlot(Arc<Mutex<SlotState>>);
+
+#[derive(Debug, Default)]
+struct SlotState {
+    child: Option<BrokerChild>,
+    cancelled: bool,
+    started: bool,
+}
+
+impl BrokerSlot {
+    fn state(&self) -> MutexGuard<'_, SlotState> {
+        // Every update is a single assignment, so a poisoned lock still
+        // holds a whole state, and a broker in it must still be ended.
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Store a just-started broker, or give it back if it is no longer
+    /// wanted.
+    fn fill(&self, child: BrokerChild) -> Option<BrokerChild> {
+        let mut state = self.state();
+        if state.cancelled {
+            return Some(child);
+        }
+        state.child = Some(child);
+        state.started = true;
+        None
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.state().cancelled
+    }
+
+    /// The broker's process id, while there is one.
+    pub fn id(&self) -> Option<u32> {
+        self.state().child.as_ref().map(BrokerChild::id)
+    }
+
+    /// Whether a process is held: started and not yet ended.
+    pub fn is_occupied(&self) -> bool {
+        self.state().child.is_some()
+    }
+
+    /// Whether the broker has exited ([`BrokerChild::has_exited`]). `false`
+    /// while there is none.
+    pub fn has_exited(&self) -> bool {
+        self.state()
+            .child
+            .as_mut()
+            .is_some_and(BrokerChild::has_exited)
+    }
+
+    /// Kill and reap the broker, if it has started, and refuse it if it has
+    /// not. Returns whether one was ever started here: if not, its relay has
+    /// nothing to commit and need not be waited for.
+    pub fn end(&self) -> bool {
+        let (child, started) = {
+            let mut state = self.state();
+            state.cancelled = true;
+            (state.child.take(), state.started)
+        };
+        if let Some(child) = child {
+            child.end();
+        }
+        started
+    }
+}
+
+/// What starts a broker, on the relay thread: in production, [`spawn`].
+pub type Launch = Box<dyn FnOnce() -> Result<PendingBroker, LaunchError> + Send>;
+
+/// Start a broker and relay for it, without waiting for either (issue 22659).
+///
+/// The relay thread runs `launch`, puts the process in the returned
+/// [`BrokerSlot`], sends Bootstrap, waits for a `Ready` that passes
+/// [`check_ready`], records the verdict ([`BrokerRelay::readiness`]) and only
+/// then relays. The caller therefore waits neither for the disk work a launch
+/// does, which includes hashing the whole binary, nor for the broker's answer
+/// (issue 22645).
+///
+/// `launch` verifies and executes on the one thread, one step after the
+/// other, exactly as when the caller ran it itself: nothing comes between
+/// the hash and the exec that did not before.
+///
+/// The broker has `ready_timeout` from its start to send `Ready`, and never
+/// longer than `ready_cap`. A broker that cannot be started, misses that,
+/// sends anything else, fails the check or exits ends the relay with
+/// [`RelayEnd::Launch`]. One that started is not ended here: as for every
+/// other end, the caller kills and reaps it ([`BrokerSlot::end`]).
+#[allow(clippy::too_many_arguments)]
+pub fn start_relay_launching(
+    launch: Launch,
+    backend: Arc<dyn StorageBackend>,
+    metadata: Arc<dyn MessageMetadataSource>,
+    resolver: Box<dyn BindingResolver + Send>,
+    sink: Box<dyn ResponseSink>,
+    config: RelayConfig,
+    ready_timeout: Duration,
+    ready_cap: Instant,
+) -> std::io::Result<(BrokerSlot, BrokerRelay)> {
+    let slot = BrokerSlot::default();
+    let filled = slot.clone();
+    let source = move || {
+        // Ended before the thread ran: start nothing.
+        if filled.is_cancelled() {
+            return Err(LaunchError::Spawn);
+        }
+        let PendingBroker {
+            broker,
+            binding,
+            slots,
+            bootstrap,
+        } = launch()?;
+        let (child, io) = broker.into_parts();
+        // Ended while it was starting: kill it before it is told anything.
+        if let Some(child) = filled.fill(child) {
+            child.end();
+            io.close();
+            return Err(LaunchError::Spawn);
+        }
+        let deadline = Instant::now()
+            .checked_add(ready_timeout)
+            .map_or(ready_cap, |deadline| deadline.min(ready_cap));
+        let opening = Opening {
+            binding,
+            slots,
+            bootstrap,
+            deadline,
+        };
+        Ok((io, Some(opening)))
+    };
+    let relay = spawn_relay(source, false, backend, metadata, resolver, sink, config)?;
+    Ok((slot, relay))
+}
+
+/// What a relay thread still has to do before it may relay.
+struct Opening {
+    binding: HostPipelineBinding,
+    slots: Vec<KeySlot>,
+    bootstrap: Vec<u8>,
+    deadline: Instant,
+}
+
+/// Send Bootstrap and judge the answer. The write is only queued, so the
+/// deadline runs even against a broker that never reads its stdin.
+fn open(
+    opening: Opening,
+    backend: &dyn StorageBackend,
+    writer: &FrameWriter,
+    frames: &Frames,
+) -> Result<(), LaunchError> {
+    if !writer.send(opening.bootstrap) {
+        return Err(LaunchError::NotReady);
+    }
+    let remaining = opening.deadline.saturating_duration_since(Instant::now());
+    let frame = frames.recv_timeout(remaining);
+    accept_ready(frame, backend, &opening.binding, &opening.slots)
 }
 
 /// Relay over any byte sink to the broker and any source of its frames:
@@ -1044,11 +1316,16 @@ pub fn start_relay_over(
         frames: from_broker,
         reader: None,
     };
-    spawn_relay(io, backend, metadata, resolver, sink, config)
+    let source = move || Ok((io, None));
+    spawn_relay(source, true, backend, metadata, resolver, sink, config)
 }
 
+/// `source` yields, on the relay thread, the broker's I/O and what is still
+/// to be done with it. `ready` says the broker's `Ready` has already been
+/// accepted, so there is no [`Opening`].
 fn spawn_relay(
-    io: BrokerIo,
+    source: impl FnOnce() -> Result<(BrokerIo, Option<Opening>), LaunchError> + Send + 'static,
+    ready: bool,
     backend: Arc<dyn StorageBackend>,
     metadata: Arc<dyn MessageMetadataSource>,
     resolver: Box<dyn BindingResolver + Send>,
@@ -1057,9 +1334,25 @@ fn spawn_relay(
 ) -> std::io::Result<BrokerRelay> {
     let (commands, requests) = mpsc::sync_channel(1);
     let (report, ended) = mpsc::sync_channel(1);
+    let readiness = Arc::new(OnceLock::new());
+    if ready {
+        let _ = readiness.set(Ok(()));
+    }
+    let verdict = Arc::clone(&readiness);
     let thread = std::thread::Builder::new()
         .name("broker-relay".into())
         .spawn(move || {
+            let (io, opening) = match source() {
+                Ok(started) => started,
+                Err(error) => {
+                    // As below: the verdict, then refuse requests, then
+                    // report.
+                    let _ = verdict.set(Err(error));
+                    drop(requests);
+                    let _ = report.send(RelayEnd::Launch(error));
+                    return;
+                }
+            };
             let server = CallbackServer::new(&*backend, &*metadata, &*resolver);
             let BrokerIo {
                 stdin,
@@ -1072,18 +1365,27 @@ fn spawn_relay(
             let (end, writer) = match FrameWriter::start(stdin) {
                 Ok(writer) => {
                     let mut sink = sink;
-                    let end = relay_loop(
-                        &server,
-                        &writer,
-                        &frames,
-                        &requests,
-                        sink.as_mut(),
-                        config,
-                        &mut left_open,
-                    );
+                    let opened = opening
+                        .map_or(Ok(()), |opening| open(opening, &*backend, &writer, &frames));
+                    let _ = verdict.set(opened);
+                    let end = match opened {
+                        Ok(()) => relay_loop(
+                            &server,
+                            &writer,
+                            &frames,
+                            &requests,
+                            sink.as_mut(),
+                            config,
+                            &mut left_open,
+                        ),
+                        Err(error) => Some(RelayEnd::Launch(error)),
+                    };
                     (end, Some(writer))
                 }
-                Err(_) => (Some(RelayEnd::Write), None),
+                Err(_) => {
+                    let _ = verdict.set(Err(LaunchError::Spawn));
+                    (Some(RelayEnd::Write), None)
+                }
             };
             // Refuse further requests before reporting, so that once the
             // end is visible, relay() says Gone. Then report, before any
@@ -1113,6 +1415,7 @@ fn spawn_relay(
     Ok(BrokerRelay {
         commands: Some(commands),
         ended,
+        readiness,
         thread: Some(thread),
     })
 }

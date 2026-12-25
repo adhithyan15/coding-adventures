@@ -188,7 +188,9 @@ state is still Running stopped for good. The rule is:
 
 The process-id condition separates this from the other writer of `Restarting`,
 `start_instance`, which records it with *no* process while a relaunch is in
-flight; an exit seen then is an ordinary exit and obeys the policy.
+flight; an exit seen then is an ordinary exit and obeys the policy. A stop need
+not finish within the tick that asked for it: a tick that sees the host still
+`Stopping` keeps `Restarting`, rather than overwriting it with `Stopping`.
 
 The relaunch is an ordinary restart: it passes through `start_instance`, so the
 restart-window, lifetime counter and quarantine of R2 apply unchanged. The
@@ -305,8 +307,71 @@ Rules (named, not numbered, so they do not collide with R-numbers in flight):
   record queue, authenticates each frame, applies the per-host request budget
   and hands the request to the broker relay or the dispatch worker. Request
   service no longer depends on the reconcile cadence. The pump never takes the
-  daemon's control-plane lock and never waits on a dispatcher, so it cannot
-  worsen the lock-hold problem in issue 22138.
+  daemon's control-plane lock and never waits on a dispatcher.
+- **No waiting under the control-plane lock** (issue 22138). The daemon calls
+  the supervisor with that lock held, and every API request and tick needs it,
+  so neither `start` nor `stop` waits for a host.
+  - `start` spawns the process and returns with the instance `Starting`. The
+    pump does the secure bootstrap: it sends the offer, reads the hello, and
+    sends package trust and launch bindings. A host that has not said Ready by
+    the bootstrap timeout, measured from the spawn, is ended by the next
+    `refresh`, which reports why. A launch failure is therefore returned by
+    `inspect`, not `start`. The supervisor says it is one (the host was ended
+    before it was ever Ready), and it is still classed `start`: reported as
+    such, and, as R2c (3) says, never backed off. A host that ended before the bootstrap
+    finished is recorded with no exit code, so restart policy treats it as a
+    failed launch, and the relaunch is charged to the restart window as usual.
+  - `stop` sends Terminate and returns with the instance `Stopping`. A later
+    `refresh` reaps it, or kills it once the graceful-stop timeout has passed.
+    A host with no channel yet is killed at once. `start` refuses a `Stopping`
+    host, and a host cannot be reloaded or deregistered until it has exited.
+    While a host is `Stopping`, the reconciler keeps the `Restarting` mark of a
+    stop it issued in order to relaunch.
+  - Both timeouts are therefore enforced with the granularity of the reconcile
+    tick (the hello deadline is also checked by the pump).
+  - Daemon shutdown drops the supervisor, which kills and reaps every host,
+    `Starting` and `Stopping` ones included.
+
+- **Nor for a broker** (issues 22645 and 22659). `start` spawns the host and
+  hands the broker's launch (P2.6d-2b) to the broker's relay thread, then
+  returns. The host needs nothing from the broker's Ready, so the two proceed
+  at once; what is kept is that the host is *offered* nothing until the broker
+  is verified.
+  - **What still runs under the lock** is what reads or changes state the lock
+    protects: resolving the binding, refusing a second live broker for the
+    agent, abandoning the previous broker's reservations, and the in-memory
+    check that every bound channel has a key declared. The check and the
+    abandon stay together: a reservation is given back only once no earlier
+    broker can commit it.
+  - **What runs on the relay thread**, one step after another: the secret
+    directory check, opening the key files, hashing the broker binary through
+    its open descriptor, preparing its confinement, executing that
+    descriptor, Bootstrap, and the whole Ready check. The disk work costs time
+    in proportion to the binary's size and the storage's speed, and none of it
+    needs the lock. The hash and the exec are still adjacent steps of one
+    thread, so moving them opens no new window between check and use (D18S).
+  - The host's pump waits for that verdict before it sends the offer, so no
+    package trust, launch binding or request passes to a host whose broker is
+    unverified.
+  - The broker's deadline is its ready timeout, counted from its start, never
+    later than the host's bootstrap deadline. That host deadline is counted
+    from the host's spawn, so it now also covers verifying the broker: a
+    broker whose storage stalls is bounded by it.
+  - A broker that cannot be started (secret directory, key file, binary,
+    confinement, spawn), misses its deadline, sends anything but a passing
+    Ready, or exits is a launch failure: the next `refresh` kills and reaps
+    host and broker and returns `BrokerLaunch`, classed `start` like any
+    other. Until that refresh a refused broker still runs, as after any other
+    relay fault. `start` itself still fails for a broker whose reservations
+    cannot be abandoned or whose channel has no key declared.
+  - `stop` and daemon shutdown end both processes at once during this phase. A
+    broker not started yet is cancelled: nothing waits for its thread, the
+    thread ends whatever it starts before any Bootstrap, and until it finishes
+    the agent gets no other broker (`BrokerBusy`).
+- **Short joins that remain.** Ending a host joins its reader and pump
+  (`READER_JOIN_DEADLINE`, 2 s each) and stops its broker's relay (2 s), after
+  the processes are killed, so they normally finish in milliseconds. A thread
+  still running at its bound is left behind.
 - **Bounds preserved.** Record size, queue capacity, the request budget, one
   outstanding request per host and per-host ordering are unchanged: the pump is
   one thread per host reading one FIFO queue, and the request budget is owned

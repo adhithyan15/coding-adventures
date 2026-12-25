@@ -131,6 +131,15 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     entryShape: "bullet",
   },
   {
+    // Store history is also a compact Unreleased bullet list. Its five existing
+    // entries are enough for an explicit package owner, not the global size
+    // threshold or a contention-ranking claim.
+    path: "code/packages/go/storage-lsm-run-store/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+    entryShape: "bullet",
+  },
+  {
     // 107 `##` sections, newest at the top. One of them is not an `HL-` entry
     // (`## Three rules this work keeps re-deriving`), which is why the shard
     // name is derived from the heading text rather than from an id pattern —
@@ -536,6 +545,25 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     entryShape: "bullet",
   },
 
+  // D21l histories retain their existing section order while adopting the
+  // repository's sharded-changelog standard. Only the generator is newest-first;
+  // native tool integration notes were appended to their complete prior history.
+  {
+    path: "code/packages/typescript/capability-ts-generator/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/programs/dotnet/build-tool-csharp/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: false,
+  },
+  {
+    path: "code/programs/swift/build-tool/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: false,
+  },
+
   // Chief of Staff and Vault changelogs, migrated as one batch so parallel
   // Chief of Staff PRs add separate shard files instead of colliding on the one
   // "next bullet goes here" line under `## Unreleased`. Every document is a
@@ -615,13 +643,22 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
       ["code/packages/rust/chief-of-staff-vault-runtime/CHANGELOG.md", true],
       ["code/packages/rust/chief-of-staff-vault-secret-store/CHANGELOG.md", true],
       ["code/packages/rust/chief-of-staff-windows-sandbox/CHANGELOG.md", true],
+      ["code/packages/rust/embeddable-tcp-server/CHANGELOG.md", true],
+      ["code/packages/rust/native-event-core/CHANGELOG.md", true],
+      ["code/packages/rust/smart-home-automation-runtime/CHANGELOG.md", false],
+      ["code/packages/rust/smart-home-core/CHANGELOG.md", true],
+      ["code/packages/rust/smart-home-platform-http/CHANGELOG.md", true],
+      ["code/packages/rust/smart-home-runtime/CHANGELOG.md", false],
+      ["code/packages/rust/stream-reactor/CHANGELOG.md", true],
       ["code/packages/rust/tls-platform/CHANGELOG.md", true],
+      ["code/packages/rust/transport-platform/CHANGELOG.md", true],
       ["code/packages/rust/vault-leases/CHANGELOG.md", true],
       ["code/packages/rust/vault-sealed-store/CHANGELOG.md", true],
       ["code/packages/typescript/chief-of-staff-channel-crypto/CHANGELOG.md", true],
       ["code/packages/typescript/chief-of-staff-channel-epoch-activation/CHANGELOG.md", true],
       ["code/packages/typescript/chief-of-staff-channel-store/CHANGELOG.md", true],
       ["code/packages/typescript/chief-of-staff-sdk/CHANGELOG.md", true],
+      ["code/packages/typescript/forme-plugin-host/CHANGELOG.md", true],
     ] as const
   ).map(
     ([path, newestFirst]): DocShardPlan => ({
