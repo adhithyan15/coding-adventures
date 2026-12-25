@@ -476,6 +476,15 @@ run (`SFX-LIM-006`, the SAFEX00 workspace limit); every call checks the same
 number again before it allocates, and takes the memo's room from what is left.
 The memo's queue is charged for its capacity, not its length.
 
+The workspace formula is over **fixed sizes**, written as constants: 32 bytes
+a thread, 16 a closure stack entry or `EqualText` state, 24 a kept state
+entry, 8 a word or a `Scan` bit word, and 48 a scanner. They are what the
+`safex-vm` structures measure on a 64-bit target, but they are not read from
+the build, so `Usage.workspace_bytes`, and which patterns `compile` admits, do
+not move when a layout changes, and are the same on every target. A test on
+64-bit targets compares each constant with the structure it prices; a
+structure that grows past its constant must raise it, as a deliberate change.
+
 **Keyword tries under `leftmost-first`.** There the order of the branches is
 the result (`ab|a` on `ab` is `ab`; `a|ab` is `a`), and a trie tries a shorter
 word first and moves the literal branches ahead of the others. So under
