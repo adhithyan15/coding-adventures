@@ -40,12 +40,31 @@ import (
 	"github.com/adhithyan15/coding-adventures/code/programs/go/kiln/internal/exechead"
 )
 
+// What the supervisor heard
+// -------------------------
+// The line rules allow the try in flight in a cut run to have no line, which by
+// itself would also hide a line the supervisor lost.  So every run, cut or not,
+// must balance:
+//
+//	Notified == Lines + Dropped
+//
+// Dropped counts notifications that stopped being valid before they were
+// answered, so their exec never ran.  A complete run has none.  A cut run can
+// have one, the call in flight when everything was killed: the script is
+// sequential, so there is never more than one.
+//
+// The equation is not true of every supervisor run: a notification held behind
+// another thread's exec and still held at Finish is in neither count.  Nothing
+// is held here, because only one thread of each process execs.
+
 // threadSwapRun is what one run of the step left.
 type threadSwapRun struct {
 	tries       int    // how many probes the script runs
 	probe, a, b string // the shell's probe binary, and the two swapped paths
 	stdout      string
 	lines       []exechead.Line
+	// notified and dropped are the supervisor's Result.Notified and .Dropped.
+	notified, dropped int
 	// cutShort is true only when strace died of its PTRACE_LISTEN race.  Then,
 	// and only then, later tries may be missing and the last one unfinished.
 	cutShort bool
@@ -56,13 +75,25 @@ type threadSwapRun struct {
 // The rules, for every try that got as far as its exec:
 //   - exactly one line for the raced exec, from the probe's own thread group;
 //   - a report of the inode that ran (execve did not fail);
-//   - a `confirmed` line names exactly that inode.
+//   - a `confirmed` line names exactly that inode;
+//   - no `failed` line for an exec whose new image reported.
 //
 // The one allowance is the last try of a cut-short run, which was killed while
 // running: it may have no report, and then it has at most one line.
 func judgeThreadSwap(run threadSwapRun) []string {
 	var problems []string
 	bad := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
+
+	mayDrop := 0
+	if run.cutShort {
+		mayDrop = 1
+	}
+	if run.notified != len(run.lines)+run.dropped {
+		bad("notified %d, but %d lines and %d dropped", run.notified, len(run.lines), run.dropped)
+	}
+	if run.dropped > mayDrop {
+		bad("%d notifications dropped, at most %d allowed", run.dropped, mayDrop)
+	}
 
 	type try struct{ ino, failed string }
 	var printed []try
@@ -135,6 +166,13 @@ func judgeThreadSwap(run threadSwapRun) []string {
 			continue
 		}
 		for _, l := range s.raced {
+			// `failed` says the thread came back from execve in the old image.  A
+			// report from the new image contradicts it, so there is no legitimate
+			// case: the supervisor reads the thread's state before the exe link so
+			// that a successful exec is never called failed.
+			if l.Status == exechead.StatusFailed && p.ino != "" {
+				bad("try %d: recorded failed, but the exec ran (inode %s)", i, p.ino)
+			}
 			if l.Status != exechead.StatusConfirmed {
 				continue
 			}
@@ -168,29 +206,51 @@ func TestJudgeThreadSwap(t *testing.T) {
 		lines []exechead.Line
 		cut   bool
 		want  []string
+		// lost is how many more notifications there were than lines.
+		lost, dropped int
 	}{
-		{"complete", out, full, false, nil},
-		{"cut with the last try in flight", "try=0\nino=7\ntry=1\n", full, true, nil},
-		{"cut before the last try's line", "try=0\nino=7\ntry=1\n", full[:4], true, nil},
-		{"cut before the last probe printed", "try=0\nino=7\n", full[:4], true, nil},
+		{"complete", out, full, false, nil, 0, 0},
+		{"cut with the last try in flight", "try=0\nino=7\ntry=1\n", full, true, nil, 0, 0},
+		{"cut before the last try's line", "try=0\nino=7\ntry=1\n", full[:4], true, nil, 0, 0},
+		{"cut before the last probe printed", "try=0\nino=7\n", full[:4], true, nil, 0, 0},
 		{"short without a tracer death", "try=0\nino=7\n", full[:3], false,
-			[]string{"1 tries started and 1 probes recorded, want 2 each"}},
-		{"a try with no line", out, full[:4], false, []string{"try 1: 0 lines for the raced exec, want 1"}},
-		{"a try with no line in a cut run", out, full[:4], true, []string{"try 1: 0 lines for the raced exec, want 1"}},
+			[]string{"1 tries started and 1 probes recorded, want 2 each"}, 0, 0},
+		{"a try with no line", out, full[:4], false, []string{"try 1: 0 lines for the raced exec, want 1"}, 0, 0},
+		{"a try with no line in a cut run", out, full[:4], true, []string{"try 1: 0 lines for the raced exec, want 1"}, 0, 0},
 		{"an earlier try with no line", "try=0\nino=7\ntry=1\n", []exechead.Line{probe(1), probe(2), miss}, true,
-			[]string{"try 0: 0 lines for the raced exec, want 1"}},
+			[]string{"try 0: 0 lines for the raced exec, want 1"}, 0, 0},
 		{"two lines for one try and none for the next", out, []exechead.Line{probe(1), ok(1, 7), ok(1, 7), probe(2)}, false,
-			[]string{"try 0: 2 lines for the raced exec, want 1", "try 1: 0 lines for the raced exec, want 1"}},
+			[]string{"try 0: 2 lines for the raced exec, want 1", "try 1: 0 lines for the raced exec, want 1"}, 0, 0},
 		{"confirmed as the wrong inode", out, []exechead.Line{probe(1), ok(1, 9), probe(2), miss}, false,
-			[]string{"try 0: confirmed as inode 9, but the process that ran is inode 7"}},
+			[]string{"try 0: confirmed as inode 9, but the process that ran is inode 7"}, 0, 0},
 		{"wrong inode in a cut run", "try=0\nino=7\n", []exechead.Line{probe(1), ok(1, 9)}, true,
-			[]string{"try 0: confirmed as inode 9, but the process that ran is inode 7"}},
+			[]string{"try 0: confirmed as inode 9, but the process that ran is inode 7"}, 0, 0},
 		{"execve failed", "try=0\nino=7\ntry=1\nrace=text file busy\n", full, false,
-			[]string{"try 1: execve failed: text file busy"}},
+			[]string{"try 1: execve failed: text file busy"}, 0, 0},
 		{"a line from another group", out, []exechead.Line{probe(1), ok(3, 7), probe(2), miss}, false,
-			[]string{"try 0: the raced exec is from thread group 3, the probe is 1"}},
+			[]string{"try 0: the raced exec is from thread group 3, the probe is 1"}, 0, 0},
+		{"execve failed yet confirmed", "try=0\nino=7\ntry=1\nrace=no such file\n", []exechead.Line{probe(1), ok(1, 7), probe(2), ok(2, 8)}, false,
+			[]string{"try 1: execve failed: no such file", "try 1: confirmed, but execve failed"}, 0, 0},
+		{"recorded failed, but it ran", out, []exechead.Line{probe(1), ok(1, 7), probe(2), {Tgid: 2, Path: "/b", Status: exechead.StatusFailed}}, false,
+			[]string{"try 1: recorded failed, but the exec ran (inode 8)"}, 0, 0},
+		{"a raced exec before any probe", out, append([]exechead.Line{ok(9, 7)}, full...), false,
+			[]string{"a raced exec before any probe started: /a"}, 0, 0},
+		{"a line for neither file", out, []exechead.Line{probe(1), ok(1, 7), probe(2), miss, {Tgid: 2, Path: "/c", Status: exechead.StatusOutside}}, false,
+			[]string{`try 1: a line for neither file: outside "/c"`}, 0, 0},
+		{"no report outside a cut run", "try=0\nino=7\ntry=1\n", full, false,
+			[]string{"try 1: no report from the process that ran"}, 0, 0},
+		{"more than one unreported probe", "", full, true,
+			[]string{"2 probes recorded but only 0 tries started", "try 0: no report from the process that ran"}, 0, 0},
+		{"a lost line in a cut run", "try=0\nino=7\ntry=1\n", full[:4], true,
+			[]string{"notified 5, but 4 lines and 0 dropped"}, 1, 0},
+		{"the call in flight was dropped", "try=0\nino=7\ntry=1\n", full[:4], true, nil, 1, 1},
+		{"two dropped in a cut run", "try=0\nino=7\ntry=1\n", full[:4], true,
+			[]string{"2 notifications dropped, at most 1 allowed"}, 2, 2},
+		{"a drop in a complete run", out, full, false,
+			[]string{"1 notifications dropped, at most 0 allowed"}, 1, 1},
 	} {
-		got := judgeThreadSwap(threadSwapRun{tries: 2, probe: "/p", a: "/a", b: "/b", stdout: c.out, lines: c.lines, cutShort: c.cut})
+		got := judgeThreadSwap(threadSwapRun{tries: 2, probe: "/p", a: "/a", b: "/b", stdout: c.out, lines: c.lines, cutShort: c.cut,
+			notified: len(c.lines) + c.lost, dropped: c.dropped})
 		if !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}

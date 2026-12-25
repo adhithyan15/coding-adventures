@@ -660,7 +660,8 @@ func TestSandboxExecHeadThreadSwapNeverFalselyConfirms(t *testing.T) {
 		r := f.ehScript(t, `cp {bin} {tmp}/ra && cp {bin} {tmp}/rb;`+loop.String()+` true`, ehOpt{})
 		r.clean()
 		cut := stracePtraceListenRace(r.exit, []byte(r.straceStderr))
-		run := threadSwapRun{tries: tries, probe: r.bin, a: f.tmp + "/ra", b: f.tmp + "/rb", stdout: r.stdout, lines: r.file.Lines, cutShort: cut}
+		run := threadSwapRun{tries: tries, probe: r.bin, a: f.tmp + "/ra", b: f.tmp + "/rb", stdout: r.stdout, lines: r.file.Lines,
+			notified: r.res.Notified, dropped: r.res.Dropped, cutShort: cut}
 		if problems := judgeThreadSwap(run); len(problems) != 0 {
 			t.Fatalf("attempt %d (strace died: %t):\n%s", attempt, cut, strings.Join(problems, "\n"))
 		}
@@ -672,10 +673,10 @@ func TestSandboxExecHeadThreadSwapNeverFalselyConfirms(t *testing.T) {
 		}
 		t.Logf("statuses of the raced execs: %v", counts)
 		switch {
-		case !cut && r.exit == 0:
+		case !cut && r.exit == 0 && r.straceStderr == "":
 			return
 		case !cut:
-			t.Fatalf("the step exited %d; strace stderr: %q", r.exit, r.straceStderr)
+			t.Fatalf("the step exited %d; strace stderr, which must be empty: %q", r.exit, r.straceStderr)
 		case !straceShouldRetry(attempt, true):
 			t.Fatalf("strace hit its PTRACE_LISTEN race on all %d attempts", attempt)
 		}

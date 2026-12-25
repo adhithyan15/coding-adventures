@@ -6,11 +6,14 @@ category: Testing & coverage
 
 A Kiln test ran 30 execs under strace and once saw "25 lines and 24 reports,
 want 30 each" (issue #22444). It looked like dropped audit records or failed
-execs. It was neither: strace had exited 1 with its known
+execs. The issue kept only those counts. The failure was reproduced with the
+same shape; the original failure is inferred to be the same race.
+
+In the reproduction it was neither: strace had exited 1 with its known
 `ptrace(PTRACE_LISTEN,...): Input/output error` race, and `--kill-on-exit` had
 killed the step, so the later execs never started.
 
-The tells were in the log the whole time:
+The tells in the reproduction's log:
 
 - strace's own stderr, which is kept apart from the step's;
 - the step's non-zero exit;
