@@ -115,11 +115,11 @@ fn contract(scanner: &dyn StartScan) -> Result<(), String> {
             for filler in ['-', 'è'] {
                 for at in 0..=length {
                     let mut text = String::new();
-                    text.extend(std::iter::repeat(filler).take(at));
+                    text.extend(std::iter::repeat_n(filler, at));
                     let place = text.len();
                     text.extend(member);
                     let width = text.len() - place;
-                    text.extend(std::iter::repeat(filler).take(length - at));
+                    text.extend(std::iter::repeat_n(filler, length - at));
                     let some = boundary(&text, random.below(text.len() as u64 + 1) as usize);
                     for from in [0, boundary(&text, 1), some] {
                         for max_bytes in [

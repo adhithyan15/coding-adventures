@@ -399,8 +399,9 @@ fn chunks(bytes: &[u8], set: &LeadSet, fault: Fault, may: impl Fn(u8) -> bool) -
     #[cfg(not(test))]
     let _ = fault;
     let mut base = 0;
-    let mut whole = bytes.chunks_exact(CHUNK);
-    for chunk in &mut whole {
+    // Whole chunks, each an array of known length, and the bytes left over.
+    let (whole, rest) = bytes.as_chunks::<CHUNK>();
+    for chunk in whole {
         // No early exit, on purpose: that is what lets the compiler ask about
         // many bytes at once.
         if chunk.iter().fold(false, |any, &b| any | may(b)) {
@@ -418,7 +419,7 @@ fn chunks(bytes: &[u8], set: &LeadSet, fault: Fault, may: impl Fn(u8) -> bool) -
     if fault == Fault::SkipsTail {
         return None;
     }
-    exact(whole.remainder(), set).map(|i| base + i)
+    exact(rest, set).map(|i| base + i)
 }
 
 #[cfg(test)]

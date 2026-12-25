@@ -109,9 +109,13 @@ mod tests {
         let mut ranges = Vec::new();
         let mut low = below(100);
         for _ in 0..below(20) {
-            let high = low + below(if below(4) == 0 { 3_000 } else { 4 });
+            // The width is drawn before the value: a closure that mutates the
+            // seed cannot be called inside its own argument.
+            let width = if below(4) == 0 { 3_000 } else { 4 };
+            let high = low + below(width);
             ranges.push((low, high));
-            low = high + 2 + below(if below(4) == 0 { 5_000 } else { 30 });
+            let gap = if below(4) == 0 { 5_000 } else { 30 };
+            low = high + 2 + below(gap);
         }
         ranges
     }
@@ -160,10 +164,13 @@ mod tests {
         }
     }
 
+    /// A broken class test: it is given the ranges and the character.
+    type Wrong<'a> = &'a dyn Fn(&[(u32, u32)], char) -> bool;
+
     /// Each mistake at an edge is seen by the same comparison.
     #[test]
     fn wrong_edges_are_caught() {
-        let caught = |wrong: &dyn Fn(&[(u32, u32)], char) -> bool| {
+        let caught = |wrong: Wrong<'_>| {
             classes()
                 .iter()
                 .any(|ranges| differs(ranges, |c| wrong(ranges, c)).is_some())

@@ -380,7 +380,7 @@ fn case(index: u64) -> Option<(CheckedPattern, Vec<String>)> {
         captures: 0,
     };
     let pattern = maker.pattern();
-    let sharing = if index % 3 == 0 {
+    let sharing = if index.is_multiple_of(3) {
         Sharing::Off
     } else {
         Sharing::Trie
@@ -973,6 +973,20 @@ fn the_trusted_route_rejects_every_lie_but_a_late_landing() {
             .probe(Call::Find, &text);
         assert_eq!((&got.answer, got.usage), (&walking.answer, walking.usage));
     }
+    // Past the cap is only a lie under a budget shorter than the text.
+    let short = b.with_limits(Limits {
+        max_match_steps: 5,
+        ..Limits::default()
+    });
+    let expected = short.with_skip(SkipMode::Off).probe(Call::Find, &text);
+    assert!(expected.answer.is_err(), "the budget has to run out");
+    let got = short
+        .with_trusted_start_scan(&PAST_THE_CAP)
+        .probe(Call::Find, &text);
+    assert_eq!(
+        (&got.answer, got.usage, got.skipped),
+        (&expected.answer, expected.usage, 0)
+    );
     let late = b
         .with_limits(b.limits())
         .with_trusted_start_scan(&LATE)
