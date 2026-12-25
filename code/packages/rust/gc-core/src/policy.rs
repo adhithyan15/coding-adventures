@@ -222,53 +222,59 @@ impl Default for AdaptivePolicy {
     }
 }
 
+impl AdaptivePolicy {
+    /// The algorithm [`GcPolicy::evaluate`] would recommend, **without building
+    /// the explanation text**.
+    ///
+    /// The collector's pacing checks (`FlatHeap::should_collect_minor`,
+    /// `should_compact`) only need the algorithm, and they run on the collection
+    /// path, where a `format!` is an allocation that aborts the process when
+    /// memory is gone. `evaluate` is this answer plus the sentence.
+    pub fn recommended_algorithm(&self, profile: &GcProfile) -> Option<GcAlgorithm> {
+        if profile.total_collections < self.min_cycles_before_advice {
+            None
+        } else if profile.max_pause_ns > self.max_pause_ns_threshold {
+            Some(GcAlgorithm::Incremental)
+        } else if profile.ema_survival_ratio < self.generational_survival_threshold {
+            Some(GcAlgorithm::Generational)
+        } else if profile.last_fragmentation > self.compacting_fragmentation_threshold {
+            Some(GcAlgorithm::Compacting)
+        } else {
+            None
+        }
+    }
+}
+
 impl GcPolicy for AdaptivePolicy {
     fn evaluate(&self, profile: &GcProfile) -> PolicyDecision {
-        if profile.total_collections < self.min_cycles_before_advice {
+        let Some(algorithm) = self.recommended_algorithm(profile) else {
             return PolicyDecision::Continue;
-        }
-
-        // 1. Pause time → incremental/concurrent.
-        if profile.max_pause_ns > self.max_pause_ns_threshold {
-            return PolicyDecision::SuggestSwitch(
-                GcAlgorithm::Incremental,
-                format!(
-                    "max pause {}ms exceeds {}ms budget; incremental GC \
-                     would spread collection work across allocations",
-                    profile.max_pause_ns / 1_000_000,
-                    self.max_pause_ns_threshold / 1_000_000,
-                ),
-            );
-        }
-
-        // 2. Low survival ratio → generational.
-        if profile.ema_survival_ratio < self.generational_survival_threshold {
-            return PolicyDecision::SuggestSwitch(
-                GcAlgorithm::Generational,
-                format!(
-                    "EMA survival ratio {:.1}% is below {:.1}%; \
-                     generational GC would collect the nursery cheaply \
-                     without scanning long-lived objects",
-                    profile.ema_survival_ratio * 100.0,
-                    self.generational_survival_threshold * 100.0,
-                ),
-            );
-        }
-
-        // 3. High fragmentation → compacting.
-        if profile.last_fragmentation > self.compacting_fragmentation_threshold {
-            return PolicyDecision::SuggestSwitch(
-                GcAlgorithm::Compacting,
-                format!(
-                    "fragmentation estimate {:.1}% exceeds {:.1}%; \
-                     compacting GC would improve heap utilisation and \
-                     cache locality",
-                    profile.last_fragmentation * 100.0,
-                    self.compacting_fragmentation_threshold * 100.0,
-                ),
-            );
-        }
-
-        PolicyDecision::Continue
+        };
+        let reason = match algorithm {
+            // 1. Pause time → incremental/concurrent.
+            GcAlgorithm::Incremental => format!(
+                "max pause {}ms exceeds {}ms budget; incremental GC \
+                 would spread collection work across allocations",
+                profile.max_pause_ns / 1_000_000,
+                self.max_pause_ns_threshold / 1_000_000,
+            ),
+            // 2. Low survival ratio → generational.
+            GcAlgorithm::Generational => format!(
+                "EMA survival ratio {:.1}% is below {:.1}%; \
+                 generational GC would collect the nursery cheaply \
+                 without scanning long-lived objects",
+                profile.ema_survival_ratio * 100.0,
+                self.generational_survival_threshold * 100.0,
+            ),
+            // 3. High fragmentation → compacting.
+            _ => format!(
+                "fragmentation estimate {:.1}% exceeds {:.1}%; \
+                 compacting GC would improve heap utilisation and \
+                 cache locality",
+                profile.last_fragmentation * 100.0,
+                self.compacting_fragmentation_threshold * 100.0,
+            ),
+        };
+        PolicyDecision::SuggestSwitch(algorithm, reason)
     }
 }
