@@ -304,7 +304,7 @@ v1 keeps SAFEX18's v0 opcodes, extends `Assert`, and adds five opcodes.
 
 | Opcode | Behaviour | Weight in `P` | Factor in `K` |
 |---|---|---|---|
-| `Char`, `Any`, `Class` | Consume one scalar that matches | 1, plus 1 per class range compared | 1 |
+| `Char`, `Any`, `Class` | Consume one scalar that matches | 1, plus 1 per range of the class | 1 |
 | `Assert` | Zero-width test of one kind from the closed set below | 1, plus the ranges of its word-set table | 1 |
 | `Save` | Record a capture position | 1, plus the capture slots copied | 1 |
 | `Split`, `Jmp` | Control flow. `Split` targets are ordered by priority | 1 | 1 |
@@ -314,6 +314,12 @@ v1 keeps SAFEX18's v0 opcodes, extends `Assert`, and adds five opcodes.
 | **`EqualText`** | Consume exactly the text recorded between a `Save` pair, compared scalar by scalar | 1 | The derived length bound |
 | **`Switch`** | Consume one scalar and go where its table sends that scalar; with no entry, the thread dies | 1, plus the bits of the table's length (a binary search) | 1 |
 | **`SamePrev`** | Consume one scalar equal to the one just before the position. Fails at offset 0, and at the start of a line under `each-line` | 1 | 1 |
+
+**The class charge is by size, not by work.** A `Class` is charged 1 plus its
+number of ranges before the character is tested, hit or miss. The test itself
+is one bit of a 128-bit map for an ASCII character and a binary search of the
+sorted ranges otherwise, so the charge is an upper bound on the compares, and
+steps do not depend on how the test is done.
 
 **A yes/no answer records no captures.** An `is_match` search stops at its
 first match and returns none of it, so its `Save`s record nothing and no
@@ -1228,6 +1234,12 @@ it is: pooling the workspace across calls would change the API.
 
 Compiling a pattern for an unanchored search walks the start closure once to
 build the skip set. It is bounded by the program and is not charged separately.
+
+Compiling also makes a 128-bit ASCII map of each class, 16 bytes a class and at
+most 128 operations to fill. The maps and the skip set are **not** counted in
+`max_program_bytes` or `max_compile_steps`: they are small, and bounded by the
+program, which is counted. So which patterns compile, and every `Usage`, are
+what they were without them.
 
 ### 12.2 The CWE matrix for the VM (VER00)
 
