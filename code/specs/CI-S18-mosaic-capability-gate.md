@@ -253,6 +253,20 @@ run turns green again once the total is back down.
   leave a real deletion no way through, so it is not required.
 - The allowlist covers configuration inside the repository. `CARGO_HOME` and
   files above the checkout belong to the machine and are trusted.
+- Dependents are found by reading manifests only. A crate that reaches a seed
+  only through a cargo redirection (a config `patch`, `[replace]`, and so on)
+  is not pulled in, even in `full`, because `cargo_reached` starts from the
+  manifest-read set. Follow-up: take reverse edges (normal and build) from the
+  `cargo metadata` resolve graph. That is cheap for other members of a
+  workspace already resolved; covering the rest means resolving every
+  workspace in the repository, not only those that hold a gated crate.
+- A `git =` dependency on this repository's own URL counts as external, like a
+  registry crate, so in-repository code reached that way is not in the set.
+  The configuration allowlist stops a `source` being replaced by git, but a
+  plain `git =` dependency in a manifest is not refused. Follow-up: refuse
+  every git dependency in every tracked manifest under `code/packages` and
+  `code/programs`. There are none today, and refusing all of them avoids
+  matching the many spellings of one URL.
 
 ## Later phases
 
