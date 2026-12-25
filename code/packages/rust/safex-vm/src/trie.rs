@@ -25,6 +25,32 @@
 //! passed the ambiguity check never has two of (under `ambiguity: report` it
 //! has none). The ambiguity check itself runs on the unshared program.
 //!
+//! ## Under `leftmost-first`
+//!
+//! There the order of the branches *is* the result: `ab|a` on `"ab"` matches
+//! `ab`, and `a|ab` matches `a`. A trie tries the shorter word first, and it
+//! moves every literal branch ahead of the others. So under `leftmost-first`
+//! a choice is shared only when [`order_free`] says that order cannot matter:
+//!
+//! - **every branch is a literal**, so no other branch is reordered against a
+//!   word; and
+//! - **no word is a prefix of another.** Two words that both match where a
+//!   thread enters the choice are both prefixes of the text that follows, so
+//!   one is a prefix of the other. Without that, at most one word matches at
+//!   any position, one thread leaves the choice in either program, and there
+//!   is nothing for the order to choose between.
+//!
+//! Merging threads cannot tell the two apart either: two threads at one trie
+//! instruction at one position have read the same prefix from the same
+//! entry, so they already met at the choice's first instruction, in both.
+//!
+//! ```text
+//! Sherlock|Holmes|Watson     shared under either policy
+//! ERROR|WARN                 shared under either policy
+//! ab|a                       leftmost-first: unshared (a is a prefix of ab)
+//! foo|[0-9]+|bar             leftmost-first: unshared ([0-9]+ is no word)
+//! ```
+//!
 //! ## Size
 //!
 //! The code is never longer than the unshared branches: an edge of the trie is
@@ -58,6 +84,28 @@ pub(crate) enum Sharing {
     /// Broken on purpose: a word that is a prefix of another is lost.
     #[cfg(test)]
     ForgetPrefixWords,
+    /// Broken on purpose: shares under `leftmost-first` even where the order
+    /// of the branches decides the result.
+    #[cfg(test)]
+    IgnoreOrder,
+}
+
+/// May a choice of `words` and `others` (as [`partition`] split it) be shared
+/// under `leftmost-first`? Only if every branch is a word and no word is a
+/// prefix of another (see the module comment). Equal words are one word.
+///
+/// In byte order a word that is a prefix of another sorts directly before it
+/// or before a word that also starts with it, so comparing neighbours is
+/// enough. The sort is the one [`Trie::new`] does, already priced by
+/// [`construction_cost`].
+pub(crate) fn order_free(words: &[&str], others: &[NodeId]) -> bool {
+    if !others.is_empty() {
+        return false;
+    }
+    let mut sorted = words.to_vec();
+    sorted.sort_unstable();
+    sorted.dedup();
+    sorted.windows(2).all(|pair| !pair[1].starts_with(pair[0]))
 }
 
 /// Split the branches of a choice into the literal words and the others, if
@@ -223,6 +271,22 @@ mod tests {
         assert_eq!(construction_cost(&[]), Some(0));
         // 4 words of 11 bytes: 11 + 4 * (1 + 3).
         assert_eq!(construction_cost(&["car", "cat", "do", "dog"]), Some(27));
+    }
+
+    #[test]
+    fn order_free_needs_only_words_none_a_prefix_of_another() {
+        let none: &[NodeId] = &[];
+        assert!(order_free(&["Sherlock", "Holmes", "Watson"], none));
+        assert!(order_free(&["ERROR", "WARN"], none));
+        // The same word twice is one word.
+        assert!(order_free(&["a", "b", "a"], none));
+        assert!(!order_free(&["ab", "a"], none));
+        assert!(!order_free(&["a", "ab"], none));
+        // A prefix that is not the next word in byte order.
+        assert!(!order_free(&["car", "cab", "ca"], none));
+        assert!(!order_free(&["\u{e9}t\u{e9}", "\u{e9}t"], none));
+        // Another branch beside the words.
+        assert!(!order_free(&["foo", "bar"], &[NodeId(0)]));
     }
 
     #[test]

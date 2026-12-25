@@ -153,10 +153,12 @@ impl CheckedPattern {
             Ok::<_, CompileError>((program, layout))
         };
         // The check reads the branches as written; the VM runs them shared.
+        // Under leftmost-first a trie would change which branch is tried
+        // first, so lowering shares only the choices where that cannot change
+        // a result (`trie::order_free`).
         let (checked, layout) = lowered(Sharing::Off)?;
-        // A trie changes which branch is tried first.
+        let (program, _) = lowered(sharing)?;
         let first = pattern.policies.match_policy == MatchPolicy::LeftmostFirst;
-        let (program, _) = lowered(if first { Sharing::Off } else { sharing })?;
         // A pattern whose every call would fail on workspace is refused now,
         // not at each call. The VM checks the same number again before it
         // allocates.

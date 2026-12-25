@@ -322,6 +322,9 @@ one start only chooses between captures, of which an accepted pattern never has
 two. The ambiguity check reads the unshared program, and the shared program is
 never longer than it. Without this, a search over a list of `k` words costs
 about `2k` steps at every position.
+That argument is for `leftmost-longest`; under `leftmost-first` only choices
+whose order cannot matter are shared ("Keyword tries under `leftmost-first`",
+below).
 
 **The closed assertion set:**
 - `start-of-text`, `end-of-text`;
@@ -425,8 +428,23 @@ run (`SFX-LIM-006`, the SAFEX00 workspace limit); every call checks the same
 number again before it allocates, and takes the memo's room from what is left.
 The memo's queue is charged for its capacity, not its length.
 
-**Keyword tries** are not used under `leftmost-first`: sharing prefixes would
-change which branch is tried first.
+**Keyword tries under `leftmost-first`.** There the order of the branches is
+the result (`ab|a` on `ab` is `ab`; `a|ab` is `a`), and a trie tries a shorter
+word first and moves the literal branches ahead of the others. So under
+`leftmost-first` a choice is shared only when its order cannot matter: every
+branch is a literal and no word is a prefix of another. Two words that both
+match where a thread enters the choice are both prefixes of the text after
+it, so one is a prefix of the other; without that, at most one word matches
+at any position and only one thread leaves the choice, in either program.
+Two threads at one trie instruction and position have read the same prefix
+from the same entry, so they had already merged at the choice's first
+instruction, in both programs. Other choices are lowered branch by branch, as
+written. This is an argument, not a proof; tests compare the shared and
+unshared programs and the exhaustive oracle under `leftmost-first`, with a
+trie that ignores the rule as the control (`safex-vm/src/trie_tests.rs`).
+(Before this, no choice was shared under `leftmost-first`, which the regex
+front end always uses: `Sherlock|Holmes|Watson|Irene|Adler` cost two steps a
+keyword at every position.)
 
 **Keyword tries.** Building them is priced before lowering, per word and per
 byte, against `max_compile_steps` (`SFX-LIM-004`).

@@ -33,7 +33,7 @@
 use crate::ir::{Extent, MatchPolicy, NodeKind, Pattern, PositionKind};
 use crate::program::{Assertion, Inst, Look, Program, ISA_VERSION};
 use crate::scan::Stops;
-use crate::trie::{partition, Sharing, Trie};
+use crate::trie::{order_free, partition, Sharing, Trie};
 use crate::validate::{content_ranges, nested_size, single, Validated};
 use std::collections::BTreeMap;
 
@@ -329,11 +329,19 @@ fn shared_sizes(
                 .iter()
                 .try_fold(0_u64, |sum, c| sum.checked_add(of(c.0)?))?,
             NodeKind::Choice(children) => {
-                // A reversed window cannot read a trie.
+                // A reversed window cannot read a trie. Under leftmost-first
+                // the branches' order is the result, so only a choice whose
+                // order cannot matter is shared (`trie::order_free`).
                 let shared = if sharing == Sharing::Off || windowed[index] {
                     None
                 } else {
-                    partition(pattern, children)
+                    #[cfg(test)]
+                    let ignore_order = sharing == Sharing::IgnoreOrder;
+                    #[cfg(not(test))]
+                    let ignore_order = false;
+                    partition(pattern, children).filter(|(words, others)| {
+                        !first || ignore_order || order_free(words, others)
+                    })
                 };
                 let (branches, trie_size) = match shared {
                     Some((words, others)) => {

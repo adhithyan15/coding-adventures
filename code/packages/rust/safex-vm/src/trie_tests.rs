@@ -5,7 +5,7 @@
 //! captures included. The shared program is also compared with the exhaustive
 //! oracle, and a trie that is wrong on purpose must be caught.
 
-use crate::ir::{AmbiguityPolicy, LineFamily, NodeKind};
+use crate::ir::{AmbiguityPolicy, LineFamily, MatchPolicy, NodeKind};
 use crate::support::generate::Gen;
 use crate::support::oracle::{all_matches, Policy};
 use crate::trie::Sharing;
@@ -79,6 +79,16 @@ fn case(index: u64) -> (Pattern, Vec<String>) {
 /// Bigger lists: words over a few letters (and a two-byte one), so that nodes
 /// have several children and words end inside other words.
 fn big_case(index: u64) -> (Pattern, Vec<String>) {
+    list_case(index, None)
+}
+
+/// Lists whose words all have one length, `1 + index % 4` letters, so that no
+/// word is a prefix of another: the lists `leftmost-first` may share.
+fn same_length_case(index: u64) -> (Pattern, Vec<String>) {
+    list_case(index, Some(1 + index % 4))
+}
+
+fn list_case(index: u64, length: Option<u64>) -> (Pattern, Vec<String>) {
     const LETTERS: [char; 5] = ['a', 'b', 'c', 'd', '\u{e9}'];
     let mut rng = SplitMix64::new(SEED.wrapping_mul(3) ^ index.wrapping_mul(0x9E37_79B9));
     let mut word = |longest: u64| -> String {
@@ -88,7 +98,15 @@ fn big_case(index: u64) -> (Pattern, Vec<String>) {
     };
     let mut ir = Ir::new();
     let count = 2 + index % 40;
-    let branches: Vec<NodeId> = (0..count).map(|_| ir.literal(&word(6))).collect();
+    let branches: Vec<NodeId> = (0..count)
+        .map(|_| {
+            let text = match length {
+                Some(n) => (0..n).map(|_| word(1)).collect(),
+                None => word(6),
+            };
+            ir.literal(&text)
+        })
+        .collect();
     let list = ir.choice(&branches);
     let root = match index % 4 {
         0 => list,
@@ -226,4 +244,110 @@ fn steps_per_character_before_and_after() {
     let (before, after) = (per_char(Sharing::Off), per_char(Sharing::Trie));
     println!("5000 keywords, steps per character on no match: {before} unshared, {after} shared");
     assert!(before > 9_000 && after < 100, "{before} {after}");
+}
+
+/// The same pattern under `leftmost-first`, where the order of the branches is
+/// the result.
+fn leftmost_first((mut pattern, texts): (Pattern, Vec<String>)) -> (Pattern, Vec<String>) {
+    // As the regex front end sets them: leftmost-first needs `report`.
+    pattern.policies.match_policy = MatchPolicy::LeftmostFirst;
+    pattern.policies.ambiguity = AmbiguityPolicy::Report;
+    (pattern, texts)
+}
+
+/// Under `leftmost-first` only order-free choices are shared, and sharing them
+/// changes no result. The same-length lists make sure that sharing happens.
+#[test]
+fn under_leftmost_first_the_trie_changes_no_result() {
+    let (mut compared, mut smaller) = (0_u64, 0_u64);
+    for index in 0..CASES / 4 {
+        for (kind, case) in [
+            ("small", case(index)),
+            ("big", big_case(index)),
+            ("same length", same_length_case(index)),
+        ] {
+            let (pattern, texts) = leftmost_first(case);
+            let (pattern, shared, plain) = both(pattern, Sharing::Trie);
+            assert!(shared.weighted_size() <= plain.weighted_size());
+            smaller += u64::from(shared.weighted_size() < plain.weighted_size());
+            for text in texts {
+                compared += 1;
+                assert_eq!(
+                    results(&shared, &text),
+                    results(&plain, &text),
+                    "seed {SEED:#x} leftmost-first {kind} {index}: {text:?}\n{:?}",
+                    pattern.nodes
+                );
+            }
+        }
+    }
+    println!("trie, leftmost-first: {compared} inputs compared, {smaller} programs made smaller");
+    assert!(smaller > CASES / 8, "{smaller}");
+}
+
+#[test]
+fn under_leftmost_first_the_shared_program_agrees_with_the_oracle() {
+    let mut matched = 0_u64;
+    for index in 0..CASES / 4 {
+        for (pattern, texts) in [case(index), same_length_case(index)].map(leftmost_first) {
+            let (pattern, shared, _) = both(pattern, Sharing::Trie);
+            for text in texts {
+                let expected = all_matches(&pattern, &text, Policy::LeftmostFirst);
+                let found = shared.find(&text).expect("find");
+                assert_eq!(
+                    found.as_ref().map(|m| (m.span.start, m.span.end)),
+                    expected.first().map(|w| (w.start, w.end)),
+                    "{index}: {text:?}\n{:?}",
+                    pattern.nodes
+                );
+                matched += u64::from(found.is_some());
+            }
+        }
+    }
+    assert!(matched > CASES / 8, "{matched}");
+}
+
+/// The control: sharing every list under `leftmost-first`, prefixes and other
+/// branches included, must be caught by the comparison above.
+#[test]
+fn negative_control_sharing_regardless_of_order_is_caught() {
+    let mut caught = 0_u64;
+    for index in 0..2_000 {
+        let (pattern, texts) = leftmost_first(big_case(index));
+        let (_, broken, plain) = both(pattern, Sharing::IgnoreOrder);
+        caught += u64::from(
+            texts
+                .iter()
+                .any(|t| results(&broken, t) != results(&plain, t)),
+        );
+    }
+    println!("leftmost-first trie control: caught on {caught} of 2000 cases");
+    assert!(caught > 100, "{caught}");
+}
+
+/// The H1 benchmark's keyword list, as the regex front end gives it: under
+/// `leftmost-first`, one switch a position instead of two steps a keyword.
+#[test]
+fn a_leftmost_first_keyword_list_is_shared() {
+    let mut ir = Ir::new();
+    let branches: Vec<NodeId> = ["Sherlock", "Holmes", "Watson", "Irene", "Adler"]
+        .iter()
+        .map(|w| ir.literal(w))
+        .collect();
+    let root = ir.choice(&branches);
+    let mut pattern = ir.finish(root, Extent::Search);
+    pattern.policies.match_policy = MatchPolicy::LeftmostFirst;
+    pattern.policies.ambiguity = AmbiguityPolicy::Report;
+    let text = "x".repeat(1_000);
+    let per_char = |sharing| {
+        let checked = CheckedPattern::compile_sharing(&pattern, Limits::default(), sharing)
+            .expect("compiles");
+        let (found, usage) = checked.find_with_usage(&text).expect("within budget");
+        assert_eq!(found, None);
+        usage.steps / text.len() as u64
+    };
+    let (before, after) = (per_char(Sharing::Off), per_char(Sharing::Trie));
+    // The search's own loop costs a few steps either way; the list cost two
+    // a keyword and now costs one switch. Measured: 9 and 4.
+    assert!(before >= 9 && after * 2 <= before, "{before} {after}");
 }
