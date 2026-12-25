@@ -16955,8 +16955,12 @@ fn build_filter_inventory_matches_intended_test_set() {
     }
     assert_eq!(required.len(), 80, "reviewed CI selection intent changed");
 
-    let build = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/BUILD"))
-        .expect("read lang-aot BUILD");
+    // The filtered set runs outside PR CI (#22957); its roster lives here.
+    let build = fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../scripts/lang-matrix-local.sh"
+    ))
+    .expect("read code/scripts/lang-matrix-local.sh");
     let groups: Vec<(Vec<String>, bool)> = build
         .lines()
         .filter(|line| line.contains("cargo test -p lang-aot --test lang_matrix "))
@@ -17001,7 +17005,7 @@ fn build_filter_inventory_matches_intended_test_set() {
     assert_eq!(
         actual_set,
         expected_set.iter().map(String::as_str).collect(),
-        "BUILD must include the historical selector union and this inventory guard"
+        "lang-matrix-local.sh must include the historical selector union and this inventory guard"
     );
     assert_eq!(
         groups[0].0.len(),

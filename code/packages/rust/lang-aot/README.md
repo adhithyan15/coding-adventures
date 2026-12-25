@@ -280,18 +280,16 @@ Python and JavaScript** to native executables through the shared LANG VM chain.
 The language matrix compares text output using LF line endings, accepting the
 equivalent CRLF produced by Windows text runtimes. It preserves lone carriage
 returns and other content; Brainfuck retains its exact comparison. Compiler and
-runtime output are unchanged. Normal BUILD protects the comparison boundary and
+runtime output are unchanged. The filtered `lang_matrix` set protects the comparison boundary and
 three multi-line BASIC cases (real numbers, mixed DATA, and RND):
 
 ```sh
-cargo test -p lang-aot --test lang_matrix portable_text_stdout_ -- --nocapture
+code/scripts/lang-matrix-local.sh --only portable_text_stdout_
 ```
 
-Missing external tools are reported as skips; available backends must execute
-and match. This focused command does not replace full-matrix validation.
-CI batches the exact matrix inventory; `build_filter_inventory_matches_intended_test_set`
-compares the selected names with libtest's compiled listing, including tests
-that match the historical substring selectors.
+Missing external tools are reported; see [Running the language
+matrix](#running-the-language-matrix). This focused command does not replace
+full-matrix validation.
 
 The JVM path preserves integer widths in modules that use floating-point values.
 This matters for BASIC's RND helper: two small i64 operands can multiply to a
@@ -902,21 +900,37 @@ module on the wide model.
 
 ### Non-ALGOL matrix CI coverage (VM-024)
 
-Normal BUILD runs every non-ALGOL row of the canonical LANG matrix alongside
-the dedicated integration suites and focused BASIC regressions:
+### Running the language matrix
+
+`lang_matrix` is **not** part of per-PR CI
+([#22957](https://github.com/adhithyan15/coding-adventures/issues/22957)): the
+package BUILD does not run it. Run it locally before pushing a change that could
+move a backend's behaviour. From the repository root:
 
 ```sh
-cargo test -p lang-aot --test lang_matrix non_algol_matrix_every_proven_cell_agrees -- --exact --nocapture
+code/scripts/lang-matrix-local.sh          # the reviewed filtered set
+code/scripts/lang-matrix-local.sh --full   # every test in the target
+code/scripts/lang-matrix-local.sh --only matrix_every_proven_cell_agrees
 ```
+
+The script needs `cargo`, `cc`, `clang`, a JDK (Temurin 21 with `JAVA_HOME` set
+enables the helper cache), `dotnet` plus `ilasm`, `erl`, and the `node`, `ruby`,
+`perl` and `python3` oracles. It lists whatever is missing and stops; pass
+`--allow-missing` to run anyway, knowing those columns are skipped.
+
+The same filtered set runs on pushes to `main` (and on demand) in
+`.github/workflows/iir-main-reconcile.yml`, which reports a failure on a
+tracking issue and blocks nothing. The script holds the filter list, and
+`build_filter_inventory_matches_intended_test_set` compares it with libtest's
+compiled listing, including tests that match the historical substring
+selectors. Add a new matrix test to the script in the same commit.
 
 Each row executes its declared backends, with counts of programs, executed cells,
 and absent-tool skips. Compilation, linking, runtime and result errors fail;
-a detected toolchain cannot silently skip. The unfiltered matrix and its
-single-cell diagnostics remain available. Full ALGOL matrix CI is tracked as
-VM-025 in `LANG-VM-NON-ALGOL-BACKLOG.md`. The Windows Rust-only CI leg retains
-its dedicated native smoke gate; this BUILD command runs on Linux/macOS CI.
+a detected toolchain cannot silently skip. The single-cell diagnostics remain
+available.
 
-The `lang_matrix` BUILD shard declares the Java toolchain and enables a narrow
+The script enables a narrow
 Temurin 21 profile for its JVM host helpers. The harness compiles each of its two
 constant helper classes once per test process, then copies immutable class bytes
 into each program's private temporary directory. Every program still runs in a

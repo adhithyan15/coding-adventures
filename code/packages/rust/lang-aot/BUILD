@@ -23,7 +23,7 @@
 # Macsyma and McCarthy conformance execute emitted BEAM modules with erl.
 # CI installs Erlang through its Elixir/setup-beam toolchain gate.
 # needs-toolchain: elixir
-# The isolated JVM helper-artifact test uses the fixed Temurin 21 profile.
+# nib_conformance below requires the JVM column.
 # needs-toolchain: java
 #
 # ONE COMMAND, ONE LINE — DO NOT REFORMAT WITH BACKSLASH CONTINUATIONS. The
@@ -49,30 +49,15 @@
 # The failure mode is structural, not careless: adding a `tests/*.rs` file is a
 # complete, working, locally-green change, and nothing in the toolchain reports
 # that a new target went unprotected. If you add a test target to this crate,
-# add it to line 45 in the SAME commit.
+# add it to the `cargo test` line below in the SAME commit.
 #
-# `lang_matrix` stays a filtered target (see the VM-065 audit below), but since
-# 2026-10-19 its filters include the full-corpus aggregate. The two ALGOL reds
-# that kept the aggregate out are fixed: native AOT refused captured 4-D array
-# formals (VM-D005: x86_64-backend had no stack-passed arguments), and the JVM
-# raised `VerifyError: Stack size too large` on captured 3-D/4-D real arrays
-# (#12032: iir-to-jvm-class-file declared a fixed max_stack).
 cargo test -p lang-aot --lib --test cargo_archive_path --test array_ref_tracing --test beam_array_len --test beam_cons --test beam_emit --test beam_predicates --test beam_symbols_lambda --test cil_cons --test cil_emit --test cil_lambda --test cil_predicates --test cil_symbols --test clr_long_branches --test clr_real_cons --test clr_real_lambda --test clr_real_macsyma --test clr_real_predicates --test clr_real_scalar --test clr_real_symbols --test clr_source_typed --test clr_strict_flow --test clr_typed_scalars --test conformance --test e6d2b_dynamic_arith --test end_to_end_smoke --test e6d6_llvm_records --test e6d6b_union_match_tagged --test e6d7a_wasm_closures --test historical_round_trip --test jit_mccarthy --test jvm_cons --test jvm_emit --test jvm_lambda --test jvm_predicates --test jvm_symbols --test llvm_cond --test llvm_cons --test llvm_gc_completion --test llvm_gc_write_barrier --test llvm_lambda --test llvm_predicates --test llvm_scalar --test llvm_symbols --test macos_native_lisp --test macsyma_conformance --test metacircular --test vm_gc_reclamation --test wasm_emit --test wasm_memory_growth --test op_conformance
-# `lang_matrix` is intentionally not run unfiltered: the ALGOL full-matrix
-# owner exclusion remains. Run the 80-test reviewed selector union plus its
-# inventory guard by exact names. The guard applies the historical substring
-# selectors to libtest's compiled --list output and checks all BUILD groups.
-# Exact filters that match zero tests succeed silently; keep the guard in this
-# command so selection drift fails CI. Group counts are 76 + 2 + 1 + 1 + 1;
-# the final isolated test checks fixed-JDK helper artifacts and private copies.
-LANG_MATRIX_JVM_HELPER_CACHE=fixed-temurin21 cargo test -p lang-aot --test lang_matrix -- algol_out_of_range_entier_traps_on_every_available_standard_backend build_filter_inventory_matches_intended_test_set feature_coverage_doc_counts_match_programs_source javascript_reference_errors_trap_after_output_on_every_available_backend javascript_rows_agree_with_the_host_node_oracle javascript_rows_pass_the_lang83_check_on_all_nine_backends javascript_rows_run_on_every_available_backend javascript_rows_run_their_corpus_case javascript_rows_run_with_their_call_free_number_helpers_compiled_by_the_jit mixed_print_i64_and_print_str_output_is_one_ordered_stream_on_every_available_backend perl_rows_agree_with_the_host_perl_oracle perl_rows_pass_the_lang83_check_on_all_nine_backends perl_rows_run_on_every_available_backend perl_rows_run_their_corpus_case portable_text_stdout_accepts_lf_and_crlf portable_text_stdout_basic_multiline_runs_on_available_backends portable_text_stdout_beam_arithmetic_immediates portable_text_stdout_beam_comparison_and_move_immediates portable_text_stdout_beam_putchar_preserves_loop_state portable_text_stdout_brainfuck_beam_corpus portable_text_stdout_brainfuck_beam_input portable_text_stdout_brainfuck_beam_raw_bytes portable_text_stdout_clr_input_more_peek portable_text_stdout_clr_numeric_eof portable_text_stdout_cobol_beam_boolean_and_evaluate portable_text_stdout_cobol_beam_condition_names_and_evaluate portable_text_stdout_cobol_beam_control_rounding portable_text_stdout_cobol_beam_initial_output portable_text_stdout_cobol_beam_inspect_remaining portable_text_stdout_cobol_beam_inspect_tallying_replacing portable_text_stdout_cobol_beam_pointer_overflow portable_text_stdout_cobol_beam_refmod_move_and_trap portable_text_stdout_cobol_beam_regions_selfmove portable_text_stdout_cobol_beam_signed_and_algebra portable_text_stdout_cobol_beam_string_ops_and_refmod portable_text_stdout_cobol_beam_string_size_and_delimiter portable_text_stdout_cobol_beam_unstring_and_delimiter portable_text_stdout_cobol_region_intersection portable_text_stdout_dartmouth_basic_beam_arrays_and_data portable_text_stdout_dartmouth_basic_beam_general_arithmetic_and_control_flow portable_text_stdout_dartmouth_basic_beam_input portable_text_stdout_dartmouth_basic_beam_math_builtins portable_text_stdout_dartmouth_basic_beam_neg_and_pow portable_text_stdout_dartmouth_basic_beam_numeric_baseline portable_text_stdout_dartmouth_basic_beam_rnd portable_text_stdout_dartmouth_basic_beam_string_arrays portable_text_stdout_dartmouth_basic_beam_strings portable_text_stdout_flow_matic_beam_output portable_text_stdout_flow_matic_beam_read_item_and_eof portable_text_stdout_generic_input_more_peek portable_text_stdout_input_more_peek portable_text_stdout_jvm_input_more_peek portable_text_stdout_nib_beam_corpus portable_text_stdout_oct_beam_corpus portable_text_stdout_preserves_content_and_brainfuck_bytes portable_text_stdout_wasm_input_more_peek proven_columns_do_not_silently_skip python_rows_agree_with_the_host_python_oracle python_rows_are_py_int_print_corpus_cases python_rows_pass_the_lang83_check_on_all_nine_backends python_rows_run_on_every_available_backend python_rows_run_their_corpus_case ruby_rows_agree_with_the_host_ruby_oracle ruby_rows_are_rb_int_puts_corpus_cases ruby_rows_pass_the_lang83_check_on_all_nine_backends ruby_rows_run_on_every_available_backend ruby_rows_run_their_corpus_case t7_differential_random_basic_conditionals_agree t7_differential_random_basic_llvm_link_args_include_linux_libm t7_differential_random_basic_loops_agree t7_differential_random_basic_print_agree t7_differential_random_u8_expressions_agree trap_kinds_are_read_from_every_columns_stderr twig_beam_dynamic_arith_list_ops_and_closures twig_beam_match_union twig_beam_string_ops --exact
-# Keep MacroOct's identity-oracle diagnostics visible on failure.
-LANG_MATRIX_JVM_HELPER_CACHE=fixed-temurin21 cargo test -p lang-aot --test lang_matrix -- macrooct_compiles_every_oct_corpus_row_byte_identically macrooct_rows_lower_to_iir_identical_to_hand_expanded_oct --exact --nocapture
-# These two tests share process-global environment/panic-hook state; isolate
-# them so the cell selector cannot shrink the full-matrix sweep.
-LANG_MATRIX_JVM_HELPER_CACHE=fixed-temurin21 cargo test -p lang-aot --test lang_matrix -- every_backend_name_round_trips_through_the_single_cell_env_var --exact
-LANG_MATRIX_JVM_HELPER_CACHE=fixed-temurin21 cargo test -p lang-aot --test lang_matrix -- matrix_every_proven_cell_agrees --exact --nocapture
-LANG_MATRIX_JVM_HELPER_CACHE=fixed-temurin21 cargo test -p lang-aot --test lang_matrix -- jvm_runtime_helper_artifacts_match_and_remain_private --exact --nocapture
+#
+# `lang_matrix` is deliberately NOT run here (#22957): it is too heavy for every
+# PR. Run code/scripts/lang-matrix-local.sh before pushing a change that could
+# move it; .github/workflows/iir-main-reconcile.yml runs the same set on main.
+# The filter list and its inventory guard live in that script. Do not add a
+# `lang_matrix` line back to this file.
 # nib-conformance (#21487): the Nib reference interpreter against all eight
 # backends on full-width values. It re-runs every (program, backend) cell and
 # fails if the regenerated ledger differs from the committed
