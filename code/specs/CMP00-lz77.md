@@ -500,12 +500,14 @@ nothing may be allocated from the count before it has been checked against the b
 | LZ77-005 | `INVALID_TOKEN`         | a token field that is not an integer, is negative, or a length or next_char above 255 |
 | LZ77-006 | `INVALID_PARAMETER`     | an encoder parameter or budget outside its range            |
 | LZ77-007 | `OUTPUT_LIMIT_EXCEEDED` | seed plus output would exceed `max_output_bytes`            |
-| LZ77-008 | `TOKEN_LIMIT_EXCEEDED`  | the header declares more than `max_tokens`                  |
+| LZ77-008 | `TOKEN_LIMIT_EXCEEDED`  | the header declares more than `max_tokens`, or the list given to `serialise` is longer |
 | LZ77-009 | `INPUT_LIMIT_EXCEEDED`  | the data to encode is longer than `max_input_bytes`         |
 
 Decoding a stream checks 001, then 008, 002 and 004; then the seed against the output budget,
 then the tokens in order, and for one token 005, then 003, then 007. Encoding checks the
-parameters, then the input budget.
+parameters, then the input budget. Serialising checks the budget argument (006), then the length of
+the list (006 if it is not a count, then 008), then the tokens in order, and for one token 005,
+then 003.
 
 An error has a fixed message per code and carries no byte, offset, length or count taken from the input (CWE-209), and
 no operation returns part of the output with or instead of an error.
@@ -517,7 +519,8 @@ no operation returns part of the output with or instead of an error.
 The "Invariants" below describe what an *encoder* writes. They promise nothing about what a
 *decoder* receives: compressed bytes, token lists and seed buffers may all come from an attacker.
 
-1. **All or nothing.** An operation returns its whole result or one of the errors above. There is
+1. **All or nothing.** An operation returns its whole result or one of the errors above (item 10
+   covers code of the caller's that fails while it is being read). There is
    one decoder and no lenient, recovering or partial mode. A stream cut at any byte, a count
    larger than the tokens present and a byte after the last declared token are all errors.
 2. **Judged before it is paid for.** The declared token count is checked against `max_tokens` and
@@ -533,12 +536,27 @@ The "Invariants" below describe what an *encoder* writes. They promise nothing a
 6. **Wrong types.** A language that cannot stop a caller passing the wrong type at run time still
    answers with these codes: data or a seed that is not a byte string, a token list that is not a
    list, or a budget that is not a number is `INVALID_PARAMETER`; a token that is not a record,
-   or has a field that is not a number, is `INVALID_TOKEN`.
+   or has a field that is not a number, is `INVALID_TOKEN`. Where a list can report a length that
+   is not a non-negative integer, it is not a list: `INVALID_PARAMETER`, judged before the length
+   is compared with `max_tokens` or used for anything.
 7. **Which check comes first.** A decoding call checks its own arguments (types and budgets,
    `INVALID_PARAMETER`) before it reads the stream or the tokens.
+8. **Bytes that are no longer there.** Where a language lets a byte string be a view of memory that
+   can be taken away or shrunk, a view that now reaches outside its memory is refused as
+   `INVALID_PARAMETER`, the same as detached memory. It is never read as an empty byte string. A
+   view that is empty but still inside its memory is a valid empty byte string.
+9. **The seed is taken before the tokens are read.** Reading a token list can run the caller's own
+   code, so `decode` checks the seed against the output budget and copies it before it reads the
+   first token. What that code then does to the seed buffer does not change the result. The copy is
+   the library's own memory, at most `max_output_bytes`, and is made only after the seed has passed
+   that budget.
+10. **The caller's own code can fail.** A getter, iterator or proxy in the caller's list may throw.
+    That is not bad lz77 input, so it is not one of the nine errors: the caller's exception reaches
+    the caller unchanged, and there is no output.
 
-A failed internal self-check (for example an output buffer of the wrong size) is a defect, not
-one of the nine errors, and must still produce no output.
+A failed internal self-check (for example an output buffer of the wrong size, or a copy that would
+run past its end) is a defect, not one of the nine errors, and must still produce no output. It is
+reported as something the caller cannot mistake for bad input.
 
 **TypeScript.** Errors are thrown as `Lz77Error`, with a closed `code` and one fixed message per
 code. `decode` makes two passes: it checks every token and adds up the size, then allocates one
@@ -547,7 +565,12 @@ exported from `src/lz77.ts` and not from the package index, let tests check the 
 `decodedSize(lengths, seedLength, max)` and a decoder that is given its allocator. Both the
 encoder and that decoder can also be given a counter of the work they do. A JavaScript property
 can answer differently each time it is read, so the caller's token list is iterated once, each
-field is read once, and `decode` writes its output from its own copy of what it checked.
+field is read once, and `decode` writes its output from its own copy of what it checked: one
+number per token in a `Uint32Array` that doubles as it fills, and the copy of the seed. A failed
+self-check is a plain `Error` whose message starts `lz77 internal error`, never an `Lz77Error`. A
+getter or iterator that throws passes its own error through, and a revoked `Proxy` given as the
+token list throws the engine's `TypeError` (item 10). A view of a detached buffer, or one left out
+of bounds by shrinking a resizable `ArrayBuffer`, is `INVALID_PARAMETER`.
 
 ---
 
@@ -570,7 +593,7 @@ field is read once, and `decode` writes its output from its own copy of what it 
 
 An implementation that also exposes the framing has `serialise(tokens) -> bytes` and
 `deserialise(data, max_tokens: int = 4194304) -> list[Token]`, with the same errors. `serialise`
-checks the length of its list against `max_tokens` (`TOKEN_LIMIT_EXCEEDED`) before it allocates;
+takes an optional `max_tokens: int = 4194304` and checks the length of its list against it (`TOKEN_LIMIT_EXCEEDED`) before it allocates;
 `compress` is held by its input budget instead, since it has at most one token per input byte.
 
 All four fail with the errors above, in the language's usual way (a result type or a typed

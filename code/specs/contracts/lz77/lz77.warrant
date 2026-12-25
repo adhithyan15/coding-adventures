@@ -84,12 +84,15 @@
 --     LZ77-006  INVALID_PARAMETER      an encoder parameter outside its range, or a budget that
 --                                      is not a non-negative integer
 --     LZ77-007  OUTPUT_LIMIT_EXCEEDED  seed plus output would exceed max_output_bytes
---     LZ77-008  TOKEN_LIMIT_EXCEEDED   the header declares more than max_tokens
+--     LZ77-008  TOKEN_LIMIT_EXCEEDED   the header declares more than max_tokens, or the list given
+--                                      to serialise is longer than max_tokens
 --     LZ77-009  INPUT_LIMIT_EXCEEDED   the data to encode is longer than max_input_bytes
 --
 -- Which error wins.  Decoding a stream: 001, then 008, then 002, then 004; then the seed against
 -- the output budget, then the tokens in order, and for one token 005, then 003, then 007.
--- Encoding: the parameters (006), then the input budget (009).
+-- Encoding: the parameters (006), then the input budget (009).  Serialising: the budget argument
+-- (006), then the length of the list (006 if it is not a count, then 008), then the tokens in
+-- order, and for one token 005, then 003 (an offset too wide for the wire).
 --
 -- An error is a bare case of this enum.  It carries NO message, byte, offset, length or count
 -- taken from the input (CWE-209).  A lane that throws maps each exception identity to one case,
@@ -211,7 +214,7 @@ warrant lz77 v1
   -- an error.
   op encode(data: Bytes) -> Result<List<Token>, Lz77Error>
   op decode(tokens: List<Token>, initial_buffer: Bytes) -> Result<Bytes, Lz77Error>
-  op serialise(tokens: List<Token>) -> Bytes
+  op serialise(tokens: List<Token>) -> Result<Bytes, Lz77Error>
   op deserialise(data: Bytes) -> Result<List<Token>, Lz77Error>
   op compress(data: Bytes) -> Result<Bytes, Lz77Error>
   op decompress(data: Bytes) -> Result<Bytes, Lz77Error>
@@ -220,6 +223,9 @@ warrant lz77 v1
   op compress_with(data: Bytes, window_size: Nat, max_match: Nat, min_match: Nat, max_input_bytes: Nat) -> Result<Bytes, Lz77Error>
   op decode_with(tokens: List<Token>, initial_buffer: Bytes, max_output_bytes: Nat) -> Result<Bytes, Lz77Error>
   op decompress_with(data: Bytes, max_output_bytes: Nat, max_tokens: Nat) -> Result<Bytes, Lz77Error>
+  -- A lane that exposes framing binds this too.  compress does not use max_tokens: its input
+  -- budget bounds the token count, since a token stands for at least one input byte.
+  op serialise_with(tokens: List<Token>, max_tokens: Nat) -> Result<Bytes, Lz77Error>
 
   assume platform:
     none
@@ -236,6 +242,9 @@ warrant lz77 v1
     initial_buffer public
   labels serialise:
     tokens public
+  labels serialise_with:
+    tokens public
+    max_tokens public
   labels deserialise:
     data public
   labels compress:
@@ -276,6 +285,12 @@ warrant lz77 v1
     hostile
     ensures no_panic, terminates
   input serialise.tokens:
+    hostile
+    ensures no_panic, terminates
+  input serialise_with.tokens:
+    hostile
+    ensures no_panic, terminates
+  input serialise_with.max_tokens:
     hostile
     ensures no_panic, terminates
   input deserialise.data:
@@ -380,6 +395,12 @@ warrant lz77 v1
     heap <= 32 * len(data) + 4096
     depth <= 8
   bound serialise:
+    output <= 4 * len(tokens) + 4
+    steps <= 16 * len(tokens) + 64
+    heap <= 16 * len(tokens) + 4096
+    depth <= 8
+  -- A refused list is judged on its length alone, so the output follows the budget too.
+  bound serialise_with:
     output <= 4 * len(tokens) + 4
     steps <= 16 * len(tokens) + 64
     heap <= 16 * len(tokens) + 4096
@@ -647,6 +668,11 @@ warrant lz77 v1
   example deserialise_over_the_token_budget:
     deserialise(b"00400001") == Err(Lz77Error.TOKEN_LIMIT_EXCEEDED)
 
+  example serialise_exactly_at_the_token_budget:
+    serialise_with([Token(0u16, 0u8, 65u8), Token(0u16, 0u8, 66u8)], 2) == Ok(b"000000020000004100000042")
+  example serialise_over_the_token_budget:
+    serialise_with([Token(0u16, 0u8, 65u8), Token(0u16, 0u8, 66u8)], 1) == Err(Lz77Error.TOKEN_LIMIT_EXCEEDED)
+
   -- ---- LZ77-009 INPUT_LIMIT_EXCEEDED -------------------------------------------------------
   example input_exactly_at_the_budget:
     compress_with(b"41", 4096, 255, 3, 1) == Ok(b"0000000100000041")
@@ -675,7 +701,7 @@ warrant lz77 v1
   claim round_trip_after_a_prefix:
     forall p: Bytes, d: Bytes | len(p) + len(d) <= 4194304. match compress(concat(p, d)) with Ok(z) -> decompress(z) == Ok(concat(p, d)) | Err(e) -> false
   claim wire_round_trip_of_one_token:
-    forall t: Token. deserialise(serialise([t])) == Ok([t])
+    forall t: Token. match serialise([t]) with Ok(z) -> deserialise(z) == Ok([t]) | Err(e) -> false
 
   -- ---- truncation and trailing bytes -------------------------------------------------------
   -- Every proper prefix of a valid stream is an error, never a shorter answer.
@@ -694,15 +720,20 @@ warrant lz77 v1
   claim encode_is_deterministic:
     forall d: Bytes. encode(d) == encode(d)
   claim compress_is_encode_then_serialise:
-    forall d: Bytes. match encode(d) with Ok(ts) -> compress(d) == Ok(serialise(ts)) | Err(e) -> compress(d) == Err(e)
+    forall d: Bytes. match encode(d) with Ok(ts) -> compress(d) == serialise(ts) | Err(e) -> compress(d) == Err(e)
   claim wire_image_of_one_token:
-    forall t: Token. serialise([t]) == concat(b"00000001", wire_token(t))
+    forall t: Token. serialise([t]) == Ok(concat(b"00000001", wire_token(t)))
   claim compress_with_is_encode_with_then_serialise:
-    forall d: Bytes, w: Nat, m: Nat, n: Nat, b: Nat. match encode_with(d, w, m, n, b) with Ok(ts) -> compress_with(d, w, m, n, b) == Ok(serialise(ts)) | Err(e) -> compress_with(d, w, m, n, b) == Err(e)
+    forall d: Bytes, w: Nat, m: Nat, n: Nat, b: Nat. match encode_with(d, w, m, n, b) with Ok(ts) -> compress_with(d, w, m, n, b) == serialise_with(ts, b) | Err(e) -> compress_with(d, w, m, n, b) == Err(e)
   claim wire_length:
     forall d: Bytes. match encode(d) with Ok(ts) -> (match compress(d) with Ok(z) -> len(z) == 4 + 4 * len(ts) | Err(f) -> false) | Err(e) -> true
   claim compress_one_byte_image:
     forall x: U8. compress(be_bytes(x)) == Ok(concat(b"00000001000000", be_bytes(x)))
+
+  claim serialise_is_serialise_with_the_default:
+    forall ts: List<Token>. serialise_with(ts, 4194304) == serialise(ts)
+  claim serialise_refuses_a_list_over_budget:
+    forall ts: List<Token>, m: Nat | len(ts) > m. serialise_with(ts, m) == Err(Lz77Error.TOKEN_LIMIT_EXCEEDED)
 
   -- ---- invariants of encoder output -------------------------------------------------------
   -- "Every token i": `at` answers None past the end.
