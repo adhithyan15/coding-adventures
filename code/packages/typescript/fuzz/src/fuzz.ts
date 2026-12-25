@@ -102,10 +102,13 @@ function flipWindow(length: number, base: number, count: number, flip: (pos: num
   for (let i = 0; i < rest; i++) flip((base + i) % length);
 }
 
-/** A flip count is a whole, non-negative, exactly representable number. */
-function requireCount(count: number): void {
-  if (!Number.isSafeInteger(count) || count < 0) {
-    throw new RangeError("count must be a non-negative safe integer");
+/**
+ * Refuse anything but a whole number from 0 to `max`.  Nothing is coerced:
+ * `Number.isSafeInteger` is false for strings, `NaN` and `Infinity`.
+ */
+function requireInteger(name: string, value: number, max: number = Number.MAX_SAFE_INTEGER): void {
+  if (!Number.isSafeInteger(value) || value < 0 || value > max) {
+    throw new RangeError(`${name} must be a safe integer from 0 to ${max}`);
   }
 }
 
@@ -114,13 +117,14 @@ function requireCount(count: number): void {
  * If `data` is empty, returns an empty Uint8Array.
  */
 export function bitFlip(data: Uint8Array, bitOffset: number, count: number = 1): Uint8Array {
-  requireCount(count);
+  requireInteger("bitOffset", bitOffset);
+  requireInteger("count", count);
   if (data.length === 0) {
     return new Uint8Array(0);
   }
   const buf = new Uint8Array(data);
   const totalBits = buf.length * 8;
-  const base = ((bitOffset % totalBits) + totalBits) % totalBits;
+  const base = bitOffset % totalBits;
   flipWindow(totalBits, base, count, (pos) => {
     buf[Math.floor(pos / 8)] ^= 1 << (pos % 8);
   });
@@ -132,13 +136,14 @@ export function bitFlip(data: Uint8Array, bitOffset: number, count: number = 1):
  * If `data` is empty, returns an empty Uint8Array.
  */
 export function byteFlip(data: Uint8Array, byteOffset: number, count: number = 1): Uint8Array {
-  requireCount(count);
+  requireInteger("byteOffset", byteOffset);
+  requireInteger("count", count);
   if (data.length === 0) {
     return new Uint8Array(0);
   }
   const buf = new Uint8Array(data);
   const totalBytes = buf.length;
-  const base = ((byteOffset % totalBytes) + totalBytes) % totalBytes;
+  const base = byteOffset % totalBytes;
   flipWindow(totalBytes, base, count, (pos) => {
     buf[pos] ^= 0xff;
   });
@@ -522,8 +527,13 @@ export function formatTapFailure(
   sigHash: string
 ): string {
   const num = Number.isSafeInteger(testNum) && testNum >= 0 ? testNum : 0;
-  const id = (value: string): string => value.replace(/[^A-Za-z0-9._/-]/g, "_");
-  return `not ok ${num} - ${id(targetId)} [${id(failureId)}:${sigHash.replace(/[^0-9a-f]/g, "_")}]`;
+  // The types are not enforced at run time.  An object could bring its own
+  // `replace`, so only a string primitive is read, with the built-in method.
+  const replace = String.prototype.replace as (this: string, outside: RegExp, by: string) => string;
+  const only = (value: unknown, outside: RegExp): string =>
+    typeof value === "string" ? replace.call(value, outside, "_") : "_";
+  const id = (value: string): string => only(value, /[^A-Za-z0-9._/-]/g);
+  return `not ok ${num} - ${id(targetId)} [${id(failureId)}:${only(sigHash, /[^0-9a-f]/g)}]`;
 }
 
 // --- Energy Scheduling (VER06 §4.3) -----------------------------------------
@@ -716,6 +726,11 @@ export function fuzzTarget(
   const seed = BigInt(opts.seed ?? 42);
   const maxInputLen = opts.maxInputLen ?? 4096;
   const baseEnergy = opts.baseEnergy ?? 10;
+  // Before any target call (VER06b §9.0).  A NaN energy would otherwise leave
+  // the loop below spinning without ever making a mutation call.
+  requireInteger("maxIterations", maxIterations, 100_000);
+  requireInteger("maxInputLen", maxInputLen, 1_048_576);
+  requireInteger("baseEnergy", baseEnergy, 65_536);
 
   const rng = new SplitMix64(seed);
   const cumulativeCoverage = new CoverageBitmap();
@@ -736,7 +751,8 @@ export function fuzzTarget(
         unrecordedCrashOutcomes++;
         return;
       }
-      crashes.set(signature, { signature, kind, frames, minimalInput: new Uint8Array(input), hits: 1 });
+      // Copies: a target may reuse its frames array for the next outcome.
+      crashes.set(signature, { signature, kind, frames: [...frames], minimalInput: new Uint8Array(input), hits: 1 });
       return;
     }
     existing.hits++;

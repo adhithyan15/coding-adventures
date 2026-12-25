@@ -272,7 +272,7 @@ describe("flip windows cost O(length), not O(count) (VER06b §9.3)", () => {
     const out = new Uint8Array(data);
     const length = data.length * unit;
     for (let i = 0; i < count; i++) {
-      const pos = (((offset % length) + length) % length + i) % length;
+      const pos = ((offset % length) + i) % length;
       if (unit === 8) out[Math.floor(pos / 8)] ^= 1 << (pos % 8);
       else out[pos] ^= 0xff;
     }
@@ -282,7 +282,7 @@ describe("flip windows cost O(length), not O(count) (VER06b §9.3)", () => {
   it("matches the one-visit-at-a-time definition", () => {
     const data = bytes(0x0f, 0xa5, 0x00);
     for (let count = 0; count <= 80; count++) {
-      for (const offset of [0, 1, 9, -1]) {
+      for (const offset of [0, 1, 9, Number.MAX_SAFE_INTEGER - 80]) {
         assert.deepEqual(bitFlip(data, offset, count), naive(data, offset, count, 8), `bit ${offset} ${count}`);
         assert.deepEqual(byteFlip(data, offset, count), naive(data, offset, count, 1), `byte ${offset} ${count}`);
       }
@@ -306,6 +306,64 @@ describe("flip windows cost O(length), not O(count) (VER06b §9.3)", () => {
   }
 });
 
+describe("flip offsets must be whole and non-negative (VER06b §9.3)", () => {
+  for (const offset of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53, "1" as unknown as number]) {
+    it(`refuses offset=${JSON.stringify(offset)}, even on an empty buffer`, () => {
+      for (const data of [bytes(0, 0, 0, 0), bytes()]) {
+        assert.throws(() => bitFlip(data, offset, 4), { name: "RangeError", message: /bitOffset/ });
+        assert.throws(() => byteFlip(data, offset, 4), { name: "RangeError", message: /byteOffset/ });
+      }
+    });
+  }
+});
+
+describe("fuzzTarget checks its numeric options first (VER06b §9.0)", () => {
+  const ranges = [
+    ["maxIterations", 100_000],
+    ["maxInputLen", 1_048_576],
+    ["baseEnergy", 65_536],
+  ] as const;
+  for (const [name, max] of ranges) {
+    for (const value of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, max + 1, "5"]) {
+      it(`refuses ${name}=${JSON.stringify(value)} without calling the target`, () => {
+        let calls = 0;
+        const options = { maxIterations: 1, [name]: value } as Parameters<typeof fuzzTarget>[1];
+        assert.throws(
+          () =>
+            fuzzTarget([bytes(1)], options, () => {
+              calls++;
+              return PASS;
+            }),
+          { name: "RangeError", message: `${name} must be a safe integer from 0 to ${max}` },
+        );
+        assert.equal(calls, 0);
+      });
+    }
+
+    it(`accepts ${name} at 0 and at ${max}`, () => {
+      for (const value of [0, max]) {
+        // Only the option under test leaves the small defaults.  Mutants time
+        // out: a passing one has its whole bitmap scanned, and 100,000 of
+        // those overflow node's 32-bit coverage hit counts.
+        const options = { maxIterations: 3, maxInputLen: 8, baseEnergy: 1000, [name]: value };
+        let calls = 0;
+        const report = fuzzTarget([bytes(1)], options, () => (++calls === 1 ? PASS : { status: "timeout" }));
+        assert.equal(report.iterations, options.maxIterations);
+      }
+    });
+  }
+});
+
+describe("a crash record keeps its own frames (VER06b §9.2)", () => {
+  it("is not changed when the target reuses its array", () => {
+    const frames = ["first"];
+    const report = fuzzTarget([bytes(1)], { maxIterations: 0 }, () => ({ status: "crash", kind: "K", frames }));
+    frames[0] = "changed";
+    frames.push("more");
+    assert.deepEqual(report.crashes[0].frames, ["first"]);
+  });
+});
+
 describe("formatTapFailure cannot be made to forge TAP (VER06b §9.3)", () => {
   it("leaves well-formed arguments alone", () => {
     assert.equal(
@@ -318,6 +376,18 @@ describe("formatTapFailure cannot be made to forge TAP (VER06b §9.3)", () => {
     const line = formatTapFailure(1, "a\nok 2\r # TODO\u2028\u0000\u001b", "f\nok 3", "0\nAz");
     assert.equal(line, "not ok 1 - a_ok_2____TODO___ [f_ok_3:0___]");
   });
+
+  const forger = { replace: () => "x\nok 9" } as unknown as string;
+  for (const [name, value] of [
+    ["an object with its own replace", forger],
+    ["a number", 7 as unknown as string],
+    ["undefined", undefined as unknown as string],
+    ["a String object", new String("a\nok 9") as unknown as string],
+  ] as const) {
+    it(`prints _ for ${name} in every position`, () => {
+      assert.equal(formatTapFailure(1, value, value, value), "not ok 1 - _ [_:_]");
+    });
+  }
 
   for (const testNum of [-1, 1.5, Number.NaN, "1\nok 9" as unknown as number]) {
     it(`prints test number 0 for ${JSON.stringify(testNum)}`, () => {

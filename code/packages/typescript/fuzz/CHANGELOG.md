@@ -20,7 +20,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `clean` and `usedFallbackSeed` (VER06b §9.1).
 - A huge flip `count` effectively hung `bitFlip` and `byteFlip`.
 - A newline or `#` in an argument could forge a line or directive in
-  `formatTapFailure`.
+  `formatTapFailure`; so could a non-string that brought its own `replace`.
+- `bitFlip` and `byteFlip` accepted fractional, negative or non-finite offsets
+  and gave wrong results; they now throw `RangeError`.
+- A crash record shared the target's `frames` array.
+- `baseEnergy: NaN` or a string made `fuzzTarget` spin forever.
+  `maxIterations` (0 to 100,000), `maxInputLen` (0 to 1,048,576) and
+  `baseEnergy` (0 to 65,536) are now checked before the first target call
+  (VER06b §9.0).
 - Distinct crash signatures grew without limit and were searched linearly. At
   most 1,024 are kept, looked up in a `Map`; the rest are counted in
   `unrecordedCrashOutcomes` (VER06b §9.2).
