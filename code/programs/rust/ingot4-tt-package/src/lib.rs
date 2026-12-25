@@ -6,17 +6,17 @@
 //!
 //! ```text
 //!   package/
-//!   ├── info.yaml                   title, pins, clock, tiles (provisional), sources
-//!   ├── LICENSE                     MIT (copyright holder: the owner)
-//!   ├── docs/info.md                how it works, pin table, how to run, evidence words
+//!   ├── info.yaml                       title, pins, clock, tiles (provisional), sources
+//!   ├── LICENSE                         MIT (copyright holder: the owner)
+//!   ├── docs/info.md                    how it works, pin table, how to run, evidence words
 //!   ├── src/
-//!   │   ├── ingot4_top_w8.v         the core, written by hnl-verilog (== the committed golden)
-//!   │   └── tt_um_adhithyan15_ingot4.v          the Tiny Tapeout top: pin map + reset synchronizer
+//!   │   ├── ingot4_top_w8.v             the core, written by hnl-verilog (== the committed golden)
+//!   │   └── tt_um_adhithyan15_ingot4.v  the Tiny Tapeout top: pin map + reset synchronizer
 //!   ├── test/
-//!   │   ├── Makefile                iverilog + vvp; RTL by default, GATES=yes for the netlist
-//!   │   ├── tb.v                    the Verilog-2001 testbench (writes results.xml itself)
-//!   │   └── G1.hex G1.exp ... U1.*  program image and expected final state, per golden program
-//!   └── .github/workflows/test.yaml the template's test job without the Python steps
+//!   │   ├── Makefile                    iverilog + vvp; RTL by default, GATES=yes for the netlist
+//!   │   ├── tb.v                        the Verilog-2001 testbench (writes results.xml itself)
+//!   │   └── G1.hex G1.exp ... U1.*      program image and expected final state, per golden program
+//!   └── .github/workflows/test.yaml     the template's test job without the Python steps
 //! ```
 //!
 //! ```text

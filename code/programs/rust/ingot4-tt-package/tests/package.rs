@@ -152,23 +152,45 @@ fn info_yaml_is_version_6_with_all_24_pins_and_existing_sources() {
     }
 }
 
-/// The owner's name is in `info.yaml` and `LICENSE` and nowhere else.
+const AUTHOR_LINE: &str = "  author: \"Adhithya Rajasekaran\"";
+const COPYRIGHT_LINE: &str = "Copyright (c) 2026 Adhithya Rajasekaran";
+
+/// True when the owner's name occurs only on the exact author line, the exact
+/// copyright line and inside the top module's name (the GitHub username).
+fn names_the_owner_only_where_allowed(t: &str) -> bool {
+    let rest = t
+        .lines()
+        .filter(|l| *l != AUTHOR_LINE && *l != COPYRIGHT_LINE)
+        .collect::<Vec<_>>()
+        .join("\n")
+        .replace(ingot4_tt_package::wrapper::TOP_MODULE, "")
+        .to_lowercase();
+    !rest.contains("adhithya") && !rest.contains("rajasekaran")
+}
+
 #[test]
 fn the_owner_is_named_only_as_author_and_copyright_holder() {
     for (n, b) in package(&default_golden()).unwrap() {
         let t = String::from_utf8(b).unwrap();
         assert!(!t.contains("@users.noreply"), "{n}");
-        if n != "info.yaml" && n != "LICENSE" {
-            // the top module's name carries the GitHub username; nothing else may
-            let rest = t.replace(ingot4_tt_package::wrapper::TOP_MODULE, "");
-            assert!(!rest.to_lowercase().contains("adhithya"), "{n}");
-        }
+        assert!(names_the_owner_only_where_allowed(&t), "{n}");
+    }
+    for n in ["info.yaml", "LICENSE"] {
+        assert_eq!(text(n).matches("Adhithya Rajasekaran").count(), 1, "{n}");
     }
     let y = text("info.yaml");
-    assert!(y.contains("\n  author: \"Adhithya Rajasekaran\"\n"));
+    assert!(y.contains(&format!("\n{AUTHOR_LINE}\n")));
     assert!(y.contains("\n  discord: \"\"\n"));
     assert!(text("LICENSE").starts_with("MIT License"));
-    assert!(text("LICENSE").contains("\nCopyright (c) 2026 Adhithya Rajasekaran\n"));
+    assert!(text("LICENSE").contains(&format!("\n{COPYRIGHT_LINE}\n")));
+}
+
+#[test]
+fn a_stray_copy_of_the_owners_name_is_rejected() {
+    let y = text("info.yaml");
+    assert!(names_the_owner_only_where_allowed(&y));
+    let tampered = format!("{y}# Adhithya Rajasekaran\n");
+    assert!(!names_the_owner_only_where_allowed(&tampered));
 }
 
 #[test]
