@@ -35,7 +35,7 @@ use adj_provenance_graph::{verify, Limits, Report, Schema};
 
 #[path = "pgraph/cli.rs"]
 mod cli;
-use cli::Cli;
+use cli::{Args, Outcome};
 
 /// The command line: commands, flags and placeholders (see `pgraph/cli.rs`).
 const SPEC: &str = include_str!("pgraph/pgraph.json");
@@ -98,8 +98,14 @@ fn read_line(
     }
 }
 
-fn run(cli: &Cli, argv: &[String]) -> Result<ExitCode, String> {
-    let args = cli.parse(argv)?;
+/// A flag value the spec requires of the command being run.
+fn required<'a>(value: &'a Option<String>, flag: &str) -> Result<&'a str, String> {
+    value
+        .as_deref()
+        .ok_or_else(|| format!("--{flag} is required"))
+}
+
+fn run(args: &Args) -> Result<ExitCode, String> {
     // The negative-control build skips V5, so it must never write a graph or
     // facts that could pass for the real build's: `canon`, `lower` and
     // `compare` are refused outright. (`batch` still runs, for the
@@ -114,8 +120,11 @@ fn run(cli: &Cli, argv: &[String]) -> Result<ExitCode, String> {
         ));
     }
     let limits = Limits::default();
-    let schema = Schema::from_json(&read_capped(&args.schema, MAX_SCHEMA + 1)?)
-        .map_err(|e| e.to_string())?;
+    let schema = Schema::from_json(&read_capped(
+        required(&args.schema, "schema")?,
+        MAX_SCHEMA + 1,
+    )?)
+    .map_err(|e| e.to_string())?;
     let stdout = io::stdout();
     let mut out = BufWriter::new(stdout.lock());
     let io_err = |e: io::Error| format!("stdout: {e}");
@@ -143,8 +152,8 @@ fn run(cli: &Cli, argv: &[String]) -> Result<ExitCode, String> {
         });
     }
 
-    let doc_path = args.doc.as_deref().expect("the command line has --doc");
-    let graph_path = args.graph.as_deref().expect("the command line has --graph");
+    let doc_path = required(&args.doc, "doc")?;
+    let graph_path = required(&args.graph, "graph")?;
     let doc = read_capped(doc_path, limits.max_doc as u64 + 1)?;
     let raw = read_capped(graph_path, limits.max_bytes as u64 + 1)?;
     let report: Report = verify(&raw, &doc, &schema, &limits, &DefaultReader);
@@ -164,7 +173,7 @@ fn run(cli: &Cli, argv: &[String]) -> Result<ExitCode, String> {
     match args.command.as_str() {
         "canon" => out.write_all(verified.canonical()).map_err(io_err)?,
         command => {
-            let atom = args.atom.as_deref().expect("the command line has --atom");
+            let atom = required(&args.atom, "atom")?;
             let facts = if command == "lower" {
                 lower(verified, atom)
             } else {
@@ -186,35 +195,31 @@ fn main() -> ExitCode {
             "pgraph: WARNING: built with control-skip-v5, a test-only build that skips check V5"
         );
     }
-    // The spec is compiled in, so this fails only if the build is wrong.
-    let cli = match Cli::new(SPEC) {
-        Ok(cli) => cli,
-        Err(message) => {
-            eprintln!("pgraph: {message}");
-            return ExitCode::from(2);
-        }
-    };
-    let usage = cli.usage();
-    let Ok(argv) = std::env::args_os()
+    let Ok(rest) = std::env::args_os()
         .skip(1)
         .map(|a| a.into_string())
         .collect::<Result<Vec<String>, _>>()
     else {
-        eprintln!("pgraph: arguments must be UTF-8\n{usage}");
+        eprintln!("pgraph: arguments must be UTF-8");
         return ExitCode::from(2);
     };
-    if argv.first().map(String::as_str) == Some("--help") || argv.is_empty() {
-        println!("{usage}");
-        return if argv.is_empty() {
-            ExitCode::from(2)
-        } else {
-            ExitCode::SUCCESS
-        };
-    }
-    match run(&cli, &argv) {
+    let mut argv = vec!["pgraph".to_string()];
+    argv.extend(rest);
+    let args = match cli::parse(SPEC, &argv) {
+        Ok(Outcome::Run(args)) => args,
+        Ok(Outcome::Print(text)) => {
+            print!("{text}");
+            return ExitCode::SUCCESS;
+        }
+        Err(message) => {
+            eprintln!("{message}");
+            return ExitCode::from(2);
+        }
+    };
+    match run(&args) {
         Ok(code) => code,
         Err(message) => {
-            eprintln!("pgraph: {message}\n{usage}");
+            eprintln!("pgraph: {message}");
             ExitCode::from(2)
         }
     }
@@ -230,97 +235,60 @@ mod tests {
 
     #[test]
     fn argument_parsing() {
-        let cli = Cli::new(SPEC).unwrap();
-        let parse = |s: &str| cli.parse(&args(s));
-        let a = parse("lower --schema s --doc d --graph g --atom c0").unwrap();
-        assert_eq!((a.command.as_str(), a.schema.as_str()), ("lower", "s"));
+        let parse = |s: &str| cli::parse(SPEC, &args(s));
+        let Ok(Outcome::Run(a)) = parse("pgraph lower --schema s --doc d --graph g --atom c0")
+        else {
+            panic!("not parsed");
+        };
+        assert_eq!(
+            (a.command.as_str(), a.schema.as_deref()),
+            ("lower", Some("s"))
+        );
         assert_eq!(
             (a.doc.as_deref(), a.graph.as_deref(), a.atom.as_deref()),
             (Some("d"), Some("g"), Some("c0"))
         );
-        assert!(parse("batch --schema s").is_ok());
-        assert!(parse("verify --schema s --doc d --graph g").is_ok());
+        for good in [
+            "pgraph batch --schema s",
+            "pgraph verify --schema=s --doc=d --graph=g",
+        ] {
+            assert!(matches!(parse(good), Ok(Outcome::Run(_))), "{good}");
+        }
+        for print in ["pgraph --help", "pgraph verify -h", "pgraph --version"] {
+            assert!(matches!(parse(print), Ok(Outcome::Print(_))), "{print}");
+        }
         for bad in [
-            "",
-            "verify --doc d --graph g",
-            "verify --schema s --doc d",
-            "verify --schema s --doc d --graph g --atom c0",
-            "lower --schema s --doc d --graph g",
-            "batch --schema s --doc d",
-            "batch --schema s --graph g",
-            "bogus --schema s",
-            "verify --schema s --schema t --doc d --graph g",
-            "verify --schema",
-            "verify --schema s --colour red",
+            "pgraph",
+            "pgraph verify --doc d --graph g",
+            "pgraph verify --schema s --doc d",
+            "pgraph verify --schema s --doc d --graph g --atom c0",
+            "pgraph lower --schema s --doc d --graph g",
+            "pgraph batch --schema s --doc d",
+            "pgraph bogus --schema s",
+            "pgraph verify --schema s --schema t --doc d --graph g",
+            "pgraph verify --schema",
+            "pgraph verify --schema s --colour red",
         ] {
             assert!(parse(bad).is_err(), "{bad}");
         }
+        assert!(cli::parse("{}", &args("pgraph")).is_err());
     }
 
-    /// Values go through cli-builder byte for byte, including ones it would
-    /// read as flags or refuse as empty if they stood alone.
+    /// cli-builder would accept a flag added to the spec and nothing would
+    /// read it, so every flag must be one `Args` has a field for, and every
+    /// flag a command takes must be required.
     #[test]
-    fn values_reach_the_program_unchanged() {
-        let cli = Cli::new(SPEC).unwrap();
-        for value in [
-            "",
-            "v",
-            "vv",
-            "-",
-            "--",
-            "-h",
-            "--help",
-            "--doc",
-            "--schema=x",
-            "=",
-            "a=b",
-            "lower",
-            "two words",
-            "line\nbreak",
-            "\u{e9}",
-        ] {
-            let argv: Vec<String> = [
-                "lower", "--schema", value, "--doc", value, "--graph", value, "--atom", value,
-            ]
-            .map(String::from)
-            .to_vec();
-            let a = cli.parse(&argv).unwrap();
-            assert_eq!(a.command, "lower", "{value:?}");
-            assert_eq!(a.schema, value);
-            assert_eq!(a.doc.as_deref(), Some(value));
-            assert_eq!(a.graph.as_deref(), Some(value));
-            assert_eq!(a.atom.as_deref(), Some(value));
+    fn the_spec_declares_only_flags_that_are_read() {
+        let spec = cli_builder::load_spec_from_str(SPEC).unwrap();
+        for flag in spec.commands.iter().flat_map(|c| &c.flags) {
+            assert!(
+                ["schema", "doc", "graph", "atom"].contains(&flag.id.as_str()),
+                "{}",
+                flag.id
+            );
+            assert_eq!(flag.long.as_deref(), Some(flag.id.as_str()));
+            assert!(flag.required, "{}", flag.id);
         }
-    }
-
-    /// The usage text and what is required both come from the injected spec.
-    #[test]
-    fn the_spec_drives_usage_and_requirements() {
-        let cli = Cli::new(
-            r#"{"cli_builder_spec_version":"1.0","name":"p","description":"d",
-                "builtin_flags":{"help":false,"version":false},
-                "commands":[{"id":"go","name":"go","description":"from a pipe",
-                "flags":[{"id":"schema","long":"schema","description":"s","type":"string",
-                "value_name":"FILE","required":true}]}]}"#,
-        )
-        .unwrap();
-        assert_eq!(cli.usage(), "usage:\n  p go --schema FILE   (from a pipe)");
-        assert_eq!(cli.parse(&args("go")).unwrap_err(), "--schema is required");
-        assert_eq!(
-            cli.parse(&args("go --atom a")).unwrap_err(),
-            "unknown argument \"--atom\""
-        );
-        assert!(Cli::new("{}").is_err());
-        let unread = SPEC.replacen("\"long\": \"schema\"", "\"long\": \"strict\"", 1);
-        assert_eq!(
-            Cli::new(&unread).err().unwrap(),
-            "the spec declares --strict, which pgraph never reads"
-        );
-        let renamed = SPEC.replacen("\"id\": \"doc\"", "\"id\": \"document\"", 1);
-        assert_eq!(
-            Cli::new(&renamed).err().unwrap(),
-            "the spec declares --doc, which pgraph never reads"
-        );
     }
 
     #[test]

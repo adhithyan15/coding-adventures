@@ -2,7 +2,7 @@
   "cli_builder_spec_version": "1.0",
   "name": "pgraph",
   "description": "Verify, canonicalise, lower and compare provenance graphs over document bytes.",
-  "builtin_flags": {"help": false, "version": false},
+  "version": "0.1.0",
   "commands": [
     {
       "id": "verify",
@@ -49,7 +49,7 @@
     {
       "id": "batch",
       "name": "batch",
-      "description": "JSON lines on stdin",
+      "description": "Read JSON lines on stdin and write one result line for each.",
       "flags": [
         {"id": "schema", "long": "schema", "description": "Schema JSON file", "type": "string", "value_name": "S", "required": true}
       ]

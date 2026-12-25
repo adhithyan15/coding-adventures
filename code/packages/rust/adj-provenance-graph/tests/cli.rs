@@ -203,7 +203,7 @@ fn usage_and_io_errors() {
     );
     let out = pgraph(&[], b"");
     assert_eq!(out.status.code(), Some(2));
-    assert!(text(&out.stdout).starts_with("usage:"));
+    assert!(out.stdout.is_empty() && text(&out.stderr).starts_with("pgraph: "));
     let out = pgraph(&["--help"], b"");
     assert_eq!(out.status.code(), Some(0));
     for args in [
@@ -232,7 +232,12 @@ fn usage_and_io_errors() {
     ] {
         let out = pgraph(&args, b"");
         assert_eq!(out.status.code(), Some(2), "{args:?}");
-        assert!(text(&out.stderr).starts_with("pgraph: "), "{args:?}");
+        // cli-builder words usage errors; pgraph words the rest.
+        let err = text(&out.stderr);
+        assert!(
+            err.starts_with("pgraph: ") || err.starts_with("parse errors:\n"),
+            "{args:?}: {err}"
+        );
     }
 }
 
@@ -282,19 +287,11 @@ fn batch_lines() {
 // ---------------------------------------------------------------------------
 // Golden tests: every byte of stdout, stderr and the exit status.
 //
-// These were written against the hand-rolled argument parser, before `pgraph`
-// moved to `cli-builder`, and passed there unchanged. They are what proves the
-// move changed no behaviour. The child runs inside the fixture directory, so
-// every path in a message is the short relative one given here.
+// Help, version and usage-error text are cli-builder's, generated from
+// `src/bin/pgraph/pgraph.json`; a change there, or in cli-builder's wording,
+// shows up here. The child runs inside the fixture directory, so every path in
+// a message is the short relative one given here.
 // ---------------------------------------------------------------------------
-
-const USAGE: &str = "usage:
-  pgraph verify  --schema S --doc D --graph G
-  pgraph canon   --schema S --doc D --graph G
-  pgraph lower   --schema S --doc D --graph G --atom A
-  pgraph compare --schema S --doc D --graph G --atom A
-  pgraph batch   --schema S   (JSON lines on stdin)
-";
 
 /// `(exit status, stdout, stderr)` of `pgraph args` run in the fixture dir.
 fn golden(f: &Files, args: &[&str], stdin: &[u8]) -> (Option<i32>, String, String) {
@@ -312,13 +309,18 @@ fn golden(f: &Files, args: &[&str], stdin: &[u8]) -> (Option<i32>, String, Strin
     (out.status.code(), text(&out.stdout), text(&out.stderr))
 }
 
-/// What a usage or I/O error prints: nothing on stdout, exit status 2.
+/// What an error found while running prints: nothing on stdout, exit status 2.
 fn refused(message: &str) -> (Option<i32>, String, String) {
-    (
-        Some(2),
-        String::new(),
-        format!("pgraph: {message}\n{USAGE}"),
-    )
+    (Some(2), String::new(), format!("pgraph: {message}\n"))
+}
+
+/// What a rejected command line prints: cli-builder's numbered list.
+fn rejected(errors: &[&str]) -> (Option<i32>, String, String) {
+    let mut text = String::from("parse errors:\n");
+    for (i, error) in errors.iter().enumerate() {
+        text.push_str(&format!("error {}: {error}\n", i + 1));
+    }
+    (Some(2), String::new(), text)
 }
 
 fn ok(stdout: &str) -> (Option<i32>, String, String) {
@@ -348,16 +350,92 @@ fn with(command: &'static str, tail: &[&'static str]) -> Vec<&'static str> {
     [&[command][..], &BASE, tail].concat()
 }
 
+const ROOT_HELP: &str = "USAGE
+  pgraph [OPTIONS] [COMMAND]
+
+DESCRIPTION
+  Verify, canonicalise, lower and compare provenance graphs over document bytes.
+
+COMMANDS
+  verify      Check a graph against V0 to V10 and print a JSON report.
+  canon       Print the canonical PG-JSON of a verified graph.
+  lower       Print the Adj-Lang node, value and edge facts.
+  compare     Print the cmp/4 facts.
+  batch       Read JSON lines on stdin and write one result line for each.
+
+GLOBAL OPTIONS
+  -h, --help          Show this help message and exit.
+  --version           Show version and exit.
+";
+
+fn command_help(command: &str, description: &str, options: &str) -> String {
+    format!(
+        "USAGE
+  pgraph {command} [OPTIONS]
+
+DESCRIPTION
+  {description}
+
+OPTIONS
+{options}
+GLOBAL OPTIONS
+  -h, --help          Show this help message and exit.
+  --version           Show version and exit.
+"
+    )
+}
+
+const SCHEMA_OPTION: &str = "  --schema <S>        Schema JSON file\n";
+const INPUT_OPTIONS: &str = "  --doc <D>           Document file
+  --graph <G>         PG-JSON graph file
+";
+const ATOM_OPTION: &str = "  --atom <A>          Lowercase atom naming the document\n";
+
 #[test]
-fn golden_help_and_no_arguments() {
+fn golden_help_version_and_no_arguments() {
     let f = golden_files("golden-help");
-    assert_eq!(
-        golden(&f, &[], b""),
-        (Some(2), USAGE.to_string(), String::new())
+    for flag in ["--help", "-h"] {
+        assert_eq!(golden(&f, &[flag], b""), ok(ROOT_HELP));
+    }
+    assert_eq!(golden(&f, &["--version"], b""), ok("0.1.0\n"));
+    let no_command = (
+        Some(2),
+        String::new(),
+        "pgraph: a command is required (see pgraph --help)\n".to_string(),
     );
-    assert_eq!(golden(&f, &["--help"], b""), ok(USAGE));
-    // `--help` counts only as the first argument, and hides what follows it.
-    assert_eq!(golden(&f, &["--help", "bogus"], b""), ok(USAGE));
+    assert_eq!(golden(&f, &[], b""), no_command);
+
+    let inputs = format!("{SCHEMA_OPTION}{INPUT_OPTIONS}");
+    let with_atom = format!("{inputs}{ATOM_OPTION}");
+    for (command, description, options) in [
+        (
+            "verify",
+            "Check a graph against V0 to V10 and print a JSON report.",
+            inputs.as_str(),
+        ),
+        (
+            "canon",
+            "Print the canonical PG-JSON of a verified graph.",
+            &inputs,
+        ),
+        (
+            "lower",
+            "Print the Adj-Lang node, value and edge facts.",
+            &with_atom,
+        ),
+        ("compare", "Print the cmp/4 facts.", &with_atom),
+        (
+            "batch",
+            "Read JSON lines on stdin and write one result line for each.",
+            SCHEMA_OPTION,
+        ),
+    ] {
+        assert_eq!(
+            golden(&f, &[command, "--help"], b""),
+            ok(&command_help(command, description, options)),
+            "{command}"
+        );
+    }
 }
 
 #[test]
@@ -365,6 +443,11 @@ fn golden_verify() {
     let f = golden_files("golden-verify");
     let report = "{\"ok\":true,\"failures\":[],\"digest\":\"16d0000343be930c8db622df88735326fe43a8216e5374c7745e3c6681a4d498\",\"unaccounted\":7}\n";
     assert_eq!(golden(&f, &with("verify", &[]), b""), ok(report));
+    // `--flag=value` is the same as `--flag value`.
+    assert_eq!(
+        golden(&f, &["verify", "--schema=s", "--doc=d", "--graph=g"], b""),
+        ok(report)
+    );
     // Flag order is free.
     assert_eq!(
         golden(
@@ -423,132 +506,89 @@ relate edge(c3, e5, limit_of, n4, n3, extracted)
         ok("relate cmp(c3, n3, n4, gt)\n")
     );
     for command in ["lower", "compare"] {
-        for atom in ["C3", ""] {
-            assert_eq!(
-                golden(&f, &with(command, &["--atom", atom]), b""),
-                refused(&format!(
-                    "document atom \"{atom}\" is not a lowercase Adj-Lang atom"
-                ))
-            );
-        }
+        assert_eq!(
+            golden(&f, &with(command, &["--atom", "C3"]), b""),
+            refused("document atom \"C3\" is not a lowercase Adj-Lang atom")
+        );
+        assert_eq!(
+            golden(&f, &with(command, &["--atom", ""]), b""),
+            rejected(&["[invalid_value] String value must not be empty", NO_ATOM])
+        );
     }
 }
+
+const NO_SCHEMA: &str = "[missing_required_flag] --schema is required";
+const NO_DOC: &str = "[missing_required_flag] --doc is required";
+const NO_GRAPH: &str = "[missing_required_flag] --graph is required";
+const NO_ATOM: &str = "[missing_required_flag] --atom is required";
 
 #[test]
 fn golden_usage_errors() {
     let f = golden_files("golden-usage");
-    // In the order the parser decides them: each argument after the command,
-    // then --schema, then the command's name, then --doc/--graph, then --atom.
-    let cases: &[(&[&str], &str)] = &[
-        // Anything in first place is the command, so these lack --schema.
-        (&[""], "--schema is required"),
-        (&["-h"], "--schema is required"),
-        (&["help"], "--schema is required"),
-        (&["--version"], "--schema is required"),
-        (&["bogus"], "--schema is required"),
-        (&["verify"], "--schema is required"),
-        (&["batch"], "--schema is required"),
-        (&["--schema", "s"], "unknown argument \"s\""),
-        (&["--schema", "s", "verify"], "unknown argument \"s\""),
-        // Only the four long flags, each followed by its value.
-        (&["verify", "--help"], "unknown argument \"--help\""),
-        (&["verify", "-h"], "unknown argument \"-h\""),
-        (&["verify", "--version"], "unknown argument \"--version\""),
-        (&["verify", "--"], "unknown argument \"--\""),
-        (&["verify", "-"], "unknown argument \"-\""),
-        (&["verify", ""], "unknown argument \"\""),
-        (&["verify", "s"], "unknown argument \"s\""),
-        (&["verify", "--schema=s"], "unknown argument \"--schema=s\""),
-        (&["verify", "--sche", "s"], "unknown argument \"--sche\""),
+    let cases: &[(&[&str], &[&str])] = &[
         (
-            &["verify", "--colour", "red"],
-            "unknown argument \"--colour\"",
+            &["bogus"],
+            &["[too_many_arguments] Expected at most 0 argument(s), got 1 (extra: [\"bogus\"])"],
         ),
-        (&["bogus", "--colour"], "unknown argument \"--colour\""),
-        (&["verify", "a\"b\n"], "unknown argument \"a\\\"b\\n\""),
-        (&["verify", "--schema"], "--schema needs a value"),
-        (&["verify", "--doc"], "--doc needs a value"),
-        (&["verify", "--graph"], "--graph needs a value"),
-        (&["verify", "--atom"], "--atom needs a value"),
+        // Flags belong to a command, so one before it is unknown.
         (
-            &["verify", "--schema", "s", "--schema"],
-            "--schema needs a value",
-        ),
-        (
-            &["verify", "--schema", "s", "--schema", "t"],
-            "--schema given twice",
-        ),
-        (
-            &["verify", "--atom", "a", "--atom", "a"],
-            "--atom given twice",
-        ),
-        (&["bogus", "--schema", "s"], "unknown command \"bogus\""),
-        (
-            &["--help-me", "--schema", "s"],
-            "unknown command \"--help-me\"",
-        ),
-        (
-            &["verify", "--schema", "s"],
-            "verify takes --doc and --graph",
-        ),
-        (
-            &["canon", "--schema", "s", "--doc", "d"],
-            "canon takes --doc and --graph",
-        ),
-        (
-            &["lower", "--schema", "s", "--graph", "g"],
-            "lower takes --doc and --graph",
-        ),
-        (
-            &["compare", "--schema", "s", "--atom", "a"],
-            "compare takes --doc and --graph",
-        ),
-        (
-            &["batch", "--schema", "s", "--doc", "d"],
-            "batch takes neither --doc nor --graph",
-        ),
-        (
-            &["batch", "--schema", "s", "--graph", "g", "--atom", "a"],
-            "batch takes neither --doc nor --graph",
-        ),
-        (
-            &["batch", "--schema", "s", "--atom", "a"],
-            "batch does not take --atom",
-        ),
-        (
+            &["--schema", "s"],
             &[
-                "verify", "--schema", "s", "--doc", "d", "--graph", "g", "--atom", "c",
+                "[unknown_flag] Unknown flag '--schema'",
+                "[too_many_arguments] Expected at most 0 argument(s), got 1 (extra: [\"s\"])",
             ],
-            "verify does not take --atom",
         ),
-        (
-            &[
-                "canon", "--schema", "s", "--doc", "d", "--graph", "g", "--atom", "c",
-            ],
-            "canon does not take --atom",
-        ),
+        // Every mistake is reported at once.
+        (&["verify"], &[NO_SCHEMA, NO_DOC, NO_GRAPH]),
+        (&["verify", "--schema", "s"], &[NO_DOC, NO_GRAPH]),
         (
             &["lower", "--schema", "s", "--doc", "d", "--graph", "g"],
-            "lower requires --atom",
+            &[NO_ATOM],
         ),
         (
             &["compare", "--schema", "s", "--doc", "d", "--graph", "g"],
-            "compare requires --atom",
+            &[NO_ATOM],
+        ),
+        (&["batch"], &[NO_SCHEMA]),
+        (
+            &["batch", "--schema", "s", "--doc", "d"],
+            &[
+                "[unknown_flag] Unknown flag '--doc'",
+                "[too_many_arguments] Expected at most 0 argument(s), got 1 (extra: [\"d\"])",
+            ],
+        ),
+        (
+            &["verify", "--schema", "s", "--doc", "d", "--graph", "g", "x"],
+            &["[too_many_arguments] Expected at most 0 argument(s), got 1 (extra: [\"x\"])"],
+        ),
+        (
+            &["batch", "--shema", "s"],
+            &[
+                "[unknown_flag] Unknown flag '--shema' (suggestion: --schema)",
+                "[too_many_arguments] Expected at most 0 argument(s), got 1 (extra: [\"s\"])",
+                NO_SCHEMA,
+            ],
+        ),
+        (
+            &["batch", "--schema", "s", "--schema", "t"],
+            &["[duplicate_flag] --schema specified more than once"],
+        ),
+        (
+            &["batch", "--schema", ""],
+            &["[invalid_value] String value must not be empty", NO_SCHEMA],
         ),
     ];
-    for (args, message) in cases {
-        assert_eq!(golden(&f, args, b""), refused(message), "{args:?}");
+    for (args, errors) in cases {
+        assert_eq!(golden(&f, args, b""), rejected(errors), "{args:?}");
     }
 }
 
 #[test]
 fn golden_io_errors_and_values_taken_verbatim() {
     let f = golden_files("golden-io");
-    // A flag's value is the next argument whatever it looks like, so each of
-    // these is opened as a file name.
-    for value in [
-        "nope", "--doc", "--help", "-h", "--", "-", "-d", "a=b", "=", "",
-    ] {
+    // A flag's value is the next argument even if it looks like a flag, so
+    // each of these is opened as a file name.
+    for value in ["nope", "--doc", "--help", "-h", "--", "-", "-d", "a=b", "="] {
         assert_eq!(
             golden(
                 &f,
@@ -624,9 +664,6 @@ fn golden_arguments_that_are_not_utf8() {
         let out = Command::new(PGRAPH).args(&args).output().unwrap();
         assert_eq!(out.status.code(), Some(2));
         assert_eq!(text(&out.stdout), "");
-        assert_eq!(
-            text(&out.stderr),
-            format!("pgraph: arguments must be UTF-8\n{USAGE}")
-        );
+        assert_eq!(text(&out.stderr), "pgraph: arguments must be UTF-8\n");
     }
 }

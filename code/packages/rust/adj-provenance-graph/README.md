@@ -110,17 +110,25 @@ in `src/batch.rs`.
 
 ### The command line is a spec
 
-The commands, their flags and the placeholders in the usage text are declared
-in [`src/bin/pgraph/pgraph.json`](src/bin/pgraph/pgraph.json), in the
+The commands, their flags and the value placeholders are declared in
+[`src/bin/pgraph/pgraph.json`](src/bin/pgraph/pgraph.json), in the
 [cli-builder](../../../specs/cli-builder-spec.md) format.
-`src/bin/pgraph/cli.rs` renders the usage text from it and has
-[`cli-builder`](../cli-builder/) parse the arguments. `pgraph` is stricter than
-a GNU-style parser, so an admission pass runs first: only
-`COMMAND (--flag VALUE)*`, with the next argument taken as the value whatever
-it looks like, and only the first mistake reported. `--help` counts only as the
-first argument, and prints the usage alone, not cli-builder's help page. To add
-a command or a flag, edit the spec. A new flag also needs a field in `Args`;
-until it has one, the spec is refused at start-up.
+[`cli-builder`](../cli-builder/) does all the parsing and writes all the help
+and usage-error text, so `pgraph` behaves like the other CLIs built on it:
+
+* `pgraph --help` (or `-h`) lists the commands; `pgraph COMMAND --help` lists
+  that command's flags; `pgraph --version` prints the version.
+* A flag's value may be written `--schema S` or `--schema=S`. It may not be
+  empty.
+* Every mistake on a command line is reported at once, numbered, under
+  `parse errors:`, with a suggestion for a near-miss flag name. Exit status 2.
+* A line with no command is refused with a pointer to `--help`.
+
+Errors found while running (an unreadable file, a bad schema or document atom)
+print one `pgraph: ...` line and exit 2.
+
+To add a command or a flag, edit the spec. A new flag also needs a field in
+`Args` (`src/bin/pgraph/cli.rs`); a unit test fails until it has one.
 
 ## No host authority
 
