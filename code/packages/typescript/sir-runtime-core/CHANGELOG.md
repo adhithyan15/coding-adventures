@@ -2,6 +2,15 @@
 
 All notable changes to `@coding-adventures/sir-runtime-core` are documented here.
 
+## [Unreleased] - hostile input
+
+### Security
+
+- Array repetition (`[x] * n`) is refused past 10,000,000 elements; it used to
+  build until the process ran out of memory (CWE-770).
+- Added CWE-labelled tests for repetition and for program-chosen names
+  (CWE-94, CWE-1321), and fault tests for the injected output streams.
+
 ## [Unreleased]
 
 ### Changed: test runner

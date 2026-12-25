@@ -49,6 +49,13 @@ const num = (v: Val): number => v as number;
 const MAX_REPEAT_LEN = Number.MAX_SAFE_INTEGER;
 
 /**
+ * The longest array `*` will build. A string past the engine's limit throws by
+ * itself; an array is filled one element at a time, so without a cap
+ * `[0] * 1_000_000_000_000` runs until the process dies (CWE-770).
+ */
+const MAX_REPEAT_ELEMENTS = 10_000_000;
+
+/**
  * Normalise a `*` repeat count and clamp against the size cap.
  *
  * Returns the effective (non-negative integer) count, or `0` when the repeat
@@ -281,6 +288,9 @@ export function mul(...args: Val[]): Val {
         const count = repeatCount(second, first.length);
         if (count <= 0) {
           return [];
+        }
+        if (count > MAX_REPEAT_ELEMENTS / first.length) {
+          throw new RangeError("argument too big");
         }
         const out: Val[] = [];
         for (let i = 0; i < count; i++) {

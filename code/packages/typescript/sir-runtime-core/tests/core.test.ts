@@ -244,6 +244,60 @@ describe("write (SIR28 §2.1: __sys_write__, the console-output primitive)", () 
     expect(sir.setOutputStreams(starting)).toBe(starting);
   });
 
+  // A sink can fail the way a real pipe does. The runtime has no business
+  // swallowing that: the error reaches the program that wrote.
+  function faulty(failOnCall: number) {
+    const taken: string[] = [];
+    let calls = 0;
+    const sink = {
+      write: (text: string) => {
+        calls += 1;
+        if (calls === failOnCall) throw new Error("EPIPE: broken pipe");
+        taken.push(text);
+        return true;
+      },
+    };
+    return { sink, taken };
+  }
+
+  function using(streams: { stdout: { write(text: string): unknown }; stderr: { write(text: string): unknown } }, fn: () => void): void {
+    const previous = sir.setOutputStreams(streams);
+    try {
+      fn();
+    } finally {
+      sir.setOutputStreams(previous);
+    }
+  }
+
+  it("lets a sink's error reach the caller, for every terminator", () => {
+    for (const terminator of ["none", "once", "per_value"]) {
+      const { sink, taken } = faulty(1);
+      using({ stdout: sink, stderr: sink }, () => {
+        expect(() => sir.write("stdout", terminator, false, "a")).toThrow("EPIPE");
+      });
+      expect(taken).toEqual([]);
+    }
+  });
+
+  it("stops at the failing write, and writes again afterwards", () => {
+    const { sink, taken } = faulty(2);
+    using({ stdout: sink, stderr: sink }, () => {
+      expect(() => sir.write("stdout", "per_value", true, [1, 2, 3])).toThrow("EPIPE");
+      sir.write("stdout", "per_value", true, [4]);
+    });
+    expect(taken).toEqual(["1\n", "4\n"]);
+  });
+
+  it("keeps stderr usable when stdout is broken", () => {
+    const broken = faulty(1);
+    const fine = faulty(0);
+    using({ stdout: broken.sink, stderr: fine.sink }, () => {
+      expect(() => sir.callBuiltin("__sys_write__", ["stdout", "once", false, "x"])).toThrow("EPIPE");
+      sir.callBuiltin("__sys_write__", ["stderr", "once", false, "y"]);
+    });
+    expect(fine.taken).toEqual(["y\n"]);
+  });
+
   it('"per_value" with unpackArrays terminates on a self-referential array (CWE-674)', () => {
     const a: unknown[] = [];
     a.push(a);
