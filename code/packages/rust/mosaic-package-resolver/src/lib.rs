@@ -692,7 +692,7 @@ impl ManifestReads {
                 package,
                 match unread {
                     Unread::Refused(detail) => detail,
-                    Unread::Escaped(_) => escaped_manifest(path),
+                    Unread::Escaped => escaped_manifest(path),
                     Unread::Io(e) => format!("{}: {e}", path.display()),
                 },
             )
@@ -750,7 +750,15 @@ fn locate_dependency(dep_name: &str, search_paths: &[PathBuf]) -> Result<PathBuf
             // (A bare directory with no manifest is not a package; finding
             // such a directory and then immediately failing on the manifest
             // read would produce a confusing error.)
-            if candidate_path.join("mosaic-package.toml").is_file() {
+            //
+            // "Exist" as a name, by `symlink_metadata`, not as a file it
+            // leads to (`is_file` follows links). A manifest that is a link
+            // out of the package, or to nothing, or not a file at all, is
+            // the package's, and the read refuses it with one message. With
+            // `is_file`, a link to nothing read as "no such package", and a
+            // link out as a refusal, which told the package's author whether
+            // its target exists on this machine (#22496 review, CWE-203).
+            if std::fs::symlink_metadata(candidate_path.join("mosaic-package.toml")).is_ok() {
                 return Ok(candidate_path);
             }
         }
@@ -816,11 +824,14 @@ pub enum LayoutResolveError {
         path: PathBuf,
         detail: String,
     },
+    /// A `.mil` or `.mll` resolves outside its package, or to nothing.
+    /// Where it resolves is not kept (#22496 review): the package's author
+    /// chose it, and naming it, or saying whether it exists, would tell
+    /// that author about the machine resolving the package.
     SymlinkEscape {
         package: String,
         component: String,
         attempted: PathBuf,
-        canonical: PathBuf,
     },
     /// A `pkg::P::C` call site left a required slot of `C` unbound
     /// (UI34 §7, UI13 §1: a slot with no default is required).
@@ -1579,12 +1590,10 @@ impl std::fmt::Display for LayoutResolveError {
                 package,
                 component,
                 attempted,
-                canonical,
             } => write!(
                 f,
-                "package `{package}` component `{component}` source {} resolves outside the package root at {}",
-                ShownPath(attempted),
-                ShownPath(canonical)
+                "package `{package}` component `{component}` source {} resolves outside its package, or to nothing",
+                ShownPath(attempted)
             ),
             Self::SlotBindingMissing {
                 consumer,
@@ -3011,7 +3020,7 @@ impl LayoutPackageResolver {
                     .map_err(|e| ManifestFailure::Parse(bounded_detail(format!("{e:?}")))),
             },
             Err(Unread::Refused(detail)) => Err(ManifestFailure::Refused(bounded_detail(detail))),
-            Err(Unread::Escaped(_)) => Err(ManifestFailure::Refused(bounded_detail(
+            Err(Unread::Escaped) => Err(ManifestFailure::Refused(bounded_detail(
                 escaped_manifest(manifest_path),
             ))),
             Err(Unread::Io(e)) => Err(ManifestFailure::Io(e.to_string())),
@@ -3046,11 +3055,13 @@ pub const MAX_SOURCE_BYTES: u64 = 1024 * 1024;
 
 /// Why [`read_bounded`] or [`read_contained`] read nothing.
 enum Unread {
-    /// Not a regular file, more than the limit, a link to nothing, or
-    /// changed while it was opened: the detail says which.
+    /// Not a regular file, more than the limit, or changed while it was
+    /// opened: the detail says which.
     Refused(String),
-    /// It resolves to this path, outside the package it belongs to.
-    Escaped(PathBuf),
+    /// It resolves outside the package it belongs to, or to nothing. The
+    /// two are one case on purpose: where it resolves, and whether that
+    /// exists, are the package author's questions about this machine.
+    Escaped,
     Io(std::io::Error),
 }
 
@@ -3067,11 +3078,11 @@ enum Unread {
 ///   ├── mosaic-package.toml ─────▶ root/real.toml          read
 ///   └── src/
 ///       ├── C.mil ───────────────▶ /home/me/secret.txt     Escaped, unread
-///       └── C.mll ───────────────▶ (nothing)               Refused
+///       └── C.mll ───────────────▶ (nothing)               Escaped, unread
 /// ```
 ///
 /// The file is then read through its canonical path, which has no links
-/// left in it, by [`read_bounded`].
+/// left in it, by [`read_bounded`], which refuses to follow a link there.
 fn read_contained(path: &Path, max: u64, root: &Path) -> Result<String, Unread> {
     let canonical = resolve_inside(path, root)?;
     read_bounded(&canonical, max)
@@ -3079,32 +3090,35 @@ fn read_contained(path: &Path, max: u64, root: &Path) -> Result<String, Unread> 
 
 /// `path` with every link resolved, if that lies inside `root`.
 ///
-/// A path that does not exist is an [`Unread::Io`] `NotFound`, so a caller
-/// can report it as missing. A path that *is* there but resolves to
-/// nothing, because it or a directory above it is a link to a name that
-/// does not exist, is refused instead: where it points is outside what
-/// was checked, and a file created there later would be read.
+/// A path that is simply absent is an [`Unread::Io`] `NotFound`, so a
+/// caller can report it as missing. A path that goes through a link which
+/// leads out of `root`, or to nothing, or that cannot be resolved at all,
+/// is [`Unread::Escaped`], whichever it is: telling them apart would let
+/// a package probe which paths exist outside it (CWE-203).
 fn resolve_inside(path: &Path, root: &Path) -> Result<PathBuf, Unread> {
     match std::fs::canonicalize(path) {
         Ok(canonical) if canonical.starts_with(root) => Ok(canonical),
-        Ok(canonical) => Err(Unread::Escaped(canonical)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            // The nearest part of the path that exists: if it is a link,
-            // the path dangles; if it is a directory, the file is absent.
+        Ok(_) => Err(Unread::Escaped),
+        Err(e) => {
+            // The nearest part of the path that exists says why. A plain
+            // directory: the file is absent, or the error is the
+            // package's own (a directory it cannot read). A link: the
+            // path goes through it, and it leads out of the package or to
+            // nothing, unless it resolves inside, where the file is absent.
             for ancestor in path.ancestors() {
-                if let Ok(metadata) = std::fs::symlink_metadata(ancestor) {
-                    if metadata.file_type().is_symlink() {
-                        return Err(Unread::Refused(format!(
-                            "{} is a link to nothing",
-                            ancestor.display()
-                        )));
-                    }
+                let Ok(metadata) = std::fs::symlink_metadata(ancestor) else {
+                    continue;
+                };
+                if !metadata.file_type().is_symlink() {
                     break;
                 }
+                return match std::fs::canonicalize(ancestor) {
+                    Ok(target) if target.starts_with(root) => Err(Unread::Io(e)),
+                    _ => Err(Unread::Escaped),
+                };
             }
             Err(Unread::Io(e))
         }
-        Err(e) => Err(Unread::Io(e)),
     }
 }
 
@@ -3140,19 +3154,62 @@ fn same_file(_: &std::fs::Metadata, _: &std::fs::Metadata) -> bool {
     true
 }
 
-/// The UTF-8 text of `path`, if it is a regular file of at most `max`
-/// bytes. At most `max + 1` bytes are ever read, so a huge or endless file
-/// (a device, `/dev/zero` behind a link) costs no more than a legal one;
-/// a FIFO is refused before it is opened, since opening one blocks.
+/// Open `path` for reading without following a link at its last
+/// component and without blocking (#22496 review).
 ///
-/// The file is checked twice: by path before it is opened, and as the
-/// open handle after. The second check is the one that counts (CWE-367):
-/// a file swapped for a device, or for a bigger one, between the two is
-/// refused, as is (on Unix) any other file swapped in.
+/// On Unix:
+///
+/// | flag         | stops                                                    |
+/// |--------------|----------------------------------------------------------|
+/// | `O_NOFOLLOW` | the file swapped for a link after it was checked: the    |
+/// |              | open fails (`ELOOP`) instead of reading the link's target |
+/// | `O_NONBLOCK` | the file swapped for a FIFO: the open returns at once,   |
+/// |              | and the handle's check refuses it, instead of waiting    |
+/// |              | for ever for a writer. A regular file ignores the flag.  |
+/// | `O_NOCTTY`   | a terminal swapped in becoming the process's terminal    |
+/// | `O_CLOEXEC`  | the handle leaking into a child process                  |
+///
+/// Only the flags' values come from `libc`; the open is std's. Elsewhere
+/// the file is opened plainly, and only the handle's check stands.
+fn open_unfollowed(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY | libc::O_CLOEXEC);
+    }
+    options.open(path)
+}
+
+/// The UTF-8 text of `path`, if it is a regular file of at most `max`
+/// bytes and not a link. At most `max + 1` bytes are ever read, so a huge
+/// or endless file costs no more than a legal one.
+///
+/// The file is checked twice: by path (`lstat`, so a link is seen as a
+/// link) before it is opened, and as the open handle after. The second
+/// check is the one that counts (CWE-367): on Unix the handle must be the
+/// very file the first check saw, and the open itself refuses a link and
+/// does not wait on a FIFO ([`open_unfollowed`]). So a file swapped, at
+/// any moment, for a link, a FIFO, a device, a bigger file or another file
+/// is refused. What is left is a *directory* above it swapped for a link
+/// (documented in the README).
 fn read_bounded(path: &Path, max: u64) -> Result<String, Unread> {
-    let before = std::fs::metadata(path).map_err(Unread::Io)?;
+    let before = std::fs::symlink_metadata(path).map_err(Unread::Io)?;
     check_regular(path, &before, max)?;
-    let file = std::fs::File::open(path).map_err(Unread::Io)?;
+    let file = open_unfollowed(path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            Unread::Io(e)
+        } else {
+            // `ELOOP` from `O_NOFOLLOW`, or a file that turned into
+            // something that cannot be opened: it changed after its check.
+            Unread::Refused(format!(
+                "{} changed while it was being opened",
+                path.display()
+            ))
+        }
+    })?;
     read_opened(path, &before, file, max)
 }
 
@@ -3189,11 +3246,15 @@ fn read_opened(
         .map_err(|e| Unread::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, e)))
 }
 
-/// What a manifest that resolves outside its package is reported as. The
-/// place it points to is not named: it is outside the package, and the
-/// package's author chose it.
+/// What a manifest that resolves outside its package, or to nothing, is
+/// reported as. The place it points to is not named, and the two cases
+/// read the same, so a package cannot use the error to learn what exists
+/// on the machine resolving it (#22496 review).
 fn escaped_manifest(path: &Path) -> String {
-    format!("{} is a link to a file outside its package", path.display())
+    format!(
+        "{} resolves outside its package, or to nothing",
+        path.display()
+    )
 }
 
 /// `error` with its mount chain replaced by `chain`, when it is a budget
@@ -3362,12 +3423,11 @@ fn source_refusal(pkg: &str, comp: &str, path: &Path, unread: Unread) -> LayoutR
                 file: path.to_path_buf(),
             };
         }
-        Unread::Escaped(canonical) => {
+        Unread::Escaped => {
             return LayoutResolveError::SymlinkEscape {
                 package: pkg.to_string(),
                 component: comp.to_string(),
                 attempted: path.to_path_buf(),
-                canonical,
             };
         }
         Unread::Io(e) => e.to_string(),
@@ -5540,6 +5600,100 @@ mod tests {
         // Control: the file that was checked is read.
         let read = read_opened(&small, &before, fs::File::open(&small).unwrap(), 10);
         assert_eq!(read.ok().as_deref(), Some("x"));
+    }
+
+    /// The three checks the #22496 review added, each without a race.
+    /// `read_bounded` is handed a link where a file was checked to be
+    /// (finding 1), and the open is handed a link and a FIFO directly
+    /// (findings 1 and 3). Before the fix the first read the link's target,
+    /// the second followed it, and the third blocked for ever.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_or_a_fifo_where_a_file_was_checked_is_refused() {
+        use std::os::unix::fs::symlink;
+        let tmp = TempDir::new().unwrap();
+        let target = tmp.path().join("target");
+        let link = tmp.path().join("link");
+        let fifo = tmp.path().join("fifo");
+        fs::write(&target, "outside").unwrap();
+        symlink(&target, &link).unwrap();
+        let made = std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap();
+        assert!(made.success());
+
+        // 1. A link is seen as a link, not as what it points to.
+        match read_bounded(&link, 100) {
+            Err(Unread::Refused(detail)) => assert!(detail.contains("not a regular file")),
+            Ok(text) => panic!("followed the link and read {text:?}"),
+            Err(_) => panic!("expected a refusal"),
+        }
+        // 1. The open itself does not follow a link.
+        assert!(open_unfollowed(&link).is_err(), "the open followed a link");
+        // 1. A file checked by `lstat`, then a link opened in its place:
+        //    a different file, refused.
+        let before = fs::symlink_metadata(&link).unwrap();
+        let opened = fs::File::open(&target).unwrap();
+        assert!(matches!(
+            read_opened(&link, &before, opened, 100),
+            Err(Unread::Refused(_))
+        ));
+        // 3. Opening a FIFO returns at once, and the handle is refused.
+        let (done, outcome) = std::sync::mpsc::channel();
+        let opening = fifo.clone();
+        std::thread::spawn(move || {
+            let _ = done.send(open_unfollowed(&opening).map(|file| file.metadata()));
+        });
+        let metadata = outcome
+            .recv_timeout(std::time::Duration::from_secs(20))
+            .expect("opening a FIFO blocked")
+            .expect("a FIFO opens without blocking")
+            .unwrap();
+        assert!(matches!(
+            check_regular(&fifo, &metadata, 100),
+            Err(Unread::Refused(_))
+        ));
+        // Control: a regular file opens and reads.
+        assert_eq!(read_bounded(&target, 100).ok().as_deref(), Some("outside"));
+    }
+
+    /// Where a link leads decides `Escaped` or missing, and the answer for
+    /// a link out does not depend on whether its target exists.
+    #[cfg(unix)]
+    #[test]
+    fn resolve_inside_tells_only_inside_from_not() {
+        use std::os::unix::fs::symlink;
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path().join("pkg");
+        fs::create_dir_all(root.join("src")).unwrap();
+        fs::create_dir_all(root.join("real-src")).unwrap();
+        fs::write(tmp.path().join("there"), "x").unwrap();
+        let root = fs::canonicalize(&root).unwrap();
+        let escaped = |path: &Path| matches!(resolve_inside(path, &root), Err(Unread::Escaped));
+        let missing = |path: &Path| {
+            matches!(resolve_inside(path, &root),
+                Err(Unread::Io(e)) if e.kind() == std::io::ErrorKind::NotFound)
+        };
+        symlink(tmp.path().join("there"), root.join("src/out")).unwrap();
+        symlink(tmp.path().join("not-there"), root.join("src/nothing")).unwrap();
+        symlink(root.join("src/absent"), root.join("src/inside-nothing")).unwrap();
+        symlink(tmp.path(), root.join("out-dir")).unwrap();
+        symlink(root.join("real-src"), root.join("in-dir")).unwrap();
+        assert!(escaped(&root.join("src/out")));
+        assert!(escaped(&root.join("src/nothing")));
+        // A link to nothing is refused wherever it points.
+        assert!(escaped(&root.join("src/inside-nothing")));
+        // Through a directory link out: escaped whether the file exists.
+        assert!(escaped(&root.join("out-dir/there")));
+        assert!(escaped(&root.join("out-dir/not-there")));
+        // Through a directory link that stays inside: only missing.
+        assert!(missing(&root.join("in-dir/absent")));
+        // No link at all: missing.
+        assert!(missing(&root.join("src/absent")));
+        // Control: a plain file inside resolves.
+        fs::write(root.join("src/C.mll"), "x").unwrap();
+        assert!(resolve_inside(&root.join("src/C.mll"), &root).is_ok());
     }
 
     /// The source read checks containment itself (#22496), not only

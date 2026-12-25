@@ -345,18 +345,32 @@ once per resolver (not once per mount), and a manifest over
 Every file is read from inside its own package (#22496). A package is a
 directory someone else wrote, and any file in it can be a link. The
 resolver resolves each link, and reads the file only if it lands inside
-the package's directory; a link out of the package, or to nothing, is
-refused unread, and the error does not name where it pointed. This holds
-for `build()` as for the resolve path: before #22496, `build()` read a
-dependency's manifest wherever its link led, and a parse error quoted the
-file's first line. The file is checked by path, opened, and checked again
-as the open handle (on Unix, that it is the same file), so a file swapped
-for a device or a bigger file between the two is refused.
+the package's directory. A link out of the package and a link to nothing
+are refused unread with one message ("resolves outside its package, or to
+nothing"), which names neither where the link points nor whether that
+exists: otherwise a package could probe this machine's files through its
+errors. This holds for `build()` as for the resolve path: before #22496,
+`build()` read a dependency's manifest wherever its link led, and a parse
+error quoted the file's first line.
 
-What this does not stop: a directory *above* the file swapped for a link
+The read itself cannot be redirected by swapping the file (the
+review of #22496 reproduced both races below before they were closed):
+
+- it is checked with `lstat`, so a link is seen as a link;
+- on Unix it is opened with `O_NOFOLLOW`, so a file swapped for a link
+  after its check fails to open, and `O_NONBLOCK`, so a file swapped for
+  a FIFO cannot block the open;
+- the open handle is checked again: a regular file within the limit and,
+  on Unix, the same device and inode the first check saw.
+
+What this does not stop: a *directory* above the file swapped for a link
 between the check and the open. Closing that needs the reads behind an
 injected filesystem interface that opens relative to a held directory
-handle (CLAUDE.md rule 17), recorded as a follow-up.
+handle (CLAUDE.md rule 17), recorded as a follow-up. Off Unix, std has no
+file identity, so only the open handle's type and size are rechecked.
+The package directory itself may be a link: "inside the package" means
+inside wherever it resolves, which can only expose the fixed names
+`mosaic-package.toml`, `src/<Name>.mil` and `src/<Name>.mll`.
 
 ```rust
 use mosaic_package_resolver::{LayoutPackageResolver, ResolveBudget};
@@ -391,7 +405,7 @@ brackets and prefix operators.
 `tests/file_limits.rs` checks the file bounds at their exact boundaries
 and a FIFO source. `tests/contained_reads.rs` checks each link, FIFO and
 limit refusal in `build()` and on the resolve path, each beside a control
-that still works. Mutants of every check are killed (see the CHANGELOG).
+that still works; `tests/read_races.rs` runs the two swap races. Mutants of every check are killed (see the CHANGELOG).
 A component nested inside itself through children is still refused as a
 cycle, though it is finite (#22348).
 

@@ -800,6 +800,7 @@ dependencies = [
 name = "mosaic-package-resolver"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "mosaic-package-manifest",
  "moslayout-compiler",
  "mosmodel-compiler",

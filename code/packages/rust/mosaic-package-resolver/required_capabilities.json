@@ -7,7 +7,7 @@
       "category": "fs",
       "action": "read",
       "target": "mosaic-package.toml, src/*.mil and src/*.mll inside a package directory under a caller-named search root or the caller-named user package root",
-      "justification": "Reads package manifests and component sources. Each is read only if it resolves inside its own package directory, is a regular file, is at most 256 KiB (manifest) or 1 MiB (source), and fits the caller's total read limit (#22352, #22496). A link out of the package, or to nothing, is refused unread. canonicalize and metadata calls on the same paths are metadata reads."
+      "justification": "Reads package manifests and component sources. Each is read only if it resolves inside its own package directory, is a regular file, is at most 256 KiB (manifest) or 1 MiB (source), and fits the caller's total read limit (#22352, #22496). A link out of the package, or to nothing, is refused unread. Files are opened read-only with O_NOFOLLOW | O_NONBLOCK | O_NOCTTY | O_CLOEXEC on Unix (libc supplies only these constants; no libc function is called, so no ffi capability is used). canonicalize, lstat and metadata calls on the same paths are metadata reads."
     },
     {
       "category": "fs",

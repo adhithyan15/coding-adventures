@@ -24,6 +24,7 @@
 //! | CWE-22  | a manifest on the search path linked outside      | `a_manifest_link_out_of_its_package_is_not_read` |
 //! | CWE-59  | a `.mil` linked outside its package               | `a_mil_link_out_of_the_package_is_refused` |
 //! | CWE-59  | a `.mll` linked to nothing                        | `a_dangling_source_link_is_refused` |
+//! | CWE-203 | an escape and a link to nothing told apart        | `an_escape_and_a_link_to_nothing_read_the_same` |
 //! | CWE-400 | a dependency manifest one byte over 256 KiB       | `build_refuses_a_dependency_manifest_one_byte_over_the_limit` |
 //! | CWE-770 | many dependency manifests, each under the limit   | `build_charges_every_manifest_against_one_read_limit` |
 //! | CWE-835 | a FIFO as the user's manifest                     | `build_refuses_a_fifo_user_manifest` |
@@ -95,18 +96,22 @@ fn user_depending_on(root: &Path, deps: &[&str]) -> (PathBuf, PathBuf) {
 
 /// A file outside every package, holding [`SECRET`].
 fn secret_file(root: &Path) -> PathBuf {
-    let outside = root.join("outside");
+    let outside = root.join("elsewhere-dir");
     fs::create_dir_all(&outside).unwrap();
     let secret = outside.join("secret.txt");
     fs::write(&secret, format!("{SECRET}\n")).unwrap();
     secret
 }
 
-/// Neither way of printing `error` may contain [`SECRET`].
+/// Neither way of printing `error` may contain [`SECRET`], or name the
+/// file it is in: where a link points is the package author's question
+/// about this machine (#22496 review).
 fn assert_no_secret(error: &impl std::fmt::Debug, shown: &str) {
     let debug = format!("{error:?}");
-    assert!(!shown.contains("hunter2"), "Display leaks: {shown}");
-    assert!(!debug.contains("hunter2"), "Debug leaks: {debug}");
+    for leak in ["hunter2", "secret.txt", "elsewhere-dir"] {
+        assert!(!shown.contains(leak), "Display leaks {leak}: {shown}");
+        assert!(!debug.contains(leak), "Debug leaks {leak}: {debug}");
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -210,7 +215,10 @@ fn build_refuses_a_dangling_user_manifest() {
     match build(&user, &[]) {
         Err(ResolveError::BadDependencyManifest { package, error }) => {
             assert_eq!(package, "<user>");
-            assert!(error.contains("a link to nothing"), "{error}");
+            assert!(
+                error.contains("resolves outside its package, or to nothing"),
+                "{error}"
+            );
         }
         other => panic!("expected BadDependencyManifest, got {other:?}"),
     }
@@ -402,7 +410,10 @@ fn a_dangling_manifest_link_on_the_search_path_is_reported() {
     match resolve(&search) {
         Err(LayoutResolveError::IoError { path, detail, .. }) => {
             assert_eq!(path, pkg.join("mosaic-package.toml"));
-            assert!(detail.contains("a link to nothing"), "{detail}");
+            assert!(
+                detail.contains("resolves outside its package, or to nothing"),
+                "{detail}"
+            );
         }
         other => panic!("expected IoError, got {other:?}"),
     }
@@ -446,11 +457,10 @@ fn a_dangling_source_link_is_refused() {
     symlink(tmp.path().join("not-yet-there.mll"), pkg.join("src/C.mll")).unwrap();
 
     match resolve(&search) {
-        Err(LayoutResolveError::IoError { path, detail, .. }) => {
-            assert_eq!(path, pkg.join("src/C.mll"));
-            assert!(detail.contains("a link to nothing"), "{detail}");
+        Err(LayoutResolveError::SymlinkEscape { attempted, .. }) => {
+            assert_eq!(attempted, pkg.join("src/C.mll"));
         }
-        other => panic!("expected IoError, got {other:?}"),
+        other => panic!("expected SymlinkEscape, got {other:?}"),
     }
 
     // Control: with no link at all, the file is missing, as before.
@@ -459,4 +469,43 @@ fn a_dangling_source_link_is_refused() {
         resolve(&search),
         Err(LayoutResolveError::ComponentSourceMissing { .. })
     ));
+}
+
+/// The errors for a link out of the package and a link to nothing are the
+/// same text (#22496 review). If they differed, a package could link to
+/// `/home/alice/.ssh/id_ed25519` and learn from the error whether the
+/// machine resolving it has that file (CWE-203).
+#[test]
+fn an_escape_and_a_link_to_nothing_read_the_same() {
+    let shown = |target: &str| {
+        let tmp = TempDir::new().unwrap();
+        let search = tmp.path().join("packages");
+        let pkg = write_package(&search);
+        let secret = secret_file(tmp.path());
+        fs::remove_file(pkg.join("src/C.mil")).unwrap();
+        symlink(secret.with_file_name(target), pkg.join("src/C.mil")).unwrap();
+        let error = resolve(&search).expect_err("refused");
+        // The temporary directory differs per run; the rest must not.
+        error
+            .to_string()
+            .replace(&tmp.path().display().to_string(), "<tmp>")
+    };
+    assert_eq!(shown("secret.txt"), shown("no-such-file.txt"));
+
+    // The same for a dependency's manifest in `build()`.
+    let built = |target: &str| {
+        let tmp = TempDir::new().unwrap();
+        let secret = secret_file(tmp.path());
+        let (user, packages) = user_depending_on(tmp.path(), &["mosaic-pkg-dep"]);
+        let dep = packages.join("mosaic-pkg-dep");
+        fs::create_dir_all(&dep).unwrap();
+        symlink(
+            secret.with_file_name(target),
+            dep.join("mosaic-package.toml"),
+        )
+        .unwrap();
+        let error = build(&user, &[packages]).expect_err("refused");
+        format!("{error:?}").replace(&tmp.path().display().to_string(), "<tmp>")
+    };
+    assert_eq!(built("secret.txt"), built("no-such-file.txt"));
 }
