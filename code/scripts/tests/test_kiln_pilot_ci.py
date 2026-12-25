@@ -101,6 +101,43 @@ class PilotWorkflowTests(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which("bash") and os.name == "posix", "needs bash")
+class TheBaseCommitOfAPush(unittest.TestCase):
+    """CWE-829: a multi-commit push must not let the change build its judge."""
+
+    def find_base(self, event: str, before: str) -> subprocess.CompletedProcess[str]:
+        step = steps(read("kiln-pilot.yml"))["Find the base commit"]
+        self.assertIn("BEFORE: ${{ github.event.before }}", step)
+        script = step[step.index("        run: |\n") + len("        run: |\n") :]
+        self.assertNotIn("${{", script)
+        parent = "a" * 40
+        with tempfile.TemporaryDirectory() as tmp:
+            body = f"git() {{ echo {parent}; }}\n" + textwrap.dedent(script)
+            path = Path(tmp) / "step.sh"
+            path.write_text(body, encoding="utf-8")
+            env = {
+                "PATH": os.environ["PATH"],
+                "EVENT": event,
+                "BEFORE": before,
+                "GITHUB_OUTPUT": str(Path(tmp) / "out"),
+            }
+            return subprocess.run(
+                ["bash", str(path)], env=env, capture_output=True, text=True, check=False
+            )
+
+    def test_a_squash_or_merge_push_and_a_pull_request_pass(self) -> None:
+        for event, before in (("push", "a" * 40), ("pull_request", ""), ("schedule", "")):
+            with self.subTest(event=event):
+                done = self.find_base(event, before)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+    def test_any_other_push_fails(self) -> None:
+        for before in ("b" * 40, "0" * 40, "", "$(exit 0)"):
+            with self.subTest(before=before):
+                done = self.find_base("push", before)
+                self.assertNotEqual(done.returncode, 0, done.stdout)
+
+
+@unittest.skipUnless(shutil.which("bash") and os.name == "posix", "needs bash")
 class CiGateRequiresThePilot(unittest.TestCase):
     """Run ci-gate's own script, with everything else passing."""
 

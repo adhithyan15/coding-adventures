@@ -56,12 +56,23 @@ jobs:
             code/packages/typescript/test-bootstrap
             code/specs/contracts
 
+      # On a push, HEAD^1 is the previous commit of main only when the push
+      # added one commit to it (a squash or a merge).  A push of several would
+      # make a commit of the change the judge, so it fails here.  The values
+      # reach the shell as variables, never as text of the script.
       - name: Find the base commit
         id: base
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
           sha="$(git -C head rev-parse 'HEAD^1')"
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          if [ "$EVENT" = push ] && [ "$BEFORE" != "$sha" ]; then
+            echo "::error::this push did not add exactly one first-parent commit, so the judge has no trusted base"
+            exit 1
+          fi
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "judge base commit: $sha"
 
