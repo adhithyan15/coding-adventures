@@ -662,8 +662,8 @@ jobs:
             --diff-base "${{ steps.diff-base.outputs.base }}" >> "$GITHUB_OUTPUT"
 
       # CI-S18: which crates the capability gate must look at, taken from the
-      # build plan's affected packages. A full build of main reconciles all of
-      # them. No cargo here.
+      # changed files. A full build of main reconciles all of them. No cargo
+      # here.
       - name: Select Mosaic capability checks
         id: mosaic-capability
         shell: bash
@@ -675,7 +675,7 @@ jobs:
           extra=()
           if [ "$RECONCILE" = "true" ]; then extra=(--reconcile); fi
           verdict="$(python3 code/scripts/mosaic_capability_policy.py select \
-            --plan build-plan.json --diff-base="$DIFF_BASE" "${extra[@]}")"
+            --diff-base="$DIFF_BASE" "${extra[@]}")"
           # A missing verdict would skip the gate and read as green, and an
           # extra line would override one already written. Exactly two lines.
           mapfile -t lines <<< "$verdict"

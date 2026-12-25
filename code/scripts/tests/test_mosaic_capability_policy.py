@@ -520,30 +520,26 @@ class Selection(unittest.TestCase):
     CORE, APP, PROGRAM = R + "mosaic-core", R + "mosaic-app", "code/programs/rust/mosaic-dev"
     GATED: ClassVar[list] = [CORE, APP, PROGRAM, "code/packages/mosaic/pkg"]
 
-    def pick(self, affected: list[str] | None, changed: list[str]) -> tuple[str, list[str]]:
-        return policy.select_crates(self.GATED, affected, changed)
+    def pick(self, changed: list[str]) -> tuple[str, list[str]]:
+        return policy.select_crates(self.GATED, changed)
 
     def test_unrelated_change_runs_nothing(self) -> None:
-        self.assertEqual(self.pick(["python/logic-gates", "rust/logic-gates"], ["README.md"]), ("none", []))
-        self.assertEqual(self.pick([], ["code/specs/CI-S18-mosaic-capability-gate.md"]), ("none", []))
+        self.assertEqual(self.pick(["README.md", "code/specs/CI-S18-mosaic-capability-gate.md"]), ("none", []))
 
-    def test_affected_packages_pick_crates_and_dependents(self) -> None:
-        affected = ["rust/mosaic-core", "rust/mosaic-app", "rust/programs/mosaic-dev", "mosaic/pkg", "rust/other"]
-        self.assertEqual(self.pick(affected, []), ("crates", sorted(self.GATED)))
-        self.assertEqual(self.pick(["rust/mosaic-app"], []), ("crates", [self.APP]))
+    def test_changed_files_pick_their_own_crate_only(self) -> None:
+        self.assertEqual(self.pick([self.CORE + "/src/lib.rs"]), ("crates", [self.CORE]))
+        self.assertEqual(self.pick(["code/packages/mosaic/pkg/src/x.rs"]), ("crates", ["code/packages/mosaic/pkg"]))
 
-    def test_changed_files_and_data_files(self) -> None:
+    def test_data_files(self) -> None:
         shard = f"{policy.DATA_DIR}/{policy.data_file_of(self.APP)}"
-        self.assertEqual(self.pick([], [shard]), ("crates", [self.APP]))
-        self.assertEqual(self.pick([], [self.CORE + "/src/lib.rs"]), ("crates", [self.CORE]))
+        self.assertEqual(self.pick([shard]), ("crates", [self.APP]))
         gone = f"{policy.DATA_DIR}/crates/packages/rust/removed.json"
-        self.assertEqual(self.pick([], [gone]), ("crates", [R + "removed"]))
+        self.assertEqual(self.pick([gone]), ("crates", [R + "removed"]))
 
-    def test_the_gate_itself_or_no_plan_checks_everything(self) -> None:
+    def test_the_gate_itself_checks_everything(self) -> None:
         for path in ("code/scripts/mosaic_capability_policy.py", policy.DATA_DIR + "/exclusions.json",
                      R + "ca-capability-analyzer/src/lib.rs"):
-            self.assertEqual(self.pick([], [path]), ("full", []), path)
-        self.assertEqual(self.pick(None, []), ("full", []))
+            self.assertEqual(self.pick([path]), ("full", []), path)
 
 
 class MoveSource(unittest.TestCase):
@@ -598,8 +594,8 @@ class HostileNames(unittest.TestCase):
         for name in ("zz-mosaic\nmode=none", "mosaic new", "mosaic\tx", "mosaic$(id)", "mosaic\x1b[0m"):
             crate_dir = R + name
             with self.subTest(name):
-                self.assertEqual(policy.select_crates([crate_dir], [], [crate_dir + "/src/lib.rs"]), ("full", []))
-                self.assertEqual(policy.select_crates([], [], [], {crate_dir}), ("full", []))
+                self.assertEqual(policy.select_crates([crate_dir], [crate_dir + "/src/lib.rs"]), ("full", []))
+                self.assertEqual(policy.select_crates([], [], {crate_dir}), ("full", []))
 
     def test_printable(self) -> None:
         self.assertEqual(policy.printable("a\n::error::b\x1b"), "a\\n::error::b\\x1b")
@@ -799,20 +795,16 @@ class MisbehavingAnalyzer(Repository):
         self.assertIn("not measured", out)
 
 
+def run_select(root: Path, base: str = "HEAD~1", *extra: str) -> tuple[int, str]:
+    """``select`` as CI calls it; the output is what ``GITHUB_OUTPUT`` gets."""
+
+    sink = io.StringIO()
+    with redirect_stdout(sink), redirect_stderr(io.StringIO()):
+        code = policy.main(["select", "--root", str(root), f"--diff-base={base}", *extra])
+    return code, sink.getvalue().strip()
+
+
 class Selecting(Repository):
-    """``select`` end to end: what CI reads into ``GITHUB_OUTPUT``."""
-
-    def select(self, affected: object, base: str = "HEAD~1", *extra: str) -> str:
-        plan = self.root / "build-plan.json"
-        plan.write_text(affected if isinstance(affected, str) else json.dumps({"affected_packages": affected}))
-        sink = io.StringIO()
-        with redirect_stdout(sink), redirect_stderr(io.StringIO()):
-            code = policy.main(
-                ["select", "--root", str(self.root), "--plan", str(plan), f"--diff-base={base}", *extra]
-            )
-        self.assertEqual(code, 0)
-        return sink.getvalue().strip()
-
     def setUp(self) -> None:
         super().setUp()
         self.commit()
@@ -820,18 +812,37 @@ class Selecting(Repository):
         self.git("commit", "-qm", "change")
 
     def test_verdicts(self) -> None:
-        self.assertEqual(self.select([]), "mode=none\ncrates=")
-        self.assertEqual(self.select(["rust/mosaic-fixture"]), f"mode=crates\ncrates={FIXTURE}")
-        self.assertEqual(self.select([], "HEAD~1", "--reconcile"), "mode=reconcile\ncrates=")
+        self.assertEqual(run_select(self.root), (0, "mode=none\ncrates="))
+        self.write(FIXTURE + "/src/lib.rs", TCP_SOURCE)
+        self.git("commit", "-qm", "source")
+        self.assertEqual(run_select(self.root), (0, f"mode=crates\ncrates={FIXTURE}"))
+        self.assertEqual(run_select(self.root, "HEAD~1", "--reconcile"), (0, "mode=reconcile\ncrates="))
 
     def test_no_answer_means_check_everything(self) -> None:
-        for name, affected, base in (
-            ("no base", [], ""), ("bad base", [], "no-such-ref"), ("option", [], "--all"),
-            ("not json", "{", "HEAD~1"), ("no key", "{}", "HEAD~1"), ("wrong type", "7", "HEAD~1"),
-            ("bad names", [1], "HEAD~1"), ("null", None, "HEAD~1"),
-        ):
-            with self.subTest(name):
-                self.assertEqual(self.select(affected, base), "mode=full\ncrates=")
+        for base in ("", "no-such-ref", "--all"):
+            with self.subTest(base):
+                self.assertEqual(run_select(self.root, base), (0, "mode=full\ncrates="))
+        self.write(FIXTURE + "/Cargo.toml", "[package\n")
+        self.git("commit", "-qm", "broken")
+        self.assertEqual(run_select(self.root), (0, "mode=full\ncrates="))
+
+
+class SelectingInThisRepository(unittest.TestCase):
+    """``select_crates`` and ``can_redirect`` against this tree's own crates."""
+
+    def verdict(self, *changed: str) -> tuple[str, list[str]]:
+        manifests = policy.load_manifests(REPO)
+        listed, harness = policy.crate_set(manifests, set(policy.read_data(REPO).excluded))
+        closure = {*listed, *harness}
+        roots = policy.workspace_roots(closure, manifests)
+        redirected = any(policy.can_redirect(p, closure, roots) for p in changed)
+        return policy.select_crates(listed + harness, list(changed), redirected=redirected)
+
+    def test_an_unrelated_programs_lockfile_runs_nothing(self) -> None:
+        self.assertEqual(self.verdict("code/programs/rust/cowsay/Cargo.lock"), ("none", []))
+
+    def test_one_crates_source_checks_that_crate_alone(self) -> None:
+        self.assertEqual(self.verdict(R + "mosaic-lexer/src/lib.rs"), ("crates", [R + "mosaic-lexer"]))
 
 
 class SelectingDrift(Repository):
@@ -845,14 +856,9 @@ class SelectingDrift(Repository):
     def verdict(self) -> str:
         self.git("add", "-A")
         self.git("commit", "-qm", "change")
-        plan = self.root / "plan.json"
-        plan.write_text('{"affected_packages": []}')
-        sink = io.StringIO()
-        with redirect_stdout(sink), redirect_stderr(io.StringIO()):
-            code = policy.main(["select", "--root", str(self.root), "--plan", str(plan), "--diff-base=HEAD~1"])
-        plan.unlink()
+        code, out = run_select(self.root)
         self.assertEqual(code, 0)
-        return sink.getvalue()
+        return out + "\n"
 
     def test_hostile_directory_names(self) -> None:
         for name in ("zz-mosaic\nmode=none", "mosaic new"):
@@ -910,13 +916,7 @@ class SelectingDrift(Repository):
         self.assertEqual(self.verdict(), "mode=none\ncrates=\n")
         self.write(".github/workflows/ci.yml", real.replace("- name: Mosaic capability gate", "- name: x"))
         self.git("commit", "-qm", "drop")
-        plan = self.root / "plan.json"
-        plan.write_text('{"affected_packages": []}')
-        sink = io.StringIO()
-        with redirect_stdout(sink), redirect_stderr(sink):
-            code = policy.main(["select", "--root", str(self.root), "--plan", str(plan), "--diff-base=HEAD~1"])
-        self.assertEqual(code, 1, sink.getvalue())
-        self.assertNotIn("mode=", sink.getvalue())
+        self.assertEqual(run_select(self.root), (1, ""))
 
 
 def package(name: str, dependencies: str = "", head: str = "") -> str:
@@ -935,14 +935,9 @@ class SelectingTriggers(Repository):
     def verdict(self, name: str) -> str:
         self.write(name, "# changed\n" + (self.root / name).read_text() if (self.root / name).exists() else "")
         self.commit()
-        plan = self.root.parent / f"{self.root.name}.plan.json"
-        plan.write_text('{"affected_packages": []}')
-        self.addCleanup(plan.unlink, missing_ok=True)
-        sink = io.StringIO()
-        with redirect_stdout(sink), redirect_stderr(io.StringIO()):
-            code = policy.main(["select", "--root", str(self.root), "--plan", str(plan), "--diff-base=HEAD~1"])
+        code, out = run_select(self.root)
         self.assertEqual(code, 0)
-        return sink.getvalue().split("\n")[0]
+        return out.split("\n")[0]
 
     def test_an_unrelated_manifest_or_lockfile_runs_nothing(self) -> None:
         for name in (R + "plain/Cargo.toml", R + "plain/Cargo.lock", "code/programs/go/x/Cargo.lock"):
@@ -1175,8 +1170,9 @@ class Triggers(unittest.TestCase):
         self.assertEqual(policy.workspace_roots({R + "mos-a", R + "b"}, manifests), {R + "elsewhere"})
 
     def test_redirected_is_setcheck_and_full_wins(self) -> None:
-        self.assertEqual(policy.select_crates([], [], [], redirected=True), ("setcheck", []))
-        self.assertEqual(policy.select_crates([], None, [], redirected=True), ("full", []))
+        self.assertEqual(policy.select_crates([], [], redirected=True), ("setcheck", []))
+        gate = ["code/scripts/mosaic_capability_policy.py"]
+        self.assertEqual(policy.select_crates([], gate, redirected=True), ("full", []))
 
 
 class NoCargoInCratesMode(Repository):

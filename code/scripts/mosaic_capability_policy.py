@@ -53,14 +53,15 @@ removed crate it was moved from), and no new exclusion.
 When it runs
 ============
 
-No check here runs on every pull request.  ``select`` reads the build tool's
-plan and says what to check:
+No check here runs on every pull request.  ``select`` reads the list of
+changed files and says what to check:
 
 =========  ==========================================================
 mode       what runs
 =========  ==========================================================
-none       nothing: no gated crate is affected
-crates     the affected crates only, each against its own data file
+none       nothing: no gated crate changed
+crates     the changed crates only, each against its own data file
+setcheck   cargo recomputes the set; the drifted and changed crates
 full       every crate (the gate or the analyzer itself changed)
 reconcile  every crate, and no kind's total may exceed what it was at
            any earlier commit on main (full builds of main only)
@@ -75,7 +76,7 @@ repeated key, so a typo cannot silently switch a check off.
 
 Usage::
 
-    python3 code/scripts/mosaic_capability_policy.py select --plan build-plan.json --diff-base REF [--reconcile]
+    python3 code/scripts/mosaic_capability_policy.py select --diff-base REF [--reconcile]
     python3 code/scripts/mosaic_capability_policy.py check [--crate DIR ...] [--base-ref origin/main]
     python3 code/scripts/mosaic_capability_policy.py check --reconcile
     python3 code/scripts/mosaic_capability_policy.py inventory   # measured counts
@@ -831,13 +832,6 @@ def data_drift(listed: list[str], data_files: list[str], present: set[str]) -> t
     return (set(listed) - crates) | (crates - set(listed) - present), strays
 
 
-def package_name(crate: str) -> str:
-    """The build tool's name for a crate directory."""
-
-    _, kind, language, name = crate.split("/")[:4]
-    return f"{language}/programs/{name}" if kind == "programs" else f"{language}/{name}"
-
-
 def changed_data_crate(path: str) -> str | None:
     match = _CRATE_FILE.fullmatch(path.removeprefix(DATA_DIR + "/")) if path.startswith(DATA_DIR + "/") else None
     return f"code/{match.group(1)}" if match else None
@@ -879,29 +873,26 @@ def workspace_roots(crates: set[str], manifests: dict[str, dict]) -> set[str]:
 
 def select_crates(
     gated: list[str],
-    affected: list[str] | None,
     changed: list[str],
     drift: set[str] = frozenset(),
     redirected: bool = False,
 ) -> tuple[str, list[str]]:
     """``(mode, crates)`` for a change.
 
-    ``gated`` is the crate set, harness included; ``affected`` is the build
-    plan's ``affected_packages`` (changed packages and their dependents), or
-    ``None`` when the planner could not narrow the build; ``changed`` is the
-    list of changed files, which catches what is not a package (data files,
-    and crates without a BUILD file); ``drift`` is the crates whose data file
-    and membership of the set disagree; ``redirected`` says that a changed
-    file could move the set (``can_redirect``).
+    ``gated`` is the crate set, harness included; ``changed`` is the list of
+    changed files; ``drift`` is the crates whose data file and membership of
+    the set disagree; ``redirected`` says that a changed file could move the
+    set (``can_redirect``).
+
+    A crate is checked for its own files only.  The analyzer reads nothing
+    outside the crate's directory (CI-S18, "What can change a finding"), so a
+    change to a dependency or a dependent cannot change its findings.
     """
 
     for path in changed:
         if any(path == p or (p.endswith("/") and path.startswith(p)) for p in GATE_PATHS):
             return "full", []
-    if affected is None:
-        return "full", []
-    chosen = {c for c in gated if package_name(c) in set(affected)}
-    chosen |= {c for c in gated if any(path.startswith(c + "/") for path in changed)}
+    chosen = {c for c in gated if any(path.startswith(c + "/") for path in changed)}
     # A data file that changed or went away: check its crate, gated or not.
     chosen |= {c for c in map(changed_data_crate, changed) if c is not None}
     chosen |= drift
@@ -912,7 +903,7 @@ def select_crates(
     return ("crates", sorted(chosen)) if chosen else ("none", [])
 
 
-def select(root: Path, plan: Path, diff_base: str) -> tuple[str, list[str], str]:
+def select(root: Path, diff_base: str) -> tuple[str, list[str], str]:
     """``(mode, crates, why)``.  When unsure, check everything.
 
     A change to ``ci.yml`` also has its wiring asserted here, in the job that
@@ -924,12 +915,6 @@ def select(root: Path, plan: Path, diff_base: str) -> tuple[str, list[str], str]
         if not diff_base or diff_base.startswith("-"):
             raise PolicyError(f"no usable diff base: {diff_base!r}")
         out = git(root, "diff", "--name-only", "--no-renames", "-z", f"{diff_base}...HEAD")
-        data = parse_json(str(plan), read_text(plan, limit=64 * MAX_INPUT_BYTES))
-        if not isinstance(data, dict) or "affected_packages" not in data:
-            raise PolicyError("the build plan has no affected_packages")
-        affected = data["affected_packages"]
-        if affected is not None and not (isinstance(affected, list) and all(isinstance(a, str) for a in affected)):
-            raise PolicyError("affected_packages must be a list of names or null")
         changed = [n for n in out.split("\0") if n]
         if WORKFLOW in changed:
             broken = check_wiring(read_text(root / WORKFLOW, limit=8 * MAX_INPUT_BYTES))
@@ -944,14 +929,14 @@ def select(root: Path, plan: Path, diff_base: str) -> tuple[str, list[str], str]
         closure = {*listed, *harness, *filter(None, map(changed_data_crate, files))}
         roots = workspace_roots(closure, manifests)
         redirected = any(can_redirect(path, closure, roots) for path in changed)
-        mode, crates = select_crates(listed + harness, affected, changed, drift, redirected)
+        mode, crates = select_crates(listed + harness, changed, drift, redirected)
     except (PolicyError, subprocess.TimeoutExpired, OSError, RecursionError, ValueError) as error:
-        return "full", [], f"cannot tell what is affected, so every crate is checked: {error}"
+        return "full", [], f"cannot tell what changed, so every crate is checked: {error}"
     why = {
-        "none": "not run: no gated crate is affected",
-        "full": "the gate or the analyzer changed, or the build was not narrowed: every crate",
-        "crates": f"{len(crates)} affected crate(s)",
-        "setcheck": f"a manifest, lockfile or cargo config changed: cargo recomputes the set; {len(crates)} affected crate(s)",
+        "none": "not run: no gated crate changed",
+        "full": "the gate or the analyzer changed: every crate",
+        "crates": f"{len(crates)} changed crate(s)",
+        "setcheck": f"a manifest, lockfile or cargo config changed: cargo recomputes the set; {len(crates)} changed crate(s)",
     }[mode]
     return mode, crates, why
 
@@ -1027,7 +1012,7 @@ WIRED_STEPS = {
           extra=()
           if [ "$RECONCILE" = "true" ]; then extra=(--reconcile); fi
           verdict="$(python3 code/scripts/mosaic_capability_policy.py select \
-            --plan build-plan.json --diff-base="$DIFF_BASE" "${extra[@]}")"
+            --diff-base="$DIFF_BASE" "${extra[@]}")"
           # A missing verdict would skip the gate and read as green, and an
           # extra line would override one already written. Exactly two lines.
           mapfile -t lines <<< "$verdict"
@@ -1384,7 +1369,6 @@ def main(
 ) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("command", choices=("check", "inventory", "select"))
-    parser.add_argument("--plan", type=Path, help="select: the build tool's build-plan.json")
     parser.add_argument("--diff-base", default="", help="select: the ref the change is compared with")
     parser.add_argument("--reconcile", action="store_true", help="a full build of main: every crate, and history")
     parser.add_argument("--crate", action="append", default=[], help="check only this crate (repeatable)")
@@ -1400,11 +1384,9 @@ def main(
     if args.command == "select":
         if args.reconcile:
             mode, crates, why = "reconcile", [], "full build of main: reconciliation"
-        elif args.plan is None:
-            parser.error("select needs --plan")
         else:
             try:
-                mode, crates, why = select(root, args.plan, args.diff_base)
+                mode, crates, why = select(root, args.diff_base)
             except WiringError as error:
                 print(f"mosaic capability gate: FAIL: {printable(str(error))}", file=sys.stderr)
                 return 1

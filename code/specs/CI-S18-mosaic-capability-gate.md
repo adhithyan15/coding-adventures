@@ -89,17 +89,21 @@ review sees it.
 ## When it runs
 
 No check runs on every pull request. In `detect`,
-`mosaic_capability_policy.py select` turns the build plan into one verdict:
+`mosaic_capability_policy.py select` turns the list of changed files into one
+verdict:
 
 | mode | when | what runs, in the `contracts` job |
 | --- | --- | --- |
-| `none` | no gated crate is affected | nothing; the step shows as skipped and the selector prints `not run` |
-| `crates` | the build plan's `affected_packages`, a changed file, or a changed data file names a gated crate | those crates, and any drift. No `cargo metadata`: the recorded set stands |
-| `setcheck` | a file changed that can move the set (below) | cargo recomputes the set; only crates that disagree with the data, and any affected ones, are analyzed (none: no analyzer build) |
-| `full` | the analyzer, the gate, its tests, `cargo_lockfiles.py` or the exclusions changed, or the plan was not narrowed, or the question cannot be answered | every crate, the totals against the base ref, and the unit tests |
+| `none` | no gated crate changed | nothing; the step shows as skipped and the selector prints `not run` |
+| `crates` | a changed file is inside a gated crate, or a changed data file is its own, or there is drift | those crates. No `cargo metadata`: the recorded set stands |
+| `setcheck` | a file changed that can move the set (below) | cargo recomputes the set; only crates that disagree with the data, and any changed ones, are analyzed (none: no analyzer build) |
+| `full` | the analyzer, the gate, its tests, `cargo_lockfiles.py` or the exclusions changed, or the question cannot be answered | every crate, the totals against the base ref, and the unit tests |
 | `reconcile` | a full build of `main` (the schedules, or a manual full build) | every crate, the history rule below, and the unit tests |
 
-The analyzer is built once per run. A step keyed on the affected set was
+The build plan is not used: its affected packages include a changed package's
+dependencies and dependents, whose findings cannot have changed (below).
+
+The analyzer is built once per run. A step keyed on the changed files was
 chosen over a line in each crate's `BUILD`: a `BUILD` line runs on every
 platform, would rebuild or locate the analyzer 99 times, and a new crate could
 forget it.
@@ -124,6 +128,45 @@ forget it.
 
 A tracked symbolic link under `code/packages` or `code/programs` that leads to
 a crate is refused: it would give the code a second name.
+
+## What can change a finding
+
+Only a crate's own files, so a crate is checked when they change. The analyzer
+(`code/packages/rust/ca-capability-analyzer/src`) is given the crate directory
+and reads three things, all inside it (`lib.rs`):
+
+```rust
+let manifest = load_manifest(package_dir)?;
+let sources = discover_sources(package_dir)?;
+let cargo = analyze_cargo_toml(package_dir).map_err(AnalyzerError::Parse)?;
+```
+
+- `manifest.rs`: `package_dir.join("required_capabilities.json")`, refused if
+  it is a symbolic link.
+- `cargo.rs`: `package_dir.join("Cargo.toml")`, refused if a symbolic link. No
+  other manifest: for an inherited `edition.workspace = true` "the value lives
+  in another file", and the edition is then treated as unknown.
+- `scanner.rs`: `collect_rs_files(package_dir, package_dir, 0, &mut files)?;`,
+  which walks downwards and returns `ScanError::SymlinkDetected` for a link.
+
+It follows nothing that points elsewhere. It does not expand macros, and it
+records the two ways source can name another file as findings (CAP003) without
+opening it:
+
+```rust
+// rules.rs
+reason: "code pulled in by include! is not scanned",
+// parser.rs
+"#[path] module redirection is not tracked",
+```
+
+A `Cargo.toml` target path outside the scanned files is likewise reported
+(`"{key} points outside the scanned source set"`), not read. `include_str!`
+and `include_bytes!` embed data, which the analyzer never reads. So no change
+outside a crate's directory can change its findings. What else decides them is
+the analyzer itself, and a change to it means `full`. **A change that makes the
+analyzer read outside the crate directory must widen `full` to whatever it
+reads.**
 
 ## What can move the set
 
@@ -173,9 +216,6 @@ run turns green again once the total is back down.
 - The analyzer does not look at `tests/`, `benches/`, `examples/` or
   third-party dependencies (VER08a G-1, G-5).
 - Two findings of one kind in one crate are interchangeable.
-- A crate's findings can change because something else did (a dependency edge
-  that puts a new crate in the set, say); if the build plan does not reach it,
-  only reconciliation sees it.
 - An analyzer change that detects more cannot raise the data; the same change
   has to fix what it found. A deliberate new baseline means changing the gate.
 - Renaming a crate's directory so that it leaves the set removes it from the
