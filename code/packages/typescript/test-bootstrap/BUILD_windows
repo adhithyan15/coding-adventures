@@ -14,7 +14,10 @@ if %ERRORLEVEL% neq 0 exit /b %ERRORLEVEL%
 call npx tsc --noEmit --strict --target ES2022 --module Node16 --moduleResolution Node16 --skipLibCheck tests/matcher-constructors.types.ts
 if %ERRORLEVEL% neq 0 exit /b %ERRORLEVEL%
 
-node --experimental-strip-types --test tests/matchers.test.ts tests/conformance.test.ts tests/sabotage.test.ts tests/cli.test.ts tests/pbt.test.ts tests/fuzz.test.ts tests/warrant.test.ts tests/sat.test.ts tests/parity.test.ts tests/frozen.test.ts tests/never-pass.test.ts tests/host-free.test.ts tests/tap-out.test.ts tests/strict-equal.test.ts tests/runner.test.ts tests/edges.test.ts tests/sabotage-host.test.ts tests/coverage-gate.test.ts tests/equality-limits.test.ts
+node --experimental-strip-types --test --experimental-test-coverage --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=dist/coverage.lcov tests/matchers.test.ts tests/conformance.test.ts tests/sabotage.test.ts tests/cli.test.ts tests/pbt.test.ts tests/fuzz.test.ts tests/warrant.test.ts tests/sat.test.ts tests/parity.test.ts tests/frozen.test.ts tests/never-pass.test.ts tests/host-free.test.ts tests/tap-out.test.ts tests/strict-equal.test.ts tests/runner.test.ts tests/edges.test.ts tests/sabotage-host.test.ts tests/coverage-gate.test.ts tests/equality-limits.test.ts
+if %ERRORLEVEL% neq 0 exit /b %ERRORLEVEL%
+
+node tests/coverage_gate.mjs dist/coverage.lcov
 if %ERRORLEVEL% neq 0 exit /b %ERRORLEVEL%
 
 node bin/cli.mjs --help >nul
