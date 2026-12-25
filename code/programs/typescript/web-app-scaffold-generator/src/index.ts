@@ -659,6 +659,34 @@ npm run build:main
 `;
 }
 
+// ---------------------------------------------------------------------------
+// The release workflow of an Electron wrapper
+// ---------------------------------------------------------------------------
+//
+// Two kinds of job, split by what they are allowed to do:
+//
+//   build (mac, linux, win)            release
+//   contents: read                     contents: write
+//   runs npm install and the build --> downloads the files, runs `gh`
+//
+// Dependency code therefore never runs next to a token that can change a
+// release.  The publishing job uses no third-party action: an action there
+// could alter what users download.  It runs the runner's preinstalled `gh`
+// with the workflow's own token.  Generated apps may live outside this
+// repository, so the script is inline rather than a file of ours.
+//
+// No `run:` block contains a `${{ }}` expression.  GitHub pastes those into the
+// script text before the shell parses it, so values arrive through `env:`.
+//
+// The publish script covers a first run and a re-run:
+//
+//   release for the tag         what happens
+//   --------------------------  ------------------------------------------
+//   does not exist              create it with the files
+//   exists (a re-run)           replace same-named files, publish a draft
+//   published and immutable     fail before changing anything
+//   lookup failed otherwise     fail; an error is not "does not exist"
+
 function electronWorkflow(
   name: string,
   tagPrefix: string,
@@ -677,7 +705,7 @@ on:
       - "${tagPrefix}-v*"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -697,6 +725,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -733,9 +763,9 @@ ${rendererDepInstalls}
       - name: Package with electron-builder
         working-directory: code/programs/typescript/${name}
         shell: bash
-        run: npx electron-builder --\${{ matrix.platform }} --publish never
         env:
-          GH_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+          PLATFORM: \${{ matrix.platform }}
+        run: npx electron-builder "--$PLATFORM" --publish never
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v7
@@ -754,6 +784,8 @@ ${rendererDepInstalls}
   release:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Download all artifacts
         uses: actions/download-artifact@v8
@@ -762,11 +794,54 @@ ${rendererDepInstalls}
           merge-multiple: true
 
       - name: Upload to GitHub Release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
-        with:
-          files: artifacts/*
+        shell: bash
         env:
-          GITHUB_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: \${{ github.token }}
+          GH_REPO: \${{ github.repository }}
+          RELEASE_TAG: \${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+
+          files=()
+          for path in artifacts/*; do
+            [ -f "$path" ] || continue
+            # GitHub stores a space in an asset name as a dot, and gh reads "#"
+            # as a label. Rename first so a re-run replaces the same asset.
+            name="\${path##*/}"
+            safe="\${name//[ #]/.}"
+            if [ "$safe" != "$name" ]; then
+              if [ -e "artifacts/$safe" ]; then
+                echo "::error::two files would become the asset $safe"
+                exit 1
+              fi
+              mv -- "$path" "artifacts/$safe"
+            fi
+            files+=("artifacts/$safe")
+          done
+          if [ "\${#files[@]}" -eq 0 ]; then
+            echo "::warning::no files found in artifacts/"
+          fi
+
+          errors="$(mktemp)"
+          if state="$(gh release view "$RELEASE_TAG" --json isDraft,isImmutable \\
+              --jq '[.isDraft, .isImmutable] | map(tostring) | join(" ")' 2>"$errors")"; then
+            if [ "$state" = "false true" ]; then
+              echo "::error::the release is published and immutable; push a new tag"
+              exit 1
+            fi
+            if [ "\${#files[@]}" -gt 0 ]; then
+              gh release upload "$RELEASE_TAG" --clobber "\${files[@]}"
+            fi
+            if [[ "$state" == "true "* ]]; then
+              gh release edit "$RELEASE_TAG" --verify-tag --draft=false
+            fi
+          elif [ "$(cat "$errors")" = "release not found" ]; then
+            gh release create "$RELEASE_TAG" --verify-tag --title "$RELEASE_TAG" --notes "" "\${files[@]}"
+          else
+            cat "$errors" >&2
+            exit 1
+          fi
 `;
 }
 
@@ -832,6 +907,8 @@ export async function generateElectronWrapper(options: GenerateElectronWrapperOp
   const productName = options.productName ?? titleFromKebab(options.name);
   const appId = options.appId ?? `com.codingadventures.${joinedLower(options.name)}`;
   const tagPrefix = options.tagPrefix ?? options.name;
+  // Spliced into the workflow's file name and its tag trigger.
+  assertKebab(tagPrefix, "tag prefix");
   const rendererPackageDeps = [...new Set(options.rendererPackageDeps)].sort();
   for (const dep of rendererPackageDeps) assertKebab(dep, "renderer package dependency");
 

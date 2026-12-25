@@ -42,6 +42,14 @@ Creates a thin Electron shell around an existing renderer app with:
 The wrapper expects a separate renderer app and packages that app’s built
 `dist/` output into `renderer/` during release.
 
+The release workflow runs when a `<tag-prefix>-v*` tag is pushed
+(`--tag-prefix` must be kebab-case). Three `contents: read` jobs install
+dependencies and build; a last job, the only one with `contents: write`,
+downloads the files and publishes them with the runner's preinstalled `gh`.
+It uses no third-party action. Re-running it replaces same-named files and
+fails if the release is already published and immutable. Spaces and `#` in file
+names become dots.
+
 ## Usage
 
 ```bash

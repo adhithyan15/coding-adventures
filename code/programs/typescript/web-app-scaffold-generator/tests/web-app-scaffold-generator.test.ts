@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -217,6 +218,153 @@ describe("generateElectronWrapper", () => {
     expect(workflow).toContain('uses: actions/setup-node@v7');
     expect(workflow).toContain('uses: actions/upload-artifact@v7');
     expect(workflow).toContain('uses: actions/download-artifact@v8');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The generated release workflow
+// ---------------------------------------------------------------------------
+
+async function releaseWorkflow(tagPrefix = "code39-desktop"): Promise<string> {
+  const repoRoot = makeRepoRoot();
+  await generateElectronWrapper({
+    repoRoot,
+    name: "code39-desktop",
+    description: "Electron wrapper for Code 39",
+    rendererApp: "code39-visualizer",
+    rendererPackageDeps: ["code39"],
+    tagPrefix,
+  });
+  return fs.readFileSync(path.join(repoRoot, ".github", "workflows", `release-${tagPrefix}.yml`), "utf8");
+}
+
+/** The text of every `run:` step, block (`run: |`) or single line. */
+function runScripts(workflow: string): string[] {
+  const lines = workflow.split("\n");
+  const scripts: string[] = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    const match = /^( *)(?:- )?run: (.*)$/.exec(lines[index]!);
+    if (match === null) continue;
+    if (match[2] !== "|") {
+      scripts.push(match[2]!);
+      continue;
+    }
+    const indent = match[1]!.length + 2;
+    const body: string[] = [];
+    while (index + 1 < lines.length && (lines[index + 1] === "" || lines[index + 1]!.startsWith(" ".repeat(indent)))) {
+      body.push(lines[(index += 1)]!.slice(indent));
+    }
+    scripts.push(body.join("\n"));
+  }
+  return scripts;
+}
+
+/**
+ * Run the generated publish script under bash with a stand-in `gh` that records
+ * its arguments.  `view` is what `gh release view` answers.
+ */
+async function publish(view: { out?: string; err?: string }, assets: string[]) {
+  const script = runScripts(await releaseWorkflow()).at(-1)!;
+  const work = makeRepoRoot();
+  const bin = path.join(work, "bin");
+  fs.mkdirSync(bin);
+  fs.mkdirSync(path.join(work, "artifacts"));
+  for (const asset of assets) fs.writeFileSync(path.join(work, "artifacts", asset), "x");
+  fs.writeFileSync(
+    path.join(bin, "gh"),
+    [
+      "#!/usr/bin/env bash",
+      'if [ "$2" = view ]; then',
+      '  if [ -n "$VIEW_ERR" ]; then echo "$VIEW_ERR" >&2; exit 1; fi',
+      '  echo "$VIEW_OUT"; exit 0',
+      "fi",
+      'printf "%s|" "$@" >> calls; echo >> calls',
+    ].join("\n"),
+    { mode: 0o755 },
+  );
+  const result = spawnSync("bash", ["-c", script], {
+    cwd: work,
+    encoding: "utf8",
+    env: {
+      PATH: `${bin}${path.delimiter}${process.env.PATH}`,
+      TMPDIR: work,
+      RELEASE_TAG: "code39-desktop-v1.0.0",
+      VIEW_OUT: view.out ?? "",
+      VIEW_ERR: view.err ?? "",
+    },
+  });
+  const calls = path.join(work, "calls");
+  return {
+    status: result.status,
+    calls: fs.existsSync(calls) ? fs.readFileSync(calls, "utf8").trim().split("\n") : [],
+  };
+}
+
+describe("generated release workflow", () => {
+  it("uses only actions/* and never softprops", async () => {
+    const workflow = await releaseWorkflow();
+    const uses = [...workflow.matchAll(/uses: (\S+)/g)].map((match) => match[1]!);
+
+    expect(/softprops/i.test(workflow)).toBe(false);
+    expect(uses.length).toBeGreaterThan(3);
+    expect(uses.every((use) => use.startsWith("actions/"))).toBe(true);
+  });
+
+  it("gives the write token only to the job that runs no dependency code", async () => {
+    const workflow = await releaseWorkflow();
+    const [build, release] = workflow.split("\n  release:\n");
+
+    expect(build).toContain("permissions:\n  contents: read");
+    expect(build!.includes("contents: write")).toBe(false);
+    expect(build!.includes("github.token") || build!.includes("GITHUB_TOKEN")).toBe(false);
+    expect(build).toContain("persist-credentials: false");
+    expect(release).toContain("permissions:\n      contents: write");
+    expect(release).toContain("GH_TOKEN: ${{ github.token }}");
+    expect(/npm |npx |node |actions\/checkout/.test(release!)).toBe(false);
+  });
+
+  it("never pastes an expression into a run: script", async () => {
+    const scripts = runScripts(await releaseWorkflow());
+
+    expect(scripts.length).toBeGreaterThan(5);
+    expect(scripts.filter((script) => script.includes("${{"))).toEqual([]);
+  });
+
+  it("refuses a tag prefix that is not kebab-case", async () => {
+    for (const bad of ['x"\n  - "*', "../../x", "$(id)"]) {
+      await expect(releaseWorkflow(bad)).rejects.toThrowError(/kebab-case/);
+    }
+  });
+
+  // The publishing job runs on ubuntu-latest, so the script needs a POSIX bash.
+  if (process.platform === "win32") return;
+
+  it("creates a missing release with the files, spaces turned into dots", async () => {
+    const run = await publish({ err: "release not found" }, ["Code 39-1.0.0.dmg", "latest.yml"]);
+
+    expect(run.status).toBe(0);
+    expect(run.calls).toEqual([
+      "release|create|code39-desktop-v1.0.0|--verify-tag|--title|code39-desktop-v1.0.0|--notes||" +
+        "artifacts/Code.39-1.0.0.dmg|artifacts/latest.yml|",
+    ]);
+  });
+
+  it("replaces files on a re-run and publishes a draft", async () => {
+    const published = await publish({ out: "false false" }, ["a.zip"]);
+    const draft = await publish({ out: "true false" }, ["a.zip"]);
+    const upload = "release|upload|code39-desktop-v1.0.0|--clobber|artifacts/a.zip|";
+
+    expect(published.calls).toEqual([upload]);
+    expect(draft.calls).toEqual([upload, "release|edit|code39-desktop-v1.0.0|--verify-tag|--draft=false|"]);
+  });
+
+  it("changes nothing for an immutable release or a failed lookup", async () => {
+    for (const view of [{ out: "false true" }, { err: "HTTP 401: Bad credentials" }]) {
+      const run = await publish(view, ["a.zip"]);
+
+      expect(run.status).toBe(1);
+      expect(run.calls).toEqual([]);
+    }
   });
 });
 
