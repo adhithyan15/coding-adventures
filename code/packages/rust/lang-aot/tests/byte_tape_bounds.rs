@@ -217,6 +217,24 @@ fn the_first_and_last_bytes_are_legal() {
     }
 }
 
+/// The bound is the length asked for, not the capacity the allocator rounded it
+/// up to: gc-core blocks are 16-aligned, so 17 bytes occupy 32, and index 17 is
+/// inside the block but outside the buffer. This runs against the real
+/// allocator, which is what records `len`.
+#[test]
+fn the_bound_is_the_requested_length_not_the_rounded_capacity() {
+    const ODD: i64 = 17;
+    for (column, build) in columns() {
+        for (access, printed) in [(Access::Load, "7\n0\n"), (Access::Store, "7\n65\n")] {
+            let output = run(build, &program(access, ODD, ODD - 1));
+            assert!(output.status.success(), "{column} {access:?} at 16: {output:?}");
+            assert_eq!(String::from_utf8_lossy(&output.stdout), printed, "{column} {access:?} at 16");
+            let output = run(build, &program(access, ODD, ODD));
+            bounds_trap(&output, "7\n").unwrap_or_else(|e| panic!("{column} {access:?} at 17: {e}"));
+        }
+    }
+}
+
 /// The whole chain from source: the Brainfuck AOT lowering's 30,000-cell tape.
 /// `<` steps off the left end; 30,000 `>` step off the right end.
 #[test]

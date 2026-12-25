@@ -420,7 +420,9 @@ mod tests {
                     "trap", "i64_div_floor", "i64_mod_floor",
                     "i64_add_ovf", "i64_sub_ovf", "i64_mul_ovf", "i64_neg_ovf",
                     // LANG83 PR5a: the string ops that may trap.
-                    "str_index", "str_slice", "str_concat"] {
+                    "str_index", "str_slice", "str_concat",
+                    // #22958: an out-of-range byte read traps `Trap.Bounds`.
+                    "load_byte"] {
             let i = CIRInstr::new(*op, None::<&str>, vec![], "void");
             assert!(!i.is_pure(), "expected impure: {op}");
         }
