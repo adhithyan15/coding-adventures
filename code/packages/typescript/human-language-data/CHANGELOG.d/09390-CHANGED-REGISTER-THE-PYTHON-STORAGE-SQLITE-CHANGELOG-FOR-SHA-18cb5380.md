@@ -1,0 +1,1 @@
+- **Changed:** register the Python storage-sqlite changelog for sharding.
