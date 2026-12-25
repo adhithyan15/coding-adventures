@@ -533,7 +533,7 @@ for a stream bearer, an `Acceptor`. No protocol changes.
 | Question | Default, pending confirmation |
 |---|---|
 | may the box ever share its uplink with a PC on its cable or access point | no |
-| token on a direct cable | required |
+| LAN client credential on a direct cable | required |
 | metered bearers carry | everything but `Bulk`, within the budget |
 | LTE cap and reserve | no default cap: LTE stays unused until one is configured |
 | first computer-to-computer cable to build | serial or CDC-ACM stream requests; a network gadget after the hardware is chosen |

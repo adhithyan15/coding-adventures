@@ -206,7 +206,7 @@ pub trait HttpTransport {
 }
 
 // 3. Secrets: a service token, a key seed. A slot is a fixed name, never a path.
-pub enum Slot { PairedServer, DeviceKey }
+pub enum Slot { PairedServer, DeviceKey, LanClient }
 pub enum SecretError { Locked, Denied, Corrupt, Full, Os(i64) }
 pub trait SecretStore {
     fn load(&mut self, slot: Slot) -> Result<Option<Secret>, SecretError>;
@@ -244,9 +244,15 @@ with user information, and there are no redirects. Every other request goes
 without it. The only cleartext exception is the named mode `LanCleartext`, for a
 box on a `DirectCable` or `LocalNetwork` bearer
 ([DIO07](DIO07-edge-uplinks.md)). It uses DIO07's narrow LAN client credential,
-kept in its own slot, never the paired-server token; the API token itself never
-travels in cleartext. A PRN24 print credential is separate again. A test offers `http`, another host,
-another port and a look-alike host, and checks that no token is sent.
+kept in its own slot (`Slot::LanClient`), never the paired-server token; the API
+token itself never travels in cleartext. The core sends it only to the exact
+host and port recorded when a person paired that box in this mode, and follows
+no redirects. The mode is never enabled automatically, and never as a fallback
+after an `https` failure. A PRN24 print credential is separate again. A test offers `http`, another host,
+another port and a look-alike host, and checks that no token is sent. For
+`LanClient` it also offers another host or port than the paired one, a redirect,
+a box never paired in this mode and a failing `https` request, and checks that
+nothing is sent and the mode does not turn on.
 
 `Secret` has a hidden `Debug` and one `expose()`. `UsbFacts` has no field for
 the serial number string; the IEEE 1284 device ID may still contain one, so it

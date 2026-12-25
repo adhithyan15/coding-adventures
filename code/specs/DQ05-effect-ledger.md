@@ -140,7 +140,9 @@ message is forgotten.
 **The time floor.** The ledger persists the greatest wall time it has seen
 (in `Open`, `Began` and snapshot `Meta`), and it never decreases. Every age
 check and expiry uses `max(wall, floor)`, so a clock stepped back, or absent
-after a reboot, cannot slip an old message past `TooOld`. With no wall clock and
+after a reboot, cannot slip an old message past `TooOld`. `ExpireKey` carries the
+time used to expire, and replaying it raises the floor to at least that, so the
+forgetting is never durable without the time that justified it. With no wall clock and
 no floor nothing ages.
 
 **Forgetting is by age only.** An ended entry and its key are forgotten only
@@ -185,7 +187,7 @@ fail.
 | DQ-Q19 | no message the queue can still deliver has been forgotten | `retention_secs <= max_message_age_secs` accepted |
 | DQ-Q20 | after a salvage nothing begins until a person clears the hold | hold kept only in memory |
 | DQ-Q21 | damage to or loss of the last record never lets an acknowledged begin or decision run again | token returned before `BeganCommit` |
-| DQ-Q22 | a stepped-back clock never makes a too-old message beginnable | age uses the raw wall clock |
+| DQ-Q22 | a stepped-back clock never makes a too-old message beginnable, also after forget, then clock step back, then replay | age uses the raw wall clock; `ExpireKey` carries no time |
 | DQ-Q23 | no ended entry is forgotten before `retention_secs` | evicts by count |
 
 Faults are injected at every medium call and at the log's store seam; the

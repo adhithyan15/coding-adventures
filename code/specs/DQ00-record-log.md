@@ -246,14 +246,17 @@ number of records may be gone, so commit records prove nothing about the ones
 that are missing. Before it erases or discards anything, `open_salvage` writes
 and syncs a new segment header flagged `SALVAGED` (header flags bit 2; needing a
 free segment, else `Full` with the medium unchanged). `Recovery::salvaged` is
-true from `open_salvage` and from every later `open` until a record has been
-appended after that header, so a crash cannot turn a salvaged log into a clean
-one. A guarding user that sees `salvaged` takes its **salvage hold** as its
+true from `open_salvage` and from every later `open` until a record **the caller
+appends through `append`** (kind `DATA`) follows that header, so a crash cannot
+turn a salvaged log into a clean one. Records that salvage or recovery write
+themselves, such as the new `SNAP_END` of a damaged snapshot, do not clear it,
+and a `compact` made while still salvaged flags its new segments too. A guarding user that sees `salvaged` takes its **salvage hold** as its
 first append, however the log was opened: [DQ05](DQ05-effect-ledger.md),
 [DQ02](DQ02-durable-queue.md), [PRN09](PRN09-print-queue.md),
 [IDM00](IDM00-idempotency-store.md) and PRN24's intake log. No guarding user
 opens through salvage without that hold. A test crashes salvage at every medium
-call and checks that no reopen is both successful and unflagged.
+call, including the damaged-snapshot case with its new `SNAP_END`, and checks
+that no reopen is both successful and unflagged.
 
 ## Append, poison, compaction
 

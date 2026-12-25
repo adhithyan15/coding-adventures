@@ -169,8 +169,8 @@ pub trait PoolLane {
     fn assign_claimed(&mut self, claim: SharedClaim, device: &DeviceKey) -> Result<(), Self::Error>;
     /// `release` without moving.
     fn release_claimed(&mut self, claim: SharedClaim) -> Result<(), Self::Error>;
-    /// Moves a Ready job back (`unhold` if held, then `transfer`). Refused unless
-    /// its `target` is `Shared(shared)`.
+    /// Moves a Ready job back (`unhold` of a back-off hold only, then `transfer`).
+    /// Refused if held `Torn`, and unless its `target` is `Shared(shared)`.
     fn return_to_shared(&mut self, job: JobKey, shared: &LaneId) -> Result<(), Self::Error>;
     /// Publishes `Held` for a job no device can take. No state change.
     fn report_held(&mut self, job: JobKey);
