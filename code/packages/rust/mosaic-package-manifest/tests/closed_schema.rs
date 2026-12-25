@@ -440,6 +440,39 @@ fn fault_huge_key_and_line() {
     assert!(message.contains("string"), "{message}");
 }
 
+/// Nesting far past any real manifest, parsed on a 1 MiB stack.
+#[test]
+fn fault_deep_nesting_on_a_small_stack() {
+    std::thread::Builder::new()
+        .stack_size(1 << 20)
+        .spawn(|| {
+            let n = 20_000;
+            for source in [
+                format!("a = {}{}", "[".repeat(n), "]".repeat(n)),
+                format!("a = {}{}", "{a=".repeat(n), "}".repeat(n)),
+                format!("{}a = 1", "a.".repeat(n)),
+                format!("[{}a]", "a.".repeat(n)),
+                format!("[package]\n{}a = 1", "a.".repeat(n)),
+            ] {
+                let message = parse(&source).expect_err("refused").to_string();
+                assert!(message.len() <= 1024);
+            }
+            // Just under the limit reaches the reader, and must survive it.
+            for source in [
+                format!("a = {}{}", "[".repeat(16), "]".repeat(16)),
+                format!("a = {}1{}", "{a=".repeat(16), "}".repeat(16)),
+            ] {
+                assert!(matches!(
+                    parse(&source),
+                    Err(ManifestError::UnknownKey { .. })
+                ));
+            }
+        })
+        .expect("thread")
+        .join()
+        .expect("no panic");
+}
+
 /// Unreadable and non-UTF-8 files come back as typed errors from
 /// `parse_path`, which reads the file.
 #[test]

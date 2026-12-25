@@ -64,6 +64,7 @@
 //! | Variant                 | Triggered by                                          |
 //! |-------------------------|--------------------------------------------------------|
 //! | `TomlSyntax`            | `toml::de::Error` — file is not even valid TOML       |
+//! | `TooDeeplyNested`       | brackets or braces nested past 16                     |
 //! | `UnknownKey`            | a table or key the schema does not list (UI29 §4.2.1) |
 //! | `NotATable`             | a table written as some other kind of value           |
 //! | `MissingField`          | a required `[section].field` is absent                |
@@ -104,6 +105,7 @@
 //! mosaic-package-publishing-v1 §7.4.
 
 pub mod layouts;
+mod nesting;
 mod schema;
 pub mod version;
 
@@ -333,6 +335,9 @@ pub struct KernelSection {
 pub enum ManifestError {
     /// The TOML did not even parse.  Payload is `toml::de::Error::to_string()`.
     TomlSyntax(String),
+    /// Brackets or braces nested past `limit`. Refused before the TOML reader
+    /// sees the text, because deep nesting overflows its stack.
+    TooDeeplyNested { limit: usize },
     /// A table or key the closed schema does not list (UI29 §4.2.1). `table`
     /// is the dotted path of the table it was written in (empty for the top
     /// level), `key` the whole key as written, and `suggestion` the valid key
@@ -551,6 +556,9 @@ struct Unbounded<'a>(&'a ManifestError);
 impl std::fmt::Display for Unbounded<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.0 {
+            ManifestError::TooDeeplyNested { limit } => {
+                write!(f, "brackets or braces are nested more than {limit} deep")
+            }
             ManifestError::UnknownKey {
                 table,
                 key,
@@ -1025,6 +1033,7 @@ pub fn parse(toml_source: &str) -> Result<MosaicPackage, ManifestError> {
     // Step 1: read the TOML and refuse any table or key the schema does not
     // list, before anything else: a misspelled `[componnents]` should be
     // reported as that, not as a missing `[components]`.
+    nesting::check_nesting(toml_source)?;
     let document: toml::Table =
         toml::from_str(toml_source).map_err(|e| ManifestError::TomlSyntax(e.to_string()))?;
     schema::check_document(&document)?;
