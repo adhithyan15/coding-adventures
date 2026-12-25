@@ -6,8 +6,8 @@
   "main": "src/index.ts",
   "scripts": {
     "build": "node node_modules/typescript/bin/tsc",
-    "test": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=95 --test-coverage-branches=95 --test-timeout=120000 tests/*.test.ts",
-    "test:coverage": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=95 --test-coverage-branches=95 --test-timeout=120000 tests/*.test.ts"
+    "test": "node --test --conditions=development --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=95 --test-coverage-branches=95 --test-timeout=120000 tests/*.test.ts",
+    "test:coverage": "node --test --conditions=development --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=95 --test-coverage-branches=95 --test-timeout=120000 tests/*.test.ts"
   },
   "keywords": [
     "starlark",

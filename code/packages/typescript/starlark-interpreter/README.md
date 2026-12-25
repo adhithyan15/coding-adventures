@@ -90,10 +90,21 @@ console.log(result.variables["result"]); // 42
 
 ### Running untrusted programs
 
-`load()` cycles and load chains deeper than `maxRecursionDepth` are refused;
-`range()` is limited to 10,000,000 elements; names, dict keys and module symbols
-only ever find entries the program itself created. There is no instruction or
-time budget: a host that must bound running time has to do that itself.
+Only the built-in mini VM (`createMiniStarlarkVM`, the default) is hardened.
+**`createStarlarkVM` from `starlark-vm` is not**: a program run on it can reach
+the host's prototypes. Do not pass it as `createVMFn` for untrusted input.
+
+With the default VM:
+
+- a program can call functions made by `def`, and nothing shaped like one;
+- names, dict keys, list indexes and module symbols find only what the program
+  itself created, and instruction operands must be indexes;
+- `load()` cycles and chains deeper than `maxRecursionDepth` are refused;
+- `range()` is limited to 10,000,000 elements and strings built with `*` or `+`
+  to 10,000,000 characters.
+
+There is no instruction, time or total-memory budget: a host that must bound
+those has to do it itself.
 
 `interpretFile(path, files)` reads through the `SourceReader` you pass
 (`{ readText(path) }`); the library opens no files.
@@ -103,7 +114,23 @@ time budget: a host that must bound running time has to do that itself.
 The interpreter does not know where files live on disk. A **file resolver** maps labels to file contents:
 
 - **Dict resolver** -- a plain object for testing: `{ "//rules/test.star": "x = 42" }`
-- **Function resolver** -- a function for production: `(label) => files.readText(label)`
+- **Function resolver** -- a function for production
+
+A label is written by the program being interpreted, so
+`load("//../../etc/passwd", "x")` is a request like any other. Confining it is
+the resolver's job; the interpreter passes labels through unchanged:
+
+```typescript
+const root = files.realPath(repositoryRoot);
+const fileResolver = (label: string): string => {
+  // realPath resolves `..` and symlinks, so the check sees the true target.
+  const target = files.realPath(path.join(root, label.replace(/^\/\//, "")));
+  if (!target.startsWith(root + path.sep)) {
+    throw new Error(`label leaves the repository: ${label}`);
+  }
+  return files.readText(target);
+};
+```
 
 ### Load Caching
 
@@ -111,7 +138,7 @@ Each file is evaluated **at most once**. Subsequent `load()` calls return cached
 
 ### Mini VM
 
-This package includes a mini Starlark VM with basic opcode handlers for testing. When the full `starlark-vm` TypeScript package is available, pass its `createStarlarkVM` function instead.
+This package includes a mini Starlark VM with basic opcode handlers for testing. `starlark-vm`'s `createStarlarkVM` implements more of the language, but it is not hardened (see above): use it only for trusted programs.
 
 ## Dependencies
 

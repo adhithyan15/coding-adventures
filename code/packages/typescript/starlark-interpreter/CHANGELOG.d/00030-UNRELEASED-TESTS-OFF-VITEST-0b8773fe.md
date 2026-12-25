@@ -6,9 +6,16 @@
   the host stack (CWE-674).
 - `range()` checks its length before building, up to 10,000,000 elements, and
   accepts only exact integers and a non-zero step (CWE-770, CWE-20).
-- Variable names, dict keys, list indexes, resolver labels and module symbols no
-  longer reach `Object.prototype` or array internals (CWE-1321, CWE-94). A
-  missing dict key or list index is now an error.
+- In the built-in mini VM (`createMiniStarlarkVM`) only: variable names, dict
+  keys, list indexes and module symbols find only what the program created, and
+  resolver labels only a dict's own keys (CWE-1321). A missing dict key or list
+  index is now an error. `createStarlarkVM` from `starlark-vm`, which a caller
+  can pass as `createVMFn`, is **not** hardened by this.
+- Mini VM: only records made by `def` can be called, so a dict literal carrying
+  its own bytecode no longer runs, and function records cannot be subscripted
+  (CWE-913). Pool operands must be in-range integers (CWE-129).
+- Mini VM: strings built with `*` or `+` are limited to 10,000,000 characters;
+  repeat counts must be whole numbers, negative ones give `""` (CWE-770).
 
 ### Changed
 

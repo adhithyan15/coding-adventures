@@ -376,6 +376,67 @@ function listIndex(list: readonly unknown[], key: unknown): number {
   return key;
 }
 
+/**
+ * The function records MAKE_FUNCTION has made.
+ *
+ * A function is a plain object, and a program can write a dict literal of the
+ * same shape, complete with bytecode of its own choosing. So shape proves
+ * nothing: CALL_FUNCTION runs only what is in this set, which a program has no
+ * way to add to (CWE-913).
+ */
+const functionRecords = new WeakSet<object>();
+
+/** True for a value made by MAKE_FUNCTION. */
+function isFunctionRecord(value: unknown): value is { readonly code: CodeObject } {
+  return typeof value === "object" && value !== null && functionRecords.has(value);
+}
+
+/** A program may call a function, never look inside it or change it. */
+function refuseFunctionRecord(value: unknown): void {
+  if (isFunctionRecord(value)) {
+    throw new TypeError("a function is not subscriptable");
+  }
+}
+
+/** `operand` as a slot number. Anything else could name an array method. */
+function slot(operand: unknown, instruction: string): number {
+  if (typeof operand !== "number" || !Number.isSafeInteger(operand) || operand < 0) {
+    throw new RangeError(`${instruction}: operand out of range: ${String(operand)}`);
+  }
+  return operand;
+}
+
+/**
+ * The entry of a constant or name pool that `operand` points at. The operand
+ * must be an index: `pool["constructor"]` is a host function (CWE-129).
+ */
+function poolEntry<T>(pool: readonly T[], operand: unknown, instruction: string): T {
+  const index = slot(operand, instruction);
+  if (index >= pool.length) {
+    throw new RangeError(`${instruction}: operand out of range: ${index}`);
+  }
+  return pool[index]!;
+}
+
+/** The longest string `*` and `+` will build (CWE-770). */
+const MAX_STRING_LENGTH = 10_000_000;
+
+function requireStringLength(length: number): void {
+  if (length > MAX_STRING_LENGTH) {
+    throw new RangeError(`a string is limited to ${MAX_STRING_LENGTH} characters`);
+  }
+}
+
+/** `text * count`: the length is checked before the string is built. */
+function repeatString(text: string, count: number): string {
+  if (!Number.isInteger(count)) {
+    throw new TypeError("a string can only be repeated a whole number of times");
+  }
+  if (count <= 0 || text.length === 0) return "";
+  requireStringLength(text.length * count);
+  return text.repeat(count);
+}
+
 /** The longest list `range()` will build. */
 const MAX_RANGE_LENGTH = 10_000_000;
 
@@ -447,8 +508,7 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
   vm.registerOpcode(
     Op.LOAD_CONST,
     (vm, instr, code) => {
-      const index = instr.operand as number;
-      const value = code.constants[index];
+      const value = poolEntry(code.constants, instr.operand, "LOAD_CONST");
       vm.push(value);
       vm.advancePc();
       return `Loaded constant ${String(value)}`;
@@ -495,8 +555,7 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
   vm.registerOpcode(
     Op.STORE_NAME,
     (vm, instr, code) => {
-      const nameIndex = instr.operand as number;
-      const name = code.names[nameIndex];
+      const name = poolEntry(code.names, instr.operand, "STORE_NAME");
       const value = vm.pop();
       setOwn(vm.variables, name, value);
       vm.advancePc();
@@ -508,8 +567,7 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
   vm.registerOpcode(
     Op.LOAD_NAME,
     (vm, instr, code) => {
-      const nameIndex = instr.operand as number;
-      const name = code.names[nameIndex];
+      const name = poolEntry(code.names, instr.operand, "LOAD_NAME");
       // Own names only: `x = constructor` must not reach Object.prototype.
       const value = Object.hasOwn(vm.variables, name) ? vm.variables[name] : undefined;
       if (value === undefined) {
@@ -532,7 +590,7 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
   vm.registerOpcode(
     Op.STORE_LOCAL,
     (vm, instr) => {
-      const index = instr.operand as number;
+      const index = slot(instr.operand, "STORE_LOCAL");
       const value = vm.pop();
       while (vm.locals.length <= index) vm.locals.push(null);
       vm.locals[index] = value;
@@ -545,7 +603,7 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
   vm.registerOpcode(
     Op.LOAD_LOCAL,
     (vm, instr) => {
-      const index = instr.operand as number;
+      const index = slot(instr.operand, "LOAD_LOCAL");
       const value = vm.locals[index];
       vm.push(value);
       vm.advancePc();
@@ -558,7 +616,10 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
     const b = vm.pop();
     const a = vm.pop();
     if (typeof a === "string" || typeof b === "string") {
-      vm.push(String(a) + String(b));
+      const left = String(a);
+      const right = String(b);
+      requireStringLength(left.length + right.length);
+      vm.push(left + right);
     } else {
       vm.push((a as number) + (b as number));
     }
@@ -580,9 +641,9 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
     const b = vm.pop();
     const a = vm.pop();
     if (typeof a === "string" && typeof b === "number") {
-      vm.push(a.repeat(b));
+      vm.push(repeatString(a, b));
     } else if (typeof a === "number" && typeof b === "string") {
-      vm.push(b.repeat(a));
+      vm.push(repeatString(b, a));
     } else {
       vm.push((a as number) * (b as number));
     }
@@ -752,6 +813,7 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
         code: codeObj,
         defaults,
       };
+      functionRecords.add(Object.freeze(func));
       vm.push(func as unknown as CodeObject);
       vm.advancePc();
       return "Made function";
@@ -782,8 +844,7 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
       }
 
       // Check if it's a function record
-      const funcObj = func as { __type__?: string; code?: CodeObject; defaults?: unknown[] };
-      if (funcObj && funcObj.__type__ === "function" && funcObj.code) {
+      if (isFunctionRecord(func)) {
         // Save current state on call stack
         vm.pushFrame({
           returnPc: vm.pc + 1,
@@ -793,7 +854,7 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
 
         // Set up locals from arguments and defaults
         const allArgs = [...args];
-        const funcCode = funcObj.code;
+        const funcCode = func.code;
 
         // Set up local slots from args
         vm.locals = [];
@@ -907,6 +968,7 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
   vm.registerOpcode(Op.LOAD_SUBSCRIPT, (vm) => {
     const key = vm.pop();
     const obj = vm.pop() as unknown;
+    refuseFunctionRecord(obj);
     // The key comes from the interpreted program, so it may only name an
     // element or an own entry -- never `constructor`, `length` or
     // `__proto__` (CWE-1321).
@@ -929,6 +991,7 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
     const value = vm.pop();
     const key = vm.pop();
     const obj = vm.pop() as unknown;
+    refuseFunctionRecord(obj);
     if (Array.isArray(obj)) {
       (obj as unknown[])[listIndex(obj, key)] = value;
     } else if (typeof obj === "object" && obj !== null) {
@@ -961,8 +1024,7 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
   vm.registerOpcode(
     Op.LOAD_MODULE,
     (vm, instr, code) => {
-      const index = instr.operand as number;
-      const label = code.names[index];
+      const label = poolEntry(code.names, instr.operand, "LOAD_MODULE");
       vm.push({} as unknown as never);
       vm.advancePc();
       return `Loaded module stub for ${label}`;
@@ -973,12 +1035,12 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
   vm.registerOpcode(
     Op.IMPORT_FROM,
     (vm, instr, code) => {
-      const nameIndex = instr.operand as number;
-      const name = code.names[nameIndex];
+      const name = poolEntry(code.names, instr.operand, "IMPORT_FROM");
       const moduleDict = vm.peek() as unknown as Record<string, unknown>;
       if (typeof moduleDict !== "object" || moduleDict === null) {
         throw new Error(`IMPORT_FROM: expected module dict, got ${typeof moduleDict}`);
       }
+      refuseFunctionRecord(moduleDict);
       // Own keys only, or `load("m.star", "constructor")` would hand the
       // program a host function off Object.prototype (CWE-1321).
       const value = Object.hasOwn(moduleDict, name) ? moduleDict[name] : undefined;
@@ -1310,8 +1372,7 @@ export class StarlarkInterpreter {
     vm.registerOpcode(
       Op.LOAD_MODULE,
       (vmInst: GenericVM, instr: Instruction, code: CodeObject) => {
-        const index = instr.operand as number;
-        const moduleLabel = code.names[index];
+        const moduleLabel = poolEntry(code.names, instr.operand, "LOAD_MODULE");
 
         // Check cache -- each file is evaluated at most once.
         if (!interpreter._loadCache.has(moduleLabel)) {
