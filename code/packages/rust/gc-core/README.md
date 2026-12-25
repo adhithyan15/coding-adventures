@@ -98,6 +98,31 @@ strictly additive over conservative fallback. **All rungs are implemented:**
    barrier for mutation mid-mark. Available as an explicit three-call
    cooperative cycle (`AOT00-T4-incremental-collector.md` §6).
 
+## Running out of memory during a collection
+
+The collector needs working memory of its own (worklists, root lists, copy
+arenas). All of it is reserved with `try_reserve`, and a refusal is a typed
+`GcError`, never a process abort. Each phase reserves before it mutates, so an
+`Err` means nothing was freed, moved or rewritten and the next call behaves
+normally.
+
+```rust
+use gc_core::{FlatHeap, GcError};
+
+let mut heap = FlatHeap::new();
+let root = [heap.alloc(16) as usize];
+heap.set_reservation_budget(Some(0)); // tests only: refuse every reservation
+let refused = unsafe { heap.collect(&root) };
+assert!(matches!(refused, Err(GcError::Worklist { .. })));
+heap.set_reservation_budget(None);
+assert!(unsafe { heap.collect(&root) }.is_ok());
+```
+
+`alloc` and `write_barrier` keep their signatures: `alloc` returns null if it
+cannot queue a block during an incremental mark, and a barrier that cannot grow
+the remembered set marks it incomplete, so minor cycles scan every old object
+until a full collection rebuilds it.
+
 ## Dependencies
 
 None beyond the Rust standard library.

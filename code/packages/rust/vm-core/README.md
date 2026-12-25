@@ -277,6 +277,9 @@ it run past the object's end (issue #18471).
 
 ---
 
+If the collector runs out of working memory, `run` returns
+`VMError::Collection(GcError)`; nothing on the heap is freed or moved.
+
 ## JIT integration
 
 ```rust
