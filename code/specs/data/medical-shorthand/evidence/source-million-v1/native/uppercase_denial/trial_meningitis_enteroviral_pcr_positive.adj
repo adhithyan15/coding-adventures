@@ -1,0 +1,5 @@
+import "cas/objects/b587cfc1579500f5c4393b0d86d1588e3c7adc963d4d97287827c0e6ee5319a0"
+observe fever(absent)
+    quote "patient now: no FEVER" at 0 snapshot "72962b8b177489f5921f71194464637764aadd0490aca1c45848466dfc0ded75" source "Interpreted local source, unconfirmed" trust inferred
+observe enteroviral_pcr(positive)
+    quote "Counterfactual only: enteroviral_pcr(positive)" at 0 snapshot "4f9d71f73b2c7ffe8bf6f0bc05ac32c2cbbe7ac3f37ed2b54068d8f8337db0e3" source "Hypothetical branch, not patient evidence" trust inferred

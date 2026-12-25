@@ -1,0 +1,55 @@
+Inference for enteric_gnb:
+  prior on enteric_gnb = logit -0.8905322593606352 [source "Unconfirmed archived MYCIN diagnosis/bacteremia/source-id.adj" trust inferred quote "prior 0.291 for enteric_gnb" @1077]
+  enteric_gnb contributes logit 2.6390573296152584 via [source "Unconfirmed archived MYCIN diagnosis/bacteremia/source-id.adj" trust inferred quote "contributes 14 from infection_source(urinary) to enteric_gnb" @2263] [evidence: [source "Interpreted local source, unconfirmed" trust inferred quote "urinary source" @7]]
+Inference for enterococcus:
+  prior on enterococcus = logit -2.3136349291806306 [source "Unconfirmed archived MYCIN diagnosis/bacteremia/source-id.adj" trust inferred quote "prior 0.09 for enterococcus" @1376]
+  enterococcus contributes logit 1.3862943611198906 via [source "Unconfirmed archived MYCIN diagnosis/bacteremia/source-id.adj" trust inferred quote "contributes 4 from infection_source(urinary) to enterococcus" @2462] [evidence: [source "Interpreted local source, unconfirmed" trust inferred quote "urinary source" @7]]
+Inference for s_aureus:
+  prior on s_aureus = logit -1.3862943611198906 [source "Unconfirmed archived MYCIN diagnosis/bacteremia/source-id.adj" trust inferred quote "prior 0.2 for s_aureus" @963]
+Inference for s_pneumoniae:
+  prior on s_pneumoniae = logit -1.9550845253313547 [source "Unconfirmed archived MYCIN diagnosis/bacteremia/source-id.adj" trust inferred quote "prior 0.124 for s_pneumoniae" @1495]
+Inference for coag_neg_staph:
+  prior on coag_neg_staph = logit -2.197224577336219 [source "Unconfirmed archived MYCIN diagnosis/bacteremia/source-id.adj" trust inferred quote "prior 0.1 for coag_neg_staph" @1204]
+Inference for candida:
+  prior on candida = logit -2.3136349291806306 [source "Unconfirmed archived MYCIN diagnosis/bacteremia/source-id.adj" trust inferred quote "prior 0.09 for candida" @2058]
+Inference for pseudomonas:
+  prior on pseudomonas = logit -3.102603275759392 [source "Unconfirmed archived MYCIN diagnosis/bacteremia/source-id.adj" trust inferred quote "prior 0.043 for pseudomonas" @1664]
+  pseudomonas contributes logit 0.6931471805599453 via [source "Unconfirmed archived MYCIN diagnosis/bacteremia/source-id.adj" trust inferred quote "contributes 2 from infection_source(urinary) to pseudomonas" @2662] [evidence: [source "Interpreted local source, unconfirmed" trust inferred quote "urinary source" @7]]
+Inference for anaerobes:
+  prior on anaerobes = logit -2.9444389791664403 [source "Unconfirmed archived MYCIN diagnosis/bacteremia/source-id.adj" trust inferred quote "prior 0.05 for anaerobes" @1912]
+Inference for strep_pyogenes:
+  prior on strep_pyogenes = logit -3.8918202981106265 [source "Unconfirmed archived MYCIN diagnosis/bacteremia/source-id.adj" trust inferred quote "prior 0.02 for strep_pyogenes" @1792]
+
+Decision:
+  enteric_gnb — posterior 0.8517666736357934 (logit 1.7485250702546233)
+  enterococcus — posterior 0.28346456692913385 (logit -0.9273405680607401)
+  s_aureus — posterior 0.2 (logit -1.3862943611198906)
+    warning: no contributions active for s_aureus (posterior equals the prior)
+  s_pneumoniae — posterior 0.12399999999999999 (logit -1.9550845253313547)
+    warning: no contributions active for s_pneumoniae (posterior equals the prior)
+  coag_neg_staph — posterior 0.10000000000000003 (logit -2.197224577336219)
+    warning: no contributions active for coag_neg_staph (posterior equals the prior)
+  candida — posterior 0.09 (logit -2.3136349291806306)
+    warning: no contributions active for candida (posterior equals the prior)
+  pseudomonas — posterior 0.08245445829338446 (logit -2.4094560951994466)
+  anaerobes — posterior 0.05000000000000002 (logit -2.9444389791664403)
+    warning: no contributions active for anaerobes (posterior equals the prior)
+  strep_pyogenes — posterior 0.02 (logit -3.8918202981106265)
+    warning: no contributions active for strep_pyogenes (posterior equals the prior)
+  => enteric_gnb (determinate; posterior 0.8517666736357934, margin 0.5683021067066596; trust inferred)
+
+Argument for finding(Subject, Predicate, Value, Polarity, Certainty, Time):
+  premise finding(patient, mycin_observation, obs_age_band_adult, affirmed, certain, current)  [source "local medical note" trust inferred quote "adult" @0]
+  premise finding(patient, mycin_observation, obs_infection_source_urinary, affirmed, certain, current)  [source "local medical note" trust inferred quote "urinary source" @7]
+  premise finding(patient, mycin_observation, obs_neutropenia_present, denied, certain, current)  [source "local medical note" trust inferred quote "no neutropenia" @23]
+  premise finding(patient, mycin_observation, obs_healthcare_associated_present, denied, certain, current)  [source "local medical note" trust inferred quote "absent" @0]
+Argument for asked(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for uninterpreted(Fragment):
+  abstained: no grounded chain derives this
+Argument for needs_clarification(Subject, Predicate, Value, Polarity, Time):
+  abstained: no grounded chain derives this
+Argument for open_question(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for needs_review(Fragment):
+  abstained: no grounded chain derives this
