@@ -465,15 +465,20 @@ impl<P: TransportPlatform, S: Send + 'static> StreamReactor<P, S> {
 
     fn accept_ready(&mut self) -> Result<(), PlatformError> {
         loop {
-            match self.platform.accept(self.listener)? {
-                Some(accepted) => {
+            match self.platform.accept(self.listener) {
+                Ok(Some(accepted)) => {
                     if self.connections.len() >= self.max_connections {
                         self.close_stream_raw(accepted.stream)?;
                         continue;
                     }
                     self.register_connection(accepted.stream, accepted.peer_addr)?;
                 }
-                None => return Ok(()),
+                Ok(None) => return Ok(()),
+                // `Interrupted` (EINTR) means a signal cut the system call short
+                // before it took a connection off the backlog, so nothing is lost
+                // by asking again. Letting it out would stop the whole event loop.
+                Err(PlatformError::Interrupted) => continue,
+                Err(error) => return Err(error),
             }
         }
     }
@@ -704,6 +709,12 @@ impl<P: TransportPlatform, S: Send + 'static> StreamReactor<P, S> {
                     state.peer_closed = true;
                     break;
                 }
+                // EINTR: the call was cut short before any byte moved. The
+                // connection is healthy, so ask again. The socket is
+                // non-blocking, so the retry cannot stall the loop; it ends in
+                // data, `WouldBlock`, end of stream or a real error. This arm
+                // must stay above the catch-all below.
+                Err(PlatformError::Interrupted) => continue,
                 // A per-connection read error (e.g. ECONNRESET from a client that
                 // vanished) must close ONLY this connection and run its close
                 // callback — never propagate out of `serve` and tear down the
@@ -761,6 +772,10 @@ impl<P: TransportPlatform, S: Send + 'static> StreamReactor<P, S> {
                     close_now = true;
                     break;
                 }
+                // EINTR: no byte was accepted, so `pending_write` is still exactly
+                // what the peer has not been sent. Offering it again neither loses
+                // nor duplicates data.
+                Err(PlatformError::Interrupted) => continue,
                 // A per-connection write error (e.g. broken pipe to a client that
                 // vanished) closes ONLY this connection — like the read path, it
                 // must never tear down the event loop for everyone else.
@@ -1754,5 +1769,277 @@ mod worker_listener_tests {
         let result = server.join().expect("server thread");
         assert!(result.is_ok(), "server should exit cleanly: {result:?}");
         assert_eq!(served.load(Ordering::SeqCst), 0, "the handler ran");
+    }
+}
+
+/// Signals are awkward to aim at one system call, so these tests inject a
+/// platform whose `accept`, `read` and `write` follow a script instead. That
+/// needs no sockets, so they run on every operating system.
+#[cfg(test)]
+mod interrupted_call_tests {
+    use super::*;
+    use std::io::IoSlice;
+    use std::time::Instant;
+    use transport_platform::{AcceptedStream, PlatformCapabilities, ResourceId, TimerId, WakeupId};
+
+    const LISTENER: ListenerId = ListenerId(1);
+    const STREAM: StreamId = StreamId(2);
+
+    /// Each queue holds the answers one operation will give, in order. An empty
+    /// queue means "nothing ready".
+    #[derive(Default)]
+    struct ScriptedPlatform {
+        polls: VecDeque<PlatformEvent>,
+        accepts: VecDeque<Result<AcceptedStream, PlatformError>>,
+        reads: VecDeque<Result<&'static [u8], PlatformError>>,
+        writes: VecDeque<Result<usize, PlatformError>>,
+        written: Arc<Mutex<Vec<u8>>>,
+        closed: Arc<Mutex<Vec<StreamId>>>,
+        /// Lets `serve` return once every scripted event has been delivered.
+        stop: Option<StopHandle>,
+    }
+
+    impl TransportPlatform for ScriptedPlatform {
+        fn capabilities(&self) -> PlatformCapabilities {
+            PlatformCapabilities {
+                supports_half_close: true,
+                supports_vectored_write: false,
+                supports_zero_copy_send: false,
+                supports_native_timers: false,
+                supports_native_wakeups: false,
+            }
+        }
+
+        fn bind_listener(
+            &mut self,
+            _: BindAddress,
+            _: ListenerOptions,
+        ) -> Result<ListenerId, PlatformError> {
+            Ok(LISTENER)
+        }
+
+        fn local_addr(&self, _: ListenerId) -> Result<SocketAddr, PlatformError> {
+            Ok(peer())
+        }
+
+        fn set_listener_interest(&mut self, _: ListenerId, _: bool) -> Result<(), PlatformError> {
+            Ok(())
+        }
+
+        fn accept(&mut self, _: ListenerId) -> Result<Option<AcceptedStream>, PlatformError> {
+            self.accepts.pop_front().transpose()
+        }
+
+        fn configure_stream(&mut self, _: StreamId, _: StreamOptions) -> Result<(), PlatformError> {
+            Ok(())
+        }
+
+        fn set_stream_interest(
+            &mut self,
+            _: StreamId,
+            _: StreamInterest,
+        ) -> Result<(), PlatformError> {
+            Ok(())
+        }
+
+        fn read(&mut self, _: StreamId, buffer: &mut [u8]) -> Result<ReadOutcome, PlatformError> {
+            match self.reads.pop_front() {
+                Some(Ok(bytes)) => {
+                    buffer[..bytes.len()].copy_from_slice(bytes);
+                    Ok(ReadOutcome::Read(bytes.len()))
+                }
+                Some(Err(error)) => Err(error),
+                None => Ok(ReadOutcome::WouldBlock),
+            }
+        }
+
+        fn write(&mut self, _: StreamId, bytes: &[u8]) -> Result<WriteOutcome, PlatformError> {
+            match self.writes.pop_front() {
+                Some(Ok(n)) => {
+                    self.written.lock().unwrap().extend_from_slice(&bytes[..n]);
+                    Ok(WriteOutcome::Wrote(n))
+                }
+                Some(Err(error)) => Err(error),
+                None => Ok(WriteOutcome::WouldBlock),
+            }
+        }
+
+        fn write_vectored(
+            &mut self,
+            _: StreamId,
+            _: &[IoSlice<'_>],
+        ) -> Result<WriteOutcome, PlatformError> {
+            unreachable!("the reactor does not write vectored")
+        }
+
+        fn shutdown_read(&mut self, _: StreamId) -> Result<(), PlatformError> {
+            Ok(())
+        }
+
+        fn shutdown_write(&mut self, _: StreamId) -> Result<(), PlatformError> {
+            Ok(())
+        }
+
+        fn close_stream(&mut self, stream: StreamId) -> Result<(), PlatformError> {
+            self.closed.lock().unwrap().push(stream);
+            Ok(())
+        }
+
+        fn close_listener(&mut self, _: ListenerId) -> Result<(), PlatformError> {
+            Ok(())
+        }
+
+        fn create_timer(&mut self) -> Result<TimerId, PlatformError> {
+            Err(PlatformError::Unsupported("no timers"))
+        }
+
+        fn arm_timer(&mut self, _: TimerId, _: Instant) -> Result<(), PlatformError> {
+            Err(PlatformError::Unsupported("no timers"))
+        }
+
+        fn disarm_timer(&mut self, _: TimerId) -> Result<(), PlatformError> {
+            Err(PlatformError::Unsupported("no timers"))
+        }
+
+        fn create_wakeup(&mut self) -> Result<WakeupId, PlatformError> {
+            Err(PlatformError::Unsupported("no wakeups"))
+        }
+
+        fn wake(&mut self, _: WakeupId) -> Result<(), PlatformError> {
+            Err(PlatformError::Unsupported("no wakeups"))
+        }
+
+        fn poll(
+            &mut self,
+            _: Option<Duration>,
+            output: &mut Vec<PlatformEvent>,
+        ) -> Result<(), PlatformError> {
+            output.clear();
+            match self.polls.pop_front() {
+                Some(event) => output.push(event),
+                None => self.stop.as_ref().expect("stop handle").stop(),
+            }
+            Ok(())
+        }
+    }
+
+    fn peer() -> SocketAddr {
+        SocketAddr::from(([127, 0, 0, 1], 9))
+    }
+
+    fn accepted() -> AcceptedStream {
+        AcceptedStream {
+            stream: STREAM,
+            peer_addr: peer(),
+        }
+    }
+
+    /// An echo reactor over the scripted platform.
+    fn echo_reactor(platform: ScriptedPlatform) -> StreamReactor<ScriptedPlatform> {
+        StreamReactor::bind(
+            platform,
+            BindAddress::Ip(peer()),
+            StreamReactorOptions::default(),
+            |_, bytes| StreamHandlerResult::write(bytes.to_vec()),
+        )
+        .expect("bind scripted reactor")
+    }
+
+    /// An echo reactor that already holds one accepted connection.
+    fn connected_reactor() -> StreamReactor<ScriptedPlatform> {
+        let mut reactor = echo_reactor(ScriptedPlatform::default());
+        reactor
+            .register_connection(STREAM, peer())
+            .expect("register connection");
+        reactor
+    }
+
+    #[test]
+    fn an_interrupted_accept_does_not_stop_the_event_loop() {
+        let mut platform = ScriptedPlatform::default();
+        platform.polls.extend([
+            PlatformEvent::ListenerAcceptReady { listener: LISTENER },
+            PlatformEvent::StreamReadable { stream: STREAM },
+            PlatformEvent::Error {
+                resource: ResourceId::Stream(STREAM),
+                error: PlatformError::ConnectionReset,
+            },
+        ]);
+        platform
+            .accepts
+            .extend([Err(PlatformError::Interrupted), Ok(accepted())]);
+        platform.reads.push_back(Ok(b"ping"));
+        let mut reactor = echo_reactor(platform);
+        reactor.platform.stop = Some(reactor.stop_handle());
+
+        assert_eq!(reactor.serve(), Ok(()));
+        // The connection behind the interrupted call was accepted and served:
+        // its bytes were read, and it was closed only by the later reset.
+        assert!(reactor.platform.accepts.is_empty());
+        assert!(reactor.platform.reads.is_empty());
+        assert_eq!(*reactor.platform.closed.lock().unwrap(), vec![STREAM]);
+    }
+
+    #[test]
+    fn an_accept_error_other_than_interrupted_still_propagates() {
+        let mut platform = ScriptedPlatform::default();
+        platform
+            .accepts
+            .push_back(Err(PlatformError::PermissionDenied));
+        let mut reactor = echo_reactor(platform);
+
+        assert_eq!(reactor.accept_ready(), Err(PlatformError::PermissionDenied));
+    }
+
+    #[test]
+    fn an_interrupted_read_keeps_the_connection_and_delivers_the_bytes() {
+        let mut reactor = connected_reactor();
+        reactor
+            .platform
+            .reads
+            .extend([Err(PlatformError::Interrupted), Ok(&b"ping"[..])]);
+
+        reactor.read_ready(STREAM).expect("read ready");
+
+        assert!(reactor.platform.closed.lock().unwrap().is_empty());
+        assert_eq!(reactor.connections[&STREAM].pending_write, b"ping");
+    }
+
+    #[test]
+    fn an_interrupted_write_keeps_the_connection_and_sends_every_byte_once() {
+        let mut reactor = connected_reactor();
+        reactor.platform.reads.push_back(Ok(b"ping"));
+        reactor.read_ready(STREAM).expect("read ready");
+        reactor
+            .platform
+            .writes
+            .extend([Ok(2), Err(PlatformError::Interrupted), Ok(2)]);
+
+        reactor.write_ready(STREAM).expect("write ready");
+
+        assert!(reactor.platform.closed.lock().unwrap().is_empty());
+        assert!(reactor.connections[&STREAM].pending_write.is_empty());
+        assert_eq!(*reactor.platform.written.lock().unwrap(), b"ping");
+    }
+
+    #[test]
+    fn read_and_write_errors_other_than_interrupted_still_close() {
+        let mut reading = connected_reactor();
+        reading
+            .platform
+            .reads
+            .push_back(Err(PlatformError::ConnectionReset));
+        reading.read_ready(STREAM).expect("read ready");
+        assert_eq!(*reading.platform.closed.lock().unwrap(), vec![STREAM]);
+
+        let mut writing = connected_reactor();
+        writing.platform.reads.push_back(Ok(b"ping"));
+        writing.read_ready(STREAM).expect("read ready");
+        writing
+            .platform
+            .writes
+            .push_back(Err(PlatformError::BrokenPipe));
+        writing.write_ready(STREAM).expect("write ready");
+        assert_eq!(*writing.platform.closed.lock().unwrap(), vec![STREAM]);
     }
 }

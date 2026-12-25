@@ -26,7 +26,7 @@
 
 import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { fileURLToPath } from "node:url";
-import { coerceValue } from "@coding-adventures/cli-builder/src/positional-resolver.js";
+import { coerceValue } from "@coding-adventures/cli-builder/src/api.host.js";
 
 // ---------------------------------------------------------------------------
 // Test helpers
@@ -326,7 +326,9 @@ describe("coerceValue — enum type", () => {
     expect("error" in result).toBe(true);
     if ("error" in result) {
       expect(result.error.errorType).toBe("invalid_enum_value");
-      expect(result.error.message).toContain("xml");
+      // The typed value is a field, never part of the message (CWE-209).
+      expect(result.error.value).toBe("xml");
+      expect(result.error.message.includes("xml")).toBe(false);
       expect(result.error.message).toContain("json");
     }
   });
