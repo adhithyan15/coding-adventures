@@ -110,6 +110,7 @@ use vm_core::errors::VMError;
 use vm_core::value::Value;
 
 use crate::backend::{Backend, FunctionContext};
+use crate::report::RefusalReason;
 use crate::cir::{CIRInstr, CIROperand};
 
 // ---------------------------------------------------------------------------
@@ -498,20 +499,29 @@ impl Backend for GenericCirJit {
         // Callers that have an `IIRFunction` in hand should use
         // `compile_function` below so a function's parameters are bound.
         let snapshot = self.snapshot_builtins();
-        compile_to_bytecode(ir, &snapshot, self.tape_size > 0, &[])
+        compile_to_bytecode(ir, &snapshot, self.tape_size > 0, &[]).ok()
     }
 
     fn compile_function(&self, ctx: &FunctionContext<'_>, ir: &[CIRInstr]) -> Option<Vec<u8>> {
+        self.try_compile_function(ctx, ir).ok()
+    }
+
+    fn try_compile_function(
+        &self,
+        ctx: &FunctionContext<'_>,
+        ir: &[CIRInstr],
+    ) -> Result<Vec<u8>, RefusalReason> {
         // #18470: a register holds an `i64` (or a float's bits); it cannot
         // say whether that word was an integer, `#f`, nil or a symbol. A
         // function whose signature admits such values — a parameter or
         // result declared `any`, `str`, … — would drop the kind at the
         // boundary, so it stays on the interpreter tier
         // (`register_param_type`).
-        if !ctx.params.iter().all(|(_, ty)| register_param_type(ty))
-            || !register_return_type(ctx.return_type)
-        {
-            return None;
+        if let Some((_, ty)) = ctx.params.iter().find(|(_, ty)| !register_param_type(ty)) {
+            return Err(RefusalReason::UnsupportedType { hint: ty.clone() });
+        }
+        if !register_return_type(ctx.return_type) {
+            return Err(RefusalReason::UnsupportedType { hint: ctx.return_type.to_string() });
         }
         // Same as `compile`, but the function's parameters are pre-bound to
         // registers `0..params.len()` in declaration order.  At `run` time
@@ -1116,17 +1126,17 @@ fn lookup_or_alloc_var(
     name: &str,
     reg_map: &mut HashMap<String, u8>,
     next_reg: &mut u16,
-) -> Option<u8> {
+) -> Result<u8, RefusalReason> {
     if let Some(&idx) = reg_map.get(name) {
-        return Some(idx);
+        return Ok(idx);
     }
     if *next_reg >= 256 {
-        return None;
+        return Err(RefusalReason::RegisterLimit);
     }
     let idx = *next_reg as u8;
     *next_reg += 1;
     reg_map.insert(name.to_string(), idx);
-    Some(idx)
+    Ok(idx)
 }
 
 fn resolve_operand(
@@ -1134,32 +1144,35 @@ fn resolve_operand(
     reg_map: &mut HashMap<String, u8>,
     next_reg: &mut u16,
     out: &mut Vec<u8>,
-) -> Option<u8> {
+    op_name: &str,
+) -> Result<u8, RefusalReason> {
     match op {
         CIROperand::Var(name) => lookup_or_alloc_var(name, reg_map, next_reg),
         CIROperand::Int(n) => {
             if *next_reg >= 256 {
-                return None;
+                return Err(RefusalReason::RegisterLimit);
             }
             let idx = *next_reg as u8;
             *next_reg += 1;
             out.push(opcode::CONST_I64);
             out.push(idx);
             out.extend_from_slice(&n.to_le_bytes());
-            Some(idx)
+            Ok(idx)
         }
         CIROperand::Bool(b) => {
             if *next_reg >= 256 {
-                return None;
+                return Err(RefusalReason::RegisterLimit);
             }
             let idx = *next_reg as u8;
             *next_reg += 1;
             out.push(opcode::CONST_I64);
             out.push(idx);
             out.extend_from_slice(&(*b as i64).to_le_bytes());
-            Some(idx)
+            Ok(idx)
         }
-        CIROperand::Float(_) => None,
+        CIROperand::Float(_) => {
+            Err(RefusalReason::FloatRegisterMismatch { op: op_name.to_string() })
+        }
     }
 }
 
@@ -1289,7 +1302,7 @@ fn compile_to_bytecode(
     builtin_snapshot: &[(String, BuiltinFn)],
     has_linear_memory: bool,
     params: &[(String, String)],
-) -> Option<Vec<u8>> {
+) -> Result<Vec<u8>, RefusalReason> {
     let mut code: Vec<u8> = Vec::with_capacity(ir.len() * 4);
     let mut reg_map: HashMap<String, u8> = HashMap::new();
     let mut next_reg: u16 = 0;
@@ -1303,7 +1316,7 @@ fn compile_to_bytecode(
     // function uncompilable — `run` would not be able to seed it consistently.
     for (name, ty) in params {
         if reg_map.contains_key(name) {
-            return None;
+            return Err(RefusalReason::DuplicateParameter { name: name.clone() });
         }
         let reg = lookup_or_alloc_var(name, &mut reg_map, &mut next_reg)?;
         // LANG83 PR6a: an `f64` parameter is loaded as its bits by
@@ -1387,7 +1400,7 @@ fn compile_to_bytecode(
         .iter()
         .any(|(name, ty)| ty != "f64" && f64_vars.contains(name.as_str()))
     {
-        return None;
+        return Err(RefusalReason::FloatRegisterMismatch { op: "param".into() });
     }
 
     // A float operand of a PR6c op or `ret_f64`: a float register, or a
@@ -1398,38 +1411,42 @@ fn compile_to_bytecode(
     let f64_operand = |src: &CIROperand,
                        reg_map: &mut HashMap<String, u8>,
                        next_reg: &mut u16,
-                       code: &mut Vec<u8>|
-     -> Option<u8> {
+                       code: &mut Vec<u8>,
+                       op_name: &str|
+     -> Result<u8, RefusalReason> {
         match src {
             CIROperand::Var(v) if f64_vars.contains(v.as_str()) => {
                 lookup_or_alloc_var(v, reg_map, next_reg)
             }
             CIROperand::Float(x) => {
                 if *next_reg >= 256 {
-                    return None;
+                    return Err(RefusalReason::RegisterLimit);
                 }
                 let r = *next_reg as u8;
                 *next_reg += 1;
                 code.push(opcode::CONST_I64);
                 code.push(r);
                 code.extend_from_slice(&(x.to_bits() as i64).to_le_bytes());
-                Some(r)
+                Ok(r)
             }
-            _ => None,
+            _ => Err(RefusalReason::FloatRegisterMismatch { op: op_name.to_string() }),
         }
     };
 
     for instr in ir {
         if code.len() > MAX_BYTECODE_BYTES {
-            return None;
+            return Err(RefusalReason::CodeSizeLimit);
         }
         let op = instr.op.as_str();
+        // The two ways one instruction can be refused.
+        let malformed = || RefusalReason::MalformedInstruction { op: op.to_string() };
+        let float_mismatch = || RefusalReason::FloatRegisterMismatch { op: op.to_string() };
 
         // `const_f64 dest <- Float(x)` → the float's bits in an i64 register.
         if op == "const_f64" {
-            let dest = instr.dest.as_deref()?;
-            let CIROperand::Float(x) = instr.srcs.first()? else {
-                return None; // an f64 const with a non-float literal: leave it to the VM
+            let dest = instr.dest.as_deref().ok_or_else(malformed)?;
+            let CIROperand::Float(x) = instr.srcs.first().ok_or_else(malformed)? else {
+                return Err(malformed()); // an f64 const with a non-float literal
             };
             let didx = lookup_or_alloc_var(dest, &mut reg_map, &mut next_reg)?;
             code.push(opcode::CONST_I64);
@@ -1440,23 +1457,23 @@ fn compile_to_bytecode(
 
         // LANG83 PR6c: the IEEE ops and `ret_f64`, on float registers only.
         if let Some(opc) = ieee_f64_binop(op) {
-            let dest = instr.dest.as_deref()?;
-            let [a, b] = instr.srcs.as_slice() else { return None };
-            let a = f64_operand(a, &mut reg_map, &mut next_reg, &mut code)?;
-            let b = f64_operand(b, &mut reg_map, &mut next_reg, &mut code)?;
+            let dest = instr.dest.as_deref().ok_or_else(malformed)?;
+            let [a, b] = instr.srcs.as_slice() else { return Err(malformed()) };
+            let a = f64_operand(a, &mut reg_map, &mut next_reg, &mut code, op)?;
+            let b = f64_operand(b, &mut reg_map, &mut next_reg, &mut code, op)?;
             let didx = lookup_or_alloc_var(dest, &mut reg_map, &mut next_reg)?;
             code.extend_from_slice(&[opc, didx, a, b]);
             continue;
         }
         if let Some(opc) = f64_unary(op) {
-            let dest = instr.dest.as_deref()?;
+            let dest = instr.dest.as_deref().ok_or_else(malformed)?;
             // Every unary op but `f64_neg` writes an INTEGER; a name that is
             // also some float op's dest would be both, so refuse it.
             if opc != opcode::NEG_F64 && f64_vars.contains(dest) {
-                return None;
+                return Err(float_mismatch());
             }
-            let [a] = instr.srcs.as_slice() else { return None };
-            let a = f64_operand(a, &mut reg_map, &mut next_reg, &mut code)?;
+            let [a] = instr.srcs.as_slice() else { return Err(malformed()) };
+            let a = f64_operand(a, &mut reg_map, &mut next_reg, &mut code, op)?;
             let didx = lookup_or_alloc_var(dest, &mut reg_map, &mut next_reg)?;
             code.extend_from_slice(&[opc, didx, a]);
             continue;
@@ -1475,28 +1492,28 @@ fn compile_to_bytecode(
         // reading float bits as an integer, or an integer as float bits, is
         // exactly the silent miscompile the `f64_vars` rule exists to stop.
         if op == "int_to_real" {
-            let dest = instr.dest.as_deref()?;
-            let [a] = instr.srcs.as_slice() else { return None };
+            let dest = instr.dest.as_deref().ok_or_else(malformed)?;
+            let [a] = instr.srcs.as_slice() else { return Err(malformed()) };
             let a = match a {
                 CIROperand::Var(v) if !f64_vars.contains(v.as_str()) => {
                     lookup_or_alloc_var(v, &mut reg_map, &mut next_reg)?
                 }
-                CIROperand::Int(_) => resolve_operand(a, &mut reg_map, &mut next_reg, &mut code)?,
-                _ => return None,
+                CIROperand::Int(_) => resolve_operand(a, &mut reg_map, &mut next_reg, &mut code, op)?,
+                _ => return Err(float_mismatch()),
             };
             let didx = lookup_or_alloc_var(dest, &mut reg_map, &mut next_reg)?;
             code.extend_from_slice(&[opcode::I64_TO_F64, didx, a]);
             continue;
         }
         if op == "real_to_int_trunc" || op == "real_to_int_floor" {
-            let dest = instr.dest.as_deref()?;
+            let dest = instr.dest.as_deref().ok_or_else(malformed)?;
             // The result is an INTEGER; a name some float op also writes
             // would be both, so refuse it (as for `f64_signbit`).
             if f64_vars.contains(dest) {
-                return None;
+                return Err(float_mismatch());
             }
-            let [a] = instr.srcs.as_slice() else { return None };
-            let a = f64_operand(a, &mut reg_map, &mut next_reg, &mut code)?;
+            let [a] = instr.srcs.as_slice() else { return Err(malformed()) };
+            let a = f64_operand(a, &mut reg_map, &mut next_reg, &mut code, op)?;
             let didx = lookup_or_alloc_var(dest, &mut reg_map, &mut next_reg)?;
             let opc = if op == "real_to_int_trunc" {
                 opcode::F64_TO_I64_TRUNC
@@ -1507,8 +1524,8 @@ fn compile_to_bytecode(
             continue;
         }
         if op == "ret_f64" {
-            let [v] = instr.srcs.as_slice() else { return None };
-            let v = f64_operand(v, &mut reg_map, &mut next_reg, &mut code)?;
+            let [v] = instr.srcs.as_slice() else { return Err(malformed()) };
+            let v = f64_operand(v, &mut reg_map, &mut next_reg, &mut code, op)?;
             code.extend_from_slice(&[opcode::RET_F64, v]);
             continue;
         }
@@ -1517,17 +1534,18 @@ fn compile_to_bytecode(
         let touches_f64 = instr.dest.as_deref().is_some_and(|d| f64_vars.contains(d))
             || instr.srcs.iter().any(|s| s.as_var().is_some_and(|v| f64_vars.contains(v)));
         if touches_f64 {
-            return None;
+            // Only the float arms above may touch a float register.
+            return Err(float_mismatch());
         }
 
         // Const family (any integer width or bool) → CONST_I64.
         if op.starts_with("const_") {
-            let dest = instr.dest.as_deref()?;
+            let dest = instr.dest.as_deref().ok_or_else(malformed)?;
             let didx = lookup_or_alloc_var(dest, &mut reg_map, &mut next_reg)?;
-            let n = match instr.srcs.first()? {
+            let n = match instr.srcs.first().ok_or_else(malformed)? {
                 CIROperand::Int(n) => *n,
                 CIROperand::Bool(b) => *b as i64,
-                _ => return None,
+                _ => return Err(malformed()),
             };
             code.push(opcode::CONST_I64);
             code.push(didx);
@@ -1536,9 +1554,9 @@ fn compile_to_bytecode(
         }
 
         if op == "mov" {
-            let dest = instr.dest.as_deref()?;
+            let dest = instr.dest.as_deref().ok_or_else(malformed)?;
             let didx = lookup_or_alloc_var(dest, &mut reg_map, &mut next_reg)?;
-            let s = resolve_operand(instr.srcs.first()?, &mut reg_map, &mut next_reg, &mut code)?;
+            let s = resolve_operand(instr.srcs.first().ok_or_else(malformed)?, &mut reg_map, &mut next_reg, &mut code, op)?;
             code.push(opcode::MOV);
             code.push(didx);
             code.push(s);
@@ -1560,12 +1578,12 @@ fn compile_to_bytecode(
             };
             // Refuse float arithmetic — we carry everything as i64.
             if op.ends_with("_f32") || op.ends_with("_f64") {
-                return None;
+                return Err(RefusalReason::UnsupportedOp { op: op.to_string() });
             }
-            let dest = instr.dest.as_deref()?;
+            let dest = instr.dest.as_deref().ok_or_else(malformed)?;
             let didx = lookup_or_alloc_var(dest, &mut reg_map, &mut next_reg)?;
-            let a = resolve_operand(instr.srcs.first()?, &mut reg_map, &mut next_reg, &mut code)?;
-            let b = resolve_operand(instr.srcs.get(1)?, &mut reg_map, &mut next_reg, &mut code)?;
+            let a = resolve_operand(instr.srcs.first().ok_or_else(malformed)?, &mut reg_map, &mut next_reg, &mut code, op)?;
+            let b = resolve_operand(instr.srcs.get(1).ok_or_else(malformed)?, &mut reg_map, &mut next_reg, &mut code, op)?;
             code.push(bin_opc);
             code.push(didx);
             code.push(a);
@@ -1579,10 +1597,10 @@ fn compile_to_bytecode(
         // are deliberately type-first so the `div_` prefix arm above can
         // never claim them.
         if op == "i64_div_floor" || op == "i64_mod_floor" {
-            let dest = instr.dest.as_deref()?;
+            let dest = instr.dest.as_deref().ok_or_else(malformed)?;
             let didx = lookup_or_alloc_var(dest, &mut reg_map, &mut next_reg)?;
-            let a = resolve_operand(instr.srcs.first()?, &mut reg_map, &mut next_reg, &mut code)?;
-            let b = resolve_operand(instr.srcs.get(1)?, &mut reg_map, &mut next_reg, &mut code)?;
+            let a = resolve_operand(instr.srcs.first().ok_or_else(malformed)?, &mut reg_map, &mut next_reg, &mut code, op)?;
+            let b = resolve_operand(instr.srcs.get(1).ok_or_else(malformed)?, &mut reg_map, &mut next_reg, &mut code, op)?;
             code.push(if op == "i64_div_floor" { opcode::DIV_FLOOR_I64 } else { opcode::MOD_FLOOR_I64 });
             code.push(didx);
             code.push(a);
@@ -1600,17 +1618,17 @@ fn compile_to_bytecode(
             "i64_mul_ovf" => Some(opcode::MUL_OVF_I64),
             _ => None,
         } {
-            let dest = instr.dest.as_deref()?;
+            let dest = instr.dest.as_deref().ok_or_else(malformed)?;
             let didx = lookup_or_alloc_var(dest, &mut reg_map, &mut next_reg)?;
-            let a = resolve_operand(instr.srcs.first()?, &mut reg_map, &mut next_reg, &mut code)?;
-            let b = resolve_operand(instr.srcs.get(1)?, &mut reg_map, &mut next_reg, &mut code)?;
+            let a = resolve_operand(instr.srcs.first().ok_or_else(malformed)?, &mut reg_map, &mut next_reg, &mut code, op)?;
+            let b = resolve_operand(instr.srcs.get(1).ok_or_else(malformed)?, &mut reg_map, &mut next_reg, &mut code, op)?;
             code.extend_from_slice(&[opc, didx, a, b]);
             continue;
         }
         if op == "i64_neg_ovf" {
-            let dest = instr.dest.as_deref()?;
+            let dest = instr.dest.as_deref().ok_or_else(malformed)?;
             let didx = lookup_or_alloc_var(dest, &mut reg_map, &mut next_reg)?;
-            let a = resolve_operand(instr.srcs.first()?, &mut reg_map, &mut next_reg, &mut code)?;
+            let a = resolve_operand(instr.srcs.first().ok_or_else(malformed)?, &mut reg_map, &mut next_reg, &mut code, op)?;
             code.extend_from_slice(&[opcode::NEG_OVF_I64, didx, a]);
             continue;
         }
@@ -1619,8 +1637,8 @@ fn compile_to_bytecode(
         // to a CIR `Var`) must be in the closed table; anything else is
         // malformed IR and refuses compilation.
         if op == "trap" {
-            let kind = instr.srcs.first()?.as_var()?;
-            let id = interpreter_ir::exception_kind::trap_kind_id(kind)?;
+            let kind = instr.srcs.first().and_then(CIROperand::as_var).ok_or_else(malformed)?;
+            let id = interpreter_ir::exception_kind::trap_kind_id(kind).ok_or_else(malformed)?;
             code.push(opcode::TRAP);
             code.extend_from_slice(&id.to_le_bytes());
             continue;
@@ -1628,11 +1646,11 @@ fn compile_to_bytecode(
 
         if op.starts_with("neg_") {
             if op.ends_with("_f32") || op.ends_with("_f64") {
-                return None;
+                return Err(RefusalReason::UnsupportedOp { op: op.to_string() });
             }
-            let dest = instr.dest.as_deref()?;
+            let dest = instr.dest.as_deref().ok_or_else(malformed)?;
             let didx = lookup_or_alloc_var(dest, &mut reg_map, &mut next_reg)?;
-            let s = resolve_operand(instr.srcs.first()?, &mut reg_map, &mut next_reg, &mut code)?;
+            let s = resolve_operand(instr.srcs.first().ok_or_else(malformed)?, &mut reg_map, &mut next_reg, &mut code, op)?;
             code.push(opcode::NEG_I64);
             code.push(didx);
             code.push(s);
@@ -1642,10 +1660,10 @@ fn compile_to_bytecode(
 
         // Comparisons — accept any integer-width or bool suffix.
         if let Some(cmp_op) = parse_cmp_op(op) {
-            let dest = instr.dest.as_deref()?;
+            let dest = instr.dest.as_deref().ok_or_else(malformed)?;
             let didx = lookup_or_alloc_var(dest, &mut reg_map, &mut next_reg)?;
-            let a = resolve_operand(instr.srcs.first()?, &mut reg_map, &mut next_reg, &mut code)?;
-            let b = resolve_operand(instr.srcs.get(1)?, &mut reg_map, &mut next_reg, &mut code)?;
+            let a = resolve_operand(instr.srcs.first().ok_or_else(malformed)?, &mut reg_map, &mut next_reg, &mut code, op)?;
+            let b = resolve_operand(instr.srcs.get(1).ok_or_else(malformed)?, &mut reg_map, &mut next_reg, &mut code, op)?;
             code.push(cmp_op);
             code.push(didx);
             code.push(a);
@@ -1654,13 +1672,13 @@ fn compile_to_bytecode(
         }
 
         if op == "label" {
-            let name = instr.srcs.first()?.as_var()?.to_string();
+            let name = instr.srcs.first().and_then(CIROperand::as_var).ok_or_else(malformed)?.to_string();
             label_pos.insert(name, code.len());
             continue;
         }
 
         if op == "jmp" {
-            let target = instr.srcs.first()?.as_var()?.to_string();
+            let target = instr.srcs.first().and_then(CIROperand::as_var).ok_or_else(malformed)?.to_string();
             code.push(opcode::JMP);
             let placeholder = code.len();
             code.extend_from_slice(&[0u8, 0u8]);
@@ -1670,9 +1688,9 @@ fn compile_to_bytecode(
 
         if op == "jmp_if_true" || op == "jmp_if_false" {
             let cond = resolve_operand(
-                instr.srcs.first()?, &mut reg_map, &mut next_reg, &mut code,
+                instr.srcs.first().ok_or_else(malformed)?, &mut reg_map, &mut next_reg, &mut code, op
             )?;
-            let target = instr.srcs.get(1)?.as_var()?.to_string();
+            let target = instr.srcs.get(1).and_then(CIROperand::as_var).ok_or_else(malformed)?.to_string();
             code.push(if op == "jmp_if_true" {
                 opcode::JMP_IF_TRUE
             } else {
@@ -1688,12 +1706,12 @@ fn compile_to_bytecode(
         // load_mem / store_mem — only valid when a tape is configured.
         if op == "load_mem" {
             if !has_linear_memory {
-                return None;
+                return Err(RefusalReason::NoLinearMemory { op: op.to_string() });
             }
-            let dest = instr.dest.as_deref()?;
+            let dest = instr.dest.as_deref().ok_or_else(malformed)?;
             let didx = lookup_or_alloc_var(dest, &mut reg_map, &mut next_reg)?;
             let addr = resolve_operand(
-                instr.srcs.first()?, &mut reg_map, &mut next_reg, &mut code,
+                instr.srcs.first().ok_or_else(malformed)?, &mut reg_map, &mut next_reg, &mut code, op
             )?;
             code.push(opcode::LOAD_MEM);
             code.push(didx);
@@ -1702,13 +1720,13 @@ fn compile_to_bytecode(
         }
         if op == "store_mem" {
             if !has_linear_memory {
-                return None;
+                return Err(RefusalReason::NoLinearMemory { op: op.to_string() });
             }
             let addr = resolve_operand(
-                instr.srcs.first()?, &mut reg_map, &mut next_reg, &mut code,
+                instr.srcs.first().ok_or_else(malformed)?, &mut reg_map, &mut next_reg, &mut code, op
             )?;
             let v = resolve_operand(
-                instr.srcs.get(1)?, &mut reg_map, &mut next_reg, &mut code,
+                instr.srcs.get(1).ok_or_else(malformed)?, &mut reg_map, &mut next_reg, &mut code, op
             )?;
             code.push(opcode::STORE_MEM);
             code.push(addr);
@@ -1717,13 +1735,13 @@ fn compile_to_bytecode(
         }
 
         if op == "call_builtin" {
-            let name = instr.srcs.first()?.as_var()?.to_string();
+            let name = instr.srcs.first().and_then(CIROperand::as_var).ok_or_else(malformed)?.to_string();
             // Look up the builtin in the snapshot to ensure it's
             // registered.  If not, refuse to compile so the interpreter
             // path can handle it.
             let registered = builtin_snapshot.iter().any(|(n, _)| n == &name);
             if !registered {
-                return None;
+                return Err(RefusalReason::UnregisteredBuiltin { name });
             }
             // Assign a local index for this name.
             let idx = if let Some(&i) = used_builtins.get(&name) {
@@ -1741,7 +1759,7 @@ fn compile_to_bytecode(
             let mut arg_regs: Vec<u8> = Vec::with_capacity(instr.srcs.len().saturating_sub(1));
             let mut arg_kinds: Vec<u8> = Vec::with_capacity(arg_regs.capacity());
             for arg in instr.srcs.iter().skip(1) {
-                let r = resolve_operand(arg, &mut reg_map, &mut next_reg, &mut code)?;
+                let r = resolve_operand(arg, &mut reg_map, &mut next_reg, &mut code, op)?;
                 arg_regs.push(r);
                 let is_bool = match arg {
                     CIROperand::Bool(_) => true,
@@ -1755,7 +1773,7 @@ fn compile_to_bytecode(
                 None => 0xFFu8,
             };
             if arg_regs.len() > 255 {
-                return None;
+                return Err(RefusalReason::RegisterLimit);
             }
             if arg_kinds.contains(&ARG_BOOL) {
                 code.push(opcode::CALL_BUILTIN_KINDS);
@@ -1784,10 +1802,10 @@ fn compile_to_bytecode(
         }
         if op.starts_with("ret_") {
             if op.ends_with("_f32") || op.ends_with("_f64") {
-                return None;
+                return Err(RefusalReason::UnsupportedOp { op: op.to_string() });
             }
             let v = resolve_operand(
-                instr.srcs.first()?, &mut reg_map, &mut next_reg, &mut code,
+                instr.srcs.first().ok_or_else(malformed)?, &mut reg_map, &mut next_reg, &mut code, op
             )?;
             code.push(if op == "ret_bool" {
                 opcode::RET_BOOL
@@ -1799,17 +1817,19 @@ fn compile_to_bytecode(
         }
 
         // Unknown opcode — refuse.
-        return None;
+        return Err(RefusalReason::UnsupportedOp { op: op.to_string() });
     }
 
     // Patch label fixups.
     for (placeholder, target) in fixups {
-        let target_pos = label_pos.get(&target)?;
+        let Some(target_pos) = label_pos.get(&target) else {
+            return Err(RefusalReason::UndefinedLabel { label: target });
+        };
         let from = (placeholder + 2) as isize;
         let to = *target_pos as isize;
         let off = to - from;
         if !(i16::MIN as isize..=i16::MAX as isize).contains(&off) {
-            return None;
+            return Err(RefusalReason::BranchOutOfRange { label: target });
         }
         let off16 = (off as i16).to_le_bytes();
         code[placeholder] = off16[0];
@@ -1825,7 +1845,7 @@ fn compile_to_bytecode(
     }
     out.extend_from_slice(&code);
 
-    Some(out)
+    Ok(out)
 }
 
 /// Parse a `cmp_*_*` mnemonic into its opcode, accepting any integer

@@ -61,6 +61,7 @@ deopting function wastes CPU without improving throughput.
 | `optimizer` | `CIROptimizer` — constant folding + dead-code elimination |
 | `specialise` | `specialise()` — IIRFunction → Vec\<CIRInstr\> |
 | `cache` | `JITCache`, `JITCacheEntry` |
+| `report` | `JitReport`, `ExecutionTier`, `RefusalReason` — did the JIT run? |
 | `core` | `JITCore` — the top-level API |
 
 ## Quick start
@@ -90,11 +91,34 @@ module.add_or_replace(fn_);
 let mut vm = VMCore::new();
 let mut jit = JITCore::new(&mut vm, Box::new(NullBackend));
 
-// 3. Execute with JIT — Phase 1 compiles eagerly, Phase 2 interprets,
-//    Phase 3 promotes hot functions.
+// 3. Execute with JIT — Phase 1 compiles eagerly, Phase 2 runs the entry
+//    (compiled if it compiled, else interpreted), Phase 3 promotes hot
+//    functions.
 let result = jit.execute_with_jit(&mut vm, &mut module, "add", &[]);
 assert!(jit.is_compiled("add"));
 ```
+
+## Did the JIT actually run?
+
+The program's output is the same on either tier, so ask the engine:
+
+```rust
+let report = jit.report();
+let main = report.function("main").unwrap();
+println!("{} compiled / {} interpreted, refused because {:?}",
+         main.compiled_entries, main.interpreted_entries, main.refusal);
+assert_eq!(report.tier(), jit_core::ExecutionTier::Compiled);
+```
+
+For each function the report gives compiled or not, compiled and interpreted
+entries, deopts, invalidation, compile time and a typed `RefusalReason`
+(`UnsupportedOp`, `UnsupportedType`, `UnregisteredBuiltin`, `NotPromoted`, …).
+It is engine-private: no program can read it (LANG108 §16.3). A backend says
+why it refused by overriding `Backend::try_compile_function`; otherwise the
+reason is `BackendDeclined`.
+
+A function containing `label` or `jmp` infers as `PartiallyTyped`, so unless
+its front end marks it `FullyTyped` it is compiled only once hot.
 
 ## Implementing a backend
 

@@ -274,6 +274,20 @@ def _promote_hot_functions(self) -> None:
 This is identical in structure to `TetradJIT._promote_hot_functions()` (TET05),
 generalised to use `IIRFunction.type_status` instead of Tetrad-specific enums.
 
+### Rust: the compiled entry, and the engine report (#22950)
+
+The Rust `jit-core` differs from the sketch above in two ways.
+
+- **The entry runs compiled.** JIT handlers fire on `call`, and nothing calls
+  the entry, so `execute_with_jit` hands a compiled entry to the backend
+  itself. It first runs the interpreter's load-time module checks, so a module
+  the interpreter refuses is refused either way. Cached code is dropped when a
+  function of the same name has changed.
+- **Diagnostics.** `JITCore::report()` gives, per function: compiled,
+  compiled and interpreted entries, deopts, invalidation, compile time and a
+  typed refusal reason. It is engine-private (LANG108 §16.3); no program can
+  read it.
+
 ---
 
 ## Public API
