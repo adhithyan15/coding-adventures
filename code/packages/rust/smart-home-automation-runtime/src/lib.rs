@@ -1,18 +1,29 @@
-//! Deterministic automation planning and execution for the smart-home runtime.
-
 #![forbid(unsafe_code)]
 
 use serde::{Deserialize, Serialize};
 use smart_home_core::{
-    AgentId, CommandResult, CommandType, DeviceEvent, DeviceEventType, EntityId, SceneId, Value,
+    AgentId, CommandResult, CommandStatus, CommandType, DeviceEvent, DeviceEventType, EntityId,
+    SceneId, Value,
 };
-use smart_home_runtime::{RuntimeCommandToolRequest, SmartHomeRuntime};
+use smart_home_runtime::{
+    CommandDispatcher, NoCommandDispatcher, RuntimeCommandToolRequest, SmartHomeRuntime,
+};
 use smart_home_runtime_store::DurableAutomationDefinition;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::sync::Arc;
 
 const SNAPSHOT_SCHEMA_VERSION: u32 = 1;
 const MAX_AUDIT_RECORDS: usize = 1_000;
+
+/// Audit message of a run whose commands could not all be sent.
+///
+/// Such a run is recorded as [`AutomationAuditOutcome::Failed`] instead of
+/// under a new variant, because audit records are persisted and an older
+/// binary must still be able to restore them. This text is what tells it apart
+/// from other failures, so it is stable.
+pub const NOT_DISPATCHED_MESSAGE: &str = "not dispatched: no smart-home integration can send one \
+     or more of this automation's commands, so their device state is unchanged";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AutomationDefinition {
@@ -157,11 +168,22 @@ pub struct AutomationRuntimeSnapshot {
     pub audit_records: Vec<AutomationAuditRecord>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct SmartHomeAutomationRuntime {
     definitions: BTreeMap<String, AutomationDefinition>,
     completed_trigger_keys: BTreeSet<String>,
     audit_records: Vec<AutomationAuditRecord>,
+    /// Composition, not data: never persisted and never compared.
+    dispatcher: Arc<dyn CommandDispatcher>,
+}
+
+/// Two runtimes are equal when they hold the same automations and history.
+impl PartialEq for SmartHomeAutomationRuntime {
+    fn eq(&self, other: &Self) -> bool {
+        self.definitions == other.definitions
+            && self.completed_trigger_keys == other.completed_trigger_keys
+            && self.audit_records == other.audit_records
+    }
 }
 
 impl Default for SmartHomeAutomationRuntime {
@@ -176,7 +198,24 @@ impl SmartHomeAutomationRuntime {
             definitions: BTreeMap::new(),
             completed_trigger_keys: BTreeSet::new(),
             audit_records: Vec::new(),
+            dispatcher: Arc::new(NoCommandDispatcher),
         }
+    }
+
+    /// Say which commands the application will really send. Without this,
+    /// executed automations are recorded as not dispatched.
+    ///
+    /// A dispatcher is not part of any snapshot, so apply it again after
+    /// [`SmartHomeAutomationRuntime::restore`].
+    pub fn with_command_dispatcher(mut self, dispatcher: Arc<dyn CommandDispatcher>) -> Self {
+        self.set_command_dispatcher(dispatcher);
+        self
+    }
+
+    /// [`Self::with_command_dispatcher`] for a runtime that is already shared,
+    /// for example behind the controller's mutex.
+    pub fn set_command_dispatcher(&mut self, dispatcher: Arc<dyn CommandDispatcher>) {
+        self.dispatcher = dispatcher;
     }
 
     pub fn restore(
@@ -363,7 +402,12 @@ impl SmartHomeAutomationRuntime {
                 if let Some(timeout_ms) = command.timeout_ms {
                     request = request.with_timeout_ms(timeout_ms);
                 }
-                match runtime.execute_command_tool(principal_id.clone(), request, now_ms) {
+                match runtime.execute_command_tool_with(
+                    self.dispatcher.as_ref(),
+                    principal_id.clone(),
+                    request,
+                    now_ms,
+                ) {
                     Ok(result) => command_results.push(result),
                     Err(error) => {
                         failure = Some(error.to_string());
@@ -373,6 +417,13 @@ impl SmartHomeAutomationRuntime {
             }
             if failure.is_some() {
                 *runtime = previous_runtime;
+            } else if command_results
+                .iter()
+                .any(|result| result.status == CommandStatus::NotDispatched)
+            {
+                // Not an error: the attempt stays on record, so no rollback.
+                // But nothing may read this run as having happened.
+                failure = Some(NOT_DISPATCHED_MESSAGE.to_string());
             }
             let outcome = if failure.is_some() {
                 AutomationAuditOutcome::Failed
@@ -654,10 +705,11 @@ impl std::error::Error for AutomationError {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use smart_home_core::DeviceCommand;
     use smart_home_core::{
-        Bridge, BridgeId, BridgeTransport, Capability, CapabilityGrant, CapabilityGrantId, Device,
-        DeviceId, Entity, EntityKind, EventId, Health, IntegrationId, PrivilegeTier, Scene,
-        SceneAction, SceneScope, StateConfidence, StateSnapshot, StateSource,
+        Bridge, BridgeId, BridgeTransport, Capability, CapabilityGrant, CapabilityGrantId,
+        CommandStatus, Device, DeviceId, Entity, EntityKind, EventId, Health, IntegrationId,
+        PrivilegeTier, Scene, SceneAction, SceneScope, StateConfidence, StateSnapshot, StateSource,
     };
 
     fn fixture() -> (SmartHomeRuntime, AgentId) {
@@ -741,6 +793,16 @@ mod tests {
         (runtime, principal)
     }
 
+    /// An application whose integrations reach only the listed entities.
+    #[derive(Debug)]
+    struct Dispatches(&'static [&'static str]);
+
+    impl CommandDispatcher for Dispatches {
+        fn can_dispatch(&self, command: &DeviceCommand) -> bool {
+            self.0.contains(&command.entity_id.as_str())
+        }
+    }
+
     fn schedule_definition() -> AutomationDefinition {
         AutomationDefinition {
             automation_id: "night-mode".to_string(),
@@ -795,7 +857,8 @@ mod tests {
     #[test]
     fn schedule_executes_once_and_snapshot_restores_idempotency_and_audit() {
         let (mut runtime, principal) = fixture();
-        let mut automations = SmartHomeAutomationRuntime::new();
+        let mut automations = SmartHomeAutomationRuntime::new()
+            .with_command_dispatcher(Arc::new(Dispatches(&["light-kitchen", "light-hall"])));
         automations
             .upsert_definition(schedule_definition())
             .unwrap();
@@ -834,6 +897,102 @@ mod tests {
         let restored = SmartHomeAutomationRuntime::from_snapshot(automations.snapshot()).unwrap();
         assert_eq!(restored.audit_records().len(), 1);
         assert_eq!(restored.completed_trigger_keys.len(), 1);
+    }
+
+    /// With no dispatcher composed nothing reaches a device, so the run is
+    /// not `Executed` and the commanded value is not device state.
+    #[test]
+    fn execution_without_a_dispatcher_fails_and_leaves_state_alone() {
+        let (mut runtime, principal) = fixture();
+        let mut automations = SmartHomeAutomationRuntime::new();
+        automations
+            .upsert_definition(schedule_definition())
+            .unwrap();
+
+        let report = automations
+            .evaluate(
+                &mut runtime,
+                principal.clone(),
+                AutomationTriggerInput::Schedule,
+                false,
+                1_600,
+            )
+            .unwrap();
+
+        let record = &report.records[0];
+        assert_eq!(record.outcome, AutomationAuditOutcome::Failed);
+        assert_eq!(report.executed_automation_count(), 0);
+        assert_eq!(record.command_results.len(), 2);
+        assert!(record
+            .command_results
+            .iter()
+            .all(|result| result.status == CommandStatus::NotDispatched));
+        assert!(record
+            .message
+            .as_deref()
+            .is_some_and(|message| message.starts_with("not dispatched:")));
+        assert_eq!(
+            runtime
+                .registry()
+                .state(&EntityId::trusted("light-kitchen"))
+                .unwrap()
+                .value,
+            Value::Bool(true)
+        );
+        assert!(runtime
+            .registry()
+            .state(&EntityId::trusted("light-hall"))
+            .is_none());
+
+        // The trigger is consumed: the next evaluation does not retry it.
+        let repeated = automations
+            .evaluate(
+                &mut runtime,
+                principal,
+                AutomationTriggerInput::Schedule,
+                false,
+                1_700,
+            )
+            .unwrap();
+        assert!(repeated.records.is_empty());
+    }
+
+    #[test]
+    fn a_partly_dispatched_run_is_failed_and_keeps_what_was_sent() {
+        let (mut runtime, principal) = fixture();
+        let mut automations = SmartHomeAutomationRuntime::new()
+            .with_command_dispatcher(Arc::new(Dispatches(&["light-kitchen"])));
+        automations
+            .upsert_definition(schedule_definition())
+            .unwrap();
+
+        let report = automations
+            .evaluate(
+                &mut runtime,
+                principal,
+                AutomationTriggerInput::Schedule,
+                false,
+                1_600,
+            )
+            .unwrap();
+
+        let record = &report.records[0];
+        assert_eq!(record.outcome, AutomationAuditOutcome::Failed);
+        assert_eq!(record.message.as_deref(), Some(NOT_DISPATCHED_MESSAGE));
+        assert_eq!(
+            record
+                .command_results
+                .iter()
+                .map(|result| result.status)
+                .collect::<Vec<_>>(),
+            vec![CommandStatus::Accepted, CommandStatus::NotDispatched]
+        );
+        // The sent command keeps its optimistic state: no rollback.
+        assert_eq!(runtime.optimistic_state_count(), 1);
+        assert!(runtime
+            .registry()
+            .state(&EntityId::trusted("light-hall"))
+            .is_none());
     }
 
     #[test]

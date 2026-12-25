@@ -1,5 +1,3 @@
-//! Deterministic smart-home runtime coordinator.
-//!
 //! This crate is the first runtime slice above the normalized D23 model. It is
 //! intentionally synchronous: actors, transports, and protocol workers can wrap
 //! it later, while command validation, event routing, state confidence, and
@@ -88,6 +86,10 @@ pub enum RuntimeError {
         capability_id: CapabilityId,
     },
     UnsupportedDesiredState {
+        entity_id: EntityId,
+        capability_id: CapabilityId,
+    },
+    DuplicateDesiredCapability {
         entity_id: EntityId,
         capability_id: CapabilityId,
     },
@@ -185,6 +187,13 @@ impl fmt::Display for RuntimeError {
             } => write!(
                 f,
                 "entity {entity_id} desired state for capability {capability_id} cannot be mapped to a command"
+            ),
+            Self::DuplicateDesiredCapability {
+                entity_id,
+                capability_id,
+            } => write!(
+                f,
+                "entity {entity_id} desired state names capability {capability_id} more than once"
             ),
             Self::UnauthorizedCommand {
                 command_id,
@@ -4392,6 +4401,53 @@ struct ValidatedRetainedIdentityMigration {
     entities: BTreeMap<EntityId, Entity>,
 }
 
+/// The question every command path without its own integration must ask:
+/// "will anything actually send this?"
+///
+/// The runtime owns no transport. `Accepted` is only true when somebody else
+/// will put the command on the wire, and only the application that assembles
+/// the program knows whether such a somebody exists. So it says so, by
+/// injecting one of these. The question is per command, which keeps a partial
+/// composition honest:
+///
+/// ```text
+/// command --> can_dispatch? --yes--> optimistic state, Accepted
+///                           \--no---> state untouched, NotDispatched
+/// ```
+///
+/// Answering `true` is a promise that the implementor delivers the command.
+/// With nothing injected the answer is [`NoCommandDispatcher`]'s: no.
+pub trait CommandDispatcher: fmt::Debug + Send + Sync {
+    /// Whether the composer will send this command to its device.
+    fn can_dispatch(&self, command: &DeviceCommand) -> bool;
+}
+
+/// The default composition: no integration, so nothing can be sent.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct NoCommandDispatcher;
+
+impl CommandDispatcher for NoCommandDispatcher {
+    fn can_dispatch(&self, _command: &DeviceCommand) -> bool {
+        false
+    }
+}
+
+/// A `not_dispatched` outcome already on record for one desired value.
+///
+/// Reconciliation runs on every supervision tick, and an undispatchable target
+/// stays unmet forever. Remembering what was recorded lets later ticks report
+/// the same outcome without publishing it again. The memory lasts until the
+/// desired value or the bridge changes, the target is met or cleared, or a
+/// dispatcher starts accepting the command.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UndispatchedDesiredState {
+    pub entity_id: EntityId,
+    pub capability_id: CapabilityId,
+    pub desired_value: Value,
+    pub command: DeviceCommand,
+    pub result: CommandResult,
+}
+
 #[derive(Debug, Clone)]
 pub struct SmartHomeRuntime {
     registry: InMemorySmartHomeRegistry,
@@ -4402,6 +4458,7 @@ pub struct SmartHomeRuntime {
     pairing_sessions: BTreeMap<RuntimePairingSessionId, RuntimePairingSession>,
     optimistic_states: BTreeMap<EntityId, StateSnapshot>,
     desired_states: BTreeMap<EntityId, DesiredEntityState>,
+    undispatched_desired_states: BTreeMap<(EntityId, CapabilityId), UndispatchedDesiredState>,
 }
 
 /// Durable, transport-neutral runtime state.
@@ -4423,6 +4480,10 @@ pub struct RuntimeDurableSnapshot {
     pub pairing_sessions: Vec<RuntimePairingSession>,
     pub optimistic_states: Vec<StateSnapshot>,
     pub desired_states: Vec<DesiredEntityState>,
+    /// Retained so that a restart does not record the same undispatched
+    /// target a second time. Absent in older snapshots.
+    #[serde(default)]
+    pub undispatched_desired_states: Vec<UndispatchedDesiredState>,
     #[serde(default)]
     pub discovery_records: Vec<DiscoveryRecord>,
     #[serde(default)]
@@ -4440,6 +4501,7 @@ impl SmartHomeRuntime {
             pairing_sessions: BTreeMap::new(),
             optimistic_states: BTreeMap::new(),
             desired_states: BTreeMap::new(),
+            undispatched_desired_states: BTreeMap::new(),
         }
     }
 
@@ -4465,6 +4527,11 @@ impl SmartHomeRuntime {
             pairing_sessions: self.pairing_sessions.values().cloned().collect(),
             optimistic_states: self.optimistic_states.values().cloned().collect(),
             desired_states: self.desired_states.values().cloned().collect(),
+            undispatched_desired_states: self
+                .undispatched_desired_states
+                .values()
+                .cloned()
+                .collect(),
             discovery_records: self.discovery.records().cloned().collect(),
             discovery_workers: self.discovery_scheduler.workers.values().cloned().collect(),
         }
@@ -4732,6 +4799,7 @@ impl SmartHomeRuntime {
             pairing_sessions,
             optimistic_states,
             desired_states,
+            undispatched_desired_states,
             discovery_records,
             discovery_workers,
         } = snapshot;
@@ -4776,6 +4844,12 @@ impl SmartHomeRuntime {
         }
         for desired_state in desired_states {
             runtime.upsert_desired_state(desired_state)?;
+        }
+        for record in undispatched_desired_states {
+            runtime.undispatched_desired_states.insert(
+                (record.entity_id.clone(), record.capability_id.clone()),
+                record,
+            );
         }
         for record in discovery_records {
             runtime.discovery.record(record);
@@ -5250,6 +5324,9 @@ impl SmartHomeRuntime {
     }
 
     pub fn remove_desired_state(&mut self, entity_id: &EntityId) -> Option<DesiredEntityState> {
+        // Clearing a target ends its history: setting it again is a new one.
+        self.undispatched_desired_states
+            .retain(|(recorded, _), _| recorded != entity_id);
         self.desired_states.remove(entity_id)
     }
 
@@ -5764,6 +5841,20 @@ impl SmartHomeRuntime {
         }
 
         let desired_state = request.desired_state;
+        // Refused here, where new targets enter, and not in
+        // `validate_desired_state`: that also runs on restore, and a snapshot
+        // already holding duplicates must still load.
+        let mut named = BTreeSet::new();
+        if let Some(repeated) = desired_state
+            .desired
+            .iter()
+            .find(|delta| !named.insert(&delta.capability_id))
+        {
+            return Err(RuntimeError::DuplicateDesiredCapability {
+                entity_id: desired_state.entity_id.clone(),
+                capability_id: repeated.capability_id.clone(),
+            });
+        }
         let previous = self.upsert_desired_state(desired_state.clone())?;
         Ok(RuntimeSetDesiredStateToolOutput {
             desired_state,
@@ -6429,6 +6520,32 @@ impl SmartHomeRuntime {
         now_ms: u64,
     ) -> Result<CommandResult, RuntimeError> {
         let command = self.authorize_command_tool(principal_id, request, now_ms)?;
+        self.record_undispatched_command(command)
+    }
+
+    /// [`SmartHomeRuntime::execute_command_tool`] for a caller that may or may
+    /// not be able to send: the dispatcher decides, per command, between
+    /// accepting it and recording it as not dispatched.
+    pub fn execute_command_tool_with(
+        &mut self,
+        dispatcher: &dyn CommandDispatcher,
+        principal_id: AgentId,
+        request: RuntimeCommandToolRequest,
+        now_ms: u64,
+    ) -> Result<CommandResult, RuntimeError> {
+        let command = self.authorize_command_tool(principal_id, request, now_ms)?;
+        if dispatcher.can_dispatch(&command) {
+            self.submit_command(command, now_ms)
+        } else {
+            self.record_undispatched_command(command)
+        }
+    }
+
+    /// Publish a `NotDispatched` result and leave the state cache alone.
+    fn record_undispatched_command(
+        &mut self,
+        command: DeviceCommand,
+    ) -> Result<CommandResult, RuntimeError> {
         let bridge_id = self.command_bridge_id(&command)?;
         let result = CommandResult {
             command_id: command.command_id,
@@ -6538,8 +6655,23 @@ impl SmartHomeRuntime {
         Ok(stale_ids)
     }
 
+    /// Reconcile with no dispatcher composed: every unmet target is reported
+    /// as `NotDispatched`, and no state is written.
     pub fn reconcile_desired_states(
         &mut self,
+        now_ms: u64,
+    ) -> Result<Vec<DesiredStateAction>, RuntimeError> {
+        self.reconcile_desired_states_with(&NoCommandDispatcher, now_ms)
+    }
+
+    /// Issue a command for every unmet target that `dispatcher` can send.
+    ///
+    /// A target it cannot send appears in the returned actions on every call,
+    /// because it is still unmet, but its drift event and result are published
+    /// only the first time (see [`UndispatchedDesiredState`]).
+    pub fn reconcile_desired_states_with(
+        &mut self,
+        dispatcher: &dyn CommandDispatcher,
         now_ms: u64,
     ) -> Result<Vec<DesiredStateAction>, RuntimeError> {
         let mut planned_commands = Vec::new();
@@ -6558,7 +6690,7 @@ impl SmartHomeRuntime {
                 .ok_or_else(|| RuntimeError::UnknownDevice(entity.device_id.clone()))?;
             let snapshot = self.registry.state(&desired_state.entity_id).cloned();
 
-            for desired in &desired_state.desired {
+            for desired in effective_deltas(desired_state) {
                 let Some(reason) = desired_state_reason(snapshot.as_ref(), desired, now_ms) else {
                     continue;
                 };
@@ -6573,14 +6705,43 @@ impl SmartHomeRuntime {
                     device.bridge_id.clone(),
                     desired_state.entity_id.clone(),
                     desired.capability_id.clone(),
+                    desired.value.clone(),
                     reason,
                     command,
                 ));
             }
         }
 
+        // Forget targets that are no longer unmet, so that a later drift from
+        // one is a new episode and is recorded again.
+        let unmet: BTreeSet<_> = planned_commands
+            .iter()
+            .map(|(_, entity_id, capability_id, ..)| (entity_id.clone(), capability_id.clone()))
+            .collect();
+        self.undispatched_desired_states
+            .retain(|key, _| unmet.contains(key));
+
         let mut actions = Vec::with_capacity(planned_commands.len());
-        for (bridge_id, entity_id, capability_id, reason, command) in planned_commands {
+        for (bridge_id, entity_id, capability_id, desired_value, reason, command) in
+            planned_commands
+        {
+            let key = (entity_id.clone(), capability_id.clone());
+            let can_dispatch = dispatcher.can_dispatch(&command);
+            if !can_dispatch {
+                let recorded = self.undispatched_desired_states.get(&key).filter(|record| {
+                    record.desired_value == desired_value && record.result.bridge_id == bridge_id
+                });
+                if let Some(record) = recorded {
+                    actions.push(DesiredStateAction::CommandIssued {
+                        entity_id,
+                        capability_id,
+                        reason,
+                        command: record.command.clone(),
+                        result: record.result.clone(),
+                    });
+                    continue;
+                }
+            }
             self.event_bus.publish(RuntimeEvent::DesiredStateDrift {
                 bridge_id,
                 entity_id: entity_id.clone(),
@@ -6588,7 +6749,23 @@ impl SmartHomeRuntime {
                 reason,
                 detected_at_ms: now_ms,
             });
-            let result = self.submit_command(command.clone(), now_ms)?;
+            let result = if can_dispatch {
+                self.undispatched_desired_states.remove(&key);
+                self.submit_command(command.clone(), now_ms)?
+            } else {
+                let result = self.record_undispatched_command(command.clone())?;
+                self.undispatched_desired_states.insert(
+                    key,
+                    UndispatchedDesiredState {
+                        entity_id: entity_id.clone(),
+                        capability_id: capability_id.clone(),
+                        desired_value,
+                        command: command.clone(),
+                        result: result.clone(),
+                    },
+                );
+                result
+            };
             actions.push(DesiredStateAction::CommandIssued {
                 entity_id,
                 capability_id,
@@ -6621,7 +6798,7 @@ impl SmartHomeRuntime {
                 .ok_or_else(|| RuntimeError::UnknownDevice(entity.device_id.clone()))?;
             let snapshot = self.registry.state(&desired_state.entity_id).cloned();
 
-            for desired in &desired_state.desired {
+            for desired in effective_deltas(desired_state) {
                 let Some(reason) = desired_state_reason(snapshot.as_ref(), desired, now_ms) else {
                     continue;
                 };
@@ -6704,13 +6881,23 @@ impl SmartHomeRuntime {
         self.supervisor.heartbeat_schedule_at(now_ms)
     }
 
+    /// A supervision tick with no dispatcher composed.
     pub fn run_supervision_tick(
         &mut self,
         now_ms: u64,
     ) -> Result<SupervisionTickReport, RuntimeError> {
+        self.run_supervision_tick_with(&NoCommandDispatcher, now_ms)
+    }
+
+    /// A supervision tick whose reconciliation can send what `dispatcher` can.
+    pub fn run_supervision_tick_with(
+        &mut self,
+        dispatcher: &dyn CommandDispatcher,
+        now_ms: u64,
+    ) -> Result<SupervisionTickReport, RuntimeError> {
         let expired_pairing_sessions = self.expire_pairing_sessions(now_ms);
         let expired_entities = self.expire_optimistic_states(now_ms)?;
-        let desired_state_actions = self.reconcile_desired_states(now_ms)?;
+        let desired_state_actions = self.reconcile_desired_states_with(dispatcher, now_ms)?;
         let worker_events = self.reconcile_supervision(now_ms);
 
         Ok(SupervisionTickReport {
@@ -6846,6 +7033,11 @@ fn migrate_durable_snapshot(
         report.rewritten_states +=
             replace_entity_id(&mut state.entity_id, &migration.entity_ids) as usize;
     }
+    for record in &mut snapshot.undispatched_desired_states {
+        replace_entity_id(&mut record.entity_id, &migration.entity_ids);
+        replace_entity_id(&mut record.command.entity_id, &migration.entity_ids);
+    }
+
     for desired_state in &mut snapshot.desired_states {
         report.rewritten_states +=
             replace_entity_id(&mut desired_state.entity_id, &migration.entity_ids) as usize;
@@ -7015,6 +7207,20 @@ fn validate_desired_state(
         }
     }
     Ok(())
+}
+
+/// The deltas reconciliation acts on: one per capability.
+///
+/// The first occurrence wins and later ones are skipped. New targets with
+/// duplicates are refused, but retained ones may still hold them, and two
+/// deltas that disagree could never both be met: each would replace the
+/// other's once-only `not_dispatched` record on every tick.
+fn effective_deltas(desired_state: &DesiredEntityState) -> impl Iterator<Item = &StateDelta> {
+    let mut named = BTreeSet::new();
+    desired_state
+        .desired
+        .iter()
+        .filter(move |delta| named.insert(&delta.capability_id))
 }
 
 fn desired_state_reason(
@@ -11904,6 +12110,270 @@ mod tests {
         assert_eq!(runtime.desired_state_count(), 1);
     }
 
+    /// A desired state nothing can send stays unmet, says so once, and then
+    /// stays quiet: the event log must not grow by one record per tick.
+    #[test]
+    fn undispatchable_desired_state_is_recorded_once_across_ticks() {
+        let mut runtime = runtime_with_entity(vec![Capability::light_on_off()]);
+        runtime
+            .upsert_desired_state(DesiredEntityState::new(
+                EntityId::trusted("entity-1"),
+                vec![StateDelta {
+                    capability_id: CapabilityId::trusted("light.on_off"),
+                    value: Value::Bool(true),
+                }],
+            ))
+            .unwrap();
+
+        for now_ms in [2_000, 3_000, 4_000, 5_000] {
+            let report = runtime.run_supervision_tick(now_ms).unwrap();
+            assert!(matches!(
+                report.desired_state_actions.as_slice(),
+                [DesiredStateAction::CommandIssued { result, .. }]
+                    if result.status == CommandStatus::NotDispatched
+            ));
+        }
+
+        assert!(runtime
+            .registry()
+            .state(&EntityId::trusted("entity-1"))
+            .is_none());
+        assert_eq!(runtime.optimistic_state_count(), 0);
+        let published = runtime.event_bus().published();
+        assert_eq!(
+            published.len(),
+            2,
+            "one drift and one result: {published:?}"
+        );
+        assert!(matches!(
+            published,
+            [
+                RuntimeEvent::DesiredStateDrift { .. },
+                RuntimeEvent::CommandResult(CommandResult {
+                    status: CommandStatus::NotDispatched,
+                    ..
+                })
+            ]
+        ));
+    }
+
+    /// Stands in for an application that composes an integration.
+    #[derive(Debug)]
+    struct DispatchesEverything;
+
+    impl CommandDispatcher for DispatchesEverything {
+        fn can_dispatch(&self, _command: &DeviceCommand) -> bool {
+            true
+        }
+    }
+
+    fn light_target(on: bool) -> DesiredEntityState {
+        DesiredEntityState::new(
+            EntityId::trusted("entity-1"),
+            vec![StateDelta {
+                capability_id: CapabilityId::trusted("light.on_off"),
+                value: Value::Bool(on),
+            }],
+        )
+    }
+
+    fn undispatched_results(runtime: &SmartHomeRuntime) -> usize {
+        runtime
+            .event_bus()
+            .published()
+            .iter()
+            .filter(|event| {
+                matches!(
+                    event,
+                    RuntimeEvent::CommandResult(result)
+                        if result.status == CommandStatus::NotDispatched
+                )
+            })
+            .count()
+    }
+
+    /// Two deltas for one capability that disagree.
+    fn contradictory_target() -> DesiredEntityState {
+        let delta = |on| StateDelta {
+            capability_id: CapabilityId::trusted("light.on_off"),
+            value: Value::Bool(on),
+        };
+        DesiredEntityState::new(
+            EntityId::trusted("entity-1"),
+            vec![delta(true), delta(false)],
+        )
+    }
+
+    #[test]
+    fn set_desired_state_tool_refuses_a_capability_named_twice() {
+        let mut runtime = runtime_with_entity(vec![Capability::light_on_off()]);
+        let principal = AgentId::trusted("agent:test");
+        runtime
+            .registry_mut()
+            .upsert_capability_grant(CapabilityGrant::for_all_smart_home(
+                CapabilityGrantId::trusted("grant-test"),
+                principal.clone(),
+                PrivilegeTier::HumanApproval,
+                "test",
+                0,
+            ));
+
+        let error = runtime
+            .execute_set_desired_state_tool(
+                principal,
+                RuntimeSetDesiredStateToolRequest::new(contradictory_target()),
+                1_000,
+            )
+            .expect_err("a contradictory target must be refused");
+
+        assert!(
+            error.to_string().contains("light.on_off more than once"),
+            "{error}"
+        );
+        assert_eq!(runtime.desired_state_count(), 0);
+    }
+
+    /// Snapshots written before the refusal may hold duplicates. They must
+    /// still load, and must not defeat the once-only record.
+    #[test]
+    fn retained_duplicate_deltas_are_recorded_once_across_ticks() {
+        let mut runtime = runtime_with_entity(vec![Capability::light_on_off()]);
+        runtime
+            .upsert_desired_state(contradictory_target())
+            .unwrap();
+        let mut runtime =
+            SmartHomeRuntime::restore_durable_snapshot(runtime.durable_snapshot()).unwrap();
+
+        assert_eq!(runtime.desired_state_drift_plan_at(2_000).unwrap().len(), 1);
+        for now_ms in [2_000, 3_000, 4_000, 5_000] {
+            let actions = runtime.reconcile_desired_states(now_ms).unwrap();
+            assert_eq!(actions.len(), 1);
+        }
+
+        assert_eq!(undispatched_results(&runtime), 1);
+        assert_eq!(runtime.event_bus().published().len(), 2);
+    }
+
+    #[test]
+    fn a_new_desired_value_or_a_new_episode_is_recorded_again() {
+        let mut runtime = runtime_with_entity(vec![Capability::light_on_off()]);
+        runtime.upsert_desired_state(light_target(true)).unwrap();
+        runtime.reconcile_desired_states(2_000).unwrap();
+
+        // Setting the same target again is not a change.
+        runtime.upsert_desired_state(light_target(true)).unwrap();
+        runtime.reconcile_desired_states(2_100).unwrap();
+        assert_eq!(undispatched_results(&runtime), 1);
+
+        runtime.upsert_desired_state(light_target(false)).unwrap();
+        runtime.reconcile_desired_states(2_200).unwrap();
+        runtime.reconcile_desired_states(2_300).unwrap();
+        assert_eq!(undispatched_results(&runtime), 2);
+
+        // Clearing and setting again starts over.
+        runtime.remove_desired_state(&EntityId::trusted("entity-1"));
+        runtime.upsert_desired_state(light_target(false)).unwrap();
+        runtime.reconcile_desired_states(2_400).unwrap();
+        assert_eq!(undispatched_results(&runtime), 3);
+
+        // So does a target that was met and then drifted.
+        let report = |on: bool, at: u64| StateSnapshot {
+            entity_id: EntityId::trusted("entity-1"),
+            value: Value::Object(vec![("light.on_off".to_string(), Value::Bool(on))]),
+            source: StateSource::EventStream,
+            observed_at_ms: at,
+            received_at_ms: at,
+            expires_at_ms: None,
+            confidence: StateConfidence::Confirmed,
+        };
+        runtime
+            .registry_mut()
+            .apply_state_snapshot(report(false, 2_500))
+            .unwrap();
+        assert!(runtime.reconcile_desired_states(2_500).unwrap().is_empty());
+        runtime
+            .registry_mut()
+            .apply_state_snapshot(report(true, 2_600))
+            .unwrap();
+        runtime.reconcile_desired_states(2_600).unwrap();
+        runtime.reconcile_desired_states(2_700).unwrap();
+        assert_eq!(undispatched_results(&runtime), 4);
+    }
+
+    #[test]
+    fn an_undispatched_target_stays_recorded_once_across_a_restart() {
+        let mut runtime = runtime_with_entity(vec![Capability::light_on_off()]);
+        runtime.upsert_desired_state(light_target(true)).unwrap();
+        runtime.reconcile_desired_states(2_000).unwrap();
+        let events = runtime.event_bus().published().len();
+
+        let encoded = serde_json::to_string(&runtime.durable_snapshot()).unwrap();
+        let mut restored =
+            SmartHomeRuntime::restore_durable_snapshot(serde_json::from_str(&encoded).unwrap())
+                .unwrap();
+        restored.reconcile_desired_states(3_000).unwrap();
+
+        assert_eq!(restored.event_bus().published().len(), events);
+    }
+
+    #[test]
+    fn a_dispatcher_that_appears_later_sends_the_recorded_target() {
+        let mut runtime = runtime_with_entity(vec![Capability::light_on_off()]);
+        runtime.upsert_desired_state(light_target(true)).unwrap();
+        runtime.reconcile_desired_states(2_000).unwrap();
+
+        let report = runtime
+            .run_supervision_tick_with(&DispatchesEverything, 3_000)
+            .unwrap();
+
+        assert!(matches!(
+            report.desired_state_actions.as_slice(),
+            [DesiredStateAction::CommandIssued { result, .. }]
+                if result.status == CommandStatus::Accepted
+        ));
+        assert_eq!(runtime.optimistic_state_count(), 1);
+    }
+
+    #[test]
+    fn command_tool_with_a_dispatcher_asks_it_before_claiming_acceptance() {
+        for (dispatcher, status, optimistic) in [
+            (
+                &DispatchesEverything as &dyn CommandDispatcher,
+                CommandStatus::Accepted,
+                1,
+            ),
+            (&NoCommandDispatcher, CommandStatus::NotDispatched, 0),
+        ] {
+            let mut runtime = runtime_with_entity(vec![Capability::light_on_off()]);
+            let principal = AgentId::trusted("agent:test");
+            runtime
+                .registry_mut()
+                .upsert_capability_grant(CapabilityGrant::for_all_smart_home(
+                    CapabilityGrantId::trusted("grant-test"),
+                    principal.clone(),
+                    PrivilegeTier::LowRisk,
+                    "test",
+                    0,
+                ));
+
+            let result = runtime
+                .execute_command_tool_with(
+                    dispatcher,
+                    principal,
+                    RuntimeCommandToolRequest::new(
+                        EntityId::trusted("entity-1"),
+                        CommandType::TurnOn,
+                        Value::Null,
+                    ),
+                    1_000,
+                )
+                .unwrap();
+
+            assert_eq!(result.status, status);
+            assert_eq!(runtime.optimistic_state_count(), optimistic);
+        }
+    }
+
     #[test]
     fn desired_state_reconciliation_commands_drift_back_to_target() {
         let mut runtime = runtime_with_entity(vec![Capability::light_on_off()]);
@@ -11937,7 +12407,9 @@ mod tests {
             )
             .unwrap();
 
-        let actions = runtime.reconcile_desired_states(2_000).unwrap();
+        let actions = runtime
+            .reconcile_desired_states_with(&DispatchesEverything, 2_000)
+            .unwrap();
         let deliveries = runtime.event_bus_mut().drain(&subscription).unwrap();
         let snapshot = runtime
             .registry()
@@ -11987,8 +12459,12 @@ mod tests {
             )
             .unwrap();
 
-        let missing = runtime.reconcile_desired_states(2_000).unwrap();
-        let stale = runtime.reconcile_desired_states(2_250).unwrap();
+        let missing = runtime
+            .reconcile_desired_states_with(&DispatchesEverything, 2_000)
+            .unwrap();
+        let stale = runtime
+            .reconcile_desired_states_with(&DispatchesEverything, 2_250)
+            .unwrap();
 
         assert!(matches!(
             missing.as_slice(),
