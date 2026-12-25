@@ -21829,6 +21829,10 @@ version = "1"
             package_json.contains("\"dev\": \"tsc -p tsconfig.electron.json && concurrently -k")
         );
         assert!(package_json.contains("\"test\": \"vitest run --environment jsdom\""));
+        // The `--environment jsdom` above is only safe because the emitted
+        // Vite config turns vitest's script execution off.
+        let vite_config = fs::read_to_string(dir.join("vite.config.ts")).unwrap();
+        assert!(vite_config.contains("jsdom: { runScripts: \"outside-only\" }"));
         assert!(package_json.contains("\"jsdom\": \"31.3.0\""));
         assert!(package_json.contains("\"node\": \"^22.22.2 || ^24.15.0 || >=26.0.0\""));
         assert!(package_json.contains("\"vitest\": \"4.1.12\""));

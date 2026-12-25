@@ -441,9 +441,17 @@ fn build_package_json(npm_name: &str, options: &EmitOptions) -> String {
 /// served from one level up) gets `index.html` 200 and its script 404, so the
 /// page renders blank and looks like a working deploy that simply has no
 /// content. An emitted starter project should be relocatable by default.
+///
+/// `test.environmentOptions` matters for safety. The emitted `npm test` runs
+/// vitest with `--environment jsdom`, and vitest defaults jsdom to
+/// `runScripts: "dangerously"`, which runs markup scripts and `on*` handlers
+/// inside the test page. jsdom is no sandbox, so the config asks for
+/// `"outside-only"`. It lives here because vitest has no command-line flag for
+/// environment options, and `undefined` would fall back to the default. The
+/// triple-slash reference types the `test` key for `tsc`.
 fn build_vite_config() -> String {
     format!(
-        "{BANNER_TS}import {{ defineConfig }} from \"vite\";\nimport react from \"@vitejs/plugin-react-swc\";\n\nexport default defineConfig({{\n  base: \"./\",\n  plugins: [react()],\n}});\n"
+        "{BANNER_TS}/// <reference types=\"vitest/config\" />\nimport {{ defineConfig }} from \"vite\";\nimport react from \"@vitejs/plugin-react-swc\";\n\nexport default defineConfig({{\n  base: \"./\",\n  plugins: [react()],\n  // Keep markup inert in tests: jsdom is no sandbox.\n  test: {{\n    environmentOptions: {{ jsdom: {{ runScripts: \"outside-only\" }} }},\n  }},\n}});\n"
     )
 }
 
@@ -13268,6 +13276,10 @@ mod tests {
             proj.vite_config.starts_with("// AUTO-GENERATED"),
             "vite.config.ts must START with `// AUTO-GENERATED`"
         );
+        // Generated projects must not run markup scripts under jsdom.
+        assert!(proj
+            .vite_config
+            .contains("environmentOptions: { jsdom: { runScripts: \"outside-only\" } }"));
         assert!(
             proj.tsconfig_json.starts_with("// AUTO-GENERATED"),
             "tsconfig.json must START with `// AUTO-GENERATED`"
