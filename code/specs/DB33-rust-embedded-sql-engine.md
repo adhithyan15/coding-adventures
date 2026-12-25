@@ -391,7 +391,7 @@ one or more VFS calls, and every call boundary is a crash point.
 |---|---|---|
 | C1 | take SHARED; check for a hot journal (§6.5) | old |
 | C2 | take RESERVED; read pages; change them in cache only | old |
-| C3 | create the journal (never over an existing one); write header (magic, nRec zero); sync journal | old (not hot) |
+| C3 | create the journal (never over an existing one, except an empty one, §6.5); write header (magic, nRec zero); sync journal | old (not hot) |
 | C4 | before first change of a page, append its old image; also every page sharing its sector | old (not hot) |
 | C5 | sync journal; dir | old (not hot) |
 | C6 | write magic and nRec | old (not hot; or hot and replay is a no-op; or a torn magic, refused) |
@@ -432,8 +432,12 @@ pages whose original image is already durable in the main journal.
 
 ### 6.5 Hot journals and recovery
 
-A journal is a **candidate** when all hold: it exists and is not empty (length
-zero is how a `TRUNCATE`-mode writer commits); no client holds RESERVED; the
+A journal whose `len` succeeds and returns 0 is **not hot, whatever the size of
+the database** (it is how a `TRUNCATE`-mode writer commits). It may be removed
+or reused, under the one deletion rule below.
+
+A journal is a **candidate** when all hold: it exists and is not empty; no
+client holds RESERVED; the
 database is not empty. A candidate is then classified. RESERVED is checked
 **again after the journal has been read**: a writer may have taken it and begun
 this very file in between, and a live writer's journal is left alone.
@@ -472,16 +476,25 @@ Some honest crashes before C7 are also undecidable (a header torn inside the
 C3 sync, a torn or never-filled record slot, a foreign writer that did not sync
 its header). They are refused, which costs availability and never data; the
 database bytes are the old ones. Crash enumeration asserts that every refusal
-is one of these cases, an empty database (below), or a torn magic at C6 (of any
-segment).
+is one of these cases, one of the empty-database cases below, or a torn magic at
+C6 (of any segment).
 
-**Empty database.** A journal beside an empty database is deleted, under the
-rule above, only when `len` *succeeded* and returned zero, the journal has the
-whole magic and a header passing §6.2, and that header records an original size
-of zero. Otherwise nothing is deleted and the finding is reported: an error
-from `len` as itself, anything else as `Corrupt`. This also refuses a crash
-before C7 in the very first transaction of a new database; that costs
-availability only.
+**Empty database.** A journal that is not empty, beside an empty database, is
+deleted, under the one deletion rule, only when all hold:
+
+- `len` of the database *succeeded* and returned 0;
+- the journal's first 8 bytes are the whole magic or all zero;
+- its header passes §6.2 and records an original size of 0; and
+- the journal is no longer than that header's sector size (it holds no record).
+
+This covers a crash from the completed C3 sync up to C7 in the very first
+transaction of a new database. Otherwise nothing is deleted and the finding is
+reported: an error from `len` as itself, anything else as `Corrupt`. So a header
+torn inside the C3 sync that fails §6.2, a partly zeroed or torn magic, and an
+empty database beside a journal with a non-zero original size or any record are
+all still refused. Crash enumeration has a case for that very first
+transaction, crashing at every call, and asserts that from the completed C3 sync
+to C7 the database reopens empty.
 
 | Step | Action |
 |---|---|
