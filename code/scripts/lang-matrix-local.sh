@@ -31,7 +31,7 @@
 
 set -uo pipefail
 
-usage() { sed -n 's/^#   \{0,1\}//; /^Usage:/,/--allow-missing/p' "$0"; }
+usage() { sed -n '/^# Usage:/,/--allow-missing/{s/^# \{0,1\}//;p;}' "$0"; }
 
 mode=filtered
 only=""
