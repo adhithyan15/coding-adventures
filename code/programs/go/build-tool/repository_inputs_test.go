@@ -4951,3 +4951,33 @@ func TestMosaicPilotContractInputsSelectTheContractGate(t *testing.T) {
 		}
 	}
 }
+
+// TestCIReconcilesComponentContractsOnFullMainBuilds pins the UI95 7.2 step:
+// the gate's BUILD only samples the typo walk, so losing this step would leave
+// the exhaustive walk and the whole-repository pass never running.
+func TestCIReconcilesComponentContractsOnFullMainBuilds(t *testing.T) {
+	content, err := os.ReadFile(filepath.Join(toolchainFixtureRepoRoot(t), ".github", "workflows", "ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	workflow := strings.ReplaceAll(string(content), "\r\n", "\n")
+	_, step, found := strings.Cut(workflow, "      - name: Reconcile component contracts\n")
+	if !found {
+		t.Fatal("ci.yml has no step `Reconcile component contracts`")
+	}
+	step, _, _ = strings.Cut(step, "\n      - name: ")
+	cargo := "--locked --manifest-path code/packages/rust/Cargo.toml -p mosaic-warrant-gate -- --reconcile ."
+	for _, want := range []string{
+		"        if: needs.detect.outputs.full_build == 'true' && github.ref == 'refs/heads/main' && matrix.os == 'ubuntu-latest' && matrix.shard_index == 0\n",
+		"        timeout-minutes: 10\n",
+		"cargo run " + cargo + "\n",
+		"cargo test --locked --release --manifest-path code/packages/rust/Cargo.toml -p mosaic-warrant-gate -- --ignored",
+	} {
+		if !strings.Contains(step+"\n", want) {
+			t.Errorf("the step lacks %q", want)
+		}
+	}
+	if strings.Contains(step, "continue-on-error") {
+		t.Error("a failure of the step must fail the job")
+	}
+}

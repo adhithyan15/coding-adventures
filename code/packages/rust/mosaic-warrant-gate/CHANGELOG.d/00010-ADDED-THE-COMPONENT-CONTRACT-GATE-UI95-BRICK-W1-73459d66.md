@@ -8,4 +8,5 @@
 - `BUILD` runs a bounded, deterministic slice of the typo walk (about 540
   edits; a substitution, a dot and a rotating third edit per place), about 50 s
   warm and 70 s cold on 4 cores. The exhaustive walk (about 5 minutes) is
-  `#[ignore]`d and meant for the full builds of `main`.
+  `#[ignore]`d and runs, with `--reconcile`, on the full builds of `main`
+  (`ci.yml` step "Reconcile component contracts").

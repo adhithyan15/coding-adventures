@@ -63,7 +63,8 @@ src/Button.mil:0:0: MOS-C102 ...
    the package when the gate changes.
 3. Add the `--package` line to the package's `BUILD`.
 
-There is deliberately no repository-wide CI job.
+There is deliberately no repository-wide CI job: the whole-repository pass is one
+step of the full build of `main`.
 
 ## As a library
 
@@ -95,9 +96,9 @@ No typo may pass. That is walked at two sizes (`tests/typos.rs`):
 | Slice | every contract occurrence, and the first source occurrence of each kind (file, name, characters around it); a substitution, a `.` put inside, and in turn a deletion, insertion or swap | about 540 | every `cargo test` |
 | Exhaustive | every single-character delete, insert, substitute and swap at every occurrence | about 240,000; about 5 min | `--ignored` |
 
-The exhaustive walk is for the full builds of `main`. A package `BUILD` cannot
-tell that it is in one, so it is not run yet; the proposed step is in
-[UI95 section 7.2](../../../specs/UI95-mosaic-component-warrants.md).
+The exhaustive walk runs on the full builds of `main`, in the `ci.yml` step
+"Reconcile component contracts" with `--reconcile`
+([UI95 section 7.2](../../../specs/UI95-mosaic-component-warrants.md)).
 
 ```bash
 cargo test --locked --release -p mosaic-warrant-gate -- --ignored
