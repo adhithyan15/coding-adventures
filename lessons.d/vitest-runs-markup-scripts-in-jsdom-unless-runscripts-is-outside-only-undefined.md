@@ -40,5 +40,5 @@ to set.
   `webcomponent-typography.test.mjs`, task-app's `webcomponent-host.test.ts`).
   A test like that can import output that is generated only in a release
   workflow, so a plain `npm test` does not show the breakage: run the build
-  script first. `"outside-only"` there fails as "the
+  script first. Tracked in #23013. `"outside-only"` there fails as "the
   click did nothing", not as an error.

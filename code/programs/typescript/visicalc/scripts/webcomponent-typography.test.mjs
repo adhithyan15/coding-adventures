@@ -8,7 +8,7 @@ import { JSDOM } from 'jsdom';
 // the Mosaic web-component emitter wires buttons with inline `onclick`
 // attributes, which only run under 'dangerously'. The only input is the module
 // the Rust test just generated. Switch to 'outside-only' when the emitter uses
-// addEventListener.
+// addEventListener. Tracked in #23013.
 
 test('generated custom element hydrates numeric font sizes and restores static fallback', async () => {
   const path = process.env.MOSAIC_WC_TYPOGRAPHY_OUTPUT;

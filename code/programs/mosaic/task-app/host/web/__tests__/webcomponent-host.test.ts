@@ -2,7 +2,7 @@
 // TaskApp custom element, and the Mosaic web-component emitter wires controls
 // with inline `onclick` attributes. Under the config's "outside-only" the
 // clicks do nothing. Remove this pragma when the emitter uses
-// addEventListener.
+// addEventListener. Tracked in #23013.
 // @vitest-environment jsdom
 // @vitest-environment-options {"runScripts": "dangerously"}
 import { readFile } from "node:fs/promises";

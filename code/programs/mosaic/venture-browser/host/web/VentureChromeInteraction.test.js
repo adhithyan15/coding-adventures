@@ -17,7 +17,7 @@ test(`${backend} controls cross the Mosaic host seam`, async () => {
     // shell needs nothing more. The custom element is the one exception: the
     // Mosaic web-component emitter wires its controls with inline `on*`
     // attributes, which only run under "dangerously". Remove this branch when
-    // the emitter uses addEventListener.
+    // the emitter uses addEventListener. Tracked in #23013.
     ...(backend === "webcomponent" ? { runScripts: "dangerously" } : {}),
   });
   const installedGlobals = installDomGlobals(dom.window);
