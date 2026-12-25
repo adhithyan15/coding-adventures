@@ -481,9 +481,16 @@ For every package with a `mosaic-package.toml`:
    section 4, section 3's checklist, stories, prelude.
 5. A package published as `stable` (publishing-v1) has an empty `missing`.
 
-It is wired the way `monkey_patch_policy.py` is: a small tool, a required
-check, shrink-only data, and a negative control that proves the gate fails
-when a name is added to `missing`.
+It is a small tool with shrink-only data, and a negative control proves the
+gate fails when a name is added to `missing`.
+
+**It is not a global check** (owner rule, 2026-12-25: global checks consume
+runners and stall the queue). It runs as part of a Mosaic package's own build,
+so the build tool's affected-package detection runs it only for packages a PR
+changes, or whose dependencies it changes. It also runs when the Warrant
+tooling or the prelude changes, through a path filter the tool derives from
+its own inputs. A PR that touches no Mosaic package or Warrant tool pays
+nothing. When it is skipped it says "not run", never "pass".
 
 ### 7.3 Versioning: when a contract change forces a major
 
