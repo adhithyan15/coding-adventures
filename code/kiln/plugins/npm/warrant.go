@@ -15,6 +15,13 @@ package npm
 // the names that ran (tap.go, judge.go), so comparing the declared ones is
 // enough.
 //
+// The check fails closed.  A line that looks like a block's opening but cannot
+// be read as one is a failure, not a line to skip, and so is a name used
+// twice, on either side.  A test called "warrant ..." stands for a block, so
+// only an action that holds the file may have one.  Once any action of the
+// package declares a Warrant file, "unit" and "property" must declare it too:
+// dropping the input does not drop the check.
+//
 // What this does not show: that a test's body says what the block says.  Only
 // a Warrant compiler could, and the TypeScript one cannot read the pilot's
 // file (KILN22 section 14, Q7).
@@ -22,6 +29,7 @@ package npm
 import (
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	kp "github.com/adhithyan15/coding-adventures/code/packages/go/kiln-plugin"
@@ -30,61 +38,136 @@ import (
 // warrantKinds maps an action to the kind of block its tests stand for.
 var warrantKinds = map[string]string{"unit": "example", "property": "claim"}
 
-// warrantBlock is a block's opening line.  A comment line starts with "--", so
-// it cannot match.
-var warrantBlock = regexp.MustCompile(`(?m)^[ \t]+(example|claim)[ \t]+([A-Za-z0-9_]+)[ \t]*:[ \t\r]*$`)
+var (
+	// warrantOpening is anything that looks like a block's opening, once the
+	// line is trimmed.  A comment line starts with "--", so it cannot match.
+	warrantOpening = regexp.MustCompile(`^(example|claim)\b`)
+	// warrantBlock is the one form of opening this check reads: indented, the
+	// kind, the name and a colon, with nothing after it.
+	warrantBlock = regexp.MustCompile(`^[ \t]+(example|claim)[ \t]+([A-Za-z0-9_]+)[ \t]*:[ \t]*$`)
+)
+
+const warrantSuffix = ".warrant"
+
+// packageWarrants are the Warrant files of a package, sorted: those any action
+// declares and those among its own files.
+func packageWarrants(actions []kp.Declared, files map[string]string) []string {
+	seen := map[string]bool{}
+	for _, d := range actions {
+		for _, in := range d.Inputs {
+			if strings.HasSuffix(in, warrantSuffix) {
+				seen[in] = true
+			}
+		}
+	}
+	for name := range files {
+		if strings.HasSuffix(name, warrantSuffix) {
+			seen[name] = true
+		}
+	}
+	return sortedKeys(seen)
+}
+
+// warrantBlocks adds the names of one kind of block in a file to want.
+func warrantBlocks(v *kp.Verdict, file, text, kind string, want map[string]bool) {
+	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
+	found := 0
+	for i, line := range strings.Split(text, "\n") {
+		loose := strings.TrimSpace(strings.TrimPrefix(line, "\ufeff"))
+		if !warrantOpening.MatchString(loose) {
+			continue
+		}
+		m := warrantBlock.FindStringSubmatch(line)
+		if m == nil {
+			v.Fail("warrant-names", file+" line "+strconv.Itoa(i+1)+" looks like a block's opening and cannot be read as one")
+			continue
+		}
+		if m[1] != kind {
+			continue
+		}
+		name := "warrant " + kind + " " + m[2]
+		if want[name] {
+			v.Fail("warrant-names", "two blocks are named "+name)
+		}
+		want[name] = true
+		found++
+	}
+	if found == 0 {
+		v.Fail("warrant-names", file+" has no "+kind+" block")
+	}
+}
+
+// warrantTests are the action's tests that claim to stand for a block: each
+// leaf name starting "warrant ", with how many tests have it.
+func warrantTests(tests []string) map[string]int {
+	have := map[string]int{}
+	for _, test := range tests {
+		// A reported name is its suites and its own name, joined by " > ".
+		leaf := test
+		if at := strings.LastIndex(test, " > "); at >= 0 {
+			leaf = test[at+len(" > "):]
+		}
+		if strings.HasPrefix(leaf, "warrant ") {
+			have[leaf]++
+		}
+	}
+	return have
+}
 
 func judgeWarrant(v *kp.Verdict, a kp.Action, read kp.Reader) {
+	var files []string
 	for _, in := range a.Inputs {
-		if !strings.HasSuffix(in, ".warrant") {
-			continue
+		if strings.HasSuffix(in, warrantSuffix) {
+			files = append(files, in)
 		}
-		kind, known := warrantKinds[a.Name]
-		if !known {
-			v.Fail("warrant-names", "action "+a.Name+" declares a Warrant file but stands for none of its blocks")
-			continue
+	}
+	kind, known := warrantKinds[a.Name]
+	if known {
+		for _, w := range a.PackageWarrants {
+			if !contains(files, w) {
+				v.Fail("warrant-names", "action "+a.Name+" must declare the package's Warrant file "+w)
+			}
 		}
-		data, err := read.ReadFile(in)
+	}
+	have := warrantTests(a.Tests)
+	if len(files) == 0 {
+		for name := range have {
+			v.Fail("warrant-names", "a test is named for a block and the action declares no Warrant file: "+name)
+		}
+		return
+	}
+	if !known {
+		v.Fail("warrant-names", "action "+a.Name+" declares a Warrant file but stands for none of its blocks")
+		return
+	}
+	// The blocks of all the files together: a test may stand for any of them.
+	want := map[string]bool{}
+	for _, file := range files {
+		data, err := read.ReadFile(file)
 		if err != nil {
 			v.Fail("source-unreadable", err.Error())
-			continue
+			return
 		}
-		prefix := "warrant " + kind + " "
-		want := map[string]bool{}
-		for _, m := range warrantBlock.FindAllStringSubmatch(string(data), -1) {
-			if m[1] == kind {
-				want[prefix+m[2]] = true
-			}
-		}
-		if len(want) == 0 {
-			v.Fail("warrant-names", in+" has no "+kind+" block")
-			continue
-		}
-		have := map[string]bool{}
-		for _, test := range a.Tests {
-			// A reported name is its suites and its own name, joined by " > ".
-			leaf := test
-			if at := strings.LastIndex(test, " > "); at >= 0 {
-				leaf = test[at+len(" > "):]
-			}
-			if strings.HasPrefix(leaf, prefix) {
-				have[leaf] = true
-			}
-		}
-		for _, name := range oneSided(want, have) {
-			v.Fail("warrant-names", "the file has it and no test does: "+name)
-		}
-		for _, name := range oneSided(have, want) {
-			v.Fail("warrant-names", "a test has it and the file does not: "+name)
+		warrantBlocks(v, file, string(data), kind, want)
+	}
+	for _, name := range oneSided(want, have) {
+		v.Fail("warrant-names", "the file has it and no test does: "+name)
+	}
+	for _, name := range oneSided(have, want) {
+		v.Fail("warrant-names", "a test has it and the file has no such "+kind+": "+name)
+	}
+	for name, n := range have {
+		if n > 1 {
+			v.Fail("warrant-names", strconv.Itoa(n)+" tests are named "+name)
 		}
 	}
 }
 
-// oneSided lists what is in a and not in b.
-func oneSided(a, b map[string]bool) []string {
+// oneSided lists the names in a that are not in b.
+func oneSided[A, B any](a map[string]A, b map[string]B) []string {
 	var out []string
 	for name := range a {
-		if !b[name] {
+		if _, ok := b[name]; !ok {
 			out = append(out, name)
 		}
 	}

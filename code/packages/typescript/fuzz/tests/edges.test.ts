@@ -395,3 +395,19 @@ describe("formatTapFailure cannot be made to forge TAP (VER06b §9.3)", () => {
     });
   }
 });
+
+describe("which edges a campaign collects", () => {
+  // The campaign reads the edges back out of the bitmap. These are the last bit
+  // of the first byte, of the second and of the whole map: a scan that stops
+  // one bit short of a byte loses them.
+  it("keeps the last bit of a byte, from a seed and from a mutant", () => {
+    let calls = 0;
+    const report = fuzzTarget([bytes(1)], { maxIterations: 1 }, (_input, cov) => {
+      calls++;
+      for (const edge of calls === 1 ? [7, 15, 65535] : [23]) cov.recordEdge(edge);
+      return PASS;
+    });
+    assert.equal(report.totalEdges, 4);
+    assert.equal(report.admittedSeeds, 2);
+  });
+});
