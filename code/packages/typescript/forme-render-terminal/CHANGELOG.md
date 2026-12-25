@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Security (CWE-407, #22713):** raw HTML now has attribute budgets, shared by
+  all of one document's blocks: 100,000 attributes, and 2,097,152 code units of
+  attribute names and values, counted for every element parse5 creates. Cloned
+  formatting elements made the cost attributes x clones within the byte and node
+  limits. Over budget throws `HtmlAttributeBudgetExceededError` (exported).
+- **Security (CWE-400, #22713):** the document's 20,000-node budget now includes
+  nodes the text walk never visits, such as `<template>` contents, which earlier
+  blocks did not charge. The walk's boundary check now throws
+  `HtmlNodeBudgetExceededError` instead of a plain `Error`.
+
 - **Security (CWE-407):** the walk over parsed HTML looks for `id` once per
   attribute list instead of once per node. Rebuilt formatting elements share one
   list, so a tag with very many attributes could make the walk quadratic.
