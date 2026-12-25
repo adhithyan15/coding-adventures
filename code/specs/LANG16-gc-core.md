@@ -482,3 +482,18 @@ LANG16 is the largest of the LANG specs because it is the one that
 **touches every layer of the stack**.  Once landed, the LANG pipeline can
 host any garbage-collected language (Lisp, Scheme, ML, JavaScript) on the
 same infrastructure that runs Tetrad.
+
+## Running out of memory during a collection (#22846)
+
+Every allocation the collector makes while collecting is fallible and reports a
+closed `GcError` naming the structure, the phase and the amount requested.
+
+- **Invariant:** each phase reserves its worst case before it mutates the heap,
+  so an `Err` means nothing was freed, moved or rewritten.
+- `collect*`, `incremental_start`, `incremental_finish`, `classify_mobility`
+  and `frame_root_slots` return `Result`.
+- `incremental_step`, `incremental_rescan_roots` and `incremental_sweep_step`
+  cannot fail: the grey list keeps room for every block.
+- `write_barrier` cannot fail: if the remembered set cannot grow it is marked
+  incomplete, and minor cycles scan every old object until it is rebuilt.
+- The C ABI returns `-GcError::code()`; vm-core raises `VMError::Collection`.
