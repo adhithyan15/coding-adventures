@@ -325,6 +325,70 @@ fn abandoning_a_half_done_sweep_leaves_no_dangling_remembered_entry() {
     assert_eq!(heap.collect_minor(&[]).unwrap().freed, 0);
 }
 
+/// Once the sweep has begun the mark is over, so the barrier must not shade:
+/// re-marking a survivor the sweep has already passed would leave a mark bit
+/// that makes the next collection treat it as scanned.
+#[test]
+fn a_store_during_a_sweep_does_not_re_mark_a_swept_survivor() {
+    let mut heap = FlatHeap::new();
+    let kind = heap.register_kind(&[0]);
+    let parent = node(&mut heap, kind, 1);
+    // Allocated last, so it is at the head of the list and swept first.
+    let survivor = node(&mut heap, kind, 2);
+    let roots = [parent, survivor];
+    let slots = [
+        &roots[0] as *const usize as usize,
+        &roots[1] as *const usize as usize,
+    ];
+    // SAFETY: the slots name live nodes held in `roots`.
+    unsafe {
+        heap.incremental_start(&slots, &[]).unwrap();
+        while !heap.incremental_step(1) {}
+        assert!(!heap.incremental_sweep_step(1), "`parent` is still to be swept");
+        *(parent as *mut usize) = survivor;
+        heap.write_barrier(parent, survivor);
+        assert_eq!(heap.incremental_grey_count(), 0, "nothing is shaded during a sweep");
+        heap.incremental_finish().unwrap();
+    }
+    assert_eq!(heap.incremental_grey_count(), 0);
+    let child = node(&mut heap, kind, 3);
+    // SAFETY: both are live nodes.
+    unsafe { *(survivor as *mut usize) = child };
+    assert_eq!(heap.collect(&[survivor]).unwrap().freed, 1, "only `parent`");
+    assert_eq!(heap.payload_size_at_base(child), Some(NODE), "child traced through survivor");
+}
+
+/// A partial sweep can promote a survivor whose child is still young. Abandoning
+/// the cycle drops the remembered set, so the overflow flag is all that lets the
+/// next minor collection find that old-to-young edge.
+#[test]
+fn abandoning_a_sweep_keeps_the_young_child_of_a_promoted_survivor() {
+    let mut heap = FlatHeap::new();
+    heap.set_tenure_age(1);
+    let kind = heap.register_kind(&[0]);
+    let child = node(&mut heap, kind, 2);
+    // Allocated after `child`, so the first sweep step visits only `parent`.
+    let parent = node(&mut heap, kind, 1);
+    // SAFETY: both are live nodes; both are young, so no barrier entry is due.
+    unsafe {
+        *(parent as *mut usize) = child;
+        heap.write_barrier(parent, child);
+    }
+    let root = [parent];
+    let slot = [&root[0] as *const usize as usize];
+    // SAFETY: the slot names a live node held in `root`.
+    unsafe {
+        heap.incremental_start(&slot, &[]).unwrap();
+        while !heap.incremental_step(1) {}
+        assert!(!heap.incremental_sweep_step(1));
+    }
+    heap.incremental_abandon();
+    assert_eq!(heap.object_count_by_generation(), (1, 1), "only `parent` was promoted");
+    assert_eq!(heap.collect_minor(&[]).unwrap().freed, 0);
+    assert_eq!(heap.kind_of(child), kind);
+    assert_eq!(heap.payload_size_at_base(child), Some(NODE), "child of the old parent");
+}
+
 /// An object born while a stepped sweep is running keeps its birth mark unless
 /// the finish clears it, and the next collection would then not trace it.
 #[test]
