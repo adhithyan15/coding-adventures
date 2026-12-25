@@ -499,6 +499,10 @@ on = "ack"
 
 (The example omits the other refusals the exhaustiveness check would require.)
 
+Readers are bounded: 256 KiB of source, 4096 states or array items, 16,384
+transitions and as many refusals. The TOML reader nests inline tables at most 8
+deep. A key repeated in one table or object is refused.
+
 Rules, beyond those of every transducer:
 
 * `on` is required and is an `alphabet` entry. `matcher`, `$any`, `$end`,

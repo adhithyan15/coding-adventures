@@ -11,6 +11,10 @@
 //! | is every name declared and used? | `UndeclaredGuard`, `UnusedGuard`, `BadName` |
 //!
 //! They also draw the machine, so the picture in a README cannot drift.
+//!
+//! The definition is untrusted, so the work and the answer are bounded:
+//! [`MAX_PAIRS`] and [`MAX_MATCHER_WORK`] are tested before any pair is looked
+//! at, and at most [`MAX_FINDINGS`] findings are kept.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -19,6 +23,14 @@ use crate::definitions::{MatcherDefinition, StateMachineDefinition, TransitionDe
 use crate::transducer::ANY_INPUT;
 
 pub use crate::names::is_identifier;
+
+/// The most (state, event) pairs [`check`] will walk.
+pub const MAX_PAIRS: usize = 65_536;
+/// The most matcher work: every row that is not a plain event name, plus the
+/// length of its matcher, times the number of events.
+pub const MAX_MATCHER_WORK: usize = 1 << 22;
+/// The most findings [`check`] returns, before the [`Finding::Truncated`] one.
+pub const MAX_FINDINGS: usize = 256;
 
 /// One thing wrong with a definition.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,6 +56,14 @@ pub enum Finding {
     BadName { name: String },
     /// A transition or refusal mentions a state or event that does not exist.
     UnknownSymbol { name: String },
+    /// The definition is over a limit, so nothing else was checked.
+    TooLarge {
+        what: &'static str,
+        size: usize,
+        max: usize,
+    },
+    /// More findings than [`MAX_FINDINGS`]; this many were left out.
+    Truncated { omitted: usize },
 }
 
 impl fmt::Display for Finding {
@@ -72,7 +92,11 @@ impl fmt::Display for Finding {
             Self::UnusedGuard { guard } => write!(f, "guard {guard} is declared and unused"),
             // Debug form: the name is hostile text and this line reaches logs.
             Self::BadName { name } => write!(f, "{name:?} is not an identifier"),
-            Self::UnknownSymbol { name } => write!(f, "`{name}` is not a state or event"),
+            Self::UnknownSymbol { name } => write!(f, "{name:?} is not a state or event"),
+            Self::TooLarge { what, size, max } => {
+                write!(f, "too large: {size} {what}, the limit is {max}")
+            }
+            Self::Truncated { omitted } => write!(f, "{omitted} more findings"),
         }
     }
 }
@@ -109,68 +133,168 @@ fn walk<'a>(start: &[&'a str], edges: &BTreeMap<&'a str, Vec<&'a str>>) -> BTree
     seen
 }
 
+/// The findings kept so far. Past the cap only a count grows, and the finding
+/// is never built.
+#[derive(Default)]
+struct Findings {
+    kept: Vec<Finding>,
+    omitted: usize,
+}
+
+impl Findings {
+    fn push(&mut self, finding: impl FnOnce() -> Finding) {
+        if self.kept.len() < MAX_FINDINGS {
+            self.kept.push(finding());
+        } else {
+            self.omitted += 1;
+        }
+    }
+
+    fn finish(mut self) -> Vec<Finding> {
+        if self.omitted > 0 {
+            self.kept.push(Finding::Truncated {
+                omitted: self.omitted,
+            });
+        }
+        self.kept
+    }
+}
+
+/// The length of the text a matcher compares each event with.
+fn matcher_bytes(matcher: Option<&MatcherDefinition>) -> usize {
+    match matcher {
+        Some(MatcherDefinition::OneOf(values)) => values.len(),
+        Some(MatcherDefinition::Range { start, end }) => start.len() + end.len(),
+        _ => 0,
+    }
+}
+
 /// Exhaustiveness, reachability and closedness. An empty list is a pass.
+///
+/// A definition over [`MAX_PAIRS`] or [`MAX_MATCHER_WORK`] gets the single
+/// finding [`Finding::TooLarge`].
 pub fn check(definition: &StateMachineDefinition) -> Vec<Finding> {
-    let mut findings = Vec::new();
     let states: BTreeSet<&str> = definition.states.iter().map(|s| s.id.as_str()).collect();
     let events: BTreeSet<&str> = definition.alphabet.iter().map(String::as_str).collect();
 
-    // Names that must exist.
-    let mut unknown = BTreeSet::new();
-    for transition in &definition.transitions {
-        for state in std::iter::once(&transition.from).chain(&transition.to) {
-            if !states.contains(state.as_str()) {
-                unknown.insert(state.clone());
+    // Rows that name one event are found by (state, event). The others (a
+    // matcher, or `$any`) have to be tried against every event of their state.
+    let mut named: BTreeMap<(&str, &str), Vec<usize>> = BTreeMap::new();
+    let mut matching: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    let mut work = 0usize;
+    for (index, t) in definition.transitions.iter().enumerate() {
+        match (&t.matcher, t.on.as_deref()) {
+            (None, Some(on)) if on != ANY_INPUT => {
+                named.entry((&t.from, on)).or_default().push(index);
+            }
+            (None, None) => {}
+            (matcher, _) => {
+                work = work.saturating_add(1 + matcher_bytes(matcher.as_ref()));
+                matching.entry(&t.from).or_default().push(index);
             }
         }
     }
+
+    // The limits, before any loop whose length is a product.
+    for (what, size, max) in [
+        (
+            "state and event pairs",
+            states.len().saturating_mul(events.len()),
+            MAX_PAIRS,
+        ),
+        (
+            "units of matcher work",
+            work.saturating_mul(events.len()),
+            MAX_MATCHER_WORK,
+        ),
+    ] {
+        if size > max {
+            return vec![Finding::TooLarge { what, size, max }];
+        }
+    }
+
+    let mut findings = Findings::default();
+
+    // Names that must exist.
+    let control = definition.profile.as_deref() == Some("control/v1");
+    let mut unknown: BTreeSet<&str> = BTreeSet::new();
+    for transition in &definition.transitions {
+        for state in std::iter::once(&transition.from).chain(&transition.to) {
+            if !states.contains(state.as_str()) {
+                unknown.insert(state);
+            }
+        }
+        if let (true, Some(on)) = (control, transition.on.as_deref()) {
+            if !events.contains(on) {
+                unknown.insert(on);
+            }
+        }
+    }
+    let mut refusals: BTreeMap<(&str, &str), usize> = BTreeMap::new();
     for refusal in &definition.refusals {
         if !states.contains(refusal.from.as_str()) {
-            unknown.insert(refusal.from.clone());
+            unknown.insert(&refusal.from);
         }
         if !events.contains(refusal.on.as_str()) {
-            unknown.insert(refusal.on.clone());
+            unknown.insert(&refusal.on);
         }
+        *refusals.entry((&refusal.from, &refusal.on)).or_default() += 1;
     }
     match &definition.initial {
         Some(initial) if states.contains(initial.as_str()) => {}
         other => {
-            unknown.insert(other.clone().unwrap_or_default());
+            unknown.insert(other.as_deref().unwrap_or_default());
         }
     }
-    findings.extend(
-        unknown
-            .into_iter()
-            .map(|name| Finding::UnknownSymbol { name }),
-    );
+    for name in unknown {
+        findings.push(|| Finding::UnknownSymbol {
+            name: name.to_string(),
+        });
+    }
 
     // Exhaustive.
     for &state in &states {
         for &event in &events {
-            let rows: Vec<&TransitionDefinition> = definition
-                .transitions
+            let mut indexes: Vec<usize> = named.get(&(state, event)).cloned().unwrap_or_default();
+            indexes.extend(
+                matching
+                    .get(state)
+                    .into_iter()
+                    .flatten()
+                    .copied()
+                    .filter(|&i| covers(&definition.transitions[i], event)),
+            );
+            // Declaration order is priority.
+            indexes.sort_unstable();
+            let rows: Vec<&TransitionDefinition> = indexes
                 .iter()
-                .filter(|t| t.from == state && covers(t, event))
+                .map(|&i| &definition.transitions[i])
                 .collect();
-            let refused = definition
-                .refusals
-                .iter()
-                .filter(|r| r.from == state && r.on == event)
-                .count();
+            let refused = refusals.get(&(state, event)).copied().unwrap_or(0);
             let pair = || (state.to_string(), event.to_string());
-            let (state, event) = pair();
             if refused > 1 || (refused == 1 && !rows.is_empty()) {
-                findings.push(Finding::RefusedAndHandled { state, event });
+                findings.push(|| {
+                    let (state, event) = pair();
+                    Finding::RefusedAndHandled { state, event }
+                });
             } else if rows.is_empty() {
                 if refused == 0 {
-                    findings.push(Finding::UnhandledPair { state, event });
+                    findings.push(|| {
+                        let (state, event) = pair();
+                        Finding::UnhandledPair { state, event }
+                    });
                 }
             } else if rows.last().is_some_and(|t| t.guard.is_some()) {
-                findings.push(Finding::GuardedWithoutFallback { state, event });
+                findings.push(|| {
+                    let (state, event) = pair();
+                    Finding::GuardedWithoutFallback { state, event }
+                });
             }
             if rows.iter().rev().skip(1).any(|t| t.guard.is_none()) {
-                let (state, event) = pair();
-                findings.push(Finding::ShadowedTransition { state, event });
+                findings.push(|| {
+                    let (state, event) = pair();
+                    Finding::ShadowedTransition { state, event }
+                });
             }
         }
     }
@@ -201,12 +325,12 @@ pub fn check(definition: &StateMachineDefinition) -> Vec<Finding> {
     let finishing = walk(&finals, &backward);
     for &state in &states {
         if !entered.contains(state) {
-            findings.push(Finding::Unreachable {
+            findings.push(|| Finding::Unreachable {
                 state: state.to_string(),
             });
         }
         if !finishing.contains(state) {
-            findings.push(Finding::NoPathToFinal {
+            findings.push(|| Finding::NoPathToFinal {
                 state: state.to_string(),
             });
         }
@@ -219,15 +343,16 @@ pub fn check(definition: &StateMachineDefinition) -> Vec<Finding> {
         .iter()
         .filter_map(|t| t.guard.as_deref())
         .collect();
-    findings.extend(
-        used.difference(&declared)
-            .map(|g| Finding::UndeclaredGuard {
-                guard: g.to_string(),
-            }),
-    );
-    findings.extend(declared.difference(&used).map(|g| Finding::UnusedGuard {
-        guard: g.to_string(),
-    }));
+    for guard in used.difference(&declared) {
+        findings.push(|| Finding::UndeclaredGuard {
+            guard: guard.to_string(),
+        });
+    }
+    for guard in declared.difference(&used) {
+        findings.push(|| Finding::UnusedGuard {
+            guard: guard.to_string(),
+        });
+    }
     let mut names: BTreeSet<&str> = declared.union(&used).copied().collect();
     names.insert(&definition.name);
     names.extend(&states);
@@ -235,15 +360,66 @@ pub fn check(definition: &StateMachineDefinition) -> Vec<Finding> {
     for transition in &definition.transitions {
         names.extend(transition.actions.iter().map(String::as_str));
     }
-    findings.extend(
-        names
-            .into_iter()
-            .filter(|name| !is_identifier(name))
-            .map(|name| Finding::BadName {
-                name: name.to_string(),
-            }),
-    );
-    findings
+    for name in names.into_iter().filter(|name| !is_identifier(name)) {
+        findings.push(|| Finding::BadName {
+            name: name.to_string(),
+        });
+    }
+    findings.finish()
+}
+
+/// The first reason this definition cannot be drawn: a string that would be
+/// pasted into the diagram is not an identifier, or refers to nothing.
+///
+/// Separate from [`check`], whose list is capped and may stop early.
+fn drawing_fault(definition: &StateMachineDefinition) -> Option<Finding> {
+    let control = definition.profile.as_deref() == Some("control/v1");
+    let states: BTreeSet<&str> = definition.states.iter().map(|s| s.id.as_str()).collect();
+    let events: BTreeSet<&str> = definition.alphabet.iter().map(String::as_str).collect();
+    let guards: BTreeSet<&str> = definition.guards.iter().map(|g| g.id.as_str()).collect();
+
+    // Declared names that reach the output.
+    let mut declared: Vec<&str> = states.iter().copied().collect();
+    if control {
+        declared.push(&definition.name);
+        declared.extend(events.iter().chain(&guards).copied());
+        for t in &definition.transitions {
+            declared.extend(t.actions.iter().map(String::as_str));
+        }
+    }
+    if let Some(name) = declared.into_iter().find(|name| !is_identifier(name)) {
+        return Some(Finding::BadName {
+            name: name.to_string(),
+        });
+    }
+
+    // References: each must be one of the names just checked.
+    let mut state_refs: Vec<&str> = definition.initial.as_deref().into_iter().collect();
+    let mut event_refs: Vec<&str> = Vec::new();
+    for t in &definition.transitions {
+        state_refs.push(&t.from);
+        state_refs.extend(t.to.iter().map(String::as_str));
+        if control {
+            event_refs.extend(t.on.as_deref());
+            if let Some(guard) = t.guard.as_deref().filter(|g| !guards.contains(g)) {
+                return Some(Finding::UndeclaredGuard {
+                    guard: guard.to_string(),
+                });
+            }
+        }
+    }
+    for refusal in &definition.refusals {
+        state_refs.push(&refusal.from);
+        event_refs.push(&refusal.on);
+    }
+    state_refs
+        .into_iter()
+        .filter(|name| !states.contains(name))
+        .chain(event_refs.into_iter().filter(|name| !events.contains(name)))
+        .next()
+        .map(|name| Finding::UnknownSymbol {
+            name: name.to_string(),
+        })
 }
 
 /// One edge label: `event [guard] / effect, effect`.
@@ -280,16 +456,13 @@ fn edges(definition: &StateMachineDefinition) -> Vec<&TransitionDefinition> {
 ///
 /// # Panics
 ///
-/// If a `control/v1` definition has a name outside [`crate::names`]: the
-/// readers refuse such a definition, so this is a hand-built one, and drawing
-/// it could break out of the Markdown block.
+/// If a state id, or a reference to a state, is not a declared identifier
+/// ([`crate::names`]); for `control/v1` also every other name, and every event
+/// and guard reference. Drawing such text could break out of the Markdown
+/// block. The control readers refuse these, so it is a hand-built definition.
 pub fn to_mermaid(definition: &StateMachineDefinition) -> String {
-    if definition.profile.as_deref() == Some("control/v1") {
-        let bad = check(definition)
-            .into_iter()
-            .find(|finding| matches!(finding, Finding::BadName { .. }));
-        assert!(bad.is_none(), "{bad:?}");
-    }
+    let fault = drawing_fault(definition);
+    assert!(fault.is_none(), "{fault:?}");
     let mut out = String::from("stateDiagram-v2\n");
     // State ids may contain `-`, which Mermaid ids may not.
     let id = |name: &str| name.replace('-', "_");
@@ -353,7 +526,17 @@ pub fn to_dot(definition: &StateMachineDefinition) -> String {
 }
 
 /// The block a document should carry for this definition's diagram.
+///
+/// # Panics
+///
+/// As [`to_mermaid`], and if the machine name is not an identifier: it is
+/// written into an HTML comment.
 pub fn diagram_block(definition: &StateMachineDefinition) -> String {
+    assert!(
+        is_identifier(&definition.name),
+        "{:.64?} is not an identifier",
+        definition.name
+    );
     format!(
         "<!-- state-diagram:{} -->\n```mermaid\n{}```\n<!-- /state-diagram -->\n",
         definition.name,

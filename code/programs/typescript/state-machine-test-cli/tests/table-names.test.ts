@@ -50,7 +50,7 @@ const HOSTILE = [
   "a\u202eb",
   "\uff41",
   "a".repeat(129),
-  "a".repeat(100_000),
+  "a".repeat(10_000),
 ];
 
 // The machine name and one name of each other kind in the fixture.

@@ -27,6 +27,8 @@ const MAX_LINE_BYTES: usize = 8 * 1024;
 const MAX_STATES: usize = 4096;
 const MAX_TRANSITIONS: usize = 16384;
 const MAX_ARRAY_ITEMS: usize = 4096;
+/// Inline tables inside inline tables. Each level is a stack frame.
+const MAX_INLINE_TABLE_DEPTH: usize = 8;
 
 /// Errors returned by the strict phase 1 State Machine Markup reader.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,6 +41,8 @@ pub enum StateMachineMarkupError {
     TooManyStates { count: usize, max: usize },
     /// The document contains more transition tables than the reader accepts.
     TooManyTransitions { count: usize, max: usize },
+    /// Inline tables are nested deeper than the reader accepts.
+    NestingTooDeep { line: usize, max: usize },
     /// The document contains more array values than the reader accepts.
     TooManyArrayItems {
         line: usize,
@@ -156,6 +160,9 @@ pub enum StateMachineMarkupError {
 impl fmt::Display for StateMachineMarkupError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::NestingTooDeep { line, max } => {
+                write!(f, "line {line}: inline tables nest more than {max} deep")
+            }
             Self::SourceTooLarge { len, max } => {
                 write!(
                     f,
@@ -1328,7 +1335,7 @@ fn parse_document(source: &str) -> Result<RawDocument> {
             });
         }
 
-        let (statement, consumed_until) = collect_statement(&lines, line_index)?;
+        let (statement, consumed_until, _) = collect_statement(&lines, line_index)?;
         let (key, value_source) =
             statement
                 .split_once('=')
@@ -1454,13 +1461,20 @@ fn field_allowed(section: Section, field: &str) -> bool {
     }
 }
 
-fn collect_statement(lines: &[&str], start_index: usize) -> Result<(String, usize)> {
+fn collect_statement(lines: &[&str], start_index: usize) -> Result<(String, usize, usize)> {
     let mut statement = strip_comment(lines[start_index].trim_end_matches('\r'))
         .trim()
         .to_string();
     let mut current = start_index;
 
-    while !value_is_closed(&statement) {
+    // A line without `=` is not continued; the caller reports it.
+    let Some((_, value)) = statement.split_once('=') else {
+        return Ok((statement, current, 0));
+    };
+    let mut open = OpenValue::default();
+    open.feed(value);
+
+    while !open.is_closed() {
         current += 1;
         if current >= lines.len() {
             return parse_error(start_index + 1, 1, "value is not closed");
@@ -1476,52 +1490,63 @@ fn collect_statement(lines: &[&str], start_index: usize) -> Result<(String, usiz
         let stripped = strip_comment(raw_line).trim();
         statement.push('\n');
         statement.push_str(stripped);
+        open.feed("\n");
+        open.feed(stripped);
     }
 
-    Ok((statement, current))
+    Ok((statement, current, open.scanned))
 }
 
-fn value_is_closed(statement: &str) -> bool {
-    let Some((_, value)) = statement.split_once('=') else {
-        return true;
-    };
+/// What a value that continues over lines still has open. Each piece of text is
+/// fed once, so a long statement costs its length, not its length squared.
+#[derive(Default)]
+struct OpenValue {
+    in_string: bool,
+    escaped: bool,
+    brackets: usize,
+    braces: usize,
+    /// Bytes examined; the unit tests hold this to the statement's length.
+    scanned: usize,
+}
 
-    let mut in_string = false;
-    let mut escaped = false;
-    let mut bracket_depth = 0usize;
-    let mut brace_depth = 0usize;
-
-    for ch in value.trim().chars() {
-        if in_string {
-            if escaped {
-                escaped = false;
-            } else if ch == '\\' {
-                escaped = true;
-            } else if ch == '"' {
-                in_string = false;
+impl OpenValue {
+    fn feed(&mut self, text: &str) {
+        self.scanned += text.len();
+        for ch in text.chars() {
+            if self.in_string {
+                if self.escaped {
+                    self.escaped = false;
+                } else if ch == '\\' {
+                    self.escaped = true;
+                } else if ch == '"' {
+                    self.in_string = false;
+                }
+                continue;
             }
-            continue;
-        }
-        match ch {
-            '"' => in_string = true,
-            '[' => bracket_depth += 1,
-            ']' => bracket_depth = bracket_depth.saturating_sub(1),
-            '{' => brace_depth += 1,
-            '}' => brace_depth = brace_depth.saturating_sub(1),
-            _ => {}
+            match ch {
+                '"' => self.in_string = true,
+                '[' => self.brackets += 1,
+                ']' => self.brackets = self.brackets.saturating_sub(1),
+                '{' => self.braces += 1,
+                '}' => self.braces = self.braces.saturating_sub(1),
+                _ => {}
+            }
         }
     }
 
-    !in_string && bracket_depth == 0 && brace_depth == 0
+    fn is_closed(&self) -> bool {
+        !self.in_string && self.brackets == 0 && self.braces == 0
+    }
 }
 
 fn parse_value(source: &str, line: usize) -> Result<Value> {
-    let (value, rest) = parse_value_prefix(source, line)?;
+    let (value, rest) = parse_value_prefix(source, line, 0)?;
     require_empty(rest, line)?;
     Ok(value)
 }
 
-fn parse_value_prefix(source: &str, line: usize) -> Result<(Value, &str)> {
+/// `depth` is the number of inline tables around this value.
+fn parse_value_prefix(source: &str, line: usize, depth: usize) -> Result<(Value, &str)> {
     let source = source.trim_start();
     if source.starts_with('"') {
         let (value, rest) = parse_quoted_string(source, line)?;
@@ -1532,7 +1557,7 @@ fn parse_value_prefix(source: &str, line: usize) -> Result<(Value, &str)> {
         return Ok((Value::Array(values), rest));
     }
     if source.starts_with('{') {
-        let (table, rest) = parse_inline_table_prefix(source, line)?;
+        let (table, rest) = parse_inline_table_prefix(source, line, depth + 1)?;
         return Ok((Value::Table(table), rest));
     }
     if let Some(rest) = source.strip_prefix("true") {
@@ -1598,7 +1623,17 @@ fn parse_array_prefix(source: &str, line: usize) -> Result<(Vec<String>, &str)> 
     }
 }
 
-fn parse_inline_table_prefix(source: &str, line: usize) -> Result<(HashMap<String, Value>, &str)> {
+fn parse_inline_table_prefix(
+    source: &str,
+    line: usize,
+    depth: usize,
+) -> Result<(HashMap<String, Value>, &str)> {
+    if depth > MAX_INLINE_TABLE_DEPTH {
+        return Err(StateMachineMarkupError::NestingTooDeep {
+            line,
+            max: MAX_INLINE_TABLE_DEPTH,
+        });
+    }
     let mut rest = source
         .strip_prefix('{')
         .ok_or_else(|| StateMachineMarkupError::Parse {
@@ -1632,7 +1667,7 @@ fn parse_inline_table_prefix(source: &str, line: usize) -> Result<(HashMap<Strin
             );
         }
 
-        let (value, after_value) = parse_value_prefix(after_key.trim_start(), line)?;
+        let (value, after_value) = parse_value_prefix(after_key.trim_start(), line, depth)?;
         if fields.insert(key.to_string(), value).is_some() {
             return Err(StateMachineMarkupError::DuplicateKey {
                 table: "inline_table".to_string(),
@@ -1895,4 +1930,29 @@ fn parse_error<T>(line: usize, column: usize, message: &str) -> Result<T> {
         column,
         message: message.to_string(),
     })
+}
+
+#[cfg(test)]
+mod work_tests {
+    use super::*;
+
+    /// Characters examined to find where a `lines`-line array closes, and the
+    /// statement's length.
+    fn work(lines: usize) -> (usize, usize) {
+        let mut source = vec!["alphabet = ["];
+        source.extend(std::iter::repeat_n("\"a\",", lines));
+        source.push("]");
+        let (statement, end, scanned) = collect_statement(&source, 0).unwrap();
+        assert_eq!(end, lines + 1);
+        (scanned, statement.len())
+    }
+
+    /// Counted work, not wall clock: each character is examined once.
+    #[test]
+    fn closing_a_statement_is_linear_in_its_length() {
+        for lines in [10, 1000, 10_000] {
+            let (scanned, len) = work(lines);
+            assert!(scanned <= len, "{lines} lines: {scanned} > {len}");
+        }
+    }
 }

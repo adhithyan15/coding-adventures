@@ -152,7 +152,7 @@ test("the reader refuses malformed definitions", () => {
     [(j) => (j.states[0].final = "yes"), /boolean/],
     [(j) => j.alphabet.push("ack"), /duplicate/],
     [(j) => (j.initial = "acked"), /flagged/],
-    [(j) => (j.transitions[0].guard = "nobody"), /unknown nobody/],
+    [(j) => (j.transitions[0].guard = "nobody"), /unknown "nobody"/],
     [(j) => j.refusals.push(j.refusals[0]), /duplicate/],
   ];
   for (const [edit, message] of bad) {

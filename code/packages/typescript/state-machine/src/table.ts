@@ -47,31 +47,97 @@ export interface ControlDefinition {
 }
 
 // ---------------------------------------------------------------------------
+// Limits
+// ---------------------------------------------------------------------------
+
+// The reader's limits are those of the Rust readers.
+const MAX_SOURCE_BYTES = 256 * 1024;
+const MAX_STATES = 4096;
+const MAX_ITEMS = 4096;
+const MAX_TRANSITIONS = 16_384;
+// And what `check` and `vectorsJson` will walk and return.
+const MAX_PAIRS = 65_536;
+const MAX_FINDINGS = 256;
+const MAX_VECTORS = 131_072;
+
+/** Outside text in a message: cut short, and quoted so it stays on its line. */
+const quote = (value: string) => JSON.stringify(String(value).slice(0, 64));
+
+function within(
+  count: number,
+  max: number,
+  code: SmError,
+  what: string,
+): void {
+  if (count > max) {
+    throw new StateMachineError(code, `control definition: too many ${what}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Names
 // ---------------------------------------------------------------------------
 
 // `$` without the `m` flag is the true end of the string in JavaScript.
 const IDENTIFIER = /^[A-Za-z][A-Za-z0-9_-]{0,127}$/;
 
-/** Every name a definition introduces; all other fields refer to these. */
+/** Every string of a definition that a writer may emit, references included. */
 function namesOf(definition: ControlDefinition): string[] {
   return [
     definition.name,
+    definition.initial,
     ...definition.states.map((s) => s.id),
     ...definition.alphabet,
     ...definition.guards,
-    ...definition.transitions.flatMap((t) => t.actions),
+    ...definition.transitions.flatMap((t) => [
+      t.from,
+      t.on,
+      t.to,
+      ...(t.guard === null ? [] : [t.guard]),
+      ...t.actions,
+    ]),
+    ...definition.refusals.flatMap((r) => [r.from, r.on]),
   ];
 }
 
+const isName = (value: unknown) =>
+  typeof value === "string" && IDENTIFIER.test(value);
+
+/**
+ * What the writers check for themselves, since a definition may be built by
+ * hand: every string is an identifier and every reference is declared.
+ */
 function assertNames(definition: ControlDefinition): void {
-  const bad = namesOf(definition).find((name) => !IDENTIFIER.test(name));
+  const bad = namesOf(definition).find((name) => !isName(name));
   if (bad !== undefined) {
     throw new StateMachineError(
       SmError.INVALID_NAME,
       "control definition: a name is not an identifier",
       bad,
     );
+  }
+  const states = new Set(definition.states.map((s) => s.id));
+  const events = new Set(definition.alphabet);
+  const guards = new Set(definition.guards);
+  const declared = (name: string, set: Set<string>, code: SmError) => {
+    if (!set.has(name)) {
+      throw new StateMachineError(
+        code,
+        "control definition: a reference is not declared",
+        name,
+      );
+    }
+  };
+  declared(definition.initial, states, SmError.UNKNOWN_STATE);
+  for (const t of definition.transitions) {
+    declared(t.from, states, SmError.UNKNOWN_STATE);
+    declared(t.to, states, SmError.UNKNOWN_STATE);
+    declared(t.on, events, SmError.UNKNOWN_SYMBOL);
+    if (t.guard !== null) declared(t.guard, guards, SmError.UNKNOWN_SYMBOL);
+  }
+  for (const r of definition.refusals) {
+    declared(r.from, states, SmError.UNKNOWN_STATE);
+    declared(r.on, events, SmError.UNKNOWN_SYMBOL);
   }
 }
 
@@ -90,7 +156,9 @@ function object(value: unknown, where: string, allowed: string[]): JsonObject {
     fail(`${where} must be an object`);
   }
   for (const key of Object.keys(value)) {
-    if (!allowed.includes(key)) fail(`${where} has the unknown field ${key}`);
+    if (!allowed.includes(key)) {
+      fail(`${where} has the unknown field ${quote(key)}`);
+    }
   }
   return value as JsonObject;
 }
@@ -102,9 +170,76 @@ function text(value: unknown, where: string): string {
   return value;
 }
 
-function list(value: unknown, where: string): unknown[] {
+function list(
+  value: unknown,
+  where: string,
+  max: number,
+  code: SmError,
+): unknown[] {
   if (value === undefined) return [];
   if (!Array.isArray(value)) fail(`${where} must be an array`);
+  within(value.length, max, code, where);
+  return value;
+}
+
+/** The size of `source` as UTF-8, which is what the Rust readers limit. */
+function utf8Bytes(source: string): number {
+  let bytes = 0;
+  for (const ch of source) {
+    const point = ch.codePointAt(0)!;
+    bytes += point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4;
+  }
+  return bytes;
+}
+
+/**
+ * `JSON.parse` keeps the last of two equal keys, so a reviewer could see one
+ * value and run another. The Rust reader refuses the text; so does this.
+ * `source` has already parsed, so only strings and punctuation matter.
+ */
+function assertUniqueKeys(source: string): void {
+  const token = /"[^"\\]*(?:\\[\s\S][^"\\]*)*"|[{}[\],]/g;
+  // One entry per open container: an object's keys, or null for an array.
+  const open: (Set<string> | null)[] = [];
+  let expectKey = false;
+  for (const [found] of source.matchAll(token)) {
+    if (found === "{") {
+      open.push(new Set());
+      expectKey = true;
+    } else if (found === "[") {
+      open.push(null);
+      expectKey = false;
+    } else if (found === "}" || found === "]") {
+      open.pop();
+      expectKey = false;
+    } else if (found === ",") {
+      expectKey = open[open.length - 1] !== null;
+    } else if (expectKey) {
+      // Compared decoded: "n\u0061me" is "name".
+      const key = JSON.parse(found) as string;
+      const keys = open[open.length - 1]!;
+      if (keys.has(key)) fail(`duplicate key ${quote(key)}`);
+      keys.add(key);
+      expectKey = false;
+    }
+  }
+}
+
+function parse(source: string): unknown {
+  within(
+    source.length > MAX_SOURCE_BYTES ? source.length : utf8Bytes(source),
+    MAX_SOURCE_BYTES,
+    SmError.DEFINITION_LIMIT_EXCEEDED,
+    "bytes of source",
+  );
+  let value: unknown;
+  try {
+    value = JSON.parse(source);
+  } catch {
+    // The engine's message quotes the input.
+    fail("not valid JSON");
+  }
+  assertUniqueKeys(source);
   return value;
 }
 
@@ -121,7 +256,7 @@ function unique(values: string[], where: string): string[] {
 
 /** Parse the `.states.json` form of a `control/v1` definition. */
 export function definitionFromStatesJson(source: string): ControlDefinition {
-  const root = object(JSON.parse(source), "root", [
+  const root = object(parse(source), "root", [
     "format",
     "name",
     "kind",
@@ -138,17 +273,22 @@ export function definitionFromStatesJson(source: string): ControlDefinition {
   if (root.profile !== "control/v1") fail("profile must be control/v1");
 
   const alphabet = unique(
-    list(root.alphabet, "alphabet").map((e) => text(e, "alphabet entry")),
+    list(root.alphabet, "alphabet", MAX_ITEMS, SmError.SYMBOL_LIMIT_EXCEEDED).map((e) => text(e, "alphabet entry")),
     "alphabet",
   );
   const guards = unique(
-    list(root.guards, "guards").map((g) =>
+    list(root.guards, "guards", MAX_ITEMS, SmError.SYMBOL_LIMIT_EXCEEDED).map((g) =>
       text(object(g, "guard", ["id"]).id, "guard id"),
     ),
     "guards",
   );
   const initialFlags: string[] = [];
-  const states = list(root.states, "states").map((entry) => {
+  const states = list(
+    root.states,
+    "states",
+    MAX_STATES,
+    SmError.STATE_LIMIT_EXCEEDED,
+  ).map((entry) => {
     const state = object(entry, "state", [
       "id",
       "initial",
@@ -170,14 +310,22 @@ export function definitionFromStatesJson(source: string): ControlDefinition {
   if (initialFlags.length !== 1 || initialFlags[0] !== initial) {
     fail("exactly the initial state must be flagged initial");
   }
-  if (!ids.includes(initial)) fail("initial is not a state");
+  const stateSet = new Set(ids);
+  const eventSet = new Set(alphabet);
+  const guardSet = new Set(guards);
+  if (!stateSet.has(initial)) fail("initial is not a state");
 
-  const known = (value: unknown, set: readonly string[], where: string) => {
+  const known = (value: unknown, set: Set<string>, where: string) => {
     const name = text(value, where);
-    if (!set.includes(name)) fail(`${where} names the unknown ${name}`);
+    if (!set.has(name)) fail(`${where} names the unknown ${quote(name)}`);
     return name;
   };
-  const transitions = list(root.transitions, "transitions").map((entry) => {
+  const transitions = list(
+    root.transitions,
+    "transitions",
+    MAX_TRANSITIONS,
+    SmError.TRANSITION_LIMIT_EXCEEDED,
+  ).map((entry) => {
     const t = object(entry, "transition", [
       "from",
       "on",
@@ -186,19 +334,29 @@ export function definitionFromStatesJson(source: string): ControlDefinition {
       "actions",
     ]);
     return {
-      from: known(t.from, ids, "transition from"),
-      on: known(t.on, alphabet, "transition on"),
-      to: known(t.to, ids, "transition to"),
+      from: known(t.from, stateSet, "transition from"),
+      on: known(t.on, eventSet, "transition on"),
+      to: known(t.to, stateSet, "transition to"),
       guard:
-        t.guard === undefined ? null : known(t.guard, guards, "guard"),
-      actions: list(t.actions, "actions").map((a) => text(a, "action")),
+        t.guard === undefined ? null : known(t.guard, guardSet, "guard"),
+      actions: list(
+        t.actions,
+        "actions",
+        MAX_ITEMS,
+        SmError.SYMBOL_LIMIT_EXCEEDED,
+      ).map((a) => text(a, "action")),
     };
   });
-  const refusals = list(root.refusals, "refusals").map((entry) => {
+  const refusals = list(
+    root.refusals,
+    "refusals",
+    MAX_TRANSITIONS,
+    SmError.TRANSITION_LIMIT_EXCEEDED,
+  ).map((entry) => {
     const r = object(entry, "refusal", ["from", "on"]);
     return {
-      from: known(r.from, ids, "refusal from"),
-      on: known(r.on, alphabet, "refusal on"),
+      from: known(r.from, stateSet, "refusal from"),
+      on: known(r.on, eventSet, "refusal on"),
     };
   });
   unique(
@@ -254,7 +412,7 @@ export class TableRun {
 
   private declared(state: string): string {
     if (!this.definition.states.some((s) => s.id === state)) {
-      throw new Error(`unknown state ${state}`);
+      throw new Error(`unknown state ${quote(state)}`);
     }
     return state;
   }
@@ -323,13 +481,14 @@ export function checkBindings(
     used: string[],
     given: Readonly<Record<string, unknown>>,
   ) => {
-    for (const name of used) {
+    const wanted = new Set(used);
+    for (const name of wanted) {
       if (!Object.hasOwn(given, name) || typeof given[name] !== "function") {
-        throw new Error(`no function for ${kind} ${name}`);
+        throw new Error(`no function for ${kind} ${quote(name)}`);
       }
     }
     for (const name of Object.keys(given)) {
-      if (!used.includes(name)) throw new Error(`unused ${kind} ${name}`);
+      if (!wanted.has(name)) throw new Error(`unused ${kind} ${quote(name)}`);
     }
   };
   compare(
@@ -356,7 +515,9 @@ export type FindingKind =
   | "unreachable"
   | "no-path-to-final"
   | "unused-guard"
-  | "bad-name";
+  | "bad-name"
+  | "too-large"
+  | "truncated";
 
 /** One thing wrong: what, and where (`state event`, a state, or a name). */
 export interface Finding {
@@ -365,11 +526,17 @@ export interface Finding {
 }
 
 function walk(start: string[], edges: [string, string][]): Set<string> {
+  const next = new Map<string, string[]>();
+  for (const [from, to] of edges) {
+    const found = next.get(from);
+    if (found === undefined) next.set(from, [to]);
+    else found.push(to);
+  }
   const seen = new Set(start);
   const todo = [...start];
   for (let state = todo.pop(); state !== undefined; state = todo.pop()) {
-    for (const [from, to] of edges) {
-      if (from === state && !seen.has(to)) {
+    for (const to of next.get(state) ?? []) {
+      if (!seen.has(to)) {
         seen.add(to);
         todo.push(to);
       }
@@ -378,33 +545,75 @@ function walk(start: string[], edges: [string, string][]): Set<string> {
   return seen;
 }
 
+/** One (state, event) pair: its rows in declaration order, and refusals. */
+interface Pair {
+  readonly rows: ControlTransition[];
+  refusals: number;
+}
+
+const NOTHING: Pair = { rows: [], refusals: 0 };
+
+/** Group once, so that walking the pairs does not rescan every row. */
+function pairsOf(
+  definition: ControlDefinition,
+): (state: string, event: string) => Pair {
+  const states = new Map<string, Map<string, Pair>>();
+  const at = (state: string, event: string) => {
+    let events = states.get(state);
+    if (events === undefined) states.set(state, (events = new Map()));
+    let pair = events.get(event);
+    if (pair === undefined) events.set(event, (pair = { rows: [], refusals: 0 }));
+    return pair;
+  };
+  for (const t of definition.transitions) at(t.from, t.on).rows.push(t);
+  for (const r of definition.refusals) at(r.from, r.on).refusals++;
+  return (state, event) => states.get(state)?.get(event) ?? NOTHING;
+}
+
+/** How many (state, event) pairs the definition spans. */
+function pairCount(definition: ControlDefinition): number {
+  return (
+    new Set(definition.states.map((s) => s.id)).size *
+    new Set(definition.alphabet).size
+  );
+}
+
 /**
  * Exhaustiveness, reachability and closedness; empty is a pass. Unknown states,
  * events and undeclared guards are already rejected by the reader.
+ *
+ * The answer is bounded: a definition with more than 65,536 pairs gets the
+ * single finding `too-large`, and past 256 findings a last one, `truncated`,
+ * counts the rest.
  */
 export function check(definition: ControlDefinition): Finding[] {
+  const size = pairCount(definition);
+  if (size > MAX_PAIRS) {
+    return [{ kind: "too-large", at: `${size} state and event pairs` }];
+  }
   const findings: Finding[] = [];
-  const add = (kind: FindingKind, at: string) => findings.push({ kind, at });
-  const states = definition.states.map((s) => s.id).sort();
-  const events = [...definition.alphabet].sort();
+  let omitted = 0;
+  const add = (kind: FindingKind, at: string) => {
+    if (findings.length < MAX_FINDINGS) findings.push({ kind, at });
+    else omitted++;
+  };
+  const states = [...new Set(definition.states.map((s) => s.id))].sort();
+  const events = [...new Set(definition.alphabet)].sort();
+  const pairs = pairsOf(definition);
 
   for (const state of states) {
     for (const event of events) {
-      const rows = definition.transitions.filter(
-        (t) => t.from === state && t.on === event,
-      );
-      const refused = definition.refusals.some(
-        (r) => r.from === state && r.on === event,
-      );
-      const at = `${state} ${event}`;
-      if (refused && rows.length > 0) add("refused-and-handled", at);
-      else if (rows.length === 0) {
-        if (!refused) add("unhandled-pair", at);
+      const { rows, refusals } = pairs(state, event);
+      const refused = refusals > 0;
+      if (refused && rows.length > 0) {
+        add("refused-and-handled", `${state} ${event}`);
+      } else if (rows.length === 0) {
+        if (!refused) add("unhandled-pair", `${state} ${event}`);
       } else if (rows[rows.length - 1]?.guard !== null) {
-        add("guarded-without-fallback", at);
+        add("guarded-without-fallback", `${state} ${event}`);
       }
       if (rows.slice(0, -1).some((t) => t.guard === null)) {
-        add("shadowed-transition", at);
+        add("shadowed-transition", `${state} ${event}`);
       }
     }
   }
@@ -427,7 +636,10 @@ export function check(definition: ControlDefinition): Finding[] {
     if (!used.has(guard)) add("unused-guard", guard);
   }
   for (const name of new Set(namesOf(definition))) {
-    if (!IDENTIFIER.test(name)) add("bad-name", name);
+    if (!isName(name)) add("bad-name", name);
+  }
+  if (omitted > 0) {
+    findings.push({ kind: "truncated", at: `${omitted} more findings` });
   }
   return findings;
 }
@@ -486,37 +698,54 @@ export function diagramIsCurrent(
  * combination of answers for the guards a pair uses.
  */
 export function vectorsJson(definition: ControlDefinition): string {
+  within(
+    pairCount(definition),
+    MAX_PAIRS,
+    SmError.TABLE_LIMIT_EXCEEDED,
+    "state and event pairs",
+  );
   assertNames(definition);
-  const quoted = (names: readonly string[]) =>
-    names.map((n) => `"${n}"`).join(", ");
+  // Every value written below is one of the strings just checked.
+  const json = (value: string) => JSON.stringify(value);
+  const pairs = pairsOf(definition);
   const lines: string[] = [];
   for (const state of definition.states.map((s) => s.id).sort()) {
     for (const event of [...definition.alphabet].sort()) {
-      const guards: string[] = [];
-      for (const t of definition.transitions) {
-        if (t.from !== state || t.on !== event || t.guard === null) continue;
-        if (!guards.includes(t.guard)) guards.push(t.guard);
-      }
+      const { rows, refusals } = pairs(state, event);
+      const guards = [
+        ...new Set(rows.flatMap((t) => (t.guard === null ? [] : [t.guard]))),
+      ];
       if (guards.length > 8) throw new Error("too many guards on one pair");
+      within(
+        lines.length + (1 << guards.length),
+        MAX_VECTORS,
+        SmError.TABLE_LIMIT_EXCEEDED,
+        "vectors",
+      );
+      const bit = new Map(guards.map((g, i) => [g, i]));
       for (let answers = 0; answers < 1 << guards.length; answers++) {
         const holds = (i: number) => (answers & (1 << i)) !== 0;
-        const result = new TableRun(definition, state).step(event, (name) =>
-          holds(guards.indexOf(name)),
+        // The same choice as `TableRun.step`.
+        const row = rows.find(
+          (t) => t.guard === null || holds(bit.get(t.guard)!),
         );
-        const given = guards.map((g, i) => `"${g}": ${holds(i)}`).join(", ");
-        const outcome = result.ok
-          ? `"next": "${result.step.to}"`
-          : `"error": "${result.error}"`;
-        const effects = result.ok ? result.step.effects : [];
+        const given = guards
+          .map((g, i) => `${json(g)}: ${holds(i)}`)
+          .join(", ");
+        const outcome =
+          row !== undefined
+            ? `"next": ${json(row.to)}`
+            : `"error": ${json(rows.length > 0 ? "blocked" : refusals > 0 ? "refused" : "unlisted")}`;
+        const effects = (row?.actions ?? []).map(json).join(", ");
         lines.push(
-          `  {"state": "${state}", "event": "${event}", "guards": {${given}}, ` +
-            `${outcome}, "effects": [${quoted(effects)}]}`,
+          `  {"state": ${json(state)}, "event": ${json(event)}, "guards": {${given}}, ` +
+            `${outcome}, "effects": [${effects}]}`,
         );
       }
     }
   }
   return (
-    `{"machine": "${definition.name}", "vectors": [\n` +
+    `{"machine": ${json(definition.name)}, "vectors": [\n` +
     `${lines.join(",\n")}\n]}\n`
   );
 }

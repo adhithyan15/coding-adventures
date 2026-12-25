@@ -1078,8 +1078,10 @@ Requirements on the runtime:
 
 ### Checks
 
-`analysis::check(definition)` returns every finding; a definition is accepted
-only with none.
+`analysis::check(definition)` returns the findings; a definition is accepted
+only with none. The definition is untrusted, so the check is bounded: more than
+65,536 (state, event) pairs is refused before any pair is examined, and past
+256 findings the rest are only counted.
 
 1. **Exhaustive**: every (state, event) pair, over all states and the whole
    alphabet, has a transition or a refusal, not both. Where guards split a

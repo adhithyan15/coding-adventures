@@ -145,6 +145,9 @@ if (result.ok) {
   `[A-Za-z][A-Za-z0-9_-]{0,127}`, the same grammar as the Rust crates;
   anything else throws `INVALID_NAME`. A definition of the wrong shape throws a
   plain `Error` whose message starts with `control definition:`.
+- The reader takes at most 256 KiB, 4096 states or list items and 16,384
+  transitions or refusals, and refuses a repeated key. `check` and
+  `vectorsJson` stop at 65,536 (state, event) pairs.
 
 ## Errors
 

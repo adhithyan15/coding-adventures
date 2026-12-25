@@ -150,6 +150,39 @@ fn drawing_a_hand_built_bad_name_panics_instead_of_emitting_it() {
     assert!(catch_unwind(|| analysis::to_mermaid(&definition)).is_err());
 }
 
+/// References are pasted too: each must be refused, not only declarations.
+#[test]
+fn a_hand_built_bad_reference_is_refused_and_not_drawn() {
+    let edits: [fn(&mut StateMachineDefinition, String); 7] = [
+        |d, b| d.initial = Some(b),
+        |d, b| d.transitions[0].from = b,
+        |d, b| d.transitions[0].to = vec![b],
+        |d, b| d.transitions[0].on = Some(b),
+        |d, b| d.transitions[0].guard = Some(b),
+        |d, b| d.refusals[0].from = b,
+        |d, b| d.refusals[0].on = b,
+    ];
+    for edit in edits {
+        let mut definition = from_states_toml(TOML).unwrap();
+        edit(&mut definition, "a -->\n```".into());
+        assert!(to_rust_source(&definition).is_err());
+        assert!(catch_unwind(|| analysis::to_mermaid(&definition)).is_err());
+    }
+}
+
+/// A rejection lists a bounded number of findings, however many there are.
+#[test]
+fn a_rejection_is_bounded() {
+    let mut definition = from_states_toml(TOML).unwrap();
+    definition
+        .alphabet
+        .extend((0..4000).map(|i| format!("e{i}")));
+    let Err(StateMachineSourceError::Rejected { findings }) = to_rust_source(&definition) else {
+        panic!("expected a rejection");
+    };
+    assert!(findings.len() <= 257, "{}", findings.len());
+}
+
 #[test]
 fn the_longest_legal_name_is_accepted() {
     let name = "a".repeat(MAX_IDENTIFIER_BYTES);

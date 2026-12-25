@@ -17,3 +17,9 @@
 ### Fixed
 
 - Ambiguous rustdoc link to `minimize`.
+- `analysis::check` groups rows by (state, event) once, refuses more than
+  65,536 pairs (or too much matcher work) with `Finding::TooLarge`, and keeps at
+  most 256 findings, then `Finding::Truncated`.
+- `to_mermaid` and `diagram_block` panic on a state id, name or reference that
+  is not a declared identifier, in every profile where it would be written.
+- `check` reports a `control/v1` transition on an undeclared event.
