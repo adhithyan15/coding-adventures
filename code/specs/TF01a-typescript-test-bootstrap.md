@@ -173,7 +173,8 @@ test that forges it. The package README lists the other limits.
 Not implemented. `--dom` adds a preload, `test-bootstrap/dom`, that installs
 the globals of the repo-owned `dom-env` once, before any test module loads,
 and test-bootstrap gains `createExpect(matchers)`. test-bootstrap takes no
-dependency on `dom-env`: it is resolved from the package under test. See
+dependency on `dom-env`: the preload imports the sibling package by a fixed
+relative URL, and only if the package under test declares it as `file:`. See
 [BR05 §7](BR05-react-testing-dom.md#7-the-runner-option-test-bootstrap---dom)
 and [CI-S16 R7](CI-S16-no-monkey-patching.md#the-runner-realm-exception).
 

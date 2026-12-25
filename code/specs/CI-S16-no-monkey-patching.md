@@ -5,7 +5,9 @@
 Phase 1 (detectors JS1-SH1, exact per-file count ratchet, CI wiring, frozen
 TypeScript test-bootstrap) is implemented in `code/scripts/monkey_patch_policy.py`,
 seeded from the tree it was written against, and wired into the "Repo-wide
-metadata contracts" job. Phases 2-4 are specified here and **not
+metadata contracts" job. **Its repository-wide check is currently disabled
+there** (#21974); only the script's unit tests run. Phases 2-4 are specified
+here and **not
 implemented**. The "Coverage and honest gaps" section lists what
 the gate cannot see. A check that does not exist is not a passing check.
 
@@ -123,18 +125,33 @@ non-writable, non-configurable descriptors.
 
 | Who or what | Example | Stopped by |
 |---|---|---|
-| Tests | `window.matchMedia = fake` | JS2, and `TypeError` at run time |
-| Libraries, including `dom-env` | `globalThis.document = doc` | JS2; `dom-env` returns descriptors and never installs them |
+| Tests | `window.matchMedia = fake` | `TypeError` at run time; JS2 where the CI-S16 check runs |
+| Libraries, including `dom-env` | `globalThis.document = doc` | `TypeError` under `--dom`; JS2 where the CI-S16 check runs. `dom-env` returns values and never installs them |
 | Any later redefinition, the preload's own included | a second `defineProperties` | the preload throws if a DOM exists; descriptors are non-configurable |
-| A second exempted file | another preload in another package | the pinned path |
-| Widening the one exempted file | a new global, a second statement | the pinned content hash |
-| Loading the preload as a module | `import "@coding-adventures/test-bootstrap/dom"` | JS4 (below) |
+| A second exempted file | another preload in another package | the pinned path, where `check-realm` or the CI-S16 check runs |
+| Widening the one exempted file | a new global, a second statement | the pinned content hash, where `check-realm` runs |
+| Loading the preload as a module | `import "@coding-adventures/test-bootstrap/dom"` | JS4 (below), where `check-realm` runs |
+| Writing through an object | `window.navigator.clipboard = x` | the object is frozen ([BR05 §7.2](BR05-react-testing-dom.md#72-mechanism)); JS2 does not see it |
+
+Writable objects such as `document`, and **new** global names (for example
+through `Object.assign(window, ...)`), are not stopped by either.
 
 ### The script change (not made yet)
 
 `code/scripts/monkey_patch_policy.py` does not implement this today, and the
-preload does not exist. The slice that adds the preload (BR05 slice 8) makes
-these changes in the same PR, each with a negative-control test:
+preload does not exist. **Nothing enforces the static half today:**
+`.github/workflows/ci.yml` has `monkey_patch_policy.py check` commented out
+("TEMPORARILY DISABLED 2026-12-19", #21974), so JS2, a hash pin, a cap or a new
+detector added to that command would run nowhere. The slice that adds the
+preload (BR05 slice 8) therefore makes these changes first, each with a
+negative-control test:
+
+0. A `check-realm` mode covering the preload's hash and shape, `runner-realm`
+   validation and its ratchet, and JS4. It runs as a blocking step in the
+   "Repo-wide metadata contracts" job with `--base-ref origin/main`. It has no
+   legacy backlog, so it does not wait for #21974. **The preload does not land
+   until this step is blocking.** JS2 elsewhere stays unenforced until the full
+   check returns.
 
 1. Two constants: `REALM_PRELOAD_PATH` (the path above) and
    `REALM_PRELOAD_SHA256`, the SHA-256 of that file's bytes. Any edit to the
@@ -148,18 +165,30 @@ these changes in the same PR, each with a negative-control test:
    in the file is unlisted and fails as usual. An unresolved check is not a
    pass.
 4. `--base-ref`: a new key is still rejected, **except** this exact entry, and
-   a cap may rise only for `runner-realm`, from 0 to 1. A base allowlist with
+   that exception applies only when the base has no `runner-realm` entry;
+   otherwise the key must equal the base's key. A cap may rise only for `runner-realm`, from 0 to 1. A base allowlist with
    no `runner-realm` cap is read as cap 0; today's validator requires the
    exact category set, so without this the base fails to parse.
 5. `seed` never assigns `runner-realm` to any other file.
-6. A detector JS4 for any static `import`, `require` or `import()` of
-   `test-bootstrap/dom` or `dom-preload.host`. It has no allowlist entries.
-   `node --import` on a command line is not a module import and is not
-   matched; nor is the CLI's `new URL(...)`.
+6. A detector JS4 for any quoted or backtick string in a JavaScript or
+   TypeScript file that ends in `test-bootstrap/dom` or contains
+   `dom-preload.host`. This covers `export * from` and imports split over
+   lines. The only exemption is the CLI's one line that builds the preload's
+   URL, matched by exact path and line; tests of the preload go through the
+   CLI's `--dom`. `validate_allowlist` rejects any `::JS4` key and `seed` fails
+   on a JS4 finding. A computed or concatenated specifier stays unseen. A
+   `node --import` in a BUILD file or `package.json` is not a JavaScript string
+   and is not matched.
 7. Tests: the exempted shape passes; each of these fails: the same statement
    at another path, a changed byte in the preload, a second statement, a
    second `runner-realm` entry, a cap of 2, a `runner-realm` entry for another
-   key under `--base-ref`, and a JS4 import.
+   key under `--base-ref`, a changed key when the base has one, a `::JS4`
+   allowlist key, and a JS4 import written each way.
+8. `.github/CODEOWNERS` names the preload and `monkey_patch_policy.py`
+   (added with this spec), so that changing the exemption or its gate asks for
+   the owner's review where the branch ruleset requires code-owner review.
+9. `.gitattributes` pins the preload to `eol=lf` (added with this spec), so the
+   content hash is the same on every checkout.
 
 The limits of the lexical scanner still apply to every other file.
 

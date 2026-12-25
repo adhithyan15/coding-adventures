@@ -25,3 +25,14 @@ mode for canvas and an optional parameter with the real object as default.
 - Never `spyOn` or wrap anything real.
 
 See BR05 section 10 (`code/specs/BR05-react-testing-dom.md`).
+
+**Layering (same day):** "Faults should be on top of our attempts to emulate
+CWE classes of issues and prove to the best of our abilities that our
+components do not suffer from that."
+
+- First, per component: list the CWE classes that apply, emulate each with
+  hostile input (`pbt`/`fuzz` where it fits), label every test with its CWE,
+  and record the inapplicable classes with reasons.
+- Then fault-injecting fakes on top: throw, reject, delay, oversized or
+  malformed results, unavailable API.
+- Say what tests cannot prove. Never report a component as free of a class.

@@ -239,6 +239,16 @@ A package migrated in this program, and any new package, follows rules 16 to
   D21a section 6) and, where order matters, recording. A migrated package
   includes fault tests for every injected interface. See
   [BR05 section 10](BR05-react-testing-dom.md#10-migration-always-inject-never-spy).
+- **CWE emulation under the faults (owner, 2026-12-25: "Faults should be on top
+  of our attempts to emulate CWE classes of issues and prove to the best of our
+  abilities that our components do not suffer from that").** A migrated
+  package's test deliverables are layered. The base is hostile-input tests for
+  every CWE class that applies to each component, each labelled with its CWE,
+  using the repo's `pbt` and `fuzz` where that fits, with the classes judged not
+  applicable recorded with reasons. Fault-injecting fakes come on top: throw,
+  reject, delay, oversized or malformed results, unavailable API. Tests cannot
+  prove a class absent or the class list complete, and reports say so. See
+  [BR05 section 8.1](BR05-react-testing-dom.md#81-cwe-emulation).
 - **Invert the dependency instead.** Code that needs a collaborator takes a
   dependency on a narrow interface, and a factory or constructor parameter
   supplies the implementation. Production code passes the real one at the
