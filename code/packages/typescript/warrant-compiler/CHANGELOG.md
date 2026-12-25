@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed (fixture loading in tests)
+
+- The syntax corpus and `ct-compare.warrant` are now read and parsed at module top level in the tests. On Node 22 a throwing `node:test` `describe` callback counts `fail 0` and exits 0, so a missing or broken fixture could silently drop tests (#22723).
+
 ### Changed
 - ADL-001a (VER33 4.9): a `profile NAME` clause in a document header is refused by name (`UnsupportedProfile`, still W0001) instead of failing as a generic unexpected token; this compiler implements the v0 pure profile only. The syntax-corpus test now counts 61 cases and expects that refusal for the profile-header cases.
 
