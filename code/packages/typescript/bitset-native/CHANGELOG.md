@@ -2,13 +2,6 @@
 
 All notable changes to `@coding-adventures/bitset-native` will be documented in this file.
 
-## [Unreleased]
-
-### Changed (test runner)
-
-- Tests run on Node's own runner through `@coding-adventures/test-bootstrap` (spec B06b); `vitest` and `@vitest/coverage-v8` are gone. The native build is unchanged.
-- `BUILD` now fails below 95% line or branch coverage of `index.js`, or if that file is missing from the coverage report.
-
 ## [0.1.0] - 2026-03-23
 
 ### Added

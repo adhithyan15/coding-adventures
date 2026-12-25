@@ -4,11 +4,6 @@ All notable changes to this package will be documented in this file.
 
 ## [Unreleased]
 
-### Changed (test runner)
-
-- Tests run on Node's own runner through `@coding-adventures/test-bootstrap` (spec B06b); `vitest` and `@vitest/coverage-v8` are gone. The native build is unchanged.
-- `BUILD` now fails below 95% line or branch coverage of `index.js`, or if that file is missing from the coverage report.
-
 ### Changed
 
 - `BUILD_windows` now builds the Rust N-API addon and runs the vitest suite on Windows (same steps as `bitset-native`, `graph-native` and the other native addons that already run there) instead of skipping. The old skip's premise (no `node.lib`) no longer holds: `node-bridge` links the Node host symbols with `raw-dylib`.

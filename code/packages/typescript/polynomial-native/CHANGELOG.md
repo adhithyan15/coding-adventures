@@ -4,10 +4,12 @@ All notable changes to this package will be documented in this file.
 
 ## [Unreleased]
 
-### Changed (test runner)
+### Security
 
-- Tests run on Node's own runner through `@coding-adventures/test-bootstrap` (spec B06b); `vitest` and `@vitest/coverage-v8` are gone. The native build is unchanged.
-- `BUILD` now fails below 95% line or branch coverage of `index.js`, or if that file is missing from the coverage report.
+- **Security:** the lockfile resolves `vite` 8.3.8 (was 8.3.4), clearing
+  GHSA-p4f5-76q4-ffq7 (critical: remote code execution through a dev server
+  exposed to the network). `rolldown` moves 1.2.14 to 1.2.18 with it.
+  Development dependency only; `package.json` is unchanged.
 
 ### Changed
 

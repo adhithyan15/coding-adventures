@@ -1315,6 +1315,7 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/typescript/document-ast-sanitizer",
                   "code/packages/typescript/document-ast-to-html",
                   "code/packages/typescript/document-ast-to-layout",
+                  "code/packages/typescript/dom-port",
                   "code/packages/typescript/dot-parser",
                   "code/packages/typescript/electronics",
                   "code/packages/typescript/excel-lexer",
