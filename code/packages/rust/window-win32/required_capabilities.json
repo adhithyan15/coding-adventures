@@ -3,5 +3,5 @@
   "version": 1,
   "package": "rust/window-win32",
   "capabilities": [],
-  "justification": "Deny-by-default profile: no operating-system capability is declared or granted. The analyzer's findings are recorded, not approved, in code/specs/data/mosaic-capability/allowlist.json (#22274)."
+  "justification": "Deny-by-default profile: no operating-system capability is declared or granted. The analyzer's findings are recorded, not approved, under code/specs/data/mosaic-capability/ (#22274)."
 }
