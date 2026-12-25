@@ -73,7 +73,7 @@ fn imports_anion_gap_library_and_computes_definition_with_citation() {
     // … AND the StatPearls/NCBI Bookshelf citation and trust tier, so the answer is
     // auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "applied definition carries its cited provenance: {s}"
     );
 }
@@ -107,7 +107,7 @@ fn computes_sodium_from_anion_gap_and_the_other_electrolytes_with_citation() {
         "sodium(20, 5, 100, 25) = 140: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "sodium carries its StatPearls citation: {s}"
     );
 }
@@ -141,7 +141,7 @@ fn computes_bicarbonate_from_anion_gap_and_the_other_electrolytes_with_citation(
         "bicarbonate(140, 5, 100, 20) = 25: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "bicarbonate carries its StatPearls citation: {s}"
     );
 }

@@ -55,7 +55,7 @@ fn skin_layer_alt_name_recalls_forward_with_citation() {
         "the subcutaneous layer is also known as the hypodermis: {out}"
     );
     assert!(
-        out.contains("training.seer.cancer.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("training.seer.cancer.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NCI SEER citation: {out}"
     );
 }

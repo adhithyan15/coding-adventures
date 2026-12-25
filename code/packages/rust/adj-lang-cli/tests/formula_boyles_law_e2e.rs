@@ -68,7 +68,7 @@ fn imports_boyles_law_library_and_computes_final_volume_with_citation() {
     );
     // … AND the LibreTexts citation + trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("chem.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("chem.libretexts.org"),
         "applied relation carries its cited provenance: {s}"
     );
 }
@@ -101,7 +101,7 @@ fn computes_final_pressure_with_citation() {
         "final_pressure(6, 2, 4) = 3: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("chem.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("chem.libretexts.org"),
         "final_pressure carries its LibreTexts citation: {s}"
     );
 }
@@ -133,7 +133,7 @@ fn computes_initial_pressure_with_citation() {
         "initial_pressure(3, 4, 2) = 6: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("chem.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("chem.libretexts.org"),
         "initial_pressure carries its LibreTexts citation: {s}"
     );
 }
@@ -166,7 +166,7 @@ fn computes_initial_volume_with_citation() {
         "initial_volume(3, 4, 6) = 2: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("chem.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("chem.libretexts.org"),
         "initial_volume carries its LibreTexts citation: {s}"
     );
 }

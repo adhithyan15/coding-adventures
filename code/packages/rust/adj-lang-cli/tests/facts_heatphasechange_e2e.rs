@@ -74,7 +74,7 @@ fn heating_derives_melting_and_vaporization_with_dual_citations() {
         "the causal fact is DERIVED, not a direct table row -- both a rule step and fact steps appear: {out}"
     );
     assert!(
-        out.contains("chem.libretexts.org") && out.contains("\"trust\":\"consensus\""),
+        out.contains("chem.libretexts.org") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the LibreTexts citation: {out}"
     );
 }

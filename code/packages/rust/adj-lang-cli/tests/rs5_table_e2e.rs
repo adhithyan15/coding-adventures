@@ -74,7 +74,7 @@ fn table_exact_lookup_binds_value_with_citation() {
         "binds the exact factor: {out}"
     );
     assert!(
-        out.contains("Defined with respect to meter") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("Defined with respect to meter") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the table's citation: {out}"
     );
     assert!(out.contains("\"abstained\":false"), "not an abstention: {out}");

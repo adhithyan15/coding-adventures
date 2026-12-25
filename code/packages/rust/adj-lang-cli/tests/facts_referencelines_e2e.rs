@@ -76,7 +76,7 @@ fn geography_reference_lines_recall_binds_marks_with_citation_and_abstains() {
     for (source, page) in [(EQUATOR, "latitude"), (PRIME_MERIDIAN, "longitude")] {
         assert!(
             out.contains(&format!(
-                "\"source\":\"{source}\",\"locator\":\"https://oceanservice.noaa.gov/facts/{page}.html\",\"trust\":\"authoritative\",\"corroborations\":[]"
+                "\"source\":\"{source}\",\"locator\":\"https://oceanservice.noaa.gov/facts/{page}.html\",\"annotations\":{{\"trust\":\"authoritative\"}},\"corroborations\":[]"
             )),
             "carries the {page} page's citation and nothing else: {out}"
         );
@@ -140,7 +140,7 @@ fn assert_tropic_row_is_self_grounded(tag: &str, query: &str, binding: &str) {
     // the sentence.
     assert!(
         out.contains(
-            "\"source\":\"One in the Northern Hemisphere called the Tropic of Cancer at +23.5° latitude and one in the Southern Hemisphere called the Tropic of Capricorn at − 23.5° latitude.\",\"locator\":\"https://www.nesdis.noaa.gov/about/k-12-education/optical-phenomena/what-solstice\",\"trust\":\"inferred\""
+            "\"source\":\"One in the Northern Hemisphere called the Tropic of Cancer at +23.5° latitude and one in the Southern Hemisphere called the Tropic of Capricorn at − 23.5° latitude.\",\"locator\":\"https://www.nesdis.noaa.gov/about/k-12-education/optical-phenomena/what-solstice\",\"annotations\":{\"trust\":\"inferred\"}"
         ),
         "row carries its own span, its own locator, and trust inferred: {out}"
     );
@@ -161,12 +161,12 @@ fn assert_tropic_row_is_self_grounded(tag: &str, query: &str, binding: &str) {
     // row's own source, pinned by the test above.
     assert!(
         !out.contains(
-            "\"source\":\"The equator is the most well known parallel. At 0 degrees latitude, it equally divides the Earth into the Northern and Southern hemispheres.\",\"locator\":\"https://oceanservice.noaa.gov/facts/latitude.html\",\"trust\":\"authoritative\""
+            "\"source\":\"The equator is the most well known parallel. At 0 degrees latitude, it equally divides the Earth into the Northern and Southern hemispheres.\",\"locator\":\"https://oceanservice.noaa.gov/facts/latitude.html\",\"annotations\":{\"trust\":\"authoritative\"}"
         ),
         "not warranted by the equator sentence: {out}"
     );
     assert!(
-        !out.contains("\"trust\":\"authoritative\""),
+        !out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "no authoritative tier survives on a reasoned superlative: {out}"
     );
 }

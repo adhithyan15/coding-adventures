@@ -68,7 +68,7 @@ fn imports_pack_year_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "applied relation carries its cited provenance: {s}"
     );
 }
@@ -99,7 +99,7 @@ fn computes_rate_from_total_and_years_with_citation() {
         "packs_per_day(30, 15) = 2: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "packs_per_day carries its cited provenance: {s}"
     );
 }
@@ -131,7 +131,7 @@ fn computes_years_from_total_and_rate_with_citation() {
         "years_smoked(30, 2) = 15: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "years_smoked carries its cited provenance: {s}"
     );
 }

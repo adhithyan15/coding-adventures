@@ -57,7 +57,7 @@ fn coin_penny_discontinued_recalls_with_citation() {
         "the penny was discontinued in 2025 after 232 years: {out}"
     );
     assert!(
-        out.contains("usmint.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("usmint.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the U.S. Mint citation: {out}"
     );
 }

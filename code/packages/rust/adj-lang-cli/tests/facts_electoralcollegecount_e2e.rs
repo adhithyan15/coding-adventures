@@ -92,7 +92,7 @@ fn electoral_college_count_binds_the_winning_threshold_with_its_sentence() {
         "carries the threshold sentence: {out}"
     );
     assert!(
-        out.contains("usa.gov/electoral-college") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("usa.gov/electoral-college") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the USA.gov citation: {out}"
     );
 }
@@ -201,7 +201,7 @@ fn electoral_college_count_abstains_on_methods_and_on_historical_counts() {
     );
 }
 
-const ELEC_PIN: &str = r#""bindings":{"N":"270"},"citations":[{"source":"Including Washington, D.C.’s three electors, there are currently 538 electors in all.","locator":"https://www.usa.gov/electoral-college","trust":"authoritative""#;
+const ELEC_PIN: &str = r#""bindings":{"N":"270"},"citations":[{"source":"Including Washington, D.C.’s three electors, there are currently 538 electors in all.","locator":"https://www.usa.gov/electoral-college","annotations":{"trust":"authoritative"}"#;
 
 #[test]
 fn electoral_college_count_citation_keeps_the_pages_curly_apostrophe() {

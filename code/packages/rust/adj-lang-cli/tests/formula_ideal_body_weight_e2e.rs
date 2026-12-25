@@ -68,7 +68,7 @@ fn imports_ibw_library_and_computes_male_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "applied formula carries its cited provenance: {s}"
     );
 }
@@ -98,7 +98,7 @@ fn computes_female_ideal_body_weight_with_citation() {
         "ideal_body_weight_female(70) = 68.5: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "ideal_body_weight_female carries its cited provenance: {s}"
     );
 }
@@ -128,7 +128,7 @@ fn computes_height_from_male_ideal_body_weight_with_citation() {
         "height(73) = 70: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "height carries its cited provenance: {s}"
     );
 }

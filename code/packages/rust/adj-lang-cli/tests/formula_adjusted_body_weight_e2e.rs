@@ -70,7 +70,7 @@ fn imports_abw_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "applied formula carries its cited provenance: {s}"
     );
 }
@@ -101,7 +101,7 @@ fn computes_actual_body_weight_from_adjusted_with_citation() {
         "actual_body_weight(82, 70) = 100: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "actual_body_weight carries its cited provenance: {s}"
     );
 }
@@ -133,7 +133,7 @@ fn computes_ideal_body_weight_from_adjusted_with_citation() {
         "ideal_body_weight(82, 100) = 70: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "ideal_body_weight carries its cited provenance: {s}"
     );
 }

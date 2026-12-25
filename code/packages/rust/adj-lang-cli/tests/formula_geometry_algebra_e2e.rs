@@ -60,7 +60,7 @@ fn width_from_rectangle_area_solves_and_carries_the_mathworld_citation() {
         "width_from_rectangle_area(48, 8) = 6: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("mathworld.wolfram.com/Rectangle.html"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("mathworld.wolfram.com/Rectangle.html"),
         "carries the same MathWorld rectangle-area citation as the forward formula: {s}"
     );
 }
@@ -87,7 +87,7 @@ fn height_from_triangle_area_solves_through_the_division_rewrite() {
         "height_from_triangle_area(15, 10) = 3: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("mathworld.wolfram.com/Triangle.html"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("mathworld.wolfram.com/Triangle.html"),
         "carries the same MathWorld triangle-area citation as the forward formula: {s}"
     );
 }
@@ -113,7 +113,7 @@ fn side_from_square_perimeter_solves_and_carries_the_mathworld_citation() {
         "side_from_square_perimeter(20) = 5: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("mathworld.wolfram.com/Perimeter.html"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("mathworld.wolfram.com/Perimeter.html"),
         "carries the same MathWorld perimeter-table citation as the forward formula: {s}"
     );
 }
@@ -140,7 +140,7 @@ fn width_from_rectangle_perimeter_solves_through_the_nested_sum() {
         "width_from_rectangle_perimeter(30, 9) = 6: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("mathworld.wolfram.com/Perimeter.html"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("mathworld.wolfram.com/Perimeter.html"),
         "carries the same MathWorld perimeter-table citation as the forward formula: {s}"
     );
 }

@@ -50,7 +50,7 @@ fn chemistry_atomic_weight_recall_binds_weight_with_citation() {
     // The answer carries the CIAAW citation as its proof, at authoritative trust.
     assert!(
         out.contains("ciaaw.org/abridged-atomic-weights.htm")
-            && out.contains("\"trust\":\"authoritative\""),
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // "adamantium" is not a chemical element — honest abstention, never a

@@ -184,7 +184,7 @@ fn golden_pin_shipped_bmi_still_computes_22_857_with_who_citation() {
         "shipped bmi.adj still computes 22.857: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("who.int"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("who.int"),
         "shipped bmi.adj still carries WHO's citation: {s}"
     );
 }

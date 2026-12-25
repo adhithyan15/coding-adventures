@@ -66,7 +66,7 @@ fn imports_hookes_law_library_and_computes_force_with_citation() {
     );
     // … AND the LibreTexts citation + trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("phys.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("phys.libretexts.org"),
         "applied relation carries its cited provenance: {s}"
     );
 }
@@ -98,7 +98,7 @@ fn computes_spring_constant_as_force_over_displacement_with_citation() {
         "spring_constant(6, 2) = 3: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("phys.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("phys.libretexts.org"),
         "spring_constant carries its LibreTexts citation: {s}"
     );
 }
@@ -130,7 +130,7 @@ fn computes_displacement_as_force_over_spring_constant_with_citation() {
         "displacement(6, 3) = 2: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("phys.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("phys.libretexts.org"),
         "displacement carries its LibreTexts citation: {s}"
     );
 }

@@ -68,7 +68,7 @@ fn imports_osmolar_gap_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "applied relation carries its cited provenance: {s}"
     );
 }
@@ -99,7 +99,7 @@ fn computes_measured_from_gap_and_calculated_with_citation() {
         "measured_osmolality(10, 280) = 290: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "measured_osmolality carries its cited provenance: {s}"
     );
 }
@@ -131,7 +131,7 @@ fn computes_calculated_from_measured_and_gap_with_citation() {
         "calculated_osmolality(290, 10) = 280: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "calculated_osmolality carries its cited provenance: {s}"
     );
 }

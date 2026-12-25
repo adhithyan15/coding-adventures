@@ -143,5 +143,10 @@ fn hostile_quote_cannot_forge_offset_or_corroboration() {
     assert_eq!(s.matches(" also cited ").count(), 1, "forged corroboration:\n{s}");
     // Once escaped quotes (`\"`) are discounted, no bare `" @0` closes the span.
     assert!(!s.replace("\\\"", "").contains("\" @0"), "forged offset:\n{s}");
-    assert_eq!(s.matches(" @").count(), 2, "only @0 (escaped, inside) and @141:\n{s}");
+    // ` @` also opens each annotation, so count only offsets: ` @` + a digit.
+    let offsets = s
+        .match_indices(" @")
+        .filter(|(i, _)| s[i + 2..].starts_with(|c: char| c.is_ascii_digit()))
+        .count();
+    assert_eq!(offsets, 2, "only @0 (escaped, inside) and @141:\n{s}");
 }

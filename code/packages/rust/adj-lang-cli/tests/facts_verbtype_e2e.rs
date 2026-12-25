@@ -60,7 +60,7 @@ fn verb_type_recall_binds_the_description_directly() {
         "action_verb means physical_action_or_activity_that_can_be_seen_or_heard: {out}"
     );
     assert!(
-        out.contains("grammarly.com") && out.contains("\"trust\":\"consensus\""),
+        out.contains("grammarly.com") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the Grammarly citation: {out}"
     );
 }

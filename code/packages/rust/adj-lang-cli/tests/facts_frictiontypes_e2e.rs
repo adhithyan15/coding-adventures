@@ -82,7 +82,7 @@ fn physics_friction_types_recall_binds_context_with_citation() {
     // The answer carries the Testbook "Types of Friction" citation as its proof,
     // at the `consensus` trust tier for a secondary teaching summary.
     assert!(
-        out.contains("testbook.com") && out.contains("\"trust\":\"consensus\""),
+        out.contains("testbook.com") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the source citation: {out}"
     );
     // Gravity is a force, not one of the four everyday friction types — honest

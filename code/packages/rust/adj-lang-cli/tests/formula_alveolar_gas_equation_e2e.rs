@@ -72,7 +72,7 @@ fn imports_alveolar_gas_equation_library_and_computes_pao2_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "applied formula carries its cited provenance: {s}"
     );
 }
@@ -106,7 +106,7 @@ fn computes_paco2_from_alveolar_gas_equation_with_citation() {
         "paco2(1, 760, 47, 663, 0.8) = 40: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "paco2 carries its cited provenance: {s}"
     );
 }
@@ -141,7 +141,7 @@ fn computes_patm_from_alveolar_gas_equation_with_citation() {
         "patm(1, 47, 40, 663, 0.8) = 760: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "patm carries its cited provenance: {s}"
     );
 }

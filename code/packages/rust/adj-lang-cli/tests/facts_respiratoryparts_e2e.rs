@@ -77,7 +77,7 @@ fn anatomy_respiratory_parts_recall_binds_function_with_citation() {
     // sentence about nose hairs. It is the reason this conversion broke no
     // test until the per-row pins below were added.
     assert!(
-        out.contains("training.seer.cancer.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("training.seer.cancer.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries a SEER citation at the authoritative tier: {out}"
     );
     // Since #14986 these four answers span THREE different SEER pages —
@@ -136,7 +136,7 @@ fn assert_part(tag: &str, part: &str, function: &str, span: &str, page: &str) {
     );
     assert!(
         out.contains(&format!(
-            "\"source\":\"{span}\",\"locator\":\"{SEER}{page}\",\"trust\":\"authoritative\""
+            "\"source\":\"{span}\",\"locator\":\"{SEER}{page}\",\"annotations\":{{\"trust\":\"authoritative\"}}"
         )),
         "{part} is warranted by the sentence that states its function, on the page \
          that carries it: {out}"

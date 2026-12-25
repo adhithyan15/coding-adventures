@@ -67,7 +67,7 @@ fn abo_genotype_phenotype_recall_binds_blood_type_with_citation() {
         "the IAIB heterozygote expresses blood type AB (codominance): {out}"
     );
     assert!(
-        out.contains("openstax.org") && out.contains("\"trust\":\"consensus\""),
+        out.contains("openstax.org") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the OpenStax citation at consensus trust: {out}"
     );
 }

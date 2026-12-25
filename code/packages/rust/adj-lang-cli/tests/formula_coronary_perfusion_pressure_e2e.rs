@@ -68,7 +68,7 @@ fn imports_coronary_perfusion_pressure_library_and_computes_it_with_citation() {
     );
     // … AND the StatPearls/NCBI Bookshelf citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "applied relation carries its cited provenance: {s}"
     );
 }
@@ -99,7 +99,7 @@ fn computes_aortic_diastolic_pressure_from_cpp_and_lvedp_with_citation() {
         "aortic_diastolic_pressure(68, 12) = 80: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "aortic_diastolic_pressure carries its StatPearls citation: {s}"
     );
 }
@@ -131,7 +131,7 @@ fn computes_lvedp_from_adp_and_cpp_with_citation() {
         "left_ventricular_end_diastolic_pressure(80, 68) = 12: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "left_ventricular_end_diastolic_pressure carries its StatPearls citation: {s}"
     );
 }

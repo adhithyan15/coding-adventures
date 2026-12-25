@@ -50,7 +50,7 @@ fn map_type_recall_binds_the_description_directly() {
         "physical means shows_the_natural_landscape_features_of_earth: {out}"
     );
     assert!(
-        out.contains("geology.com") && out.contains("\"trust\":\"consensus\""),
+        out.contains("geology.com") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the Geology.com citation: {out}"
     );
 }
@@ -93,7 +93,7 @@ fn map_type_abstains_honestly_on_an_untabled_type() {
     );
 }
 
-const MAP_TYPE_PIN: &str = r#""bindings":{"D":"shows_boundaries_between_countries_states_counties_and_other_political_units"},"citations":[{"source":"Political Maps show boundaries between countries, states, counties, and other political units.","locator":"https://geology.com/maps/types-of-maps/","trust":"consensus""#;
+const MAP_TYPE_PIN: &str = r#""bindings":{"D":"shows_boundaries_between_countries_states_counties_and_other_political_units"},"citations":[{"source":"Political Maps show boundaries between countries, states, counties, and other political units.","locator":"https://geology.com/maps/types-of-maps/","annotations":{"trust":"consensus"}"#;
 
 #[test]
 fn map_type_political_citation_keeps_the_pages_capital_m() {

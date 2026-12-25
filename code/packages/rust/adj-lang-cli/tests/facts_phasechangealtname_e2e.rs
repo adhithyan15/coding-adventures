@@ -76,7 +76,7 @@ fn phase_change_alt_name_recalls_all_three_with_citation() {
         "vaporization's alt name is boiling: {out}"
     );
     assert!(
-        out.contains("chem.libretexts.org") && out.contains("\"trust\":\"consensus\""),
+        out.contains("chem.libretexts.org") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the LibreTexts citation: {out}"
     );
 }

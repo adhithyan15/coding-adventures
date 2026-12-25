@@ -67,7 +67,7 @@ fn imports_winters_formula_library_and_computes_expected_paco2_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "applied formula carries its cited provenance: {s}"
     );
 }
@@ -97,7 +97,7 @@ fn computes_hco3_from_expected_paco2_with_citation() {
         "hco3(23) = 10: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "hco3 carries its cited provenance: {s}"
     );
 }

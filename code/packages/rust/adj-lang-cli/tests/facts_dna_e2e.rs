@@ -50,7 +50,7 @@ fn biology_dna_complement_recall_binds_pair_with_citation() {
     // The answer carries the NHGRI genome.gov citation as its proof.
     assert!(
         out.contains("genome.gov/genetics-glossary/Base-Pair")
-            && out.contains("\"trust\":\"authoritative\""),
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // Uracil is an RNA base, not a DNA row — honest abstention, never a

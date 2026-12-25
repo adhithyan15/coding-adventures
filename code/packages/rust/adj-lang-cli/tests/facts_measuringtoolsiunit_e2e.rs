@@ -149,7 +149,7 @@ fn graduated_cylinder_abstains_honestly_as_volume_is_a_derived_not_base_unit() {
 // This library's own header says so at :39-43 ("A query's `steps` trail
 // therefore shows THREE entries..."). The excuse contradicted the file it was
 // written in.
-const MEASURING_TOOL_SI_UNIT_WARRANT_PIN: &str = r#"{"kind":"rule","step":0,"depth":0,"goal":"measuring_tool_si_unit(thermometer, U, S)","source":"The SI is made up of 7 base units that define the 22 derived units with special names and symbols, which are illustrated in NIST SP 1247, SI Base Units Relationship Poster.","locator":"https://www.nist.gov/pml/owm/metric-si/si-units","trust":"authoritative""#;
+const MEASURING_TOOL_SI_UNIT_WARRANT_PIN: &str = r#"{"kind":"rule","step":0,"depth":0,"goal":"measuring_tool_si_unit(thermometer, U, S)","source":"The SI is made up of 7 base units that define the 22 derived units with special names and symbols, which are illustrated in NIST SP 1247, SI Base Units Relationship Poster.","locator":"https://www.nist.gov/pml/owm/metric-si/si-units","annotations":{"trust":"authoritative"}"#;
 
 #[test]
 fn measuring_tool_si_unit_warrant_is_the_pages_whole_sentence() {

@@ -51,7 +51,7 @@ fn animal_habitat_recall_binds_the_biome_directly() {
         "a polar bear's habitat is the arctic: {out}"
     );
     assert!(
-        out.contains("kids.nationalgeographic.com") && out.contains("\"trust\":\"consensus\""),
+        out.contains("kids.nationalgeographic.com") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the National Geographic citation: {out}"
     );
 }

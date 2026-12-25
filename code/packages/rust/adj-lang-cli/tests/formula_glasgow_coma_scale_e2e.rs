@@ -69,7 +69,7 @@ fn imports_gcs_library_and_computes_total_with_citation() {
     );
     // … AND the StatPearls/NCBI Bookshelf citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "applied relation carries its cited provenance: {s}"
     );
 }
@@ -101,7 +101,7 @@ fn computes_eye_response_from_total_and_others_with_citation() {
         "eye_response(15, 5, 6) = 4: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "eye_response carries its StatPearls citation: {s}"
     );
 }
@@ -133,7 +133,7 @@ fn computes_verbal_response_from_total_and_others_with_citation() {
         "verbal_response(15, 4, 6) = 5: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "verbal_response carries its StatPearls citation: {s}"
     );
 }
@@ -166,7 +166,7 @@ fn computes_motor_response_from_total_and_others_with_citation() {
         "motor_response(15, 4, 5) = 6: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "motor_response carries its StatPearls citation: {s}"
     );
 }

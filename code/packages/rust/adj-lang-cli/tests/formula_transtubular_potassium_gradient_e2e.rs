@@ -73,7 +73,7 @@ fn imports_ttkg_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "applied formula carries its cited provenance: {s}"
     );
 }
@@ -106,7 +106,7 @@ fn computes_urine_potassium_from_ttkg_with_citation() {
         "urine_potassium(4.5, 7, 610, 305) = 63: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "urine_potassium carries its cited provenance: {s}"
     );
 }
@@ -139,7 +139,7 @@ fn computes_serum_potassium_from_ttkg_with_citation() {
         "serum_potassium(4.5, 63, 610, 305) = 7: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "serum_potassium carries its cited provenance: {s}"
     );
 }
@@ -172,7 +172,7 @@ fn computes_urine_osmolality_from_ttkg_with_citation() {
         "urine_osmolality(4.5, 63, 7, 305) = 610: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "urine_osmolality carries its cited provenance: {s}"
     );
 }
@@ -206,7 +206,7 @@ fn computes_serum_osmolality_from_ttkg_with_citation() {
         "serum_osmolality(4.5, 63, 7, 610) = 305: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "serum_osmolality carries its cited provenance: {s}"
     );
 }

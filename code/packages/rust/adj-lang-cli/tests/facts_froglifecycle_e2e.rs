@@ -54,7 +54,7 @@ fn frog_life_stage_recall_binds_the_order_directly() {
         "tadpole is the second life stage: {out}"
     );
     assert!(
-        out.contains("natgeokids.com") && out.contains("\"trust\":\"consensus\""),
+        out.contains("natgeokids.com") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the National Geographic Kids citation: {out}"
     );
 }

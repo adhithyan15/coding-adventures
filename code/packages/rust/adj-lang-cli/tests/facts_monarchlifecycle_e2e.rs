@@ -58,7 +58,7 @@ fn monarch_life_stage_recall_binds_the_order_directly() {
         "pupa is the third life stage: {out}"
     );
     assert!(
-        out.contains("fs.usda.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("fs.usda.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the USDA citation: {out}"
     );
 }

@@ -56,7 +56,7 @@ fn reference_line_degree_recalls_forward_with_citation() {
         "the Tropic of Cancer sits at +23.5 degrees: {out}"
     );
     assert!(
-        out.contains("nesdis.noaa.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("nesdis.noaa.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NOAA NESDIS citation: {out}"
     );
 }

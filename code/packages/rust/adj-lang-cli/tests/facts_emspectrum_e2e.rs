@@ -74,7 +74,7 @@ fn physics_em_spectrum_recall_binds_use_with_citation() {
     // and note the source is now radio's OWN sentence, not the table's.
     assert!(
         out.contains(
-            "\"source\":\"Your radio captures radio waves emitted by radio stations, bringing your favorite tunes.\",\"locator\":\"https://imagine.gsfc.nasa.gov/science/toolbox/emspectrum1.html\",\"trust\":\"authoritative\",\"corroborations\":[]"
+            "\"source\":\"Your radio captures radio waves emitted by radio stations, bringing your favorite tunes.\",\"locator\":\"https://imagine.gsfc.nasa.gov/science/toolbox/emspectrum1.html\",\"annotations\":{\"trust\":\"authoritative\"},\"corroborations\":[]"
         ),
         "the radio row's whole warrant, contiguous: {out}"
     );
@@ -142,7 +142,7 @@ fn every_band_is_warranted_by_the_sentence_that_names_it() {
         // together with the locator and tier it inherits.
         assert!(
             out.contains(&format!(
-                "\"source\":\"{sentence}\",\"locator\":\"{LOCATOR}\",\"trust\":\"authoritative\",\"corroborations\":[]"
+                "\"source\":\"{sentence}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"authoritative\"}},\"corroborations\":[]"
             )),
             "{band}'s warrant is its own sentence, whole: {out}"
         );

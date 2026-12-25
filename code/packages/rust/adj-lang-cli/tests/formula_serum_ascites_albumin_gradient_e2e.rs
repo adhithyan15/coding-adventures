@@ -68,7 +68,7 @@ fn imports_saag_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "applied relation carries its cited provenance: {s}"
     );
 }
@@ -99,7 +99,7 @@ fn computes_serum_albumin_from_gradient_and_ascitic_with_citation() {
         "serum_albumin(3, 1) = 4: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "serum_albumin carries its cited provenance: {s}"
     );
 }
@@ -131,7 +131,7 @@ fn computes_ascites_albumin_from_serum_and_gradient_with_citation() {
         "ascites_albumin(4, 3) = 1: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "ascites_albumin carries its cited provenance: {s}"
     );
 }

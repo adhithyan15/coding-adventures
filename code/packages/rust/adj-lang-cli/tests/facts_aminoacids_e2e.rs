@@ -50,7 +50,7 @@ fn biology_amino_acid_code_recall_binds_both_directions_with_citation() {
     assert!(out.contains("\"A\":\"alanine\""), "a -> alanine: {out}");
     // The answer carries the DDBJ citation as its proof.
     assert!(
-        out.contains("ddbj.nig.ac.jp") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("ddbj.nig.ac.jp") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // Selenocysteine (Sec/U) is the 21st amino acid, not one of the standard

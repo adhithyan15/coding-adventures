@@ -70,7 +70,7 @@ fn chemistry_flame_colors_recall_binds_color_with_citation() {
     // citation as its proof, at the `authoritative` trust tier for a university
     // chemistry department source.
     assert!(
-        out.contains("chem.washington.edu") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("chem.washington.edu") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // Copper's flame color is not stated on this source page — honest

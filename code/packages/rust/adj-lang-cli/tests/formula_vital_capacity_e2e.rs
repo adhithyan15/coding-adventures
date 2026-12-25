@@ -69,7 +69,7 @@ fn imports_vital_capacity_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "applied relation carries its cited provenance: {s}"
     );
 }
@@ -101,7 +101,7 @@ fn computes_tidal_volume_from_capacity_and_reserves_with_citation() {
         "tidal_volume(6, 3, 2) = 1: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "tidal_volume carries its cited provenance: {s}"
     );
 }
@@ -133,7 +133,7 @@ fn computes_irv_from_capacity_tidal_and_erv_with_citation() {
         "inspiratory_reserve_volume(6, 1, 2) = 3: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "inspiratory_reserve_volume carries its cited provenance: {s}"
     );
 }
@@ -166,7 +166,7 @@ fn computes_erv_from_capacity_tidal_and_irv_with_citation() {
         "expiratory_reserve_volume(6, 1, 3) = 2: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "expiratory_reserve_volume carries its cited provenance: {s}"
     );
 }

@@ -84,7 +84,7 @@ fn a_recall_answer_carries_ordered_addressed_steps_with_inline_provenance() {
         "step inlines its own quoted span: {out}"
     );
     assert!(
-        out.contains("\"trust\":\"authoritative\""),
+        out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "step inlines its trust tier: {out}"
     );
 }

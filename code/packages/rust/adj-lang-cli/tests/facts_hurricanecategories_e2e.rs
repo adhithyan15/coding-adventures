@@ -70,7 +70,7 @@ fn meteorology_hurricane_categories_recall_binds_descriptor_with_citation() {
         out.contains("\"Descriptor\":\"some_damage\""),
         "category_1 → some_damage: {out}"
     );
-    // This was `contains("nhc.noaa.gov") && contains("\"trust\":\"authoritative\"")`,
+    // This was `contains("nhc.noaa.gov") && contains("\"annotations\":{\"trust\":\"authoritative\"}")`,
     // which any NHC citation satisfies and which constrains no sentence text.
     // Before the RS-5e conversion it was satisfied by the category_1 span
     // riding on every answer -- including the category_5 one. The needle is now
@@ -143,7 +143,7 @@ fn scale() -> Vec<(&'static str, &'static str, &'static str)> {
 /// closing on both the corroborations `]` and the citations `]` (#14735).
 fn only_citation(span: &str) -> String {
     format!(
-        "\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"trust\":\"authoritative\",\"corroborations\":[]}}]"
+        "\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"authoritative\"}},\"corroborations\":[]}}]"
     )
 }
 

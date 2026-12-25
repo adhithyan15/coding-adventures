@@ -51,7 +51,7 @@ fn rock_type_recall_binds_the_formation_process_directly() {
         "igneous rocks form from crystallized molten rock: {out}"
     );
     assert!(
-        out.contains("usgs.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("usgs.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the USGS citation: {out}"
     );
 }

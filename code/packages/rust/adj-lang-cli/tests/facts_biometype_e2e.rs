@@ -50,7 +50,7 @@ fn biome_type_recall_binds_the_description_directly() {
         "desert means dry_areas_where_rainfall_is_less_than_50_centimeters_20_inches_per_year: {out}"
     );
     assert!(
-        out.contains("nationalgeographic.org") && out.contains("\"trust\":\"consensus\""),
+        out.contains("nationalgeographic.org") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the National Geographic Education citation: {out}"
     );
 }

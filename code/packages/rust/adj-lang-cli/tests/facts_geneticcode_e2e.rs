@@ -56,7 +56,7 @@ fn biology_genetic_code_recall_binds_amino_acid_with_citation() {
     // The answer carries the NCBI translation-table citation as its proof.
     assert!(
         out.contains("ncbi.nlm.nih.gov/Taxonomy/Utils/wprintgc.cgi")
-            && out.contains("\"trust\":\"authoritative\""),
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NCBI source citation: {out}"
     );
     // `xyz` is not a codon — honest abstention, never a fabricated amino acid.

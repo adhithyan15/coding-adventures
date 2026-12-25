@@ -56,7 +56,7 @@ fn bill_back_vignette_recalls_with_citation() {
         "the $20 note's back vignette is the White House: {out}"
     );
     assert!(
-        out.contains("uscurrency.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("uscurrency.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the USCEP citation: {out}"
     );
 }

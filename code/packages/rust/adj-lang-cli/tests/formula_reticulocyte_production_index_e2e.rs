@@ -69,7 +69,7 @@ fn imports_rpi_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "applied formula carries its cited provenance: {s}"
     );
 }
@@ -100,7 +100,7 @@ fn computes_reticulocyte_percent_from_rpi_with_citation() {
         "reticulocyte_percent(2, 15) = 6: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "reticulocyte_percent carries its cited provenance: {s}"
     );
 }
@@ -132,7 +132,7 @@ fn computes_hematocrit_from_rpi_and_reticulocyte_percent_with_citation() {
         "hematocrit(2, 6) = 15: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "hematocrit carries its cited provenance: {s}"
     );
 }

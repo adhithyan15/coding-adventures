@@ -64,7 +64,7 @@ fn meteorology_wind_scale_recall_binds_name_with_citation() {
     );
     // The answer carries the NWS locator + trust tier as its proof.
     assert!(
-        out.contains("weather.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("weather.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // Beaufort force 13 is off the top of the scale — honest abstention, never a

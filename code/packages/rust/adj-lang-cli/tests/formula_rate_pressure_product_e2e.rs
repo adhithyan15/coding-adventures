@@ -69,7 +69,7 @@ fn imports_rate_pressure_product_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "applied relation carries its cited provenance: {s}"
     );
 }
@@ -100,7 +100,7 @@ fn computes_heart_rate_from_rpp_and_sbp_with_citation() {
         "heart_rate(9600, 120) = 80: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "heart_rate carries its cited provenance: {s}"
     );
 }
@@ -132,7 +132,7 @@ fn computes_sbp_from_rpp_and_heart_rate_with_citation() {
         "systolic_blood_pressure(9600, 80) = 120: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "systolic_blood_pressure carries its cited provenance: {s}"
     );
 }

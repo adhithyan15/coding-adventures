@@ -76,7 +76,7 @@ fn imports_feurea_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "applied formula carries its cited provenance: {s}"
     );
 }
@@ -109,7 +109,7 @@ fn computes_urine_urea_from_feurea_with_citation() {
         "urine_urea(20, 30, 100, 2) = 300: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "urine_urea carries its cited provenance: {s}"
     );
 }
@@ -143,7 +143,7 @@ fn computes_serum_urea_from_feurea_with_citation() {
         "serum_urea(20, 300, 2, 100) = 30: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "serum_urea carries its cited provenance: {s}"
     );
 }

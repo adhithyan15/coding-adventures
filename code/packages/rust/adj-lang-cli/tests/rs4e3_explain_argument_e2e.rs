@@ -85,7 +85,7 @@ fn renders_the_argument_chain_premises_connective_conclusion() {
     // P2 — every line carries its own provenance: the premises and the
     // connectives all cite the source document at authoritative trust.
     assert!(
-        s.contains("source \"axle failure report\" trust authoritative"),
+        s.contains("source \"axle failure report\" @trust(\"authoritative\")"),
         "lines carry their provenance: {s:?}"
     );
 }
@@ -152,7 +152,7 @@ fn a_recall_query_renders_its_grounding_fact_as_a_premise() {
     let s = explain(&prog);
     assert!(
         s.contains("premise causes(hepatitis_b, cirrhosis)")
-            && s.contains("source \"hepatology ref\" trust authoritative"),
+            && s.contains("source \"hepatology ref\" @trust(\"authoritative\")"),
         "the grounding fact is rendered as a cited premise: {s:?}"
     );
 }

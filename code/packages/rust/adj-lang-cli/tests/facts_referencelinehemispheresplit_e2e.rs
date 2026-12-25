@@ -57,7 +57,7 @@ fn reference_line_hemisphere_split_recalls_with_citation() {
         "equator splits northern/southern: {out}"
     );
     assert!(
-        out.contains("oceanservice.noaa.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("oceanservice.noaa.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NOAA citation: {out}"
     );
 }

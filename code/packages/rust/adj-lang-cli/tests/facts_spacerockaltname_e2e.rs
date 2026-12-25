@@ -55,7 +55,7 @@ fn space_rock_alt_name_recalls_meteor_with_citation() {
         "meteor should recall its cited alternate name: {out}"
     );
     assert!(
-        out.contains("science.nasa.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("science.nasa.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NASA citation: {out}"
     );
 }
@@ -98,7 +98,7 @@ fn space_rock_alt_name_abstains_on_meteoroid() {
     );
 }
 
-const SRA_PIN: &str = r#""bindings":{"AltName":"fireball"},"citations":[{"source":"When meteoroids enter Earth’s atmosphere (or that of another planet, like Mars) at high speed and burn up, the fireballs or “shooting stars” are called meteors.","locator":"https://science.nasa.gov/solar-system/meteors-meteorites/","trust":"authoritative""#;
+const SRA_PIN: &str = r#""bindings":{"AltName":"fireball"},"citations":[{"source":"When meteoroids enter Earth’s atmosphere (or that of another planet, like Mars) at high speed and burn up, the fireballs or “shooting stars” are called meteors.","locator":"https://science.nasa.gov/solar-system/meteors-meteorites/","annotations":{"trust":"authoritative"}"#;
 
 #[test]
 fn space_rock_alt_name_source_keeps_its_parenthetical_and_curly_quotes() {

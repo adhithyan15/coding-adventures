@@ -60,7 +60,7 @@ fn animal_baby_sex_recalls_both_horse_terms_with_citation() {
         "female horse baby is a filly: {out}"
     );
     assert!(
-        out.contains("en.wikipedia.org") && out.contains("\"trust\":\"consensus\""),
+        out.contains("en.wikipedia.org") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the Wikipedia citation: {out}"
     );
 }

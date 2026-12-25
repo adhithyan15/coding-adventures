@@ -55,7 +55,7 @@ const ROWS: [(&str, &str, &str); 3] = [
 
 /// The whole citations array of a one-citation answer, as one contiguous run.
 fn only_citation(sentence: &str) -> String {
-    format!("\"citations\":[{{\"source\":\"{sentence}\",\"locator\":\"{LOCATOR}\",\"trust\":\"authoritative\",\"corroborations\":[]}}]")
+    format!("\"citations\":[{{\"source\":\"{sentence}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"authoritative\"}},\"corroborations\":[]}}]")
 }
 
 fn shipped_table() -> String {
@@ -125,7 +125,7 @@ fn lunar_eclipse_type_abstains_honestly_on_an_untabled_nickname() {
     );
 }
 
-const LUNAR_PIN: &str = r#""bindings":{"D":"the_moon_moves_into_the_inner_part_of_earths_shadow_the_umbra"},"citations":[{"source":"The Moon moves into the inner part of Earth’s shadow, or the umbra.","locator":"https://science.nasa.gov/moon/eclipses/","trust":"authoritative""#;
+const LUNAR_PIN: &str = r#""bindings":{"D":"the_moon_moves_into_the_inner_part_of_earths_shadow_the_umbra"},"citations":[{"source":"The Moon moves into the inner part of Earth’s shadow, or the umbra.","locator":"https://science.nasa.gov/moon/eclipses/","annotations":{"trust":"authoritative"}"#;
 
 #[test]
 fn lunar_eclipse_type_citation_keeps_the_pages_curly_apostrophe() {

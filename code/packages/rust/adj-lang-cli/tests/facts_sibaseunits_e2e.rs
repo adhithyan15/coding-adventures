@@ -59,7 +59,7 @@ fn si_base_unit_forward_recall_binds_unit_and_symbol_with_citation() {
     );
     // The answer carries the NIST citation as its proof.
     assert!(
-        out.contains("nist.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("nist.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NIST source citation: {out}"
     );
 }
@@ -163,7 +163,7 @@ fn assert_row_carries_its_own_span(tag: &str, query: &str, binding: &str, span: 
     // worth pinning: the span STATES the row, so the claim is read, not
     // reasoned.
     assert!(
-        out.contains("\"trust\":\"authoritative\""),
+        out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "tier is authoritative — the span STATES the row, read not reasoned: {out}"
     );
 

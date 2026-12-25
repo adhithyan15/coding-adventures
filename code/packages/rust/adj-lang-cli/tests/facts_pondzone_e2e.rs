@@ -50,7 +50,7 @@ fn pond_zone_recall_binds_the_description_directly() {
         "littoral_zone means close_to_the_shore: {out}"
     );
     assert!(
-        out.contains("en.wikipedia.org") && out.contains("\"trust\":\"consensus\""),
+        out.contains("en.wikipedia.org") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the Wikipedia citation: {out}"
     );
 }

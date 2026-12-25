@@ -60,7 +60,7 @@ fn comet_part_recall_binds_the_description_directly() {
         out.contains("\"D\":\"solid_frozen_core_at_the_heart_of_the_comet\""),
         "nucleus means solid_frozen_core_at_the_heart_of_the_comet: {out}"
     );
-    // This was `contains("nasa.gov") && contains("\"trust\":\"authoritative\"")`,
+    // This was `contains("nasa.gov") && contains("\"annotations\":{\"trust\":\"authoritative\"}")`,
     // which any NASA citation satisfies and which constrains no sentence text.
     // Before the RS-5e conversion it was satisfied by the nucleus span riding
     // on every answer -- including the coma and tail ones.
@@ -151,7 +151,7 @@ fn scale() -> Vec<(&'static str, &'static str, &'static str)> {
 /// closing on both the corroborations `]` and the citations `]` (#14735).
 fn only_citation(span: &str) -> String {
     format!(
-        "\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"trust\":\"authoritative\",\"corroborations\":[]}}]"
+        "\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"authoritative\"}},\"corroborations\":[]}}]"
     )
 }
 

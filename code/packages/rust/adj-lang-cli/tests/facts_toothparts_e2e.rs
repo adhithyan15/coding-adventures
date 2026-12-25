@@ -75,7 +75,7 @@ fn anatomy_tooth_parts_recall_binds_role_with_citation() {
     // The answer carries the MedlinePlus (NIH / U.S. NLM) citation as its proof,
     // at the `authoritative` trust tier for a primary U.S. government source.
     assert!(
-        out.contains("medlineplus.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("medlineplus.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // The femur is a leg bone, not a tooth part — honest abstention, never a

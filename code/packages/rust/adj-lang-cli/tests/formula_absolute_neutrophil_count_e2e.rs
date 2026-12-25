@@ -70,7 +70,7 @@ fn imports_anc_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "applied formula carries its cited provenance: {s}"
     );
 }
@@ -102,7 +102,7 @@ fn computes_wbc_from_anc_with_citation() {
         "wbc(2500, 40, 10) = 5000: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "wbc carries its cited provenance: {s}"
     );
 }
@@ -135,7 +135,7 @@ fn computes_pmns_from_anc_with_citation() {
         "pmns(2500, 5000, 10) = 40: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "pmns carries its cited provenance: {s}"
     );
 }

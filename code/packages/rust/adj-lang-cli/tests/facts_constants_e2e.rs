@@ -69,7 +69,7 @@ fn physics_constants_recall_binds_exact_values_with_nist_citation() {
     // trust needle that could each match a different citation (#15209).
     assert!(
         out.contains(&format!(
-            "\"source\":\"{ENVELOPE}\",\"locator\":\"https://www.nist.gov/si-redefinition/definitions-si-base-units\",\"trust\":\"authoritative\",\"corroborations\":[]"
+            "\"source\":\"{ENVELOPE}\",\"locator\":\"https://www.nist.gov/si-redefinition/definitions-si-base-units\",\"annotations\":{{\"trust\":\"authoritative\"}},\"corroborations\":[]"
         )),
         "carries the whole NIST citation at authoritative trust: {out}"
     );

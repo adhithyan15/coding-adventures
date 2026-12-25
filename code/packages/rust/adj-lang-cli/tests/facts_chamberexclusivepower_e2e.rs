@@ -89,7 +89,7 @@ fn chamber_exclusive_power_binds_each_chambers_power_with_citation() {
         "both grounding sentences carried: {out}"
     );
     assert!(
-        out.contains("usa.gov/how-laws-are-made") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("usa.gov/how-laws-are-made") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the USA.gov 'How laws are made' citation: {out}"
     );
 }

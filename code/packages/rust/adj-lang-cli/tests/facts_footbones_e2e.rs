@@ -57,7 +57,7 @@ fn anatomy_foot_bones_recall_binds_region_with_citation() {
     // The answer carries the Wikipedia citation as its proof, at the honest
     // `consensus` trust tier of a tertiary encyclopedia source.
     assert!(
-        out.contains("en.wikipedia.org") && out.contains("\"trust\":\"consensus\""),
+        out.contains("en.wikipedia.org") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the source citation: {out}"
     );
     // "carpals" are the wrist bones, not a foot-bone group — honest

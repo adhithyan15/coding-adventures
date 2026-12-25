@@ -48,7 +48,7 @@ fn geometry_solids_recall_binds_face_count_with_citation() {
     assert!(out.contains("\"Faces\":\"20\""), "icosahedron → 20: {out}");
     // The answer carries the MathWorld citation as its proof.
     assert!(
-        out.contains("mathworld.wolfram.com") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("mathworld.wolfram.com") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // A sphere has no flat faces — honest abstention, never a fabricated count.

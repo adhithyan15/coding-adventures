@@ -71,7 +71,7 @@ fn astronomy_celestial_objects_recall_binds_property_with_citation() {
     // The answer carries the NASA citation as its proof, at the `authoritative`
     // trust tier for a primary U.S. government source.
     assert!(
-        out.contains("starchild.gsfc.nasa.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("starchild.gsfc.nasa.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // A cloud is not one of the basic celestial-object types — honest
@@ -79,9 +79,9 @@ fn astronomy_celestial_objects_recall_binds_property_with_citation() {
     assert!(out.contains("\"abstained\":true"), "cloud abstains: {out}");
 }
 
-const MOON_PIN: &str = r#""bindings":{"Object":"moon"},"citations":[{"source":"A star is a big ball of gas which gives off both heat and light.","locator":"https://starchild.gsfc.nasa.gov/docs/StarChild/universe_level1/stars.html","trust":"authoritative","corroborations":[{"source":"A planet is a large space object which revolves around a star.","locator":"https://starchild.gsfc.nasa.gov/docs/StarChild/solar_system_level1/planets.html"},{"source":"Naturally-formed bodies that orbit planets are called moons, or planetary satellites.","locator":"https://science.nasa.gov/solar-system/moons/""#;
+const MOON_PIN: &str = r#""bindings":{"Object":"moon"},"citations":[{"source":"A star is a big ball of gas which gives off both heat and light.","locator":"https://starchild.gsfc.nasa.gov/docs/StarChild/universe_level1/stars.html","annotations":{"trust":"authoritative"},"corroborations":[{"source":"A planet is a large space object which revolves around a star.","locator":"https://starchild.gsfc.nasa.gov/docs/StarChild/solar_system_level1/planets.html"},{"source":"Naturally-formed bodies that orbit planets are called moons, or planetary satellites.","locator":"https://science.nasa.gov/solar-system/moons/""#;
 
-const AST_PIN: &str = r#""bindings":{"Property":"rocky"},"citations":[{"source":"A star is a big ball of gas which gives off both heat and light.","locator":"https://starchild.gsfc.nasa.gov/docs/StarChild/universe_level1/stars.html","trust":"authoritative","corroborations":[{"source":"A planet is a large space object which revolves around a star.","locator":"https://starchild.gsfc.nasa.gov/docs/StarChild/solar_system_level1/planets.html"},{"source":"Naturally-formed bodies that orbit planets are called moons, or planetary satellites.","locator":"https://science.nasa.gov/solar-system/moons/"},{"source":"Comets are cosmic snowballs of frozen gases, rock, and dust that orbit the Sun.","locator":"https://science.nasa.gov/solar-system/comets/"},{"source":"Asteroids, sometimes called minor planets, are rocky, airless remnants left over from the early formation of our solar system about 4.6 billion years ago.","locator":"https://science.nasa.gov/solar-system/asteroids/""#;
+const AST_PIN: &str = r#""bindings":{"Property":"rocky"},"citations":[{"source":"A star is a big ball of gas which gives off both heat and light.","locator":"https://starchild.gsfc.nasa.gov/docs/StarChild/universe_level1/stars.html","annotations":{"trust":"authoritative"},"corroborations":[{"source":"A planet is a large space object which revolves around a star.","locator":"https://starchild.gsfc.nasa.gov/docs/StarChild/solar_system_level1/planets.html"},{"source":"Naturally-formed bodies that orbit planets are called moons, or planetary satellites.","locator":"https://science.nasa.gov/solar-system/moons/"},{"source":"Comets are cosmic snowballs of frozen gases, rock, and dust that orbit the Sun.","locator":"https://science.nasa.gov/solar-system/comets/"},{"source":"Asteroids, sometimes called minor planets, are rocky, airless remnants left over from the early formation of our solar system about 4.6 billion years ago.","locator":"https://science.nasa.gov/solar-system/asteroids/""#;
 
 #[test]
 fn celestial_moon_answer_carries_its_nasa_corroboration_intact() {

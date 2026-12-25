@@ -59,7 +59,7 @@ fn music_solfege_recall_binds_degree_forward_and_reverse() {
     assert!(out.contains("\"S\":\"mi\""), "degree 3 → mi: {out}");
     // The answer carries the Wikipedia Solfège citation as its proof, at consensus trust.
     assert!(
-        out.contains("wikipedia.org/wiki/Solf") && out.contains("\"trust\":\"consensus\""),
+        out.contains("wikipedia.org/wiki/Solf") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the encyclopedia citation: {out}"
     );
     // `di` is a chromatic (raised-do) syllable, not one of the 7 diatonic rows —
@@ -67,7 +67,7 @@ fn music_solfege_recall_binds_degree_forward_and_reverse() {
     assert!(out.contains("\"abstained\":true"), "chromatic syllable di abstains: {out}");
 }
 
-const SOLFEGE_PIN: &str = r#""bindings":{"N":"1"},"citations":[{"source":"In the movable do system, each solfège syllable corresponds not to a pitch, but to a scale degree: The first degree of a major scale is always sung as \"do\", the second as \"re\", etc.","locator":"https://en.wikipedia.org/wiki/Solf%C3%A8ge","trust":"consensus","corroborations":[{"source":"The tonic sol-fa method popularised the seven syllables commonly used in English-speaking countries: do (spelt doh in tonic sol-fa),[2] re, mi, fa, so(l), la, and ti (or si) (see below).","locator":"https://en.wikipedia.org/wiki/Solf%C3%A8ge"}"#;
+const SOLFEGE_PIN: &str = r#""bindings":{"N":"1"},"citations":[{"source":"In the movable do system, each solfège syllable corresponds not to a pitch, but to a scale degree: The first degree of a major scale is always sung as \"do\", the second as \"re\", etc.","locator":"https://en.wikipedia.org/wiki/Solf%C3%A8ge","annotations":{"trust":"consensus"},"corroborations":[{"source":"The tonic sol-fa method popularised the seven syllables commonly used in English-speaking countries: do (spelt doh in tonic sol-fa),[2] re, mi, fa, so(l), la, and ti (or si) (see below).","locator":"https://en.wikipedia.org/wiki/Solf%C3%A8ge"}"#;
 
 #[test]
 fn solfege_citation_keeps_the_pages_footnote_marker() {
@@ -123,7 +123,7 @@ fn solfege_citation_keeps_the_pages_footnote_marker() {
 // A COMPOSED row, cut from the CLI's own output rather than hand-written. The
 // envelope states do = 1 and re = 2 and then "etc."; `sol` is the fifth by
 // continuing that through the syllable ORDER the corroboration states.
-const SOLFEGE_COMPOSED_ROW_PIN: &str = r#""bindings":{"N":"5"},"citations":[{"source":"In the movable do system, each solfège syllable corresponds not to a pitch, but to a scale degree: The first degree of a major scale is always sung as \"do\", the second as \"re\", etc.","locator":"https://en.wikipedia.org/wiki/Solf%C3%A8ge","trust":"consensus","corroborations":[{"source":"The tonic sol-fa method popularised the seven syllables commonly used in English-speaking countries: do (spelt doh in tonic sol-fa),[2] re, mi, fa, so(l), la, and ti (or si) (see below).","locator":"https://en.wikipedia.org/wiki/Solf%C3%A8ge"}]"#;
+const SOLFEGE_COMPOSED_ROW_PIN: &str = r#""bindings":{"N":"5"},"citations":[{"source":"In the movable do system, each solfège syllable corresponds not to a pitch, but to a scale degree: The first degree of a major scale is always sung as \"do\", the second as \"re\", etc.","locator":"https://en.wikipedia.org/wiki/Solf%C3%A8ge","annotations":{"trust":"consensus"},"corroborations":[{"source":"The tonic sol-fa method popularised the seven syllables commonly used in English-speaking countries: do (spelt doh in tonic sol-fa),[2] re, mi, fa, so(l), la, and ti (or si) (see below).","locator":"https://en.wikipedia.org/wiki/Solf%C3%A8ge"}]"#;
 
 #[test]
 fn solfege_composed_row_carries_a_citation_that_never_states_its_degree() {

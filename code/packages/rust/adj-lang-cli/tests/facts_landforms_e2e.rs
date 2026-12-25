@@ -57,7 +57,7 @@ fn shipped_table() -> String {
 
 /// The whole primary citation, as the serializer emits it.
 fn primary() -> String {
-    format!("\"source\":\"{ENVELOPE}\",\"locator\":\"{LOCATOR}\",\"trust\":\"authoritative\"")
+    format!("\"source\":\"{ENVELOPE}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"authoritative\"}}")
 }
 
 fn ask(tag: &str, query: &str) -> String {

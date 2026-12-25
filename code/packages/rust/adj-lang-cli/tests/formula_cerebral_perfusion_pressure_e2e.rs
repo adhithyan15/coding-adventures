@@ -69,7 +69,7 @@ fn imports_cpp_library_and_computes_cpp_with_citation() {
     );
     // … AND the StatPearls/NCBI Bookshelf citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "applied relation carries its cited provenance: {s}"
     );
 }
@@ -101,7 +101,7 @@ fn computes_map_from_cpp_and_icp_with_citation() {
         "mean_arterial_pressure(80, 10) = 90: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "mean_arterial_pressure carries its StatPearls citation: {s}"
     );
 }
@@ -133,7 +133,7 @@ fn computes_icp_from_map_and_cpp_with_citation() {
         "intracranial_pressure(90, 80) = 10: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "intracranial_pressure carries its StatPearls citation: {s}"
     );
 }

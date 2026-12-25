@@ -24,7 +24,7 @@
 //!   re-run, no new value computed.
 //! - **P2 provenance on every line** — a computed value carries its applied
 //!   `formula`'s citation; a leaf grounded in an observed fact carries that
-//!   fact's `source`/`locator`/`trust`, or renders an explicit `[unattributed]`
+//!   fact's `source`/`locator` and annotations, or renders an explicit `[unattributed]`
 //!   when the fact bears no attribution. A *literal* constant written into the
 //!   formula asserts nothing new (it is shown inline in its parent expression and
 //!   carries no citation — that is honest, not a gap).
@@ -42,7 +42,6 @@ use logic_engine::differential::{Differential, DifferentialDecision};
 use logic_engine::proof_dag::{DerivationOrigin, ProofStep};
 use logic_engine::{
     GovernStatus, GovernedResult, KnowledgeBase, LrAggregateWarning, Provenance, RoundingMode,
-    TrustTier,
 };
 
 /// Render the human-readable explanation of a decided query.
@@ -92,7 +91,7 @@ pub fn explain(
         if !inference.is_empty() {
             sections.push(inference);
         }
-        sections.push(render_adjudication(kb, diff));
+        sections.push(render_adjudication(diff));
     }
     // ADJ-ARGUMENT-IR ADR-6: the argument surface — for each binding query, the
     // SLD proof chain read as an argument (premises → connective → conclusion).
@@ -298,7 +297,7 @@ fn render_inference(kb: &KnowledgeBase, diff: &Differential) -> String {
         }
         // The graded clauses that can fire for this hypothesis — used to resolve
         // each contribution step back to the CLAUSE that licensed it (its cited
-        // `source`/`trust`), which is the "why this likelihood ratio applies"
+        // `source` and annotations), which is the "why this likelihood ratio applies"
         // citation, distinct from the observed evidence a step consumed.
         let contribs = kb.contributions_for(&r.hypothesis);
         let joints = kb.joint_contributions_for(&r.hypothesis);
@@ -411,11 +410,11 @@ fn render_inference(kb: &KnowledgeBase, diff: &Differential) -> String {
 }
 
 /// Render the adjudication surface — the ranked hypotheses and the comparative
-/// decision. P3: the leader line shows the trust tier propagated as the `min`
-/// (weakest link) over its proof's cited clauses. A `Kickback` is rendered as
+/// decision. The leader line says nothing about how much to believe the clauses
+/// behind it: ADJ does not rank author annotations. A `Kickback` is rendered as
 /// the honest "cannot commit" verdict it is, with its reason — the differential's
 /// own form of abstention.
-fn render_adjudication(kb: &KnowledgeBase, diff: &Differential) -> String {
+fn render_adjudication(diff: &Differential) -> String {
     let mut out: Vec<String> = vec!["Decision:".to_string()];
     for r in &diff.ranked {
         out.push(format!(
@@ -468,13 +467,11 @@ fn render_adjudication(kb: &KnowledgeBase, diff: &Differential) -> String {
             margin_posterior,
             ..
         } => {
-            let trust = min_trust_for(kb, diff, leader);
             out.push(format!(
-                "  => {} (determinate; posterior {}, margin {}; trust {})",
+                "  => {} (determinate; posterior {}, margin {})",
                 leader,
                 fmt_num(*posterior),
-                fmt_num(*margin_posterior),
-                trust
+                fmt_num(*margin_posterior)
             ));
         }
         DifferentialDecision::Indeterminate {
@@ -519,7 +516,7 @@ fn render_adjudication(kb: &KnowledgeBase, diff: &Differential) -> String {
 /// - **P1 projection-only** — walks the `enumerate_all` proof DAG the CLI already
 ///   built for the query's `recall` section; re-runs nothing, asserts nothing not
 ///   already in the proof.
-/// - **P2 provenance per line** — a premise carries its fact's `source`/`trust`
+/// - **P2 provenance per line** — a premise carries its fact's `source` and annotations
 ///   (or an explicit `[unattributed]`); a connective carries the inference rule's
 ///   cited warrant (the `infer … source "…"` bytes).
 /// - **P4 determinism** — the walk order is `enumerate_all`'s deterministic
@@ -656,7 +653,7 @@ fn render_arg_step(
     // Show the goal fully bound under the proof's answer substitution.
     let goal = resolve_deep(&st.goal, bindings);
     match &st.origin {
-        // A fact is a premise: the grounds, carrying its own source/trust.
+        // A fact is a premise: the grounds, carrying its own citation.
         DerivationOrigin::FromFact(id) => {
             format!("{ind}premise {}  {}", goal, cite_fact(kb, *id))
         }
@@ -689,78 +686,7 @@ fn render_arg_step(
     }
 }
 
-/// The weakest (`min`) trust tier over the cited clauses of `hyp`'s proof — P3's
-/// "trust propagates as the weakest link." Resolves the prior, each rule, and
-/// each contribution's evidence facts; an unresolved or unattributed clause pins
-/// the result at `unattributed`.
-fn min_trust_for(kb: &KnowledgeBase, diff: &Differential, hyp: &logic_core::Term) -> &'static str {
-    let Some(r) = diff.ranked.iter().find(|r| &r.hypothesis == hyp) else {
-        return "unattributed";
-    };
-    let Some(proof) = r.result.dag.proofs.first() else {
-        return "unattributed";
-    };
-    // Rank: higher = stronger; the min (weakest) wins.
-    let rank = |t: &TrustTier| match t {
-        TrustTier::Consensus => 4u8,
-        TrustTier::Authoritative => 3,
-        TrustTier::Empirical => 2,
-        TrustTier::Inferred => 1,
-        TrustTier::Unattributed => 0,
-    };
-    let mut weakest: Option<TrustTier> = None;
-    let mut fold = |t: TrustTier| {
-        weakest = Some(match weakest.take() {
-            Some(w) if rank(&w) <= rank(&t) => w,
-            _ => t,
-        });
-    };
-    // Fold the trust of the graded KNOWLEDGE the reasoning applied — the prior,
-    // each rule, and each contribution/interaction/predicate clause. A raw
-    // observation is an input, not a knowledge claim, so it does not pin the
-    // reasoning's tier here; its own provenance is shown inline per step (P2).
-    let contrib_clauses = kb.contributions_for(hyp);
-    let joint_clauses = kb.joint_contributions_for(hyp);
-    let predicate_clauses = kb.predicate_contributions_for(hyp);
-    for st in &proof.steps {
-        match &st.origin {
-            DerivationOrigin::FromRule(id) => {
-                if let Some(rule) = kb.find_rule_by_id(*id) {
-                    fold(rule.provenance.trust_tier);
-                }
-            }
-            DerivationOrigin::FromPrior { .. } => {
-                if let Some(p) = kb.prior_for(hyp) {
-                    fold(p.provenance.trust_tier);
-                }
-            }
-            DerivationOrigin::FromContribution { clause_id, .. } => {
-                if let Some(c) = contrib_clauses.iter().find(|c| c.id == *clause_id) {
-                    fold(c.provenance.trust_tier);
-                }
-            }
-            DerivationOrigin::FromJointContribution { clause_id, .. } => {
-                if let Some(j) = joint_clauses.iter().find(|j| j.id == *clause_id) {
-                    fold(j.provenance.trust_tier);
-                }
-            }
-            DerivationOrigin::FromPredicateContribution { clause_id, .. } => {
-                if let Some(p) = predicate_clauses.iter().find(|p| p.id == *clause_id) {
-                    fold(p.provenance.trust_tier);
-                }
-            }
-            // A directly-consumed fact is an observation/input; negation cites no
-            // clause. Neither pins the reasoning's knowledge tier.
-            DerivationOrigin::FromFact(_) | DerivationOrigin::FromNegation { .. } => {}
-        }
-    }
-    match weakest {
-        Some(t) => fmt_trust(&t),
-        None => "unattributed",
-    }
-}
-
-/// A fact's citation `[source … trust …]`, or `[unattributed]`.
+/// A fact's citation `[source … @key("…")]`, or `[unattributed]`.
 fn cite_fact(kb: &KnowledgeBase, id: logic_engine::FactId) -> String {
     kb.fact(id)
         .map(|f| fmt_leaf_prov(&f.provenance))
@@ -964,14 +890,38 @@ fn fmt_exact_operand(value: f64, exact: &Option<logic_engine::compute::ExactRati
 /// with no `source` or an `Unattributed` trust tier is not silently blank — it
 /// is marked, so an uncited magnitude is visible as such.
 fn fmt_leaf_prov(p: &Provenance) -> String {
-    if p.source.is_empty() || p.trust_tier == TrustTier::Unattributed {
-        "[unattributed]".to_string()
+    if p.source.is_empty() {
+        // Uncited, but whatever the author noted is still shown.
+        format!(
+            "[unattributed{}]",
+            fmt_annotations(p, adj_lang_cli::sensitive_input())
+        )
     } else {
         format!("[{}]", fmt_prov(p))
     }
 }
 
-/// `source "S" locator "L" trust T` — the citation fields, with `locator`
+/// The author's annotations as ` @key("value")` labels, in key order.
+///
+/// The value is ALWAYS quoted and always passes through [`cite_text`], which is
+/// safe only between double quotes: printed bare, a value such as
+/// `x) @trust(authoritative` would read as a second label. On a sensitive run
+/// every value is withheld. These are the author's claims; nothing in ADJ
+/// verifies them.
+fn fmt_annotations(p: &Provenance, redact: bool) -> String {
+    p.annotations
+        .iter()
+        .map(|(key, value)| {
+            format!(
+                " @{}(\"{}\")",
+                cite_text(key),
+                cite_text(adj_lang_cli::annotation_value(value, redact))
+            )
+        })
+        .collect()
+}
+
+/// `source "S" locator "L" @key("V")` — the citation fields, with `locator`
 /// omitted when the clause has none. A pinned verbatim span appends as
 /// `quote "TEXT" @OFFSET` (#14979). Every untrusted span (source, locator,
 /// quote, corroborations) goes through [`cite_text`], so a hostile pin can
@@ -984,6 +934,12 @@ fn fmt_prov(p: &Provenance) -> String {
     let loc = match &p.locator {
         Some(l) => format!(" locator \"{}\"", cite_text(l)),
         None => String::new(),
+    };
+    // `unattributed` means exactly one thing: the clause has no `source`.
+    let cited = if p.source.is_empty() {
+        "unattributed".to_string()
+    } else {
+        format!("source \"{}\"", cite_text(&p.source))
     };
     let quote = match (p.quote.text(), p.quote.byte_offset()) {
         (Some(text), Some(at)) => format!(" quote \"{}\" @{at}", cite_text(text)),
@@ -1007,10 +963,10 @@ fn fmt_prov(p: &Provenance) -> String {
         })
         .collect();
     format!(
-        "source \"{}\"{} trust {}{}{}",
-        cite_text(&p.source),
+        "{}{}{}{}{}",
+        cited,
         loc,
-        fmt_trust(&p.trust_tier),
+        fmt_annotations(p, adj_lang_cli::sensitive_input()),
         quote,
         corroborations
     )
@@ -1055,17 +1011,6 @@ fn cite_text(text: &str) -> String {
         }
     }
     out
-}
-
-/// The stable spelling of a trust tier (mirrors the JSON `trust` field).
-fn fmt_trust(t: &TrustTier) -> &'static str {
-    match t {
-        TrustTier::Consensus => "consensus",
-        TrustTier::Authoritative => "authoritative",
-        TrustTier::Empirical => "empirical",
-        TrustTier::Inferred => "inferred",
-        TrustTier::Unattributed => "unattributed",
-    }
 }
 
 /// The rounding precision as text: decimal places for `round_to`, significant

@@ -58,7 +58,7 @@ fn subordinating_conjunction_relationship_type_recalls_forward_with_citation() {
         "cause_and_effect is signaled by a subordinating conjunction: {out}"
     );
     assert!(
-        out.contains("grammarly.com") && out.contains("\"trust\":\"consensus\""),
+        out.contains("grammarly.com") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the Grammarly citation: {out}"
     );
 }

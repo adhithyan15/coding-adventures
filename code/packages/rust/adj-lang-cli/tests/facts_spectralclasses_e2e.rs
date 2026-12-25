@@ -70,7 +70,7 @@ fn astronomy_spectral_classes_recall_binds_color_with_citation() {
     // The answer carries the NASA Science citation as its proof, at the
     // `authoritative` trust tier for a primary U.S. government source.
     assert!(
-        out.contains("science.nasa.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("science.nasa.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // Z is not one of the seven main-sequence spectral classes — honest

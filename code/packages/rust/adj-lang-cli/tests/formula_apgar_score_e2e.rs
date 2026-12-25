@@ -72,7 +72,7 @@ fn imports_apgar_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "applied relation carries its cited provenance: {s}"
     );
 }
@@ -106,7 +106,7 @@ fn computes_activity_from_total_and_others_with_citation() {
         "activity(8, 2, 2, 2, 1) = 1: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "activity carries its cited provenance: {s}"
     );
 }
@@ -141,7 +141,7 @@ fn computes_appearance_from_total_and_others_with_citation() {
         "appearance(8, 2, 2, 1, 1) = 2: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "appearance carries its cited provenance: {s}"
     );
 }

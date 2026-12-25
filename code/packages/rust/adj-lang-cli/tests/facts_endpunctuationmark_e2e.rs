@@ -51,7 +51,7 @@ fn end_punctuation_mark_recall_binds_the_description_directly() {
         "period means ends_a_declarative_sentence: {out}"
     );
     assert!(
-        out.contains("grammarly.com") && out.contains("\"trust\":\"consensus\""),
+        out.contains("grammarly.com") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the Grammarly citation: {out}"
     );
 }

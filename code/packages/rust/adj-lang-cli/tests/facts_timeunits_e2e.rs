@@ -96,7 +96,7 @@ fn metrology_time_units_recall_binds_seconds_with_citation() {
     // object is bounded by the next delimiter, never by a character count.
     assert!(
         out.contains(
-            "\"citations\":[{\"source\":\"1 min = 60 s | 1 h = 60 min = 3600 s | 1 d = 24 h = 86 400s\",\"locator\":\"https://www.nist.gov/pml/special-publication-811/nist-guide-si-chapter-5-units-outside-si\",\"trust\":\"authoritative\",\"corroborations\":[]}"
+            "\"citations\":[{\"source\":\"1 min = 60 s | 1 h = 60 min = 3600 s | 1 d = 24 h = 86 400s\",\"locator\":\"https://www.nist.gov/pml/special-publication-811/nist-guide-si-chapter-5-units-outside-si\",\"annotations\":{\"trust\":\"authoritative\"},\"corroborations\":[]}"
         ),
         "carries the whole NIST citation object, source cells included: {out}"
     );
@@ -135,7 +135,7 @@ fn metrology_time_units_recall_binds_seconds_with_citation() {
     );
     assert_eq!(
         out.matches("\"trust\":\"").count(),
-        out.matches("\"trust\":\"authoritative\"").count(),
+        out.matches("\"annotations\":{\"trust\":\"authoritative\"}").count(),
         "every trust tier THIS QUERY emits is the shipped one: {out}"
     );
 

@@ -65,7 +65,7 @@ fn earth_layer_thickness_recalls_all_three_figures_with_citation() {
         "inner_core is 1250 km thick: {out}"
     );
     assert!(
-        out.contains("pubs.usgs.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("pubs.usgs.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the USGS citation: {out}"
     );
 }

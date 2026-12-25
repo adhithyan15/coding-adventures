@@ -66,7 +66,7 @@ fn imports_power_library_and_computes_definition_with_citation() {
     );
     // … AND the LibreTexts citation + trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("phys.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("phys.libretexts.org"),
         "applied definition carries its cited provenance: {s}"
     );
 }
@@ -98,7 +98,7 @@ fn computes_work_as_power_times_time_with_citation() {
         "work(3, 2) = 6: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("phys.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("phys.libretexts.org"),
         "work carries its LibreTexts citation: {s}"
     );
 }
@@ -130,7 +130,7 @@ fn computes_time_as_work_over_power_with_citation() {
         "time(6, 3) = 2: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("phys.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("phys.libretexts.org"),
         "time carries its LibreTexts citation: {s}"
     );
 }

@@ -55,7 +55,7 @@ fn map_type_classification_recalls_forward_with_citation() {
         "topographic maps are classified as reference maps: {out}"
     );
     assert!(
-        out.contains("geology.com") && out.contains("\"trust\":\"consensus\""),
+        out.contains("geology.com") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the Geology.com citation: {out}"
     );
 }
@@ -98,7 +98,7 @@ fn map_type_classification_abstains_honestly_on_political() {
     );
 }
 
-const MAPT_PIN: &str = r#""bindings":{"Classification":"reference_map"},"citations":[{"source":"Topographic maps are reference maps that show the shape of Earth’s surface.","locator":"https://geology.com/maps/types-of-maps/","trust":"consensus""#;
+const MAPT_PIN: &str = r#""bindings":{"Classification":"reference_map"},"citations":[{"source":"Topographic maps are reference maps that show the shape of Earth’s surface.","locator":"https://geology.com/maps/types-of-maps/","annotations":{"trust":"consensus"}"#;
 
 #[test]
 fn map_type_classification_citation_keeps_the_pages_curly_apostrophe() {

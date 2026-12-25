@@ -53,7 +53,7 @@ fn vertices_recall_binds_count_with_citation() {
     assert!(out.contains("\"V\":\"8\""), "cube → 8 vertices: {out}");
     assert!(out.contains("\"V\":\"20\""), "dodecahedron → 20 vertices: {out}");
     assert!(
-        out.contains("mathworld.wolfram.com") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("mathworld.wolfram.com") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the MathWorld citation: {out}"
     );
     // A sphere is not a Platonic solid — honest abstention, never a fabricated count.

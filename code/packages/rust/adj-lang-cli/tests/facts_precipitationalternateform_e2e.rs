@@ -56,7 +56,7 @@ fn precipitation_alternate_form_recalls_hail_form_with_citation() {
         "hail should recall irregular_pellets: {out}"
     );
     assert!(
-        out.contains("weather.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("weather.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NWS citation: {out}"
     );
 }

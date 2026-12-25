@@ -55,7 +55,7 @@ fn morse_code_origin_recalls_forward_with_citation() {
         "international Morse code derives from Friedrich Gerke's 1848 proposal: {out}"
     );
     assert!(
-        out.contains("wikipedia.org") && out.contains("\"trust\":\"consensus\""),
+        out.contains("wikipedia.org") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the Wikipedia citation: {out}"
     );
 }
@@ -99,7 +99,7 @@ fn morse_code_origin_abstains_honestly_on_american_morse_code() {
 }
 
 
-const MORSE_ORIGIN_SENTENCE_PIN: &str = r#""bindings":{"Originator":"friedrich_gerke","Year":"1848"},"citations":[{"source":"The Morse code, as specified in the current international standard, International Morse Code Recommendation, ITU-R M.1677-1,[2] was derived from a much-improved proposal by Friedrich Gerke in 1848","locator":"https://en.wikipedia.org/wiki/Morse_code","trust":"consensus""#;
+const MORSE_ORIGIN_SENTENCE_PIN: &str = r#""bindings":{"Originator":"friedrich_gerke","Year":"1848"},"citations":[{"source":"The Morse code, as specified in the current international standard, International Morse Code Recommendation, ITU-R M.1677-1,[2] was derived from a much-improved proposal by Friedrich Gerke in 1848","locator":"https://en.wikipedia.org/wiki/Morse_code","annotations":{"trust":"consensus"}"#;
 
 #[test]
 fn morse_code_origin_citation_keeps_the_pages_footnote_marker_and_no_full_stop() {

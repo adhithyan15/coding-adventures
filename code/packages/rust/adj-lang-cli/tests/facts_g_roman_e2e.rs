@@ -51,7 +51,7 @@ fn mathematics_roman_recall_binds_symbol_value_with_citation() {
     // consensus encyclopedia, so the trust tier is `consensus`, not `authoritative`.
     assert!(
         out.contains("en.wikipedia.org/wiki/Roman_numerals")
-            && out.contains("\"trust\":\"consensus\""),
+            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the source citation: {out}"
     );
     // `q` is not a Roman numeral — honest abstention, never a fabricated value.

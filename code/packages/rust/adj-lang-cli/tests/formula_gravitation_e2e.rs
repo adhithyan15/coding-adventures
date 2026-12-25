@@ -100,7 +100,7 @@ fn universal_gravitation_binds_and_computes_with_nist_citation() {
     // The applied law carries its cited NIST provenance — verbatim G value,
     // authoritative trust, and the NIST value-page locator — so it is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\""),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "applied formula is authoritative-tier: {s}"
     );
     assert!(
@@ -142,7 +142,7 @@ fn solves_for_mass_one_from_force_with_the_same_citation() {
         "mass_one_from_force(4.00458e-10, 2, 1) = 3: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"")
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
             && s.contains("physics.nist.gov")
             && s.contains("6.674 30 x 10-11"),
         "carries the same NIST CODATA citation as the forward gravitational_force formula: {s}"

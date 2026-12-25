@@ -53,7 +53,7 @@ fn amino_acid_three_letter_code_recall_binds_both_directions_with_citation() {
     assert!(out.contains("\"C\":\"gly\""), "glycine -> gly: {out}");
     assert!(out.contains("\"A\":\"alanine\""), "ala -> alanine: {out}");
     assert!(
-        out.contains("ddbj.nig.ac.jp") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("ddbj.nig.ac.jp") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the DDBJ citation: {out}"
     );
 }

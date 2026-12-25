@@ -52,7 +52,7 @@ fn past_tense_ed_sound_recall_binds_the_sound_directly() {
         "walked's -ed ending is the /t/ sound: {out}"
     );
     assert!(
-        out.contains("7esl.com") && out.contains("\"trust\":\"consensus\""),
+        out.contains("7esl.com") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the 7ESL citation: {out}"
     );
 }

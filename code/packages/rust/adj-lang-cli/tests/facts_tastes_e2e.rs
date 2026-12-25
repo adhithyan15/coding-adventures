@@ -52,7 +52,7 @@ fn biology_basic_tastes_recall_binds_membership_with_citation() {
     );
     // The answer carries the NIDCD (.gov) citation as its proof, at authoritative trust.
     assert!(
-        out.contains("nidcd.nih.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("nidcd.nih.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // Spicy is a heat/pain sensation, not one of the five basic tastes —

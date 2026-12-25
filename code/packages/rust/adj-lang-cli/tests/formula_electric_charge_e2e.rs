@@ -67,7 +67,7 @@ fn imports_electric_charge_library_and_computes_current_with_citation() {
     );
     // … AND the LibreTexts citation + trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("phys.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("phys.libretexts.org"),
         "applied definition carries its cited provenance: {s}"
     );
 }
@@ -99,7 +99,7 @@ fn computes_charge_as_current_times_time_with_citation() {
         "charge(3, 2) = 6: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("phys.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("phys.libretexts.org"),
         "charge carries its LibreTexts citation: {s}"
     );
 }
@@ -131,7 +131,7 @@ fn computes_time_as_charge_over_current_with_citation() {
         "time(6, 3) = 2: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("phys.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("phys.libretexts.org"),
         "time carries its LibreTexts citation: {s}"
     );
 }

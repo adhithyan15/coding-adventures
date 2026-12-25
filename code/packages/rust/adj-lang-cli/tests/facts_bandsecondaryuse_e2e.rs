@@ -70,7 +70,7 @@ fn band_secondary_use_recalls_both_with_citation() {
         "x_ray's secondary use is airport_security: {out}"
     );
     assert!(
-        out.contains("imagine.gsfc.nasa.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("imagine.gsfc.nasa.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NASA citation: {out}"
     );
 }

@@ -66,7 +66,7 @@ fn imports_pressure_library_and_computes_definition_with_citation() {
     );
     // … AND the HyperPhysics citation + trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"")
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
             && s.contains("hyperphysics.gsu.edu/hbase/press.html"),
         "applied definition carries its cited provenance: {s}"
     );
@@ -99,7 +99,7 @@ fn computes_force_as_pressure_times_area_with_citation() {
         "force(25, 2) = 50: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"")
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
             && s.contains("hyperphysics.gsu.edu/hbase/press.html"),
         "force carries its HyperPhysics citation: {s}"
     );
@@ -133,7 +133,7 @@ fn solves_for_area_from_pressure_with_the_same_citation() {
         "area_from_pressure(50, 25) = 2: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"")
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
             && s.contains("hyperphysics.gsu.edu/hbase/press.html"),
         "carries the same HyperPhysics citation as the forward pressure/force formulas: {s}"
     );

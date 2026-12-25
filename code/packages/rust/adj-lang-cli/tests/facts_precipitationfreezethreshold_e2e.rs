@@ -56,7 +56,7 @@ fn precipitation_freeze_threshold_recalls_freezing_rain_with_citation() {
         "freezing_rain should recall 32: {out}"
     );
     assert!(
-        out.contains("weather.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("weather.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NWS citation: {out}"
     );
 }
@@ -99,7 +99,7 @@ fn precipitation_freeze_threshold_abstains_on_rain() {
     );
 }
 
-const PRECIPITATION_FREEZE_THRESHOLD_PIN: &str = r#""bindings":{"TemperatureF":"32"},"citations":[{"source":"Freezing rain occurs when snowflakes descend into a warmer layer of air and melt completely. When these liquid water drops fall through another thin layer of freezing air just above the surface, they don't have enough time to refreeze before reaching the ground. Because they are “supercooled,” they instantly refreeze upon contact with anything that that is at or below freezing (32 degrees F), creating a glaze of ice on the ground, trees, power lines, or other objects.","locator":"https://www.weather.gov/iwx/sleetvsfreezingrain","trust":"authoritative""#;
+const PRECIPITATION_FREEZE_THRESHOLD_PIN: &str = r#""bindings":{"TemperatureF":"32"},"citations":[{"source":"Freezing rain occurs when snowflakes descend into a warmer layer of air and melt completely. When these liquid water drops fall through another thin layer of freezing air just above the surface, they don't have enough time to refreeze before reaching the ground. Because they are “supercooled,” they instantly refreeze upon contact with anything that that is at or below freezing (32 degrees F), creating a glaze of ice on the ground, trees, power lines, or other objects.","locator":"https://www.weather.gov/iwx/sleetvsfreezingrain","annotations":{"trust":"authoritative"}"#;
 
 #[test]
 fn precipitation_freeze_threshold_citation_is_the_pages_whole_sentence() {

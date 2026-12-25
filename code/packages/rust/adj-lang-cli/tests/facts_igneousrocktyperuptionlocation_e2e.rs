@@ -60,7 +60,7 @@ fn igneous_rock_type_eruption_location_recalls_extrusive_locations_with_citation
         "extrusive should recall atmosphere: {out}"
     );
     assert!(
-        out.contains("nps.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("nps.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NPS citation: {out}"
     );
 }

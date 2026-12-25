@@ -51,7 +51,7 @@ fn author_purpose_recall_binds_the_description_directly() {
         "persuade means convince_the_reader_of_the_merits_of_a_particular_point_of_view: {out}"
     );
     assert!(
-        out.contains("literacyideas.com") && out.contains("\"trust\":\"consensus\""),
+        out.contains("literacyideas.com") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the LiteracyIdeas citation: {out}"
     );
 }

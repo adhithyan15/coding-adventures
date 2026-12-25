@@ -70,7 +70,7 @@ fn geology_earth_layers_recall_binds_state_with_citation() {
     // The answer carries the USGS "This Dynamic Earth" citation as its proof, at
     // the `authoritative` trust tier for a primary U.S. government source.
     assert!(
-        out.contains("pubs.usgs.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("pubs.usgs.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // The atmosphere is a gaseous envelope, not one of the four internal layers —

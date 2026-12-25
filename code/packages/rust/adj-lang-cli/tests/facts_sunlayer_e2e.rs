@@ -68,7 +68,7 @@ fn scale() -> Vec<(&'static str, &'static str, &'static str)> {
 /// closing on both the corroborations `]` and the citations `]` (#14735).
 fn only_citation(span: &str) -> String {
     format!(
-        "\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"trust\":\"authoritative\",\"corroborations\":[]}}]"
+        "\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"authoritative\"}},\"corroborations\":[]}}]"
     )
 }
 
@@ -97,7 +97,7 @@ fn sun_layer_recall_binds_the_description_directly() {
         "photosphere means the_visible_surface_of_the_sun: {out}"
     );
     // THIS PIN WAS `contains("science.nasa.gov") &&
-    // contains("\"trust\":\"authoritative\"")` -- satisfied by ANY NASA
+    // contains("\"annotations\":{\"trust\":\"authoritative\"}")` -- satisfied by ANY NASA
     // citation, constraining no sentence text, and before the conversion
     // satisfied by the photosphere span riding on the corona answer too. Now
     // the answer is pinned to its own whole citations array.

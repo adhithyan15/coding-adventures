@@ -72,7 +72,7 @@ fn imports_osmolality_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "applied formula carries its cited provenance: {s}"
     );
 }
@@ -104,7 +104,7 @@ fn computes_sodium_from_osmolality_with_citation() {
         "sodium(293.7, 90, 28) = 145: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "sodium carries its cited provenance: {s}"
     );
 }
@@ -136,7 +136,7 @@ fn computes_glucose_from_osmolality_with_citation() {
         "glucose(293.7, 145, 28) = 90: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "glucose carries its cited provenance: {s}"
     );
 }
@@ -169,7 +169,7 @@ fn computes_bun_from_osmolality_with_citation() {
         "bun(293.7, 145, 90) = 28: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "bun carries its cited provenance: {s}"
     );
 }

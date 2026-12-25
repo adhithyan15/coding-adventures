@@ -56,7 +56,7 @@ fn landform_extent_recalls_plateau_with_citation() {
         "plateau is described as covering great extent: {out}"
     );
     assert!(
-        out.contains("apps.usgs.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("apps.usgs.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the USGS citation: {out}"
     );
 }
@@ -99,7 +99,7 @@ fn landform_extent_abstains_honestly_on_canyon() {
     );
 }
 
-const LANDFORM_EXTENT_PIN: &str = r#""bindings":{"Extent":"great_extent"},"citations":[{"source":"Comparatively flat areas of great extent and elevation; specif. extensive land regions considerably above the adjacent country or above sea level; commonly limited on at least one side by an abrupt descent, have flat or nearly smooth surfaces but are often dissected by deep valleys and surmounted by high hills or mountains, and have a large part of their total surface at or near the summit level.","locator":"https://apps.usgs.gov/thesaurus/thesaurus-full.php?thcode=3","trust":"authoritative""#;
+const LANDFORM_EXTENT_PIN: &str = r#""bindings":{"Extent":"great_extent"},"citations":[{"source":"Comparatively flat areas of great extent and elevation; specif. extensive land regions considerably above the adjacent country or above sea level; commonly limited on at least one side by an abrupt descent, have flat or nearly smooth surfaces but are often dissected by deep valleys and surmounted by high hills or mountains, and have a large part of their total surface at or near the summit level.","locator":"https://apps.usgs.gov/thesaurus/thesaurus-full.php?thcode=3","annotations":{"trust":"authoritative"}"#;
 
 #[test]
 fn landform_extent_citation_is_the_pages_whole_sentence() {

@@ -71,7 +71,7 @@ fn biology_plant_parts_recall_binds_function_with_citation() {
         out.contains("\"Part\":\"leaves\""),
         "photosynthesis ← leaves (reverse recall): {out}"
     );
-    // This was `contains("blogs.ifas.ufl.edu") && contains("\"trust\":\"authoritative\"")`,
+    // This was `contains("blogs.ifas.ufl.edu") && contains("\"annotations\":{\"trust\":\"authoritative\"}")`,
     // which any UF/IFAS citation satisfies and which constrains no sentence
     // text. Before the RS-5e conversion it was satisfied by the ROOTS span
     // riding on every answer -- including the leaves one this same test binds.
@@ -136,7 +136,7 @@ fn scale() -> Vec<(&'static str, &'static str, &'static str)> {
 /// closing on both the corroborations `]` and the citations `]` (#14735).
 fn only_citation(span: &str) -> String {
     format!(
-        "\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"trust\":\"authoritative\",\"corroborations\":[]}}]"
+        "\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"authoritative\"}},\"corroborations\":[]}}]"
     )
 }
 

@@ -69,7 +69,7 @@ fn imports_delta_ratio_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "applied formula carries its cited provenance: {s}"
     );
 }
@@ -100,7 +100,7 @@ fn computes_anion_gap_from_delta_ratio_with_citation() {
         "anion_gap(1.8, 14) = 30: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "anion_gap carries its cited provenance: {s}"
     );
 }
@@ -132,7 +132,7 @@ fn computes_bicarbonate_from_delta_ratio_with_citation() {
         "bicarbonate(1.8, 30) = 14: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "bicarbonate carries its cited provenance: {s}"
     );
 }

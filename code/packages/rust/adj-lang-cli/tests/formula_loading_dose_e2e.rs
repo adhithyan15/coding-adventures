@@ -70,7 +70,7 @@ fn imports_loading_dose_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "applied relation carries its cited provenance: {s}"
     );
 }
@@ -102,7 +102,7 @@ fn computes_concentration_from_dose_volume_and_bioavailability_with_citation() {
         "desired_plasma_concentration(200, 40, 1) = 5: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "desired_plasma_concentration carries its cited provenance: {s}"
     );
 }
@@ -134,7 +134,7 @@ fn computes_volume_from_dose_concentration_and_bioavailability_with_citation() {
         "volume_of_distribution(200, 5, 1) = 40: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "volume_of_distribution carries its cited provenance: {s}"
     );
 }
@@ -167,7 +167,7 @@ fn computes_bioavailability_from_concentration_volume_and_dose_with_citation() {
         "bioavailability(200, 5, 40) = 1: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "bioavailability carries its cited provenance: {s}"
     );
 }

@@ -56,7 +56,7 @@ fn wave_family_mechanism_recalls_electromagnetic_with_citation() {
         "electromagnetic should recall its cited mechanism: {out}"
     );
     assert!(
-        out.contains("science.nasa.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("science.nasa.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NASA citation: {out}"
     );
 }

@@ -73,14 +73,14 @@ fn physics_sound_properties_recall_binds_physical_with_citation() {
     );
     // The answer carries the LibreTexts locator + trust tier as its proof.
     assert!(
-        out.contains("phys.libretexts.org") && out.contains("\"trust\":\"consensus\""),
+        out.contains("phys.libretexts.org") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the source citation: {out}"
     );
     // `rhythm` is never mapped by the source — honest abstention.
     assert!(out.contains("\"abstained\":true"), "rhythm abstains: {out}");
 }
 
-const SP_PIN: &str = r#""bindings":{"P":"waveform"},"citations":[{"source":"The three subjective quantities of pitch, loudness and timbre are related to laboratory measurements of a sound wave's fundamental frequency, amplitude and waveform, respectively.","locator":"https://phys.libretexts.org/Courses/Joliet_Junior_College/Physics_110_-_by_Conceptual_Objective/12:_Conceptual_Objective_12/12.06:_Pitch_Loudness_and_Timbre","trust":"consensus","corroborations":[{"source":"For the human listener, the amplitude and frequency of a sound roughly correspond to loudness and pitch, respectively.","locator":"https://www.ncbi.nlm.nih.gov/books/NBK11126/""#;
+const SP_PIN: &str = r#""bindings":{"P":"waveform"},"citations":[{"source":"The three subjective quantities of pitch, loudness and timbre are related to laboratory measurements of a sound wave's fundamental frequency, amplitude and waveform, respectively.","locator":"https://phys.libretexts.org/Courses/Joliet_Junior_College/Physics_110_-_by_Conceptual_Objective/12:_Conceptual_Objective_12/12.06:_Pitch_Loudness_and_Timbre","annotations":{"trust":"consensus"},"corroborations":[{"source":"For the human listener, the amplitude and frequency of a sound roughly correspond to loudness and pitch, respectively.","locator":"https://www.ncbi.nlm.nih.gov/books/NBK11126/""#;
 
 #[test]
 fn sound_properties_answer_carries_the_nih_corroboration() {

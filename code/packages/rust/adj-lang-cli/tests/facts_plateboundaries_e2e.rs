@@ -94,14 +94,14 @@ fn earth_science_plate_boundaries_recall_binds_motion_with_citation() {
     // `authoritative` trust tier for a primary U.S. government source.
     //
     // STRENGTHENED. This arm used to read
-    //     out.contains("nps.gov") && out.contains("\"trust\":\"authoritative\"")
+    //     out.contains("nps.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}")
     // which is satisfied by the host and the tier appearing ANYWHERE in the
     // output, in any two unrelated places -- it cannot bind them to each other
     // or to a source. The whole object below binds source, locator and trust
     // together and closes on the corroborations array.
     assert!(
         out.contains(
-            "\"source\":\"Plates rip apart at a divergent plate boundary, causing volcanic activity and shallow earthquakes;\",\"locator\":\"https://www.nps.gov/subjects/geology/plate-tectonics-types-of-plate-boundaries.htm\",\"trust\":\"authoritative\",\"corroborations\":[]"
+            "\"source\":\"Plates rip apart at a divergent plate boundary, causing volcanic activity and shallow earthquakes;\",\"locator\":\"https://www.nps.gov/subjects/geology/plate-tectonics-types-of-plate-boundaries.htm\",\"annotations\":{\"trust\":\"authoritative\"},\"corroborations\":[]"
         ),
         "source, locator and trust are bound together in one citation: {out}"
     );
@@ -153,11 +153,11 @@ fn recall_output(tag: &str) -> String {
 // that form is a fragment punctuated into a sentence, and pinning it here would
 // re-enshrine the defect `plate_boundary_citation_keeps_the_pages_semicolon`
 // was written to catch.
-const CONVERGENT_CITATION: &str = r#""bindings":{"Motion":"subducts"},"citations":[{"source":"At a convergent plate boundary, one plate dives (“subducts”) beneath the other, resulting in a variety of earthquakes and a line of volcanoes on the overriding plate;","locator":"https://www.nps.gov/subjects/geology/plate-tectonics-types-of-plate-boundaries.htm","trust":"authoritative","corroborations":[]"#;
+const CONVERGENT_CITATION: &str = r#""bindings":{"Motion":"subducts"},"citations":[{"source":"At a convergent plate boundary, one plate dives (“subducts”) beneath the other, resulting in a variety of earthquakes and a line of volcanoes on the overriding plate;","locator":"https://www.nps.gov/subjects/geology/plate-tectonics-types-of-plate-boundaries.htm","annotations":{"trust":"authoritative"},"corroborations":[]"#;
 
-const TRANSFORM_CITATION: &str = r#""bindings":{"Motion":"slide_past"},"citations":[{"source":"Transform plate boundaries are where plates slide laterally past one another, producing shallow earthquakes but little or no volcanic activity.","locator":"https://www.nps.gov/subjects/geology/plate-tectonics-types-of-plate-boundaries.htm","trust":"authoritative","corroborations":[]"#;
+const TRANSFORM_CITATION: &str = r#""bindings":{"Motion":"slide_past"},"citations":[{"source":"Transform plate boundaries are where plates slide laterally past one another, producing shallow earthquakes but little or no volcanic activity.","locator":"https://www.nps.gov/subjects/geology/plate-tectonics-types-of-plate-boundaries.htm","annotations":{"trust":"authoritative"},"corroborations":[]"#;
 
-const REVERSE_TRANSFORM_CITATION: &str = r#""bindings":{"Boundary":"transform"},"citations":[{"source":"Transform plate boundaries are where plates slide laterally past one another, producing shallow earthquakes but little or no volcanic activity.","locator":"https://www.nps.gov/subjects/geology/plate-tectonics-types-of-plate-boundaries.htm","trust":"authoritative","corroborations":[]"#;
+const REVERSE_TRANSFORM_CITATION: &str = r#""bindings":{"Boundary":"transform"},"citations":[{"source":"Transform plate boundaries are where plates slide laterally past one another, producing shallow earthquakes but little or no volcanic activity.","locator":"https://www.nps.gov/subjects/geology/plate-tectonics-types-of-plate-boundaries.htm","annotations":{"trust":"authoritative"},"corroborations":[]"#;
 
 #[test]
 fn convergent_answer_carries_the_convergent_sentence() {
@@ -490,7 +490,7 @@ fn every_row_motion_is_supported_by_the_span_that_row_carries() {
     }
 }
 
-const PLATE_BOUNDARIES_PIN: &str = r#""bindings":{"Motion":"rip_apart"},"citations":[{"source":"Plates rip apart at a divergent plate boundary, causing volcanic activity and shallow earthquakes;","locator":"https://www.nps.gov/subjects/geology/plate-tectonics-types-of-plate-boundaries.htm","trust":"authoritative""#;
+const PLATE_BOUNDARIES_PIN: &str = r#""bindings":{"Motion":"rip_apart"},"citations":[{"source":"Plates rip apart at a divergent plate boundary, causing volcanic activity and shallow earthquakes;","locator":"https://www.nps.gov/subjects/geology/plate-tectonics-types-of-plate-boundaries.htm","annotations":{"trust":"authoritative"}"#;
 
 #[test]
 fn plate_boundary_citation_keeps_the_pages_semicolon() {

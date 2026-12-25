@@ -56,7 +56,7 @@ fn green_signal_permitted_movement_recalls_straight_through_with_citation() {
         "straight_through is a permitted movement: {out}"
     );
     assert!(
-        out.contains("mutcd.fhwa.dot.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("mutcd.fhwa.dot.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the MUTCD citation: {out}"
     );
     // THE WHOLE SENTENCE, ANCHORED ON THE JSON KEY AND CLOSED BY ITS QUOTE.

@@ -69,7 +69,7 @@ fn imports_drug_clearance_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "applied relation carries its cited provenance: {s}"
     );
 }
@@ -100,7 +100,7 @@ fn computes_rate_from_clearance_and_concentration_with_citation() {
         "rate_of_drug_removal(20, 5) = 100: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "rate_of_drug_removal carries its cited provenance: {s}"
     );
 }
@@ -132,7 +132,7 @@ fn computes_concentration_from_rate_and_clearance_with_citation() {
         "plasma_concentration(100, 20) = 5: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "plasma_concentration carries its cited provenance: {s}"
     );
 }

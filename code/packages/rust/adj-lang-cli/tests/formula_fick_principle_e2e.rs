@@ -72,7 +72,7 @@ fn imports_fick_library_and_computes_cardiac_output_with_citation() {
     // … AND the StatPearls/NCBI Bookshelf citation and trust tier, so the answer is
     // auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "applied relation carries its cited provenance: {s}"
     );
 }
@@ -105,7 +105,7 @@ fn computes_oxygen_consumption_from_cardiac_output_and_the_contents_with_citatio
         "oxygen_consumption(5, 200, 150) = 250: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "oxygen_consumption carries its StatPearls citation: {s}"
     );
 }
@@ -138,7 +138,7 @@ fn computes_venous_oxygen_content_from_the_other_three_with_citation() {
         "venous_oxygen_content(200, 250, 5) = 150: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "venous_oxygen_content carries its StatPearls citation: {s}"
     );
 }

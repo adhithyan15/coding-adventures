@@ -61,7 +61,7 @@ fn physics_newton_laws_recall_binds_name_with_citation() {
     );
     // The answer carries the NASA locator + trust tier as its proof.
     assert!(
-        out.contains("grc.nasa.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("grc.nasa.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // There is no fourth law of motion — honest abstention, never a fabricated law.
@@ -71,7 +71,7 @@ fn physics_newton_laws_recall_binds_name_with_citation() {
     );
 }
 
-const NEWTON_LAWS_PIN: &str = r#""bindings":{"Name":"inertia"},"citations":[{"source":"Newton’s First Law of Motion (Inertia)","locator":"https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/newtons-laws-of-motion/","trust":"authoritative""#;
+const NEWTON_LAWS_PIN: &str = r#""bindings":{"Name":"inertia"},"citations":[{"source":"Newton’s First Law of Motion (Inertia)","locator":"https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/newtons-laws-of-motion/","annotations":{"trust":"authoritative"}"#;
 
 #[test]
 fn newton_laws_citation_matches_its_page_glyph_for_glyph() {

@@ -55,7 +55,7 @@ fn ocean_instrument_secondary_quantity_recalls_forward_with_citation() {
         "sonar also determines orientation: {out}"
     );
     assert!(
-        out.contains("oceanservice.noaa.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("oceanservice.noaa.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NOAA citation: {out}"
     );
 }

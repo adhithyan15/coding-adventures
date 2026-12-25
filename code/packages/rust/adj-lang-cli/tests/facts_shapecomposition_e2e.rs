@@ -119,7 +119,7 @@ fn triangle_decomposition_count_derives_two_with_full_audit_trail() {
         "carries the underlying quadrilateral fact's citation: {out}"
     );
     assert!(
-        out.contains("\"trust\":\"consensus\""),
+        out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "the rule's own derivation is consensus-tier, not authoritative: {out}"
     );
 }

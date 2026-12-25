@@ -65,14 +65,14 @@ fn anatomy_body_counts_recall_binds_count_with_citation() {
     // answers span four different pages.
     // BOUND, not two loose needles over a five-query output. The first draft
     // of this repair asserted `contains("genome.gov")` and
-    // `contains("\"trust\":\"authoritative\"")` separately and captioned the pair
+    // `contains("\"annotations\":{\"trust\":\"authoritative\"}")` separately and captioned the pair
     // "the chromosome answer" — but four of the five rows here are
     // `authoritative`, so the tier needle was satisfied by the rib, heart or
     // bone answer. That is the same unbound-needle shape this comment block
     // exists to record.
     assert!(
         out.contains(
-            "\"source\":\"Humans have 22 pairs of numbered chromosomes (autosomes) and one pair of sex chromosomes (XX or XY), for a total of 46.\",\"locator\":\"https://www.genome.gov/genetics-glossary/Chromosome\",\"trust\":\"authoritative\""
+            "\"source\":\"Humans have 22 pairs of numbered chromosomes (autosomes) and one pair of sex chromosomes (XX or XY), for a total of 46.\",\"locator\":\"https://www.genome.gov/genetics-glossary/Chromosome\",\"annotations\":{\"trust\":\"authoritative\"}"
         ),
         "the chromosome answer cites NHGRI at the authoritative tier: {out}"
     );
@@ -162,7 +162,7 @@ fn assert_count(tag: &str, structure: &str, n: &str, span: &str, locator: &str, 
     );
     assert!(
         out.contains(&format!(
-            "\"source\":\"{span}\",\"locator\":\"{locator}\",\"trust\":\"{tier}\""
+            "\"source\":\"{span}\",\"locator\":\"{locator}\",\"annotations\":{{\"trust\":\"{tier}\"}}"
         )),
         "{structure} is warranted by the sentence that states its count, on the page \
          that carries it, at the tier that page earns: {out}"
@@ -272,7 +272,7 @@ fn the_three_hand_bone_rows_carry_the_consensus_tier_their_source_earns() {
         let (ok, out) = run(&dir.join("case.adj"));
         assert!(ok, "cli should succeed: {out}");
         assert!(
-            !out.contains("\"trust\":\"authoritative\""),
+            !out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
             "{group} never returns the envelope's tier: {out}"
         );
     }

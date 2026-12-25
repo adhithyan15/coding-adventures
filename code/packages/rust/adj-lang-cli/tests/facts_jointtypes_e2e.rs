@@ -68,7 +68,7 @@ fn anatomy_joint_types_recall_binds_example_with_citation() {
     // shape without a test noticing, because a bare host survives a site
     // reorganization untouched.
     assert!(
-        out.contains("\"locator\":\"https://www.ncbi.nlm.nih.gov/books/NBK507893/\",\"trust\":\"authoritative\""),
+        out.contains("\"locator\":\"https://www.ncbi.nlm.nih.gov/books/NBK507893/\",\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the whole source citation: {out}"
     );
     // A skull suture is an immovable joint, not a synovial type — honest
@@ -116,7 +116,7 @@ fn assert_joint(tag: &str, jtype: &str, example: &str, span: &str, answers: usiz
     );
     assert!(
         out.contains(&format!(
-            "\"source\":\"{span}\",\"locator\":\"{JOINTS_LOCATOR}\",\"trust\":\"authoritative\""
+            "\"source\":\"{span}\",\"locator\":\"{JOINTS_LOCATOR}\",\"annotations\":{{\"trust\":\"authoritative\"}}"
         )),
         "{jtype} carries the span naming its own type: {out}"
     );
@@ -212,7 +212,7 @@ fn assert_joint_by_example(tag: &str, example: &str, jtype: &str, span: &str) {
     );
     assert!(
         out.contains(&format!(
-            "\"source\":\"{span}\",\"locator\":\"{JOINTS_LOCATOR}\",\"trust\":\"authoritative\""
+            "\"source\":\"{span}\",\"locator\":\"{JOINTS_LOCATOR}\",\"annotations\":{{\"trust\":\"authoritative\"}}"
         )),
         "{example}'s own row carries the span: {out}"
     );

@@ -61,7 +61,7 @@ fn precipitation_min_diameter_recalls_both_terms_with_citation() {
         "hail's minimum diameter is 5mm: {out}"
     );
     assert!(
-        out.contains("forecast.weather.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("forecast.weather.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NWS citation: {out}"
     );
 }

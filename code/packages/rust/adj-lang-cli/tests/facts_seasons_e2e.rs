@@ -51,7 +51,7 @@ fn seasons_recall_binds_start_month_with_citation() {
     // The answer carries the NOAA/NCEI citation (authoritative, a .gov source) as
     // proof — both the locator URL and the honest trust tier.
     assert!(
-        out.contains("ncei.noaa.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("ncei.noaa.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NOAA source citation: {out}"
     );
     // An equinox is an astronomical instant, not a meteorological season — honest

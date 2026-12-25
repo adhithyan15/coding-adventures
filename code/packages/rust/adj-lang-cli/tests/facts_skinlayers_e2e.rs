@@ -58,7 +58,7 @@ fn anatomy_skin_layers_recall_binds_property_with_citation() {
     );
     // The answer carries the NCI SEER Training citation as its proof.
     assert!(
-        out.contains("training.seer.cancer.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("training.seer.cancer.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // A bone is not a skin layer — honest abstention, never a fabricated descriptor.

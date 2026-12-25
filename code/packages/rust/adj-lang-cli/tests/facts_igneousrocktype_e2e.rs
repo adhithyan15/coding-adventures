@@ -50,7 +50,7 @@ fn igneous_rock_type_recall_binds_the_description_directly() {
         "intrusive means solidifies_within_earth: {out}"
     );
     assert!(
-        out.contains("nps.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("nps.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NPS citation: {out}"
     );
 }

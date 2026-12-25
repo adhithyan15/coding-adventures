@@ -63,7 +63,7 @@ fn biology_major_organs_recall_binds_function_with_citation() {
     // The answer carries the NIH / NHLBI citation as its proof, at the
     // `authoritative` trust tier for a primary U.S. government source.
     assert!(
-        out.contains("nhlbi.nih.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("nhlbi.nih.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // A bone is not one of these organs — honest abstention, never a fabricated job.

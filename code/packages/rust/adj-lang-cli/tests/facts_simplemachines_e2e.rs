@@ -67,7 +67,7 @@ fn physics_simple_machines_recall_binds_example_with_citation() {
     );
     // The answer carries the NASA locator + trust tier as its proof.
     assert!(
-        out.contains("nasa.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("nasa.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // A gear is NOT one of the six simple machines — honest abstention.

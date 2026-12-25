@@ -90,7 +90,7 @@ fn ideal_gas_law_binds_and_computes_pressure_at_stp_with_nist_citation() {
     // … AND the applied law carries its NIST CODATA citation + trust tier, so the
     // value of R (and thus the answer) is auditable end to end.
     assert!(
-        s.contains("\"trust\":\"authoritative\"")
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
             && s.contains("physics.nist.gov/cgi-bin/cuu/Value?r")
             && s.contains("8.314 462 618"),
         "applied formula carries its verbatim NIST CODATA provenance: {s}"
@@ -129,7 +129,7 @@ fn solves_for_volume_from_pressure_with_the_same_citation() {
     );
 
     assert!(
-        s.contains("\"trust\":\"authoritative\"")
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
             && s.contains("physics.nist.gov/cgi-bin/cuu/Value?r")
             && s.contains("8.314 462 618"),
         "carries the same verbatim NIST CODATA provenance as the forward pressure formula: {s}"

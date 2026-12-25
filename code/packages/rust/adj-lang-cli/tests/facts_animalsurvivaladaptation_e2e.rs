@@ -52,7 +52,7 @@ fn animal_survival_adaptation_recall_binds_the_adaptation_directly() {
         "bats are known for echolocation: {out}"
     );
     assert!(
-        out.contains("nationalgeographic.com") && out.contains("\"trust\":\"consensus\""),
+        out.contains("nationalgeographic.com") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the National Geographic citation: {out}"
     );
 }

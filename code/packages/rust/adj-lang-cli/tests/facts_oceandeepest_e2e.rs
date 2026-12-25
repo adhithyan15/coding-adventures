@@ -56,7 +56,7 @@ fn ocean_is_deepest_recalls_with_citation() {
         "pacific is deepest: {out}"
     );
     assert!(
-        out.contains("oceanservice.noaa.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("oceanservice.noaa.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NOAA citation: {out}"
     );
 }

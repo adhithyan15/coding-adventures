@@ -84,7 +84,7 @@ fn earth_science_atmosphere_layer_recall_binds_feature_with_citation() {
     // The answer carries the NASA (science.nasa.gov) citation as its proof, at
     // the authoritative trust tier of a primary U.S. government source.
     assert!(
-        out.contains("science.nasa.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("science.nasa.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // The `mantle` is a layer of the solid Earth, not the atmosphere — it is not
@@ -133,7 +133,7 @@ fn assert_layer(tag: &str, layer: &str, feature: &str, span: &str) -> String {
     );
     assert!(
         out.contains(&format!(
-            "\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"trust\":\"authoritative\""
+            "\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"authoritative\"}}"
         )),
         "{layer} carries a span that names it and states its feature: {out}"
     );

@@ -53,7 +53,7 @@ fn usbills_recall_binds_portrait_with_citation() {
     assert!(out.contains("\"Dollars\":\"5\""), "lincoln -> $5: {out}");
     // The answer carries the U.S. Currency Education Program citation as its proof.
     assert!(
-        out.contains("uscurrency.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("uscurrency.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the uscurrency.gov citation: {out}"
     );
     // There is no $3 bill -- honest abstention, never a fabricated portrait.

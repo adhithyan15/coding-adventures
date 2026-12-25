@@ -54,7 +54,7 @@ fn mathematics_number_words_recall_binds_word_with_citation() {
     // math-education reference, so the trust tier is `consensus`, not `authoritative`.
     assert!(
         out.contains("cuemath.com/numbers/number-names-1-to-10")
-            && out.contains("\"trust\":\"consensus\""),
+            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the source citation: {out}"
     );
     // 99 is beyond the ten numbers this table ships — honest abstention, never a

@@ -53,25 +53,25 @@ fn stdlib_worked_queries_execute_with_provenance() {
         ),
         (
             "mycin-2026/recall/coag-recall.query.adj",
-            &["\"Factor\":\"factor_viii\"", "\"trust\":\"authoritative\""],
+            &["\"Factor\":\"factor_viii\"", "\"annotations\":{\"trust\":\"authoritative\"}"],
         ),
         (
             "mycin-2026/recall/endocrine-recall.query.adj",
             &[
                 "\"Gland\":\"pancreatic_beta_cells\"",
-                "\"trust\":\"authoritative\"",
+                "\"annotations\":{\"trust\":\"authoritative\"}",
             ],
         ),
         (
             "mycin-2026/recall/iem-recall.query.adj",
             &[
                 "\"Enzyme\":\"hexosaminidase_a\"",
-                "\"trust\":\"authoritative\"",
+                "\"annotations\":{\"trust\":\"authoritative\"}",
             ],
         ),
         (
             "mycin-2026/recall/vitamin-recall.query.adj",
-            &["\"Disease\":\"beriberi\"", "\"trust\":\"authoritative\""],
+            &["\"Disease\":\"beriberi\"", "\"annotations\":{\"trust\":\"authoritative\"}"],
         ),
     ];
 
@@ -93,7 +93,7 @@ fn stdlib_worked_queries_execute_with_provenance() {
             "{} returned an ADJ error: {stdout}",
             program.display()
         );
-        for provenance_field in ["\"source\":", "\"locator\":", "\"trust\":\"authoritative\""] {
+        for provenance_field in ["\"source\":", "\"locator\":", "\"annotations\":{\"trust\":\"authoritative\"}"] {
             assert!(
                 stdout.contains(provenance_field),
                 "{} omitted provenance field {provenance_field:?}: {stdout}",

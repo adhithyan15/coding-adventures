@@ -12,7 +12,7 @@
 //!   "ranked": [ { "hypothesis", "posterior", "posterior_logit", "normalized_share",
 //!                 "proof": [ { "kind":"prior|contribution|interaction|predicate", "logit",
 //!                              "evidence?", "slot?", "op?", "threshold?", "observed?",
-//!                              "source", "locator", "trust" } ] } ],
+//!                              "source", "locator", "annotations" } ] } ],
 //!   "decision": { "type":"determinate|kickback|empty", ... },
 //!   "solve": { "outcome":"solved", "assignments":[{"name","value"}],
 //!              "from_constraints":[...] } }   // present only when the program
@@ -37,14 +37,16 @@ use adj_lang::{
     compile_with_imports, decide, run_state_machine, FormulaAbstention, ImportLimits,
     LoweredRangeLookup, LoweredStateMachine, StateMachineOutcome, StateMachineRun, YieldValue,
 };
-use adj_lang_cli::{contains_var, esc, payload, query_echo, sensitive_input, FsProvider};
+use adj_lang_cli::{
+    annotation_value, annotations_field, contains_var, esc, payload, query_echo, sensitive_input,
+    FsProvider,
+};
 use logic_core::{atom, compound, var, LogicVar, Term};
 use logic_engine::govern::Standing;
 use logic_engine::{
     enumerate_all, enumerate_governing, enumerate_governing_within, numeric_exact_magnitude,
-    ContextOrder, DerivationOrigin,
-    DifferentialDecision, Fact, GovernStatus, GovernedResult, KnowledgeBase, LRAggregateResult,
-    LrAggregateWarning, Proof, Provenance, SearchBudget, TrustTier,
+    ContextOrder, DerivationOrigin, DifferentialDecision, Fact, GovernStatus, GovernedResult,
+    KnowledgeBase, LRAggregateResult, LrAggregateWarning, Proof, Provenance, SearchBudget,
 };
 
 mod explain;
@@ -437,18 +439,9 @@ fn formula_input_citations_json(ids: &[logic_engine::FactId], kb: &KnowledgeBase
     format!("[{}]", inputs.join(","))
 }
 
-fn trust(t: &TrustTier) -> &'static str {
-    match t {
-        TrustTier::Consensus => "consensus",
-        TrustTier::Authoritative => "authoritative",
-        TrustTier::Empirical => "empirical",
-        TrustTier::Inferred => "inferred",
-        TrustTier::Unattributed => "unattributed",
-    }
-}
-
-/// The `"source"/"locator"/"trust"/"corroborations"` fields of a clause's
-/// provenance. `corroborations` (ADJ-A9) is an array of co-equal citations for
+/// The `"source"/"locator"/"annotations"/"corroborations"` fields of a clause's
+/// provenance. `annotations` is the author's own metadata, omitted when empty
+/// and never interpreted here. `corroborations` (ADJ-A9) is an array of co-equal citations for
 /// the same fact — empty in the common single-citation case.
 fn prov(p: &Provenance) -> String {
     let loc = match &p.locator {
@@ -485,18 +478,17 @@ fn prov(p: &Provenance) -> String {
         None => String::new(),
     };
     format!(
-        "\"source\":\"{}\",\"locator\":{},\"trust\":\"{}\",\"corroborations\":[{corro}]{quote}{snapshot}",
+        "\"source\":\"{}\",\"locator\":{}{},\"corroborations\":[{corro}]{quote}{snapshot}",
         esc(&p.source),
         loc,
-        trust(&p.trust_tier),
+        annotations_field(&p.annotations, sensitive_input()),
     )
 }
 
 /// The provenance rendered for a step whose clause could not be resolved in the
 /// KB. This should not happen — a step names a clause the engine just used —
-/// but if it ever does, the trail must say "unattributed", never invent one.
-const UNRESOLVED_PROV: &str =
-    "\"source\":\"\",\"locator\":null,\"trust\":\"unattributed\",\"corroborations\":[]";
+/// but if it ever does, the trail shows an empty source, never an invented one.
+const UNRESOLVED_PROV: &str = "\"source\":\"\",\"locator\":null,\"corroborations\":[]";
 
 /// Render one proof as an **ordered, addressed, self-contained** list of
 /// reasoning steps — the `ReasoningTrace` of `ADJ-REASON-MATH.md` §E.
@@ -797,7 +789,7 @@ fn proof_json(
             match &st.origin {
                 DerivationOrigin::FromPrior { prior_logit, .. } => {
                     let pj = prior.map(|p| prov(&p.provenance)).unwrap_or_else(|| {
-                        "\"source\":\"\",\"locator\":null,\"trust\":\"unattributed\",\"corroborations\":[]".to_string()
+                        "\"source\":\"\",\"locator\":null,\"corroborations\":[]".to_string()
                     });
                     steps.push(format!(
                         "{{\"kind\":\"prior\",\"logit\":{},{}}}",
@@ -889,8 +881,7 @@ fn proof_json(
                         .find(|p| p.id == *clause_id)
                         .map(|p| prov(&p.provenance))
                         .unwrap_or_else(|| {
-                            "\"source\":\"\",\"locator\":null,\"trust\":\"unattributed\",\"corroborations\":[]"
-                                .to_string()
+                            "\"source\":\"\",\"locator\":null,\"corroborations\":[]".to_string()
                         });
                     steps.push(format!(
                         "{{\"kind\":\"predicate\",\"slot\":\"{}\",\"op\":\"{}\",\"threshold\":{}{},\"observed\":{}{},\"logit\":{},\"observation\":{},{}}}",
@@ -1066,7 +1057,13 @@ fn main() -> ExitCode {
     ) {
         Ok(l) => l,
         Err(e) => {
-            println!("{{\"error\":\"{}\"}}", esc(&format!("{:?}", e)));
+            // A lex or parse error quotes the offending source text, which on a
+            // sensitive run may be an annotation value: withhold the message.
+            let detail = format!("{:?}", e);
+            println!(
+                "{{\"error\":\"{}\"}}",
+                esc(annotation_value(&detail, sensitive_input()))
+            );
             return ExitCode::from(1);
         }
     };

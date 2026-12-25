@@ -72,7 +72,7 @@ fn imports_respiratory_quotient_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "applied formula carries its cited provenance: {s}"
     );
 }
@@ -103,7 +103,7 @@ fn computes_co2_production_from_rq_with_citation() {
         "co2_production(0.75, 400) = 300: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "co2_production carries its cited provenance: {s}"
     );
 }
@@ -134,7 +134,7 @@ fn computes_o2_consumption_from_rq_with_citation() {
         "o2_consumption(300, 0.75) = 400: {s}"
     );
     assert!(
-        s.contains("\"trust\":\"authoritative\"") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
         "o2_consumption carries its cited provenance: {s}"
     );
 }

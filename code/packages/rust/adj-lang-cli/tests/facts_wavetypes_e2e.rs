@@ -76,7 +76,7 @@ fn physics_wave_types_recall_binds_family_with_citation() {
     // electromagnetic band at all. Kept because the tier still matters; the
     // per-row pins below are what bind a row to the sentence that names it.
     assert!(
-        out.contains("science.nasa.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("science.nasa.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries a citation on the cited page, at the authoritative tier: {out}"
     );
     // A seismic wave is never sorted into a family by the source — honest abstention.
@@ -156,7 +156,7 @@ fn assert_wave(tag: &str, wave: &str, family: &str, span: &str) {
     // dropped, and ADDING one is caught by `no_two_rows_share_a_span`.
     assert!(
         out.contains(&format!(
-            "\"source\":\"{span}\",\"locator\":\"{PAGE}\",\"trust\":\"authoritative\""
+            "\"source\":\"{span}\",\"locator\":\"{PAGE}\",\"annotations\":{{\"trust\":\"authoritative\"}}"
         )),
         "{wave} is warranted by the sentence that names it: {out}"
     );

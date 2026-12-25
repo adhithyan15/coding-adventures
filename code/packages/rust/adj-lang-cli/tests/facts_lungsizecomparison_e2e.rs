@@ -58,7 +58,7 @@ fn lung_size_comparison_recalls_forward_all_three_with_citation() {
         );
     }
     assert!(
-        out.contains("training.seer.cancer.gov") && out.contains("\"trust\":\"authoritative\""),
+        out.contains("training.seer.cancer.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NCI SEER citation: {out}"
     );
 }

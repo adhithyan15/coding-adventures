@@ -102,7 +102,7 @@ fn time_unit_composition_recalls_with_citation() {
     // field, so it would stay green if the quoted cells were altered.
     assert!(
         out.contains(
-            "\"citations\":[{\"source\":\"1 h = 60 min = 3600 s | 1 d = 24 h = 86 400s\",\"locator\":\"https://www.nist.gov/pml/special-publication-811/nist-guide-si-chapter-5-units-outside-si\",\"trust\":\"authoritative\",\"corroborations\":[]}"
+            "\"citations\":[{\"source\":\"1 h = 60 min = 3600 s | 1 d = 24 h = 86 400s\",\"locator\":\"https://www.nist.gov/pml/special-publication-811/nist-guide-si-chapter-5-units-outside-si\",\"annotations\":{\"trust\":\"authoritative\"},\"corroborations\":[]}"
         ),
         "carries the whole NIST citation object, source cells included: {out}"
     );
@@ -141,7 +141,7 @@ fn time_unit_composition_recalls_with_citation() {
     );
     assert_eq!(
         out.matches("\"trust\":\"").count(),
-        out.matches("\"trust\":\"authoritative\"").count(),
+        out.matches("\"annotations\":{\"trust\":\"authoritative\"}").count(),
         "every trust tier THIS QUERY emits is the shipped one: {out}"
     );
 
