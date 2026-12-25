@@ -331,6 +331,15 @@ group with point addition and subtraction in constant time: X25519 cannot do
 this and no repository crate exposes such an API, so it is new work with its own
 review.
 
+**Every received point is validated before it is used**: `X` by the key server,
+`Y` and `S` by the box, and a stored `C` when it is read back. A point is
+refused if its encoding is not the canonical one, if it is the identity, or if
+it is not in the prime-order group (use a prime-order encoding, or check
+subgroup membership). Without this a small-order or off-group `X` can make the
+key server leak bits of `s`. Scalars are non-zero and reduced. The key server
+also **rate limits** requests, per source address and in total, and records
+refusals; over the limit it answers nothing derived from `s`.
+
 **Its weaknesses, plainly.** The key server authenticates nobody. A cloned card
 on the same network, for example placed there by an insider, derives the same
 `K`. The network credential is on the card, so a thief within radio range of a
@@ -417,9 +426,12 @@ revocation and the lease check.
                     (all-zero output refused)
    K              = HKDF(salt = request_digest, ikm = shared,
                     info = "CA-UNLOCK-KEY-v1" | device id | box public | server public)
-   sealed         = XChaCha20-Poly1305(K, random nonce, AAD = request_digest, key ring)
-   signature      = Ed25519("CA-UNLOCK-REPLY-v1\0" | request_digest | server public
-                    | nonce | sealed | server time)
+   anchor_hash    = SHA-256(len(pin) | pin | len(root public key) | root public key
+                    | len(address) | address)        // each len is u16, little-endian
+   sealed         = XChaCha20-Poly1305(K, random nonce,
+                    AAD = request_digest | len(anchor_hash) | anchor_hash, key ring)
+   signature      = Ed25519("CA-UNLOCK-REPLY-v1\0" | request_digest | len(anchor_hash)
+                    | anchor_hash | server public | nonce | sealed | server time)
    ```
 
    The `unlock` key is **not** the TLS pin key: it is a separate Ed25519 key,
@@ -432,8 +444,9 @@ revocation and the lease check.
    opens nowhere else.
 
    **Trust anchors.** The signed request and the signed reply both carry
-   `SHA-256(server pin | root public key | server address)`, each
-   length-prefixed. The server refuses a value other than the one it
+   `anchor_hash` (above), covered by each signature and, in the reply, by the
+   AAD. The box computes its own value and refuses a reply that carries another
+   before opening it. The server refuses a value other than the one it
    provisioned; the box keeps it in the sealed state log and fails closed on a
    change. A card writer who replaces the anchors and points the box at another
    server gets no roots and cannot open the old stores. Changed **software**

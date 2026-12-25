@@ -262,7 +262,7 @@ Rules every implementation keeps (the effect line):
 3. Nothing retries `InDoubt`. After it, `start` returns `PreviousJobInDoubt`
    until `acknowledge_in_doubt` is called.
 4. `Failed` with `effect_started` means partial output may exist. PRN09 treats
-   it as in doubt unless the job opted in to reprint.
+   it as in doubt: nothing retries or reprints it without a person.
 5. `Reconcile::Unknown` is the answer for every device with no job history, and
    for "no such job" on a device whose history can be purged.
 

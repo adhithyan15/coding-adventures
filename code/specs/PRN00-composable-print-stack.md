@@ -130,7 +130,7 @@ specification is written and no code is.
 | [PRN24](PRN24-print-server-protocols.md) | edge box as a network printer: raw 9100, LPD, IPP server | specify |
 | [PRN20](PRN20-esc-pos-dialect.md) to [PRN23](PRN23-pcl-and-postscript-notes.md) | ESC/POS, ZPL, PWG raster with IPP driver, PCL and PostScript notes | specify |
 | [PRN26](PRN26-printer-language-parsers.md) | `command-stream`, `*-lang`: printer language parsers and validate-before-send | specify; proposed build: `command-stream`, `brother-ql-lang`, then `esc-pos-lang` |
-| [PRN27](PRN27-fake-printers-and-chaos.md) | fake printers, fault catalogue, per-layer and black-box chaos testing, device quirks table | specify; a first black-box harness exists outside this repository |
+| [PRN27](PRN27-fake-printers-and-chaos.md) | fake printers, fault catalogue, per-layer and black-box chaos testing, device quirks table | specify |
 | [OBJ00](OBJ00-object-store-interface.md) | `object-store`: blob interface, local implementation first, faulty fake | specify |
 | [IMG10](IMG10-halftone.md) | `halftone` | build, later |
 | [FNT06](FNT06-bitmap-font.md) | `bitmap-font`, `text-bitmap-font` | build |
@@ -551,7 +551,7 @@ pending confirmation**.
 | Question | Default |
 |---|---|
 | a device that can only report `Sent` | **decided**: the job awaits confirmation (`Required`, the default); a ticket may opt in to `AutoAcceptSent`, recorded as `Assumed` |
-| device error part way through a job | `InDoubt`; a ticket may opt in to automatic reprint |
+| device error part way through a job | **decided**: `InDoubt`; a person resolves it and nothing reprints it automatically. An opt-in may be considered later only for a device that can prove zero output was produced |
 | an in-doubt job | blocks its device lane (`on_in_doubt: Block`); `Continue` is available |
 | second printer languages | ESC/POS, ZPL and IPP/PWG specified on paper before `printer-model` and `printer-dialect` freeze; no second hardware target chosen |
 | first bare-metal host controller | MAX3421E (specified only); DWC2 second |

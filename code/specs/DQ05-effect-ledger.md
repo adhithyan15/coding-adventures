@@ -18,7 +18,8 @@ and where nobody knows what happened it says `InDoubt` and waits for a
 decision. It does **not** promise exactly once, and it cannot stop a consumer
 that acts without a token. It trusts two claims made by the consumer: that
 `NotStarted` and `Failed` mean nothing happened. A message redelivered after
-`Retention` has forgotten it is new.
+`Retention` has forgotten it is new, so the ledger refuses to let that happen to
+a message the queue can still deliver (below).
 
 It knows nothing of order or delivery, and nothing of what the effect is.
 `no_std + alloc`, `#![forbid(unsafe_code)]`, `required_capabilities.json`
@@ -52,6 +53,38 @@ decision is written in the record, so replay does not depend on configuration.
 A `Retry` may go past `max_attempts`, up to attempt 255, the largest the
 counter holds.
 
+## Retention and redelivery
+
+`LedgerConfig` carries `retention_secs` and `max_message_age_secs`: the longest
+time after publication at which the queue may still deliver a message (its
+redelivery and expiry window, including dead-letter replay of the same key).
+The composer supplies it from the queue's configuration.
+
+* **Checked at construction:** `open` and `open_on` answer `BadConfig`, and
+  write nothing, unless `retention_secs > max_message_age_secs`.
+* **Checked at use:** `Begin` carries `published` (wall seconds). `begin`
+  answers `TooOld` for a message whose age is `max_message_age_secs` or more, or
+  whose `published` time is missing while the ledger has a wall clock. Such a
+  message is never begun; a person decides what to do with it. This also covers
+  a queue whose messages do not expire.
+
+## After a torn log
+
+If the ledger's own log opens with `Tail::Torn` ([DQ00](DQ00-record-log.md)),
+the newest record was discarded. It may have been a `Began`, so the replayed
+state cannot justify starting anything:
+
+* `Began` entries become `InDoubt` (as at any reopen), and so does every
+  `Rearmed` entry.
+* The lost `Began` may have been a message's first, leaving no entry at all. So
+  the ledger durably records a **torn hold**: `begin` answers `Held` for every
+  message until a person, having checked the output, calls `clear_torn_hold()`.
+  The hold survives reopen. Nothing clears it automatically.
+* All of this is **one** `TornHold` record (replaying it also turns `Began` and
+  `Rearmed` entries into `InDoubt`), appended before `Open` or anything else, as
+  DQ00 requires. A crash before it is durable reopens as torn again. If it
+  cannot be appended, `open` fails.
+
 ## API
 
 ```rust
@@ -59,6 +92,8 @@ open(medium, LogLimits, LedgerConfig, Box<dyn TimeSource>) -> (Ledger, Reopened 
 open_on(RecordSource, LedgerConfig, Box<dyn TimeSource>)
 delivered(&Key) -> Delivered            // Begin { attempt } | InDoubt | Awaiting | Ended(state)
 begin(Begin) -> Begun                   // Token | Blocked { by } | NotBeginnable(state) | Conflict
+                                        // | TooOld | Held
+clear_torn_hold()                       // a person's decision; durable
 renew(&Token); checkpoint(&Token, bytes)
 ended(&Token, Ended) -> EntryState      // Confirmed | Sent | Failed { retry, reason } | NotStarted | Unknown
 resolve(&Key, Resolve, Option<&EventKey>) -> Resolved   // Applied | AlreadyApplied | Conflict
@@ -67,7 +102,8 @@ compact(); get(&Key); entries(); awaiting(); in_doubt(&Scope)
 ```
 
 `Begin` carries `message`, `fingerprint`, `scope`, `on_in_doubt`
-(`Block | Continue`), `policy_rev`, `within_secs`, `confirm_within`, `meta`.
+(`Block | Continue`), `policy_rev`, `published`, `within_secs`,
+`confirm_within`, `meta`.
 
 * `delivered` is called first, for every delivery. A `Began` entry with no end
   becomes `InDoubt`, durably: the delivery proves the consumer lost track.
@@ -98,7 +134,8 @@ message is forgotten. With no wall clock nothing ages.
 `version u8 = 1 | type u8 | body`, little-endian, strict: nothing left over,
 unknown version or type fails `open`. One record per transition: `Open`(1),
 `Began`(2), `Checkpoint`(3), `Ended`(4), `Resolved`(5), `Lapsed`(6),
-`ExpireKey`(7); in snapshots `Entry`(8), `Meta`(9), `Key`(10), `History`(11). A
+`ExpireKey`(7); in snapshots `Entry`(8), `Meta`(9), `Key`(10), `History`(11);
+then `TornHold`(12), set or cleared, which a snapshot keeps while set. A
 final `NotStarted` is written as a `Failed` that does not requeue. Replay applies
 a record only where it is legal, else `BadRecord`.
 
@@ -126,6 +163,8 @@ fail.
 | DQ-Q12 | an event key applies once | key in a second record |
 | DQ-Q17 | from any reachable state a decision ends the entry | a re-armed entry takes none |
 | DQ-Q18 | a backend that never starts reaches `Dead` | `NotStarted` never counts |
+| DQ-Q19 | no message the queue can still deliver has been forgotten | `retention_secs <= max_message_age_secs` accepted |
+| DQ-Q20 | after a torn open nothing begins until a person clears the hold | hold kept only in memory |
 
 Faults are injected at every medium call and at the log's store seam; the
 decoder, media and operation scripts are fuzzed; every state is crossed with

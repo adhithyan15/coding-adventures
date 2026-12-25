@@ -51,6 +51,9 @@ pub enum FsError<E> { Dir(E), Locked, BadGeometry, OffsetMismatch, Unsupported }
 - The exclusive lock is advisory (`File::try_lock` where the toolchain has it,
   otherwise `libc::flock`) and is released by the OS when the process dies, so a
   crash leaves no stale lock. Symlinked segment files are refused.
+- The directory is mode 0700 and every file in it, segments and lock, is 0600,
+  set at creation whatever the umask. An existing directory or segment that
+  group or others can read or write is refused (DQ00).
 - Network file systems are unsupported: their sync and lock semantics vary.
 - Windows: **specified only** (directory sync is not available through `std`;
   the guarantee would be weaker and needs its own decision).
@@ -77,6 +80,7 @@ error, lock held, no space.
 | FS-P2 | only `seg-NNNNN.rlg` names are ever touched | formats a caller string into a name |
 | FS-P3 | a second open of a locked directory fails | ignores the lock |
 | FS-P4 | a sync failure surfaces | error discarded |
+| FS-P5 | under umask 000 every created directory is 0700 and file 0600; a wider existing one is refused | relies on the umask |
 
 E3 runs the DQ00 conformance suite. One integration test on a real temporary
 directory: write, drop, reopen, plus a child process killed mid-loop with the

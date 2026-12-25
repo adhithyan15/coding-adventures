@@ -237,6 +237,15 @@ pub trait HardwareFacts {
 }
 ```
 
+**Where the paired-server token may go.** The shared core, not the host, decides
+this. It attaches the `PairedServer` token only to a URL whose scheme is `https`
+and whose host and port are exactly those of the paired server; it refuses a URL
+with user information, and there are no redirects. Every other request goes
+without it. There is **no LAN or cleartext exception**. If one is ever added it
+must be a named mode (`LanCleartext`) with its own, narrower credential in its
+own slot, never the paired-server token. A test offers `http`, another host,
+another port and a look-alike host, and checks that no token is sent.
+
 `Secret` has a hidden `Debug` and one `expose()`. `UsbFacts` has no field for
 the serial number string; the IEEE 1284 device ID may still contain one, so it
 is a `DeviceIdBytes`, hidden from `Debug` in the same way. `UsbFacts`'s own
@@ -370,7 +379,7 @@ needed (above).
    and every registered function is used; this is a compile error (the names
    are enum variants), so an unknown effect can never be skipped at run time.
 4. **Drawn**: a diagram generated from the definition is embedded in the
-   crate's README, with a drift test. 
+   crate's README, with a drift test.
 5. **One definition, two runtimes**: a TypeScript host reads the same
    definitions as `.states.json` through the TypeScript `state-machine`, with
    the same guard and effect names. A shared vector file (state, event, guard

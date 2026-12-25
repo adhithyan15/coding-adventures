@@ -52,13 +52,17 @@ pub struct VirtualPrinter {
     pub raw_port: Option<u16>,         // raw needs one port per virtual printer
     pub lpd: bool,
     pub ipp: bool,
-    pub allow: AddressRanges,
+    pub allow: AddressRanges,          // empty: every client is refused
+    pub ipp_auth: Option<PrintCredential>, // IPP only; see "Print credential"
+    pub allow_cleartext_basic: bool,   // default false; see "Print credential"
 }
 pub enum InputFormat { Text(TextLayout), QlRaster, ZplRaster }
 pub enum DuplicatePolicy { Hold, Print, Drop }
 ```
 
-All listeners are **off** until configured.
+All listeners are **off** until configured. `allow` **denies all when empty**:
+there is no "any address" default. A client outside the ranges is closed before
+a byte of its request is read.
 
 ## What the old computer actually sends
 
@@ -146,8 +150,13 @@ click. Copies requested in the print dialog arrive inside one job (unverified
 per driver) and are unaffected.
 
 Held duplicates live in an intake store (a `record-log` of its own), so the
-queue gains no new state. Discarded and released entries follow IDM00
-retention.
+queue gains no new state. The store is bounded in **entries (default 64) and
+bytes (default 32 MiB)**. When either bound would be passed, a new suspected
+duplicate is **refused**: not stored and not acknowledged as received (raw: TCP
+reset; LPD: non-zero octet; IPP: `server-error-busy`), and the refusal is
+reported as `rejected`. An older held job is never evicted to make room.
+Discarded and released entries give up their bytes at once; what remains of
+them follows IDM00 retention.
 
 After submission, everything is [PRN09](PRN09-print-queue.md): once bytes reach
 the printer, ambiguity is `InDoubt` and nothing retries automatically. These
@@ -157,9 +166,15 @@ jobs use `ConfirmationPolicy::Required`; a virtual printer may opt in to
 ## Raw TCP 9100
 
 One connection is one job. A connection that sends nothing and closes is not a
-job. The server never writes on the socket: there is no status. Limits: job
-size 4 MiB (default), idle timeout 30 s, total time 10 minutes, connections per
-client.
+job. The server never writes on the socket: there is no status. Limits (defaults):
+job size 4 MiB, idle timeout 30 s, total time 10 minutes, **4 open connections
+per client address and 32 per listener**. The connection limits apply to the
+raw, LPD and IPP listeners alike; a connection over either limit is closed at
+once.
+
+A `Text` job whose first line is an HTTP request line (an upper-case method, a
+space, a target, a space, `HTTP/` and a version) is rejected and nothing of it
+is printed. A web page can make a browser send such a request to port 9100.
 
 ## LPD (RFC 1179)
 
@@ -184,8 +199,27 @@ mean copies, bounded. File names from the client are never used as paths.
 | HTTP | 1.0 and 1.1; `Content-Length` and, from 1.1 clients, chunked request bodies; `Expect: 100-continue` |
 | operations | `Get-Printer-Attributes`, `Validate-Job`, `Print-Job`, `Create-Job`, `Send-Document`, `Get-Job-Attributes`, `Get-Jobs`, `Cancel-Job`; others answer `server-error-operation-not-supported` |
 | documents | `application/octet-stream`, interpreted as the virtual printer's configured format |
-| auth | optional HTTP Basic with the PRN15 token |
-| TLS | none required; `ipps` is not offered to old clients |
+| auth | optional HTTP Basic with the virtual printer's own print credential (below); never the PRN15 API token |
+| TLS | required when HTTP Basic is on, unless the virtual printer names the LAN-only cleartext exception (below) |
+
+### Print credential
+
+`PrintCredential` is a secret of its own, one per virtual printer. It can do one
+thing: submit jobs to **that** virtual printer (`Validate-Job`, `Print-Job`,
+`Create-Job`, `Send-Document`). It grants no API access, nothing on another
+virtual printer, and nothing on a job beyond what an unauthenticated client
+from the same address already has. The PRN15 API token **is never accepted by
+this listener**: the listener holds no verifier for it, and configuring the API
+token (or another virtual printer's credential) as a print credential is
+refused at start.
+
+HTTP Basic sends the secret in a form anyone on the path can read, so the
+listener accepts it only over TLS. A client that cannot speak TLS needs the
+named exception `allow_cleartext_basic = true`. **Its risk:** anyone who can
+watch the LAN reads the credential and can then print on that printer from any
+allowed address until the credential is changed. The exception never applies
+beyond the LAN and never widens what the credential can do. Old Windows clients
+use this exception or no authentication at all.
 
 The repository's `ipp-protocol` crate frames one read-only operation today. It
 needs server-side request decoding and response encoding for the list above,
@@ -217,9 +251,10 @@ printed, held and in-doubt are seen and resolved.
 
 ## Security
 
-These protocols are unauthenticated (except optional IPP Basic) and unencrypted.
-Anyone on the LAN can print. Listeners are off by default, limited to configured
-address ranges, bounded in size, time and count, and never exposed outside the
+Raw 9100 and LPD are unauthenticated and unencrypted; IPP is too unless the
+print credential and TLS are configured. Anyone within a virtual printer's
+allowed address ranges can use an unauthenticated route. Listeners are off by
+default, limited to configured address ranges (an empty list denies all), bounded in size, time and count, and never exposed outside the
 LAN. Host names, user names and job titles from clients are untrusted text:
 bounded, escaped, and not logged by default.
 
@@ -234,6 +269,9 @@ bounded, escaped, and not logged by default.
 | NP-P5 | a crash at any storage call yields zero or one job for an acknowledged receipt, never two | records the digest after submit |
 | NP-P6 | no received byte is forwarded to the printer as a device command | passes `QlRaster` input through |
 | NP-P7 | `completed` implies `Done` | maps `AwaitingConfirmation` to completed |
+| NP-P8 | the API token is refused by the IPP listener, and Basic without TLS is refused unless the exception is set | shares one verifier with the API |
+| NP-P9 | an empty `allow` accepts no connection; no connection limit or held-store bound is ever passed | treats empty as any |
+| NP-P10 | a `Text` job starting with an HTTP request line prints nothing | lays it out as text |
 
 Fakes: scripted connections that split, stall, reset and re-send; `FaultyMedium`;
 `ScriptedDevice`. Fuzz (E4): LPD commands and control files, IPP requests, the

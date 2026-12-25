@@ -37,14 +37,18 @@ impl LabelSpec {
         -> Result<(Page, Vec<SymbolSpec>), ContentError>;        // one Scene page (PRN07)
 }
 pub enum ContentError {
-    Empty, TooLarge, UnsupportedCharacters(Vec<char>), Measure,
+    Empty, TooLarge,
+    UnsupportedCharacters { count: u32, first: Vec<TextPosition> }, // at most 8; never the characters
+    Measure,
     Overflow { excess_px: u32 }, Symbol { block: usize, error: SymbolError }, BadEncoding,
 }
 ```
 
 - **Text**: `layout_ir` -> `layout_block` with `TrioMeasurer` over
   `text-bitmap-font` -> `layout_to_paint`. The repo's own text stack; no OS font
-  service. A character missing from the font is an error, never a box.
+  service. A character missing from the font is an error, never a box. The error
+  gives the count and the positions (`TextPosition { block: u8, index: u32 }`),
+  not the characters, so that label text does not reach logs.
 - **Barcodes**: PRN13 `label-barcode`: `fit` against the resolved media, then
   `draw` into the same scene, then `check_clear`. `Symbology` is PRN13's (Code
   128, Code 39, Codabar, ITF, EAN-13, UPC-A, QR, Data Matrix, PDF417, Aztec).
@@ -65,7 +69,7 @@ plan, and the result becomes a `DeviceJob` through the program's
 ```text
 print-cli print    CONTENT [--media 62] [--copies N] [--no-cut] [--dry-run FILE] [--preview FILE.png]
 print-cli submit   CONTENT --key K --queue DIR [--priority N] [--deadline SECONDS-FROM-NOW]
-                   [--per-label COUNT] [--reprint-on-device-error] [--accept-sent]
+                   [--per-label COUNT] [--accept-sent]
 print-cli run      --queue DIR                        # worker loop; prints events
 print-cli jobs     --queue DIR
 print-cli confirm  --queue DIR (--job ID | --label TEXT) (--printed | --not-printed [--reprint])
@@ -75,11 +79,16 @@ print-cli reprioritize --queue DIR --job ID [--priority N] [--deadline SECONDS]
 print-cli cancel   --queue DIR --job ID
 print-cli status | devices
 CONTENT := (--text STR | --barcode SYMBOLOGY:DATA | --label-id[=SYMBOLOGY])+   (kept in order)
-common    [--backend fake|macos|linux] [--serial S]
+common    [--backend fake|macos|linux] [--port LOCATION | --serial-file FILE | --serial S]
 ```
 
-`--backend` defaults to `fake`; `macos`/`linux` only on that OS. `--serial` is
-needed when several matching printers are attached and is never echoed.
+`--backend` defaults to `fake`; `macos`/`linux` only on that OS. When several
+matching printers are attached, one selector is needed: `--port` (the port
+location that `devices` lists), `--serial-file` (the first line of a file, at
+most 128 bytes) or `--serial`. A serial number given with `--serial` is visible
+to other users in process listings and may stay in shell history; the program
+says so on stderr and recommends the other two. A serial number is never
+echoed.
 `--image` exits 2 with "not yet supported". `--per-label COUNT` submits COUNT
 single-label jobs with keys `K/0..`, so that each label is confirmed by its own
 scan.
@@ -105,10 +114,11 @@ remembers nothing. `--label-id` is refused there.
 ## Services
 
 ```rust
-pub trait ArtifactSink  { fn write(&mut self, path: &str, bytes: &[u8]) -> Result<(), SinkError>; }
-pub trait ContentReader { fn read(&mut self, path: &str, max: usize) -> Result<Vec<u8>, SinkError>; }
-pub struct Services<'a> { /* discoverer, DriverRegistry, link opener, queue medium opener,
-                             clock, pacer, wall seconds, random bytes, sinks, output */ }
+pub trait ArtifactSink  { fn write(&mut self, bytes: &[u8]) -> Result<(), SinkError>; }   // one file
+pub trait ContentReader { fn read(&mut self, max: usize) -> Result<Vec<u8>, SinkError>; }  // one file
+pub struct Services<'a> { /* discoverer, DriverRegistry, link opener, queue medium (one directory),
+                             clock, pacer, wall seconds, random bytes,
+                             preview / dry-run sinks, serial reader, output */ }
 pub fn run(args: &[String], services: &mut Services<'_>) -> ExitStatus;
 ```
 
@@ -125,10 +135,26 @@ higher `--priority` goes first and equal priorities stay in order).
 
 ## Capabilities
 
+`main.rs` reads `--queue`, `--preview`, `--dry-run` and `--serial-file` and
+builds, for each one given, a handle **attenuated to exactly that path**: the
+queue handle reaches only that directory (and its job files), and each sink or
+reader only its one file. `lib.rs` receives handles and no path, so it cannot
+open anything the user did not name. A test with fake handles checks that each
+command uses only the handles its arguments call for.
+
+The queue directory is created 0700 and every file the program writes (log
+segments, blobs, previews, dry runs) 0600, whatever the umask; a test runs under
+a permissive umask and checks the modes.
+
+The manifest keeps `"*"` targets for `fs` for one reason: it is fixed at build
+time and the paths are chosen by the user at run time. The narrowing is done by
+the handles above, and the analyzer must show that no file access happens
+outside the adapters in `main.rs`.
+
 ```json
 "capabilities": [
-  {"category": "fs", "action": "read",  "target": "*", "justification": "Reads the queue directory the user names."},
-  {"category": "fs", "action": "write", "target": "*", "justification": "Writes the queue, job and preview files the user names."},
+  {"category": "fs", "action": "read",  "target": "*", "justification": "Reads only the queue directory and serial file named on the command line; paths are known only at run time."},
+  {"category": "fs", "action": "write", "target": "*", "justification": "Writes only the queue directory, dry-run and preview files named on the command line; paths are known only at run time."},
   {"category": "stdout", "action": "write", "target": "*", "justification": "Prints results and events."},
   {"category": "time", "action": "read",  "target": "*", "justification": "Deadlines and confirmation times."},
   {"category": "time", "action": "sleep", "target": "*", "justification": "Pauses between status polls."}

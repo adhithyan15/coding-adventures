@@ -43,7 +43,6 @@ pub struct Submission {
     pub cost: Cost,
     pub confirm_within: Option<u32>,     // DQ02: report as overdue if unconfirmed for this long
     pub requirements: Vec<u8>,           // <= 512 bytes, opaque here; PRN11 reads it for eligibility
-    pub reprint_on_device_error: bool,   // default false
     pub confirmation: ConfirmationPolicy, // default Required
     pub affinity: Option<Vec<u8>>,       // <= 64 bytes, PRN11
     pub app_ref: Vec<u8>,                // <= 128 bytes, returned with the confirmation
@@ -71,12 +70,12 @@ derives the same identifier. **Keys must not be reused after retention expires**
 (IDM00): the reused key would mint the same label identifier for a new job.
 
 The fingerprint is SHA-256 over ticket, content (kind and bytes or blob digest),
-target, `requirements`, policy flags, affinity and `app_ref`. **`priority`,
+target, `requirements`, `confirmation`, affinity and `app_ref`. **`priority`,
 `deadline`, `cost` and `confirm_within` are excluded**: a caller that recomputes
 urgency before retrying must get `Duplicate`, not `Conflict`. Changing order is
 `reprioritize`.
 
-The DQ02 item holds the policy flags, label, affinity, `requirements` and
+The DQ02 item holds the confirmation policy, label, affinity, `requirements` and
 `app_ref`, the target and the encoded ticket in `meta` (so that a claim predicate
 can read them), and the content in `payload`. The queue keeps an
 in-memory label-to-item index, rebuilt at open from the live items and DQ02's
@@ -174,6 +173,21 @@ pub trait PoolLane {
 }
 ```
 
+## Recovery after a torn log, and file modes
+
+If `open` reports `Tail::Torn` ([DQ00](DQ00-record-log.md)), the newest record
+was discarded and it may have been a `begin_effect`. So every job replayed as
+`Claimed` becomes `InDoubt`, not `Ready`. This is recorded in the queue's one
+`TornHold` record (DQ02), the first record appended, so a crash cannot lose it,
+and before the worker can claim anything. A person resolves it; it is never run
+again by itself.
+
+The host adapters that hold the queue log and the blob store create their
+directories with mode 0700 and their files with mode 0600, whatever the umask,
+and refuse a directory that others can read or write. Each adapter has a test
+that creates the files under a permissive umask and checks the modes (PQ-P10).
+Job content is private.
+
 ## Lanes and ordering
 
 One DQ02 lane per `DeviceKey` (both are at most 32 bytes), plus any shared
@@ -249,15 +263,22 @@ impl Worker {
 | `Sent`, `Required` | `settle(Sent(evidence))`: awaiting confirmation |
 | `Sent`, `AutoAcceptSent` | `settle(Sent(AUTO_ACCEPT))`, then hand off and `resolve(Confirm(Assumed))` (below) |
 | `Failed`, `effect_started == false` | `settle(Failed { retry: true })` |
-| `Failed`, `effect_started == true` | `settle(Unknown)` with the status; with `reprint_on_device_error`, `settle(Failed { retry: true })` |
+| `Failed`, `effect_started == true` | `settle(Unknown)` with the status: **in doubt** |
 | `InDoubt` | `settle(Unknown)`; publish; lane blocked |
 
 Retries are bounded by DQ02 `max_attempts` (default 3 here), then `Dead`.
 
+**A job that may have produced output is never retried or reprinted
+automatically.** `Failed` with `effect_started` and `InDoubt` both wait for a
+person (`resolve`, or `confirm` with source `Person`). No ticket, queue or
+device setting changes this. A later revision may add an opt-in only for a
+device that can **prove** that zero output was produced for that job.
+
 4. After a restart, `Claimed` is `Ready` and `Started` is `InDoubt` (DQ02). For
-   each in-doubt job, `device.reconcile(tag)`: `Finished(Printed)` confirms it
-   and a definite "no effect" resolves it `Retry`. A stream printer answers
-   `Unknown`, so a person or a scan decides.
+   each in-doubt job, `device.reconcile(tag)`: `Finished(Printed)` confirms it.
+   Every other answer, including "no effect", leaves it in doubt and is shown to
+   the person who resolves it. A stream printer answers `Unknown`, so a person
+   or a scan decides.
 
 The tag is the label text plus the attempt count. With `on_in_doubt =
 Continue` the worker calls `acknowledge_in_doubt` before the next job; with
@@ -287,7 +308,10 @@ pub fn confirm(&mut self, c: ConfirmRequest, sink: &mut dyn ConfirmedSink)
 applies to `InDoubt`, `Failed`, or a reconciled job. The stored kind `Assumed`
 stays distinct from `Device`, `Person` and `Observation` in job views and in
 events (`Confirmed(ConfirmSource::Assumed)`), for as long as the queue keeps the
-job. A caller cannot pass `Assumed`: `confirm` answers `NotSufficient`.
+job. A caller cannot pass `Assumed` or `Device`: both are the worker's own
+evidence, and `confirm` answers `NotSufficient` and changes nothing.
+`NotPrinted { reprint: true }` is accepted only from `Person`; from `Scan` or
+`External` it is `NotSufficient`.
 
 `Person` maps to `ConfirmKind::Person`; `Scan` and `External` map to
 `Observation`, told apart in the evidence bytes. Every `resolve` carries a DQ02
@@ -301,7 +325,8 @@ already forgotten is `Unknown`; nothing changes, and the application's tracker
 - a `Scan` confirms only a job that produces **one** label (one page, one copy);
   otherwise `NotSufficient`. An application that wants every label tracked
   submits one job per label, with keys derived from its batch key and the index;
-- `Device` and `Assumed` are used only by the worker.
+- `Device` and `Assumed` are used only by the worker, which records them through
+  its own private path and never through `confirm`.
 
 A scan of an `InDoubt` job resolves it: the label exists.
 
@@ -357,13 +382,16 @@ restarts, and for every medium call injects each crash kind, reopens and checks:
 
 | ID | Property | Mutant it kills |
 |---|---|---|
-| PQ-P1 | the device is started with effect at most once per job unless a `resolve`/`NotPrinted{reprint}` or an opted-in reprint happened | `step` before `begin_effect` is synced |
+| PQ-P1 | the device is started with effect at most once per job unless a person's `resolve(Retry)` or `NotPrinted{reprint}` happened | `step` before `begin_effect` is synced; `Failed` with effect retried |
 | PQ-P2 | no job is `Done` without a `Printed` outcome, a `Printed` confirmation, or a `Sent` outcome under `AutoAcceptSent` recorded as `Assumed` | maps `Sent` to done under `Required` |
 | PQ-P3 | confirmations are idempotent and a repeat changes no state | second scan re-queues the hand-off |
 | PQ-P4 | every `Done` job reached the sink at least once, across crashes | `resolve` before `accept` |
 | PQ-P5 | one key gives one job and one label identifier, whatever the ordering attributes say | priority in the fingerprint |
 | PQ-P6 | at most one job per device lane is Claimed or Started | two workers claim on one lane |
 | PQ-P7 | no `Scan` ever makes a job not printed or confirms a multi-label job | accepts scan for `copies = 3` |
+| PQ-P8 | `confirm` with source `Device` or `Assumed` changes nothing | accepts `Device` |
+| PQ-P9 | after a `Tail::Torn` open no job that had been claimed is offered to a worker again without a person | replays `Claimed` as `Ready` |
+| PQ-P10 | every directory the host adapters create for the queue and blobs has mode 0700 and every file 0600 | relies on the umask |
 
 ## Fuzz, hostile, proofs, coverage
 

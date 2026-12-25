@@ -65,7 +65,7 @@ pub enum SourceError {
     Produce(&'static str),         // a source failed; static reason, never content
     Raster(RasterError),
 }
-pub enum BlobError { Missing, OutOfRange, TooLarge, DigestMismatch, Io }
+pub enum BlobError { Missing, OutOfRange, TooLarge, DigestMismatch, Unverified, Io }
 ```
 
 - A `PageSource` is pulled one page at a time, so a long document need not fit in
@@ -74,8 +74,13 @@ pub enum BlobError { Missing, OutOfRange, TooLarge, DigestMismatch, Io }
   any fill, stroke or image pixel is not a grey; an unparsable colour counts as
   colour (the renderer will reject it later). The answer lets the planner choose
   without rendering.
-- A blob store verifies `len` and, where it can, the digest; a mismatch is an
-  error, never silently different bytes.
+- A blob store verifies `len` and the digest. **Verification is required before
+  the first byte of the blob reaches a device, and it fails closed**: the whole
+  blob is hashed (with an injected SHA-256) before the job is started; a store
+  or consumer that cannot verify refuses the job (`BlobError::Unverified`); and
+  the bytes sent are the bytes verified (a held verified copy, or per-chunk
+  hashes taken in the verifying pass and checked before each chunk is used). A
+  mismatch is `DigestMismatch`, never silently different bytes.
 
 ## Stored form
 
@@ -123,6 +128,7 @@ store and the queue carries a reference; PRN09 decides.
 | DC-P4 | `has_images` and `has_color` equal a recursive reference over generated scenes | children of clips not visited |
 | DC-P5 | `VecPages` yields every page once in order, then `None` for ever | last page repeated |
 | DC-P6 | `read_at` pieces concatenate to the blob for any chunking | offset ignored |
+| DC-P7 | no byte of a blob that fails or lacks verification reaches a device | verifies after the last chunk |
 
 ## Fuzz, hostile, fake, proofs, coverage
 

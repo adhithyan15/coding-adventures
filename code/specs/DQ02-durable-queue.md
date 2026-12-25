@@ -161,7 +161,7 @@ attempts and time. A dead letter leaves only by a person:
 `open` (revision 1 logs are refused, not misread). One record per transition:
 `Open`, `Publish` (also replay), `Subscribe`, `Claim`, `Release`, `Unhold`,
 `Ack`, `Complete`, `Cancel`, `Reprioritize`, `Transfer`, `LeaseExpired`,
-`Expire`, `Exhaust`, `Discard`, `ExpireKey`; and in snapshots `Message`,
+`Expire`, `Exhaust`, `Discard`, `ExpireKey`, `TornHold`; and in snapshots `Message`,
 `Meta`, `Key`, `History`, `Subscriber`, `Latest`.
 
 The state after replay is a pure function of the records. Applying a record
@@ -196,6 +196,17 @@ window (or past) go first, by deadline then priority; then the rest by
 priority; ties by publish order. A signed priority maps to
 `priority + 32768`. `Q::order_matches_the_frozen_scenario` checks the order of a scenario frozen here, before and after a forward jump of the wall
 clock. Within one run the queue's ordering time never goes backwards.
+
+## After a torn log
+
+`open` returns the log's `Tail` to the caller. After `Tail::Torn`
+([DQ00](DQ00-record-log.md)) the newest record is gone, so every delivery that
+the replayed log shows as `Leased` or `Owned` is returned **on hold**: it is not
+offered again until someone calls `unhold`. A consumer that guards an effect
+must not unhold it automatically; its own ledger decides
+([DQ05](DQ05-effect-ledger.md)). The holds are **one** `TornHold` record,
+appended before `Open` or any other record (DQ00); if it cannot be appended,
+`open` fails.
 
 ## Crash testing
 

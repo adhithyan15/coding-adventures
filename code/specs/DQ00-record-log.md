@@ -210,6 +210,18 @@ acknowledged record cannot be told from a torn write and is discarded with
 `Tail::Torn`; a payload crafted to look like a record can turn a torn tail into
 `Corrupt` (fail closed, never applied). CRC-32 detects accidents, not tampering.
 
+**What a user must do with `Tail::Torn`.** The discarded record may have been
+acknowledged. A user that guards an irreversible effect must treat whatever the
+newest record could have concerned as **in doubt**: hold it for a decision and
+never run it again on the strength of the replayed state
+([DQ05](DQ05-effect-ledger.md), [DQ02](DQ02-durable-queue.md) and
+[PRN09](PRN09-print-queue.md) say how). So that a crash cannot lose the warning
+before the user has made its hold durable, `open` keeps reporting `Tail::Torn`
+until a record has been appended after the discard: a newest segment with no
+record, whose predecessor holds bytes beyond `prev_valid_end`, is still torn.
+So the user's **first** append after a torn open, before any run marker or other
+record, is one single record that holds everything it needs to hold.
+
 `open_salvage` cuts the log at the first damage, erases what follows, and if
 damaged bytes remain in the last kept segment fences them off with a new
 segment header (needing one free segment, else `Full`). A damaged snapshot with
@@ -260,6 +272,14 @@ pub enum MediumEffect {
 `FaultyMedium::reboot()` returns the persisted bytes as a fresh medium. It
 models synced and unsynced bytes separately, and can keep an arbitrary subset of
 unsynced write units (reordering).
+
+## Owner-only files
+
+Every host adapter of `LogMedium` that uses a file system creates its
+directories with mode 0700 and its files with mode 0600, whatever the umask, and
+refuses an existing directory or segment that group or others can read or write.
+Each adapter has a test that creates a log under a permissive umask and checks
+every mode.
 
 ## Properties and tests
 

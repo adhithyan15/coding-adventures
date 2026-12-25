@@ -5,7 +5,7 @@
 | Crate | `printer-fake` (proposed): behavioural models; program `print-chaos` (proposed) |
 | Layer | test support beside L2 to L4, and a black-box harness around the edge service |
 | Parent | [PRN00](PRN00-composable-print-stack.md). Uses [DIO00](DIO00-fault-plan-and-device-link.md), [DIO01](DIO01-mono-clock.md), [PRN02](PRN02-printer-model.md) to [PRN05](PRN05-print-session.md), [DIO09](DIO09-compact-status-bitsets.md), PRN25, [PRN26](PRN26-printer-language-parsers.md) |
-| Status | specify; a first black-box version exists outside this repository (`usblp` path) |
+| Status | specify |
 
 > References to PRN15, PRN16, PRN25, PRN28 to PRN31 and DIO08, DIO11, DIO12 are
 > to application-level specs that are not part of this set.
@@ -87,46 +87,45 @@ fault script.
 ## Fault catalogue
 
 Each fault fires from a `FaultPlan`: scripted (at command or byte index `n`, or
-at the `k`-th call of an operation) or random from a seed. "Built" means the
-first harness injects it.
+at the `k`-th call of an operation) or random from a seed.
 
-| Id | Fault | Model behaviour | Built |
-|---|---|---|---|
-| F-01 | cover open, idle | status carries `cover_open` | yes |
-| F-02 | cover opened mid-job (at line `n`) | partial label, error status, data discarded | yes |
-| F-03 | cover closed again at any time | condition clears; optionally prints kept data (F-30) | yes |
-| F-04 | no media | `no_media`, width 0 | yes |
-| F-05 | media ends mid-label | partial label, `end_of_media` | yes |
-| F-06 | wrong width or type, die-cut | reply shows the loaded media | yes |
-| F-07 | cutter jam at the cut | the label is printed but not cut, then the error | yes |
-| F-08 | head overheat, cooling pause | `05/03`, OUT refused, `05/04`; pauses shorter and longer than every client timeout | yes |
-| F-09 | media cannot be fed | error bit, nothing or partial | yes |
-| F-10 | auto power-off while idle | "turned off" status, then gone | yes |
-| F-11 | auto power-off in a long gap between jobs | gone when the next job arrives | yes |
-| F-12 | power cycle, buffer lost | partial label, device gone, returns after the enumeration delay | yes |
-| F-13 | power cycle, buffered bytes printed after power-up | a late label after the job is already in doubt | yes |
-| F-14 | unplug and replug at any byte index | link errors; new connection epoch | yes (sampled indexes) |
-| F-15 | stall or overrun: transfers stop until cleared (USB `clearStall`; macOS `0xe00002e8` then `0xe0005000`) | stops accepting or replying | partly: a `usblp` path only shows a write that stops |
-| F-16 | short or partial writes | accepts a few bytes at a time | yes |
-| F-17 | write timeout | accepts nothing past byte `n` | yes |
-| F-18 | read returns 0 bytes (not end of file) | normal idle behaviour | yes |
-| F-19 | truncated status reply | half a frame | yes |
-| F-20 | garbage between or instead of replies | junk bytes | yes |
-| F-21 | headerless reply | 32 bytes not starting `80 20 42` | yes |
-| F-22 | stale reply from an earlier job or connection | queued before the job | yes |
-| F-23 | replies out of order | "completed" before "printing" | yes |
-| F-24 | endless reply flood | never stops sending | yes |
-| F-25 | very slow device | drains and replies slowly | yes |
-| F-26 | stuck: answers status, never completes | label may or may not exist | yes |
-| F-27 | duplicate completion | each reply twice | yes |
-| F-28 | unsolicited replies when idle | | yes |
-| F-29 | wrong model or device ID string | discovery must refuse it | yes |
-| F-30 | keeps its buffer across cover close or replug | late label | yes |
-| F-31 | a second printer with the same ID | two nodes; neither may silently take the other's job | yes (records current behaviour) |
-| F-32 | storage (Editor Lite) mode | mass-storage identity, no printer node | yes |
-| F-33 | device busy (claimed elsewhere), permission denied | open fails | port fake only |
-| F-34 | firmware quirks (below) | per table | yes |
-| F-35 | completion reported, nothing printed (lying device) | `01` with an empty ledger | yes; **no software layer can detect it**: only a scan (PRN16, DQ04) can |
+| Id | Fault | Model behaviour |
+|---|---|---|
+| F-01 | cover open, idle | status carries `cover_open` |
+| F-02 | cover opened mid-job (at line `n`) | partial label, error status, data discarded |
+| F-03 | cover closed again at any time | condition clears; optionally prints kept data (F-30) |
+| F-04 | no media | `no_media`, width 0 |
+| F-05 | media ends mid-label | partial label, `end_of_media` |
+| F-06 | wrong width or type, die-cut | reply shows the loaded media |
+| F-07 | cutter jam at the cut | the label is printed but not cut, then the error |
+| F-08 | head overheat, cooling pause | `05/03`, OUT refused, `05/04`; pauses shorter and longer than every client timeout |
+| F-09 | media cannot be fed | error bit, nothing or partial |
+| F-10 | auto power-off while idle | "turned off" status, then gone |
+| F-11 | auto power-off in a long gap between jobs | gone when the next job arrives |
+| F-12 | power cycle, buffer lost | partial label, device gone, returns after the enumeration delay |
+| F-13 | power cycle, buffered bytes printed after power-up | a late label after the job is already in doubt |
+| F-14 | unplug and replug at any byte index | link errors; new connection epoch |
+| F-15 | stall or overrun: transfers stop until cleared (USB `clearStall`; macOS `0xe00002e8` then `0xe0005000`) | stops accepting or replying (on a `usblp` path only a write that stops is visible) |
+| F-16 | short or partial writes | accepts a few bytes at a time |
+| F-17 | write timeout | accepts nothing past byte `n` |
+| F-18 | read returns 0 bytes (not end of file) | normal idle behaviour |
+| F-19 | truncated status reply | half a frame |
+| F-20 | garbage between or instead of replies | junk bytes |
+| F-21 | headerless reply | 32 bytes not starting `80 20 42` |
+| F-22 | stale reply from an earlier job or connection | queued before the job |
+| F-23 | replies out of order | "completed" before "printing" |
+| F-24 | endless reply flood | never stops sending |
+| F-25 | very slow device | drains and replies slowly |
+| F-26 | stuck: answers status, never completes | label may or may not exist |
+| F-27 | duplicate completion | each reply twice |
+| F-28 | unsolicited replies when idle | |
+| F-29 | wrong model or device ID string | discovery must refuse it |
+| F-30 | keeps its buffer across cover close or replug | late label |
+| F-31 | a second printer with the same ID | two nodes; neither may silently take the other's job (record current behaviour) |
+| F-32 | storage (Editor Lite) mode | mass-storage identity, no printer node |
+| F-33 | device busy (claimed elsewhere), permission denied | open fails (port fake only) |
+| F-34 | firmware quirks (below) | per table |
+| F-35 | completion reported, nothing printed (lying device) | `01` with an empty ledger; **no software layer can detect it**: only a scan (PRN16, DQ04) can |
 
 For a dialect with no status channel (PRN23, write-only links) the reply rows do
 not apply and F-35 is the normal case: the outcome is `Sent`, never `Printed`.
