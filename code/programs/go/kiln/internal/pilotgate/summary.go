@@ -49,7 +49,7 @@ func Summary(r Report) string {
 	b.WriteString("## Kiln pilot (" + plain(r.OS) + "): " + verdict + "\n\n")
 	if r.Bootstrap {
 		b.WriteString("**BOOTSTRAP:** base `" + plain(r.Base) + "` has no gate, so this judge was built from the head commit `" +
-			plain(r.Head) + "`. It does not happen again once the gate is on the base branch.\n\n")
+			plain(r.Head) + "`. With an unmodified workflow it does not happen again once the gate is on the base branch (the guard that holds the workflow itself is slice 6).\n\n")
 	} else {
 		b.WriteString("Judge built from base commit `" + plain(r.Base) + "` (the first parent of `" + plain(r.Head) + "`).\n\n")
 	}
