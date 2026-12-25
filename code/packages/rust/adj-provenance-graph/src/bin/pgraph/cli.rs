@@ -71,14 +71,17 @@ impl Cli {
     /// would be accepted and then ignored, so such a spec is refused.
     pub fn new(spec_json: &str) -> Result<Cli, String> {
         let spec = load_spec_from_str(spec_json).map_err(|e| e.to_string())?;
+        // Values are read back by a flag's id and arguments are matched by its
+        // long name, so the two must be the same word, and one Args holds.
         if let Some(flag) = spec
             .commands
             .iter()
-            .flat_map(longs)
-            .find(|long| !FIELDS.contains(long))
+            .flat_map(|c| &c.flags)
+            .find(|f| f.long.as_deref() != Some(&f.id) || !FIELDS.contains(&f.id.as_str()))
         {
+            let long = flag.long.as_deref().unwrap_or(&flag.id);
             return Err(format!(
-                "the spec declares --{flag}, which pgraph never reads"
+                "the spec declares --{long}, which pgraph never reads"
             ));
         }
         let parser = Parser::new(spec.clone());

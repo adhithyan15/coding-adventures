@@ -316,6 +316,11 @@ mod tests {
             Cli::new(&unread).err().unwrap(),
             "the spec declares --strict, which pgraph never reads"
         );
+        let renamed = SPEC.replacen("\"id\": \"doc\"", "\"id\": \"document\"", 1);
+        assert_eq!(
+            Cli::new(&renamed).err().unwrap(),
+            "the spec declares --doc, which pgraph never reads"
+        );
     }
 
     #[test]
