@@ -61,13 +61,10 @@ jobs:
           zip -r ../hello-world-extension-safari.zip safari/
 
       - name: Upload to GitHub Release
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
-        with:
-          files: |
-            code/programs/typescript/hello-world-extension/hello-world-extension-chrome.zip
-            code/programs/typescript/hello-world-extension/hello-world-extension-firefox.zip
-            code/programs/typescript/hello-world-extension/hello-world-extension-safari.zip
-          body: |
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_BODY: |
             ## Hello World Extension ${{ github.ref_name }}
 
             Download the zip for your browser, unzip it, and load it:
@@ -77,5 +74,9 @@ jobs:
             | Chrome | `hello-world-extension-chrome.zip` | `chrome://extensions` → Developer mode → Load unpacked |
             | Firefox | `hello-world-extension-firefox.zip` | `about:debugging` → Load Temporary Add-on |
             | Safari | `hello-world-extension-safari.zip` | Unzip, then run `xcrun safari-web-extension-converter <dir>` |
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: >-
+          python3 code/scripts/publish_github_release.py
+          --verify-tag
+          code/programs/typescript/hello-world-extension/hello-world-extension-chrome.zip
+          code/programs/typescript/hello-world-extension/hello-world-extension-firefox.zip
+          code/programs/typescript/hello-world-extension/hello-world-extension-safari.zip

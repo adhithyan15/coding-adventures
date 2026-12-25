@@ -1289,18 +1289,27 @@ jobs:
           } > release-notes.md
           cat release-notes.md
 
+      # Plain `gh`, not the shared release script: this job checks out nothing.
+      # Create only. The preflight allows this step only when no release has the
+      # tag, so an existing one is an error, never something to overwrite. `gh`
+      # uploads to a draft and publishes once every PDF is attached.
       - name: Publish GitHub Release
         if: needs.publication_preflight.outputs.release == 'true'
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
-        with:
-          tag_name: ${{ needs.publication_preflight.outputs.tag }}
-          name: ${{ needs.publication_preflight.outputs.name }}
-          target_commitish: ${{ github.sha }}
-          body_path: release-notes.md
-          make_latest: true
-          files: dist/human-languages/books/*.pdf
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          COMMIT_SHA: ${{ github.sha }}
+          RELEASE_TAG: ${{ needs.publication_preflight.outputs.tag }}
+          RELEASE_NAME: ${{ needs.publication_preflight.outputs.name }}
+        run: |
+          set -euo pipefail
+          gh release create "$RELEASE_TAG" \
+            --repo "$REPOSITORY" \
+            --target "$COMMIT_SHA" \
+            --title "$RELEASE_NAME" \
+            --notes-file release-notes.md \
+            --latest \
+            dist/human-languages/books/*.pdf
 
       - name: Publish books to GitHub Pages
         if: needs.publication_preflight.outputs.pages == 'true'

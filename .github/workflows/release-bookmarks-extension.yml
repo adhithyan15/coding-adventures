@@ -61,13 +61,10 @@ jobs:
           zip -r ../bookmarks-extension-safari.zip safari/
 
       - name: Upload to GitHub Release
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
-        with:
-          files: |
-            code/programs/typescript/bookmarks-extension/bookmarks-extension-chrome.zip
-            code/programs/typescript/bookmarks-extension/bookmarks-extension-firefox.zip
-            code/programs/typescript/bookmarks-extension/bookmarks-extension-safari.zip
-          body: |
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_BODY: |
             ## Bookmarks Extension ${{ github.ref_name }}
 
             Save annotated bookmarks with notes. Click the extension icon to open a side panel where you can add notes to the current page and save it.
@@ -79,5 +76,9 @@ jobs:
             | Chrome | `bookmarks-extension-chrome.zip` | `chrome://extensions` → Developer mode → Load unpacked |
             | Firefox | `bookmarks-extension-firefox.zip` | `about:debugging` → Load Temporary Add-on |
             | Safari | `bookmarks-extension-safari.zip` | Unzip, then run `xcrun safari-web-extension-converter <dir>` |
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: >-
+          python3 code/scripts/publish_github_release.py
+          --verify-tag
+          code/programs/typescript/bookmarks-extension/bookmarks-extension-chrome.zip
+          code/programs/typescript/bookmarks-extension/bookmarks-extension-firefox.zip
+          code/programs/typescript/bookmarks-extension/bookmarks-extension-safari.zip

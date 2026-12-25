@@ -1499,13 +1499,11 @@ jobs:
           echo "$actual"
 
       - name: Publish the release
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
-        with:
-          tag_name: ${{ needs.validate.outputs.tag }}
-          target_commitish: ${{ needs.validate.outputs.commit }}
-          files: release-assets/*
-          fail_on_unmatched_files: true
-          body: |
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.validate.outputs.tag }}
+          RELEASE_TARGET: ${{ needs.validate.outputs.commit }}
+          RELEASE_BODY: |
             Engram ${{ needs.validate.outputs.version }} — web, desktop, and native.
 
             ## New since 0.4.0
@@ -1590,5 +1588,7 @@ jobs:
             certificate this project does not have.
 
             Built from ${{ needs.validate.outputs.commit }}.
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
+        run: >-
+          python3 code/scripts/publish_github_release.py
+          --fail-on-unmatched-files
+          'release-assets/*'

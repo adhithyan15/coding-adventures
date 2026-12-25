@@ -1,0 +1,8 @@
+{
+  "description": "Publishing workflows use only first-party or explicitly reviewed third-party actions, and publish releases with our own script.",
+  "commands": [
+    ["code/scripts/check_release_workflow_actions.py"],
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_release_workflow_actions.py"],
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_publish_github_release.py"]
+  ]
+}
