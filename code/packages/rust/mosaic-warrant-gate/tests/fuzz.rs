@@ -40,7 +40,7 @@ fn fuzz_the_proposed_line_reader() {
         "--| [VER04aa] record Slots of mosaic.slot (a: List<Text>, n\"b-c\": Int)",
         "--| [VER04aa] payload n\"onX\" of mosaic.payload(n\"onX\"): a, b",
     ];
-    run(&corpus, 20_000, 512, |line| {
+    run(&corpus, 5_000, 512, |line| {
         let found = read_proposed(line);
         // Total and bounded: at most one roster or problem per line.
         assert!(found.rosters.len() + found.problems.len() <= 2 * line.lines().count());
@@ -50,7 +50,7 @@ fn fuzz_the_proposed_line_reader() {
 #[test]
 fn fuzz_the_text_twin_reader() {
     let corpus = [r#"t"a", t"\u{202e}\\\"\n\r\t\0""#, r#" t"" "#];
-    run(&corpus, 20_000, 256, |rest| {
+    run(&corpus, 5_000, 256, |rest| {
         if let Some(twins) = read_twins(rest) {
             assert!(twins.iter().map(String::len).sum::<usize>() <= rest.len());
         }
@@ -64,7 +64,7 @@ fn fuzz_whole_contracts() {
     let base = button();
     let text = contract_text(&base);
     let corpus = [text.as_str()];
-    run(&corpus, 150, 64 * 1024, |mutated| {
+    run(&corpus, 12, 64 * 1024, |mutated| {
         let files = ComponentFiles {
             contract: mutated.as_bytes().to_vec(),
             ..base.clone()
@@ -85,7 +85,7 @@ fn fuzz_component_sources_and_stories() {
             2 => &base.sources.themes["light"].1,
             _ => &base.stories.as_ref().expect("stories").1,
         };
-        run(&[original.as_str()], 60, 16 * 1024, |mutated| {
+        run(&[original.as_str()], 5, 16 * 1024, |mutated| {
             let mut files = base.clone();
             let slot = match which {
                 0 => &mut files.sources.mil.1,

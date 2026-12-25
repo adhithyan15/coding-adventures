@@ -84,7 +84,24 @@ assert!(report.passed());
 
 ## Tests
 
-`cargo test -p mosaic-warrant-gate` runs the controls, faults, fuzz and
-property tests. The typo walk (every single-character edit of every roster name
-in the pilots) takes minutes, so it is ignored in debug builds and run by
-`BUILD` with `--release`.
+`BUILD` runs the tests once: under coverage on Linux (gate: 95 % of lines),
+plainly on Windows. Measured on 4 cores: about **50 s** with a warm target and
+**70 s** from an empty one.
+
+No typo may pass. That is walked at two sizes (`tests/typos.rs`):
+
+| | What it edits | Edits | When |
+|---|---|---|---|
+| Slice | every contract occurrence, and the first source occurrence of each kind (file, name, characters around it); a substitution, a `.` put inside, and in turn a deletion, insertion or swap | about 540 | every `cargo test` |
+| Exhaustive | every single-character delete, insert, substitute and swap at every occurrence | about 240,000; about 5 min | `--ignored` |
+
+The exhaustive walk is for the full builds of `main`. A package `BUILD` cannot
+tell that it is in one, so it is not run yet; the proposed step is in
+[UI95 section 7.2](../../../specs/UI95-mosaic-component-warrants.md).
+
+```bash
+cargo test --locked --release -p mosaic-warrant-gate -- --ignored
+```
+
+The slice samples positions within a name; it does not prove what the
+exhaustive walk does.
