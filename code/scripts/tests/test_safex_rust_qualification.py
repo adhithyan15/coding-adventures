@@ -194,7 +194,6 @@ class SafeXProfileTests(unittest.TestCase):
             "code/specs/SAFEX09-source-bound-helper-receipts.md",
             profile.PROFILE_INPUTS,
         )
-        self.assertEqual(len(profile.EXPECTED_INPUT_IDENTITIES), 14)
         helper_tests = {
             "safex_receipt::tests::bounded_json_rejects_duplicate_keys_and_limits",
             "safex_receipt::tests::row_identity_and_outcome_digests_are_separate_domains",
@@ -212,6 +211,49 @@ class SafeXProfileTests(unittest.TestCase):
         self.assertTrue(
             (REPO / "code/specs/SAFEX12-bounded-conformance-run-receipts.md").is_file()
         )
+
+    def test_preflight_accepts_any_workspace_file_content_but_requires_presence(
+        self,
+    ) -> None:
+        """No stored pins: an edited manifest or lock is not a preflight error.
+
+        A throwaway checkout holds placeholder bytes for every profile input, so
+        nothing in it can match a previously reviewed identity. The two Cargo
+        configs are copied verbatim because their digests are still checked.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "checkout"
+            for relative in profile.PROFILE_INPUTS:
+                target = root / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if relative in profile.EXPECTED_CONFIG_SHA256:
+                    target.write_bytes((REPO / relative).read_bytes())
+                else:
+                    target.write_text(f"placeholder for {relative}\n", "utf-8")
+            git = ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t"]
+            for arguments in (
+                ["init", "-q"],
+                ["add", "-f", "."],
+                ["-c", "commit.gpgsign=false", "commit", "-q", "-m", "fixture"],
+            ):
+                subprocess.run(git + arguments, check=True, capture_output=True)
+            env = profile_environment(Path(temporary) / "runner")
+
+            errors = profile.initial_summary(root, env)["errors"]
+            # A local toolchain other than the pinned one is a separate,
+            # intentionally failing check; nothing else may be reported.
+            self.assertEqual(
+                [e for e in errors if "is not the pinned 1.100.0" not in e], []
+            )
+
+            (root / "code/packages/rust/Cargo.lock").unlink()
+            self.assertTrue(
+                any(
+                    "required profile input is missing: code/packages/rust/Cargo.lock"
+                    in e
+                    for e in profile.initial_summary(root, env)["errors"]
+                )
+            )
 
     def test_all_tracked_engine_rust_sources_are_profile_inputs(self) -> None:
         tracked, errors = profile.tracked_regex_engine_sources(REPO)

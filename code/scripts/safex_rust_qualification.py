@@ -160,54 +160,6 @@ EXPECTED_CONFIG_SHA256 = {
     ".cargo/config.toml": "81dad96badab5e1bfa86cf4961fd8236f03c5d0659621e6d3d4d7a0b62743e5a",
     "code/packages/rust/.cargo/config.toml": "335950d0f4365ccbedb8ed0b6ebd9f6166f127bf5bec2bf09196d163deba4684",
 }
-EXPECTED_INPUT_IDENTITIES = {
-    "code/packages/rust/regex-engine/src/ast.rs": {
-        "git_blob": "1f3d7ddb1d7b02e57f6920823d480b1dcf7e5257",
-        "sha256": "a1002d82fe3f8471aa5113dcb8672ece12fe0aef906bc6588e4fb7cf96bc823e",
-    },
-    "code/packages/rust/regex-engine/src/casefold.rs": {
-        "git_blob": "c4e34c7977a53011dd6952a88c116988e45a5a31",
-    },
-    "code/packages/rust/regex-engine/src/checked.rs": {
-        "git_blob": "0cdcccd6c11975aa5744250516a6b2217e5f54a6",
-        "sha256": "d98131e1d1eea70cf8570c71c161413cf845171cca5ba7c90b411201ac693a67",
-    },
-    "code/packages/rust/regex-engine/src/checked/runtime.rs": {
-        "git_blob": "b37f8d4ed592248f7c9cae8d577d7f40134b0d97",
-    },
-    "code/packages/rust/regex-engine/src/lib.rs": {
-        "git_blob": "ad976088b74a0c0f0168b2f1fa37f66712858f08",
-    },
-    "code/packages/rust/regex-engine/src/program.rs": {
-        "git_blob": "2fd9c4dbe0e5674e6bf44dd3b2ca0f9d6a153680",
-    },
-    "code/packages/rust/regex-engine/src/scalar.rs": {
-        "git_blob": "448cbc1408977511b1077ed573b1dd9eee160d32",
-    },
-    "code/packages/rust/regex-engine/src/unicode_tables.rs": {
-        "git_blob": "403b146de2e53a441117b62a317eadea0d474045",
-    },
-    "code/packages/rust/Cargo.toml": {
-        "git_blob": "53b35e8299d4241e6df7f163f3bb7d1698ab0fc2",
-    },
-    "code/packages/rust/Cargo.lock": {
-        "git_blob": "a8658eca17190741e393aaa014771bb6d8818873",
-    },
-    "code/packages/rust/regex-engine/Cargo.toml": {
-        "git_blob": "1a63365d36311fa7885ccc88be1c8962c5b34cc9",
-    },
-    "mise.toml": {
-        "git_blob": "b73baf2f475dbe21cc2b9ccd2d31929be4aaad5e",
-    },
-    "code/specs/SAFEX05-rust-language-evidence.md": {
-        "git_blob": "000f8f85bf34eb53ec89c51dc386970316c61ec3",
-        "sha256": "2dbafa350ebeadde90c835031540ab3f40b84dc406558645f2973d67e83e4711",
-    },
-    "code/specs/fixtures/safex-v0/source_tokens.json": {
-        "git_blob": "30d80969aa55d3957604f66989e8efe598fc135b",
-        "sha256": "32e017999518633362f68b030ffff7321d31e960290c9b543ba18c2604831145",
-    },
-}
 CONFIG_RELATIVE_PATHS = [
     f"{prefix}.cargo/{name}"
     for prefix in ("", "code/", "code/packages/", "code/packages/rust/")
@@ -223,6 +175,11 @@ FORBIDDEN_ENV_NAMES = {
     "RUSTC_WORKSPACE_WRAPPER",
 }
 
+# The files this profile reads. Preflight requires each one to exist and records
+# its observed Git blob and SHA-256; verification recomputes the records, so a
+# file that changes between the two steps fails the run. No expected value is
+# stored here: pinning the shared workspace manifest and lock made every Rust
+# workspace change edit this script (SAFEX16, "No stored input pins").
 PROFILE_INPUTS = [
     ".github/workflows/ci.yml",
     "mise.toml",
@@ -411,17 +368,6 @@ def file_identity(root: Path, relative: str) -> dict[str, str]:
         raise ProfileError(f"required profile input is missing: {relative}")
     data = path.read_bytes()
     return {"git_blob": git_blob_id(data), "sha256": sha256(data)}
-
-
-def identity_errors(inputs: dict[str, dict[str, str]]) -> list[str]:
-    errors: list[str] = []
-    for relative, expected in EXPECTED_INPUT_IDENTITIES.items():
-        observed = inputs.get(relative)
-        if observed is None:
-            errors.append(f"pinned profile input is missing: {relative}")
-        elif any(observed.get(key) != value for key, value in expected.items()):
-            errors.append(f"pinned profile input identity mismatch: {relative}")
-    return errors
 
 
 def tracked_regex_engine_sources(root: Path) -> tuple[list[str], list[str]]:
@@ -717,7 +663,6 @@ def initial_summary(root: Path, env: dict[str, str]) -> dict[str, Any]:
         summary["inputs"] = {
             relative: file_identity(root, relative) for relative in PROFILE_INPUTS
         }
-        summary["errors"].extend(identity_errors(summary["inputs"]))
         summary["errors"].extend(profile_source_inventory_errors(root))
         head = (
             subprocess.run(
