@@ -253,6 +253,14 @@ module CodingAdventures
       # this wins, activation observes the pending header and reports
       # pending_append. Encryption never falls back to an old epoch and never
       # invents a missing key.
+      #
+      # The channel holds at most one pending reservation. Keep the returned
+      # header: if this publish is given up, or fails part way, release it with
+      # +abandon_pending_at(reservation.header.sequence)+. Never recover with
+      # the unconditional +abandon_pending+. This Ruby port has no commit step
+      # of its own, so whoever writes the message does so at the header's
+      # sequence; before publishing a payload again, check the message slot at
+      # that sequence.
       def reserve_publish_using_active_epoch(definition, request, plaintext)
         require_definition(definition, false)
         Support.fail!("invalid_plan") unless request.originator_id == definition.originator.agent_id
@@ -299,33 +307,38 @@ module CodingAdventures
         Support.fail!("concurrent_update")
       end
 
-      # Clear an in-flight reservation without publishing, releasing the CAS so
-      # a blocked activation can proceed. The sequence is not rewound -- D18P
-      # sequences are append-only, so the abandoned slot simply stays empty.
+      # Clear whatever reservation is pending, releasing the CAS so a blocked
+      # activation can proceed. The sequence is not rewound -- D18P sequences
+      # are append-only, so the abandoned sequence stays consumed. Returns the
+      # abandoned header, or nil when nothing was pending.
+      #
+      # Unsafe for recovery: it cannot tell whose reservation it clears. A
+      # caller cleaning up after its own failed publish can, by the time this
+      # runs, clear another writer's newer reservation, which that writer then
+      # loses. Use +abandon_pending_at+ for recovery, and this only when no
+      # other writer can exist.
       def abandon_pending
-        MAX_EPOCH_CAS_ATTEMPTS.times do
-          record = state_record
-          Support.fail!("not_initialized") if record.nil?
-          current = decode_v2_state_record(record)
-          pending = current.pending_header
-          return nil if pending.nil?
+        abandon_pending_if { true }
+      end
 
-          updated = current.with_pending(@channel_id, current.next_sequence)
-          begin
-            @backend.put(Support.public_put(
-              Store::ChannelProfile.state_key(@channel_id), EPOCH_STATE_CONTENT_TYPE,
-              Wire.epoch_state_serialize(updated), if_revision: record.revision
-            ))
-            return pending
-          rescue Store::StorageConflictError
-            next
-          rescue EpochActivationError
-            raise
-          rescue StandardError
-            Support.fail!("storage_error")
-          end
-        end
-        Support.fail!("concurrent_update")
+      # Clear the pending reservation only if it is at +sequence+. Returns true
+      # if it did, false otherwise.
+      #
+      # This is the recovery path for a caller that holds the header it
+      # reserved. Sequences are never reused, so the sequence names exactly one
+      # reservation:
+      #
+      #   pending reservation    effect      returns
+      #   at sequence            cleared     true
+      #   at another sequence    untouched   false
+      #   none                   untouched   false
+      #
+      # next_sequence is preserved. False does not mean "not published": check
+      # the message slot at your sequence before publishing again. A +sequence+
+      # that is not a u64 Integer is refused with corrupt_record.
+      def abandon_pending_at(sequence)
+        Wire.u64!(sequence)
+        !abandon_pending_if { |pending| pending.sequence == sequence }.nil?
       end
 
       # Load the immutable public plan for an epoch, or nil.
@@ -407,6 +420,35 @@ module CodingAdventures
       end
 
       private
+
+      # The one bounded CAS loop behind both abandon operations. The block is
+      # asked again on every attempt: losing the CAS means the state changed,
+      # possibly to hold a different reservation.
+      def abandon_pending_if
+        MAX_EPOCH_CAS_ATTEMPTS.times do
+          record = state_record
+          Support.fail!("not_initialized") if record.nil?
+          current = decode_v2_state_record(record)
+          pending = current.pending_header
+          return nil if pending.nil? || !yield(pending)
+
+          updated = current.with_pending(@channel_id, current.next_sequence)
+          begin
+            @backend.put(Support.public_put(
+              Store::ChannelProfile.state_key(@channel_id), EPOCH_STATE_CONTENT_TYPE,
+              Wire.epoch_state_serialize(updated), if_revision: record.revision
+            ))
+            return pending
+          rescue Store::StorageConflictError
+            next
+          rescue EpochActivationError
+            raise
+          rescue StandardError
+            Support.fail!("storage_error")
+          end
+        end
+        Support.fail!("concurrent_update")
+      end
 
       def build_migration_state(definition, record)
         if record.nil?
