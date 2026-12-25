@@ -4,7 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it } from "@coding-adventures/test-bootstrap";
 import type { Orchestrator } from "@coding-adventures/forme-orchestrator";
 import type { PluginHost, PluginHostOptions, PluginProcessFactory } from "@coding-adventures/forme-plugin-host";
 import type { PipelineConfig } from "@coding-adventures/forme-pipeline-config";
@@ -137,9 +137,18 @@ function config(withPlugin = false): PipelineConfig {
 }
 
 function fixtureDependencies() {
-  const host = { dispose: vi.fn(), plugins: new Map(), loadStage: vi.fn() } as unknown as PluginHost;
-  const orchestrator = { dispose: vi.fn() } as unknown as Orchestrator;
-  const factory = { launch: vi.fn() } as unknown as PluginProcessFactory;
+  // Plain fakes: the only call the composition root makes on any of these is
+  // the host's `dispose`, which is recorded here.
+  const disposals: string[] = [];
+  const host = {
+    dispose: async () => { disposals.push("host"); },
+    plugins: new Map(),
+    loadStage: async () => { throw new Error("not used by composition"); },
+  } as unknown as PluginHost;
+  const orchestrator = { dispose: async () => undefined } as unknown as Orchestrator;
+  const factory = {
+    launch: async () => { throw new Error("not used by composition"); },
+  } as unknown as PluginProcessFactory;
   const hostOptions: PluginHostOptions[] = [];
   const orchestratorOptions: unknown[] = [];
   const selected: string[] = [];
@@ -180,7 +189,7 @@ function fixtureDependencies() {
   };
   return {
     dependencies, host, orchestrator, factory, hostOptions, orchestratorOptions,
-    selected, verified, identities, capabilityRequests,
+    selected, verified, identities, capabilityRequests, disposals,
   };
 }
 
@@ -292,7 +301,30 @@ describe("installed plugin runtime composition", () => {
       cacheRoot: null,
       platform: "linux",
     }, fixture.dependencies)).rejects.toThrow("construction failed");
-    expect(fixture.host.dispose).toHaveBeenCalledOnce();
+    expect(fixture.disposals).toEqual(["host"]);
+  });
+
+  it("propagates every injected dependency fault and never builds a half-wired orchestrator", async () => {
+    const boom = (name: string) => () => { throw new Error(`${name} unavailable`); };
+    const faults: Array<[string, (dependencies: ProductRuntimeDependencies) => void]> = [
+      ["cache", d => { d.createCache = boom("cache"); }],
+      ["sandbox", d => { d.createLinuxSandboxFactory = boom("sandbox"); d.createWindowsSandboxFactory = boom("sandbox"); }],
+      ["capabilities", d => { d.createCapabilityApis = boom("capabilities"); }],
+      ["host", d => { d.createPluginHost = async () => { throw new Error("host unavailable"); }; }],
+      ["identity", d => { d.pluginRootIdentity = async () => { throw new Error("identity unavailable"); }; }],
+      ["acl", d => { d.verifyWindowsAcl = async () => { throw new Error("acl unavailable"); }; }],
+    ];
+    for (const [name, inject] of faults) {
+      const fixture = fixtureDependencies();
+      inject(fixture.dependencies);
+      await expect(createProductOrchestrator({
+        config: config(true),
+        projectRoot: PROJECT_ROOT,
+        cacheRoot: CACHE_ROOT,
+        platform: name === "identity" || name === "acl" ? "win32" : "linux",
+      }, fixture.dependencies)).rejects.toThrow(`${name} unavailable`);
+      expect(fixture.orchestratorOptions).toEqual([]);
+    }
   });
 
   it("fails before Windows discovery when the installed tree ACL is unsafe", async () => {
@@ -316,7 +348,7 @@ describe("installed plugin runtime composition", () => {
       cacheRoot: null,
       platform: "win32",
     }, fixture.dependencies)).rejects.toThrow("changed identity after plugin discovery");
-    expect(fixture.host.dispose).toHaveBeenCalledOnce();
+    expect(fixture.disposals).toEqual(["host"]);
     expect(fixture.orchestratorOptions).toEqual([]);
   });
 

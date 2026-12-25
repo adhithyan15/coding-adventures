@@ -5,7 +5,7 @@ import { homedir, tmpdir } from "node:os";
 import { mkdtemp } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { ConfigError, type PipelineConfig } from "@coding-adventures/forme-pipeline-config";
 import { createCancellationTokenSource } from "@coding-adventures/forme-stage";
 import type {
@@ -31,7 +31,17 @@ interface MockIO extends CliIO {
 }
 
 const roots: string[] = [];
-const execFileAsync = promisify(execFile);
+const execute = promisify(execFile);
+// The launcher runs as a real child process.  Its coverage is deliberately not
+// collected: Node's merge of a child's report into the parent's miscounts the
+// parent's functions.  An empty NODE_V8_COVERAGE opts the child out.
+function execFileAsync(
+  file: string,
+  args: readonly string[],
+  options: { cwd?: string; timeout?: number } = {},
+): Promise<{ stdout: string; stderr: string }> {
+  return execute(file, args, { ...options, encoding: "utf8", env: { ...process.env, NODE_V8_COVERAGE: "" } });
+}
 const PROJECT_ROOT = resolve("/project");
 const PROJECT_CONFIG = join(PROJECT_ROOT, "forme.config.ts");
 

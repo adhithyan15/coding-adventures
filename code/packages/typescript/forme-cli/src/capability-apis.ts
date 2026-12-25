@@ -15,6 +15,7 @@ import type {
   StorageChange,
   StorageStat,
 } from "@coding-adventures/forme-stage";
+import { processHostPorts, type HostPorts } from "./host-ports.js";
 
 const MAX_WATCH_EVENTS = 256;
 
@@ -27,14 +28,15 @@ type ProductCapabilityApis = Partial<Pick<
 export function createProductCapabilityApis(
   storageRoot: string,
   reservedRoots: readonly string[] = [],
+  host: HostPorts = processHostPorts,
 ): ProductCapabilityApis {
   return Object.freeze({
     storage: createProjectStorage(storageRoot, reservedRoots),
-    network: Object.freeze({ fetch: (input: string | Request, init?: RequestInit) => fetch(input, init) }),
+    network: Object.freeze({ fetch: (input: string | Request, init?: RequestInit) => host.fetch(input, init) }),
     env: Object.freeze({
-      get: async (name: string) => process.env[name],
+      get: async (name: string) => host.readEnv(name),
       getOrThrow: async (name: string) => {
-        const value = process.env[name];
+        const value = host.readEnv(name);
         if (value === undefined) throw new Error(`environment variable ${JSON.stringify(name)} is not set`);
         return value;
       },

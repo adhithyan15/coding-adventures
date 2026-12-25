@@ -1,12 +1,11 @@
 import { link, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { createProductCapabilityApis, createProjectStorage } from "../src/capability-apis.js";
 
 const roots: string[] = [];
 afterEach(async () => {
-  delete process.env.FORME_CAPABILITY_TEST;
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })));
 });
 
@@ -146,9 +145,9 @@ describe("product capability APIs", () => {
     await expect(storage.write("forme-plugins/example/grants.toml", new Uint8Array())).rejects.toThrow(/host-reserved/);
     await expect(storage.remove("forme-plugins/example/grants.toml")).rejects.toThrow(/host-reserved/);
     await expect(storage.stat("forme-plugins")).rejects.toThrow(/host-reserved/);
-    await expect(async () => {
+    await expect((async () => {
       for await (const _entry of storage.list("forme-plugins")) { /* exhaust */ }
-    }).rejects.toThrow(/host-reserved/);
+    })()).rejects.toThrow(/host-reserved/);
     expect(() => storage.watch("forme-plugins")).toThrow(/host-reserved/);
 
     const visible = [];
@@ -169,15 +168,22 @@ describe("product capability APIs", () => {
   it("provides product-mediated environment, network, and absolute-file backends", async () => {
     const root = await temporaryRoot("forme-capabilities-");
     const file = join(root, "absolute.txt");
-    const apis = createProductCapabilityApis(root);
+    const fetched: string[] = [];
+    const apis = createProductCapabilityApis(root, [], {
+      readEnv: name => (name === "FORME_CAPABILITY_TEST" ? "visible" : undefined),
+      fetch: async input => {
+        fetched.push(String(input));
+        return new Response("hello");
+      },
+    });
 
-    process.env.FORME_CAPABILITY_TEST = "visible";
     expect(await apis.env!.get("FORME_CAPABILITY_TEST")).toBe("visible");
     expect(await apis.env!.getOrThrow("FORME_CAPABILITY_TEST")).toBe("visible");
     await expect(apis.env!.getOrThrow("FORME_CAPABILITY_MISSING")).rejects.toThrow(/not set/);
 
     const response = await apis.network!.fetch("data:text/plain,hello");
     expect(await response.text()).toBe("hello");
+    expect(fetched).toEqual(["data:text/plain,hello"]);
 
     await apis.filesystem!.writeAbsolute(file, new TextEncoder().encode("absolute"));
     expect(new TextDecoder().decode(await apis.filesystem!.readAbsolute(file))).toBe("absolute");
@@ -185,5 +191,24 @@ describe("product capability APIs", () => {
     await expect(apis.filesystem!.readAbsoluteBounded(file, 7)).rejects.toThrow(/limit/);
     expect(await apis.filesystem!.homeDir()).not.toBe("");
     expect(await apis.filesystem!.tempDir()).not.toBe("");
+  });
+
+  it("surfaces injected environment and network faults", async () => {
+    const root = await temporaryRoot("forme-capabilities-fault-");
+    const apis = createProductCapabilityApis(root, [], {
+      readEnv: () => { throw new Error("environment unavailable"); },
+      fetch: async () => { throw new Error("ECONNREFUSED"); },
+    });
+    await expect(apis.env!.get("A")).rejects.toThrow(/environment unavailable/);
+    await expect(apis.env!.getOrThrow("A")).rejects.toThrow(/environment unavailable/);
+    await expect(apis.network!.fetch("https://example.com")).rejects.toThrow(/ECONNREFUSED/);
+  });
+
+  it("wires the real process environment and fetch when no host is supplied", async () => {
+    // Reads only: the test never changes the process environment.
+    const apis = createProductCapabilityApis(await temporaryRoot("forme-capabilities-real-"));
+    expect(await apis.env!.get("PATH")).toBe(process.env.PATH);
+    const response = await apis.network!.fetch("data:text/plain,hello");
+    expect(await response.text()).toBe("hello");
   });
 });

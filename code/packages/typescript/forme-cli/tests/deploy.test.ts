@@ -3,15 +3,14 @@ import { constants } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { executeDeploy, materializeDeployInput } from "../src/index.js";
+import type { HostPorts } from "../src/host-ports.js";
 
 const roots: string[] = [];
 const encoder = new TextEncoder();
 
 afterEach(async () => {
-  vi.unstubAllEnvs();
-  vi.unstubAllGlobals();
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })));
 });
 
@@ -113,14 +112,16 @@ describe("executeDeploy", () => {
       tokenEnv: "GITHUB_TOKEN",
     }));
     let authorization: string | null = null;
-    vi.stubEnv("GITHUB_TOKEN", "read-token");
-    vi.stubGlobal("fetch", vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
-      authorization = new Headers(init?.headers).get("Authorization");
-      return new Response('{"message":"stop after observing the request"}', {
-        status: 403,
-        headers: { "Content-Type": "application/json" },
-      });
-    }));
+    const host: HostPorts = {
+      readEnv: name => (name === "GITHUB_TOKEN" ? "read-token" : undefined),
+      fetch: async (_input, init) => {
+        authorization = new Headers(init?.headers).get("Authorization");
+        return new Response('{"message":"stop after observing the request"}', {
+          status: 403,
+          headers: { "Content-Type": "application/json" },
+        });
+      },
+    };
 
     await expect(executeDeploy({
       cwd: root,
@@ -130,8 +131,54 @@ describe("executeDeploy", () => {
       targetConfigPath: targetConfig,
       retryLimit: 0,
       dryRun: true,
-    })).rejects.toThrow(/403/);
+    }, host)).rejects.toThrow(/403/);
     expect(authorization).toBe("Bearer read-token");
+  });
+
+  it("fails a GitHub deploy on each injected host fault", async () => {
+    const root = await temporaryRoot();
+    const packaged = await materializeDeployInput({
+      site: { variant: { kind: "dist-tree" }, files: { "index.html": encoder.encode("home") } },
+    }, "input", root);
+    const targetConfig = join(root, "github-pages.json");
+    await writeFile(targetConfig, JSON.stringify({
+      owner: "octo", repository: "site", ref: "heads/gh-pages",
+      deploymentOwner: "blog", destination: "blog", tokenEnv: "GITHUB_TOKEN",
+    }));
+    const invocation = {
+      cwd: root,
+      manifestPath: packaged.manifestPath,
+      content: { kind: "directory" as const, path: packaged.contentDirectory },
+      target: "github-pages" as const,
+      targetConfigPath: targetConfig,
+      retryLimit: 0,
+    };
+    let requests = 0;
+    const withFetch = (token: string | undefined, fetch: HostPorts["fetch"]): HostPorts => ({
+      readEnv: () => token,
+      fetch: async (input, init) => {
+        requests += 1;
+        return fetch(input, init);
+      },
+    });
+
+    // Publication without a token never reaches the network.
+    await expect(executeDeploy({ ...invocation, dryRun: false },
+      withFetch(undefined, async () => new Response("{}")))).rejects.toThrow(/GITHUB_TOKEN is required/);
+    expect(requests).toBe(0);
+    // A refused connection, a truncated body and a server error all reject.
+    const faults: HostPorts["fetch"][] = [
+      async () => { throw new Error("ECONNREFUSED"); },
+      async () => new Response('{"object":', { status: 200 }),
+      async () => new Response("{}", { status: 500 }),
+    ];
+    for (const fault of faults) {
+      for (const dryRun of [true, false]) {
+        const before = requests;
+        await expect(executeDeploy({ ...invocation, dryRun }, withFetch("token", fault))).rejects.toThrow();
+        expect(requests).toBeGreaterThan(before);
+      }
+    }
   });
 
   it("rejects unexpected directory-store entries without reading them", async () => {

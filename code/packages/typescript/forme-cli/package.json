@@ -18,8 +18,8 @@
   },
   "scripts": {
     "build": "tsc",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "test": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --test-timeout=120000 --experimental-test-coverage --test-coverage-include=src/** --test-coverage-lines=80 --test-coverage-branches=80 --test-coverage-functions=80 tests/*.test.ts tests/*.test.mjs",
+    "test:coverage": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --test-timeout=120000 --experimental-test-coverage --test-coverage-include=src/** --test-coverage-lines=80 --test-coverage-branches=80 --test-coverage-functions=80 tests/*.test.ts tests/*.test.mjs"
   },
   "author": "Adhithya Rajasekaran",
   "license": "MIT",
@@ -43,9 +43,8 @@
     "tsx": "^4.0.0"
   },
   "devDependencies": {
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
     "@types/node": "^22.0.0",
-    "@vitest/coverage-v8": "^4.1.11",
-    "typescript": "^5.0.0",
-    "vitest": "^4.1.11"
+    "typescript": "^5.0.0"
   }
 }

@@ -124,5 +124,5 @@
       "justification": "Prints command summaries and stable machine-coded diagnostics for terminal and CI consumers."
     }
   ],
-  "justification": "The CLI loads project, deploy, and explicitly selected local plugin inputs; creates bounded build/deploy/install state; publishes only through reviewed adapters; provides explicit grant-mediated plugin storage, network, environment, and user-filesystem backends; handles cooperative cancellation; and provides the repository bootstrap helper."
+  "justification": "The CLI loads project, deploy, and explicitly selected local plugin inputs; creates bounded build/deploy/install state; publishes only through reviewed adapters; provides explicit grant-mediated plugin storage, network, environment, and user-filesystem backends; handles cooperative cancellation; and provides the repository bootstrap helper. Generation gap: src/host-ports.ts is a hand-written interim bridge (B06b, Interim bridges) for env:read and net:connect, injected into executeDeploy and createProductCapabilityApis until the interfaces are generated."
 }

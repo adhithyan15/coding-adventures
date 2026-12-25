@@ -37,6 +37,8 @@ const nodeFilesystem = createNodeFilesystemPort();
 
 const BUNDLE_MAGIC = Buffer.from("FORME-CONTENT-BUNDLE-V1\n", "ascii");
 const MAX_CONFIG_BYTES = 1024 * 1024;
+import { processHostPorts, type HostPorts } from "./host-ports.js";
+
 // The inline bundle is one JSON object whose values are base64 (4/3 inflation)
 // of every unique file in the site, so it must hold a whole site deploy. 384 MiB
 // fits a 256 MiB site (the forme-emit-site-fs cap) as ~342 MiB of base64 plus
@@ -139,7 +141,14 @@ export async function materializeDeployInput(
   });
 }
 
-export async function executeDeploy(invocation: DeployInvocation): Promise<string> {
+/**
+ * Run one deploy.  `host` supplies the two ambient services a GitHub Pages
+ * deploy needs, the token and the network; it defaults to the real process.
+ */
+export async function executeDeploy(
+  invocation: DeployInvocation,
+  host: HostPorts = processHostPorts,
+): Promise<string> {
   if (!Number.isSafeInteger(invocation.retryLimit) || invocation.retryLimit < 0 || invocation.retryLimit > 10) {
     throw new TypeError("--retry must be an integer from 0 through 10");
   }
@@ -184,8 +193,8 @@ export async function executeDeploy(invocation: DeployInvocation): Promise<strin
       ? undefined
       : await readBoundedJson(resolveInput(invocation.cwd, invocation.bootstrapOwnershipPath)) as GitHubPagesBootstrapExpectation;
     if (invocation.dryRun) {
-      const token = process.env.GITHUB_TOKEN;
-      const boundary = createGitHubRestReadBoundary(token === undefined ? {} : { token });
+      const token = host.readEnv("GITHUB_TOKEN");
+      const boundary = createGitHubRestReadBoundary({ fetch: host.fetch, ...(token === undefined ? {} : { token }) });
       if (bootstrap !== undefined) assertBootstrapExpectation(bootstrap, config);
       await inspectGitHubPagesSite({
         ...common,
@@ -195,9 +204,9 @@ export async function executeDeploy(invocation: DeployInvocation): Promise<strin
       return serializeDeployReport(createDryRunReport(manifest, plan, "github-pages"));
     }
     if (config.tokenEnv !== "GITHUB_TOKEN") throw new TypeError("github-pages tokenEnv must be exactly GITHUB_TOKEN");
-    const token = process.env.GITHUB_TOKEN;
+    const token = host.readEnv("GITHUB_TOKEN");
     if (token === undefined) throw new TypeError("GITHUB_TOKEN is required for github-pages publication");
-    const boundary = createGitHubRestBoundary({ token });
+    const boundary = createGitHubRestBoundary({ token, fetch: host.fetch });
     if (bootstrap !== undefined) {
       assertBootstrapExpectation(bootstrap, config);
       await bootstrapGitHubPagesOwnership({
