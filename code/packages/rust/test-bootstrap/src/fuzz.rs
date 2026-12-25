@@ -5,10 +5,17 @@
 //! deduplication via normalized FNV-1a stack hashing, crashing input minimization,
 //! closed failure vocabulary, and privacy-preserving TAP reporting.
 //!
+//! There are two ways to run a campaign. [`fuzz_target`] trusts the target:
+//! a panic fails the surrounding test, and a hang hangs it.
+//! [`fuzz_target_guarded`] does not: it captures panics and enforces optional
+//! [`Budgets`] (see "Guarded execution" below).
+//!
 //! Conforms to specification `code/specs/VER06-coverage-guided-fuzz-engine.md`.
 
 use std::collections::HashSet;
+use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 
+use crate::counting_alloc;
 use crate::prng::{fnv1a64, SplitMix64};
 
 // --- Closed Failure Vocabulary (VER06 §5.1, §6) -----------------------------
@@ -695,9 +702,28 @@ pub struct CorpusSeed {
 }
 
 /// Run a coverage-guided fuzz campaign over `initial_corpus` seeds (VER06 §7).
-pub fn fuzz_target<F>(initial_corpus: &[Vec<u8>], opts: &FuzzOptions, mut target: F) -> FuzzReport
+pub fn fuzz_target<F>(initial_corpus: &[Vec<u8>], opts: &FuzzOptions, target: F) -> FuzzReport
 where
     F: FnMut(&[u8], &mut CoverageBitmap) -> FuzzOutcome,
+{
+    // No deadline: the campaign is bounded by `max_iterations` alone.
+    run_campaign(initial_corpus, opts, target, || false)
+}
+
+/// The campaign shared by [`fuzz_target`] and [`fuzz_target_guarded`].
+///
+/// `expired` is asked before every seed, every mutation and every
+/// minimization probe. It never draws from the PRNG, so a campaign that is
+/// not stopped is byte-for-byte the same whoever runs it.
+fn run_campaign<F, S>(
+    initial_corpus: &[Vec<u8>],
+    opts: &FuzzOptions,
+    mut target: F,
+    mut expired: S,
+) -> FuzzReport
+where
+    F: FnMut(&[u8], &mut CoverageBitmap) -> FuzzOutcome,
+    S: FnMut() -> bool,
 {
     let mut rng = SplitMix64::new(opts.seed);
     let mut cumulative_coverage = CoverageBitmap::new();
@@ -713,6 +739,9 @@ where
     };
 
     for seed in seeds {
+        if expired() {
+            break;
+        }
         let mut step_coverage = CoverageBitmap::new();
         let outcome = target(&seed, &mut step_coverage);
         match outcome {
@@ -729,7 +758,13 @@ where
             }
             FuzzOutcome::Crash { kind, frames } => {
                 record_crash(&mut crashes, kind, frames, seed, |data| {
-                    target(data, &mut CoverageBitmap::new())
+                    // Past the deadline every candidate "passes", which makes
+                    // the minimizer finish quickly and keep what it has.
+                    if expired() {
+                        FuzzOutcome::Pass
+                    } else {
+                        target(data, &mut CoverageBitmap::new())
+                    }
                 });
             }
             FuzzOutcome::Timeout => timeouts += 1,
@@ -739,14 +774,14 @@ where
 
     // 2. Fuzzing loop
     let mut iterations = 0;
-    while iterations < opts.max_iterations && !corpus.is_empty() {
+    while iterations < opts.max_iterations && !corpus.is_empty() && !expired() {
         let seed_idx = rng.bounded(corpus.len() as u64) as usize;
         let seed = corpus[seed_idx].clone();
         let total_cov = cumulative_coverage.count();
         let energy = calculate_energy(opts.base_energy, seed.data.len(), seed.new_edges, total_cov);
 
         for _ in 0..energy {
-            if iterations >= opts.max_iterations {
+            if iterations >= opts.max_iterations || expired() {
                 break;
             }
             iterations += 1;
@@ -785,7 +820,11 @@ where
                 }
                 FuzzOutcome::Crash { kind, frames } => {
                     record_crash(&mut crashes, kind, frames, candidate, |data| {
-                        target(data, &mut CoverageBitmap::new())
+                        if expired() {
+                            FuzzOutcome::Pass
+                        } else {
+                            target(data, &mut CoverageBitmap::new())
+                        }
                     });
                 }
                 FuzzOutcome::Timeout => timeouts += 1,
@@ -802,6 +841,334 @@ where
         timeouts,
         ooms,
     }
+}
+
+// --- Guarded execution: panics, hangs, runaway allocation (#22830) ----------
+//
+// A fuzzer exists to feed code inputs its author did not imagine, so the
+// three worst things that can happen are exactly the ones a plain function
+// call cannot report:
+//
+//   | the target ...        | plain call            | guarded call          |
+//   |-----------------------|-----------------------|-----------------------|
+//   | panics                | the whole test fails  | `Crash`, minimized    |
+//   | loops forever         | the test hangs        | `Timeout` (steps)     |
+//   | allocates far too much| nobody notices        | `Oom` (bytes)         |
+//   | is merely very slow   | the campaign drags on | campaign stops (clock)|
+//
+// ## Why `catch_unwind`
+//
+// A Rust panic unwinds the stack frame by frame, and `catch_unwind` is the one
+// safe place to stop it. Stopping it turns "the first bad input ends the run"
+// into an ordinary finding that can be deduplicated and shrunk like any other.
+//
+// **The unwind-safety caveat.** A panic can leave the target's captured state
+// half-updated. Rust's `UnwindSafe` marker would reject most stateful
+// closures, so the engine asserts it (`AssertUnwindSafe`) and takes on the
+// obligation to tell you what that means: after a panic, the *same* closure is
+// called again, and it sees whatever the interrupted call left behind (a
+// half-filled cache, a poisoned `Mutex`). Targets should build their state
+// afresh for each input. This is a correctness-of-findings concern, not a
+// memory-safety one.
+//
+// Not catchable at all: `panic = "abort"` builds, stack overflow, a failed
+// allocation (the process aborts) and crashes inside foreign code.
+//
+// **What still reaches stderr.** The standard panic hook prints the panic
+// message before unwinding starts, and a message may quote the input. The
+// report never does, but the engine does not replace the process-global hook
+// (that would be monkey patching the host). Keep input data out of panic
+// messages in targets whose logs are public.
+//
+// ## Why budgets, and why they count rather than time
+//
+// A stopwatch gives a different answer on a loaded CI machine than on a
+// laptop, so a "hang" found by time may never reproduce. A *step count* is a
+// pure function of the input: the same input trips the same budget everywhere.
+// The price is cooperation — the target (or the loop it drives) must call
+// [`StepCounter::tick`]. Likewise the allocation budget counts bytes
+// requested, read from [`counting_alloc`].
+
+/// A monotonic clock supplied by the caller.
+///
+/// This library never reads host time itself (CLAUDE.md rules 17-18): an
+/// application hands in `Instant`-backed code, a test hands in a fake that
+/// advances however the test needs.
+pub trait Clock {
+    /// Milliseconds since an arbitrary fixed origin; never decreases.
+    fn now_millis(&self) -> u64;
+}
+
+/// Optional limits for a guarded campaign. The default is no limits.
+#[derive(Clone, Copy, Default)]
+pub struct Budgets<'a> {
+    /// Most [`StepCounter::tick`] calls one input may make. Exceeding it is
+    /// [`FuzzOutcome::Timeout`].
+    pub max_steps: Option<u64>,
+    /// Most bytes one input may request from the heap on the calling thread,
+    /// summed over all its allocations (frees are not credited back).
+    /// Exceeding it is [`FuzzOutcome::Oom`]. Requires
+    /// [`install_counting_allocator!`](crate::install_counting_allocator).
+    pub max_alloc_bytes: Option<u64>,
+    /// Most milliseconds the whole campaign may run, and the clock that
+    /// measures them. Checked between executions: it cannot interrupt one
+    /// that is stuck, which is what `max_steps` is for.
+    pub wall_clock: Option<(u64, &'a dyn Clock)>,
+}
+
+/// Why a guarded campaign refused to start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GuardError {
+    /// An allocation budget was set but the binary has no counting allocator.
+    /// Every input would have "allocated 0 bytes" and passed, so the engine
+    /// refuses instead of reporting a check it cannot perform.
+    AllocatorNotInstalled,
+}
+
+impl std::fmt::Display for GuardError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            GuardError::AllocatorNotInstalled => f.write_str(
+                "allocation budget set but the counting allocator is not installed \
+                 (add install_counting_allocator!() to the test binary)",
+            ),
+        }
+    }
+}
+
+impl std::error::Error for GuardError {}
+
+/// Which budget an execution blew.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Trip {
+    Steps,
+    Alloc,
+}
+
+/// The private panic payload that unwinds an over-budget target. Being a
+/// type nothing else can name, it can never be confused with a real panic.
+struct BudgetTrip;
+
+/// The per-input step counter handed to a guarded target.
+pub struct StepCounter {
+    used: u64,
+    max_steps: Option<u64>,
+    /// `(bytes already allocated on this thread when the input began, limit)`.
+    alloc: Option<(u64, u64)>,
+    tripped: Option<Trip>,
+}
+
+impl StepCounter {
+    fn start(budgets: &Budgets<'_>) -> Self {
+        StepCounter {
+            used: 0,
+            max_steps: budgets.max_steps,
+            alloc: budgets
+                .max_alloc_bytes
+                .map(|limit| (counting_alloc::thread_stats().bytes_allocated, limit)),
+            tripped: None,
+        }
+    }
+
+    fn over_alloc(&self) -> bool {
+        self.alloc.is_some_and(|(start, limit)| {
+            counting_alloc::thread_stats()
+                .bytes_allocated
+                .saturating_sub(start)
+                > limit
+        })
+    }
+
+    /// Count one unit of work. Call it once per loop iteration (or per
+    /// instruction, for an interpreter).
+    ///
+    /// If this input is now over its step or allocation budget, `tick` does
+    /// not return: it unwinds out of the target, so even a `loop {}` that
+    /// ignores results is stopped. Use `resume_unwind` rather than `panic!`
+    /// so the panic hook stays silent. A target that catches unwinds itself
+    /// should re-raise them; the verdict is recorded either way.
+    pub fn tick(&mut self) {
+        self.used = self.used.saturating_add(1);
+        if self.max_steps.is_some_and(|max| self.used > max) {
+            self.tripped.get_or_insert(Trip::Steps);
+        } else if self.over_alloc() {
+            self.tripped.get_or_insert(Trip::Alloc);
+        }
+        if self.tripped.is_some() {
+            resume_unwind(Box::new(BudgetTrip));
+        }
+    }
+
+    /// Ticks counted so far for this input.
+    pub fn used(&self) -> u64 {
+        self.used
+    }
+}
+
+/// Reduce a panic message to a signature frame.
+///
+/// Messages such as `index out of bounds: the len is 3 but the index is 7`
+/// differ on every input although the defect is one. Digit runs, quoted text
+/// and bracketed lists are therefore collapsed to `#` before hashing, and only
+/// the hash is kept, so no part of a message (which may quote the input)
+/// appears in a report. The trade-off: two panic sites with messages of the
+/// same shape share one signature, because the payload carries no location.
+fn panic_frame(message: &str) -> String {
+    let mut shape = String::new();
+    // The closer we are skipping towards, if inside "..." or [...].
+    let mut skipping: Option<char> = None;
+    for c in message.chars() {
+        match skipping {
+            Some(close) if c == close => {
+                skipping = None;
+                shape.push(c);
+            }
+            Some(_) => {}
+            None if c == '"' || c == '[' => {
+                skipping = Some(if c == '[' { ']' } else { '"' });
+                shape.push(c);
+                shape.push('#');
+            }
+            None if c.is_ascii_digit() => {
+                if !shape.ends_with('#') {
+                    shape.push('#');
+                }
+            }
+            None => shape.push(c),
+        }
+    }
+    format!("msg:{:016x}", fnv1a64(shape.as_bytes()))
+}
+
+/// Run one input under the budgets and classify what happened.
+///
+/// Precedence: a tripped budget, then a panic (or a returned `Crash`), then
+/// the after-the-fact allocation check, then the target's own verdict. A
+/// crash outranks "also used too much memory" because it is the more specific
+/// finding and can be minimized.
+fn guarded_call<F>(
+    target: &mut F,
+    budgets: &Budgets<'_>,
+    input: &[u8],
+    coverage: &mut CoverageBitmap,
+) -> FuzzOutcome
+where
+    F: FnMut(&[u8], &mut CoverageBitmap, &mut StepCounter) -> FuzzOutcome,
+{
+    let mut steps = StepCounter::start(budgets);
+    let result = catch_unwind(AssertUnwindSafe(|| target(input, coverage, &mut steps)));
+    // Read the heap tally before the engine allocates anything of its own.
+    let over_alloc = steps.over_alloc();
+
+    match (steps.tripped, result) {
+        (Some(Trip::Steps), _) => FuzzOutcome::Timeout,
+        (Some(Trip::Alloc), _) => FuzzOutcome::Oom,
+        (None, Err(payload)) => {
+            let message = payload
+                .downcast_ref::<&str>()
+                .copied()
+                .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+                .unwrap_or("non-string panic payload");
+            FuzzOutcome::Crash {
+                kind: "panic".into(),
+                frames: vec![panic_frame(message)],
+            }
+        }
+        (None, Ok(crash @ FuzzOutcome::Crash { .. })) => crash,
+        (None, Ok(_)) if over_alloc => FuzzOutcome::Oom,
+        (None, Ok(outcome)) => outcome,
+    }
+}
+
+/// What a guarded campaign found.
+#[derive(Clone, Debug)]
+pub struct GuardedReport {
+    /// The ordinary campaign report.
+    pub report: FuzzReport,
+    /// True if the wall-clock budget ended the campaign (or cut a
+    /// minimization short). `report.iterations` says how far it got.
+    pub stopped_by_time: bool,
+}
+
+impl GuardedReport {
+    /// Opaque TAP failure lines (VER06 §6), numbered from 1: one per crash
+    /// signature, then one each for timeouts and OOMs. No input bytes, panic
+    /// text or frames appear in them.
+    pub fn failure_lines(&self, target_id: &str) -> Vec<String> {
+        let report = &self.report;
+        let mut findings: Vec<(&str, String)> = report
+            .crashes
+            .iter()
+            .map(|c| (FID_FUZZ_CRASH, c.signature.clone()))
+            .collect();
+        if report.timeouts > 0 {
+            findings.push((FID_FUZZ_TIMEOUT, crash_signature("timeout", &[])));
+        }
+        if report.ooms > 0 {
+            findings.push((FID_FUZZ_OOM, crash_signature("oom", &[])));
+        }
+        findings
+            .iter()
+            .enumerate()
+            .map(|(i, (id, sig))| format_tap_failure(i + 1, target_id, id, sig))
+            .collect()
+    }
+}
+
+/// [`fuzz_target`] with panics captured and optional [`Budgets`] enforced.
+///
+/// ```
+/// use coding_adventures_test_bootstrap::fuzz::{
+///     fuzz_target_guarded, Budgets, FuzzOptions, FuzzOutcome,
+/// };
+///
+/// let budgets = Budgets { max_steps: Some(1_000), ..Budgets::default() };
+/// let found = fuzz_target_guarded(
+///     &[vec![1, 2, 3]],
+///     &FuzzOptions { max_iterations: 50, ..FuzzOptions::default() },
+///     &budgets,
+///     |input, _coverage, steps| {
+///         for _byte in input {
+///             steps.tick();
+///         }
+///         FuzzOutcome::Pass
+///     },
+/// )
+/// .expect("no allocation budget, so nothing to refuse");
+/// assert!(found.report.is_clean());
+/// ```
+pub fn fuzz_target_guarded<F>(
+    initial_corpus: &[Vec<u8>],
+    opts: &FuzzOptions,
+    budgets: &Budgets<'_>,
+    mut target: F,
+) -> Result<GuardedReport, GuardError>
+where
+    F: FnMut(&[u8], &mut CoverageBitmap, &mut StepCounter) -> FuzzOutcome,
+{
+    if budgets.max_alloc_bytes.is_some() && !counting_alloc::is_installed() {
+        return Err(GuardError::AllocatorNotInstalled);
+    }
+
+    let deadline = budgets
+        .wall_clock
+        .map(|(limit, clock)| (clock.now_millis(), limit, clock));
+    let mut stopped_by_time = false;
+    let report = run_campaign(
+        initial_corpus,
+        opts,
+        |input, coverage| guarded_call(&mut target, budgets, input, coverage),
+        || {
+            if let Some((start, limit, clock)) = deadline {
+                stopped_by_time |= clock.now_millis().saturating_sub(start) >= limit;
+            }
+            stopped_by_time
+        },
+    );
+    Ok(GuardedReport {
+        report,
+        stopped_by_time,
+    })
 }
 
 // --- Unit Tests (VER06 §6, §7) -----------------------------------------------
@@ -1073,6 +1440,18 @@ mod tests {
             minimize_crashing_input(&[], "any", |_| FuzzOutcome::Pass),
             Vec::<u8>::new()
         );
+    }
+
+    #[test]
+    fn panic_frames_ignore_varying_data_but_not_wording() {
+        let a = panic_frame("index out of bounds: the len is 3 but the index is 17");
+        let b = panic_frame("index out of bounds: the len is 40 but the index is 9");
+        assert_eq!(a, b);
+        assert_eq!(
+            panic_frame("bad \"ab\" in [1, 2]"),
+            panic_frame("bad \"c\" in [3]")
+        );
+        assert_ne!(a, panic_frame("attempt to add with overflow"));
     }
 
     #[test]
