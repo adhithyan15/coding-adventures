@@ -1194,7 +1194,7 @@ closed.
   path, when a manifest is outside `code/packages/adj/<...>/`; has a segment
   below `adj` that discovery skips (such as `build`, `dist`, `target`, `vendor`
   or `specs`) or that is literally `packages` or `programs`; is below a
-  directory that has a BUILD file; has no BUILD file of any platform beside it;
+  directory that has a BUILD file; has no BUILD file beside it that each of Linux, macOS and Windows would run;
   or is spelled in another letter case. A symbolic link inside
   `code/packages/adj` is refused the same way. This check does not depend on
   `-validate-build-files`.
@@ -1204,6 +1204,8 @@ closed.
   when `rust/adj-lang-cli` is not among the entries, or when a key of
   `adj-package.json` `dependencies` has no matching `adj/<key>` entry. A
   manifest that is not one JSON object, or repeats a key, is an error too.
+  So are a `# build-tool:` line that is not a readable `deps=` line and a
+  Starlark BUILD, whose declared `srcs` would narrow change detection.
 - **Its inputs are every regular file of the package**, golden files of any
   suffix included, except the root `README.md`, `CHANGELOG.md` and
   `CHANGELOG.d/`, and except generated-artifact directories such as `target/`.

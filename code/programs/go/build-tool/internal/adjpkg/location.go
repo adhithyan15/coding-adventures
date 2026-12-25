@@ -172,14 +172,21 @@ func unbuildable(repoRoot, name string) string {
 			return "nested inside the package at " + ancestor
 		}
 	}
-	if !hasBuildFile(filepath.Join(repoRoot, filepath.FromSlash(strings.Join(directories, "/")))) {
-		return "the directory has no BUILD file"
+	// Discovery sees only the host's BUILD files, and CI plans on one host. A
+	// package with only BUILD_windows would be planned by nobody there and
+	// would vanish without a word. ADJ packages are data, with no reason to
+	// be platform-specific, so every platform must see one.
+	for _, goos := range []string{"linux", "darwin", "windows"} {
+		directory := filepath.Join(repoRoot, filepath.FromSlash(strings.Join(directories, "/")))
+		if discovery.GetBuildFileForPlatform(directory, goos) == "" {
+			return "the directory has no BUILD file that " + goos + " would run"
+		}
 	}
 	return ""
 }
 
-// hasBuildFile is true for a BUILD file of any platform. A package that only
-// Windows builds is a platform choice, not a forgotten package.
+// hasBuildFile is true for a BUILD file of any platform: any of them makes the
+// directory a package somewhere, and so hides what is below it.
 func hasBuildFile(directory string) bool {
 	for _, goos := range []string{"linux", "darwin", "windows"} {
 		if discovery.GetBuildFileForPlatform(directory, goos) != "" {

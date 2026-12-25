@@ -15,18 +15,28 @@ package resolver
 //
 //  1. an entry that names no discovered package;
 //  2. no entry for the ADJ tool that the package's BUILD runs;
-//  3. a dependency declared in adj-package.json with no matching entry.
+//  3. a dependency declared in adj-package.json with no matching entry;
+//  4. a "# build-tool:" line that is not a readable deps= line;
+//  5. a Starlark BUILD. Its declared srcs narrow both change detection and
+//     hashing, so one reviewed BUILD could leave every later edit of a
+//     rulebook untested.
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
+	"strings"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/adjpkg"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
+	starlarkeval "github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/starlark"
 )
 
 // adjToolPackage is the package every ADJ BUILD runs (ADJ-PACKAGES §7.1).
 const adjToolPackage = "rust/adj-lang-cli"
+
+// buildToolLineRe finds every directive comment, readable or not.
+var buildToolLineRe = regexp.MustCompile(`(?m)#[ \t]*build-tool:.*$`)
 
 const adjDependencyCode = "ADJ_DEPENDENCY_INVALID"
 
@@ -53,6 +63,14 @@ func checkAdjDeps(pkg discovery.Package, universe []discovery.Package) error {
 		names[other.Name] = true
 	}
 
+	if starlarkeval.IsStarlarkBuild(pkg.BuildContent) {
+		return invalid("BUILD", "an ADJ package needs a shell BUILD, not a Starlark one")
+	}
+	for _, line := range buildToolLineRe.FindAllString(pkg.BuildContent, -1) {
+		if !buildToolDepsRe.MatchString(line) {
+			return invalid(strings.TrimSpace(line), "unreadable \"# build-tool:\" line")
+		}
+	}
 	if unknown := UnresolvedBuildToolDeps(pkg, names); len(unknown) > 0 {
 		return invalid(unknown[0], "deps= names no discovered package")
 	}

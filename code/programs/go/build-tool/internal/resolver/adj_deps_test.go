@@ -19,10 +19,12 @@ func TestAdjDependenciesFailClosed(t *testing.T) {
 		{"misspelled entry", "# build-tool: deps=rust/adj-lang-cli,adj/facts/mathmatics\n", `{}`, "adj/facts/mathmatics"},
 		{"misspelled tool", "# build-tool: deps=rust/adj-lang-cl\n", `{}`, "rust/adj-lang-cl"},
 		{"no directive", "echo ok\n", `{}`, "rust/adj-lang-cli"},
-		{"misspelled directive", "# build-tool: dep=rust/adj-lang-cli\n", `{}`, "rust/adj-lang-cli"},
+		{"misspelled directive", "# build-tool: dep=rust/adj-lang-cli\n", `{}`, "# build-tool: dep=rust/adj-lang-cli"},
 		{"manifest dependency missing from deps", "# build-tool: deps=rust/adj-lang-cli\n", manifest, "adj/facts/mathematics"},
 		{"manifest dependency unknown", good, `{"dependencies":{"facts/chemistry":"0.1"}}`, "adj/facts/chemistry"},
 		{"manifest names itself", good, `{"dependencies":{"facts/anatomy":"0.1"}}`, "adj/facts/anatomy"},
+		{"misspelled second directive", good + "# build-tool: dep=rust/adj-lang-cli\n", manifest, "# build-tool: dep=rust/adj-lang-cli"},
+		{"starlark BUILD", good + "def f():\n    pass\n_targets = []\n", manifest, "BUILD"},
 		{"duplicate dependencies", good, `{"dependencies":{"facts/chemistry":"1"},"dependencies":{}}`, "adj-package.json"},
 	} {
 		t.Run(test.name, func(t *testing.T) {

@@ -28,6 +28,7 @@ func TestBuildableManifestsPass(t *testing.T) {
 		"code/packages/adj/facts/physics/BUILD",
 		"code/packages/adj/facts/physics/adj-package.json",
 		"code/packages/adj/medicine/cns/infection/BUILD_windows",
+		"code/packages/adj/medicine/cns/infection/BUILD_mac_and_linux",
 		"code/packages/adj/medicine/cns/infection/adj-package.json",
 	)
 	if err := CheckLocations(root, nil); err != nil {
@@ -51,6 +52,9 @@ func TestUnbuildableManifestsAreRefused(t *testing.T) {
 		{"code/packages/adj/adj-package.json", "code/packages/adj/" + build, "only below"},
 		{"code/packages/adj/facts/a/adj-package.json", "code/packages/adj/facts/" + build, "nested inside the package at code/packages/adj/facts"},
 		{"code/packages/adj/facts/a/adj-package.json", "", "no BUILD file"},
+		{"code/packages/adj/facts/a/adj-package.json", "code/packages/adj/facts/a/BUILD_windows", "linux would run"},
+		{"code/packages/adj/facts/a/adj-package.json", "code/packages/adj/facts/a/BUILD_mac", "linux would run"},
+		{"code/packages/adj/facts/a/adj-package.json", "code/packages/adj/facts/a/BUILD_mac_and_linux", "windows would run"},
 		{"code/packages/adj/facts/a/Adj-Package.json", "code/packages/adj/facts/a/" + build, "must be spelled"},
 	} {
 		t.Run(test.manifest+" "+test.reason, func(t *testing.T) {
