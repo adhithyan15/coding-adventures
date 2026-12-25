@@ -2938,8 +2938,9 @@ pub fn compile_file_to_intel4004_bin(
             params: &empty_params,
             return_type: f.return_type.as_str(),
         };
-        let fn_bytes = intel4004_backend::compile_with_global_slots(&ctx, &cir, &global_slots)
-            .map_err(|e| LangAotError::Intel4004BackendError(format!("{e}")))?;
+        let fn_bytes =
+            intel4004_backend::compile_with_global_slots(&ctx, &cir, &global_slots, bytes.len())
+                .map_err(|e| LangAotError::Intel4004BackendError(format!("{e}")))?;
         bytes.extend_from_slice(&fn_bytes);
     }
     if bytes.is_empty() {

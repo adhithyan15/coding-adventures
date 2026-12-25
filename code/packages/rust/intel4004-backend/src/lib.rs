@@ -27,7 +27,9 @@
 //!
 //! 1. **It halts in place.**  The return is a `JUN` to its own address.  The
 //!    ordinary `JUN 0x000` restarts the program, which would repeat every port
-//!    write; so a port function must be the image entry at ROM address 0.
+//!    write; so the caller says where the function will sit
+//!    ([`compile_with_global_slots`]'s `origin`; [`compile`] assumes 0, and the
+//!    `Backend` trait methods decline port functions).
 //! 2. **It frees dead registers.**  The code is straight-line, so a value's
 //!    last use is known; its register is reused.  Without this an unrolled
 //!    blink or counter runs out of registers after a dozen steps.
@@ -127,20 +129,31 @@ impl std::error::Error for BackendError {}
 // Public compile() — single-function emit
 // ===========================================================================
 
+///
+/// The result is taken to be the whole image, loaded at ROM address 0.  That
+/// matters only for a port function, whose halt is a jump to its own address;
+/// use [`compile_with_global_slots`] to place a function anywhere else.
 pub fn compile(_ctx: &FunctionContext<'_>, cir: &[CIRInstr]) -> Result<Vec<u8>, BackendError> {
     let slots = collect_global_slots(cir)?;
-    compile_single_function(cir, &slots)
+    compile_single_function(cir, &slots, 0)
 }
 
 /// Compile with a module-wide global-slot map.  The AOT driver uses this entry
 /// point so every function addresses a given global through the same 4004 RAM
 /// character even when functions mention globals in different orders.
+///
+/// `origin` is the ROM address at which the caller will place the first byte
+/// (the length of the image so far, when functions are concatenated).  A port
+/// function halts with a `JUN` to its own address, so a wrong origin would send
+/// it into other code.  Other functions do not depend on it.  A halt that would
+/// fall outside the ROM is [`BackendError::OutOfRom`].
 pub fn compile_with_global_slots(
     _ctx: &FunctionContext<'_>,
     cir: &[CIRInstr],
     global_slots: &HashMap<String, usize>,
+    origin: usize,
 ) -> Result<Vec<u8>, BackendError> {
-    compile_single_function(cir, global_slots)
+    compile_single_function(cir, global_slots, origin)
 }
 
 // ===========================================================================
@@ -159,6 +172,7 @@ const RAM_NIBBLE_COUNT: usize = RAM_MAIN_CHARACTER_COUNT + RAM_STATUS_CHARACTER_
 fn compile_single_function(
     cir: &[CIRInstr],
     global_slots: &HashMap<String, usize>,
+    origin: usize,
 ) -> Result<Vec<u8>, BackendError> {
     if cir.is_empty() {
         return Ok(HALT_LOOP.to_vec());
@@ -167,7 +181,7 @@ fn compile_single_function(
     let mut bytes = Vec::new();
     let mut env: HashMap<String, u8> = HashMap::new();
     // NIB00 N18: see "Port functions" in the module docs.
-    let ports = cir.iter().any(|i| is_port_op(&i.op));
+    let ports = cir.iter().any(is_port_instr);
     let last_use = if ports {
         last_uses(cir)
     } else {
@@ -207,7 +221,7 @@ fn compile_single_function(
 
         // ── ret_void: JUN 0x000 ──────────────────────────────────────
         if op == "ret_void" {
-            push_halt(&mut bytes, ports)?;
+            push_halt(&mut bytes, ports, origin)?;
             continue;
         }
 
@@ -220,7 +234,7 @@ fn compile_single_function(
             if loc != ACC_MARKER {
                 bytes.push(encode_ld(loc));
             }
-            push_halt(&mut bytes, ports)?;
+            push_halt(&mut bytes, ports, origin)?;
             continue;
         }
 
@@ -228,6 +242,10 @@ fn compile_single_function(
         if op.strip_prefix("const_").is_some() {
             let dest = require_dest(instr, op)?;
             let nibble = encode_immediate_nibble(instr.srcs.first())?;
+            if ports {
+                // The old value of `dest` is being replaced: free it, unspilled.
+                unbind(dest, &mut env, &mut acc_owner, &mut free);
+            }
             evict_acc(
                 &mut bytes,
                 &mut env,
@@ -305,6 +323,10 @@ fn compile_single_function(
             bytes.push(encode_ld(lhs_reg));
             bytes.push(encode_clc());
             bytes.push(encode_add(rhs_reg));
+            if ports {
+                // Only now: `dest` may also be an operand (`x = x + y`).
+                unbind(dest, &mut env, &mut acc_owner, &mut free);
+            }
             env.insert(dest.to_string(), ACC_MARKER);
             acc_owner = Some(dest.to_string());
             continue;
@@ -353,6 +375,9 @@ fn compile_single_function(
             let name = parse_var_src(instr, 0, op)?;
             let dest = require_dest(instr, op)?;
             let slot = global_slot(global_slots, &name)?;
+            if ports {
+                unbind(dest, &mut env, &mut acc_owner, &mut free);
+            }
             evict_acc(
                 &mut bytes,
                 &mut env,
@@ -502,8 +527,33 @@ fn alloc_register(
 /// IIR port numbers 16..=19 are RAM output ports 0..=3.
 const RAM_PORT_BASE: i64 = 16;
 
-fn is_port_op(op: &str) -> bool {
-    op == "io_in" || op == "io_out"
+/// `io_in`, or the port form of `io_out` (`port, value`).  The one-operand
+/// `io_out` is a `print`, which the 4004 does not have: it stays an
+/// unsupported op, as `lang-aot`'s port check also does not count it.
+fn is_port_instr(instr: &CIRInstr) -> bool {
+    instr.op == "io_in" || is_port_write(instr)
+}
+
+fn is_port_write(instr: &CIRInstr) -> bool {
+    instr.op == "io_out" && instr.srcs.len() == 2
+}
+
+/// Forget `name` and give its register back, before it is bound again.
+/// Without this a rebinding would leave the old register unused but taken.
+fn unbind(
+    name: &str,
+    env: &mut HashMap<String, u8>,
+    acc_owner: &mut Option<String>,
+    free: &mut Vec<u8>,
+) {
+    if let Some(loc) = env.remove(name) {
+        if loc != ACC_MARKER {
+            free.push(loc);
+        }
+    }
+    if acc_owner.as_deref() == Some(name) {
+        *acc_owner = None;
+    }
 }
 
 /// The index of the last instruction that reads each variable.
@@ -537,14 +587,7 @@ fn release_dead(
     // HashMap order varies between runs; the image must not.
     dead.sort_unstable();
     for name in dead {
-        if let Some(loc) = env.remove(&name) {
-            if loc != ACC_MARKER {
-                free.push(loc);
-            }
-        }
-        if acc_owner.as_deref() == Some(name.as_str()) {
-            *acc_owner = None;
-        }
+        unbind(&name, env, acc_owner, free);
     }
 }
 
@@ -591,7 +634,7 @@ fn lower_port_function_instr(
         return Ok(true);
     }
 
-    if op == "io_out" {
+    if is_port_write(instr) {
         let port = parse_port(instr, op)?;
         let value = parse_var_src(instr, 1, op)?;
         lookup(env, &value)?;
@@ -629,6 +672,7 @@ fn lower_port_function_instr(
         if !(0..RAM_PORT_BASE).contains(&port) {
             return Err(BackendError::PortOutOfRange(port));
         }
+        unbind(dest, env, acc_owner, free);
         evict_acc(bytes, env, acc_owner, next_reg, free)?;
         bytes.extend_from_slice(&encode_fim(RAM_ADDRESS_PAIR, (port as u8) << 4));
         bytes.push(encode_src(RAM_ADDRESS_PAIR));
@@ -651,16 +695,19 @@ fn parse_port(instr: &CIRInstr, op: &str) -> Result<i64, BackendError> {
     }
 }
 
-/// The return sequence: `JUN 0x000`, or in a port function a jump to itself.
-fn push_halt(bytes: &mut Vec<u8>, ports: bool) -> Result<(), BackendError> {
+/// The return sequence: `JUN 0x000`, or in a port function a jump to itself,
+/// at `origin` plus the bytes emitted so far.
+fn push_halt(bytes: &mut Vec<u8>, ports: bool, origin: usize) -> Result<(), BackendError> {
     if !ports {
         bytes.extend_from_slice(&HALT_LOOP);
         return Ok(());
     }
-    let here = u16::try_from(bytes.len())
+    let address = origin.saturating_add(bytes.len());
+    // `JUN` is two bytes, so it must start at 4094 at the latest.
+    let here = u16::try_from(address)
         .ok()
         .filter(|&a| a < 4095)
-        .ok_or(BackendError::OutOfRom(bytes.len()))?;
+        .ok_or(BackendError::OutOfRom(address))?;
     bytes.extend_from_slice(&encode_jun(here));
     Ok(())
 }
@@ -698,19 +745,28 @@ fn encode_immediate_nibble(op: Option<&CIROperand>) -> Result<u8, BackendError> 
 // Backend trait impl
 // ===========================================================================
 
+/// The [`Backend`] methods cannot say where the caller will place the code, and
+/// a driver may concatenate functions, so they decline port functions rather
+/// than emit a halt that jumps to the wrong place.
+fn compile_relocatable(ir: &[CIRInstr]) -> Option<Vec<u8>> {
+    if ir.iter().any(is_port_instr) {
+        return None;
+    }
+    let slots = collect_global_slots(ir).ok()?;
+    compile_single_function(ir, &slots, 0).ok()
+}
+
 impl Backend for Intel4004Backend {
     fn name(&self) -> &str {
         "intel4004"
     }
 
     fn compile(&self, ir: &[CIRInstr]) -> Option<Vec<u8>> {
-        let slots = collect_global_slots(ir).ok()?;
-        compile_single_function(ir, &slots).ok()
+        compile_relocatable(ir)
     }
 
     fn compile_function(&self, _ctx: &FunctionContext<'_>, ir: &[CIRInstr]) -> Option<Vec<u8>> {
-        let slots = collect_global_slots(ir).ok()?;
-        compile_single_function(ir, &slots).ok()
+        compile_relocatable(ir)
     }
 
     fn run(&self, _binary: &[u8], _args: &[Value]) -> Value {
@@ -754,7 +810,7 @@ mod tests {
             ),
             instr("ret_i64", None, vec![CIROperand::Var("v1".into())]),
         ];
-        let bytes = compile_single_function(&cir, &collect_global_slots(&cir).unwrap()).unwrap();
+        let bytes = compile_single_function(&cir, &collect_global_slots(&cir).unwrap(), 0).unwrap();
         assert_eq!(
             bytes,
             vec![
@@ -775,7 +831,7 @@ mod tests {
             Some("v0"),
             vec![CIROperand::Var("last".into())],
         )];
-        let bytes = compile_single_function(&cir, &slots).unwrap();
+        let bytes = compile_single_function(&cir, &slots, 0).unwrap();
         assert_eq!(&bytes[..6], &[0xd3, 0xfd, 0x20, 0x3f, 0x21, 0xe9]);
     }
 
@@ -788,7 +844,7 @@ mod tests {
             Some("v0"),
             vec![CIROperand::Var("last".into())],
         )];
-        let bytes = compile_single_function(&cir, &slots).unwrap();
+        let bytes = compile_single_function(&cir, &slots, 0).unwrap();
         assert_eq!(&bytes[..6], &[0xd3, 0xfd, 0x20, 0x30, 0x21, 0xef]);
     }
 }

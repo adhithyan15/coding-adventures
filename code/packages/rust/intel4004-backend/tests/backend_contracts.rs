@@ -73,7 +73,7 @@ fn explicit_module_slots_round_trip_through_main_and_status_ram() {
     for (slot, is_last_status_character) in [(0, false), (319, true)] {
         let mut slots = HashMap::new();
         slots.insert("cell".to_string(), slot);
-        let bytes = compile_with_global_slots(&ctx(), &store_then_load(), &slots)
+        let bytes = compile_with_global_slots(&ctx(), &store_then_load(), &slots, 0)
             .expect("the declared module slot is within RAM");
         let state = run_return(&bytes);
         assert_eq!(state.accumulator, 9, "RAM store/load must preserve value");
@@ -92,7 +92,7 @@ fn caller_supplied_global_slots_refuse_missing_and_out_of_range_names() {
         Some("loaded"),
         vec![CIROperand::Var("missing".into())],
     )];
-    let unknown = compile_with_global_slots(&ctx(), &load, &HashMap::new())
+    let unknown = compile_with_global_slots(&ctx(), &load, &HashMap::new(), 0)
         .expect_err("an explicit module map must contain referenced globals");
     assert_eq!(
         unknown,
@@ -105,7 +105,7 @@ fn caller_supplied_global_slots_refuse_missing_and_out_of_range_names() {
 
     let mut invalid = HashMap::new();
     invalid.insert("missing".to_string(), 320);
-    let out_of_ram = compile_with_global_slots(&ctx(), &load, &invalid)
+    let out_of_ram = compile_with_global_slots(&ctx(), &load, &invalid, 0)
         .expect_err("slot 320 lies beyond the 320-nibble RAM");
     assert_eq!(out_of_ram, BackendError::OutOfRam("missing".into()));
     assert_eq!(

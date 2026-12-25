@@ -46,7 +46,9 @@ byte-for-byte through the new pipeline.
 Port numbers 0 to 15 are ROM ports, 16 to 19 RAM output ports 0 to 3; the
 sequences are in NIB00 N18. A function that uses ports halts with a `JUN` to its
 own address instead of `JUN 0x000`, which would restart it and repeat every
-write, so it must be the entry at ROM address 0. It also reuses the registers of
+write, so it must be the entry at ROM address 0, and the caller of
+`compile_with_global_slots` passes the address the code will sit at (`compile`
+assumes 0; the `Backend` trait methods decline port functions). It also reuses the registers of
 dead values (the code is straight-line) and spills a live accumulator value
 before clobbering it. Other functions are lowered exactly as before.
 

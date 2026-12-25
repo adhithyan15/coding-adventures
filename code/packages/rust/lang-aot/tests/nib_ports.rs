@@ -9,7 +9,7 @@
 //! straight-line only (no `for` or `if` yet, #21446).
 
 use intel4004_simulator::Intel4004Simulator;
-use lang_aot::{LangAotError, Language};
+use lang_aot::{compile_file_to_intel4004_bin, LangAotError, Language};
 use nib_semantics::{PortEvent, DEFAULT_FUEL};
 use std::path::PathBuf;
 
@@ -23,7 +23,7 @@ fn write_source(source: &str) -> (tempfile::TempDir, PathBuf) {
 fn image(source: &str) -> Result<Vec<u8>, LangAotError> {
     let (dir, src) = write_source(source);
     let bin = dir.path().join("program.bin");
-    lang_aot::compile_file_to_intel4004_bin(&src, &bin, Language::Nib)?;
+    compile_file_to_intel4004_bin(&src, &bin, Language::Nib)?;
     Ok(std::fs::read(bin).expect("read image"))
 }
 
@@ -301,4 +301,58 @@ fn module_entry_points_and_ingot4_refuse() {
         "target.ingot4.no-ports: function `main` uses port I/O (`io_in`): Ingot-4 (PF46) has \
          21 opcodes and no I/O instruction (no WRR, RDR or WMP)"
     );
+}
+
+/// Programs without ports compile to the bytes `origin/main` produced before
+/// the port built-ins existed.  The expected images were captured by running
+/// the merge base (63443e21b1c) over these sources.
+#[test]
+fn images_of_programs_without_ports_are_unchanged() {
+    const GOLDEN: &[(&str, &str)] = &[
+    (
+    "fn main() -> u4 { return 5; }",
+        "D5 40 00",
+    ),
+    (
+    "fn main() -> u4 { let a: u4 = 9; let b: u4 = 8; return a +% b; }",
+        "D9 B0 A0 B1 D8 B2 A2 B3 A1 F1 83 40 00",
+    ),
+    (
+    "fn main() { let a: u4 = 1; let b: u4 = a; let c: u4 = b +% a +% b; }",
+        "D1 B0 A0 B1 A1 B2 A2 F1 81 B3 A3 F1 82 B4 A4 B5 40 00",
+    ),
+    (
+    "static s: u4 = 3; fn main() -> u4 { let x: u4 = s; s = x +% 2; return s; }",
+        "D3 B2 D0 FD 20 00 21 A2 E0 D0 FD 20 00 21 E9 B3 A3 B4 D2 B5 A4 F1 85 B6 D0 FD 20 00 21 A6 E0 D0 FD 20 00 21 E9 40 00",
+    ),
+    (
+    "static s: u4 = 0; static t: u4 = 0; fn main() { s = 7; t = s; s = t +% s; }",
+        "D0 B2 D0 FD 20 00 21 A2 E0 D0 B3 D0 FD 20 01 21 A3 E0 D7 B4 D0 FD 20 00 21 A4 E0 D0 FD 20 00 21 E9 B5 D0 FD 20 01 21 A5 E0 D0 FD 20 01 21 E9 B6 D0 FD 20 00 21 E9 B7 A6 F1 87 B8 D0 FD 20 00 21 A8 E0 40 00",
+    ),
+    (
+    "fn main() -> u4 { let x: u4 = 1; x = x +% 1; x = x +% x; x = 3; return x; }",
+        "D1 B0 A0 B1 D1 B2 A1 F1 82 B3 A3 B4 A4 F1 84 B5 A5 B6 D3 B7 A7 B8 A8 40 00",
+    ),
+    (
+    "fn helper() -> u4 { return 1; } fn main() -> u4 { return 2; }",
+        "D1 40 00 D2 40 00",
+    ),
+    (
+    "fn main() -> u4 { let a: u4 = 1; let b: u4 = 2; let c: u4 = 3; let d: u4 = 4; \
+     let e: u4 = 5; let f: u4 = 6; return a +% b +% c +% d +% e +% f; }",
+        "D1 B0 A0 B1 D2 B2 A2 B3 D3 B4 A4 B5 D4 B6 A6 B7 D5 B8 A8 B9 D6 BA AA BB A1 F1 83 BC AC F1 85 BD AD F1 87 BE AE F1 89 BF AF F1 8B 40 00",
+    ),
+    ];
+    let dir = std::env::temp_dir();
+    for (i, (program, want)) in GOLDEN.iter().enumerate() {
+        let src = dir.join(format!("nib_golden_{}_{i}.nib", std::process::id()));
+        let out = src.with_extension("bin");
+        std::fs::write(&src, program).expect("write source");
+        compile_file_to_intel4004_bin(&src, &out, Language::Nib).expect(program);
+        let image = std::fs::read(&out).expect("read image");
+        let _ = std::fs::remove_file(&src);
+        let _ = std::fs::remove_file(&out);
+        let got: Vec<String> = image.iter().map(|b| format!("{b:02X}")).collect();
+        assert_eq!(got.join(" "), *want, "{program}");
+    }
 }

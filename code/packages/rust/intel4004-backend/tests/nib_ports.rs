@@ -3,9 +3,9 @@
 //! The byte sequences are written out by hand from the MCS-4 opcode table, so
 //! a change to the lowering has to be deliberate.
 
-use intel4004_backend::{compile, BackendError};
+use intel4004_backend::{compile, compile_with_global_slots, BackendError, Intel4004Backend};
 use intel4004_simulator::Intel4004Simulator;
-use jit_core::backend::FunctionContext;
+use jit_core::backend::{Backend, FunctionContext};
 use jit_core::cir::{CIRInstr, CIROperand};
 
 fn ins(op: &str, dest: Option<&str>, srcs: Vec<CIROperand>) -> CIRInstr {
@@ -188,4 +188,82 @@ fn a_port_program_longer_than_the_rom_is_refused() {
     cir.extend(std::iter::repeat_with(|| out(0, "a")).take(1100));
     cir.push(ret_void());
     assert!(matches!(lower(&cir), Err(BackendError::OutOfRom(_))));
+}
+
+/// A one-operand `io_out` is `print`, not a port write: still an unsupported
+/// op, alone or inside a port function.
+#[test]
+fn a_print_shaped_io_out_is_still_unsupported() {
+    let print = ins("io_out", None, vec![var("a")]);
+    for cir in [
+        vec![constant("a", 1), print.clone(), ret_void()],
+        vec![constant("a", 1), out(0, "a"), print.clone(), ret_void()],
+    ] {
+        assert!(matches!(lower(&cir), Err(BackendError::UnsupportedOp(op)) if op == "io_out"));
+    }
+}
+
+/// The halt of a port function jumps to where the caller says the code sits,
+/// and a place outside the ROM is refused.
+#[test]
+fn the_halt_loop_follows_the_origin() {
+    let cir = [constant("a", 9), out(5, "a"), ret_void()];
+    let params: Vec<(String, String)> = Vec::new();
+    let ctx = FunctionContext {
+        name: "main",
+        params: &params,
+        return_type: "void",
+    };
+    let at = |origin| compile_with_global_slots(&ctx, &cir, &Default::default(), origin);
+    // The JUN is the sixth byte: at 0x100 + 5.
+    assert_eq!(at(0x100).unwrap()[5..], [0x41, 0x05]);
+    assert_eq!(at(4089).unwrap()[5..], [0x4F, 0xFE]);
+    for origin in [4090, 4096, usize::MAX] {
+        assert!(
+            matches!(at(origin), Err(BackendError::OutOfRom(_))),
+            "{origin}"
+        );
+    }
+    // The trait cannot name an origin, so it declines port functions.
+    assert_eq!(Intel4004Backend.compile(&cir), None);
+    assert_eq!(Intel4004Backend.compile_function(&ctx, &cir), None);
+}
+
+/// Every way of binding a name again must free its old register: each loop
+/// here rebinds one name far more often than there are registers.
+#[test]
+fn rebinding_a_name_does_not_leak_its_register() {
+    let mut cir = vec![constant("one", 1), constant("x", 0)];
+    for i in 0..30 {
+        cir.push(constant("c", i % 16));
+        cir.push(out(0, "c"));
+        cir.push(ins("add_u4", Some("x"), vec![var("x"), var("one")]));
+        cir.push(out(1, "x"));
+        cir.push(read(1, "r"));
+        cir.push(out(2, "r"));
+        cir.push(ins("global_store", None, vec![var("g"), var("x")]));
+        cir.push(ins("global_load", Some("y"), vec![var("g")]));
+    }
+    // Keep every name alive to the end, so nothing is released as dead.
+    for name in ["one", "x", "c", "r", "y"] {
+        cir.push(out(3, name));
+    }
+    cir.push(ret_void());
+    let image = lower(&cir).expect("rebinding stays within the registers");
+
+    let mut sim = Intel4004Simulator::new(4096);
+    sim.load_program(&image).unwrap();
+    let mut written = Vec::new();
+    while sim.pc != image.len() - 2 {
+        let trace = sim.step().unwrap();
+        if trace.mnemonic == "WRR" {
+            written.push(trace.accumulator_before);
+        }
+    }
+    let mut want = Vec::new();
+    for i in 0..30u8 {
+        let x = (i + 1) % 16;
+        want.extend([i % 16, x, x]);
+    }
+    assert_eq!(written[..written.len() - 5], want);
 }

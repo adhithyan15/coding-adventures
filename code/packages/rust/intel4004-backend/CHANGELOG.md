@@ -5,6 +5,9 @@
 - Lower `io_out` / `io_in` to `SRC` plus `WRR`, `WMP` (after `LDM 0; DCL`) or `RDR`. Ports 0 to 15 are ROM ports, 16 to 19 RAM output ports.
 - A function that uses ports halts with a `JUN` to itself (the ordinary `JUN 0x000` restarts the program and would repeat the writes), reuses the registers of dead values, and spills a live accumulator value before clobbering it. Images of other functions are unchanged.
 - New errors `PortOutOfRange` and `OutOfRom`.
+- A one-operand `io_out` (print) does not make a port function and stays `UnsupportedOp`.
+- **Breaking:** `compile_with_global_slots` takes the `origin` at which the code will be placed, so the port halt loop is right anywhere. `compile` assumes 0; the `Backend` trait methods decline port functions.
+- A port function that binds a name again frees its old register.
 - Tests: `tests/nib_ports.rs`.
 
 ## [Unreleased]
