@@ -315,6 +315,16 @@ v1 keeps SAFEX18's v0 opcodes, extends `Assert`, and adds five opcodes.
 | **`Switch`** | Consume one scalar and go where its table sends that scalar; with no entry, the thread dies | 1, plus the bits of the table's length (a binary search) | 1 |
 | **`SamePrev`** | Consume one scalar equal to the one just before the position. Fails at offset 0, and at the start of a line under `each-line` | 1 | 1 |
 
+**A yes/no answer records no captures.** An `is_match` search stops at its
+first match and returns none of it, so its `Save`s record nothing and no
+thread carries a capture vector. A `Save` is still charged its weight, so
+steps, and every bound on them, are those of the search that records. A
+program holding `EqualText` reads its captures, so its yes/no searches record
+them as any other search does. (`safex-vm/src/vm.rs`: tests compare spans and
+steps with and without recording, compare `is_match` with `find` on generated
+patterns with captures, and check that a comparison still matches under
+`is_match`.)
+
 **Keyword tries.** The core may lower the literal branches of one choice as a
 trie that shares their prefixes, using `Switch`, `Char`, `Split` and `Jmp`.
 Literals save nothing, so texts and captures are unchanged; thread order within

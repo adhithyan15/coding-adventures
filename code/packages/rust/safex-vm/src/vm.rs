@@ -260,7 +260,8 @@ pub(crate) struct Window {
     pub to: usize,
     /// Start a thread at every position, or only at `from`.
     pub unanchored: bool,
-    /// Stop at the first match found (enough for a yes/no answer).
+    /// Stop at the first match found (enough for a yes/no answer). Such a
+    /// search also records no captures, unless an instruction reads them.
     pub first_is_enough: bool,
 }
 
@@ -305,6 +306,11 @@ pub(crate) struct Vm<'a> {
     workspace: u64,
     /// `max_vm_workspace_bytes`.
     max_workspace: u64,
+    /// Does this search record captures? Not for a yes/no answer
+    /// ([`Window::first_is_enough`]), unless the program holds `EqualText`,
+    /// the one instruction that reads them. A `Save` is charged its weight
+    /// either way, so steps, and every bound on them, are the same.
+    keep_captures: bool,
 }
 
 /// What the scanners of a text of `length` bytes add to the workspace.
@@ -405,6 +411,7 @@ impl<'a> Vm<'a> {
             to: text.len(),
             workspace: needed,
             max_workspace: limits.max_vm_workspace_bytes,
+            keep_captures: true,
         })
     }
 
@@ -669,10 +676,13 @@ impl<'a> Vm<'a> {
                 Inst::Save(slot) => {
                     // The vector is made by the first `Save`, whose weight
                     // (1 + slot count) pays for it. A start that saves
-                    // nothing allocates nothing.
-                    let count = self.program.slot_count;
-                    let shared = slots.get_or_insert_with(|| Rc::new(vec![UNSET; count]));
-                    Rc::make_mut(shared)[slot] = at;
+                    // nothing allocates nothing, and neither does a search
+                    // that keeps no captures: a yes/no answer reads none.
+                    if self.keep_captures {
+                        let count = self.program.slot_count;
+                        let shared = slots.get_or_insert_with(|| Rc::new(vec![UNSET; count]));
+                        Rc::make_mut(shared)[slot] = at;
+                    }
                     self.stack.push((pc + 1, slots));
                 }
                 Inst::Match => {
@@ -732,6 +742,7 @@ impl<'a> Vm<'a> {
             memo.begin(window.from);
         }
         (self.from, self.to) = (window.from, window.to);
+        self.keep_captures = !window.first_is_enough || self.program.history;
         let before = meters.usage.steps - meters.scan_steps;
         let mut positions = 1_u64;
         let mut at = window.from;
@@ -1031,5 +1042,101 @@ mod tests {
         vm.next.clear();
         vm.add(&mut meters, 1, 0, None, 1).unwrap();
         assert!(vm.next.iter().all(|t| t.slots.is_some()), "waiting for `b`");
+    }
+
+    /// A yes/no search keeps no captures, and does the same work: the same
+    /// span, and the same steps, as the search that keeps them.
+    #[test]
+    fn a_yes_no_search_records_no_captures_and_takes_the_same_steps() {
+        let mut ir = Ir::new();
+        let a = ir.literal("a");
+        let b = ir.set(&[('b', 'c')]);
+        let b = ir.repeat(b, 1, None);
+        let b = ir.capture("x", b);
+        let d = ir.literal("d");
+        let root = ir.seq(&[a, b, d]);
+        let pattern = ir.finish(root, Extent::Search);
+        let limits = Limits::default();
+        let facts = validate(&pattern, &limits).unwrap();
+        let (program, _) = lower(&pattern, &facts, Sharing::Off).unwrap();
+        // The control keeps captures, as a program that reads them would.
+        let mut keeping = program.clone();
+        keeping.history = true;
+        let text = "xxabcbcd yy abd";
+        let run = |program: &Program| {
+            let mut meters = Meters::new(&limits, false);
+            let mut vm = Vm::new(program, text, &limits, &mut meters).unwrap();
+            let window = Window {
+                from: 0,
+                to: text.len(),
+                unanchored: true,
+                first_is_enough: true,
+            };
+            let found = vm.search(&mut meters, &window).unwrap().unwrap();
+            (found.start, found.end, found.slots.is_some(), meters.usage)
+        };
+        let (start, end, slots, usage) = run(&program);
+        let (k_start, k_end, k_slots, k_usage) = run(&keeping);
+        assert_eq!((start, end), (2, 8));
+        assert_eq!((start, end), (k_start, k_end));
+        assert!(!slots && k_slots, "only the control keeps a slot vector");
+        assert_eq!(usage.steps, k_usage.steps);
+        assert_eq!(usage.decode_steps, k_usage.decode_steps);
+    }
+
+    /// The negative control: a comparison reads its capture, so a yes/no
+    /// search of a program that holds one keeps captures. Dropping them
+    /// would make every `EqualText` thread die, and `"aa"` would not match.
+    #[test]
+    fn a_yes_no_search_keeps_the_captures_a_comparison_reads() {
+        let mut ir = Ir::new();
+        let a = ir.literal("a");
+        let b = ir.literal("b");
+        let either = ir.choice(&[a, b]);
+        let x = ir.capture("x", either);
+        let same = ir.same_text("x");
+        let root = ir.seq(&[x, same]);
+        // A comparison needs one candidate start: anchored.
+        let pattern = ir.finish(root, Extent::AtStart);
+        let checked = crate::CheckedPattern::compile(&pattern, Limits::default()).unwrap();
+        for (text, expected) in [("aa", true), ("bbx", true), ("ab", false), ("xaa", false)] {
+            assert_eq!(checked.is_match(text).unwrap(), expected, "{text}");
+            assert_eq!(checked.find(text).unwrap().is_some(), expected, "{text}");
+        }
+    }
+
+    /// On generated patterns with captures, a yes/no answer is still the
+    /// answer `find` gives.
+    #[test]
+    fn is_match_agrees_with_find_on_patterns_with_captures() {
+        use crate::support::generate::Gen;
+        use coding_adventures_test_bootstrap::prng::SplitMix64;
+        let (mut compared, mut with_captures) = (0_u64, 0_u64);
+        // Many generated patterns are refused as ambiguous; enough are not.
+        for index in 0..10_000_u64 {
+            let mut g = Gen::small(0x5AFE_CA97 ^ index.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+            let pattern = g.keyword_pattern();
+            let alphabet = g.alphabet();
+            let Ok(checked) = crate::CheckedPattern::compile(&pattern, Limits::default()) else {
+                continue;
+            };
+            with_captures += u64::from(!checked.capture_names().is_empty());
+            let mut rng = SplitMix64::new(index);
+            for _ in 0..4 {
+                let text: String = (0..rng.bounded(16))
+                    .map(|_| alphabet[rng.bounded(alphabet.len() as u64) as usize])
+                    .collect();
+                assert_eq!(
+                    checked.is_match(&text).unwrap(),
+                    checked.find(&text).unwrap().is_some(),
+                    "{index}: {text:?}"
+                );
+                compared += 1;
+            }
+        }
+        assert!(
+            compared > 12_000 && with_captures > 900,
+            "{compared} {with_captures}"
+        );
     }
 }
