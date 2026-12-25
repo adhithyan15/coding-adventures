@@ -137,19 +137,25 @@ fn scratch() -> (Scratch, Ctx) {
     )
     .unwrap();
     // the model is the real file: conform binds the brick's model text to it byte for byte
-    std::fs::copy(
-        packages_root().join("brick-models/src/models/ripple_adder.rs"),
-        models.join("ripple_adder.rs"),
-    )
-    .unwrap();
-    let names = ["ripple_adder".to_string()].into_iter().collect();
+    for m in ["ripple_adder", "vga_timing"] {
+        std::fs::copy(
+            packages_root().join(format!("brick-models/src/models/{m}.rs")),
+            models.join(format!("{m}.rs")),
+        )
+        .unwrap();
+    }
+    let names = ["ripple_adder".to_string(), "vga_timing".to_string()]
+        .into_iter()
+        .collect();
     std::fs::write(models.join("mod.rs"), render(Kind::Models, &names)).unwrap();
     std::fs::create_dir_all(ctx.program_dir.join("src/bricks")).unwrap();
-    std::fs::copy(
-        program_dir().join("src/bricks/ripple_adder.rs"),
-        ctx.program_dir.join("src/bricks/ripple_adder.rs"),
-    )
-    .unwrap();
+    for m in ["ripple_adder", "vga_timing"] {
+        std::fs::copy(
+            program_dir().join(format!("src/bricks/{m}.rs")),
+            ctx.program_dir.join(format!("src/bricks/{m}.rs")),
+        )
+        .unwrap();
+    }
     for f in ["lib.rs", "capabilities.rs"] {
         std::fs::copy(
             packages_root().join("brick-models/src").join(f),
@@ -163,11 +169,13 @@ fn scratch() -> (Scratch, Ctx) {
     )
     .unwrap();
     std::fs::create_dir_all(ctx.program_dir.join("contracts")).unwrap();
-    std::fs::copy(
-        program_dir().join("contracts/ripple-adder.md"),
-        ctx.program_dir.join("contracts/ripple-adder.md"),
-    )
-    .unwrap();
+    for c in ["ripple-adder", "vga-timing"] {
+        std::fs::copy(
+            program_dir().join(format!("contracts/{c}.md")),
+            ctx.program_dir.join(format!("contracts/{c}.md")),
+        )
+        .unwrap();
+    }
     (dir, ctx)
 }
 
@@ -179,12 +187,16 @@ fn gen_then_check_then_every_way_check_fails() {
     assert_eq!(run_with(&Cmd::Check, &b, &ctx).0, 2);
     let (code, out, err) = run_with(&Cmd::Gen, &b, &ctx);
     assert_eq!((code, err.len()), (0, 0), "{err:?}");
-    assert_eq!(out.len(), 2);
+    assert_eq!(out.len(), 3, "two receipts and the versions table");
     let (code, out, _) = run_with(&Cmd::Check, &b, &ctx);
     assert_eq!(code, 0);
     assert!(out.iter().all(|l| l.ends_with("is current")));
     // the generated files equal the committed ones
-    for f in ["receipts/ripple-adder.txt", "brick-versions.lock"] {
+    for f in [
+        "receipts/ripple-adder.txt",
+        "receipts/vga-timing.txt",
+        "brick-versions.lock",
+    ] {
         assert_eq!(
             std::fs::read_to_string(ctx.program_dir.join(f)).unwrap(),
             std::fs::read_to_string(program_dir().join(f)).unwrap(),
@@ -284,7 +296,9 @@ fn conform_through_the_command_line() {
         out.iter().any(|l| l.contains("FAIL contract-missing")),
         "{out:?}"
     );
-    assert!(out.last().unwrap().ends_with("NOT validated"));
+    assert!(out
+        .iter()
+        .any(|l| l == "conform: ripple-adder: NOT validated"));
     // a stale index is a failure of the precondition
     std::fs::write(ctx.program_dir.join("src/bricks/other.rs"), "").unwrap();
     let (code, out, _) = run_with(&all, &b, &ctx);
@@ -353,7 +367,7 @@ fn index_through_the_command_line() {
     assert!(err[0].contains("index-stale"));
     let (code, out, _) = run_with(&Cmd::Index, &b, &ctx);
     assert_eq!(code, 0);
-    assert!(out[0].contains("(2 entries)"));
+    assert!(out[0].contains("(3 entries)"));
     assert_eq!(run_with(&Cmd::IndexCheck, &b, &ctx).0, 0);
     // a stray file refuses the rewrite
     std::fs::write(ctx.program_dir.join("src/bricks/NOTES.txt"), "").unwrap();
@@ -372,8 +386,9 @@ fn index_through_the_command_line() {
 #[test]
 fn current_rows_are_the_registered_modules() {
     let rows = current_rows(&bricks::all()).unwrap();
-    assert_eq!(rows.len(), 2);
-    assert!(rows.iter().all(|r| r.name == "ripple-adder"));
+    assert_eq!(rows.len(), 6);
+    assert_eq!(rows.iter().filter(|r| r.name == "ripple-adder").count(), 2);
+    assert_eq!(rows.iter().filter(|r| r.name == "vga-timing").count(), 4);
     // two bricks that share module names are refused
     let both: Vec<Box<dyn brick_proofs::kit::BrickProof>> = vec![
         Box::new(bricks::ripple_adder::Brick),

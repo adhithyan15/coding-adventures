@@ -555,6 +555,13 @@ export interface PbtOptions {
   seed?: bigint | number;
   maxRetries?: number;
   maxShrinkSteps?: number;
+  /**
+   * CI (public log) mode, which redacts counterexamples and thrown text
+   * (VER05 §5.2).  The library reads no environment variable: the caller
+   * injects this at its own boundary, e.g. `Boolean(process.env.CI)`.
+   * Only an own property that is `false` discloses; absent means redacted
+   * (VER05a §6.1).
+   */
   isCi?: boolean;
 }
 
@@ -564,7 +571,22 @@ function safeStringify(val: unknown): string {
       typeof v === "bigint" ? v.toString() : v,
     );
   } catch {
-    return String(val);
+    // A cycle lands here.  String() can throw too (an object with no
+    // prototype has no toString), and a report must never throw.
+    try {
+      return String(val);
+    } catch {
+      return "[unserializable]";
+    }
+  }
+}
+
+/** `instanceof` that answers "no" when asking the question throws. */
+function isExhausted(err: unknown): boolean {
+  try {
+    return err instanceof ExhaustedError;
+  } catch {
+    return false;
   }
 }
 
@@ -576,17 +598,48 @@ export function checkProperty<T>(
   shrink?: (val: T, prop: (v: T) => boolean, maxSteps?: number) => [T, number],
 ): Verdict {
   const rng = new SplitMix64(seed);
-  const numTests = options.numTests ?? 100;
-  const envCi = (globalThis as unknown as { process?: { env?: Record<string, string> } })
-    .process?.env?.CI;
-  const isCi = options.isCi ?? Boolean(envCi);
+  // Read once: an option could be a getter.
+  const requested: unknown = options.numTests;
+  const numTests = requested === undefined ? 100 : requested;
+  // Fail closed: a forgotten option must not put an input in a public log.
+  // An inherited value is not the caller's decision: a polluted
+  // Object.prototype.isCi must not switch disclosure on.
+  const isCi = !(Object.hasOwn(options, "isCi") && options.isCi === false);
+
+  // What was thrown may quote the input (a failed assertion does), so in CI its
+  // text is redacted along with the counterexample (VER05 §5.2).
+  //
+  // A thrown value is hostile input too.  `instanceof` runs a Proxy's
+  // getPrototypeOf trap, `message` may be a getter that throws, and an object
+  // with no prototype has no toString.  A verdict must come back regardless.
+  const thrown = (err: unknown): string => {
+    if (isCi) return "";
+    try {
+      return `: ${err instanceof Error ? err.message : String(err)}`;
+    } catch {
+      return ": [unprintable thrown value]";
+    }
+  };
+
+  // A property that evaluated nothing proved nothing (VER05 §7.1), and a count
+  // that is not a whole number would be silently reinterpreted (VER05a §6.2).
+  if (typeof numTests !== "number" || !Number.isSafeInteger(numTests) || numTests < 1) {
+    // Name a bad number, but only the type of anything else: converting an
+    // arbitrary value to text can itself throw.
+    const got = typeof numTests === "number" ? String(numTests) : `of type ${typeof numTests}`;
+    return {
+      status: "fail",
+      failureId: FID_EXHAUSTED,
+      message: `no cases were evaluated: numTests must be a safe integer of at least 1, got ${got}`,
+    };
+  }
 
   for (let iteration = 1; iteration <= numTests; iteration++) {
     let candidate: T;
     try {
       candidate = genSample(rng);
     } catch (err) {
-      if (err instanceof ExhaustedError) {
+      if (isExhausted(err)) {
         return {
           status: "fail",
           failureId: FID_EXHAUSTED,
@@ -596,7 +649,7 @@ export function checkProperty<T>(
       return {
         status: "fail",
         failureId: FID_EXHAUSTED,
-        message: `generator error at iteration ${iteration}: ${err instanceof Error ? err.message : String(err)}`,
+        message: `generator error at iteration ${iteration}${thrown(err)}`,
       };
     }
 
@@ -607,7 +660,7 @@ export function checkProperty<T>(
       return {
         status: "fail",
         failureId: FID_PANIC,
-        message: `property evaluation panicked at iteration ${iteration}: ${err instanceof Error ? err.message : String(err)}`,
+        message: `property evaluation panicked at iteration ${iteration}${thrown(err)}`,
       };
     }
 
@@ -615,14 +668,27 @@ export function checkProperty<T>(
       let minimal = candidate;
       let steps = 0;
       if (shrink) {
+        const maxSteps = options.maxShrinkSteps ?? 1000;
+        // The most that may be reported (VER05a §6.4).
+        const ceiling = Number.isSafeInteger(maxSteps) && maxSteps >= 0 ? maxSteps : 1000;
         try {
-          [minimal, steps] = shrink(
+          const [shrunk, shrunkSteps] = shrink(
             candidate,
             prop,
-            options.maxShrinkSteps ?? 1000,
+            maxSteps,
           );
+          // Never trust a shrinker: its result is the witness only if the
+          // property still fails on it (VER05 §7.1).
+          if (!prop(shrunk)) {
+            minimal = shrunk;
+            // The count is the shrinker's word, and it is printed even in
+            // CI mode, so only a whole number gets through, and only one the
+            // shrinker could honestly have counted (VER05a §6.4).
+            steps = Number.isSafeInteger(shrunkSteps) ? Math.min(Math.max(shrunkSteps, 0), ceiling) : 0;
+          }
         } catch {
-          // Shrink error fallback
+          // The shrinker (or the property on its result) threw: keep the
+          // original counterexample, which is known to fail.
         }
       }
 

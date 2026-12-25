@@ -14,7 +14,7 @@
  *   including epsilon (empty) transitions. Easier to construct for complex
  *   patterns, can be converted to an equivalent DFA.
  *
- * - **DFA Minimization**: Hopcroft's algorithm to find the smallest DFA that
+ * - **DFA Minimization**: partition refinement to find the smallest DFA that
  *   recognizes the same language.
  *
  * - **PDA** (Pushdown Automaton): a finite automaton with a stack, capable of
@@ -31,12 +31,30 @@
  * @module state-machine
  */
 
-export { DFA } from "./dfa.js";
+export { DFA, MAX_LISTED_WARNING_ITEMS } from "./dfa.js";
+export { SmError, StateMachineError } from "./errors.js";
+export { MAX_STATES, MAX_SYMBOLS, MAX_WORK } from "./limits.js";
 export { minimize } from "./minimize.js";
+export type { MinimizeOptions } from "./minimize.js";
 export { ModalStateMachine } from "./modal.js";
 export type { ModeTransitionRecord } from "./modal.js";
-export { EPSILON, NFA, stateSetName } from "./nfa.js";
+export { MAX_DEFINITION_BYTES, MAX_NAME_BYTES } from "./names.js";
+export {
+  EPSILON,
+  MAX_CONVERSION_WORK,
+  MAX_DFA_STATES,
+  NFA,
+  stateSetName,
+} from "./nfa.js";
+export type { ToDfaOptions } from "./nfa.js";
 export type { PDATraceEntry, PDATransition } from "./pda.js";
-export { PushdownAutomaton } from "./pda.js";
+export {
+  EpsilonLimitError,
+  MAX_EPSILON_STEPS,
+  MAX_STACK_DEPTH,
+  PushdownAutomaton,
+  StackLimitError,
+} from "./pda.js";
+export { MAX_RENDER_BYTES, MAX_TABLE_CELLS } from "./render.js";
 export type { Action, Event, State, TransitionRecord } from "./types.js";
 export { transitionKey } from "./types.js";

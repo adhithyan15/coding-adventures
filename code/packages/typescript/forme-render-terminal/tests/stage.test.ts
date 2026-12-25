@@ -21,7 +21,11 @@ import {
 } from "@coding-adventures/forme-stage";
 import { emptyStyleDocument, sel, styleRuleId } from "@coding-adventures/forme-style-ir";
 import { createOutputProvenance } from "@coding-adventures/forme-identity";
-import renderTerminal, { packageTerminal } from "../src/index.js";
+import renderTerminal, {
+  HtmlAttributeBudgetExceededError,
+  HtmlNodeBudgetExceededError,
+  packageTerminal,
+} from "../src/index.js";
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -269,6 +273,90 @@ describe("render-terminal stage", () => {
       { type: "raw_block", format: "html", value: `<p>${"x".repeat(1_048_576)}</p>` },
     ] } } as ContentNode;
     await expectRejects(drain(hugeRaw), /raw HTML exceeds/);
+  });
+
+  // Render raw HTML blocks and hand back whatever the stage threw, if anything.
+  async function renderRawHtml(...fragments: string[]): Promise<unknown> {
+    const children = fragments.map(value => ({ type: "raw_block", format: "html", value }));
+    const input = { ...node(), assetRefs: [], document: { type: "document", children } } as ContentNode;
+    try {
+      for await (const _ of renderTerminal.run(values([input]) as never, {} as never, context()) as AsyncIterable<unknown>) { /* drain */ }
+    } catch (error) {
+      return error;
+    }
+    return undefined;
+  }
+
+  it("stops a formatting-element reconstruction bomb while parsing", async () => {
+    // 37 KB that asks for about 4,000,000 elements. The error class is thrown
+    // only from inside the parse, so it proves the tree was never completed.
+    const openers = Array.from({ length: 2_000 }, (_, i) => `<b id=${i}>`).join("");
+    const started = performance.now();
+    const caught = await renderRawHtml(`<p>${openers}</p>${"<p>x</p>".repeat(2_000)}`);
+    const elapsed = performance.now() - started;
+    expect(caught instanceof HtmlNodeBudgetExceededError).toBe(true);
+    expect((caught as Error).message).toBe("forme-render-terminal: raw HTML exceeds the structural limit");
+    expect(elapsed < 1_000).toBe(true);
+  });
+
+  it("renders raw HTML just under the node limit and stops just over it", async () => {
+    // The walk counts the fragment root too, so 19,999 elements is the most.
+    expect(await renderRawHtml("<br>".repeat(19_999))).toBe(undefined);
+    const fromWalk = await renderRawHtml("<br>".repeat(20_000));
+    expect(fromWalk instanceof HtmlNodeBudgetExceededError).toBe(true);
+    expect(await renderRawHtml("<br>".repeat(20_001)) instanceof HtmlNodeBudgetExceededError).toBe(true);
+    // Text and comments are charged too; text that merges is charged once.
+    for (const unit of ["<br>x", "<br><!---->"]) {
+      expect(await renderRawHtml(unit.repeat(10_001)) instanceof HtmlNodeBudgetExceededError).toBe(true);
+    }
+    expect(await renderRawHtml("a</x>".repeat(30_000))).toBe(undefined);
+  });
+
+  it("shares one node budget across the raw HTML of a document", async () => {
+    // The first block spends 15,001 nodes, so the second parse may make 4,999.
+    const first = "<br>".repeat(15_000);
+    expect(await renderRawHtml(first, "<br>".repeat(4_998))).toBe(undefined);
+    expect(await renderRawHtml(first, "<br>".repeat(5_000)) instanceof HtmlNodeBudgetExceededError).toBe(true);
+  });
+
+  it("charges nodes the text walk never visits to the document budget", async () => {
+    // Each block rebuilds 100 unclosed <b>s in 100 paragraphs inside a
+    // <template>, about 10,000 nodes that never reach the terminal text.
+    const openers = Array.from({ length: 100 }, (_, i) => `<b id=${i}>`).join("");
+    const block = `<template><p>${openers}</p>${"<p>x</p>".repeat(100)}</template>`;
+    expect(await renderRawHtml(block)).toBe(undefined);
+    expect(await renderRawHtml(...Array<string>(100).fill(block)) instanceof HtmlNodeBudgetExceededError).toBe(true);
+    // The same for the children of a foreign-content <style>.
+    const style = `<svg><style>${"<g></g>".repeat(15_000)}</style></svg>`;
+    expect(await renderRawHtml(style)).toBe(undefined);
+    expect(await renderRawHtml(style, style) instanceof HtmlNodeBudgetExceededError).toBe(true);
+  });
+
+  // `count` distinct attribute names: "a0 a1 a2 ...".
+  const manyAttributes = (count: number): string => Array.from({ length: count }, (_, i) => `a${i}`).join(" ");
+
+  it("stops attribute-heavy adoption-agency clones while parsing", async () => {
+    // Each </b> clones <b> and all 20,000 attributes into more of the <div>s.
+    const bomb = `<i><u><s><b ${manyAttributes(20_000)}>${"<div>".repeat(3_200)}${"</b>".repeat(400)}`;
+    const started = performance.now();
+    const caught = await renderRawHtml(bomb);
+    const elapsed = performance.now() - started;
+    expect(caught instanceof HtmlAttributeBudgetExceededError).toBe(true);
+    expect((caught as Error).message).toBe("forme-render-terminal: raw HTML exceeds the 100000-attribute limit");
+    expect(elapsed < 3_000).toBe(true);
+  });
+
+  it("shares the attribute budgets across the raw HTML of a document", async () => {
+    // One block rebuilds a 100-attribute <b> 400 times: about 40,000 attributes.
+    const block = `<p><b ${manyAttributes(100)}></p>${"<p>x</p>".repeat(400)}</b>`;
+    expect(await renderRawHtml(block, block)).toBe(undefined);
+    expect(await renderRawHtml(block, block, block) instanceof HtmlAttributeBudgetExceededError).toBe(true);
+    // And the text of the attributes: about 800,000 code units a block.
+    const long = `<p><b x="${"v".repeat(100_000)}"></p>${"<p>x</p>".repeat(7)}</b>`;
+    expect(await renderRawHtml(long, long)).toBe(undefined);
+    const caught = await renderRawHtml(long, long, long);
+    expect(caught instanceof HtmlAttributeBudgetExceededError).toBe(true);
+    expect((caught as Error).message).toContain("2097152-code-unit attribute text");
   });
 
   it("requires each configured island fallback exactly once", async () => {

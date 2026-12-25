@@ -20,8 +20,12 @@ code/packages/*/chief-of-staff-*/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/rust/vault-sealed-store/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/rust/capability-os-sandbox/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/rust/embeddable-tcp-server/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/native-event-core/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/smart-home-automation-runtime/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/rust/smart-home-core/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/rust/smart-home-platform-http/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/stream-reactor/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/transport-platform/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/rust/vault-leases/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/learning/human-languages/malayalam/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/learning/human-languages/japanese/CHANGELOG.d/*.md whitespace=-blank-at-eof
@@ -109,5 +113,6 @@ code/specs/data/medical-shorthand/evidence/synthetic-bootstrap-v1/** -text
 
 # D21l byte-preserving changelog shards and optional local views.
 code/packages/typescript/capability-ts-generator/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/typescript/forme-plugin-host/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/programs/dotnet/build-tool-csharp/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/programs/swift/build-tool/CHANGELOG.d/*.md whitespace=-blank-at-eof

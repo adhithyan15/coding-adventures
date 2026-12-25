@@ -517,7 +517,12 @@ export function HiddenLayerWorkbench() {
               type="button"
               onClick={() => selectExample(item)}
             >
-              <span>{item.title}</span>
+              {/* The literal space keeps the title and category apart in the
+                  button's accessible name even before any CSS applies: the
+                  two elements are inline, so "XNOR Gate" + "Logic" would
+                  otherwise be read as "XNOR GateLogic". The stylesheet's
+                  grid layout ignores the space. */}
+              <span>{item.title}</span>{" "}
               <small>{item.category}</small>
             </button>
           ))}

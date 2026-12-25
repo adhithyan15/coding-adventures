@@ -614,8 +614,8 @@ func TestProductionLanguageSourceInputRegistryExactlyMatchesNeutralRegistry(t *t
 	if got := hex.EncodeToString(digest.Sum(nil)); got != languageSourceInputRegistryDigest {
 		t.Fatalf("registry digest mismatch: got %s, want %s", got, languageSourceInputRegistryDigest)
 	}
-	if len(checked.Languages) != 23 {
-		t.Fatalf("expected 23 languages, got %d", len(checked.Languages))
+	if len(checked.Languages) != 24 {
+		t.Fatalf("expected 24 languages, got %d", len(checked.Languages))
 	}
 	seen := make(map[string]bool, len(checked.Languages))
 	for _, language := range checked.Languages {
@@ -885,7 +885,19 @@ func TestLanguageSourceInputRegistryGeneratorRoundTrip(t *testing.T) {
 	}
 
 	registry := cloneLanguageSourceInputRegistry(t)
-	registry.Languages[0].ScopedInputs[0].Reason += " reviewed A & B < C > D"
+	// The mutation needs a language that declares scoped inputs. Languages are
+	// ordered by name and not all of them have any (adj, the first, has none).
+	scopedIndex := -1
+	for index, language := range registry.Languages {
+		if len(language.ScopedInputs) > 0 {
+			scopedIndex = index
+			break
+		}
+	}
+	if scopedIndex < 0 {
+		t.Fatal("registry has no language with scoped inputs to mutate")
+	}
+	registry.Languages[scopedIndex].ScopedInputs[0].Reason += " reviewed A & B < C > D"
 	mutated, err := json.Marshal(registry)
 	if err != nil {
 		t.Fatal(err)
@@ -1835,5 +1847,26 @@ func TestHashDepsTransitive(t *testing.T) {
 	}
 	if hashC == hashC2 {
 		t.Fatal("changing transitive dep A should change C's deps hash")
+	}
+}
+
+// HASH_PACKAGE_FAILED regression: a Kiln plugin unit must hash, and be framed
+// under its real directory, although it is outside code/packages and
+// code/programs.
+func TestKilnPluginUnitHashes(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "code", "kiln", "plugins", "npm")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "npm.go"), []byte("package npm\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pkg := discovery.Package{Name: "go/kiln-plugins/npm", Path: root, Language: "go"}
+	if _, err := HashPackage(pkg); err != nil {
+		t.Fatalf("plugin unit did not hash: %v", err)
+	}
+	got, err := repositoryRelativePackagePath(pkg)
+	if err != nil || got != "code/kiln/plugins/npm" {
+		t.Fatalf("root = %q, %v", got, err)
 	}
 }

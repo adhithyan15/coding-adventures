@@ -43,6 +43,8 @@ import {
   gitEnv,
   resolveGit,
   runGit,
+  sharesDirWith,
+  walksOutside,
 } from "../src/gitexec.js";
 import { getChangedFiles } from "../src/gitdiff.js";
 import {
@@ -101,7 +103,7 @@ describe("arguments and environment", () => {
   it("sets the hardened environment", () => {
     // The same keys and values as the Python port's HARDENED_ENV.
     expect(HARDENED_ENV).toEqual({
-      GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_PAGER: "cat",
+      GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_PAGER: "cat", LC_ALL: "C",
       GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "", GIT_TERMINAL_PROMPT: "0",
       GIT_OPTIONAL_LOCKS: "0", GIT_NO_REPLACE_OBJECTS: "1",
       GIT_GRAFT_FILE: "/dev/null", GIT_TEST_COMMIT_GRAPH: "0",
@@ -302,7 +304,7 @@ describe("an environment built from nothing", () => {
         "GIT_ALLOW_PROTOCOL", "GIT_CEILING_DIRECTORIES", "GIT_CONFIG_GLOBAL",
         "GIT_CONFIG_NOSYSTEM", "GIT_GRAFT_FILE", "GIT_NO_LAZY_FETCH",
         "GIT_NO_REPLACE_OBJECTS", "GIT_OPTIONAL_LOCKS", "GIT_PAGER",
-        "GIT_TERMINAL_PROMPT", "GIT_TEST_COMMIT_GRAPH",
+        "GIT_TERMINAL_PROMPT", "GIT_TEST_COMMIT_GRAPH", "LC_ALL",
       ]);
       // And as a child process sees it (on this platform's rules, so a
       // Windows child keeps the SYSTEMROOT it needs to start).
@@ -553,7 +555,117 @@ describe("which git", () => {
     const linked = path.join(root, "linked");
     fs.mkdirSync(linked);
     fs.symlinkSync(systemGit(), path.join(linked, "git"));
-    expect(resolveGit(path.join(root, "repo"), linked, 0)).toBe(systemGit());
+    const repo = path.join(root, "repo");
+    fs.mkdirSync(repo);
+    expect(resolveGit(repo, linked, 0)).toBe(systemGit());
+  });
+
+  /**
+   * A repository (with `.git`) and an executable file called git outside it,
+   * under real paths, so each case below is refused by the check it names
+   * and not by a path that fails to resolve. uid 0 turns off the unrelated
+   * "a path this user controls" rule, which would refuse all of /tmp.
+   */
+  function layout(): { root: string; repo: string; outside: string; git: string } {
+    const root = fs.realpathSync.native(tempDir());
+    const repo = path.join(root, "repo");
+    fs.mkdirSync(path.join(repo, ".git"), { recursive: true });
+    const outside = path.join(root, "opt");
+    return { root, repo, outside, git: fakeGit(outside) };
+  }
+
+  function fakeGit(dir: string): string {
+    fs.mkdirSync(dir, { recursive: true });
+    const git = path.join(dir, "git");
+    fs.writeFileSync(git, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    return git;
+  }
+
+  posixOnly("refuses a git in the repository, or a symlink into it", () => {
+    const { root, repo, outside, git } = layout();
+    const planted = fakeGit(path.join(repo, "tools"));
+    const linked = path.join(root, "linked");
+    fs.mkdirSync(linked);
+    fs.symlinkSync(planted, path.join(linked, "git"));
+    expect(resolveGit(repo, path.join(repo, "tools"), 0)).toBeUndefined();
+    expect(resolveGit(repo, linked, 0)).toBeUndefined();
+    expect(resolveGit(repo, outside, 0), "control").toBe(git);
+  });
+
+  posixOnly("refuses a chain that passes through the repository and ends outside it", () => {
+    // bin/git -> repo/tools/git -> opt/git: where it ends is fine, but the
+    // repository chose it.
+    const { root, repo, outside, git } = layout();
+    fs.mkdirSync(path.join(repo, "tools"));
+    fs.symlinkSync(git, path.join(repo, "tools", "git"));
+    const bin = path.join(root, "bin");
+    fs.mkdirSync(bin);
+    fs.symlinkSync(path.join(repo, "tools", "git"), path.join(bin, "git"));
+    expect(fs.realpathSync.native(path.join(bin, "git")), "the chain ends outside").toBe(git);
+    expect(resolveGit(repo, bin, 0)).toBeUndefined();
+    // A refused candidate does not hide a good one later on PATH.
+    expect(resolveGit(repo, [bin, outside].join(path.delimiter), 0)).toBe(git);
+  });
+
+  posixOnly("refuses a directory the repository redirects under an outside alias", () => {
+    // /x/link -> repo, PATH /x/link/out, repo/out -> opt.
+    const { root, repo, outside, git } = layout();
+    fs.symlinkSync(outside, path.join(repo, "out"));
+    fs.symlinkSync(repo, path.join(root, "link"));
+    fs.symlinkSync(path.join(root, "link"), path.join(root, "link2"));
+    for (const alias of ["link", "link2"]) {
+      expect(resolveGit(repo, path.join(root, alias, "out"), 0), alias).toBeUndefined();
+    }
+    // A relative symlink and a ".." are followed as the kernel follows them.
+    fs.symlinkSync("repo/out", path.join(root, "relative"));
+    expect(resolveGit(repo, path.join(root, "relative"), 0)).toBeUndefined();
+    expect(resolveGit(repo, `${root}/repo/out/../opt`, 0)).toBeUndefined();
+    expect(resolveGit(repo, `${root}/bin/../opt`, 0), "a missing name before ..").toBeUndefined();
+    fs.mkdirSync(path.join(root, "bin"));
+    expect(resolveGit(repo, `${root}/bin/../opt`, 0), "control").toBe(git);
+    // Given through the alias, the repository itself is still the root.
+    expect(resolveGit(path.join(root, "link"), path.join(repo, "out"), 0)).toBeUndefined();
+  });
+
+  it("refuses when the repository cannot be resolved", () => {
+    const root = fs.realpathSync.native(tempDir());
+    const tools = path.join(root, "tools");
+    fakeGit(tools);
+    fs.writeFileSync(path.join(tools, "git.exe"), "");
+    expect(resolveGit(path.join(root, "missing"), tools, 0)).toBeUndefined();
+    fs.mkdirSync(path.join(root, "missing"));
+    expect(resolveGit(path.join(root, "missing"), tools, 0), "control").toBeDefined();
+  });
+
+  posixOnly("compares whole components: repo-other is not inside repo", () => {
+    const { root, repo } = layout();
+    const sibling = fakeGit(path.join(root, "repo-other"));
+    expect(resolveGit(repo, path.dirname(sibling), 0)).toBe(sibling);
+  });
+
+  it("knows the root by identity, and counts an unreadable path as inside", () => {
+    const root = fs.realpathSync.native(tempDir());
+    const repo = path.join(root, "repo");
+    fs.mkdirSync(path.join(repo, "tools"), { recursive: true });
+    fs.mkdirSync(path.join(root, "repo-other"));
+    expect(sharesDirWith(path.join(repo, "tools"), repo)).toBe(true);
+    expect(sharesDirWith(repo, repo)).toBe(true);
+    expect(sharesDirWith(path.join(root, "repo-other"), repo)).toBe(false);
+    expect(sharesDirWith(path.join(root, "missing"), repo)).toBe(true);
+    expect(sharesDirWith(repo, path.join(root, "missing"))).toBe(true);
+  });
+
+  posixOnly("walks hop by hop and refuses what it cannot follow", () => {
+    const root = fs.realpathSync.native(tempDir());
+    const outside = () => false;
+    expect(walksOutside(path.join(root, "missing", "git"), outside)).toBe(false);
+    fs.symlinkSync("loop", path.join(root, "loop"));
+    expect(walksOutside(path.join(root, "loop"), outside)).toBe(false);
+    const git = fakeGit(path.join(root, "a"));
+    fs.symlinkSync("./a/../a/git", path.join(root, "hop"));
+    expect(walksOutside(path.join(root, "hop"), outside)).toBe(true);
+    // The file reached is checked too, not only the directories.
+    expect(walksOutside(git, (at) => at === git)).toBe(false);
   });
 
   (process.platform === "win32" ? it : it.skip)("looks for git.exe on Windows", () => {
@@ -561,6 +673,7 @@ describe("which git", () => {
     const tools = path.join(root, "tools");
     fs.mkdirSync(tools);
     fs.writeFileSync(path.join(tools, "git"), "");
+    fs.mkdirSync(path.join(root, "repo"));
     expect(resolveGit(path.join(root, "repo"), tools)).toBeUndefined();
     fs.writeFileSync(path.join(tools, "git.exe"), "");
     // Production answers the native (long-name) spelling, so compare against it

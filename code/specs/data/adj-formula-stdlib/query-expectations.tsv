@@ -1,0 +1,421 @@
+# Pinned answers of every *.query.adj under this directory: file, query, outcome.
+# Checked by adj-lang-cli/tests/stdlib_query_examples_e2e.rs.
+arithmetic/arithmetic.query.adj	derived difference	2/1 scalar
+arithmetic/arithmetic.query.adj	derived product	42/1 scalar
+arithmetic/arithmetic.query.adj	derived quotient	4/1 scalar
+arithmetic/arithmetic.query.adj	derived sum	12/1 scalar
+arithmetic/average.query.adj	derived mean_two	5/1 scalar
+arithmetic/fraction.query.adj	derived fraction_of	3/1 scalar
+arithmetic/percent-of.query.adj	derived percent_of	10/1 scalar
+arithmetic/percent.query.adj	derived percent	75/1 scalar
+arithmetic/percent.query.adj	derived percent_change	25/1 scalar
+arithmetic/powers.query.adj	derived square	25/1 scalar
+arithmetic/proportion-zero-first.query.adj	formula fourth_proportional	abstain precondition_failed {"actual":0,"index":0,"parameter":"first_term","predicate":"nonzero"}
+arithmetic/proportion-zero-second.query.adj	formula fourth_proportional	abstain precondition_failed {"actual":0,"index":1,"parameter":"second_term","predicate":"nonzero"}
+arithmetic/proportion-zero-third.query.adj	formula fourth_proportional	abstain precondition_failed {"actual":0,"index":2,"parameter":"third_term","predicate":"nonzero"}
+arithmetic/proportion.query.adj	derived checked_third_term	4/1 scalar
+arithmetic/proportion.query.adj	derived fourth_proportional	6/1 scalar
+arithmetic/ratio.query.adj	derived ratio	3/4 scalar
+arithmetic/simple-interest.query.adj	derived simple_interest	100/1 scalar
+arithmetic/speed.query.adj	derived average_speed	50/1 scalar
+cardinality.query.adj	derived total_cardinality	8/1 scalar
+chemistry/boyles-law.query.adj	derived final_pressure	3/1 scalar
+chemistry/boyles-law.query.adj	derived final_volume	4/1 scalar
+chemistry/boyles-law.query.adj	derived initial_pressure	6/1 scalar
+chemistry/boyles-law.query.adj	derived initial_volume	2/1 scalar
+chemistry/charles-law.query.adj	derived final_temperature	6/1 scalar
+chemistry/charles-law.query.adj	derived final_volume	3/1 scalar
+chemistry/charles-law.query.adj	derived initial_temperature	4/1 scalar
+chemistry/charles-law.query.adj	derived initial_volume	2/1 scalar
+chemistry/combined-gas-law.query.adj	derived final_pressure	4/1 scalar
+chemistry/combined-gas-law.query.adj	derived final_temperature	12/1 scalar
+chemistry/combined-gas-law.query.adj	derived final_volume	3/1 scalar
+chemistry/combined-gas-law.query.adj	derived initial_pressure	2/1 scalar
+chemistry/combined-gas-law.query.adj	derived initial_temperature	6/1 scalar
+chemistry/combined-gas-law.query.adj	derived initial_volume	3/1 scalar
+chemistry/dilution.query.adj	derived final_concentration	2/1 scalar
+chemistry/dilution.query.adj	derived final_volume	6/1 scalar
+chemistry/dilution.query.adj	derived initial_concentration	4/1 scalar
+chemistry/dilution.query.adj	derived initial_volume	3/1 scalar
+chemistry/gay-lussac-law.query.adj	derived final_pressure	3/1 scalar
+chemistry/gay-lussac-law.query.adj	derived final_temperature	6/1 scalar
+chemistry/gay-lussac-law.query.adj	derived initial_pressure	2/1 scalar
+chemistry/gay-lussac-law.query.adj	derived initial_temperature	4/1 scalar
+chemistry/ideal-gas-law.query.adj	derived pressure	3244422091581/32020000 scalar
+chemistry/ideal-gas-law.query.adj	derived volume_from_pressure	1081474030527/48250000000000 scalar
+chemistry/molarity.query.adj	derived molarity	3/1 scalar
+chemistry/molarity.query.adj	derived moles	6/1 scalar
+chemistry/molarity.query.adj	derived volume	2/1 scalar
+clinical/absolute-neutrophil-count.query.adj	derived anc	2500/1 scalar
+clinical/absolute-neutrophil-count.query.adj	derived wbc	5000/1 scalar
+clinical/adjusted-body-weight.query.adj	derived actual_body_weight	100/1 scalar
+clinical/adjusted-body-weight.query.adj	derived adjusted_body_weight	82/1 scalar
+clinical/alveolar-arterial-gradient.query.adj	derived aa_gradient	10/1 scalar
+clinical/alveolar-arterial-gradient.query.adj	derived alveolar_partial_pressure_o2	100/1 scalar
+clinical/alveolar-arterial-gradient.query.adj	derived arterial_partial_pressure_o2	90/1 scalar
+clinical/alveolar-gas-equation.query.adj	derived alveolar_po2	663/1 scalar
+clinical/alveolar-gas-equation.query.adj	derived paco2	40/1 scalar
+clinical/alveolar-ventilation.query.adj	derived alveolar_ventilation	4200/1 scalar
+clinical/alveolar-ventilation.query.adj	derived dead_space	150/1 scalar
+clinical/alveolar-ventilation.query.adj	derived respiratory_rate	12/1 scalar
+clinical/alveolar-ventilation.query.adj	derived tidal_volume	500/1 scalar
+clinical/anion-gap.query.adj	derived anion_gap	20/1 scalar
+clinical/anion-gap.query.adj	derived bicarbonate	25/1 scalar
+clinical/anion-gap.query.adj	derived sodium	140/1 scalar
+clinical/apgar-score.query.adj	derived activity	1/1 scalar
+clinical/apgar-score.query.adj	derived apgar_score	8/1 scalar
+clinical/apri.query.adj	derived apri	2/1 scalar
+clinical/apri.query.adj	derived ast	80/1 scalar
+clinical/arm-span-height.query.adj	derived arm_span	159/1 scalar
+clinical/arm-span-height.query.adj	derived estimated_height	150/1 scalar
+clinical/bmi.query.adj	derived bmi	160/7 scalar
+clinical/bmi.query.adj	derived body_mass_from_bmi	70/1 scalar
+clinical/bmi_category.query.adj	decision	determinate obese
+clinical/bmi_category.query.adj	derived bmi	10000/289 scalar
+clinical/bmi_category.query.adj	ranked obese	posterior 0.999991
+clinical/calcium-phosphate-product.query.adj	derived calcium_phosphate_product	36/1 scalar
+clinical/calcium-phosphate-product.query.adj	derived serum_calcium	9/1 scalar
+clinical/cardiac-index.query.adj	derived body_surface_area	2/1 scalar
+clinical/cardiac-index.query.adj	derived cardiac_index	3/1 scalar
+clinical/cardiac-index.query.adj	derived cardiac_output	6/1 scalar
+clinical/cardiac-output.query.adj	derived cardiac_output	5250/1 scalar
+clinical/cardiac-output.query.adj	derived heart_rate	75/1 scalar
+clinical/cardiac-output.query.adj	derived stroke_volume	70/1 scalar
+clinical/cerebral-perfusion-pressure.query.adj	derived cerebral_perfusion_pressure	80/1 scalar
+clinical/cerebral-perfusion-pressure.query.adj	derived intracranial_pressure	10/1 scalar
+clinical/cerebral-perfusion-pressure.query.adj	derived mean_arterial_pressure	90/1 scalar
+clinical/coronary-perfusion-pressure.query.adj	derived aortic_diastolic_pressure	80/1 scalar
+clinical/coronary-perfusion-pressure.query.adj	derived coronary_perfusion_pressure	68/1 scalar
+clinical/coronary-perfusion-pressure.query.adj	derived left_ventricular_end_diastolic_pressure	12/1 scalar
+clinical/corrected-calcium.query.adj	derived corrected_calcium	48/5 scalar
+clinical/corrected-calcium.query.adj	derived measured_calcium	8/1 scalar
+clinical/corrected-phenytoin.query.adj	derived corrected_phenytoin	10/1 scalar
+clinical/corrected-phenytoin.query.adj	derived obtained_phenytoin	13/2 scalar
+clinical/corrected-reticulocyte-count.query.adj	derived corrected_reticulocyte_count	2/1 scalar
+clinical/corrected-reticulocyte-count.query.adj	derived reticulocyte_percent	4/1 scalar
+clinical/corrected-sodium.query.adj	derived corrected_sodium	134/1 scalar
+clinical/corrected-sodium.query.adj	derived measured_sodium	126/1 scalar
+clinical/delta-ratio.query.adj	derived anion_gap	30/1 scalar
+clinical/delta-ratio.query.adj	derived delta_ratio	9/5 scalar
+clinical/driving-pressure.query.adj	derived driving_pressure	20/1 scalar
+clinical/driving-pressure.query.adj	derived plateau_pressure	30/1 scalar
+clinical/drug-clearance.query.adj	derived clearance	20/1 scalar
+clinical/drug-clearance.query.adj	derived rate_of_drug_removal	100/1 scalar
+clinical/ejection-fraction.query.adj	derived ejection_fraction	1/2 scalar
+clinical/ejection-fraction.query.adj	derived end_diastolic_volume	6/1 scalar
+clinical/ejection-fraction.query.adj	derived stroke_volume	3/1 scalar
+clinical/elimination-half-life.query.adj	derived half_life	2/1 scalar
+clinical/elimination-half-life.query.adj	derived volume_of_distribution	2000/1 scalar
+clinical/expected-aa-gradient.query.adj	derived expected_aa_gradient	15/1 scalar
+clinical/expected-aa-gradient.query.adj	derived patient_age	50/1 scalar
+clinical/fick-principle.query.adj	derived cardiac_output	5/1 scalar
+clinical/fick-principle.query.adj	derived oxygen_consumption	250/1 scalar
+clinical/fick-principle.query.adj	derived venous_oxygen_content	150/1 scalar
+clinical/filtration-fraction.query.adj	derived filtration_fraction	1/5 scalar
+clinical/filtration-fraction.query.adj	derived glomerular_filtration_rate	120/1 scalar
+clinical/filtration-fraction.query.adj	derived renal_plasma_flow	600/1 scalar
+clinical/fractional-excretion-of-calcium.query.adj	derived fractional_excretion_calcium	1/64 scalar
+clinical/fractional-excretion-of-calcium.query.adj	derived serum_calcium	8/1 scalar
+clinical/fractional-excretion-of-magnesium.query.adj	derived fractional_excretion_magnesium	10/1 scalar
+clinical/fractional-excretion-of-magnesium.query.adj	derived urinary_magnesium	7/1 scalar
+clinical/fractional-excretion-of-phosphate.query.adj	derived fep	15/1 scalar
+clinical/fractional-excretion-of-phosphate.query.adj	derived urine_phosphate	30/1 scalar
+clinical/fractional-excretion-of-potassium.query.adj	derived fek	10/1 scalar
+clinical/fractional-excretion-of-potassium.query.adj	derived urine_k	60/1 scalar
+clinical/fractional-excretion-of-sodium.query.adj	derived fractional_excretion_sodium	4/5 scalar
+clinical/fractional-excretion-of-sodium.query.adj	derived urinary_sodium	20/1 scalar
+clinical/fractional-excretion-of-urea.query.adj	derived fractional_excretion_of_urea	20/1 scalar
+clinical/fractional-excretion-of-urea.query.adj	derived urine_urea	300/1 scalar
+clinical/fractional-shortening.query.adj	derived fractional_shortening	36/1 scalar
+clinical/fractional-shortening.query.adj	derived lvids	32/1 scalar
+clinical/free-water-deficit.query.adj	derived free_water_deficit	21/5 scalar
+clinical/free-water-deficit.query.adj	derived total_body_water	42/1 scalar
+clinical/functional-residual-capacity.query.adj	derived expiratory_reserve_volume	4/1 scalar
+clinical/functional-residual-capacity.query.adj	derived functional_residual_capacity	6/1 scalar
+clinical/functional-residual-capacity.query.adj	derived residual_volume	2/1 scalar
+clinical/glasgow-coma-scale.query.adj	derived eye_response	4/1 scalar
+clinical/glasgow-coma-scale.query.adj	derived glasgow_coma_scale	15/1 scalar
+clinical/glasgow-coma-scale.query.adj	derived motor_response	6/1 scalar
+clinical/glasgow-coma-scale.query.adj	derived verbal_response	5/1 scalar
+clinical/glomerular-filtration-rate.query.adj	derived filtration_coefficient	14/1 scalar
+clinical/glomerular-filtration-rate.query.adj	derived glomerular_filtration_rate	182/1 scalar
+clinical/homa-ir.query.adj	derived fasting_insulin	9/1 scalar
+clinical/homa-ir.query.adj	derived homa_ir	2/1 scalar
+clinical/ideal-body-weight.query.adj	derived height	70/1 scalar
+clinical/ideal-body-weight.query.adj	derived ideal_body_weight_female	137/2 scalar
+clinical/ideal-body-weight.query.adj	derived ideal_body_weight_male	73/1 scalar
+clinical/inspiratory-capacity.query.adj	derived functional_residual_capacity	2/1 scalar
+clinical/inspiratory-capacity.query.adj	derived inspiratory_capacity	4/1 scalar
+clinical/inspiratory-capacity.query.adj	derived total_lung_capacity	6/1 scalar
+clinical/iv-drip-rate.query.adj	derived drops_per_minute	150/1 scalar
+clinical/iv-drip-rate.query.adj	derived total_iv_volume	1000/1 scalar
+clinical/ldl-cholesterol-friedewald.query.adj	derived hdl_cholesterol	50/1 scalar
+clinical/ldl-cholesterol-friedewald.query.adj	derived ldl_cholesterol	120/1 scalar
+clinical/ldl-cholesterol-friedewald.query.adj	derived total_cholesterol	200/1 scalar
+clinical/ldl-cholesterol-friedewald.query.adj	derived triglycerides	150/1 scalar
+clinical/loading-dose.query.adj	derived desired_plasma_concentration	5/1 scalar
+clinical/loading-dose.query.adj	derived loading_dose	200/1 scalar
+clinical/maddrey-discriminant-function.query.adj	derived discriminant_function	54/1 scalar
+clinical/maddrey-discriminant-function.query.adj	derived pt	25/1 scalar
+clinical/maintenance-dose.query.adj	derived md	400/1 scalar
+clinical/maintenance-dose.query.adj	derived ssc	10/1 scalar
+clinical/mean-arterial-pressure.query.adj	derived diastolic_pressure	80/1 scalar
+clinical/mean-arterial-pressure.query.adj	derived mean_arterial_pressure	90/1 scalar
+clinical/mean-arterial-pressure.query.adj	derived systolic_pressure	110/1 scalar
+clinical/mentzer-index.query.adj	derived mean_corpuscular_volume	80/1 scalar
+clinical/mentzer-index.query.adj	derived mentzer_index	20/1 scalar
+clinical/metabolic-alkalosis-compensation.query.adj	derived expected_paco2	52/1 scalar
+clinical/metabolic-alkalosis-compensation.query.adj	derived serum_bicarbonate	44/1 scalar
+clinical/mid-parental-height.query.adj	derived father_height	180/1 scalar
+clinical/mid-parental-height.query.adj	derived mid_parental_height	179/1 scalar
+clinical/minute-ventilation.query.adj	derived minute_volume	6000/1 scalar
+clinical/minute-ventilation.query.adj	derived respiratory_frequency	12/1 scalar
+clinical/minute-ventilation.query.adj	derived tidal_volume	500/1 scalar
+clinical/modified-brooke-formula.query.adj	derived total_fluid	4800/1 scalar
+clinical/modified-brooke-formula.query.adj	derived weight	80/1 scalar
+clinical/nitrogen-balance.query.adj	derived nitrogen_balance	4/1 scalar
+clinical/nitrogen-balance.query.adj	derived protein_intake	125/1 scalar
+clinical/non-hdl-cholesterol.query.adj	derived hdl_cholesterol	40/1 scalar
+clinical/non-hdl-cholesterol.query.adj	derived non_hdl_cholesterol	150/1 scalar
+clinical/non-hdl-cholesterol.query.adj	derived total_cholesterol	190/1 scalar
+clinical/osmolar-gap.query.adj	derived measured_osmolality	290/1 scalar
+clinical/osmolar-gap.query.adj	derived osmol_gap	10/1 scalar
+clinical/oxygen-delivery.query.adj	derived cardiac_output	5/1 scalar
+clinical/oxygen-delivery.query.adj	derived do2	1000/1 scalar
+clinical/oxygenation-index.query.adj	derived oxygen_index	10/1 scalar
+clinical/oxygenation-index.query.adj	derived pao2	50/1 scalar
+clinical/pack-year.query.adj	derived pack_years	30/1 scalar
+clinical/pack-year.query.adj	derived packs_per_day	2/1 scalar
+clinical/parkland-formula.query.adj	derived total_fluid	9600/1 scalar
+clinical/parkland-formula.query.adj	derived weight	80/1 scalar
+clinical/pf-ratio.query.adj	derived arterial_oxygen_partial_pressure	200/1 scalar
+clinical/pf-ratio.query.adj	derived pf_ratio	400/1 scalar
+clinical/physiologic-dead-space.query.adj	derived dead_space_volume	250/1 scalar
+clinical/physiologic-dead-space.query.adj	derived tidal_volume	500/1 scalar
+clinical/pulse-pressure.query.adj	derived diastolic_pressure	80/1 scalar
+clinical/pulse-pressure.query.adj	derived pulse_pressure	40/1 scalar
+clinical/pulse-pressure.query.adj	derived systolic_pressure	120/1 scalar
+clinical/rate-pressure-product.query.adj	derived heart_rate	80/1 scalar
+clinical/rate-pressure-product.query.adj	derived rate_pressure_product	9600/1 scalar
+clinical/renal-clearance.query.adj	derived renal_clearance	60/1 scalar
+clinical/renal-clearance.query.adj	derived urine_concentration	90/1 scalar
+clinical/respiratory-quotient.query.adj	derived o2_consumption	400/1 scalar
+clinical/respiratory-quotient.query.adj	derived respiratory_quotient	3/4 scalar
+clinical/reticulocyte-production-index.query.adj	derived reticulocyte_percent	6/1 scalar
+clinical/reticulocyte-production-index.query.adj	derived reticulocyte_production_index	2/1 scalar
+clinical/serum-ascites-albumin-gradient.query.adj	derived saag	3/1 scalar
+clinical/serum-ascites-albumin-gradient.query.adj	derived serum_albumin	4/1 scalar
+clinical/serum-osmolality.query.adj	derived serum_osmolality	2937/10 scalar
+clinical/serum-osmolality.query.adj	derived sodium	145/1 scalar
+clinical/shock-index.query.adj	derived heart_rate	140/1 scalar
+clinical/shock-index.query.adj	derived shock_index	2/1 scalar
+clinical/sodium-deficit.query.adj	derived sodium_deficit	840/1 scalar
+clinical/sodium-deficit.query.adj	derived total_body_water	42/1 scalar
+clinical/static-compliance.query.adj	derived static_compliance	50/1 scalar
+clinical/static-compliance.query.adj	derived tidal_volume	500/1 scalar
+clinical/stool-osmotic-gap.query.adj	derived stool_osmotic_gap	190/1 scalar
+clinical/stool-osmotic-gap.query.adj	derived stool_sodium	30/1 scalar
+clinical/stroke-volume.query.adj	derived end_diastolic_volume	120/1 scalar
+clinical/stroke-volume.query.adj	derived end_systolic_volume	50/1 scalar
+clinical/stroke-volume.query.adj	derived stroke_volume	70/1 scalar
+clinical/systemic-vascular-resistance.query.adj	derived cardiac_output	5/1 scalar
+clinical/systemic-vascular-resistance.query.adj	derived systemic_vascular_resistance	1280/1 scalar
+clinical/total-lung-capacity-volumes.query.adj	derived expiratory_reserve_volume	3/1 scalar
+clinical/total-lung-capacity-volumes.query.adj	derived inspiratory_reserve_volume	4/1 scalar
+clinical/total-lung-capacity-volumes.query.adj	derived residual_volume	2/1 scalar
+clinical/total-lung-capacity-volumes.query.adj	derived tidal_volume	5/1 scalar
+clinical/total-lung-capacity-volumes.query.adj	derived total_lung_capacity	14/1 scalar
+clinical/total-lung-capacity.query.adj	derived residual_volume	2/1 scalar
+clinical/total-lung-capacity.query.adj	derived total_lung_capacity	6/1 scalar
+clinical/total-lung-capacity.query.adj	derived vital_capacity	4/1 scalar
+clinical/transferrin-saturation.query.adj	derived serum_iron	100/1 scalar
+clinical/transferrin-saturation.query.adj	derived transferrin_saturation	709/20 scalar
+clinical/transtubular-potassium-gradient.query.adj	derived transtubular_potassium_gradient	9/2 scalar
+clinical/transtubular-potassium-gradient.query.adj	derived urine_potassium	63/1 scalar
+clinical/urine-anion-gap.query.adj	derived urine_anion_gap	10/1 scalar
+clinical/urine-anion-gap.query.adj	derived urine_chloride	60/1 scalar
+clinical/vital-capacity.query.adj	derived tidal_volume	1/1 scalar
+clinical/vital-capacity.query.adj	derived vital_capacity	6/1 scalar
+clinical/volume-of-distribution.query.adj	derived amount_of_drug_in_body	200/1 scalar
+clinical/volume-of-distribution.query.adj	derived volume_of_distribution	40/1 scalar
+clinical/winters-formula.query.adj	derived expected_paco2	23/1 scalar
+clinical/winters-formula.query.adj	derived hco3	10/1 scalar
+cockcroft_gault.query.adj	derived cockcroft_gault	80/1 scalar
+mathematics/comparison.query.adj	derived greater_than	1/1 scalar
+mathematics/data-displays.query.adj	derived range_three	7/1 scalar
+mathematics/data-displays.query.adj	derived range_two	6/1 scalar
+mathematics/geometry-formulas-solve-perimeter.query.adj	derived width_from_rectangle_perimeter	6/1 scalar
+mathematics/geometry-formulas-solve.query.adj	derived height_from_triangle_area	3/1 scalar
+mathematics/geometry-formulas-solve.query.adj	derived side_from_square_perimeter	5/1 scalar
+mathematics/geometry-formulas-solve.query.adj	derived width_from_rectangle_area	6/1 scalar
+mathematics/geometry-formulas.query.adj	derived rectangle_area	12/1 scalar
+mathematics/geometry-formulas.query.adj	derived rectangle_perimeter	14/1 scalar
+mathematics/geometry-formulas.query.adj	derived square_area	25/1 scalar
+mathematics/geometry-formulas.query.adj	derived square_perimeter	20/1 scalar
+mathematics/geometry-formulas.query.adj	derived triangle_area	15/1 scalar
+mathematics/volume-formulas.query.adj	derived cube_volume	27/1 scalar
+mathematics/volume-formulas.query.adj	derived rectangular_prism_volume	24/1 scalar
+metrology/temperature-body.query.adj	derived fahrenheit	493/5 scalar
+metrology/temperature.query.adj	derived celsius	0/1 scalar
+metrology/temperature.query.adj	derived fahrenheit	212/1 scalar
+metrology/temperature.query.adj	derived kelvin	5463/20 scalar
+number-sequence.query.adj	derived next	6/1 scalar
+number-sequence.query.adj	derived previous	4/1 scalar
+operation-properties.query.adj	derived addition_is_associative	1/1 scalar
+operation-properties.query.adj	derived addition_is_commutative	1/1 scalar
+operation-properties.query.adj	derived subtraction_is_commutative	0/1 scalar
+physics/density.query.adj	derived density	20/1 scalar
+physics/density.query.adj	derived mass	60/1 scalar
+physics/density.query.adj	derived volume_from_density	3/1 scalar
+physics/electric-charge.query.adj	derived charge	6/1 scalar
+physics/electric-charge.query.adj	derived current	3/1 scalar
+physics/electric-charge.query.adj	derived time	2/1 scalar
+physics/electricity.query.adj	derived current_from_voltage	2/1 scalar
+physics/electricity.query.adj	derived power	12/1 scalar
+physics/electricity.query.adj	derived resistance_from_ohms_law	3/1 scalar
+physics/electricity.query.adj	derived voltage	6/1 scalar
+physics/energy-work.query.adj	derived distance_from_work	3/1 scalar
+physics/energy-work.query.adj	derived force_from_work	10/1 scalar
+physics/energy-work.query.adj	derived kinetic_energy	9/1 scalar
+physics/energy-work.query.adj	derived mass_from_kinetic_energy	2/1 scalar
+physics/energy-work.query.adj	derived work	30/1 scalar
+physics/frequency-period.query.adj	derived frequency	1/4 scalar
+physics/frequency-period.query.adj	derived period	2/1 scalar
+physics/gravitation.query.adj	derived gravitational_force	5904906073000000000000000/29791 scalar
+physics/gravitation.query.adj	derived mass_one_from_force	3/1 scalar
+physics/hookes-law.query.adj	derived displacement	2/1 scalar
+physics/hookes-law.query.adj	derived spring_constant	3/1 scalar
+physics/hookes-law.query.adj	derived spring_force	6/1 scalar
+physics/kinematics.query.adj	derived acceleration_from_final_velocity	5/1 scalar
+physics/kinematics.query.adj	derived final_velocity	11/1 scalar
+physics/kinematics.query.adj	derived momentum	20/1 scalar
+physics/kinematics.query.adj	derived time_from_final_velocity	15/2 scalar
+physics/mechanics-laws.query.adj	derived acceleration_from_force	3/1 scalar
+physics/mechanics-laws.query.adj	derived force	6/1 scalar
+physics/mechanics-laws.query.adj	derived mass_from_force	4/1 scalar
+physics/mechanics-laws.query.adj	derived voltage	20/1 scalar
+physics/momentum.query.adj	derived mass	2/1 scalar
+physics/momentum.query.adj	derived momentum	10/1 scalar
+physics/momentum.query.adj	derived velocity	5/1 scalar
+physics/power.query.adj	derived power	3/1 scalar
+physics/power.query.adj	derived time	2/1 scalar
+physics/power.query.adj	derived work	6/1 scalar
+physics/pressure.query.adj	derived area_from_pressure	2/1 scalar
+physics/pressure.query.adj	derived force	50/1 scalar
+physics/pressure.query.adj	derived pressure	25/1 scalar
+physics/wave-speed.query.adj	derived frequency	2/1 scalar
+physics/wave-speed.query.adj	derived wave_speed	6/1 scalar
+physics/wave-speed.query.adj	derived wavelength	3/1 scalar
+place-value.query.adj	derived ones_digit	7 scalar
+place-value.query.adj	derived tens_and_ones_to_number	47/1 scalar
+place-value.query.adj	derived tens_digit	4/1 scalar
+reference/absorbed-dose-conversions.query.adj	absorbed_dose_to_gray(rad, gy)	{"gy":"0.01"}
+reference/absorbed-dose-conversions.query.adj	absorbed_dose_to_gray(rep, gy)	abstain no_grounded_support
+reference/acceleration-conversions.query.adj	acceleration_to_metres_per_second_squared(foot_per_second_squared, a)	{"a":"0.3048"}
+reference/acceleration-conversions.query.adj	acceleration_to_metres_per_second_squared(free_fall_standard, a)	{"a":"9.80665"}
+reference/acceleration-conversions.query.adj	acceleration_to_metres_per_second_squared(gal, a)	{"a":"0.01"}
+reference/acceleration-conversions.query.adj	acceleration_to_metres_per_second_squared(metre_per_second_squared, a)	abstain no_grounded_support
+reference/area-conversions.query.adj	area_to_square_metres(acre, SqMetres)	{"SqMetres":"4046.8564224"}
+reference/area-conversions.query.adj	area_to_square_metres(hectare, SqMetres)	abstain no_grounded_support
+reference/area-conversions.query.adj	area_to_square_metres(square_mile, SqMetres)	{"SqMetres":"2589988.110336"}
+reference/area-conversions.query.adj	area_to_square_metres(square_rod, SqMetres)	{"SqMetres":"25.29285264"}
+reference/density-of-heat-conversions.query.adj	density_of_heat_to_joule_per_square_metre(calorie_th_per_square_centimetre, v)	{"v":"41840"}
+reference/density-of-heat-conversions.query.adj	density_of_heat_to_joule_per_square_metre(langley, v)	{"v":"41840"}
+reference/density-of-heat-conversions.query.adj	density_of_heat_to_joule_per_square_metre(pound, v)	abstain no_grounded_support
+reference/dose-equivalent-conversions.query.adj	dose_equivalent_to_sievert(rad, sv)	abstain no_grounded_support
+reference/dose-equivalent-conversions.query.adj	dose_equivalent_to_sievert(rem, sv)	{"sv":"0.01"}
+reference/dynamic-viscosity-conversions.query.adj	dynamic_viscosity_to_pascal_seconds(centipoise, v)	{"v":"0.001"}
+reference/dynamic-viscosity-conversions.query.adj	dynamic_viscosity_to_pascal_seconds(poise, v)	{"v":"0.1"}
+reference/dynamic-viscosity-conversions.query.adj	dynamic_viscosity_to_pascal_seconds(pound_force_second_per_square_foot, v)	abstain no_grounded_support
+reference/electric-capacitance-conversions.query.adj	electric_capacitance_to_farad(abfarad, v)	{"v":"1000000000"}
+reference/electric-capacitance-conversions.query.adj	electric_capacitance_to_farad(abhenry, v)	abstain no_grounded_support
+reference/electric-charge-conversions.query.adj	electric_charge_to_coulomb(abampere, v)	abstain no_grounded_support
+reference/electric-charge-conversions.query.adj	electric_charge_to_coulomb(abcoulomb, v)	{"v":"10"}
+reference/electric-conductance-conversions.query.adj	electric_conductance_to_siemens(abmho, v)	{"v":"1000000000"}
+reference/electric-conductance-conversions.query.adj	electric_conductance_to_siemens(abohm, v)	abstain no_grounded_support
+reference/electric-current-conversions.query.adj	electric_current_to_ampere(abampere, v)	{"v":"10"}
+reference/electric-current-conversions.query.adj	electric_current_to_ampere(abcoulomb, v)	abstain no_grounded_support
+reference/electric-inductance-conversions.query.adj	electric_inductance_to_henry(abfarad, v)	abstain no_grounded_support
+reference/electric-inductance-conversions.query.adj	electric_inductance_to_henry(abhenry, v)	{"v":"0.000000001"}
+reference/electric-potential-conversions.query.adj	electric_potential_to_volt(abohm, v)	abstain no_grounded_support
+reference/electric-potential-conversions.query.adj	electric_potential_to_volt(abvolt, v)	{"v":"0.00000001"}
+reference/electric-resistance-conversions.query.adj	electric_resistance_to_ohm(abohm, v)	{"v":"0.000000001"}
+reference/electric-resistance-conversions.query.adj	electric_resistance_to_ohm(abvolt, v)	abstain no_grounded_support
+reference/energy-conversions.query.adj	energy_to_joules(btu, J)	abstain no_grounded_support
+reference/energy-conversions.query.adj	energy_to_joules(calorie_th, J)	{"J":"4.184"}
+reference/energy-conversions.query.adj	energy_to_joules(erg, J)	{"J":"0.0000001"}
+reference/energy-conversions.query.adj	energy_to_joules(kilowatt_hour, J)	{"J":"3600000"}
+reference/exposure-conversions.query.adj	exposure_to_coulomb_per_kilogram(rad, ckg)	abstain no_grounded_support
+reference/exposure-conversions.query.adj	exposure_to_coulomb_per_kilogram(roentgen, ckg)	{"ckg":"0.000258"}
+reference/force-conversions.query.adj	force_to_newtons(dyne, n)	{"n":"0.00001"}
+reference/force-conversions.query.adj	force_to_newtons(kilogram_force, n)	{"n":"9.80665"}
+reference/force-conversions.query.adj	force_to_newtons(kilopond, n)	{"n":"9.80665"}
+reference/force-conversions.query.adj	force_to_newtons(pound_force, n)	abstain no_grounded_support
+reference/heat-flux-density-conversions.query.adj	heat_flux_density_to_watt_per_square_metre(calorie_th_per_square_centimetre_second, v)	{"v":"41840"}
+reference/heat-flux-density-conversions.query.adj	heat_flux_density_to_watt_per_square_metre(pound, v)	abstain no_grounded_support
+reference/illuminance-conversions.query.adj	illuminance_to_lux(footcandle, v)	abstain no_grounded_support
+reference/illuminance-conversions.query.adj	illuminance_to_lux(phot, v)	{"v":"10000"}
+reference/kinematic-viscosity-conversions.query.adj	kinematic_viscosity_to_square_metres_per_second(centistokes, v)	{"v":"0.000001"}
+reference/kinematic-viscosity-conversions.query.adj	kinematic_viscosity_to_square_metres_per_second(square_foot_per_second, v)	abstain no_grounded_support
+reference/kinematic-viscosity-conversions.query.adj	kinematic_viscosity_to_square_metres_per_second(stokes, v)	{"v":"0.0001"}
+reference/length-conversions.query.adj	length_to_metres(fathom, Metres)	{"Metres":"1.8288"}
+reference/length-conversions.query.adj	length_to_metres(foot, Metres)	{"Metres":"0.3048"}
+reference/length-conversions.query.adj	length_to_metres(furlong, Metres)	abstain no_grounded_support
+reference/length-conversions.query.adj	length_to_metres(mile, Metres)	{"Metres":"1609.344"}
+reference/linear-mass-density-conversions.query.adj	linear_mass_density_to_kilogram_per_metre(pound, v)	abstain no_grounded_support
+reference/linear-mass-density-conversions.query.adj	linear_mass_density_to_kilogram_per_metre(tex, v)	{"v":"0.000001"}
+reference/luminance-conversions.query.adj	luminance_to_candela_per_square_metre(footlambert, v)	abstain no_grounded_support
+reference/luminance-conversions.query.adj	luminance_to_candela_per_square_metre(stilb, v)	{"v":"10000"}
+reference/magnetic-flux-conversions.query.adj	magnetic_flux_to_weber(gauss, v)	abstain no_grounded_support
+reference/magnetic-flux-conversions.query.adj	magnetic_flux_to_weber(maxwell, v)	{"v":"0.00000001"}
+reference/magnetic-flux-density-conversions.query.adj	magnetic_flux_density_to_teslas(gamma, v)	{"v":"0.000000001"}
+reference/magnetic-flux-density-conversions.query.adj	magnetic_flux_density_to_teslas(gauss, v)	{"v":"0.0001"}
+reference/magnetic-flux-density-conversions.query.adj	magnetic_flux_density_to_teslas(kilogauss, v)	abstain no_grounded_support
+reference/mass-conversions.query.adj	mass_to_kilograms(grain, Kg)	{"Kg":"0.00006479891"}
+reference/mass-conversions.query.adj	mass_to_kilograms(pound, Kg)	{"Kg":"0.4535924"}
+reference/mass-conversions.query.adj	mass_to_kilograms(short_ton, Kg)	{"Kg":"907.1847"}
+reference/mass-conversions.query.adj	mass_to_kilograms(stone, Kg)	abstain no_grounded_support
+reference/mass-density-conversions.query.adj	mass_density_to_kilogram_per_cubic_metre(gram_per_cubic_centimetre, v)	{"v":"1000"}
+reference/mass-density-conversions.query.adj	mass_density_to_kilogram_per_cubic_metre(pound, v)	abstain no_grounded_support
+reference/moment-of-force-conversions.query.adj	moment_of_force_to_newton_metre(dyne_centimetre, v)	{"v":"0.0000001"}
+reference/moment-of-force-conversions.query.adj	moment_of_force_to_newton_metre(kilogram_force_metre, v)	{"v":"9.80665"}
+reference/moment-of-force-conversions.query.adj	moment_of_force_to_newton_metre(pound, v)	abstain no_grounded_support
+reference/power-conversions.query.adj	power_to_watt(erg, v)	abstain no_grounded_support
+reference/power-conversions.query.adj	power_to_watt(erg_per_second, v)	{"v":"0.0000001"}
+reference/pressure-conversions.query.adj	pressure_to_pascals(atmosphere_standard, Pa)	{"Pa":"101325"}
+reference/pressure-conversions.query.adj	pressure_to_pascals(bar, Pa)	{"Pa":"100000"}
+reference/pressure-conversions.query.adj	pressure_to_pascals(kilogram_force_per_square_meter, Pa)	{"Pa":"9.80665"}
+reference/pressure-conversions.query.adj	pressure_to_pascals(torr, Pa)	abstain no_grounded_support
+reference/radioactivity-conversions.query.adj	activity_to_becquerel(curie, v)	{"v":"37000000000"}
+reference/radioactivity-conversions.query.adj	activity_to_becquerel(rutherford, v)	abstain no_grounded_support
+reference/si-prefixes.query.adj	si_prefix_to_exponent(kilo, E)	{"E":"3"}
+reference/si-prefixes.query.adj	si_prefix_to_exponent(mega, E)	{"E":"6"}
+reference/si-prefixes.query.adj	si_prefix_to_exponent(milli, E)	{"E":"-3"}
+reference/si-prefixes.query.adj	si_prefix_to_exponent(pico, E)	{"E":"-12"}
+reference/si-prefixes.query.adj	si_prefix_to_exponent(zetta, E)	abstain no_grounded_support
+reference/specific-energy-conversions.query.adj	specific_energy_to_joule_per_kilogram(calorie_it_per_gram, v)	{"v":"4186.8"}
+reference/specific-energy-conversions.query.adj	specific_energy_to_joule_per_kilogram(calorie_th_per_gram, v)	{"v":"4184"}
+reference/specific-energy-conversions.query.adj	specific_energy_to_joule_per_kilogram(pound, v)	abstain no_grounded_support
+reference/specific-heat-capacity-conversions.query.adj	specific_heat_capacity_to_joule_per_kilogram_kelvin(calorie_it_per_gram_celsius, v)	{"v":"4186.8"}
+reference/specific-heat-capacity-conversions.query.adj	specific_heat_capacity_to_joule_per_kilogram_kelvin(calorie_th_per_gram_celsius, v)	{"v":"4184"}
+reference/specific-heat-capacity-conversions.query.adj	specific_heat_capacity_to_joule_per_kilogram_kelvin(pound, v)	abstain no_grounded_support
+reference/speed-conversions.query.adj	speed_to_metres_per_second(foot_per_second, mps)	{"mps":"0.3048"}
+reference/speed-conversions.query.adj	speed_to_metres_per_second(kilometer_per_hour, mps)	abstain no_grounded_support
+reference/speed-conversions.query.adj	speed_to_metres_per_second(mile_per_hour, mps)	{"mps":"0.44704"}
+reference/speed-conversions.query.adj	speed_to_metres_per_second(mile_per_second, mps)	{"mps":"1609.344"}
+reference/temperature-interval-conversions.query.adj	temperature_interval_to_kelvin(degree, v)	abstain no_grounded_support
+reference/temperature-interval-conversions.query.adj	temperature_interval_to_kelvin(degree_celsius, v)	{"v":"1"}
+reference/thermal-conductivity-conversions.query.adj	thermal_conductivity_to_watt_per_metre_kelvin(calorie_th_per_centimetre_second_celsius, v)	{"v":"418.4"}
+reference/thermal-conductivity-conversions.query.adj	thermal_conductivity_to_watt_per_metre_kelvin(pound, v)	abstain no_grounded_support
+reference/time-conversions.query.adj	time_to_seconds(day, S)	{"S":"86400"}
+reference/time-conversions.query.adj	time_to_seconds(hour, S)	{"S":"3600"}
+reference/time-conversions.query.adj	time_to_seconds(minute, S)	{"S":"60"}
+reference/time-conversions.query.adj	time_to_seconds(year, S)	abstain no_grounded_support
+reference/volume-conversions.query.adj	volume_to_cubic_metres(barrel, M3)	{"M3":"0.1589873"}
+reference/volume-conversions.query.adj	volume_to_cubic_metres(cubic_foot, M3)	{"M3":"0.02831685"}
+reference/volume-conversions.query.adj	volume_to_cubic_metres(gallon, M3)	{"M3":"0.003785412"}
+reference/volume-conversions.query.adj	volume_to_cubic_metres(litre, M3)	abstain no_grounded_support
+reference/wave-number-conversions.query.adj	wave_number_to_reciprocal_metre(angstrom, v)	abstain no_grounded_support
+reference/wave-number-conversions.query.adj	wave_number_to_reciprocal_metre(kayser, v)	{"v":"100"}
+word-problems.query.adj	derived compare_difference	3/1 scalar
+word-problems.query.adj	derived separate_result	5/1 scalar

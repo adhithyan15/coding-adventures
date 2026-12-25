@@ -1,0 +1,287 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/dialogue-quest-vm",
+  "source_digest": "d18a42db08d215c40d973b81095f37e97b0932d7b775eba939e69037848aa908",
+  "manifest_digest": "c241c3c0f420e11cbd4b741f418c1900972e1d38581e43b2ada96957e7f5ee8b",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "validate_flag_id",
+      "signature": "pub const fn validate_flag_id(flag_id: u16) -> Result<bool, DialogueError>",
+      "effects": []
+    },
+    {
+      "name": "validate_counter_id",
+      "signature": "pub const fn validate_counter_id(counter_id: u8) -> Result<bool, DialogueError>",
+      "effects": []
+    },
+    {
+      "name": "validate_node_count",
+      "signature": "pub const fn validate_node_count(node_count: usize) -> Result<bool, DialogueError>",
+      "effects": []
+    },
+    {
+      "name": "validate_choice_count",
+      "signature": "pub const fn validate_choice_count(choice_count: usize) -> Result<bool, DialogueError>",
+      "effects": []
+    },
+    {
+      "name": "validate_effect_count",
+      "signature": "pub const fn validate_effect_count(effect_count: usize) -> Result<bool, DialogueError>",
+      "effects": []
+    },
+    {
+      "name": "validate_text_len",
+      "signature": "pub const fn validate_text_len(len: usize) -> Result<bool, DialogueError>",
+      "effects": []
+    },
+    {
+      "name": "validate_wire_version",
+      "signature": "pub const fn validate_wire_version(version: u16) -> Result<bool, DialogueError>",
+      "effects": []
+    },
+    {
+      "name": "validate_auto_hops",
+      "signature": "pub const fn validate_auto_hops(hops: usize) -> Result<bool, DialogueError>",
+      "effects": []
+    },
+    {
+      "name": "empty",
+      "signature": "pub const fn empty() -> Self",
+      "effects": []
+    },
+    {
+      "name": "from_bytes",
+      "signature": "pub fn from_bytes(input: &[u8]) -> Result<Self, DialogueError>",
+      "effects": []
+    },
+    {
+      "name": "from_str",
+      "signature": "pub fn from_str(input: &str) -> Result<Self, DialogueError>",
+      "effects": []
+    },
+    {
+      "name": "sanitize_lossy",
+      "signature": "pub fn sanitize_lossy(input: &[u8]) -> Self",
+      "effects": []
+    },
+    {
+      "name": "as_bytes",
+      "signature": "pub fn as_bytes(&self) -> &[u8]",
+      "effects": []
+    },
+    {
+      "name": "as_str",
+      "signature": "pub fn as_str(&self) -> &str",
+      "effects": []
+    },
+    {
+      "name": "len",
+      "signature": "pub const fn len(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "is_empty",
+      "signature": "pub const fn is_empty(&self) -> bool",
+      "effects": []
+    },
+    {
+      "name": "validate",
+      "signature": "pub const fn validate(self) -> Result<(), DialogueError>",
+      "effects": []
+    },
+    {
+      "name": "validate",
+      "signature": "pub const fn validate(self) -> Result<(), DialogueError>",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub const fn new() -> Self",
+      "effects": []
+    },
+    {
+      "name": "flag",
+      "signature": "pub const fn flag(&self, id: u16) -> Result<bool, DialogueError>",
+      "effects": []
+    },
+    {
+      "name": "set_flag",
+      "signature": "pub fn set_flag(&mut self, id: u16, value: bool) -> Result<(), DialogueError>",
+      "effects": []
+    },
+    {
+      "name": "counter",
+      "signature": "pub const fn counter(&self, id: u8) -> Result<i32, DialogueError>",
+      "effects": []
+    },
+    {
+      "name": "set_counter",
+      "signature": "pub fn set_counter(&mut self, id: u8, value: i32) -> Result<(), DialogueError>",
+      "effects": []
+    },
+    {
+      "name": "add_counter",
+      "signature": "pub fn add_counter(&mut self, id: u8, delta: i32) -> Result<i32, DialogueError>",
+      "effects": []
+    },
+    {
+      "name": "eval",
+      "signature": "pub const fn eval(&self, cond: Condition) -> Result<bool, DialogueError>",
+      "effects": []
+    },
+    {
+      "name": "apply",
+      "signature": "pub fn apply(&mut self, effect: Effect) -> Result<(), DialogueError>",
+      "effects": []
+    },
+    {
+      "name": "apply_all",
+      "signature": "pub fn apply_all(&mut self, effects: &[Effect]) -> Result<(), DialogueError>",
+      "effects": []
+    },
+    {
+      "name": "state_digest",
+      "signature": "pub fn state_digest(&self) -> [u8; 32]",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub const fn new(label: FixedText, next_node: Option<u16>) -> Self",
+      "effects": []
+    },
+    {
+      "name": "with_condition",
+      "signature": "pub const fn with_condition(mut self, condition: Condition) -> Self",
+      "effects": []
+    },
+    {
+      "name": "with_effect",
+      "signature": "pub fn with_effect(mut self, effect: Effect) -> Result<Self, DialogueError>",
+      "effects": []
+    },
+    {
+      "name": "active_effects",
+      "signature": "pub fn active_effects(&self) -> &[Effect]",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub fn new(speaker: FixedText, line: FixedText) -> Self",
+      "effects": []
+    },
+    {
+      "name": "with_choice",
+      "signature": "pub fn with_choice(mut self, choice: Choice) -> Result<Self, DialogueError>",
+      "effects": []
+    },
+    {
+      "name": "with_auto_next",
+      "signature": "pub const fn with_auto_next(mut self, next: Option<u16>) -> Result<Self, DialogueError>",
+      "effects": []
+    },
+    {
+      "name": "active_choices",
+      "signature": "pub fn active_choices(&self) -> &[Choice]",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub fn new() -> Self",
+      "effects": []
+    },
+    {
+      "name": "with_capacity",
+      "signature": "pub fn with_capacity(max_nodes: usize) -> Result<Self, DialogueError>",
+      "effects": []
+    },
+    {
+      "name": "clear",
+      "signature": "pub fn clear(&mut self)",
+      "effects": []
+    },
+    {
+      "name": "node_count",
+      "signature": "pub fn node_count(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "capacity",
+      "signature": "pub const fn capacity(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "add_node",
+      "signature": "pub fn add_node(&mut self, node: DialogueNode) -> Result<u16, DialogueError>",
+      "effects": []
+    },
+    {
+      "name": "node",
+      "signature": "pub fn node(&self, id: u16) -> Result<&DialogueNode, DialogueError>",
+      "effects": []
+    },
+    {
+      "name": "validate",
+      "signature": "pub fn validate(&self) -> Result<(), DialogueError>",
+      "effects": []
+    },
+    {
+      "name": "as_slice",
+      "signature": "pub fn as_slice(&self) -> &[u8]",
+      "effects": []
+    },
+    {
+      "name": "len",
+      "signature": "pub const fn len(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "is_empty",
+      "signature": "pub const fn is_empty(&self) -> bool",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub const fn new() -> Self",
+      "effects": []
+    },
+    {
+      "name": "active_node",
+      "signature": "pub const fn active_node(&self) -> Option<u16>",
+      "effects": []
+    },
+    {
+      "name": "start",
+      "signature": "pub fn start( &mut self, graph: &DialogueGraph, entry_node: u16, _quest: &QuestState, ) -> Result<Option<u16>, DialogueError>",
+      "effects": []
+    },
+    {
+      "name": "available_choices",
+      "signature": "pub fn available_choices( &self, graph: &DialogueGraph, quest: &QuestState, ) -> Result<AvailableChoices, DialogueError>",
+      "effects": []
+    },
+    {
+      "name": "choose",
+      "signature": "pub fn choose( &mut self, choice_idx: usize, graph: &DialogueGraph, quest: &mut QuestState, ) -> Result<Option<u16>, DialogueError>",
+      "effects": []
+    },
+    {
+      "name": "wire_len",
+      "signature": "pub fn wire_len(graph: &DialogueGraph) -> usize",
+      "effects": []
+    },
+    {
+      "name": "encode",
+      "signature": "pub fn encode( graph: &DialogueGraph, quest: &QuestState, out: &mut [u8], ) -> Result<usize, DialogueError>",
+      "effects": []
+    },
+    {
+      "name": "decode",
+      "signature": "pub fn decode( wire: &[u8], dst_graph: &mut DialogueGraph, dst_quest: &mut QuestState, ) -> Result<(), DialogueError>",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

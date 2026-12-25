@@ -123,6 +123,8 @@ dependencies = [
 name = "adjudication-audit-trail"
 version = "0.3.0"
 dependencies = [
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
  "serde",
  "serde_json",
 ]
@@ -6556,6 +6558,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "dialogue-quest-vm"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7955,6 +7966,16 @@ dependencies = [
  "hardware-vm",
  "hnl-builder",
  "serde_json",
+]
+
+[[package]]
+name = "hnl-bricks-io"
+version = "0.1.0"
+dependencies = [
+ "gate-netlist-format",
+ "hardware-vm",
+ "hnl-bricks-comb",
+ "hnl-builder",
 ]
 
 [[package]]

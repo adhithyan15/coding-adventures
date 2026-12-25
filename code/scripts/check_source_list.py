@@ -13,8 +13,24 @@ that hand-written list honest, in both directions:
   declared it, yet it would be packaged;
 * a name in the list with no file behind it is **missing**.
 
-``git ls-files`` says what is in ``src/``.  Files git does not track yet (and
-does not ignore) count too, so an orphan is caught before it is committed.
+It also fails on any symlink under ``src/``, and on an ``extends`` chain that
+could choose sources behind the list's back.
+
+Why the disk, and not git
+=========================
+
+``src/`` is read straight from the filesystem.  The question is what a build or
+a publish would pick up, and the compiler and packager do not consult
+``.gitignore``.  Asking git meant that any ignore rule (``.gitignore``,
+``.git/info/exclude``, a personal ``core.excludesFile``) could hide an orphan.
+A second ``git ls-files --ignored`` pass would close that, but leave two views
+of one folder and a dependency on git.  The price: a stray editor or desktop
+file in ``src/`` fails too.  Delete it.
+
+The rules themselves are in ``source_list_core.py``, which has no host access.
+This file is the only part that touches the host: it grants read access to the
+package's ``src/`` listing and to config files inside the repository.  It is a
+hand-written bridge, to be generated from Warrant capability contracts.
 
 This is the interim form.  When a package joins Kiln, its change-log
 declarations take the list over (KILN22 slice 2 onward), with a tombstone for
@@ -27,76 +43,81 @@ Usage (from the package directory, in its BUILD)::
 
 from __future__ import annotations
 
-import json
 import os
-import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
-
-class SourceListError(Exception):
-    """The list itself cannot be used; the check fails closed."""
+from source_list_core import CONFIG, Entry, SourceListError, check, shown
 
 
-def declared_files(package: Path) -> list[str]:
-    """The ``"files"`` list of the package's tsconfig.json."""
-    config = package / "tsconfig.json"
-    try:
-        data = json.loads(config.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as error:
-        raise SourceListError(f"cannot read {config}: {error}") from error
-    # "include" or "exclude" would let a glob back in beside the list.
-    globbed = [key for key in ("include", "exclude") if key in data]
-    if globbed:
-        raise SourceListError(f"{config} must not use {' or '.join(globbed)}; list each file under \"files\"")
-    files = data.get("files")
-    if not isinstance(files, list) or not files or not all(isinstance(f, str) for f in files):
-        raise SourceListError(f"{config} needs a non-empty \"files\" list of source paths")
-    bad = [f for f in files if not f.startswith("src/") or ".." in f.split("/")]
-    if bad:
-        raise SourceListError(f"{config} lists paths outside src/: {', '.join(bad)}")
-    repeated = sorted({f for f in files if files.count(f) > 1})
-    if repeated:
-        raise SourceListError(f"{config} lists a file twice: {', '.join(repeated)}")
-    return files
+def is_link(path: Path) -> bool:
+    """A symlink, or on Windows a junction (which ``os.walk`` would follow)."""
+    isjunction = getattr(os.path, "isjunction", None)  # Python 3.12+
+    return os.path.islink(path) or bool(isjunction and isjunction(path))
 
 
-def present_files(package: Path) -> set[str]:
-    """Files under ``src/`` that git tracks, or would if they were added."""
-    done = subprocess.run(
-        ["git", "-C", str(package), "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "src"],
-        capture_output=True, check=False,
-    )
-    if done.returncode != 0:
-        raise SourceListError(f"git ls-files failed: {done.stderr.decode(errors='replace').strip()}")
-    names = done.stdout.decode("utf-8", "surrogateescape").split("\0")
-    # A file deleted from disk but still in the index is not there.
-    return {n for n in names if n and os.path.lexists(package / n)}
+def raise_error(error: OSError) -> None:
+    raise error
 
 
-def problems(package: Path) -> list[str]:
-    """Every disagreement between the list and ``src/``."""
-    declared = set(declared_files(package))
-    present = present_files(package)
-    return ([f"orphan (in src/ but not listed): {n}" for n in sorted(present - declared)]
-            + [f"missing (listed but not in src/): {n}" for n in sorted(declared - present)])
+class DiskPackage:
+    """``PackageFiles`` for one package directory on this machine."""
+
+    def __init__(self, package: Path) -> None:
+        self.package = package
+
+    def repository(self) -> Path | None:
+        """The nearest folder, from the package upward, holding ``.git``."""
+        here = Path(os.path.realpath(self.package))
+        return next((p for p in (here, *here.parents) if os.path.lexists(p / ".git")), None)
+
+    def read_config(self, relative: str) -> str:
+        path = self.package / relative
+        # The package's own config must be a real file, like its sources.
+        if relative == CONFIG and is_link(path):
+            raise SourceListError(f"{shown(relative)} must not be a symlink")
+        # Compare real locations, so neither "../.." nor a symlink leaves.
+        root = self.repository()
+        if root is None or not Path(os.path.realpath(path)).is_relative_to(root):
+            raise SourceListError(f"{shown(relative)} is outside the repository")
+        # Opening a FIFO would hang the build.
+        if path.exists() and not path.is_file():
+            raise SourceListError(f"{shown(relative)} is not a regular file")
+        return path.read_text(encoding="utf-8")
+
+    def source_entries(self) -> Iterator[Entry]:
+        src = self.package / "src"
+        if is_link(src) or (src.exists() and not src.is_dir()):
+            yield Entry("src", is_link(src))
+            return
+        if not src.exists():
+            return  # every listed file will be reported missing
+        for folder, folders, names in os.walk(src, onerror=raise_error):
+            here = Path(folder)
+            for name in [d for d in folders if is_link(here / d)]:
+                folders.remove(name)  # report it, never walk through it
+                names.append(name)
+            for name in names:
+                path = here / name
+                yield Entry(path.relative_to(self.package).as_posix(), is_link(path))
+
+
+class Console:
+    """``Reporter`` on the standard streams."""
+
+    def info(self, line: str) -> None:
+        print(line)
+
+    def problem(self, line: str) -> None:
+        print(line, file=sys.stderr)
 
 
 def main(argv: list[str]) -> int:
     if len(argv) != 1:
         print("usage: check_source_list.py <package directory>", file=sys.stderr)
         return 2
-    try:
-        found = problems(Path(argv[0]))
-    except SourceListError as error:
-        print(f"check_source_list: {error}", file=sys.stderr)
-        return 1
-    for line in found:
-        print(f"check_source_list: {line}", file=sys.stderr)
-    if found:
-        return 1
-    print("check_source_list: the list matches src/")
-    return 0
+    return check(DiskPackage(Path(argv[0])), Console())
 
 
 if __name__ == "__main__":

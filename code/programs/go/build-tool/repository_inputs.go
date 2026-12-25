@@ -2046,6 +2046,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	// CV2-F13: the non-VOS Rust crates whose BUILD runs `gen_evidence -- --check <crate>`.
 	// TestWarrantEvidenceRowsCoverEveryEvidenceCrate pins this list to the checkout.
 	warrantEvidenceRow("adj-lang"),
+	warrantEvidenceRow("adjudication-audit-trail"),
 	warrantEvidenceRow("adjudication-ir"),
 	warrantEvidenceRow("arithmetic"),
 	warrantEvidenceRow("audio-device-sink"),
@@ -3228,10 +3229,10 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:      "rust/ca-assurance-report",
 		language:  "rust",
-		inputs:    "the Warrant lane inputs, fixed-point evidence and compiled weakness registry consumed by its assurance sandbox",
-		matches:   isFixedPointReporterInput,
+		inputs:    "the VER13 catalogue and proposal, ingot4 hardware manifest and receipts, adopter evidence, Warrant lanes, fixed-point evidence and compiled weakness registry its tests read",
+		matches:   isCaAssuranceReporterInput,
 		paths:     caAssuranceReporterRepositoryInputs(),
-		treePaths: fixedPointReporterTreePaths,
+		treePaths: caAssuranceReporterTreeInputs(),
 	},
 	{
 		name:      "rust/warrant-ir",
@@ -4119,15 +4120,161 @@ func isUnderExactInputTree(changed, root string) bool {
 	return changed == root || strings.HasPrefix(changed, root+"/")
 }
 
+// caAssuranceReporterFileInputs lists the exact files that are hashed one by
+// one. Every entry must exist: the hasher fails closed on a missing file.
 func caAssuranceReporterFileInputs() []string {
 	inputs := append([]string{}, warrantAssurancePaths...)
 	inputs = append(inputs, caAssuranceCompileInputPaths...)
-	return append(inputs, fixedPointReporterFileInputs...)
+	inputs = append(inputs, fixedPointReporterFileInputs...)
+	return append(inputs, caAssuranceExternalFileInputs()...)
 }
 
+// caAssuranceReporterTreeInputs lists the directories hashed recursively.
+func caAssuranceReporterTreeInputs() []string {
+	trees := append([]string{}, fixedPointReporterTreePaths...)
+	return append(trees, caAssuranceExternalTreeInputs()...)
+}
+
+// caAssuranceReporterRepositoryInputs is the row's declared (and Kiln-exported)
+// path list: the files, the trees, and the lane package directories.
 func caAssuranceReporterRepositoryInputs() []string {
-	inputs := caAssuranceReporterFileInputs()
-	return append(inputs, fixedPointReporterTreePaths...)
+	inputs := append(caAssuranceReporterFileInputs(), caAssuranceReporterTreeInputs()...)
+	for _, dir := range caAssuranceLanePackages {
+		if !containsExactPath(inputs, dir) {
+			inputs = append(inputs, dir)
+		}
+	}
+	return inputs
+}
+
+// ## What rust/ca-assurance-report reads outside its own directory (#22678)
+//
+// The build tool picks packages from the paths a diff touches. A file that a
+// test reads from somewhere else in the repository is invisible to it unless it
+// is listed here. That is not hypothetical: A5 (#22658) added a thirteenth id
+// to code/assumptions/ingot4-ids.proposed.json, CI never ran this crate, and
+// main carried a stale `assert_eq!(p.ids.len(), 12)` that broke the next pull
+// request to build it.
+//
+// So: if you add a test there that opens a new repository file, add it here.
+
+// caAssuranceAdopters are the sibling crates whose evidence the tests load as
+// data. None of them is a Cargo dependency of the reporter for that purpose, so
+// the dependency graph cannot be relied on to select it. rust/fixed-point is
+// the seventh and is declared with the fixed-point inputs above.
+var caAssuranceAdopters = []string{
+	"arithmetic", "ct-compare", "gf256", "logic-gates", "lzw", "wasm-leb128",
+}
+
+// caAssuranceLanePackages are the polyglot Warrant lanes and their shared
+// runners, which the lane loader tests digest. A new file anywhere in one of
+// them can fail a load ("uncovered-source"), so the whole directory selects.
+var caAssuranceLanePackages = []string{
+	"code/packages/go/ct-compare",
+	"code/packages/go/warrant-corpus",
+	"code/packages/python/ct-compare",
+	"code/packages/python/warrant-corpus",
+	"code/packages/typescript/ct-compare",
+	"code/packages/typescript/warrant-corpus",
+}
+
+func caAssuranceExternalFileInputs() []string {
+	inputs := []string{
+		// test_hardware*.rs and test_brick_cites.rs: the committed claim
+		// manifest and the two pinned receipts. The other ingot4-proofs
+		// files are not opened.
+		"code/programs/rust/ingot4-proofs/evidence/hw-claims.json",
+		"code/programs/rust/ingot4-proofs/receipts/blocks.txt",
+		"code/programs/rust/ingot4-proofs/receipts/cpu.txt",
+		// test_lane_loader.rs: the spec's readiness table and the shared
+		// containment cases.
+		"code/specs/VER04i-polyglot-warrant-evidence.md",
+		"code/specs/fixtures/warrant-corpus-conformance-v1/containment.json",
+	}
+	for _, name := range caAssuranceAdopters {
+		root := "code/packages/rust/" + name
+		inputs = append(inputs,
+			root+"/Cargo.toml",
+			root+"/assurance-profile.json",
+			root+"/assurance_report.json",
+			root+"/effect_certificate.json",
+			root+"/evidence.bindings",
+		)
+		// ct-compare.warrant is already in warrantAssurancePaths.
+		if name != "ct-compare" {
+			inputs = append(inputs, "code/specs/"+name+".warrant")
+		}
+	}
+	// The lanes' own root files. Python and TypeScript lanes cannot be hashed
+	// as whole trees: a local .venv or node_modules holds symlinks, which the
+	// tree hasher refuses. So their root files are listed by name.
+	for _, dir := range caAssuranceLanePackages {
+		if strings.HasPrefix(dir, "code/packages/go/") {
+			continue // the whole directory is a tree input
+		}
+		inputs = append(inputs, dir+"/BUILD", dir+"/BUILD_windows")
+		if strings.HasSuffix(dir, "/ct-compare") {
+			inputs = append(inputs, dir+"/evidence.bindings")
+		}
+		if strings.HasPrefix(dir, "code/packages/python/") {
+			inputs = append(inputs, dir+"/pyproject.toml")
+		} else {
+			inputs = append(inputs, dir+"/package.json", dir+"/tsconfig.json")
+		}
+	}
+	return inputs
+}
+
+func caAssuranceExternalTreeInputs() []string {
+	trees := []string{
+		// The signed catalogue, its two sidecars and the unsigned ingot4
+		// proposal. tests/common/mod.rs copies the whole directory.
+		"code/assumptions",
+		"code/packages/go/ct-compare",
+		"code/packages/go/warrant-corpus",
+		"code/packages/python/ct-compare/evidence",
+		"code/packages/python/ct-compare/src",
+		"code/packages/python/ct-compare/tests",
+		"code/packages/python/warrant-corpus/src",
+		"code/packages/python/warrant-corpus/tests",
+		"code/packages/typescript/ct-compare/evidence",
+		"code/packages/typescript/ct-compare/src",
+		"code/packages/typescript/ct-compare/tests",
+		"code/packages/typescript/warrant-corpus/src",
+		"code/packages/typescript/warrant-corpus/tests",
+	}
+	for _, name := range caAssuranceAdopters {
+		root := "code/packages/rust/" + name
+		trees = append(trees, root+"/evidence", root+"/src")
+	}
+	return trees
+}
+
+func containsExactPath(paths []string, want string) bool {
+	for _, p := range paths {
+		if p == want {
+			return true
+		}
+	}
+	return false
+}
+
+// isCaAssuranceReporterInput is the reporter row's selector. Raw Git paths are
+// compared exactly, or by whole directory component: lookalike names such as
+// code/assumptions-old do not match.
+func isCaAssuranceReporterInput(changed string) bool {
+	if isFixedPointReporterInput(changed) ||
+		containsExactPath(caAssuranceExternalFileInputs(), changed) {
+		return true
+	}
+	for _, list := range [][]string{caAssuranceExternalTreeInputs(), caAssuranceLanePackages} {
+		for _, tree := range list {
+			if isUnderExactInputTree(changed, tree) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func isCaAssuranceCompileInput(changed string) bool {
@@ -4565,25 +4712,33 @@ const warrantEvidenceInputsPrefix = "its Warrant spec "
 
 // warrantEvidenceRow is the row of one non-VOS Rust crate whose BUILD runs
 // `cargo run -p coding_adventures_warrant_grammar --example gen_evidence -- --check <crate>`
-// (CV2-F13).  The spec `code/specs/<crate>.warrant` lives outside the package, so without the
-// row a PR that edits only the spec (weakens a claim, say) selects the generator, the oracle
-// and the grammar crate but not the crate whose BUILD checks its committed evidence against
-// that spec: the check then runs first in some unrelated later PR.  The spec name is exactly the
-// crate name (VER04h).  The VOS crates (vosImplementationRow) already carry the same rule.
-// TestWarrantEvidenceRowsCoverEveryEvidenceCrate pins the rows to the BUILD and evidence.bindings
-// files of the checkout.
+// (CV2-F13).  Its Warrant document lives outside the package, so without the row a PR that
+// edits only the document (weakens a claim, say) selects the generator, the oracle and the
+// grammar crate but not the crate whose BUILD checks its committed evidence against it: the
+// check then runs first in some unrelated later PR.  The VOS crates (vosImplementationRow)
+// already carry the same rule.  TestWarrantEvidenceRowsCoverEveryEvidenceCrate pins the rows
+// to the BUILD and evidence.bindings files of the checkout.
 //
-//	code/specs/lzw.warrant        → rust/lzw
-//	code/specs/lzw.warrant.draft  → nothing
-//	code/specs/lzw2.warrant       → nothing (a lookalike name)
+// The row written here is unbound: it watches both legal documents of the crate.  Selection
+// and the Kiln export narrow it to the one on the `spec` line of the crate's
+// evidence.bindings (bindWarrantEvidenceRows, warrant_evidence_rows.go).
+//
+//	code/specs/lzw.warrant                → rust/lzw
+//	code/specs/contracts/lzw/lzw.warrant  → rust/lzw
+//	code/specs/lzw.warrant.draft          → nothing
+//	code/specs/lzw2.warrant               → nothing (a lookalike name)
 func warrantEvidenceRow(crate string) repositoryInputConsumer {
-	spec := "code/specs/" + crate + ".warrant"
+	return warrantEvidenceRowFor(crate, warrantSpecCandidates(crate)...)
+}
+
+// warrantEvidenceRowFor is the evidence row of crate watching exactly the given documents.
+func warrantEvidenceRowFor(crate string, specs ...string) repositoryInputConsumer {
 	return repositoryInputConsumer{
 		name:     "rust/" + crate,
 		language: "rust",
-		inputs:   warrantEvidenceInputsPrefix + spec + ", which its BUILD checks the committed evidence against (gen_evidence --check, CV2-F13)",
-		matches:  func(changed string) bool { return changed == spec },
-		paths:    []string{spec},
+		inputs:   warrantEvidenceInputsPrefix + strings.Join(specs, " or ") + ", which its BUILD checks the committed evidence against (gen_evidence --check, CV2-F13)",
+		matches:  func(changed string) bool { return slices.Contains(specs, changed) },
+		paths:    specs,
 	}
 }
 
@@ -5051,7 +5206,39 @@ func isMosaicRepositorySource(changed string) bool {
 // changedFiles, honoring a single-language invocation. It returns nil for a
 // nil change list (no Git diff: the caller is in fallback or force mode) and
 // an error when a selected consumer is missing from packages.
+//
+// It uses the table as written, so Warrant evidence rows are unbound. The
+// program itself calls repositoryInputConsumersForCheckout.
 func repositoryInputConsumersForChange(
+	changedFiles []string,
+	packages []discovery.Package,
+	language string,
+) (map[string]bool, error) {
+	return selectRepositoryInputConsumers(repositoryInputConsumers, changedFiles, packages, language)
+}
+
+// repositoryInputConsumersForCheckout is repositoryInputConsumersForChange
+// with every Warrant evidence row bound, through read, to the document its
+// crate's evidence.bindings names.
+func repositoryInputConsumersForCheckout(
+	read repositoryReader,
+	changedFiles []string,
+	packages []discovery.Package,
+	language string,
+) (map[string]bool, error) {
+	if changedFiles == nil {
+		return nil, nil
+	}
+	consumers, err := bindWarrantEvidenceRows(repositoryInputConsumers, read)
+	if err != nil {
+		return nil, err
+	}
+	return selectRepositoryInputConsumers(consumers, changedFiles, packages, language)
+}
+
+// selectRepositoryInputConsumers applies one consumer table to a change list.
+func selectRepositoryInputConsumers(
+	consumers []repositoryInputConsumer,
 	changedFiles []string,
 	packages []discovery.Package,
 	language string,
@@ -5060,7 +5247,7 @@ func repositoryInputConsumersForChange(
 		return nil, nil
 	}
 	selected := make(map[string]bool)
-	for _, consumer := range repositoryInputConsumers {
+	for _, consumer := range consumers {
 		if language != "all" && language != consumer.language {
 			continue
 		}

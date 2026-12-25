@@ -18,6 +18,30 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 const CI: &str = ".github/workflows/ci.yml";
 
+/// Variables that redirect what git reads: its grafts file, its replace
+/// refs, its repository, object store, index or work tree. The fixtures and
+/// negative controls run git without them. One inherited from the test
+/// process (`GIT_GRAFT_FILE=/dev/null`, say) would disarm a forgery, so the
+/// unprotected command looks as safe as the hardened one and the test
+/// proves nothing (#22526). A test that wants one passes it explicitly.
+const GIT_REDIRECTS: &[&str] = &[
+    "GIT_GRAFT_FILE",
+    "GIT_NO_REPLACE_OBJECTS",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_DIR",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_INDEX_FILE",
+    "GIT_WORK_TREE",
+    "GIT_SHALLOW_FILE",
+];
+
+/// Set to `1` to run the grafts tests on a git that cannot apply
+/// `.git/info/grafts`. Without it, a graft that does not take is a failure:
+/// a skipped negative control is invisible in a passing run.
+const WITHOUT_GRAFTS: &str = "BUILD_TOOL_TEST_GIT_WITHOUT_GRAFTS";
+
 /// A scratch repository, removed on drop.
 struct Repo {
     root: PathBuf,
@@ -52,7 +76,11 @@ impl Repo {
     /// git with no system or user configuration, so the test sees only the
     /// repository's own settings.
     fn git(&self, args: &[&str]) -> String {
-        let output = Command::new("git")
+        let mut command = Command::new("git");
+        for key in GIT_REDIRECTS {
+            command.env_remove(key);
+        }
+        let output = command
             .current_dir(&self.dir)
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -87,10 +115,17 @@ impl Repo {
         self.plan_with_env(&[])
     }
 
-    /// `plan`, with extra variables in the environment the CLI inherits.
+    /// `plan`, with extra variables in the environment the CLI inherits. The
+    /// CLI, like the negative controls, starts without `GIT_REDIRECTS`: an
+    /// inherited `GIT_NO_REPLACE_OBJECTS` would otherwise do the hardened
+    /// environment's job for it, and removing that entry would go unnoticed.
     fn plan_with_env(&self, env: &[(&str, &str)]) -> Vec<(String, String)> {
         let plan_file = self.root.join("plan.json");
-        let output = Command::new(env!("CARGO_BIN_EXE_build-tool"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_build-tool"));
+        for key in GIT_REDIRECTS {
+            command.env_remove(key);
+        }
+        let output = command
             .envs(env.iter().copied())
             .args(["--root", self.dir.to_str().unwrap()])
             .args(["--diff-base", "base", "--dry-run", "--emit-plan"])
@@ -213,8 +248,15 @@ fn grafts_cannot_hide_a_changed_package() {
     );
     // Grafts are deprecated and a git may be built without them. Decide from
     // what this git did, never from its version, whether there is an attack
-    // to show. The replace-ref test below always has one.
-    let trap_set = parents_as_seen(&repo, "base") == format!("{base} {x}");
+    // to show, and fail if there is none unless the runner has said to
+    // expect that. (`Repo::git` fails the test if the probe itself fails.)
+    let parents = parents_as_seen(&repo, "base");
+    let trap_set = parents == format!("{base} {x}");
+    assert!(
+        trap_set || std::env::var(WITHOUT_GRAFTS).as_deref() == Ok("1"),
+        "git did not apply .git/info/grafts (base's parents: {parents:?}), so this test \
+         cannot show the attack; set {WITHOUT_GRAFTS}=1 only for a git without grafts support"
+    );
     if trap_set {
         // Negative control: the graft really does fool a plain git.
         assert_eq!(
@@ -227,11 +269,9 @@ fn grafts_cannot_hide_a_changed_package() {
         pairs(&[("python/a", "changed"), ("python/b", "changed")])
     );
     if !trap_set {
-        // After the plan was checked, say so rather than pass quietly.
         eprintln!(
-            "warning: this git ignores .git/info/grafts (base's parents: {:?}); \
-             the plan was checked, but no grafts attack could be shown",
-            parents_as_seen(&repo, "base")
+            "warning: this git ignores .git/info/grafts; the plan was checked, \
+             but no grafts attack could be shown"
         );
     }
 }
@@ -347,4 +387,38 @@ fn a_forged_commit_graph_cannot_hide_a_changed_package() {
         repo.plan_with_env(&[("GIT_TEST_COMMIT_GRAPH", "1")]),
         pairs(&[("python/b", "changed")])
     );
+}
+
+#[test]
+fn a_caller_git_variables_cannot_redirect_the_plan() {
+    // A second repository whose branch changed python/a, while the one being
+    // built changed python/b. The caller's GIT_DIR, GIT_WORK_TREE and
+    // GIT_INDEX_FILE all point at the second.
+    let repo = Repo::new("redirected");
+    repo.write("code/packages/python/b/BUILD", "echo b\necho b2\n");
+    repo.commit("b");
+    let other = Repo::new("redirect_target");
+    other.write("code/packages/python/a/BUILD", "echo a\necho a2\n");
+    other.commit("a");
+    let git_dir = other.dir.join(".git");
+    let index = git_dir.join("index");
+    let env = [
+        ("GIT_DIR", git_dir.to_str().unwrap()),
+        ("GIT_WORK_TREE", other.dir.to_str().unwrap()),
+        ("GIT_INDEX_FILE", index.to_str().unwrap()),
+    ];
+    // Negative control: a plain git run in `repo` now answers for `other`.
+    let redirected = Command::new("git")
+        .current_dir(&repo.dir)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .envs(env)
+        .args(["diff", "--name-only", "base", "HEAD", "--"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&redirected.stdout).trim(),
+        "code/packages/python/a/BUILD"
+    );
+    assert_eq!(repo.plan_with_env(&env), pairs(&[("python/b", "changed")]));
 }

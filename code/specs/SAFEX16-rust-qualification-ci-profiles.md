@@ -1105,8 +1105,8 @@ the profile's inputs, commands and inventories are unchanged.
 
 | Input | Git blob | SHA-256 |
 | --- | --- | --- |
-| `code/packages/rust/Cargo.toml` | `4e21696627047d6d63852c49ab490c1ecf3e5979` | `b6bbedef5a3e44abaa44d719a967da3eaa522fb5b30115be2cbbb098f1394bfc` |
-| `code/packages/rust/Cargo.lock` | `08b31510bb5309db4c0484b7a8d4aea18ef6e2b2` | `bf61186736fd9cfc9c9475ac35ca3728b9174179f1a8fcf37cdcba1941f22397` |
+| `code/packages/rust/Cargo.toml` | `5735923d12de539290dbba4b09cfa7c180c80d30` | `60a83c7411fba0c6d4ee07b48a14eb80ee70a2527172fb7e21ab214f58a2e57e` |
+| `code/packages/rust/Cargo.lock` | `97fad9fed372df52ea3e0d126d9d8a12ae29faed` | `7da52dcc43eda5fd057b7dabbffa8e1ec40ea561da3e40466d67c8191f48ecfe` |
 
 To re-pin after either file changes again (a later commit or a merge of main):
 run `git hash-object code/packages/rust/Cargo.toml code/packages/rust/Cargo.lock`
