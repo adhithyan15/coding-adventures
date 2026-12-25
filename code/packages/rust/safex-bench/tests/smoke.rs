@@ -9,7 +9,7 @@ use safex_bench::clock::{measure, Clock, Sampling};
 use safex_bench::engines::{
     agree, engines, shim_answer, Engine, Failed, Latch, Pike, Span, WORKLOAD_CHECK_BYTES,
 };
-use safex_bench::h1::{BASELINE, WORKLOADS};
+use safex_bench::h1::{stratum, BASELINE, WORKLOADS};
 use safex_bench::h2::{self, Backtracker, Bounds, Ecosystem, Outcome};
 use safex_bench::h4;
 use safex_bench::inputs::{dense_miss_text, hit_text, miss_text};
@@ -206,6 +206,31 @@ fn the_h1_baseline_has_a_prefilter_where_the_pattern_allows_one() {
         .map(|&(name, pattern)| (name, Pike::new(pattern).unwrap().has_prefilter()))
         .collect();
     assert_eq!(actual, expected);
+}
+
+/// The workloads whose prefilter finds only real matches are not judged.
+/// Which ones those are is worked out from each pattern, and pinned here.
+#[test]
+fn exactly_the_whole_match_prefilters_are_in_the_scan_stratum() {
+    let scan: Vec<&str> = WORKLOADS
+        .iter()
+        .filter(|(_, pattern)| stratum(&Pike::new(pattern).unwrap()).0 == "scan")
+        .map(|&(name, _)| name)
+        .collect();
+    assert_eq!(scan, ["literal", "keywords", "digits"]);
+}
+
+#[test]
+fn a_prefilter_is_exact_only_if_every_candidate_is_a_match() {
+    let of = |pattern: &str| stratum(&Pike::new(pattern).unwrap());
+    assert_eq!(of("needle"), ("scan", "prefilter-exact"));
+    // Every `ab` found is a match, although a longer one may follow.
+    assert_eq!(of("ab(?:cd)*"), ("scan", "prefilter-exact"));
+    // More must follow the literal, or the text around it matters.
+    assert_eq!(of("needle[0-9]"), ("headline", "prefilter-inexact"));
+    assert_eq!(of(r"\bneedle\b"), ("headline", "prefilter-inexact"));
+    assert_eq!(of("(?m)^needle"), ("headline", "prefilter-inexact"));
+    assert_eq!(of("[a-z]+ing"), ("headline", "no-prefilter"));
 }
 
 /// An anchored search never calls its prefilter, so it does not count.

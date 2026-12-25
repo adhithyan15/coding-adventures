@@ -27,8 +27,6 @@
   ratios are not comparable.
 - Corpus patterns have no dense text and add only `find_all` to the judged
   ratio.
-- For `literal`, `keywords` and `digits` the prefilter reports only real
-  matches, so the PikeVM only scans on their dense text too.
 - Tests: every workload's dense text has no match in any engine and is as
   dense in possible starts as the pattern allows, with a sparse control.
 
@@ -40,3 +38,15 @@
 - Each workload has `safex_start_skip`, `null` until SafeX has a
   start-character skip that can be asked about.
 - The smoke test pins prefilter presence for all ten workloads.
+
+#### Whole-match prefilters are not judged
+
+- A pattern whose prefilter reports only real matches (`literal`, `keywords`,
+  `digits`) has all its rows in the `scan` stratum: the PikeVM only scans on
+  any text with no match. The rule is computed from the pattern and applies to
+  corpus patterns too.
+- Results record `stratum` and `stratum_reason` per workload, and
+  `corpus.measured_in_scan_stratum` and `measured_in_headline_stratum`.
+- New dependency: `regex-syntax`, already in the lock file, for the literal
+  extraction.
+- The smoke test pins which workloads are in the scan stratum.

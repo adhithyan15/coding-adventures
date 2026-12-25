@@ -76,9 +76,9 @@ fn h1(out: &mut String, h: &Value) {
              PikeVM with a prefilter runs only a literal scan, and SafeX's \
              start-character skip, where it has one, is a scan too, so those \
              rows compare scanners. The bar is judged on the dense rows and \
-             `find_all`. For patterns whose prefilter finds only real matches \
-             (`literal`, `keywords`, `digits`) the PikeVM only scans on the \
-             dense text as well.\n"
+             `find_all` of the headline stratum. A pattern whose prefilter \
+             finds only real matches makes the PikeVM only scan on any text \
+             with no match, so all its rows are in the scan stratum.\n"
         );
     }
     let operations: &[&str] = if dense {
@@ -147,9 +147,23 @@ fn h1(out: &mut String, h: &Value) {
         let _ = writeln!(out, "- {key}: {}", with_ci(&ratios[*key], "median"));
     }
     if dense {
-        let _ = writeln!(out, "\nScan stratum (sparse miss text, not judged):\n");
+        let _ = writeln!(
+            out,
+            "\nScan stratum, not judged (`is_match` and `find` are on the sparse \
+             miss text):\n"
+        );
         for key in ["is_match", "find", "scan"] {
             let _ = writeln!(out, "- {key}: {}", with_ci(&ratios[key], "median"));
+        }
+        let _ = writeln!(out, "\n| pattern | stratum | reason |\n|---|---|---|");
+        for p in list(&h["patterns"]) {
+            let _ = writeln!(
+                out,
+                "| {} | {} | {} |",
+                text(&p["name"]),
+                text(&p["stratum"]),
+                text(&p["stratum_reason"])
+            );
         }
         let _ = writeln!(out);
     }
@@ -170,6 +184,11 @@ fn h1(out: &mut String, h: &Value) {
             "- measured_with_prefilter: {}",
             text(&c["measured_with_prefilter"])
         );
+    }
+    for key in ["measured_in_scan_stratum", "measured_in_headline_stratum"] {
+        if !c[key].is_null() {
+            let _ = writeln!(out, "- {key}: {}", text(&c[key]));
+        }
     }
     let _ = writeln!(out, "- failures: {}", list(&c["failures"]).len());
     for f in list(&h["failures"]) {

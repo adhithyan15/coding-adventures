@@ -6,7 +6,8 @@ use regex_automata::nfa::thompson::pikevm::PikeVM;
 use regex_automata::nfa::thompson::NFA;
 use regex_automata::util::prefilter::Prefilter;
 use regex_automata::util::syntax;
-use regex_automata::MatchKind;
+use regex_automata::{Anchored, Input, MatchKind};
+use regex_syntax::hir::{literal::Extractor, Hir};
 use safex_regex::{compile, Options, RegexPattern};
 
 /// The haystack size the smoke test checks the workloads at.
@@ -153,6 +154,7 @@ impl Engine for Meta {
 pub struct Pike {
     vm: PikeVM,
     cache: regex_automata::nfa::thompson::pikevm::Cache,
+    exact: bool,
 }
 
 impl Pike {
@@ -170,7 +172,48 @@ impl Pike {
             .build_from_nfa(nfa)
             .map_err(|e| e.to_string())?;
         let cache = vm.create_cache();
-        Ok(Self { vm, cache })
+        let mut pike = Self {
+            vm,
+            cache,
+            exact: false,
+        };
+        pike.exact = pike.has_prefilter() && pike.every_prefix_matches(&hir);
+        Ok(pike)
+    }
+
+    /// Whether every candidate the prefilter reports is a match, so that a
+    /// text with no match never makes the PikeVM start: true of `needle`, of
+    /// a list of words, and of `[0-9]+`; false of `needle[0-9]`.
+    pub fn prefilter_is_exact(&self) -> bool {
+        self.exact
+    }
+
+    /// The test behind [`Pike::prefilter_is_exact`].
+    ///
+    /// The prefilter reports places where one of a few literal strings
+    /// occurs. If the pattern matches at the start of each of those strings,
+    /// read on its own, then it matches wherever one occurs, whatever follows.
+    /// That needs a pattern with no look-around (`^`, `$`, `\b`), whose
+    /// answer would depend on the surrounding text.
+    ///
+    /// `regex-automata` does not say which literals its prefilter holds, so
+    /// they are extracted again here, the same way. (The extraction's own
+    /// `is_exact` flag is not enough: it says that a literal is a whole match
+    /// and nothing longer is, which is false for `[0-9]+`, although every
+    /// digit found is a match.)
+    fn every_prefix_matches(&mut self, hir: &Hir) -> bool {
+        if !hir.properties().look_set().is_empty() {
+            return false;
+        }
+        let mut prefixes = Extractor::new().extract(hir);
+        prefixes.optimize_for_prefix_by_preference();
+        let Some(literals) = prefixes.literals() else {
+            return false;
+        };
+        literals.iter().all(|literal| {
+            let input = Input::new(literal.as_bytes()).anchored(Anchored::Yes);
+            self.vm.is_match(&mut self.cache, input)
+        })
     }
 
     /// Whether this pattern's search **uses** a prefilter.

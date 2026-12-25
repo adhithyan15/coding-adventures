@@ -26,7 +26,7 @@ A full run screens every FSE'18 pattern under PCRE2 and can take hours.
 
 | | Question | Method |
 |---|---|---|
-| H1 | Is SafeX fast enough? | Compile time (with and without the ambiguity check), `is_match`, `find`, `find_all` against `regex` (meta, PikeVM), `regex-automata` (lazy DFA) and RE2; `.*[^A-Z]\|[A-Z]` on `AAAA…` for iteration. Bar: median of SafeX time over the time of the PikeVM **with a prefilter**, on the dense miss text and `find_all`, at most 1.5 (see below) |
+| H1 | Is SafeX fast enough? | Compile time (with and without the ambiguity check), `is_match`, `find`, `find_all` against `regex` (meta, PikeVM), `regex-automata` (lazy DFA) and RE2; `.*[^A-Z]\|[A-Z]` on `AAAA…` for iteration. Bar: median of SafeX time over the time of the PikeVM **with a prefilter**, on the dense miss text and `find_all`, over the headline stratum, at most 1.5 (see below) |
 | H2 | Is it safer? | Corpus patterns on which PCRE2 grows faster than linear or reaches a limit: does SafeX reject them, or run them linearly? Every SafeX run is checked against `P x (N + 1)` steps |
 | H4 | Fewer bugs? | Standard vectors against SafeX's built-ins and against hand-written corpus validators, with Wilson intervals |
 
@@ -64,19 +64,31 @@ The `regex_pikevm` compile time now includes building the prefilter.
 - **Dense** (`is_match_dense`, `find_dense`): near misses throughout, such as a
   colour one hex digit short or a log line with no number, so that an engine
   has to start matching again and again. These rows and `find_all` make the
-  judged ratio (`all_searches`).
+  judged ratio (`all_searches`), for the patterns of the headline stratum.
 
 `results.json` names the judged texts in `h1.headline_texts`. Results without
 it judged the sparse text. Corpus patterns have no dense text (none can be
 built for an arbitrary pattern), so they add only `find_all` to the judged
 ratio.
 
-What the dense text cannot do: for `literal`, `keywords` and `digits` the
-prefilter reports only real matches, so on **any** text with no match the
-PikeVM only scans; their dense rows still set SafeX's machine against that
-scan. `quoted` matches any two quotes, so its text has one, at the start, and
-both engines stay inside the unclosed string to the end. `digits` has no near
-miss at all.
+### The two strata
+
+For some patterns every candidate the PikeVM's prefilter reports is a match:
+`literal`, `keywords` and `digits` among the workloads. On **any** text with no
+match the PikeVM then only scans, so SafeX against it is scanner against
+scanner (or machine against scanner), not VM against VM. All rows of such a
+pattern are in the `scan` stratum, together with every pattern's sparse rows,
+and none of them is judged.
+
+This is worked out from each pattern, not listed by name: it has a prefilter,
+no look-around, and matches at the start of each literal the prefilter looks
+for. `results.json` records `stratum` and `stratum_reason` per workload. The
+same rule applies to corpus patterns (`corpus.measured_in_scan_stratum`,
+`corpus.measured_in_headline_stratum`).
+
+`quoted` stays in the headline: its prefilter finds a quote, which alone is no
+match. It matches any two quotes, so its dense text has one, at the start, and
+both engines stay inside the unclosed string to the end.
 
 ## Controls
 
