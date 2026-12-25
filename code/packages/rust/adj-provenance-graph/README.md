@@ -122,6 +122,9 @@ and usage-error text, so `pgraph` behaves like the other CLIs built on it:
   empty.
 * Every mistake on a command line is reported at once, numbered, under
   `parse errors:`, with a suggestion for a near-miss flag name. Exit status 2.
+* Two cli-builder gaps: a repeated flag left without a value at the end of the
+  line (`... --graph g --graph`) is ignored, and so is `=value` on `--help` or
+  `--version` (the command runs).
 * A line with no command is refused with a pointer to `--help`.
 
 Errors found while running (an unreadable file, a bad schema or document atom)
