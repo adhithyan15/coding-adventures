@@ -9,6 +9,7 @@
     "src/names.ts",
     "src/nfa.ts",
     "src/pda.ts",
+    "src/sealed-set.ts",
     "src/types.ts"
   ]
 }

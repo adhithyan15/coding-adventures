@@ -253,11 +253,9 @@ export class ModalStateMachine {
     this._modes.get(newMode)!.reset();
 
     // Record the switch
-    this._modeTrace.push({
-      fromMode: oldMode,
-      trigger,
-      toMode: newMode,
-    });
+    this._modeTrace.push(
+      Object.freeze({ fromMode: oldMode, trigger, toMode: newMode }),
+    );
 
     this._currentMode = newMode;
     return newMode;

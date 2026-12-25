@@ -52,6 +52,7 @@ import { LabeledDirectedGraph } from "@coding-adventures/directed-graph";
 import { DFA } from "./dfa.js";
 import { SmError, StateMachineError } from "./errors.js";
 import { compareUtf8, MAX_NAME_BYTES, NameBudget, utf8Length } from "./names.js";
+import { SealedSet } from "./sealed-set.js";
 import { splitTransitionKey, transitionKey } from "./types.js";
 
 // === Epsilon Sentinel ===
@@ -120,6 +121,8 @@ export class NFA {
 
   /** The NFA starts in the epsilon closure of the initial state. */
   private _current: ReadonlySet<string>;
+  /** The read-only copy of _current; forgotten whenever _current changes. */
+  private _currentView?: SealedSet;
 
   /**
    * Create a new NFA.
@@ -238,16 +241,21 @@ export class NFA {
     this._current = this.epsilonClosure(new Set([initial]));
   }
 
+  // Read-only copies handed out by the getters, made on first use.
+  private _statesView?: SealedSet;
+  private _alphabetView?: SealedSet;
+  private _acceptingView?: SealedSet;
+
   // === Properties ===
 
   /** The finite set of states. */
   get states(): ReadonlySet<string> {
-    return this._states;
+    return (this._statesView ??= new SealedSet(this._states));
   }
 
   /** The finite set of input symbols. */
   get alphabet(): ReadonlySet<string> {
-    return this._alphabet;
+    return (this._alphabetView ??= new SealedSet(this._alphabet));
   }
 
   /** The initial state. */
@@ -257,12 +265,12 @@ export class NFA {
 
   /** The set of accepting/final states. */
   get accepting(): ReadonlySet<string> {
-    return this._accepting;
+    return (this._acceptingView ??= new SealedSet(this._accepting));
   }
 
-  /** The set of states the NFA is currently in. */
+  /** The set of states the NFA is currently in (read-only). */
   get currentStates(): ReadonlySet<string> {
-    return this._current;
+    return (this._currentView ??= new SealedSet(this._current));
   }
 
   // === Epsilon Closure ===
@@ -351,7 +359,8 @@ export class NFA {
 
     // Expand via epsilon closure
     this._current = this.epsilonClosure(nextStates);
-    return this._current;
+    this._currentView = undefined;
+    return this.currentStates;
   }
 
   /**
@@ -367,9 +376,9 @@ export class NFA {
   ): Array<[ReadonlySet<string>, string, ReadonlySet<string>]> {
     const trace: Array<[ReadonlySet<string>, string, ReadonlySet<string>]> = [];
     for (const event of events) {
-      const before = this._current;
+      const before = this.currentStates;
       this.process(event);
-      trace.push([before, event, this._current]);
+      trace.push([before, event, this.currentStates]);
     }
     return trace;
   }
@@ -427,6 +436,7 @@ export class NFA {
    */
   reset(): void {
     this._current = this.epsilonClosure(new Set([this._initial]));
+    this._currentView = undefined;
   }
 
   // === Conversion to DFA ===

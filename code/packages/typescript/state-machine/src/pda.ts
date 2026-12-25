@@ -48,6 +48,8 @@
 import { SmError, StateMachineError } from "./errors.js";
 import { NameBudget } from "./names.js";
 
+import { SealedSet } from "./sealed-set.js";
+
 /**
  * A single transition rule for a pushdown automaton.
  *
@@ -303,21 +305,26 @@ export class PushdownAutomaton {
     this._trace = [];
   }
 
+  // Read-only copies handed out by the getters, made on first use.
+  private _statesView?: SealedSet;
+  private _inputAlphabetView?: SealedSet;
+  private _stackAlphabetView?: SealedSet;
+
   // === Properties ===
 
   /** The finite set of states. */
   get states(): ReadonlySet<string> {
-    return this._states;
+    return (this._statesView ??= new SealedSet(this._states));
   }
 
   /** The finite set of valid input symbols. */
   get inputAlphabet(): ReadonlySet<string> {
-    return this._inputAlphabet;
+    return (this._inputAlphabetView ??= new SealedSet(this._inputAlphabet));
   }
 
   /** The finite set of valid stack symbols. */
   get stackAlphabet(): ReadonlySet<string> {
-    return this._stackAlphabet;
+    return (this._stackAlphabetView ??= new SealedSet(this._stackAlphabet));
   }
 
   /** The current state. */

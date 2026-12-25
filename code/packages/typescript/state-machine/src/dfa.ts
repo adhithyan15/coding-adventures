@@ -56,6 +56,7 @@
 import { LabeledDirectedGraph } from "@coding-adventures/directed-graph";
 import { SmError, StateMachineError } from "./errors.js";
 import { compareUtf8, NameBudget } from "./names.js";
+import { SealedSet } from "./sealed-set.js";
 import type { Action, TransitionRecord } from "./types.js";
 import { splitTransitionKey, transitionKey } from "./types.js";
 
@@ -279,6 +280,11 @@ export class DFA {
     this._trace = [];
   }
 
+  // Read-only copies handed out by the getters, made on first use.
+  private _statesView?: SealedSet;
+  private _alphabetView?: SealedSet;
+  private _acceptingView?: SealedSet;
+
   // === Properties ===
 
   /** The UTF-8 bytes of every name occurrence in this machine's definition. */
@@ -288,12 +294,12 @@ export class DFA {
 
   /** The finite set of states. */
   get states(): ReadonlySet<string> {
-    return this._states;
+    return (this._statesView ??= new SealedSet(this._states));
   }
 
   /** The finite set of input symbols. */
   get alphabet(): ReadonlySet<string> {
-    return this._alphabet;
+    return (this._alphabetView ??= new SealedSet(this._alphabet));
   }
 
   /**
@@ -312,7 +318,7 @@ export class DFA {
 
   /** The set of accepting/final states. */
   get accepting(): ReadonlySet<string> {
-    return this._accepting;
+    return (this._acceptingView ??= new SealedSet(this._accepting));
   }
 
   /** The state the machine is currently in. */
@@ -384,12 +390,12 @@ export class DFA {
     }
 
     // Log the transition
-    const record: TransitionRecord = {
+    const record: TransitionRecord = Object.freeze({
       source: this._current,
       event,
       target,
       actionName,
-    };
+    });
     this._trace.push(record);
 
     // Move to the new state
