@@ -17,7 +17,9 @@ property, raw node, asset reference, and dropped island in deterministic
 `TerminalDegradation` data. It never resolves or executes island modules.
 Hostile inputs fail closed: bounded descriptor snapshots reject proxies,
 accessors, sparse arrays, cycles, and malformed AST/buffer shapes without
-traversing symbol metadata; AST and raw-HTML traversal is bounded; authored
+traversing symbol metadata; AST and raw-HTML traversal is bounded, with the raw
+HTML node limit enforced while parse5 builds the tree
+(`HtmlNodeBudgetExceededError`); authored
 control and Unicode-format characters are removed; and terminal text is capped
 at 8 MiB per route.
 
