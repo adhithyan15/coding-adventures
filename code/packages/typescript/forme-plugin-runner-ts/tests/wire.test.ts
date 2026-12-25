@@ -1,5 +1,5 @@
 import { PassThrough, Writable } from "node:stream";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   FrameDecoder,
   RunnerProtocolError,
@@ -110,11 +110,16 @@ describe("bounded framed wire protocol", () => {
     const input = new PassThrough();
     const output = new PassThrough();
     const messages = new OutputMessages(output);
-    const notified = vi.fn();
+    const notifications: unknown[] = [];
+    let announceNotification!: () => void;
+    const notified = new Promise<void>(resolve => { announceNotification = resolve; });
     let peer!: RunnerRpcPeer;
     peer = new RunnerRpcPeer({
       input, output, maxFrameBytes: 4096, maxHeaderBytes: 128,
-      onNotification: notified,
+      onNotification: (method, params) => {
+        notifications.push([method, params]);
+        announceNotification();
+      },
       onRequest: async (_id, method) => {
         if (method === "fault") throw { rpcCode: -32001, message: "DENIED", data: { capability: "x" } };
         if (method === "throw") throw new Error("boom");
@@ -125,7 +130,8 @@ describe("bounded framed wire protocol", () => {
     });
     const running = peer.run();
     input.write(encodeFrame({ jsonrpc: "2.0", method: "notice", params: { n: 1 } }));
-    await vi.waitFor(() => expect(notified).toHaveBeenCalledWith("notice", { n: 1 }));
+    await notified;
+    expect(notifications).toEqual([["notice", { n: 1 }]]);
 
     input.write(encodeFrame({ jsonrpc: "2.0", id: 1, method: "ok", params: {} }));
     expect(await messages.next()).toEqual({ jsonrpc: "2.0", id: 1, result: { ok: true } });
@@ -221,6 +227,28 @@ describe("bounded framed wire protocol", () => {
       peer.requestStopAfterResponse();
       input.end();
       await expect(running).resolves.toBeUndefined();
+    }
+  });
+
+  it("fails pending work when the injected input stream errors or ends mid-frame", async () => {
+    const faults: Array<(input: PassThrough) => void> = [
+      input => { input.destroy(new Error("pipe broke")); },
+      input => { input.end("Content-Length: 40\r\n\r\n{\"jsonrpc\""); },
+    ];
+    for (const inject of faults) {
+      const input = new PassThrough();
+      const output = new PassThrough();
+      const outbound = new OutputMessages(output);
+      const peer = new RunnerRpcPeer({
+        input, output, maxFrameBytes: 1000, maxHeaderBytes: 100,
+        onNotification: () => undefined, onRequest: async () => null,
+      });
+      const running = peer.run().then(() => "ended", () => "failed");
+      const pending = peer.request("ctx", {}).then(() => "answered", () => "rejected");
+      await outbound.next();
+      inject(input);
+      expect(await pending).toBe("rejected");
+      await running;
     }
   });
 });

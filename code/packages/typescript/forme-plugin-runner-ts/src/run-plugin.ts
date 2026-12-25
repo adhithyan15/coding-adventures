@@ -15,7 +15,18 @@ const PROTOCOL_VERSION = 1;
 const RUNNER_NAME = "@coding-adventures/forme-plugin-runner-ts";
 const RUNNER_VERSION = "1.0.0";
 
+/**
+ * Where termination signals come from.  `process` satisfies this; a test
+ * passes a fake so that it can deliver a signal without touching the real
+ * process.
+ */
+export interface SignalSource {
+  on(signal: "SIGINT" | "SIGTERM", listener: () => void): unknown;
+  off(signal: "SIGINT" | "SIGTERM", listener: () => void): unknown;
+}
+
 export interface RunPluginOptions {
+  readonly signals?: SignalSource;
   readonly input?: Readable;
   readonly output?: Writable;
   readonly argv?: readonly string[];
@@ -53,7 +64,7 @@ export async function runPlugin(stage: AnyStage, options: RunPluginOptions = {})
   state.attach(peer);
   const cleanupSignals = options.installSignalHandlers === false
     ? () => {}
-    : installSignalHandlers(state, peer, signalShutdownTimeoutMs);
+    : installSignalHandlers(state, peer, signalShutdownTimeoutMs, options.signals ?? process);
   try { await peer.run(); }
   finally { cleanupSignals(); }
 }
@@ -448,7 +459,12 @@ function validateStage(stage: AnyStage): void {
   kindReference(stage.produces);
 }
 
-function installSignalHandlers(state: RunnerState, peer: RunnerRpcPeer, timeoutMs: number): () => void {
+function installSignalHandlers(
+  state: RunnerState,
+  peer: RunnerRpcPeer,
+  timeoutMs: number,
+  signals: SignalSource,
+): () => void {
   let stopping = false;
   let shutdownTimer: ReturnType<typeof setTimeout> | null = null;
   const onSignal = () => {
@@ -463,11 +479,11 @@ function installSignalHandlers(state: RunnerState, peer: RunnerRpcPeer, timeoutM
         shutdownTimer = null;
       });
   };
-  process.on("SIGINT", onSignal);
-  process.on("SIGTERM", onSignal);
+  signals.on("SIGINT", onSignal);
+  signals.on("SIGTERM", onSignal);
   return () => {
-    process.off("SIGINT", onSignal);
-    process.off("SIGTERM", onSignal);
+    signals.off("SIGINT", onSignal);
+    signals.off("SIGTERM", onSignal);
     if (shutdownTimer) clearTimeout(shutdownTimer);
   };
 }

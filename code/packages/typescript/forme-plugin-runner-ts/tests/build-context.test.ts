@@ -1,15 +1,33 @@
 import { Buffer } from "node:buffer";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { CapabilityError, CancellationError, StageError } from "@coding-adventures/forme-errors";
 import { createCancellationTokenSource, neverCancelledToken } from "@coding-adventures/forme-stage";
 import { buildWireContext, wireLogger } from "../src/build-context.js";
 import { RunnerRpcRemoteError, type RunnerRpcPeer } from "../src/wire.js";
 
-function peerWith(handler: (method: string, params: unknown) => unknown): RunnerRpcPeer {
-  return {
-    request: vi.fn(async (method: string, params: unknown) => handler(method, params)),
-    notify: vi.fn(async () => undefined),
+/**
+ * A fake RPC peer.  `handler` answers host calls (throw from it to inject a
+ * fault); every request and notification is recorded in plain arrays, and
+ * `notify` answers with whatever `onNotify` returns (a rejected promise
+ * injects a dead logging transport).
+ */
+function peerWith(
+  handler: (method: string, params: unknown) => unknown,
+  onNotify: () => Promise<void> = async () => undefined,
+) {
+  const requests: Array<[string, unknown]> = [];
+  const notifications: Array<[string, unknown]> = [];
+  const peer = {
+    request: async (method: string, params: unknown) => {
+      requests.push([method, params]);
+      return handler(method, params);
+    },
+    notify: (method: string, params: unknown) => {
+      notifications.push([method, params]);
+      return onNotify();
+    },
   } as unknown as RunnerRpcPeer;
+  return Object.assign(peer, { requests, notifications });
 }
 
 async function collect<T>(values: AsyncIterable<T>): Promise<T[]> {
@@ -92,9 +110,11 @@ describe("wire-backed stage context", () => {
   });
 
   it("emits every log level, child fields, and ignores logging transport failure", async () => {
-    const peer = peerWith(() => null);
-    const notify = vi.mocked(peer.notify);
-    notify.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("closed"));
+    const outcomes = [Promise.resolve(), null];
+    const peer = peerWith(() => null, () => {
+      const next = outcomes.shift();
+      return next === null ? Promise.reject(new Error("closed")) : (next ?? Promise.resolve());
+    });
     const logger = wireLogger(peer, { base: true });
     logger.trace("trace");
     logger.debug("debug");
@@ -103,10 +123,10 @@ describe("wire-backed stage context", () => {
     logger.error("error");
     logger.child({ child: "yes" }).info("child");
     await new Promise(resolve => setTimeout(resolve, 0));
-    expect(notify).toHaveBeenCalledTimes(6);
-    expect(notify).toHaveBeenLastCalledWith("log", {
+    expect(peer.notifications).toHaveLength(6);
+    expect(peer.notifications.at(-1)).toEqual(["log", {
       level: "info", message: "child", fields: { base: true, child: "yes" },
-    });
+    }]);
   });
 
   it("enforces byte, bounded-read, response-shape, and network-body limits", async () => {
@@ -164,11 +184,26 @@ describe("wire-backed stage context", () => {
     const peer = peerWith(() => 1);
     const cancelled = buildWireContext(peer, 1, source.token);
     await expect(cancelled.time.nowMs()).rejects.toBeInstanceOf(CancellationError);
-    expect(peer.request).not.toHaveBeenCalled();
+    expect(peer.requests).toHaveLength(0);
 
     const after = createCancellationTokenSource();
     const afterPeer = peerWith(() => { after.cancel("after"); return 1; });
     await expect(buildWireContext(afterPeer, 1, after.token).time.nowMs())
       .rejects.toBeInstanceOf(CancellationError);
+  });
+
+  it("surfaces injected host faults: missing binary, partial result, late failure", async () => {
+    const missing = buildWireContext(peerWith(() => {
+      throw new RunnerRpcRemoteError(-32099, "spawn tool ENOENT", null);
+    }), 1, neverCancelledToken());
+    await expect(missing.shell.run("tool", [])).rejects.toBeInstanceOf(StageError);
+
+    const partial = buildWireContext(peerWith(() => ({ exitCode: 0, stdout: "b3V0" })), 1, neverCancelledToken());
+    await expect(partial.shell.run("tool", [])).rejects.toMatchObject({ code: "PLUGIN_PROTOCOL_ERROR" });
+
+    const slow = buildWireContext(peerWith(() => new Promise((_resolve, reject) => {
+      setTimeout(() => reject(new Error("host timed out")), 5);
+    })), 1, neverCancelledToken());
+    await expect(slow.storage.read("a")).rejects.toThrow(/timed out/);
   });
 });

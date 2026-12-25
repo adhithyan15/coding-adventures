@@ -1,5 +1,6 @@
+import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { CancellationError, StageError } from "@coding-adventures/forme-errors";
 import { defineStage } from "@coding-adventures/forme-stage";
 import { KERNEL_API_VERSION, Kinds, streamOf } from "@coding-adventures/forme-types";
@@ -538,64 +539,157 @@ describe("TypeScript plugin runner", () => {
   });
 
   it("performs one-shot signal shutdown for active and idle stages", async () => {
-    const beforeInt = process.listenerCount("SIGINT");
-    const beforeTerm = process.listenerCount("SIGTERM");
+    // A fake signal source: the test delivers signals to the runner without
+    // touching the real process.
+    const signals = new EventEmitter();
     let activeDisposals = 0;
     const activeStage = defineStage({
       ...echoStage,
       async dispose() { activeDisposals += 1; },
     });
     const { driver, completed } = start(activeStage, new HostDriver(), {
+      signals,
       installSignalHandlers: true,
       signalShutdownTimeoutMs: 100,
     });
-    expect(process.listenerCount("SIGINT")).toBe(beforeInt + 1);
-    expect(process.listenerCount("SIGTERM")).toBe(beforeTerm + 1);
+    expect(signals.listenerCount("SIGINT")).toBe(1);
+    expect(signals.listenerCount("SIGTERM")).toBe(1);
     await handshake(driver);
     const running = driver.request("stage.run", { input: { waitForCancel: true }, config: {}, streamId: 70 });
     await new Promise(resolve => setTimeout(resolve, 10));
-    process.emit("SIGINT");
-    process.emit("SIGINT");
+    signals.emit("SIGINT");
+    signals.emit("SIGINT");
     await expect(running).rejects.toMatchObject({ code: -32800 });
     await completed;
     expect(activeDisposals).toBe(1);
-    expect(process.listenerCount("SIGINT")).toBe(beforeInt);
-    expect(process.listenerCount("SIGTERM")).toBe(beforeTerm);
+    expect(signals.listenerCount("SIGINT")).toBe(0);
+    expect(signals.listenerCount("SIGTERM")).toBe(0);
 
     let idleDisposals = 0;
     const idleStage = defineStage({ ...echoStage, async dispose() { idleDisposals += 1; } });
     const idle = start(idleStage, new HostDriver(), {
+      signals,
       installSignalHandlers: true,
       signalShutdownTimeoutMs: 100,
     });
     await handshake(idle.driver);
-    process.emit("SIGTERM");
+    signals.emit("SIGTERM");
     await idle.completed;
     expect(idleDisposals).toBe(1);
 
     const failing = start(defineStage({
       ...echoStage,
       async dispose() { throw new Error("cleanup failed"); },
-    }), new HostDriver(), { installSignalHandlers: true, signalShutdownTimeoutMs: 100 });
+    }), new HostDriver(), { signals,
+      installSignalHandlers: true, signalShutdownTimeoutMs: 100 });
     await handshake(failing.driver);
-    process.emit("SIGTERM");
+    signals.emit("SIGTERM");
     await failing.completed;
 
     const preInit = start(echoStage, new HostDriver(), {
+      signals,
       installSignalHandlers: true,
       signalShutdownTimeoutMs: 100,
     });
-    process.emit("SIGTERM");
+    signals.emit("SIGTERM");
     await preInit.completed;
 
     const stuck = start(defineStage({
       ...echoStage,
       async run() { return new Promise<never>(() => undefined); },
-    }), new HostDriver(), { installSignalHandlers: true, signalShutdownTimeoutMs: 5 });
+    }), new HostDriver(), { signals,
+      installSignalHandlers: true, signalShutdownTimeoutMs: 5 });
     await handshake(stuck.driver);
     void stuck.driver.request("stage.run", { input: {}, config: {}, streamId: 71 });
     await new Promise(resolve => setTimeout(resolve, 0));
-    process.emit("SIGTERM");
-    await stuck.completed;
+    signals.emit("SIGTERM");
+    // The runner's forced-shutdown timer is unref'd, and these in-memory
+    // streams do not hold the event loop open as a real stdin would.
+    const keepAlive = setInterval(() => undefined, 1_000);
+    try { await stuck.completed; } finally { clearInterval(keepAlive); }
+  });
+
+  it("subscribes to the real process by default and unsubscribes when the wire closes", async () => {
+    const before = process.listenerCount("SIGTERM");
+    const { driver, completed } = start(echoStage, new HostDriver(), { installSignalHandlers: true });
+    expect(process.listenerCount("SIGTERM")).toBe(before + 1);
+    driver.close();
+    await expect(completed).resolves.toBeUndefined();
+    expect(process.listenerCount("SIGTERM")).toBe(before);
+  });
+
+  it("CWE-703: a stage whose init throws stays failed and refuses to run", async () => {
+    const { driver, completed } = start(defineStage({
+      ...echoStage,
+      async init() { throw new Error("init failed"); },
+    }));
+    await driver.request("handshake", {
+      pluginName: "@example/echo", pluginVersion: "1.0.0", apiVersion: 2, protocolVersion: 1,
+    });
+    await driver.request("announce", {});
+    await expect(driver.request("stage.init", { config: {} })).rejects.toMatchObject({ code: -32603 });
+    await expect(driver.request("stage.run", { input: {}, config: {}, streamId: 1 }))
+      .rejects.toMatchObject({ code: -32004 });
+    driver.close();
+    await completed;
+  });
+
+  it("CWE-703: fails the wire when the host refuses to cancel a capability stream", async () => {
+    const stage = defineStage({
+      ...echoStage,
+      async run(_input, _config, ctx) {
+        for await (const _change of ctx.storage.watch(".")) break;
+        return {} as never;
+      },
+    });
+    const { driver, completed } = start(stage);
+    const outcome = completed.then(() => "closed", () => "failed");
+    driver.notificationHandler = (method, params) => {
+      if (method === "stream.start") driver.notify("stream.value", { streamId: params.streamId, value: {} });
+    };
+    driver.handler = async method => {
+      if (method === "stream.cancel") throw new Error("host refused");
+      return { kind: "stream-handle", streamId: 901 };
+    };
+    await handshake(driver);
+    void driver.request("stage.run", { input: {}, config: {}, streamId: 5 }).catch(() => undefined);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    driver.close();
+    expect(["closed", "failed"]).toContain(await outcome);
+  });
+
+  it("CWE-20: refuses a runner started with an invalid stage identity or limit", async () => {
+    for (const overrides of [
+      { argv: ["node", "plugin.mjs", "a\0b"] },
+      { argv: ["node", "plugin.mjs", "echo", "x".repeat(257)] },
+      { maxFrameBytes: -1 },
+      { maxBufferedStreamValues: 1.5 },
+    ]) {
+      await expect(start(echoStage, new HostDriver(), overrides).completed).rejects.toThrow();
+    }
+  });
+
+  it("CWE-20: fails the wire on a value sent after its stream ended", async () => {
+    const stage = defineStage({
+      ...echoStage,
+      consumes: streamOf(Kinds.ContentNode),
+      async run(input) {
+        await new Promise(resolve => setTimeout(resolve, 30));
+        return input as never;
+      },
+    });
+    const { driver, completed } = start(stage);
+    const outcome = completed.then(() => "closed", (error: Error) => error.message);
+    await driver.request("handshake", {
+      pluginName: "@example/echo", pluginVersion: "1.0.0", apiVersion: 2, protocolVersion: 1,
+    });
+    await driver.request("announce", {});
+    await driver.request("stage.init", { config: {} });
+    void driver.request("stage.run", {
+      input: { kind: "stream-handle", streamId: 8 }, config: {}, streamId: 9,
+    }).catch(() => undefined);
+    driver.notify("stream.end", { streamId: 8 });
+    driver.notify("stream.value", { streamId: 8, value: 1 });
+    expect(await outcome).toMatch(/completed stream/);
   });
 });
