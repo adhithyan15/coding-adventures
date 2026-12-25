@@ -37,6 +37,7 @@
 //! `vm-core` sharing [`FlatHeap`] directly, the same way the native-AOT
 //! backends do.
 
+pub mod error;
 pub mod flat_heap;
 pub mod heap_ref;
 pub mod kind;
@@ -48,6 +49,7 @@ pub mod profile;
 pub mod stackmap_builder;
 
 // Top-level re-exports for the most commonly used types.
+pub use error::{GcError, GcPhase};
 pub use flat_heap::{
     frame_root_slots, FlatHeap, StackMapRecord, StackMapTable, NAN_BOX_REF_TAG, NAN_BOX_TAG_BITS,
     NAN_BOX_TAG_MASK,
