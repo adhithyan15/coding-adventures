@@ -48,6 +48,7 @@ let budgets = Budgets {
     max_steps: Some(10_000),          // hang            -> Timeout
     max_alloc_bytes: Some(1 << 20),   // runaway memory  -> Oom
     wall_clock: Some((30_000, &clock)), // campaign limit, caller's Clock
+    max_crash_records: NonZeroUsize::new(32), // distinct crashes kept
 };
 let found = fuzz_target_guarded(&corpus, &opts, &budgets, |input, cov, steps| {
     for byte in input {
@@ -56,19 +57,29 @@ let found = fuzz_target_guarded(&corpus, &opts, &budgets, |input, cov, steps| {
     }
     FuzzOutcome::Pass
 })?;
-assert!(found.report.is_clean(), "{:?}", found.failure_lines("my-target"));
+assert!(found.is_clean(), "{:?}", found.failure_lines("my-target"));
 ```
 
 - Panics become `Crash` findings and are minimized. All budgets default to
   off; panic capture is always on in this runner.
-- The panic message is only used as a hash, after digits, quoted text and
-  bracketed lists are collapsed, so one defect stays one finding. Panic sites
-  with the same message shape therefore share a signature.
-- `CrashRecord`'s `Debug` output redacts the input. The standard panic hook
-  still prints the target's own message to stderr, so do not put input data
-  in panic messages.
+- The panic message is only used as a 32-bit hash, after numbers, hex runs,
+  quoted text and bracketed lists are collapsed, so one defect usually stays
+  one finding. Panic sites with the same message shape share a signature.
+  Messages that still vary with the input make many signatures;
+  `max_crash_records` bounds them, and the excess is counted in
+  `unrecorded_crashes`.
+- `GuardedReport::is_clean()` is false if the clock cut the campaign short.
+  Use it rather than `found.report.is_clean()`.
+- `CrashRecord`'s `Debug` output redacts the input.
+- **Your CI log can still leak input.** The standard panic hook prints every
+  panic message to stderr, and std's own panics quote input-derived data:
+  char-boundary errors quote the string, and index and slice errors quote
+  positions and lengths. So a crash found by the fuzzer can publish part of
+  the crashing input even though the report does not. The engine does not
+  replace the process-global hook; keep such logs private.
 - Step and allocation budgets are checked inside `tick`, which unwinds out of
-  an over-budget input. A loop that never ticks cannot be stopped.
+  an over-budget input. A loop that never ticks cannot be stopped. A `tick`
+  made while the thread is already unwinding only records the trip.
 - An allocation budget counts bytes requested on the calling thread and needs
   `install_counting_allocator!()`; without it the campaign refuses to start.
   It detects an overrun, it does not prevent the allocation.

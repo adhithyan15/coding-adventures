@@ -284,23 +284,32 @@ argument can add a TAP line. Well-formed arguments are unchanged:
 
 ### 9.5 Guarded execution (#22830)
 
-`fuzz_target` is unchanged: a panic propagates to the caller. A second entry
+`fuzz_target` still lets a panic propagate to the caller. A second entry
 point, `fuzz_target_guarded`, implements the parts of §5.1 the first left to
 the target:
 
 1. A panic is a `Crash` with kind `panic`, deduplicated and minimized. Its one
-   frame is a hash of the message with digit runs, quoted text and bracketed
-   lists collapsed.
+   frame is a 32-bit hash of the message with numbers, hex runs of two or more
+   digits, quoted text and bracketed lists collapsed. A payload whose
+   destructor panics is contained.
 2. An optional per-input step budget, counted by a `StepCounter` the target
    ticks, yields `Timeout`. An optional per-input allocation budget (bytes
    requested on the calling thread) yields `Oom`, and is refused, not skipped,
    when no counting allocator is installed. Precedence: a budget tripped during
    a tick, then crash, then allocation measured on return, then the target's
-   own outcome.
+   own outcome. A budget first exceeded while a panic is already unwinding
+   does not unwind again, and the panic is reported.
 3. An optional campaign wall-clock budget reads a caller-injected `Clock`
-   between executions and reports `stopped_by_time`.
+   between executions and reports `stopped_by_time`; such a report is not
+   clean (`GuardedReport::is_clean`).
+4. An optional cap on distinct crash records counts the excess in
+   `unrecorded_crashes`.
 
-`CrashRecord`'s `Debug` form now redacts `minimal_input` (§6.1). Still open:
-the standard panic hook writes the target's panic message to stderr, a loop
-that never ticks is not stopped, and no private artifact store exists (§9.4
-item 8).
+`CrashRecord`'s `Debug` form now redacts `minimal_input` (§6.1).
+
+**Known leak.** The standard panic hook writes the panic message to stderr.
+std's own panics (char boundary, index, slice length) quote input-derived
+data, so this can publish input whenever a crash is found, contrary to §6.1;
+public logs must not carry it. The engine does not replace the process-global
+hook. Also still open: a loop that never ticks is not stopped, and no private
+artifact store exists (§9.4 item 8).
