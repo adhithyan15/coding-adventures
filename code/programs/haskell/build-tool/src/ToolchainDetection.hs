@@ -91,7 +91,7 @@ firstUnsupported packages =
 
 languageToolchain :: String -> Maybe String
 languageToolchain language
-    | language == "wasm" = Just "rust"
+    | language `elem` ["wasm", "adj"] = Just "rust"
     | language `elem` ["c", "cpp"] = Just "cpp"
     | language `elem` ["csharp", "fsharp", "dotnet"] = Just "dotnet"
     | language `elem` canonicalToolchains = Just language

@@ -404,10 +404,16 @@ impl AuthorityBackedHostDataPlaneService {
         binding: &HostPipelineBinding,
         id: chief_of_staff_host_control_protocol::RequestId,
     ) -> Result<DataPlaneResponse, DataPlaneFailure> {
-        Ok(DataPlaneResponse::ModelToolsListed {
-            id,
-            tools: self.model_tools.definitions(binding)?,
-        })
+        let tools = self.model_tools.definitions(binding)?;
+        // A host can now be offered nothing: every source may narrow its set
+        // by the host's signed manifest. The protocol has no encoding for an
+        // empty catalog, and "no tool catalog for you" is what `Unavailable`
+        // already means to the host, which then completes without tools. No
+        // authority is involved either way: `execute_tool` decides each call.
+        if tools.is_empty() {
+            return Err(DataPlaneFailure::Unavailable);
+        }
+        Ok(DataPlaneResponse::ModelToolsListed { id, tools })
     }
 
     fn execute_tool(
@@ -1406,6 +1412,28 @@ mod tests {
                 is_error: false,
             })
         }
+    }
+
+    /// The protocol cannot encode an empty catalog, so a host offered nothing
+    /// is told no catalog is available, which it answers by completing
+    /// without tools.
+    #[test]
+    fn a_host_offered_no_tools_is_told_the_catalog_is_unavailable() {
+        let backend: Arc<dyn StorageBackend> = Arc::new(InMemoryStorageBackend::new());
+        let binding = install_real_binding(backend.as_ref());
+        let service = AuthorityBackedHostDataPlaneService::with_model_tools(
+            Arc::new(ExactModelProviderRegistry::new()),
+            Arc::new(FixtureModelTools {
+                definitions: Vec::new(),
+            }),
+        );
+        assert_eq!(
+            service.execute(
+                &binding,
+                &DataPlaneRequest::ListModelTools { id: request_id(5) },
+            ),
+            Err(DataPlaneFailure::Unavailable)
+        );
     }
 
     #[test]

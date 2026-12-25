@@ -41,9 +41,31 @@ old behaviour and line numbers as a record; their regression tests are in
 `code/programs/typescript/cli-builder-test-cli/tests/wrong-results.test.ts`. The other rows are
 still open.
 
-What the fixes do not yet match: a bad spec is still a `SpecError` with prose and no
-`SpecError` code (L11), D3 and D4 included; diagnostics still quote what was typed (S3); and
-`long_aliases` are checked for shape and reserved names but not the whole name alphabet (L4).
+The resource and leak rows (S1 to S6, L13) were closed by the second #22609 change; their
+tests are in `tests/hardening.test.ts` of the same program.
+
+What the fixes do not yet match:
+
+- A bad spec is still a `SpecError` with prose (L11). Only the size and text refusals carry a
+  `code`: `SpecLimitError` (`SPEC_TOO_LARGE`, `SPEC_TOO_DEEP`, `SPEC_LIMIT_EXCEEDED`) and
+  `SpecUnsafeTextError` (`SPEC_UNSAFE_TEXT`).
+- `long_aliases` are checked for shape, length and reserved names, not the name alphabet (L4).
+- S3: a message still quotes some argument text, which the contract never does. Quoted text is
+  escaped and at most 66 characters: one dash and one character of an unknown single-dash
+  token; an unknown `--name` when it has an attached `=value` (never the value) or a declared
+  flag is near enough to suggest; and an unknown command, up to its first `=`, unless an
+  unknown flag came before it (it may be that flag's value). Otherwise the message gives only
+  the argument's position and length. `ParseError.value` carries the whole raw argument for the
+  caller (the contract's diagnostics hold ids and positions only).
+- **Stricter than the contract:** every `Default_Ignorable_Code_Point` (zero-width characters,
+  soft hyphen, fillers, variation selectors, tags), U+061C, U+2028, U+2029, U+FFF9 to U+FFFB and
+  lone surrogates are refused in spec strings as well. Recommended for the contract.
+- Limits are defaults a caller may override; the contract fixes them. Every spec string is held
+  to 1024 bytes, and `value_name` and `display_name` to the 64-byte name limit.
+- An oversized command line is a `ParseErrors` of type `argv_limit_exceeded`, and a path value
+  with no `pathKind` one of type `path_check_unavailable`, not `CliError`s.
+- TypeScript's `pathKind` has a fourth answer, `"other"`, treated as the wrong kind.
+- The 1 MiB help limit is not checked; it follows from the other limits at their defaults.
 
 ### Defects
 
@@ -74,12 +96,12 @@ What the fixes do not yet match: a bad spec is still a `SpecError` with prose an
 
 | # | Current behaviour | File:line | Contract |
 |---|---|---|---|
-| S1 | **No limit on anything.** One unknown flag of 100 000 characters against 300 flags took 14.3 s (Levenshtein table per candidate); 10 000 unknown flags took 9.9 s and 40 000 took 36.9 s, with a 1 MB error message | `parser.ts:85-126`, `622`, `832`; `errors.ts:177-182` | section 4 limits, 16 diagnostics, no suggestion above 66 bytes |
-| S2 | 20 000 nested commands, or a 20 000-long `requires` chain, overflow the stack; `validateSpecObject` returns "Maximum call stack size exceeded" | `spec-loader.ts:424-511`, `566-582` | `SPEC_TOO_DEEP`, `SPEC_LIMIT_EXCEEDED` |
-| S3 | Errors repeat what was typed: values (`Invalid integer for "n": 'hunter2'`), enum values, unknown flags including raw escape bytes, and file paths | `positional-resolver.ts:94,116,131,161,170,207`; `parser.ts:625,676,702,738,758,835` | diagnostics carry spec ids and positions only (CWE-209) |
-| S4 | Spec strings reach help and errors unescaped, terminal escapes included; a flag id with `\u001b[2J` appears raw in the spec error | `help-generator.ts:112,122,147,356-358`; `spec-loader.ts:229,288` | `SPEC_UNSAFE_TEXT` (CWE-150) |
-| S5 | The package reads files and stats paths, while `required_capabilities.json` says it needs no filesystem | `spec-loader.ts:35,91`; `validate.ts:44`; `positional-resolver.ts:41,156,180` | text in; paths judged only by the injected `pathKind` |
-| S6 | `validateSpec` returns the file path and the JSON parser's message, which quotes file content | `spec-loader.ts:93-96`; `validate.ts:105-110` | a bare `SpecError` |
+| S1 | **Fixed (#22609).** Was: **No limit on anything.** One unknown flag of 100 000 characters against 300 flags took 14.3 s (Levenshtein table per candidate); 10 000 unknown flags took 9.9 s and 40 000 took 36.9 s, with a 1 MB error message | `parser.ts:85-126`, `622`, `832`; `errors.ts:177-182` | section 4 limits, 16 diagnostics, no suggestion above 66 bytes |
+| S2 | **Fixed (#22609).** Was: 20 000 nested commands, or a 20 000-long `requires` chain, overflow the stack; `validateSpecObject` returns "Maximum call stack size exceeded" | `spec-loader.ts:424-511`, `566-582` | `SPEC_TOO_DEEP`, `SPEC_LIMIT_EXCEEDED` |
+| S3 | **Fixed for values (#22609)**; names, see above. Was: Errors repeat what was typed: values (`Invalid integer for "n": 'hunter2'`), enum values, unknown flags including raw escape bytes, and file paths | `positional-resolver.ts:94,116,131,161,170,207`; `parser.ts:625,676,702,738,758,835` | diagnostics carry spec ids and positions only (CWE-209) |
+| S4 | **Fixed (#22609).** Was: Spec strings reach help and errors unescaped, terminal escapes included; a flag id with `\u001b[2J` appears raw in the spec error | `help-generator.ts:112,122,147,356-358`; `spec-loader.ts:229,288` | `SPEC_UNSAFE_TEXT` (CWE-150) |
+| S5 | **Fixed (#22609)** for the core; the Node bridge `node.host.ts` is declared. Was: The package reads files and stats paths, while `required_capabilities.json` says it needs no filesystem | `spec-loader.ts:35,91`; `validate.ts:44`; `positional-resolver.ts:41,156,180` | text in; paths judged only by the injected `pathKind` |
+| S6 | **Fixed (#22609)**, except that the message names the spec path and errno. Was: `validateSpec` returns the file path and the JSON parser's message, which quotes file content | `spec-loader.ts:93-96`; `validate.ts:105-110` | a bare `SpecError` |
 
 ### Leniency and shape
 
@@ -97,7 +119,7 @@ What the fixes do not yet match: a bad spec is still a `SpecError` with prose an
 | L10 | `flags` contains `__builtin_help`; `explicitFlags` repeats ids and lists built-ins | `parser.ts:939-949`, `1062-1098` | declared ids only, each once |
 | L11 | Error types are free strings, spec errors are prose, and only English messages distinguish spec failures | `errors.ts:87-142` | closed `SpecError`, `CliError`, `Problem` |
 | L12 | `TokenClassifier`, `PositionalResolver`, `coerceValue`, `FlagValidator`, `HelpGenerator` are public | `index.ts:57-60` | three ports |
-| L13 | `file` and `directory` values are checked with `statSync`; nothing can be injected, and nothing is refused when there is no checker | `positional-resolver.ts:152-200` | the injected `pathKind`, or refusal (P28) |
+| L13 | **Fixed (#22609).** Was: `file` and `directory` values are checked with `statSync`; nothing can be injected, and nothing is refused when there is no checker | `positional-resolver.ts:152-200` | the injected `pathKind`, or refusal (P28) |
 
 `program` is the spec `name` in both; cli-builder-spec §7 says `argv[0]`, which no longer reaches
 the library, so the spec needs that amendment.
@@ -146,7 +168,8 @@ Measured 2026-12-23 on `origin/main` with the package's vitest and v8 coverage (
 | Statements / functions | 95.66% / 98.01% | — |
 | Gate in `vitest.config.ts` | lines 90 only | lines and branches 95 |
 
-Since #22609 `cli-builder-test-cli` holds every source file to 95% lines and 95% branches.
+Since #22609 `cli-builder-test-cli` holds every source file to 95% lines and 95% branches. The
+E5 bounds row below predates the limits: they now exist, with work counters and tests.
 
 Lowest files by branches: `validate.ts` 50%, `token-classifier.ts` 88.9%, `parser.ts` 89.2%,
 `positional-resolver.ts` 89.5%, `flag-validator.ts` 90.9%. Another task is moving these tests to
@@ -171,17 +194,17 @@ been discharged. "(c)" is the test still to be written, with the bug to plant.
 | Class | (a) By construction (contract) | (b) Proved | (c) To test, and the planted bug | (d) Residual | Row |
 |---|---|---|---|---|---|
 | CWE-20 input validation | closed spec schema, typed values | none | every rejection example; drop one check | semantic validity is the consumer's | open (L1–L7; D9 and D10 fixed) |
-| CWE-22 path traversal | the library opens nothing | none | analyzer: plant a `node:fs` import | consumers decide which paths are allowed | open (S5) |
+| CWE-22 path traversal | the library opens nothing | none | analyzer: plant a `node:fs` import | consumers decide which paths are allowed | core opens nothing (S5 fixed); analyzer still to run |
 | CWE-88 argument injection | one reading per argument, `--` | none | property: a consumed value never routes; restore two-pass routing | forwarding values to subprocesses | D1 fixed; property test still to write |
 | CWE-94, 78, 89, 79 | no eval, process, database or markup | capability audit | analyzer: plant `eval` | analyzer is static | open until the analyzer runs |
-| CWE-116/150 output escaping | spec control characters refused | none | property over help bytes; remove the check | parsed values are raw: consumers escape | open (S4) |
+| CWE-116/150 output escaping | spec control characters refused | none | property over help bytes; remove the check | parsed values are raw: consumers escape | tested (S4 fixed); property test still to write |
 | CWE-190, 681, 704 numbers | safe-integer range, decimal grammar, checked defaults | none | boundary and grammar matrix; use `Number()` again | hostile `valueOf` from JavaScript callers | **open, tested, exempted** once tested (P9) |
-| CWE-200/209 error leaks | bare codes; no argument text | none | non-interference property; interpolate a value | lane stack traces | open (S3, S6) |
+| CWE-200/209 error leaks | bare codes; no argument text | none | non-interference property; interpolate a value | lane stack traces | values removed and tested (S3, S6); some unknown names still quoted |
 | CWE-367 check-to-use | `pathKind` gives one observation | none | not testable in the library | the file can change after the probe; use no-follow handles at use | open, residual by design |
-| CWE-400, 407, 770 resources | section 4 limits | none | tests at and one past each limit; work counter on `parse`; remove the suggestion cap | counters miss uncounted work | **open**; exempted only after tests exist (S1) |
+| CWE-400, 407, 770 resources | section 4 limits | none | tests at and one past each limit; work counter on `parse`; remove the suggestion cap | counters miss uncounted work | open, tested, exempted (P9): limits and work counters exist (S1) |
 | CWE-409 decompression | nothing is decompressed | n/a | — | — | excluded |
 | CWE-502 deserialization | plain JSON; data chooses no class or code | none | malformed-JSON fuzz | — | open |
-| CWE-674 recursion | depth limits | none | 9-deep commands, 33-deep JSON; recursion rule | mutual recursion escapes the analyzer | open (S2) |
+| CWE-674 recursion | depth limits | none | 9-deep commands, 33-deep JSON; recursion rule | mutual recursion escapes the analyzer | limited and tested (S2 fixed) |
 | CWE-835 infinite loop | bounded walks | none | termination fuzz | engine defects | open |
 | CWE-843 type confusion | typed results | none | non-strings from JavaScript callers | — | open |
 | CWE-1321 prototype pollution | reserved names refused; list results | none | specs and arguments named `__proto__`; return a `{}` map | lane-built objects need `Map` or null prototypes | D3 fixed and tested |

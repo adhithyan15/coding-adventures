@@ -366,7 +366,7 @@ class CorpusTests(unittest.TestCase):
         self.assertEqual(summary["adapter_ready_count"], 0)
         self.assertEqual(summary["conformance_run_count"], 0)
         self.assertEqual(summary["conformance_status"], "not-run")
-        self.assertEqual(summary["source_input_language_count"], 23)
+        self.assertEqual(summary["source_input_language_count"], 24)
         self.assertEqual(len(summary["source_input_registry_sha256"]), 64)
         self.assertEqual(summary["repository_source_boundary_count"], 49)
         self.assertEqual(summary["repository_source_input_count"], 73)
@@ -443,7 +443,7 @@ class CorpusTests(unittest.TestCase):
         )
         summary = runner._validate_source_input_registry(registry, schema)
 
-        self.assertEqual(summary["language_count"], 23)
+        self.assertEqual(summary["language_count"], 24)
         self.assertEqual(
             {entry["language"] for entry in registry["languages"]},
             set(runner.CLI_LANGUAGES) - {"all"},
@@ -661,7 +661,7 @@ class CorpusTests(unittest.TestCase):
         )
         self.assertEqual(
             runner.repository_source_input_boundary_digest(boundary),
-            "678ed7d060e599804b98941046b6b0a07c383b6f0ee52df4d923752157fa4984",
+            "3e4e53c8b7010b203799ad85ef1200ed6a0400d91ee9585a40bcb00cf2a9a6b9",
         )
         by_id = {entry["id"]: entry for entry in boundary["boundaries"]}
         dart_hash_map = by_id["dart-hash-map-v1-corpus-input"]
@@ -1702,8 +1702,8 @@ class CorpusTests(unittest.TestCase):
         mutations.append(("cross-role", collision, "SOURCE_INPUT_SELECTOR_COLLISION"))
 
         undeclared_alias = copy.deepcopy(canonical)
-        undeclared_alias["languages"][2]["root_exact_basenames"].append("NUGET.CONFIG")
-        undeclared_alias["languages"][2]["root_exact_basenames"].sort(
+        undeclared_alias["languages"][3]["root_exact_basenames"].append("NUGET.CONFIG")
+        undeclared_alias["languages"][3]["root_exact_basenames"].sort(
             key=lambda value: value.encode("utf-8")
         )
         mutations.append(
@@ -1725,7 +1725,7 @@ class CorpusTests(unittest.TestCase):
         mutations.append(("bidi-control", bidi, "SOURCE_INPUT_PATH_UNSAFE"))
 
         generated_scope = copy.deepcopy(canonical)
-        generated_scope["languages"][3]["scoped_inputs"][0]["path_prefix"] = "build"
+        generated_scope["languages"][4]["scoped_inputs"][0]["path_prefix"] = "build"
         mutations.append(
             ("generated-scope", generated_scope, "SOURCE_INPUT_PATH_UNSAFE")
         )
@@ -1977,12 +1977,12 @@ class CorpusTests(unittest.TestCase):
 
         scoped_collision = copy.deepcopy(canonical)
         overlapping = copy.deepcopy(
-            scoped_collision["languages"][3]["scoped_inputs"][0]
+            scoped_collision["languages"][4]["scoped_inputs"][0]
         )
         overlapping["id"] = "dart-flutter-android-overlap"
         overlapping["suffixes"] = [".kt"]
-        scoped_collision["languages"][3]["scoped_inputs"].append(overlapping)
-        scoped_collision["languages"][3]["scoped_inputs"].sort(
+        scoped_collision["languages"][4]["scoped_inputs"].append(overlapping)
+        scoped_collision["languages"][4]["scoped_inputs"].sort(
             key=lambda item: item["id"].encode("utf-8")
         )
         mutations.append(
@@ -1994,7 +1994,7 @@ class CorpusTests(unittest.TestCase):
         )
 
         scoped_global_suffix = copy.deepcopy(canonical)
-        scoped_global_suffix["languages"][0]["scoped_inputs"].append(
+        scoped_global_suffix["languages"][1]["scoped_inputs"].append(
             {
                 "id": "c-global-suffix-overlap",
                 "role": "native_companion",
@@ -2007,7 +2007,7 @@ class CorpusTests(unittest.TestCase):
                 "owner": "build-tool-language-source-input-registry-corpus-and-engine-audit",
             }
         )
-        scoped_global_suffix["languages"][0]["scoped_inputs"].sort(
+        scoped_global_suffix["languages"][1]["scoped_inputs"].sort(
             key=lambda item: item["id"].encode("utf-8")
         )
         mutations.append(
@@ -2019,7 +2019,7 @@ class CorpusTests(unittest.TestCase):
         )
 
         scoped_global_basename = copy.deepcopy(canonical)
-        scoped_global_basename["languages"][0]["scoped_inputs"].append(
+        scoped_global_basename["languages"][1]["scoped_inputs"].append(
             {
                 "id": "c-global-basename-overlap",
                 "role": "native_companion",
@@ -2032,7 +2032,7 @@ class CorpusTests(unittest.TestCase):
                 "owner": "build-tool-language-source-input-registry-corpus-and-engine-audit",
             }
         )
-        scoped_global_basename["languages"][0]["scoped_inputs"].sort(
+        scoped_global_basename["languages"][1]["scoped_inputs"].sort(
             key=lambda item: item["id"].encode("utf-8")
         )
         mutations.append(
@@ -2044,10 +2044,10 @@ class CorpusTests(unittest.TestCase):
         )
 
         exact_path_suffix = copy.deepcopy(canonical)
-        exact_path_suffix["languages"][3]["root_exact_relative_paths"].append(
+        exact_path_suffix["languages"][4]["root_exact_relative_paths"].append(
             "main.dart"
         )
-        exact_path_suffix["languages"][3]["root_exact_relative_paths"].sort(
+        exact_path_suffix["languages"][4]["root_exact_relative_paths"].sort(
             key=lambda value: value.encode("utf-8")
         )
         mutations.append(
@@ -2059,7 +2059,7 @@ class CorpusTests(unittest.TestCase):
         )
 
         recursive_basename_suffix = copy.deepcopy(canonical)
-        recursive_basename_suffix["languages"][3]["recursive_exact_basenames"] = [
+        recursive_basename_suffix["languages"][4]["recursive_exact_basenames"] = [
             "main.dart"
         ]
         mutations.append(
@@ -2071,7 +2071,7 @@ class CorpusTests(unittest.TestCase):
         )
 
         selector_budget = copy.deepcopy(canonical)
-        selector_budget["languages"][0]["scoped_inputs"] = [
+        selector_budget["languages"][1]["scoped_inputs"] = [
             {
                 "id": f"c-budget-{group:02d}",
                 "role": "native_companion",
@@ -2096,7 +2096,7 @@ class CorpusTests(unittest.TestCase):
         )
 
         excluded_scope = copy.deepcopy(canonical)
-        excluded_scope["languages"][3]["scoped_inputs"][0]["decision"] = "exclude"
+        excluded_scope["languages"][4]["scoped_inputs"][0]["decision"] = "exclude"
         mutations.append(
             (
                 "excluded-scope",
@@ -2116,7 +2116,7 @@ class CorpusTests(unittest.TestCase):
         )
 
         missing_owner = copy.deepcopy(canonical)
-        missing_owner["languages"][3]["scoped_inputs"][0]["owner"] = ""
+        missing_owner["languages"][4]["scoped_inputs"][0]["owner"] = ""
         mutations.append(
             (
                 "missing-owner",
@@ -2153,7 +2153,7 @@ class CorpusTests(unittest.TestCase):
             runner._validate_source_input_registry(allowed_near_names, schema)[
                 "language_count"
             ],
-            23,
+            24,
         )
         for allowed_root_component in (
             "credential-custody",
@@ -2176,7 +2176,7 @@ class CorpusTests(unittest.TestCase):
                     runner._validate_source_input_registry(allowed_root, schema)[
                         "language_count"
                     ],
-                    23,
+                    24,
                 )
 
     def test_expected_results_are_checked_in_canonical_order(self) -> None:
