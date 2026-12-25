@@ -17,7 +17,7 @@
   "files": [
     "dist",
     "README.md",
-    "CHANGELOG.md",
+    "CHANGELOG.d",
     "testdata"
   ],
   "scripts": {
