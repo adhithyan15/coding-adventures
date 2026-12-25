@@ -50,6 +50,7 @@ This is the owner's standing CI rule. It governs every check in this spec:
 | CK03 | Drift is caught by one reconciliation job that runs only on pushes to `main` and on `workflow_dispatch`. It runs the same scripts, reports, and never blocks a PR. #22957 is its home. |
 | CK04 | A check's negative controls run in the same script, so they run in the same job. |
 | CK05 | Per-package `BUILD` tests of a changed package are unaffected. A repo-wide check is not placed in one. |
+| CK06 | Existing heavy, repo-wide every-PR checks move to the same pattern (local script plus the main-only job). The owner confirmed this on 2026-12-25 for `lang_matrix` (#22957). |
 
 The scripts named below are planned. None exists yet.
 
