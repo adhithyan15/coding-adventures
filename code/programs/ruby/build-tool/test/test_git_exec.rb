@@ -74,6 +74,7 @@ class TestGitExec < Minitest::Test
         Dir.mkdir(repo)
         expected = {
           "GIT_CONFIG_NOSYSTEM" => "1", "GIT_CONFIG_GLOBAL" => "/dev/null", "GIT_PAGER" => "cat",
+          "LC_ALL" => "C",
           "GIT_NO_LAZY_FETCH" => "1", "GIT_ALLOW_PROTOCOL" => "", "GIT_TERMINAL_PROMPT" => "0",
           "GIT_OPTIONAL_LOCKS" => "0", "GIT_NO_REPLACE_OBJECTS" => "1",
           "GIT_GRAFT_FILE" => "/dev/null", "GIT_TEST_COMMIT_GRAPH" => "0",
