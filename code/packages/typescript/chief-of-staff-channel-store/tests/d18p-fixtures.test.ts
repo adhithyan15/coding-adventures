@@ -12,6 +12,7 @@ import {
   ChannelDefinition,
   ChannelDefinitionStore,
   ChannelProfileError,
+  type ChannelStorageBackend,
   ChannelStore,
   DurableOriginator,
   DurableReceiver,
@@ -23,6 +24,12 @@ import {
   MessageHeader,
   type MessageMetadata,
   type ReceiverEpochKeyProvider,
+  ReservationNotReleasedError,
+  type StorageListOptions,
+  type StoragePage,
+  type StoragePut,
+  type StorageRecord,
+  StorageConflictError,
   channelDefinitionDeserialize,
   channelDefinitionRecordKey,
   channelDefinitionSerialize,
@@ -391,6 +398,257 @@ describe("D18P durable transitions", () => {
       () => new ChannelStore(typeBackend, channelId).readMessages(0n, 10),
       "corrupt_record",
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A failed commit inside `append` (D18P, "One-call append").
+//
+// `append` owns its reservation: the caller never sees the header. The backend
+// below is the real in-memory one, injected behind the storage interface,
+// except that chosen calls fail. Each fault names a call by its operation and
+// key, lets `skip` matching calls through, and then fires once.
+//
+// Effects:
+//   "refuse"           fail without touching storage
+//   "land_then_refuse" perform the write, then report failure (lost reply)
+//   "supersede"        another writer takes over the channel first: ours is
+//                      abandoned and theirs reserved. Then this call fails.
+//   "lose_race"        report a lost CAS race without writing
+// ---------------------------------------------------------------------------
+
+const STATE = "/state/next-sequence";
+const MESSAGE = "/messages/";
+
+interface Fault {
+  call: "get" | "put";
+  key: string;
+  skip: number;
+  effect: "refuse" | "land_then_refuse" | "supersede" | "lose_race";
+}
+
+class FaultyBackend implements ChannelStorageBackend {
+  readonly inner = new MemoryChannelStorage();
+  faults: Fault[] = [];
+
+  #due(call: Fault["call"], key: string): Fault["effect"] | undefined {
+    const index = this.faults.findIndex((fault) => fault.call === call && key.includes(fault.key));
+    if (index < 0) return undefined;
+    const fault = this.faults[index]!;
+    if (fault.skip > 0) {
+      fault.skip -= 1;
+      return undefined;
+    }
+    this.faults.splice(index, 1);
+    return fault.effect;
+  }
+
+  initialize(): Promise<void> { return this.inner.initialize(); }
+
+  async get(namespace: string, key: string): Promise<StorageRecord | undefined> {
+    if (this.#due("get", key) !== undefined) throw new Error("injected fault");
+    return this.inner.get(namespace, key);
+  }
+
+  async put(input: StoragePut): Promise<StorageRecord> {
+    const effect = this.#due("put", input.key);
+    if (effect === undefined) return this.inner.put(input);
+    if (effect === "lose_race") throw new StorageConflictError();
+    if (effect === "land_then_refuse") await this.inner.put(input);
+    if (effect === "supersede") {
+      const rival = new ChannelStore(this.inner, channelId);
+      await rival.abandonPending();
+      await rival.reserveAppend(request(99, 99n), utf8("rival"));
+    }
+    throw new Error("injected fault");
+  }
+
+  list(namespace: string, options: StorageListOptions): Promise<StoragePage> {
+    return this.inner.list(namespace, options);
+  }
+}
+
+function fault(
+  call: Fault["call"], key: string, skip: number, effect: Fault["effect"],
+): Fault {
+  return { call, key, skip, effect };
+}
+
+async function faulty(): Promise<{ backend: FaultyBackend; store: ChannelStore }> {
+  const backend = new FaultyBackend();
+  const store = new ChannelStore(backend, channelId);
+  await store.initialize();
+  return { backend, store };
+}
+
+function appendByte(store: ChannelStore, byte: number) {
+  return store.append(
+    request(byte, BigInt(byte)), Uint8Array.of(byte), channelMasterKey, signingSecretKey,
+  );
+}
+
+async function appendError(store: ChannelStore, byte: number): Promise<ChannelProfileError> {
+  try { await appendByte(store, byte); }
+  catch (error) {
+    expect(error instanceof ChannelProfileError).toBe(true);
+    return error as ChannelProfileError;
+  }
+  throw new Error("expected the append to fail");
+}
+
+/** The channel is free: the next append takes `sequence` and commits. */
+async function expectNextAppend(store: ChannelStore, sequence: bigint): Promise<void> {
+  expect((await appendByte(store, 2)).sequence).toBe(sequence);
+  expect((await store.state()).pendingHeader).toBeUndefined();
+}
+
+async function pendingSequence(store: ChannelStore): Promise<bigint | undefined> {
+  return (await store.state()).pendingHeader?.sequence;
+}
+
+async function storedCount(store: ChannelStore): Promise<number> {
+  return (await store.readMessages(0n, 10)).messages.length;
+}
+
+describe("D18P one-call append settlement", () => {
+  it("gives the reservation back when the message write fails", async () => {
+    const { backend, store } = await faulty();
+    backend.faults.push(fault("put", MESSAGE, 0, "refuse"));
+    const error = await appendError(store, 1);
+    expect(error instanceof ReservationNotReleasedError).toBe(false);
+    expect(error.code).toBe("storage_error");
+    expect(await pendingSequence(store)).toBeUndefined();
+    expect(await storedCount(store)).toBe(0);
+    // The failed sequence stays consumed.
+    await expectNextAppend(store, 1n);
+  });
+
+  it("gives the reservation back when the commit cannot read the state", async () => {
+    const { backend, store } = await faulty();
+    // Read 0 is the reservation's; read 1 is the commit's.
+    backend.faults.push(fault("get", STATE, 1, "refuse"));
+    expect((await appendError(store, 1)).code).toBe("storage_error");
+    await expectNextAppend(store, 1n);
+  });
+
+  it("re-checks the reservation after losing a CAS race while abandoning", async () => {
+    const { backend, store } = await faulty();
+    backend.faults.push(
+      fault("put", MESSAGE, 0, "refuse"),
+      fault("put", STATE, 1, "lose_race"),
+    );
+    expect((await appendError(store, 1)).code).toBe("storage_error");
+    expect(await pendingSequence(store)).toBeUndefined();
+    await expectNextAppend(store, 1n);
+  });
+
+  it("finishes a stored message instead of abandoning it when clearing fails", async () => {
+    for (const effect of ["refuse", "land_then_refuse"] as const) {
+      const { backend, store } = await faulty();
+      // Put 0 reserves; put 1 clears the pending header.
+      backend.faults.push(fault("put", STATE, 1, effect));
+      const message = await appendByte(store, 1);
+      const stored = (await store.readMessages(0n, 10)).messages;
+      expect(stored.map(messageSerialize)).toEqual([messageSerialize(message)]);
+      expect(await pendingSequence(store)).toBeUndefined();
+      await store.acknowledge(binaryReceiverId, 0n);
+      await expectNextAppend(store, 1n);
+    }
+  });
+
+  it("finishes a message write that lands but reports failure", async () => {
+    const { backend, store } = await faulty();
+    backend.faults.push(fault("put", MESSAGE, 0, "land_then_refuse"));
+    const message = await appendByte(store, 1);
+    const stored = (await store.readMessages(0n, 10)).messages;
+    expect(stored.map(messageSerialize)).toEqual([messageSerialize(message)]);
+    await expectNextAppend(store, 1n);
+  });
+
+  it("treats a different pending header on the retry as success", async () => {
+    const { backend, store } = await faulty();
+    backend.faults.push(fault("put", STATE, 1, "supersede"));
+    await appendByte(store, 1);
+    expect(await storedCount(store)).toBe(1);
+    expect((await store.state()).pendingHeader?.messageId).toEqual(uuidV7(99));
+  });
+
+  it("keeps a stored message readable and pending when it cannot be finished", async () => {
+    const { backend, store } = await faulty();
+    backend.faults.push(fault("put", STATE, 1, "refuse"), fault("put", STATE, 0, "refuse"));
+    const error = await appendError(store, 1);
+    expect(error instanceof ReservationNotReleasedError).toBe(true);
+    expect((error as ReservationNotReleasedError).sequence).toBe(0n);
+    expect(await pendingSequence(store)).toBe(0n);
+    expect(await storedCount(store)).toBe(1);
+    // Recovery: clearing the marker loses nothing.
+    expect((await store.abandonPending())?.sequence).toBe(0n);
+    expect(await storedCount(store)).toBe(1);
+    await expectNextAppend(store, 1n);
+  });
+
+  it("leaves another writer's reservation alone", async () => {
+    const { backend, store } = await faulty();
+    backend.faults.push(fault("put", MESSAGE, 0, "supersede"));
+    const error = await appendError(store, 1);
+    expect(error instanceof ReservationNotReleasedError).toBe(false);
+    expect(error.code).toBe("storage_error");
+    const rival = (await store.state()).pendingHeader;
+    expect(rival?.messageId).toEqual(uuidV7(99));
+    // And an append that never got a reservation touches nothing.
+    expect((await appendError(store, 3)).code).toBe("pending_append");
+    expect((await store.state()).pendingHeader?.equals(rival!)).toBe(true);
+  });
+
+  it("reports both failures when the abandon is refused, and recovers", async () => {
+    const { backend, store } = await faulty();
+    backend.faults.push(fault("put", MESSAGE, 0, "refuse"), fault("put", STATE, 1, "refuse"));
+    const error = await appendError(store, 1) as ReservationNotReleasedError;
+    expect(error instanceof ReservationNotReleasedError).toBe(true);
+    expect(error.code).toBe("storage_error");
+    expect(error.message).toBe(
+      "storage_error; the reservation at sequence 0 was not released: storage_error",
+    );
+    expect(error.cause instanceof ChannelProfileError).toBe(true);
+    expect(error.release instanceof ChannelProfileError).toBe(true);
+    expect(error.cause === error.release).toBe(false);
+    expect(await pendingSequence(store)).toBe(0n);
+    expect((await store.abandonPending())?.sequence).toBe(0n);
+    await expectNextAppend(store, 1n);
+  });
+
+  it("does not abandon when the message slot cannot be read", async () => {
+    const { backend, store } = await faulty();
+    backend.faults.push(
+      fault("put", MESSAGE, 0, "land_then_refuse"),
+      fault("get", MESSAGE, 0, "refuse"),
+    );
+    expect(await appendError(store, 1) instanceof ReservationNotReleasedError).toBe(true);
+    expect(await pendingSequence(store)).toBe(0n);
+    expect(await storedCount(store)).toBe(1);
+  });
+
+  it("does not abandon or overwrite a slot holding something else", async () => {
+    const other = utf8("someone else's");
+    // Other bytes, and the right content type on the wrong record or vice versa.
+    for (const contentType of [CHANNEL_MESSAGE_CONTENT_TYPE, "application/octet-stream"]) {
+      const { backend, store } = await faulty();
+      const key = messageRecordKey(channelId, 0n);
+      await backend.put({
+        namespace: CHANNEL_STORAGE_NAMESPACE,
+        key,
+        contentType,
+        metadata: {},
+        body: other,
+        ifAbsent: true,
+      });
+      const error = await appendError(store, 1) as ReservationNotReleasedError;
+      expect(error instanceof ReservationNotReleasedError).toBe(true);
+      expect(error.code).toBe("conflicting_record");
+      expect(error.release.code).toBe("conflicting_record");
+      expect(await pendingSequence(store)).toBe(0n);
+      expect((await backend.get(CHANNEL_STORAGE_NAMESPACE, key))?.body).toEqual(other);
+    }
   });
 });
 
