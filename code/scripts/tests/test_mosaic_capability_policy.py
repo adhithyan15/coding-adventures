@@ -1185,15 +1185,18 @@ class ShadowsAndDirtyTrees(Repository):
         self.commit()
         self.assertEqual(run_select(self.root), (0, "mode=full\ncrates="))
 
-    def test_in_ci_a_tree_that_was_already_changed_fails(self) -> None:
+    def test_in_ci_a_tree_that_was_already_changed_is_reported_not_failed(self) -> None:
+        """An earlier step's stray file is noted; only the gate's own changes fail."""
         stub = self.fake(CLEAN_STUB)
         self.commit()
         self.assertEqual(self.gate(stub, environ={"CI": "true"})[0], 0)
         self.write("code/notes.txt", "x")
         code, out = self.gate(stub, environ={"CI": "true"})
-        self.assertEqual(code, 2, out)
+        self.assertEqual(code, 0, out)
         self.assertIn("already changed before the check", out)
-        self.assertEqual(self.gate(stub)[0], 0)  # a developer's tree may be
+        code, out = self.gate(stub)
+        self.assertEqual(code, 0, out)  # a developer's tree may be
+        self.assertNotIn("already changed before the check", out)
 
     def test_more_of_an_existing_change_is_seen(self) -> None:
         """``git status`` alone reads the same before and after these."""

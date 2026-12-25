@@ -1532,10 +1532,20 @@ def main(
     try:
         deadline = Deadline(args.deadline)
         before = tree_state(root)
-        # On a CI checkout anything already there was put there by someone.
+        # On a CI checkout anything already there was left by an earlier step
+        # in the same job (a docs rebuild, a dependency install).  That is
+        # reported, not failed: failing here would turn another step's stray
+        # file into a red gate nobody can explain.  What protects the check is
+        # the comparison below, which sees any change made while the gate ran:
+        # new files, even inside an untracked directory, and further edits to
+        # a file that was already modified (``git diff HEAD`` changes too).
         if environ.get("CI") and any(before):
             changed = before[0].split("\0")[:5]
-            raise PolicyError(f"the working tree was already changed before the check: {changed}")
+            print(
+                f"mosaic capability gate: note: the working tree was already changed before the check: "
+                f"{log_safe(repr(changed))}",
+                file=sys.stderr,
+            )
         baseline = read_data(root)
         manifests = load_manifests(root)
         cargo = functools.cache(lambda: toolchain(root))

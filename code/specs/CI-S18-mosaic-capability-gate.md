@@ -148,8 +148,12 @@ above. So:
   any configuration. The analyzer is built from a private directory, so the
   repository's configuration does not apply to it.
 - **The tree.** `check` fails if `git status --untracked-files=all` or
-  `git diff HEAD` differs after it ran, and, when `CI` is set, if the tree was
-  changed before it started.
+  `git diff HEAD` differs after it ran. When `CI` is set and the tree was
+  already changed before it started, it prints a note and goes on: earlier
+  steps in the same job (the docs rebuild, dependency installs) may leave
+  files, and failing on them would make the gate red for another step's
+  reason. The before-and-after comparison still sees every change the gate
+  itself makes, including a further edit to an already-modified file.
 
 Each of these makes `select` answer `full` and `check` exit 2.
 
