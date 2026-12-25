@@ -119,12 +119,15 @@ exists, and no branch-range limit applies. A self-recursive call stays a direct 
 label, as the backends emit today.
 
 **Entering.** One trampoline per architecture and ABI saves callee-saved registers, loads the
-context and fuel registers, saves the previous exit stack pointer, records its own, moves to the
-dedicated native stack if it is not already on it, loads arguments and calls. The #22950 fix makes
+context and fuel registers, saves the previous exit and native stack pointers, records its own exit
+stack pointer (on the Rust stack), moves to the context's native stack pointer (below any suspended
+native frames), loads arguments and calls. The #22950 fix makes
 T0 dispatch reach it for the entry function as well as for `call`.
 
-**Native calling a lower tier.** The call-out stub calls one runtime helper with the context, callee
-id and argument array. The helper runs the callee in T0 or T1. If the callee trapped, ran out of a
+**Native calling a lower tier.** The call-out stub saves the native stack pointer in the context,
+**switches back to the saved Rust stack**, calls one runtime helper with the context, callee id and
+argument array, and returns to the native stack afterwards. So everything the helper reaches (the
+interpreter, the injected `Host`, collection, promotion) runs on the Rust stack. The helper runs the callee in T0 or T1. If the callee trapped, ran out of a
 budget or failed with a host error, the helper keeps that typed result and sets the status word; the
 stub tests the word (one branch) and takes the exit path.
 
@@ -133,12 +136,12 @@ stack pointer saved by the *innermost* trampoline and returns through it.
 
 | ID | Rule |
 |---|---|
-| NJ37 | **Trampolines and stubs are generated code.** The trampolines, the call-out stub and the exit stub are emitted as bytes by the safe encoders, sealed like any function, and run and verified on the simulators in NJ-3 (NJ17). No crate hand-assembles them with inline or global assembly. The entry crate keeps only the call into the sealed trampoline and the Rust helper it calls back. |
-| NJ36 | **The exit stack pointer nests.** Native code can call the interpreter, which can enter native code again. Each trampoline saves the previous exit stack pointer and restores it on **every** return path: return, trap and budget. |
+| NJ37 | **Trampolines and stubs are generated code.** The trampolines, the call-out stub (with its two stack switches) and the exit stub are emitted as bytes by the safe encoders, sealed like any function, and run and verified on the simulators in NJ-3 (NJ17). No crate hand-assembles them with inline or global assembly. The entry crate keeps only the call into the sealed trampoline and the Rust helper it calls back. |
+| NJ36 | **The saved stack pointers nest.** Native code can call the interpreter, which can enter native code again. Each trampoline saves the previous exit stack pointer and native stack pointer and restores both on **every** return path: return, trap and budget. |
 | NJ06 | The exit path discards native frames only. No Rust frame is ever skipped: every Rust helper returns normally. No `longjmp`, no unwinding across Rust, no signal handler. |
 | NJ07 | **Depth.** One depth counter is shared by all tiers. A native prologue decrements it and exits with `CallDepthExceeded` at zero; the epilogue restores it. |
-| NJ08 | **Dedicated native stack.** Native code runs on its own stack with a guard page. It is mapped through `NativeStackMemory` when a run is admitted (its bounds are reported as `StackBounds`, #22852), with room for `F × max_call_depth + K × R` bytes: `F` is the published frame limit, which `seal` enforces and which is smaller than the guard page; `R` is the reserve for one transition, covering the call-out stub, the Rust helper and the interpreter or T1 re-entry; `K` bounds the transitions (NJ38). So the depth limit is always hit first, and the observable ending is the oracle's `CallDepthExceeded`. The prologue still checks that the new frame stays above the guard page plus `R`. A failed check is unreachable by construction; if it happens, it is an internal fault (a defect), never a `Refused` and never a crash. If the stack cannot be mapped within its quota, the tier is off for that run (`TierRefusal::NativeStack`). |
-| NJ38 | **Bounded nesting.** At most `K` entries from Rust into native code are live at once (default 8). Past that, an interpreted caller runs the callee in T0 or T1. T0 and T1 MUST use no machine stack per guest call; NJ-4 shows this, or fixes it, and records the measured `R` with a test of its high-water mark. |
+| NJ08 | **Dedicated native stack.** Native code runs on its own stack with a guard page. Only generated frames are ever on it: the call-out stub leaves it before it calls Rust. The stack is mapped through `NativeStackMemory` (its bounds are reported as `StackBounds`, #22852), with room for `F × max_call_depth + K × R` bytes: `F` is the published frame limit, which `seal` enforces and which is smaller than the guard page; `R` is a fixed constant covering the stub frames of one transition, checked on the simulator (NJ31); `K` bounds the transitions (NJ38). So the depth limit is always hit first, and the observable ending is the oracle's `CallDepthExceeded`. The prologue still checks that the new frame stays above the guard page plus `R`. A failed check is unreachable by construction; if it happens, it is an internal fault (a defect), never a `Refused` and never a crash. **The engine instance owns the stack.** It is mapped before a run starts, reused by later runs that fit, and unmapped when the engine is dropped; a run that needs more gets a new stack and context first. So PE05's steady-state timer never includes a map or unmap. If the size overflows, exceeds the capability quota or cannot be mapped, the tier is off for that run and `TierRefusal::NativeStack { need, quota }` is recorded in diagnostics, never silently. |
+| NJ38 | **Bounded nesting.** At most `K` entries from Rust into native code are live at once (default 8), which bounds the nesting on the Rust stack. Past that, an interpreted caller runs the callee in T0 or T1. T0 and T1 MUST use no machine stack per guest call. T0 keeps an explicit frame vector (`vm-core/src/dispatch.rs:2076`); NJ-4 MUST show the same for T1, or fix it. |
 | NJ09 | **Fuel.** Compiled code charges at the end of each basic block: one subtract and one untaken branch. The charge is the block's portable-instruction count where lowering knows it, else 1. |
 | NJ10 | Native code never charges **more** than the oracle, and at least 1 on every back-edge and call. So a program that finishes within its fuel in the oracle finishes natively, and one that never finishes always ends `OutOfFuel`. Charging at block end keeps this true on a path that traps mid-block. Because native code may charge less, it may also finish where the oracle runs out; §11 defines that comparison. |
 
@@ -197,7 +200,8 @@ to the native tier.
 | NJ15 | **Injected, no default.** The composition root constructs the implementations and passes them in (PI03, PI04). With none passed, the engine has no T2 and records `TierRefusal::NoNativeSupport`. |
 | NJ16 | **Fault fake from day one.** The tier is developed and tested against the fault fakes before any real implementation is wired. Every fault ends in a typed fallback to a lower tier, with the reason recorded, or a typed error. |
 | NJ32 | **Trust is asserted by an `unsafe fn`.** `native-code-seal` exposes `unsafe fn assert_trusted_backend_output`. Only crates on the UI10 allowlist can call it, or the `unsafe fn SealedCode::assume_valid` beneath it. No safe function turns caller-supplied bytes into runnable code. |
-| NJ33 | **Sabotaged code cannot run on a host.** A lowering policy that drops a check produces `SabotagedCode`, a type of `sim-os-testkit`. Only that testkit's simulated entry accepts it. It never converts to `SealedCode`, so no host `CodeMemory` or `NativeEntry` can take it. Negative controls never run on a host. |
+| NJ33 | **Sabotaged code cannot run on a host.** A `LoweringPolicy` implementation that drops a check exists only in `sim-os-testkit`, and it produces `SabotagedCode`, a type of `sim-os-testkit`. Only that testkit's simulated entry accepts it. It never converts to `SealedCode`, so no host `CodeMemory` or `NativeEntry` can take it. Negative controls never run on a host. A lexical check in `code/scripts/iir-ratchets.sh` fails if anything but `native-code-seal` calls `SealedCode::assume_valid` outside the test targets of `code-memory` and `code-memory-testkit`, which build fixtures that never run on a host; a planted call is its negative control. |
+| NJ45 | **The trusted base includes safe code.** `native-compile` trusts the back ends and encoders it links. UI09's security review and 95% line-coverage floor apply to `native-compile`, to those back ends and to those encoders, although the back ends and encoders are `#![forbid(unsafe_code)]`. |
 | NJ34 | **The context is opaque.** A function-table slot is written only by `publish(ctx, &CodeRegion, EntryId)`. A `CodeRegion` comes only from a successful `commit`, so a slot cannot be published before the code is committed: the types do not allow it, and a `compile_fail` doctest records that. |
 | NJ35 | **Release is quiescent.** v1 releases a region only when no native activation is live in the engine. `release` first clears every slot that points at the region. A native-to-native call through the table never passes `enter`, so no per-region activation count is relied on. |
 | NJ39 | **One thread.** Every tier type that holds a region, a context, a stack or an entry is `!Send` and `!Sync`. The macOS write-protect toggle is per thread. |
@@ -208,10 +212,10 @@ to the native tier.
 | `code-memory` | types, traits, typed errors, the per-OS raw-call traits and the `cfg`-free map state machines; no `unsafe` block | `unsafe trait CodeMemory`, `NativeEntry`, `SlotTable`, `NativeStackMemory`; `unsafe fn SealedCode::assume_valid` |
 | `code-memory-linux`, `jit-loader-macos` (Windows later) | the real system calls | implement their OS's raw-call trait |
 | `native-code-seal` | the single assertion that backend output obeys the JIT ABI, with its mechanical checks; the only production caller of `assume_valid` | `unsafe fn assert_trusted_backend_output(BackendOutput, table_len) -> Result<SealedCode, SealError>` |
-| `native-compile` | runs the concrete back ends and encoders on a `VerifiedModule<Lowered>` with the one sound lowering policy; the only production caller of the assertion | safe `compile(module, function, target)` and `compile_runtime(target)` |
+| `native-compile` | runs the concrete back ends and encoders on a `VerifiedModule<Lowered>` with the back end's sound `LoweringPolicy` implementation; the only production caller of the assertion | safe `compile(module, function, target)` and `compile_runtime(target)` |
 | `native-entry-aarch64`, `native-entry-x86_64` | the call from Rust into the sealed trampoline; the `extern "C"` helper generated code calls back | implement `NativeEntry` |
 | `code-memory-testkit` (dev-dependency only, PI08) | `FailNth`, a fault fake that only fails or delegates (PI12); `ScriptedEntry`, a scripted implementation | `FailNth<M>`, `FailNth<E>`, `ScriptedEntry` |
-| `sim-os-testkit` (dev-dependency only) | an implementation of the traits over a simulator, not a fault fake; no `unsafe` block; never touches host executable memory | the OS profiles of §10; `SabotagedCode` |
+| `sim-os-testkit` (dev-dependency only) | an implementation of the traits over a simulator, not a fault fake; no `unsafe` block; never touches host executable memory | the OS profiles of §10; sabotaged `LoweringPolicy` implementations; `SabotagedCode` |
 
 `ScriptedEntry` and `sim-os-testkit` return results of their own, so they are not fail-or-delegate
 fakes in the sense of PI12 and UI06. `FailNth` is that fake, over both `CodeMemory` and
@@ -241,12 +245,16 @@ pub unsafe trait SlotTable {
     /// Clears every slot that points into `region`. Refused while any activation is live.
     fn retire(&self, region: &CodeRegion) -> Result<(), InUse>;
 }
+pub struct Budget { pub fuel: u64, pub depth: u32 }
 pub unsafe trait NativeEntry {
     type Ctx: SlotTable;
     fn new_context(&mut self, stack: StackRegion, slots: u32) -> Result<Self::Ctx, EntryError>;
     fn install_runtime(&self, ctx: &Self::Ctx, region: &CodeRegion) -> Result<(), EntryError>;
     fn publish(&self, ctx: &Self::Ctx, region: &CodeRegion, entry: EntryId)
         -> Result<(), EntryError>;
+    /// Fuel and remaining depth, set before `enter` and read after it or in a call-out.
+    fn set_budget(&self, ctx: &Self::Ctx, budget: Budget);
+    fn budget(&self, ctx: &Self::Ctx) -> Budget;
     /// Shared references: a call-out may publish, or enter again (NJ36).
     fn enter(&self, ctx: &Self::Ctx, region: &CodeRegion, entry: EntryId, args: &[u64],
              callouts: &mut dyn CallOut) -> Result<NativeExit, EntryError>;
@@ -270,7 +278,7 @@ pub enum NativeExit {
   (NJ06); runs `CallOut` only as an ordinary call; counts live activations per context; gives each
   context a unique `TableId`; jumps only to addresses it got from a committed region.
 - `native-code-seal`: the caller of `assert_trusted_backend_output` states that the bytes came from
-  an in-repo back end under the sound lowering policy. **Safety argument:** back-end correctness is
+  an in-repo back end under its sound `LoweringPolicy`. **Safety argument:** back-end correctness is
   established by the evidence of §9 to §11. The function still checks what can be checked: no
   unresolved relocation (`SealError::UnresolvedReloc { symbol }`, the #22944 failure), every branch
   target inside the region, every call-site table index below the table length, and every frame
@@ -332,7 +340,7 @@ and GC stack maps. That is wider than T1, which refuses `call`, `mod`, logic and
 | plain ops wrap and mask (legacy) | A1 checked lowering in both backends (§4); AOT gains it too |
 | AArch64 and x86-64 output cannot all be run on the simulators | the simulator slices of §14 land first (§9) |
 | no context, fuel or depth | reserved registers, prologue checks, block-end charges, cold stubs, trampolines (NJ37) |
-| no lowering policy | a `LoweringPolicy` parameter. `native-compile` passes the sound one; only test harnesses name another (NJ33) |
+| no lowering policy | a `LoweringPolicy` trait. The one sound implementation lives in the back end, and `native-compile` uses only it. Sabotaged implementations live only in `sim-os-testkit` (NJ33, LANG107 §7.5) |
 | errors are `String` | the typed `LowerError` of LANG107 E1, with E4 codes, which the tier maps to `TierRefusal` |
 | no site or slot tables | return address → `Location`; slot → register (NJ04) |
 | stack-spill allocation | kept in v1; a register allocator is a later slice |
@@ -410,7 +418,7 @@ to that platform's rules, and lets any request fail.
 | Layer | Content |
 |---|---|
 | `sim-address-space` (`#![forbid(unsafe_code)]`) | pages with read, write and execute permissions, a byte quota, every access checked. The simulators fetch, load and store through a small bus trait over it, so permissions are enforced, not only recorded. |
-| `sim-os-testkit` (dev-dependency only) | one profile per OS; implementations of the raw-call traits of §6 and the platform interfaces over that address space; `NativeEntry` that runs a region on an ISA simulator and dispatches host stubs to the injected `CallOut`; the only entry for `SabotagedCode` (NJ33); the event log and checks |
+| `sim-os-testkit` (dev-dependency only) | from S4: one profile per OS, implementations of the raw-call traits of §6 and the platform interfaces over that address space, the event log and the platform checks. From NJ-3, because it needs the JIT ABI: the simulated `NativeEntry`, which runs a region on an ISA simulator and dispatches the helper call to the injected `CallOut`, and the only entry for `SabotagedCode` (NJ33) |
 
 | ID | Rule |
 |---|---|
@@ -439,7 +447,7 @@ and records a violation when a page written since then is executed. A missing fl
 | NJ28 | **A flush before every execute after a write**, covering the written range, on every profile. |
 | NJ29 | **Every map paired with an unmap**, code regions and native stacks alike. No region is left at drop (I04). |
 | NJ30 | **No call outside the declared capability** (§6): only anonymous memory within its byte quota, no file mapping, no path, no other host call than the registered stubs. Generated code contains no `syscall` or `svc` and does not branch outside committed regions and registered stubs. |
-| NJ31 | No access outside mapped pages; the stack pointer stays within the native stack, above its guard page, and is aligned at calls. At the return from `enter`, every callee-saved register of the platform ABI holds its old value. Function bodies never write the context register. |
+| NJ31 | No access outside mapped pages. In generated code the stack pointer stays within the native stack, above its guard page, or on the Rust stack at the saved exit point; it is aligned at calls. Every call to the helper is made on the Rust stack, and no transition uses more than `R` bytes of the native stack. At the return from `enter`, every callee-saved register of the platform ABI holds its old value. Function bodies never write the context register. |
 
 A simulated OS proves behaviour against **our model** of the ISA and the OS. It does not cover real
 icache timing, weak memory ordering, signals or Apple entitlement rules. Those cells are reported as
@@ -476,7 +484,7 @@ The native tier is one more configuration of the `jit-core` engine behind `IirEn
    layer; `code-memory-testkit`; `sim-os-testkit`; and the whole safe tier over `ScriptedEntry`.
 2. **A differential fuzzer, tier against oracle.** The #22816 generator restricted to §8's ops, with
    operands biased to edges (`MIN`, `MAX`, −1, 0, each width's bounds, shift amounts N−1 and N).
-   Each program runs under T0, T1, T2 and the oracle; outcomes must be equal.
+   Each program runs under T0, T1, T2 and the oracle, compared by the fuel-limit table above.
 3. **Simulated execution (§9, §10).** The same bytes run on the in-repo simulators on any host, so,
    once S2 and S3 land, arm64 output is checked on an x86-64 machine and the reverse.
 4. **A security review of each unsafe crate on its own**, repeated when it changes, against its
@@ -490,8 +498,9 @@ The native tier is one more configuration of the `jit-core` engine behind `IirEn
 | a lowering drops an overflow check | outcome differs from the oracle |
 | a lowering drops the fuel charge | `hang`, at the step limit |
 | a lowering skips the depth check | outcome differs, or the guard page is hit (NJ31) |
-| a trampoline does not restore the previous exit stack pointer | a nested native → interpreter → native run that then traps gives a wrong outcome or faults (NJ36) |
+| a trampoline does not restore the previous exit or native stack pointer | a nested native → interpreter → native run that then traps gives a wrong outcome or faults (NJ36) |
 | a trampoline does not restore one callee-saved register | NJ31 |
+| the call-out stub calls the helper without leaving the native stack | NJ31 |
 | a lowering emits `svc` or `syscall` | NJ30 |
 | the simulator is configured to skip one opcode | the cell must be `not-reached`, not a pass (NJ20) |
 | a target is added to the NJ22 table with no execution test | `iir-sim-verify.sh` fails (NJ22) |
@@ -527,7 +536,9 @@ evidence.
 - **Diagnostics** (engine-private, versioned): per function, `tier`, `native_entries`,
   `bytecode_entries`, `interpreted_entries`, `compile_time_ns` per tier (generation, seal and
   install), `code_bytes`, `refusal`. A native prologue always increments its counter, so measured
-  code is production code and no benchmark mode exists (PE20).
+  code is production code and no benchmark mode exists (PE20). Per run, `run_refusal` records why
+  the tier was off, such as `TierRefusal::NativeStack` when `F × max_call_depth` exceeds the quota
+  (NJ08). A sample from such a run is `not-native`, with that reason.
 
 **Configurations.** One engine, one build. A tier is selected by a tier-cap option, never by a
 second engine.
@@ -613,14 +624,14 @@ replaces the slice list in #22951.
 | 1 | S1 | `code-memory`: traits, `CodeAddr`, `SealedCode`, typed errors, the per-OS raw-call traits and map state machines; `code-memory-testkit` (`FailNth`, `ScriptedEntry`) | #22850 | #22842 |
 | 2 | S2 | `sim-address-space`; `aarch64-simulator`: SP fix, `stp`/`ldp`, `adr`/`adrp`, little-endian mode, host-call hook; a harness for back-end output; a language matrix on it, run from a script | #22980 | none |
 | 3 | S3 | `x86-simulator`: `FF /2` and `/4`, injected host calls, permissioned code memory, ABI parameter (System V, Microsoft x64) | #22981 | S2 (address space) |
-| 4 | S4 | simulated OS profiles (Linux, macOS; Windows with NJ-14): `sim-os-testkit` implementing S1's raw-call traits, event log, NJ23 to NJ31 and their platform controls | #22982 | S1, S2, S3 |
+| 4 | S4 | simulated OS profiles (Linux, macOS; Windows with NJ-14): `sim-os-testkit` implementing S1's raw-call traits, event log, NJ23 to NJ30 and their platform controls, over plain back-end output; no `NativeEntry` | #22982 | S1, S2, S3 |
 | 5 | S5 | missing execution tests (8008, ARMv7, IBM 704); the NJ22 table and `iir-sim-verify.sh` | #22983 | none |
 | 6 | S6 | GE-225: the back end emits opcodes the simulator executes; execution test | #22984 | S5 |
 | 7 | NJ-1a | `jit-loader-macos`: the real system calls behind S1's macOS raw-call trait; the manifest test, run from a script | #22850 | S1, #22843 |
 | 8 | NJ-1b | `code-memory-linux` (x86-64, arm64): the real system calls behind the Linux raw-call trait | to be filed | NJ-1a, S4 |
 | 9 | NJ-2 | back ends: typed `LowerError`; A1 checked lowering | to be filed (uses #22944) | #22812 |
-| 10 | NJ-3 | back ends: JIT ABI (`CallMode::Table`, reserved registers, depth, fuel, stubs, tables, `LoweringPolicy`); trampolines and stubs as encoder bytes; `native-code-seal` and `native-compile`; verified on the simulators | to be filed | NJ-2, S2, S3, S4 |
-| 11 | NJ-4 | the safe tier in `jit-core`, built and tested against `ScriptedEntry`, `FailNth` and the simulated OS only; nesting bound and reserve measurement (NJ38) | to be filed | NJ-3, #22950, #22839 |
+| 10 | NJ-3 | back ends: JIT ABI (`CallMode::Table`, reserved registers, depth, fuel, stubs, tables, `LoweringPolicy`); trampolines and stubs as encoder bytes; `native-code-seal` and `native-compile`; the simulated `NativeEntry` in `sim-os-testkit`, NJ31 and the JIT-ABI controls; verified on the simulators | to be filed | NJ-2, S2, S3, S4 |
+| 11 | NJ-4 | the safe tier in `jit-core`, built and tested against `ScriptedEntry`, `FailNth` and the simulated OS only; nesting bound, and proof that T1 uses no machine stack per guest call (NJ38) | to be filed | NJ-3, #22950, #22839 |
 | 12 | NJ-5 | `native-entry-*` crates; first real native execution; security review of every unsafe crate | to be filed | NJ-1b, NJ-4 |
 | 13 | NJ-6 | tier policy, counters, tier diagnostics | to be filed | NJ-5 |
 | 14 | NJ-7 | fault-plan cells for the §13 seams, with negative controls | #22819, #22820, #22821 | NJ-4 |
@@ -642,7 +653,7 @@ NJ-3 onwards, is a new feature and starts after the pause lifts.
    bug in generated code is still memory-unsafe.
 3. **Simulators share our assumptions.** A wrong reading of a manual can be in both the code
    generator and the simulator. NJ21 limits this; it does not remove it.
-4. **The stack reserve is measured.** `R` (NJ08) depends on Rust frame sizes, which change with the
-   toolchain and build profile. The high-water test of NJ38 watches it.
+4. **Call-outs switch stacks.** The switch is generated code. NJ31 checks it on the simulator;
+   backtraces and profilers on a real host may not follow it.
 5. **Runners and threads.** Linux arm64 is covered only by simulation unless a runner exists; such
    cells are labelled. v1 is single-threaded.
