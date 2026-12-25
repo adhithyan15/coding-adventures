@@ -645,6 +645,7 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
       ["code/packages/rust/chief-of-staff-windows-sandbox/CHANGELOG.md", true],
       ["code/packages/rust/embeddable-tcp-server/CHANGELOG.md", true],
       ["code/packages/rust/native-event-core/CHANGELOG.md", true],
+      ["code/packages/rust/smart-home-automation-runtime/CHANGELOG.md", false],
       ["code/packages/rust/smart-home-core/CHANGELOG.md", true],
       ["code/packages/rust/smart-home-platform-http/CHANGELOG.md", true],
       ["code/packages/rust/smart-home-runtime/CHANGELOG.md", false],
@@ -657,6 +658,7 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
       ["code/packages/typescript/chief-of-staff-channel-epoch-activation/CHANGELOG.md", true],
       ["code/packages/typescript/chief-of-staff-channel-store/CHANGELOG.md", true],
       ["code/packages/typescript/chief-of-staff-sdk/CHANGELOG.md", true],
+      ["code/packages/typescript/forme-plugin-host/CHANGELOG.md", true],
     ] as const
   ).map(
     ([path, newestFirst]): DocShardPlan => ({

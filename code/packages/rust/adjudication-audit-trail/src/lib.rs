@@ -41,6 +41,13 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+mod schema_evidence;
+
+pub use schema_evidence::{
+    enum_wire_bytes, outcome_shape_bytes, schema_version_bytes, trail_roundtrip_bytes,
+    ENUM_WIRE_CASES, OUTCOME_SHAPE_CASES, SCHEMA_VERSION_CASES, TRAIL_ROUNDTRIP_CASES,
+};
+
 // ---------------------------------------------------------------------------
 // Top-level identifiers
 // ---------------------------------------------------------------------------
