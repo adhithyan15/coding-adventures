@@ -5,6 +5,7 @@
 // grid's owned type across the module (the outer Vec is never resized).
 // `doc_overindented_list_items`: the doc blocks use intentional ASCII alignment
 // mirroring the ISO/IEC 16022 tables.
+#![forbid(unsafe_code)]
 #![allow(
     clippy::needless_range_loop,
     clippy::type_complexity,
@@ -55,7 +56,10 @@
 //! | Data placement | Two-column zigzag | **Utah diagonal zigzag** |
 //! | Masking | 8 patterns evaluated | **No masking** |
 
-pub const VERSION: &str = "0.2.0";
+/// Generated from `required_capabilities.json`: this crate holds none.
+pub mod capabilities;
+
+pub const VERSION: &str = "0.3.0";
 
 use barcode_2d::{layout, Barcode2DLayoutConfig, ModuleGrid, ModuleShape};
 use paint_instructions::PaintScene;
@@ -69,12 +73,16 @@ use paint_instructions::PaintScene;
 pub enum DataMatrixError {
     /// The encoded codeword count exceeds the 144×144 symbol capacity (1558 codewords).
     InputTooLong(String),
+    /// The caller's [`Barcode2DLayoutConfig`] was refused by `barcode-2d`
+    /// (a module size of zero or less, or a non-square module shape).
+    InvalidLayout(String),
 }
 
 impl std::fmt::Display for DataMatrixError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             DataMatrixError::InputTooLong(msg) => write!(f, "InputTooLong: {msg}"),
+            DataMatrixError::InvalidLayout(msg) => write!(f, "InvalidLayout: {msg}"),
         }
     }
 }
@@ -974,9 +982,9 @@ pub fn encode_and_layout(
     if cfg.quiet_zone_modules == 0 {
         cfg.quiet_zone_modules = 1;
     }
-    // layout() returns Result<PaintScene, Barcode2DError>; we expect it to
-    // succeed for a valid grid (invalid config would be a programming error).
-    Ok(layout(&grid, &cfg).expect("layout failed for valid data-matrix grid"))
+    // The config comes from the caller, so a refusal is bad input: report it.
+    // (Up to 0.2.0 this was an `expect`, and a zero module size panicked.)
+    layout(&grid, &cfg).map_err(|e| DataMatrixError::InvalidLayout(e.to_string()))
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

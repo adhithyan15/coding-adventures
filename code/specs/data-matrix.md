@@ -1173,6 +1173,10 @@ EncodingMode = ASCII | C40 | Text | X12 | EDIFACT | Base256
 | Dart       | `code/packages/dart/data_matrix/`           | barcode_2d, gf256, reed_solomon |
 | Haskell    | `code/packages/haskell/data-matrix/`        | barcode-2d, gf256, reed-solomon |
 
+**Conformance.** Only the Rust package has been corrected to this specification
+and checked with a real reader. The other packages in the table do not yet
+conform: their symbols cannot be scanned (tracked in issue #22654).
+
 ---
 
 ## Test Strategy

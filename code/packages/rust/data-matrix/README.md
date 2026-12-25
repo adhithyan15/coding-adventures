@@ -6,6 +6,10 @@ Encodes any string or byte slice into a valid, scannable Data Matrix ECC200
 symbol. Outputs a `ModuleGrid` (abstract boolean grid) that can be passed to
 `barcode-2d`'s `layout()` for pixel-level rendering.
 
+**Scope of the 0.3.0 scannability fix: this Rust crate only.** The ports of
+this encoder in the repository's other languages have not been corrected and
+still produce symbols that scanners cannot read (tracked in issue #22654).
+
 ## What is Data Matrix?
 
 Data Matrix was invented in 1989 and standardised as ISO/IEC 16022:2006.
@@ -107,11 +111,27 @@ L-finder is inherently self-delimiting).
 ## Error types
 
 - `DataMatrixError::InputTooLong(String)` — encoded codeword count exceeds maximum symbol capacity (1558 for 144×144).
+- `DataMatrixError::InvalidLayout(String)` — `encode_and_layout` was given a
+  configuration `barcode-2d` refuses (module size of zero or less, hex modules).
+  Up to 0.2.0 this panicked.
 
 ## Dependencies
 
 - `barcode-2d` — `ModuleGrid` type and `layout()` pixel geometry
 - `paint-instructions` — `PaintScene` type (for `encode_and_layout` return type)
+
+## Verification status
+
+| Item | State |
+| --- | --- |
+| Line coverage | 96.6% (`cargo llvm-cov`); BUILD gates 95% on Linux with tarpaulin |
+| Branch coverage | 74.4% (116/156, `lib.rs` including its unit tests), measured with the method in the `hnl-builder` README; **ungated**, below the 95% target |
+| Reference comparison | all 30 sizes, module for module |
+| Real-scanner evidence | three golden symbols (all small, single region); larger sizes were checked by hand once, not in the build |
+| Properties, fuzzing | none in this crate; the reference tests are examples, not properties |
+| Formal proof (E5) | **not-yet-provable**: no proof front end covers this code |
+| Assurance report (VER01) | not produced |
+| Capabilities | none; `--check-module` and `--verify-cert` run in BUILD |
 
 ## Spec
 
