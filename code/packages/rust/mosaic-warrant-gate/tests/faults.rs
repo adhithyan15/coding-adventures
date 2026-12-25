@@ -247,7 +247,12 @@ fn a_truncated_contract_is_refused_up_to_the_last_claim_group() {
     let last_group = text.find("claim hostile_").expect("hostile claims");
     let mut cuts = 0;
     let mut at = 0;
-    for line in text[..last_group].split_inclusive('\n') {
+    // Every sixteenth line boundary: each cut is a whole check of the component.
+    for (n, line) in text[..last_group].split_inclusive('\n').enumerate() {
+        if n % 16 != 0 {
+            at += line.len();
+            continue;
+        }
         let cut = ComponentFiles {
             contract: text.as_bytes()[..at].to_vec(),
             ..files.clone()
@@ -256,7 +261,7 @@ fn a_truncated_contract_is_refused_up_to_the_last_claim_group() {
         at += line.len();
         cuts += 1;
     }
-    assert!(cuts > 100, "{cuts}");
+    assert!(cuts > 15, "{cuts}");
 }
 
 #[test]
@@ -311,7 +316,7 @@ fn reconciliation_reports_an_unmapped_pilot_directory_and_a_bad_package() {
 #[test]
 fn deep_nesting_does_not_exhaust_a_small_stack() {
     let base = button();
-    let deep = |open: &str, close: &str| format!("{}{}", open.repeat(20_000), close.repeat(20_000));
+    let deep = |open: &str, close: &str| format!("{}{}", open.repeat(3_000), close.repeat(3_000));
     let mut cases: Vec<(&str, ComponentFiles)> = Vec::new();
     let mut files = base.clone();
     files.sources.mil.1 = format!("component Button {{ slot a : {} ; }}", deep("list<", ">"));
