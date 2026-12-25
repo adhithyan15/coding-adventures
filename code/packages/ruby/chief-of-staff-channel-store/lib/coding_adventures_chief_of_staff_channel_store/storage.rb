@@ -187,29 +187,47 @@ module CodingAdventures
         message
       end
 
+      # Reserve, encrypt, persist, and finalize one append.
+      #
+      # The caller never sees the reserved header, so only this call can tidy
+      # up after it. A channel allows one pending append; leaving ours behind
+      # after a failed commit would refuse every later append with
+      # +pending_append+. So a failed commit is settled before returning
+      # (D18P, "One-call append"):
+      #
+      #   message slot for our sequence | what happens            | outcome
+      #   ------------------------------+-------------------------+--------------
+      #   empty                         | abandon our reservation | the error
+      #   holds our message             | clear the pending mark  | the message
+      #   holds other bytes, or unread  | nothing                 | both failures
+      #
+      # "Both failures" is ReservationNotReleasedError, which is also raised
+      # when the abandon or the clear itself fails. The settlement is
+      # attempted once; +abandon_pending+ recovers later.
+      #
+      # Think of a numbered ticket at a counter that serves one ticket at a
+      # time. If our turn goes wrong we hand the ticket back, unless our parcel
+      # is already on the shelf, in which case the job is done. If we cannot
+      # see the shelf, we touch nothing and say so.
       def append(request, plaintext, channel_master_key, signing_secret_key)
-        commit_reserved(reserve_append(request, plaintext), plaintext, channel_master_key, signing_secret_key)
-      end
-
-      def abandon_pending
-        MAX_STORE_CAS_ATTEMPTS.times do
-          record = state_record
-          Support.fail!("not_initialized") if record.nil?
-          current = decode_state(record)
-          return nil if current.pending_header.nil?
-
-          body = ChannelProfile.state_serialize(ChannelState.new(next_sequence: current.next_sequence))
+        header = reserve_append(request, plaintext)
+        begin
+          commit_reserved(header, plaintext, channel_master_key, signing_secret_key)
+        rescue => commit_failure
           begin
-            @backend.put(put_input(ChannelProfile.state_key(@channel_id), STATE_CONTENT_TYPE, body, if_revision: record.revision))
-            return current.pending_header
-          rescue StorageConflictError
-            next
-          rescue StandardError => error
-            raise storage_error(error)
+            stored = settle_failed_commit(header, plaintext, channel_master_key, signing_secret_key)
+          rescue => release
+            raise ReservationNotReleasedError.new(header.sequence, commit_failure, storage_error(release)), cause: commit_failure
           end
+          # Nothing stored: the commit's own failure stands.
+          raise commit_failure if stored.nil?
+
+          stored
         end
-        Support.fail!("concurrent_update")
       end
+
+      # Clear a pending reservation while permanently consuming its sequence.
+      def abandon_pending = abandon_pending_if { true }
 
       def read_messages(start, page_size)
         Support.u64!(start, "corrupt_record")
@@ -295,6 +313,64 @@ module CodingAdventures
       end
 
       private
+
+      # Abandon the pending reservation only if the block accepts its header.
+      # The check is repeated after every lost CAS race, so the header that is
+      # cleared is always one that was checked. +next_sequence+ is carried over
+      # unchanged: an abandoned sequence is never issued again.
+      def abandon_pending_if
+        MAX_STORE_CAS_ATTEMPTS.times do
+          record = state_record
+          Support.fail!("not_initialized") if record.nil?
+          current = decode_state(record)
+          return nil if current.pending_header.nil? || !yield(current.pending_header)
+
+          body = ChannelProfile.state_serialize(ChannelState.new(next_sequence: current.next_sequence))
+          begin
+            @backend.put(put_input(ChannelProfile.state_key(@channel_id), STATE_CONTENT_TYPE, body, if_revision: record.revision))
+            return current.pending_header
+          rescue StorageConflictError
+            next
+          rescue StandardError => error
+            raise storage_error(error)
+          end
+        end
+        Support.fail!("concurrent_update")
+      end
+
+      # After a failed commit, settle the reservation named by +header+.
+      #
+      # The commit writes the message first and clears the pending mark second,
+      # and either write may report failure after taking effect. So the error
+      # alone does not say how far it got: the message slot does.
+      #
+      # Returns the message if it turned out to be stored, which makes the
+      # append a success. Receivers can already read it, so reporting failure
+      # would only invite the caller to publish the payload twice. Returns nil
+      # when nothing of this append is stored or still pending. Raises when the
+      # reservation could not be settled.
+      def settle_failed_commit(header, plaintext, channel_master_key, signing_secret_key)
+        key = ChannelProfile.message_key(@channel_id, header.sequence)
+        # If this read fails we cannot tell, so we abandon nothing.
+        record = storage { @backend.get(STORAGE_NAMESPACE, key) }
+        if record.nil?
+          # Nothing stored. Match the whole header, so that a reservation
+          # another writer holds by now is left alone.
+          abandon_pending_if { |pending| pending == header }
+          return nil
+        end
+        # Encryption is deterministic (the nonce comes from the sequence), so
+        # our message can be rebuilt and compared byte for byte.
+        message = create_message(header, plaintext, signing_secret_key, channel_master_key)
+        Support.fail!("conflicting_record") unless record.content_type == MESSAGE_CONTENT_TYPE && record.body == Crypto.message_serialize(message)
+        begin
+          clear_pending(header)
+        rescue ChannelProfileError => error
+          # A different reservation pending means ours is already cleared.
+          raise unless error.code == "pending_header_mismatch"
+        end
+        message
+      end
 
       def state_record = storage { @backend.get(STORAGE_NAMESPACE, ChannelProfile.state_key(@channel_id)) }
       def decode_state(record) = (require_content_type(record, STATE_CONTENT_TYPE); ChannelProfile.state_deserialize(record.body, @channel_id))

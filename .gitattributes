@@ -19,6 +19,7 @@ code/learning/human-languages/hindi/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/*/chief-of-staff-*/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/rust/vault-sealed-store/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/rust/capability-os-sandbox/CHANGELOG.d/*.md whitespace=-blank-at-eof
+code/packages/rust/capability-runtime-conformance/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/rust/embeddable-tcp-server/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/rust/native-event-core/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/rust/smart-home-automation-runtime/CHANGELOG.d/*.md whitespace=-blank-at-eof
