@@ -679,6 +679,7 @@ The barrel stays exempt because it may hold only re-exports.
 | raw coverage files; bytes, all together | 256; 64 MiB |
 | scripts; functions; ranges, all files together | 100,000; 1,000,000; 2,000,000 |
 | one built `.js` or map | 4 MiB |
+| nesting inside a raw coverage value that is not read | 64 deep |
 | map segments, one file | 500,000 |
 
 The interval work sorts the ranges and sweeps them once per function list, so
@@ -714,6 +715,14 @@ output, each pinned by the `gaps` fixture:
 | a destructuring default when the value is there | `const { x = a() } = o` |
 | the arguments after one that throws | `g(boom(), a())` |
 | the update of a loop that always leaves from its body | `for (;; i += a()) { return i; }` |
+| the update of a loop whose body never runs | `for (let i = 0; i < 0; i += a()) {}` |
+| the condition of a `do`-`while` that the body always leaves | `do { return 1 } while (a())` |
+
+The fixtures hold what one runtime version reported, and each records it
+(`node-version`). A test compares that with the plugin's pin, so moving the pin
+fails until `testdata/range/generate.sh` has been run with the new version.
+The blind spots are therefore looked at again on every pin change, not on their
+own.
 
 The list is what was looked for and found, not a proof that there is nothing
 else. Code after an `if` or a loop that an exception leaves, code after
