@@ -34,17 +34,16 @@
  * We use Node's `createRequire(import.meta.url)` so this ESM module
  * can `require()` the CJS `.node` file (Node still routes `.node`
  * loads through CommonJS regardless of the importing module
- * system).  Path:
+ * system).  There is exactly one place we look:
  *
  * ```
- *  ../../../../packages/rust/matrix-rust-napi/matrix_rust_napi.node
+ *  <package-root>/matrix_rust_napi.node
  * ```
  *
- * resolved from `src/index.ts` ⇒
- * `code/packages/rust/matrix-rust-napi/matrix_rust_napi.node`.
- *
- * If the file isn't there, we throw a clear error telling the
- * caller to run `npm run build` in the Rust crate's directory.
+ * `BUILD` and `BUILD_windows` compile the crate and copy the library
+ * there.  We deliberately do not walk out of the package to find it
+ * (see "Addon resolution" below, CWE-427).  If the file isn't there,
+ * we throw an error telling the caller to run `BUILD`.
  */
 
 import { createRequire } from "node:module";
@@ -177,45 +176,28 @@ export interface MatrixRustNapi {
 // `.node` files through CJS regardless of the importer; ESM `import`
 // of a native addon would throw.
 //
-// We resolve the addon relative to this file's location.  At install
-// time the wrapper hasn't been compiled yet (src/index.ts is shipped
-// directly because package.json's `main` points there), so `__dirname`
-// equivalent is `src/`.  Up four levels lands at
-// `code/packages/typescript/` → up one more is `code/packages/` →
-// then back down to `rust/matrix-rust-napi/`.
+// ## Why only one location (CWE-427, uncontrolled search path)
+//
+// This package used to fall back to `src/../../../rust/matrix-rust-napi/`.
+// Inside the monorepo that is the Rust crate.  Installed under
+// `node_modules/@coding-adventures/matrix-rust-napi/`, the same three `..`
+// steps land on `node_modules/rust/…` — a directory any package *named*
+// `rust` owns.  Whoever published it would have had native code run in our
+// process.  A relative path that leaves the package means something
+// different in every layout, so we never leave the package.
 // ─────────────────────────────────────────────────────────────────────────────
 
 const here = dirname(fileURLToPath(import.meta.url));
 
 /**
- * Candidate addon paths, in resolution order.
- *
- * 1. **Colocated**: `<package-root>/matrix_rust_napi.node`.  The
- *    `BUILD` script in this package builds the Rust addon and copies
- *    the platform-specific shared library here, so this is the
- *    expected location after `./BUILD` runs.  Also where a future
- *    per-platform npm publishing flow would land the prebuilt binary.
- *
- * 2. **Rust-crate fallback**:
- *    `code/packages/rust/matrix-rust-napi/matrix_rust_napi.node`.  The
- *    Rust crate's own `npm run build` (MX07 Phase 3) drops the
- *    `.node` file there for its own load-smoke step.  Resolving to
- *    that location lets a developer who only built via the Rust
- *    side still drive this wrapper's smoke tests without having to
- *    rerun the TS package's `BUILD`.
+ * The paths the addon may be loaded from, given the directory holding this
+ * module (`<package-root>/src`).  Exactly one: the file `BUILD` copies to the
+ * package root (also where a future prebuilt binary would be published).
+ * Pure, so a test can ask what an installed copy would probe.
  */
-const ADDON_CANDIDATES = [
-  resolve(here, "..", "matrix_rust_napi.node"),
-  resolve(
-    here,
-    "..",
-    "..",
-    "..",
-    "rust",
-    "matrix-rust-napi",
-    "matrix_rust_napi.node",
-  ),
-];
+export function addonCandidates(moduleDir: string): string[] {
+  return [resolve(moduleDir, "..", "matrix_rust_napi.node")];
+}
 
 /**
  * The two things loading an addon asks of the host.  Naming them lets a test
@@ -232,11 +214,39 @@ export interface AddonHost {
 }
 
 /**
+ * Whatever `load` hands back is untrusted until it has the members this
+ * wrapper calls (CWE-20).  A stale build or the wrong library would otherwise
+ * surface later as "undefined is not a function", far from the cause.
+ */
+function checkAddonShape(value: unknown, path: string): MatrixRustNapi {
+  const member = (owner: unknown, name: string): unknown =>
+    (owner as Record<string, unknown> | null | undefined)?.[name];
+  const graph = member(value, "Graph");
+  const runtime = member(value, "Runtime");
+  const required: [string, unknown][] = [
+    ["graphRoundTripJson", member(value, "graphRoundTripJson")],
+    ["runGraphOnCpu", member(value, "runGraphOnCpu")],
+    ["Graph", graph],
+    ["Graph.fromJson", member(graph, "fromJson")],
+    ["Runtime", runtime],
+    ["Runtime.create", member(runtime, "create")],
+  ];
+  const missing = required.filter(([, m]) => typeof m !== "function").map(([n]) => n);
+  if (missing.length > 0) {
+    throw new TypeError(
+      `${path} is not the matrix_rust_napi addon: not a function: ${missing.join(", ")}`,
+    );
+  }
+  return value as MatrixRustNapi;
+}
+
+/**
  * Lazy + memoised addon loader.  Defers the load until first access so that
  * simply importing this module (e.g. for the exported types) doesn't crash on a
- * fresh checkout where the `.node` artifact hasn't been built yet.  Throws a
- * precise, actionable error listing every candidate path it tried.  A failure
- * is not memoised: building the addon and calling again works.
+ * fresh checkout where the `.node` artifact hasn't been built yet.  Throws an
+ * actionable error when the addon is absent, fails to load, or has the wrong
+ * shape (CWE-703).  A failure is not memoised: fixing the build and calling
+ * again works.
  */
 export function createAddonLoader(
   host: AddonHost,
@@ -251,12 +261,17 @@ export function createAddonLoader(
       throw new Error(
         `matrix_rust_napi addon not found.  Looked at:\n` +
           candidates.map((p) => `  - ${p}`).join("\n") +
-          `\n\nRun \`./BUILD\` in code/packages/typescript/matrix-rust-napi/, ` +
-          `or \`npm run build\` in code/packages/rust/matrix-rust-napi/.`,
+          `\n\nRun \`./BUILD\` in code/packages/typescript/matrix-rust-napi/.`,
       );
     }
 
-    cached = host.load(found);
+    let loaded: unknown;
+    try {
+      loaded = host.load(found);
+    } catch (cause) {
+      throw new Error(`failed to load the matrix_rust_napi addon at ${found}`, { cause });
+    }
+    cached = checkAddonShape(loaded, found);
     return cached;
   };
 }
@@ -266,7 +281,7 @@ const loadAddon = createAddonLoader(
     exists: existsSync,
     load: (path) => createRequire(import.meta.url)(path) as MatrixRustNapi,
   },
-  ADDON_CANDIDATES,
+  addonCandidates(here),
 );
 
 // ─────────────────────────────────────────────────────────────────────────────

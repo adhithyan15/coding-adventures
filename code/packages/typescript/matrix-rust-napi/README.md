@@ -19,20 +19,15 @@ npm install
 The wrapper has no runtime dependencies — only typescript, test-bootstrap and
 @types/node as devDeps.
 
-To run the tests you need the Rust `.node` artifact built first:
+To run the tests you need the Rust `.node` artifact at this package's root.
+The `BUILD` script (`BUILD_windows` on Windows) does it: it builds the crate
+with cargo, copies the library to `matrix_rust_napi.node`, then runs
+`npm test`.
 
-```sh
-cd ../../rust/matrix-rust-napi && npm run build
-```
-
-The wrapper resolves the addon at
-`code/packages/rust/matrix-rust-napi/matrix_rust_napi.node`
-(relative to `src/index.ts`).  If the file is missing the wrapper
-throws a precise error explaining how to build it.
-
-The `BUILD` script in this directory handles both steps for CI:
-it builds the crate with cargo, copies the library to this package's
-root, then runs `npm test`.
+That file is the only place the wrapper looks. It does not fall back to the
+Rust crate's directory: a relative path out of the package resolves somewhere
+else once installed under `node_modules` (CWE-427). A missing, unloadable or
+wrong-shaped addon throws an error naming the file.
 
 ## Usage
 
@@ -105,8 +100,9 @@ The smoke suite covers:
 * **`graphRoundTripJson`**: idempotence + malformed-input rejection.
 * **`runGraphOnCpu` JSON envelope**: hex-encoded Add round-trip +
   schema-missing-graph rejection.
-* **Addon resolution** (`createAddonLoader` against a fake host): candidate
-  order, laziness, memoisation and the "not built" error.
+* **Addon resolution** (`createAddonLoader` against fake hosts): candidate
+  order, laziness and memoisation, plus CWE-427 (planted addon), CWE-703
+  (missing, probe or load failure) and CWE-20 (wrong export shape).
 
 ## License
 

@@ -6,14 +6,8 @@
     {
       "category": "fs",
       "action": "read",
-      "target": "../../rust/matrix-rust-napi/matrix_rust_napi.node",
-      "justification": "Existence probe for the Rust-crate fallback location of the compiled addon."
-    },
-    {
-      "category": "fs",
-      "action": "read",
       "target": "matrix_rust_napi.node",
-      "justification": "Existence probe for the compiled addon colocated at the package root."
+      "justification": "Existence probe for the compiled addon at the package root, the only place it is looked for."
     },
     {
       "category": "ffi",
