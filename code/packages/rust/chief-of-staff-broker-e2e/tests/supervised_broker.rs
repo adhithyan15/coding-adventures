@@ -120,7 +120,14 @@ fn broker_program(_scratch: &Scratch, broker: &str) -> BrokerProgram {
 fn broker_program(scratch: &Scratch, broker: &str) -> BrokerProgram {
     let copy = scratch.0.join("broker-e2e-broker.exe");
     fs::copy(broker, &copy).unwrap();
-    BrokerProgram::new(pinned(copy.to_str().unwrap()))
+    BrokerProgram::new(pinned(copy.to_str().unwrap()), grant_storage())
+}
+
+/// Where a Windows broker's access grants are recorded: per program, as no
+/// test here carries them across runs.
+#[cfg(windows)]
+fn grant_storage() -> Arc<dyn StorageBackend> {
+    Arc::new(InMemoryStorageBackend::new())
 }
 
 // ---- a scratch area: the package, the key files, results -----------------
@@ -890,8 +897,10 @@ fn gated_program(scratch: &Scratch, reads: Arc<StalledReads>) -> BrokerProgram {
     let broker = VerifiedExecutable::open_gated(&path, digest, reads).unwrap();
     #[cfg(target_os = "macos")]
     return BrokerProgram::new(broker, pinned(SHIM)).unwrap();
-    #[cfg(not(target_os = "macos"))]
-    BrokerProgram::new(broker)
+    #[cfg(target_os = "linux")]
+    return BrokerProgram::new(broker);
+    #[cfg(windows)]
+    BrokerProgram::new(broker, grant_storage())
 }
 
 /// The daemon calls the supervisor under its control-plane lock, so hashing

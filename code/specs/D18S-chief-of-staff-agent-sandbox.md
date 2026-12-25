@@ -2572,7 +2572,10 @@ through S-I3 before two weeks are spent on Windows.
    **Reading its own image.** An LPAC token cannot read a file merely
    because ALL APPLICATION PACKAGES may. The applier adds one ACE to the
    agent's image: its AppContainer SID may read and execute it. The ACE
-   stays, since it grants that agent only what every launch of it needs.
+   is removed once the agent has exited (issue 22162; it used to stay, one
+   per agent id, on a broker binary that every agent's broker shares).
+   Removal names one SID, so it leaves the entries of brokers still
+   running from that image, whose SIDs differ.
    It is added by reading the list, adding to it and writing it back
    through a handle reopened from the held one, never by path. That
    read-modify-write is serialized within the supervisor, so two agents
@@ -2666,16 +2669,47 @@ through S-I3 before two weeks are spent on Windows.
    means the child's drop has ended its job and seen the exit, or a
    spawn failed after the ACEs were added. If the process has not exited
    within the drop's ten seconds, the ACEs are removed anyway: removing
-   access early only denies more. The image keeps its ACE (above).
+   access early only denies more. The image's ACE is removed with them.
+
+   *The grant ledger (issue 22162).* A supervisor that dies while the
+   agent runs cannot remove anything, and a removal can fail. The SID is
+   the same on the next launch, so a later run could read a file its plan
+   no longer grants. A file's list cannot be searched for by SID across a
+   disk, so the applied grants are recorded:
+   - **Where.** One record per AppContainer name, in storage the
+     supervisor injects (`GrantLedgerStore`); the applier opens no file for
+     it. The daemon uses its state storage: namespace
+     `chief-of-staff/windows-grants`, key the container's name.
+   - **Format.** UTF-8 text: the line `chief-of-staff-grants 1`, one drive
+     path per line (sorted, no repeats), then `end <number of paths>`; at
+     most 64 KiB.
+   - **Order.** A path is saved before its ACE is added, and leaves the
+     record only once the SID has no entry there, read back. So the record
+     is always a superset of the files that carry one.
+   - **Reconcile at preparation.** After claiming the agent, and before
+     granting anything, the applier removes the SID's explicit allow
+     entries from every recorded path and every path the plan grants (the
+     image included), so the SID then holds exactly what this launch adds,
+     with exactly those rights.
+   - **A corrupt record**, or one of another version, refuses the launch
+     and is left as it is. It is never read as empty. An operator must
+     look at the named files and remove the record.
+   - **A removal that fails** keeps its path in the record.
+     `ConfinedChild::release` returns the failure; a drop cannot, so the
+     next preparation retries, and refuses the launch (`Revoke`) while it
+     still fails: an agent never starts with more than its plan.
+   - **A recorded path with nothing at it** stays recorded and does not
+     block: the file may have been renamed or be on a volume that is away.
+   - A recorded path no longer held is opened for its access list alone,
+     with a reparse point not followed. Only this SID's entries are ever
+     removed, so a record that was tampered with can only take access away.
 
    *Residuals.*
-   - A supervisor that dies while the agent runs leaves the ACE, and so
-     does a removal that fails. The entry admits only that agent's SID,
-     which only that agent's own later runs hold, one at a time. But any
-     such run can read the file, even one whose plan no longer grants
-     it, until a run that does grant it ends and removes the entry. A
-     record of applied grants, swept at the next preparation, would
-     close this; it is not built.
+   - A granted file, or a broker image, renamed after its supervisor died
+     keeps its ACE: the record names paths, not file identities.
+   - An agent that is never prepared again keeps what a crash left, until
+     a sweep at daemon start exists. So do image ACEs added before the
+     ledger, on agents not launched since.
    - The list is serialized only within this process. A second
      supervisor, or someone editing the list at the same moment, could
      restore an entry just removed, or drop one. The daemon is the only
@@ -2707,7 +2741,8 @@ through S-I3 before two weeks are spent on Windows.
    - *One agent, two instances.* Two launches of one `agent_id` would share
      a SID, and processes of one AppContainer can open each other; either
      could also write into the profile the other's spawn registers. So a
-     supervisor runs one instance of an agent at a time (above). Before 8b
+     supervisor runs one instance of an agent at a time (above), claimed
+     at preparation, since preparation removes the SID's entries. Before 8b
      a broker runs under a SID of its own (P2.8b-1: a `chief-of-staff-broker.`
      container over the agent's digest). The claim is per agent id, but
      the supervisor's busy check is per pipeline and agent. So a second
@@ -2724,8 +2759,8 @@ through S-I3 before two weeks are spent on Windows.
      shared-SID window above, caught then only by the folder check (the
      profile's registry key is not re-checked). The daemon is the only
      supervisor.
-   - *Old image ACEs.* An agent's image keeps the ACE for its SID after
-     the agent is gone; reinstalling the agent reuses it.
+   - *Old image ACEs.* Removed at release, and by the ledger at the next
+     preparation after a crash (above).
    - *Grants.* Until 8c no `Direct` grant could run, and a plan with one
      was refused (`Unsupported`). From 8c a read grant runs (above), and
      every other `Direct` rule is still refused.

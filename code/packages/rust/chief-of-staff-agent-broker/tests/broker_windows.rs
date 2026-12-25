@@ -6,11 +6,13 @@
 
 #![cfg(windows)]
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
 use std::os::windows::io::OwnedHandle;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use capability_os_sandbox::{plan_from_json, OsFamily, SandboxPlan};
 use chief_of_staff_agent_broker::protocol::{
@@ -24,7 +26,9 @@ use chief_of_staff_host_control_protocol::{ChannelBinding, ChannelBindingAccess,
 use chief_of_staff_pipeline_bindings::{HostPipelineBinding, PipelineId};
 use chief_of_staff_service_registry::{HostName, HostRegistration, PackagePath, RestartPolicy};
 use chief_of_staff_spawn_isolation::VerifiedExecutable;
-use chief_of_staff_windows_sandbox::{ConfinedChild, SpawnRequest, WindowsConfinement};
+use chief_of_staff_windows_sandbox::{
+    ConfinedChild, GrantLedgerStore, SpawnRequest, WindowsConfinement,
+};
 
 const BROKER: &str = env!("CARGO_BIN_EXE_chief-of-staff-agent-broker");
 const SEED: [u8; 32] = [0x31; 32];
@@ -130,14 +134,35 @@ impl Drop for Scratch {
     }
 }
 
+/// The grant ledger, in memory: nothing here outlives its test.
+#[derive(Default)]
+struct Ledger(Mutex<BTreeMap<String, Vec<u8>>>);
+
+impl GrantLedgerStore for Ledger {
+    fn load(&self, container: &str) -> Result<Option<Vec<u8>>, String> {
+        Ok(self.0.lock().unwrap().get(container).cloned())
+    }
+
+    fn save(&self, container: &str, record: &[u8]) -> Result<(), String> {
+        let mut records = self.0.lock().unwrap();
+        records.insert(container.to_string(), record.to_vec());
+        Ok(())
+    }
+}
+
 fn launch(scratch: &Scratch, agent: &str, keys: Vec<OwnedHandle>) -> ConfinedChild {
-    WindowsConfinement::prepare_verified_broker(&plan(), &scratch.broker(), agent.as_bytes())
-        .unwrap_or_else(|error| panic!("prepare: {error}"))
-        .spawn(SpawnRequest {
-            inherited: keys,
-            ..SpawnRequest::default()
-        })
-        .unwrap_or_else(|error| panic!("spawn: {error}"))
+    WindowsConfinement::prepare_verified_broker(
+        &plan(),
+        &scratch.broker(),
+        agent.as_bytes(),
+        Arc::new(Ledger::default()),
+    )
+    .unwrap_or_else(|error| panic!("prepare: {error}"))
+    .spawn(SpawnRequest {
+        inherited: keys,
+        ..SpawnRequest::default()
+    })
+    .unwrap_or_else(|error| panic!("spawn: {error}"))
 }
 
 fn receive(child: &mut ConfinedChild) -> Option<FromBroker> {

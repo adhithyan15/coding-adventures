@@ -68,6 +68,9 @@ use chief_of_staff_host_control_protocol::{
 use chief_of_staff_pipeline_bindings::{HostPipelineBinding, PipelineId};
 use storage_core::StorageBackend;
 
+#[cfg(windows)]
+mod grants;
+
 /// A binary verified against its pinned digest (Linux, macOS and Windows).
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 pub use chief_of_staff_spawn_isolation::{ReadGate, VerifiedExecutable, VerifyError};
@@ -94,6 +97,9 @@ pub use chief_of_staff_spawn_isolation::{ReadGate, VerifiedExecutable, VerifyErr
 pub struct BrokerProgram {
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     broker: VerifiedExecutable,
+    /// Where the applier records the access entries it adds (issue 22162).
+    #[cfg(windows)]
+    grants: Arc<grants::StorageGrantLedger>,
     #[cfg(target_os = "macos")]
     shim: VerifiedExecutable,
     #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
@@ -101,12 +107,22 @@ pub struct BrokerProgram {
 }
 
 impl BrokerProgram {
-    /// The broker alone: neither the Linux nor the Windows applier needs a
-    /// shim. On Windows the applier refuses a path that is not the file's
-    /// final path at each launch, as it re-verifies the digest there.
-    #[cfg(any(target_os = "linux", windows))]
+    /// The broker alone: the Linux applier needs no shim.
+    #[cfg(target_os = "linux")]
     pub fn new(broker: VerifiedExecutable) -> Self {
         Self { broker }
+    }
+
+    /// The broker, and the storage its access grants are recorded in: no
+    /// shim. The applier refuses a path that is not the file's final path at
+    /// each launch, as it re-verifies the digest there.
+    ///
+    /// `storage` must be durable and the same from one daemon run to the
+    /// next, or an entry a crash leaves behind is never found again.
+    #[cfg(windows)]
+    pub fn new(broker: VerifiedExecutable, storage: Arc<dyn StorageBackend>) -> Self {
+        let grants = Arc::new(grants::StorageGrantLedger::new(storage));
+        Self { broker, grants }
     }
 
     /// The broker and the shim that confines it, checked now as every
@@ -810,6 +826,7 @@ pub fn spawn(
         &broker_plan()?,
         &program.broker,
         binding.agent_id().as_bytes(),
+        Arc::clone(&program.grants) as Arc<dyn chief_of_staff_windows_sandbox::GrantLedgerStore>,
     )
     .map_err(|_| LaunchError::Confinement)?;
     // Each opened under the owner-only policy, sharing read only; the

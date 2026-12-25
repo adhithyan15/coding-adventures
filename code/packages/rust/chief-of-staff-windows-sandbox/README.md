@@ -33,7 +33,7 @@ so this crate creates the process itself and returns a `ConfinedChild`.
   so `ALL APPLICATION PACKAGES` grants it nothing.
 - **Its own image, readable.** One ACE lets its SID read and execute the
   agent's binary. Beyond that, only the plan's `Direct` file reads are
-  granted (P2.8c), one ACE each, taken back when the agent exits.
+  granted (P2.8c), one ACE each. All are taken back when the agent exits.
 - **Direct read grants.** A `Direct` `fs:read` of one exact file becomes an
   allow ACE for the agent's SID, with read rights only.
   - The file must be a regular file at exactly its final path, not a
@@ -50,6 +50,9 @@ so this crate creates the process itself and returns a `ConfinedChild`.
 - **Exactly its handles.** stdin and stdout are pipes, stderr is `NUL`,
   plus any handles passed on. Their values arrive in
   `CHIEF_OF_STAFF_HANDLES`.
+- **Nothing left over.** Every entry is recorded in a grant ledger before
+  it is added, in storage you inject. Preparing an agent first removes
+  whatever an earlier run left (see "Grant ledger").
 - **A job.** The job is killed on close and allows one active process. The
   process dies on an unhandled exception and has no UI. Dropping the
   `ConfinedChild` kills it.
@@ -90,14 +93,41 @@ Any failure ends the process through its job, and the launch is refused.
 ```rust,ignore
 use chief_of_staff_windows_sandbox::{SpawnRequest, WindowsConfinement};
 
-let confinement = WindowsConfinement::prepare_verified(&plan, &agent, "weather-reporter")?;
+// `ledger`: an Arc<dyn GrantLedgerStore> over durable storage.
+let confinement =
+    WindowsConfinement::prepare_verified(&plan, &agent, "weather-reporter", ledger)?;
 let mut child = confinement.spawn(SpawnRequest {
     arguments: vec!["--once".into()],
     environment: vec![("TZ".into(), "UTC".into())],
     inherited: Vec::new(),
 })?;
 let status = child.wait()?;
+child.release()?; // reports an access entry that could not be removed
 ```
+
+## Grant ledger
+
+The SID is the same on every launch, so an entry a crash left behind would
+serve the next run. `GrantLedgerStore` keeps one record per container:
+
+```text
+chief-of-staff-grants 1
+C:\agents\broker.exe
+C:\data\in.txt
+end 2
+```
+
+- A path is saved before its entry is added, and dropped only once the entry
+  is gone.
+- Preparation removes the SID's entries from every recorded and planned path,
+  then grants anew. It claims the agent first, so a running instance is never
+  stripped.
+- A corrupt record, or an entry that cannot be removed, refuses the launch.
+- Dropping is best effort; a failed path stays in the record and is retried.
+- Limit: a file renamed while no supervisor holds it keeps its entry.
+
+The decisions are in `src/ledger.rs`, behind the `AccessList` and
+`GrantLedgerStore` traits, and are tested on every platform.
 
 ## Tests
 
@@ -107,7 +137,8 @@ let status = child.wait()?;
   - Windows command-line quoting;
   - the environment set and block;
   - final-path prefixes;
-  - the plan check.
+  - the plan check;
+  - the grant ledger, over a fake disk and fake storage.
 - **`tests/confinement.rs`, on `windows-2025` only:** the probe agent
   (`windows-sandbox-probe`) runs confined and as a control. The confined
   run must prove:
@@ -124,7 +155,9 @@ let status = child.wait()?;
   - passed handles arrive;
   - kill and drop end a sleeping agent;
   - plans it cannot enforce are refused;
-  - a non-canonical path is refused.
+  - a non-canonical path is refused;
+  - a supervisor that exits without releasing leaves entries, which the next
+    preparation removes.
 
 ```sh
 cargo test -p chief-of-staff-windows-sandbox
