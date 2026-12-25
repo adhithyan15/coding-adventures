@@ -1096,3 +1096,18 @@ The existing SafeX CI gate's `code/packages/rust/regex-engine/**` package path
 already covers the scalar receipt test. Add SAFEX09 to the gate's explicit
 external path list so a change to that normative spec alone also selects the
 existing gate. No workflow or gate-ID change is required.
+
+The bounded import read in `adj-lang-cli` (PR #22584) adds one workspace
+dependency line, `adj-lang-cli` on `bounded-source-file`, and leaves every other
+profile input unchanged. Refresh only the lockfile entry (the identity below is
+of the lockfile after merging the #22131 change, the #22638 change, which
+adds the `particles2d-pool` workspace member, the #22635 change, which adds
+further workspace members, the #22652 change, which adds the
+`ui2d-hud-layout` workspace member, the #21966 change, which adds
+dependencies to `adjudication-audit-trail`, the #22676 and #22640 changes,
+which add the `dialogue-quest-vm` and `hnl-bricks-io` workspace members, and the
+#22356 change, which adds one `moslayout-compiler` dependency line):
+
+| Input | Git blob | SHA-256 |
+| --- | --- | --- |
+| `code/packages/rust/Cargo.lock` | `d130deb75d601aca89ac2d8dc39e04ebc55783ed` | `f763943d431a1a96b1afd3c1c09f2a5a5e452f30291326186197a88deabe4666` |

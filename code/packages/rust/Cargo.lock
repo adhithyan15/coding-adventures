@@ -90,6 +90,7 @@ version = "0.37.0"
 dependencies = [
  "adj-constraint-solver",
  "adj-lang",
+ "bounded-source-file",
  "cli-builder",
  "coding_adventures_sha256",
  "logic-core",
