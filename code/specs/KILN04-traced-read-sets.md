@@ -758,8 +758,9 @@ first successful exec of a non-Kiln path is the step.**
   thread creation after the spawn however many threads were warmed. It did:
   the root's `clone` of a thread right after the spawn refused `record step`
   and the structure probes at random. So after the spawn a root-group `clone`
-  or `clone3` is accepted when it **succeeded** and its flags are exactly the
-  kind the Go runtime uses to make a thread on linux/amd64:
+  is accepted when it **succeeded** and its flags are exactly the kind the Go
+  runtime uses to make a thread on linux/amd64 (`clone3` is refused: the
+  runtime makes its threads with `clone` only):
   - all of `CLONE_VM`, `CLONE_SIGHAND` and `CLONE_THREAD` are present; and
   - every flag is one of `CLONE_VM`, `CLONE_FS`, `CLONE_FILES`,
     `CLONE_SIGHAND`, `CLONE_SYSVSEM`, `CLONE_THREAD`, `CLONE_SETTLS`.
@@ -773,8 +774,8 @@ first successful exec of a non-Kiln path is the step.**
   an exit signal and an unnamed token included: the root group is our own Go
   helper, so a flag its runtime does not use has no reason to be there. The
   helper does not link `runtime/cgo`; if it ever did, its threads would come
-  from `pthread_create` with more flags and be refused (fail closed) until
-  this set is revisited. Nothing is lost by the exception: it starts no process,
+  from `pthread_create` (`clone3`, with more flags) and be refused (fail
+  closed) until this rule is revisited. Nothing is lost by the exception: it starts no process,
   touches no file and runs no program; `strace -f` follows the new thread
   (which is why `CLONE_UNTRACED` must stay refused); and the thread joins the root
   group, so any other call it makes is judged by this same rule, and the
@@ -3124,10 +3125,11 @@ version of this section led to these. Each is a decision, not a sketch.
   group is a root-group thread and a thread of the init window shares its cwd.
   A struct it cannot decode exactly (not a struct, no leading `flags=`, a
   truncated one with `...`, numeric flags, a missing size argument, trailing
-  text) is `clone-flags`. The policy is unchanged: in the root group and the
-  init window a `clone3` is tolerated (threads only; a second process in the
-  init window is `helper-spawn`, and `CLONE_NEW*` or `CLONE_UNTRACED` is
-  `clone-flags`); anywhere else, the step's own included, it is
+  text) is `clone-flags`. The policy is unchanged: in the root group before
+  the spawn and in the init window a `clone3` is tolerated (threads only; a
+  second process in the init window is `helper-spawn`, and `CLONE_NEW*` or
+  `CLONE_UNTRACED` is `clone-flags`); in the root group after the spawn a
+  successful `clone3` is `helper-activity` (D51); anywhere else, the step's own included, it is
   `refused:clone3`, because the sandbox filter answers `ENOSYS` and a `clone3`
   that did not fail with `ENOSYS` means the filter failed. A `clone3 = -1
   ENOSYS` (what glibc's `pthread_create` and `posix_spawn` try first before
