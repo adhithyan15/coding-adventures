@@ -171,7 +171,7 @@ The switch does not wait for XAML, or for Venture.
 
 Other published hosts (D8): no new Qt builds are published; Qt keeps being
 emitted in CI, and existing downloads stay up. Flutter payloads keep being
-published until the switch.
+published until the switch, where Flutter is reviewed (slice 5).
 
 ### 5.2 Alternatives
 
@@ -228,7 +228,7 @@ Chromium does it. "Verify" means no evidence either way was found.
 | 12 | Status banner with error detail; cancel is reported | shared status slots | verify (slice 3) |
 | 13 | Every screen scrolls | all but Qt (`engram-anki-parity-plan.md` §5.3) | none for the switch: no new Qt builds are published (D8) |
 | 14 | Ctrl/Cmd+Enter saves a note | `DraftEditor` | verify per host |
-| 15 | Copy, paste, select all, undo in text fields; context menu; zoom; spellcheck (Chromium defaults) | platform text fields | copy, paste and undo must be verified before the switch; zoom, spellcheck and the context menu may follow, noted in the release notes (D6); verify select all |
+| 15 | Copy, paste, select all, undo in text fields; context menu; zoom; spellcheck (Chromium defaults) | platform text fields | copy, paste, select all and undo must be verified before the switch; zoom, spellcheck and the context menu may follow, noted in the release notes (D6) |
 | 16 | Screen reader access to all controls | semantics gates on some hosts | verify on each chosen host |
 | 17 | Default theme and touch layout | emitted by each host | verify |
 | 18 | AppImage, macOS zip, portable exe | zips of application directories | zips are enough (D3) |
@@ -356,6 +356,9 @@ removed it, keeping Qt emitted in CI; correct the stale `engram-capi` wording),
 The macOS Compose payload is dropped only once SwiftUI passes slice 3 (D1).
 Existing downloads, Qt's included, stay up (D8).
 
+At the switch, review Flutter: keep it if it passes the §6 parity checks,
+otherwise stop publishing it, as D8 does for Qt.
+
 **Acceptance:** a dispatch publishes no Electron or Qt payload; every desktop
 OS has a gated native one; the notes say how existing users' data moves, and
 name any of zoom, spellcheck and the context menu still missing (D6).
@@ -429,16 +432,21 @@ Until slice 7 lands, for Engram's Electron shell:
 - security advisories only;
 - no feature work;
 - no major version bumps;
-- no new Electron releases (D7). `release-engram.yml` keeps its `build-desktop`
-  job until slice 5; it is not used to publish a new Electron payload.
+- no new Electron feature releases (D7). Security-patch releases of the
+  existing Electron payload are allowed.
+
+Exception: a security fix for a dependency that cannot be dropped may cross a
+major version (owner rule 2026-12-25). For example, `tar` 8.x in the Engram
+lockfiles. Each such bump gets an issue to drop the dependency (#22979 for
+`tar`).
 
 The owner approved the Electron 43.8.1 patch as a stopgap. The
 electron-builder 26 bump was deliberately **not** taken: Engram's lock stays
 on 25.1.8. At the time of writing, main still pins Electron 43.8.0.
 
 The §2.2 sidecar defect is not a security fix, so this policy leaves it alone
-and the switch resolves it. It is to be reproduced first, since so far it has
-only been read from the source (D7).
+and the switch resolves it. So far it has only been read from the source, so
+it is to be reproduced before any release that changes the payload (D7).
 
 ---
 
@@ -469,17 +477,21 @@ wrong. D4's wording, D8 and D9 are reported to the owner as updates.
    `typescript/engram-app` stays for now. *Why:* the wrapper is unreleased and
    is the part that carries Electron.
 6. **D6. Gaps accepted at the switch.** Window size lands in slice 4, before
-   the switch. Copy, paste and undo must be verified. Zoom, spellcheck and the
-   context menu may follow, noted in the release notes. *Why:* editing cards
+   the switch. Copy, paste, select all and undo must be verified. Zoom,
+   spellcheck and the context menu may follow, noted in the release notes. *Why:* editing cards
    depends on the first group; the second can arrive later without risking
    data.
-7. **D7. Electron payloads now.** No new Electron releases. Reproduce the
-   missing-sidecar defect (§2.2) first. Slice 2 lands before slice 5. *Why:* no
-   further build with apparently broken import and export goes out, and data
-   is never stranded between the two hosts.
+7. **D7. Electron payloads now.** No new Electron *feature* releases.
+   Security-patch releases of the existing Electron payload are allowed,
+   including the owner-approved 43.8.1 stopgap (PR #22755). Reproduce the
+   sidecar defect (§2.2) before any release that changes the payload. Slice 2
+   lands before slice 5. *Why:* the owner explicitly approved shipping the
+   stopgap; blocking `publish` would freeze every Engram release, Compose
+   included, until slice 5; and data is never stranded between the two hosts.
 8. **D8. Other published hosts.** Stop publishing new Qt builds, keep Qt
    emitted in CI, and leave existing downloads up. Flutter stays until the
-   switch. *Why:* this cuts release upkeep while withdrawing nothing.
+   switch, where it is reviewed: keep it if it passes the §6 parity checks,
+   otherwise stop publishing it (slice 5). *Why:* this cuts release upkeep while withdrawing nothing.
    *Reversible:* Qt is still emitted, so publishing can be turned back on.
 9. **D9. Other Electron apps** (below). `journal-app`'s Electron shell is
    retired, since the Mosaic Journal replaces it. `todo-app` and
