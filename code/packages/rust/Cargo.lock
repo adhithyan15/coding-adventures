@@ -7,6 +7,7 @@ name = "aarch64-backend"
 version = "0.43.0"
 dependencies = [
  "aarch64-encoder",
+ "aarch64-simulator",
  "gc-core",
  "interpreter-ir",
  "jit-core",
@@ -8632,6 +8633,7 @@ dependencies = [
 name = "iir-to-llvm"
 version = "0.63.0"
 dependencies = [
+ "gc-core",
  "interpreter-ir",
 ]
 
@@ -18887,6 +18889,7 @@ name = "x86-simulator"
 version = "0.8.0"
 dependencies = [
  "aot-core",
+ "gc-core",
  "interpreter-ir",
  "jit-core",
  "lang-aot",

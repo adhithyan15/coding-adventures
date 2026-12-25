@@ -77,6 +77,29 @@ use std::ptr;
 /// payload — see the module-level layout note.
 const HEADER_SIZE: usize = 32;
 
+/// How far **before** a payload pointer its block records the payload's size.
+///
+/// Compiled code bounds-checks a byte buffer (`load_byte` / `store_byte`)
+/// against the size the buffer was allocated with. The collector already keeps
+/// that number, exactly as requested, in every block's header:
+///
+/// ```text
+///   header (32 B)                              payload (n B)
+///   ┌────────┬────────┬──────┬──────┬───┬─────┬──────────────┐
+///   │ next   │ size=n │ mark │ kind │ … │     │ bytes 0..n   │
+///   └────────┴────────┴──────┴──────┴───┴─────┴──────────────┘
+///            ^                                ^
+///            payload - PAYLOAD_SIZE_BACK_OFFSET            payload
+/// ```
+///
+/// So a back end emits `len = *(u64*)(payload - PAYLOAD_SIZE_BACK_OFFSET)` and
+/// an unsigned `index < len` test: no call, no second copy of the length that
+/// could disagree, and compaction carries the header with the object.
+///
+/// The pointer must be a block's **base** (what [`FlatHeap::alloc`] returned).
+/// For any other value the word read is meaningless.
+pub const PAYLOAD_SIZE_BACK_OFFSET: usize = HEADER_SIZE - std::mem::offset_of!(FlatHeader, size);
+
 /// Allocation alignment.  16 bytes guarantees the low 4 payload-address bits are
 /// zero (the NaN-box tag invariant).
 const ALIGN: usize = 16;
@@ -150,6 +173,9 @@ pub const GEN_OLD: u8 = 1;
 // Compile-time proof that the header is exactly 32 bytes — if a field ever
 // changes size this fails to build rather than silently misaligning payloads.
 const _: () = assert!(std::mem::size_of::<FlatHeader>() == HEADER_SIZE);
+// The size word is one naturally aligned `u64` on every 64-bit target, which is
+// what compiled bounds checks load.
+const _: () = assert!(cfg!(not(target_pointer_width = "64")) || PAYLOAD_SIZE_BACK_OFFSET == 24);
 
 /// The **reference layout** of one registered kind — where an object of that kind holds
 /// its garbage-collected references, so the collector can trace it *precisely* (follow only

@@ -49,6 +49,7 @@ pub mod stackmap_builder;
 
 // Top-level re-exports for the most commonly used types.
 pub use flat_heap::{
+    PAYLOAD_SIZE_BACK_OFFSET,
     frame_root_slots, FlatHeap, StackMapRecord, StackMapTable, NAN_BOX_REF_TAG, NAN_BOX_TAG_BITS,
     NAN_BOX_TAG_MASK,
 };

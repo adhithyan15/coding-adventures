@@ -9,6 +9,8 @@ name = "iir_to_llvm"
 path = "src/lib.rs"
 
 [dependencies]
+# Where a gc-core block records its size: what `load_byte` / `store_byte` check against.
+gc-core = { path = "../gc-core" }
 interpreter-ir = { path = "../interpreter-ir" }
 
 [[test]]

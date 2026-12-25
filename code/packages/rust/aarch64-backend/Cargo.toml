@@ -18,3 +18,5 @@ gc-core         = { path = "../gc-core" }
 # width_wrap execution tests are `#[cfg]`-gated to that host; the structural
 # tests (mask emitted) run everywhere.
 jit-loader-macos = { path = "../jit-loader-macos" }
+# Runs the emitted code on any host (byte-buffer bounds, #22958).
+aarch64-simulator = { path = "../aarch64-simulator" }

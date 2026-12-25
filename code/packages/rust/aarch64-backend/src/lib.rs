@@ -1532,6 +1532,7 @@ fn emit_instr(
     // ARM64 sequence (X0/X1 are the standard scratch pair):
     //   ldr  x0, [sp, ptr_slot]
     //   ldr  x1, [sp, offset_slot]
+    //   <bounds check, or Trap.Bounds>   ; see `emit_byte_bounds_check`
     //   add  x0, x0, x1                  ; x0 = ptr + offset
     //   ldrb w0, [x0]                    ; load byte, zero-extend to w0
     //   str  x0, [sp, dest_slot]         ; LDRB zeros upper 32 bits of x0
@@ -1545,6 +1546,7 @@ fn emit_instr(
         })?;
         load_operand(asm, alloc, Reg::X0, ptr_src)?;
         load_operand(asm, alloc, Reg::X1, off_src)?;
+        emit_byte_bounds_check(asm)?;
         asm.add(Reg::X0, Reg::X0, Reg::X1);
         asm.ldrb(Reg::X0, Reg::X0, 0)?;
         let slot = alloc.slot_of(dest);
@@ -1558,6 +1560,7 @@ fn emit_instr(
     // Sequence:
     //   ldr  x0, [sp, ptr_slot]
     //   ldr  x1, [sp, offset_slot]
+    //   <bounds check, or Trap.Bounds>   ; a trapping store writes nothing
     //   add  x0, x0, x1
     //   ldr  x2, [sp, value_slot]
     //   strb w2, [x0]                    ; strb writes only the low byte
@@ -1578,6 +1581,7 @@ fn emit_instr(
         })?;
         load_operand(asm, alloc, Reg::X0, ptr_src)?;
         load_operand(asm, alloc, Reg::X1, off_src)?;
+        emit_byte_bounds_check(asm)?;
         asm.add(Reg::X0, Reg::X0, Reg::X1);
         load_operand(asm, alloc, Reg::X2, val_src)?;
         asm.strb(Reg::X2, Reg::X0, 0)?;
@@ -2243,6 +2247,40 @@ fn emit_trap_call(asm: &mut Assembler, kind_id: u32) -> Result<(), BackendError>
     asm.movz(Reg::X0, id, 0);
     asm.bl_external("__twig_trap");
     asm.udf(TRAP_UDF_IMM);
+    Ok(())
+}
+
+/// With a byte buffer's address in X0 and an index in X1, fall through only
+/// when `0 <= index < len`; otherwise raise `Trap.Bounds`. X2 is clobbered.
+///
+/// The buffer is a gc-core block, so `len` is the size word the collector keeps
+/// before the payload ([`gc_core::PAYLOAD_SIZE_BACK_OFFSET`]). The comparison is
+/// **unsigned**, so one branch rejects both a negative index (it reads as a huge
+/// number) and an index at or past the end. A null buffer is what
+/// `__twig_alloc_bytes` returns for zero bytes: it has no legal index, and its
+/// "header" must not be read. `LDR` takes no negative offset, hence the `SUB`.
+///
+/// ```text
+///         cbz  x0, trap          ; empty (null) buffer?
+///         sub  x2, x0, #24
+///         ldr  x2, [x2]          ; len
+///         cmp  x1, x2
+///         b.lo ok                ; index <u len
+///   trap: movz w0, #1 ; bl __twig_trap ; udf        ; Trap.Bounds
+///   ok:
+/// ```
+fn emit_byte_bounds_check(asm: &mut Assembler) -> Result<(), BackendError> {
+    use interpreter_ir::exception_kind::{trap_kind_id, TRAP_BOUNDS};
+    let trap = asm.create_label();
+    let ok = asm.create_label();
+    asm.cbz(Reg::X0, trap);
+    asm.sub_imm(Reg::X2, Reg::X0, gc_core::PAYLOAD_SIZE_BACK_OFFSET as u32)?;
+    asm.ldr(Reg::X2, Reg::X2, 0)?;
+    asm.cmp(Reg::X1, Reg::X2);
+    asm.b_cond(Cond::Lo, ok);
+    asm.bind(trap).map_err(BackendError::from)?;
+    emit_trap_call(asm, trap_kind_id(TRAP_BOUNDS).expect("Trap.Bounds is a built-in kind"))?;
+    asm.bind(ok).map_err(BackendError::from)?;
     Ok(())
 }
 

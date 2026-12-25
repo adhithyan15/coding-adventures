@@ -914,7 +914,7 @@ pub fn lower_iir_to_llvm(
                 // LANG83 PR5a: a folded out-of-range `str_index` / `str_slice`
                 // raises `Trap.Bounds` through the module's own `@__iir_trap`.
                 // (The runtime path's helpers trap through `__twig_trap`.)
-                "str_index" | "str_slice" => {
+                "str_index" | "str_slice" | "load_byte" | "store_byte" => {
                     trap_kinds.extend(interpreter_ir::exception_kind::trap_kind_id(
                         interpreter_ir::exception_kind::TRAP_BOUNDS,
                     ));
@@ -3774,6 +3774,7 @@ fn lower_load_byte(
     let dest = require_dest(instr, "load_byte", state.fn_name)?.to_string();
     let base = resolve_operand(instr.srcs.first(), &state.env, "i64", state.fn_name)?;
     let idx = resolve_operand(instr.srcs.get(1), &state.env, "i64", state.fn_name)?;
+    emit_byte_bounds_check(&base, &idx, state, out);
     let p = state.fresh("gep");
     let b = state.fresh("byte");
     out.push_str(&format!("  {p} = getelementptr i8, ptr {base}, i64 {idx}\n"));
@@ -3781,6 +3782,37 @@ fn lower_load_byte(
     out.push_str(&format!("  %{dest} = zext i8 {b} to i64\n"));
     state.env.insert(dest.clone(), format!("%{dest}"));
     Ok(())
+}
+
+/// Continue only when `0 <= idx < len` for the byte buffer `base`; otherwise
+/// raise `Trap.Bounds` through the module's `@__iir_trap`.
+///
+/// `len` is the size word the collector keeps before a block's payload
+/// ([`gc_core::PAYLOAD_SIZE_BACK_OFFSET`]), and `icmp ult` is unsigned, so a
+/// negative index fails the same test as one past the end. A null buffer (what
+/// `__twig_alloc_bytes` returns for zero bytes) has no legal index, and its
+/// header must not be loaded, so it branches to the trap first.
+fn emit_byte_bounds_check(base: &str, idx: &str, state: &mut FnState, out: &mut String) {
+    use interpreter_ir::exception_kind::{trap_kind_id, TRAP_BOUNDS};
+    let id = trap_kind_id(TRAP_BOUNDS).expect("Trap.Bounds is a built-in kind");
+    let back = gc_core::PAYLOAD_SIZE_BACK_OFFSET;
+    let empty = state.fresh("bnull");
+    let hdr = state.fresh("bhdr");
+    let len = state.fresh("blen");
+    let ok = state.fresh("bin");
+    let check = state.fresh_bare("bcheck");
+    let trap = state.fresh_bare("btrap");
+    let cont = state.fresh_bare("bok");
+    out.push_str(&format!("  {empty} = icmp eq ptr {base}, null\n"));
+    out.push_str(&format!("  br i1 {empty}, label %{trap}, label %{check}\n"));
+    out.push_str(&format!("{check}:\n"));
+    out.push_str(&format!("  {hdr} = getelementptr i8, ptr {base}, i64 -{back}\n"));
+    out.push_str(&format!("  {len} = load i64, ptr {hdr}\n"));
+    out.push_str(&format!("  {ok} = icmp ult i64 {idx}, {len}\n"));
+    out.push_str(&format!("  br i1 {ok}, label %{cont}, label %{trap}\n"));
+    out.push_str(&format!("{trap}:\n"));
+    emit_trap_call(id, out);
+    out.push_str(&format!("{cont}:\n"));
 }
 
 /// Lower `store_byte base, idx, val` (no dest) — write the low byte of `val`.
@@ -3808,6 +3840,7 @@ fn lower_store_byte(
     let base = resolve_operand(instr.srcs.first(), &state.env, "i64", state.fn_name)?;
     let idx = resolve_operand(instr.srcs.get(1), &state.env, "i64", state.fn_name)?;
     let val = resolve_operand(instr.srcs.get(2), &state.env, "i64", state.fn_name)?;
+    emit_byte_bounds_check(&base, &idx, state, out);
     let p = state.fresh("gep");
     let t = state.fresh("trunc");
     out.push_str(&format!("  {p} = getelementptr i8, ptr {base}, i64 {idx}\n"));

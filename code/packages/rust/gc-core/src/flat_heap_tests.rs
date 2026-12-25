@@ -4417,3 +4417,18 @@ fn collect_minor_compacting_pins_child_reached_only_via_interior_pointer() {
          (an interior pointer to it can never be rewritten by fixup)"
     );
 }
+
+/// Compiled `load_byte` / `store_byte` bounds checks read the block's size at
+/// `payload - PAYLOAD_SIZE_BACK_OFFSET`. It must be the exact requested size,
+/// not a rounded one, or the check would admit bytes past the buffer.
+#[test]
+fn the_word_before_a_payload_is_its_exact_requested_size() {
+    let mut heap = FlatHeap::new();
+    for n in [1usize, 7, 8, 16, 17, 30_000] {
+        let p = heap.alloc(n, 0);
+        assert!(!p.is_null());
+        // SAFETY: `p` is a live block base; its header is just before it.
+        let recorded = unsafe { *(p.sub(PAYLOAD_SIZE_BACK_OFFSET) as *const usize) };
+        assert_eq!(recorded, n);
+    }
+}

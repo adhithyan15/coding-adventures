@@ -337,6 +337,9 @@ impl CIRInstr {
             // `Trap.Overflow`. The read is observable through its trap even
             // when its result is never used, so DCE must keep it.
             | "str_index" | "str_slice" | "str_concat"
+            // An out-of-range `load_byte` traps `Trap.Bounds` (#22958), so a
+            // byte read whose value is never used is still observable.
+            | "load_byte"
         )
     }
 }

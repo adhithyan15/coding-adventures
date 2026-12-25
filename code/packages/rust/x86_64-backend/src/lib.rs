@@ -1362,9 +1362,14 @@ fn emit_instr(
     // `load_byte <ptr>, <offset> -> <dest>` — read one byte from
     // `[ptr + offset]`, zero-extend to 64 bits, store into `dest`.
     //
-    // Sequence (uses RAX + RCX scratch; both reserved by RegAlloc):
+    // `<ptr>` is a byte buffer, and only `0 <= offset < len` is inside it. The
+    // offset is whatever the program computed (a Brainfuck pointer moves
+    // freely), so it is checked before it is used: see `emit_byte_bounds_check`.
+    //
+    // Sequence (RAX, RCX, RDX scratch; all reserved by RegAlloc):
     //   mov  rax, [rbp + ptr_slot]      ; pointer
     //   mov  rcx, [rbp + offset_slot]   ; offset
+    //   <bounds check, or Trap.Bounds>
     //   add  rax, rcx                    ; rax = ptr + offset
     //   movzx rax, byte ptr [rax]        ; zero-extend load
     //   mov  [rbp + dest_slot], rax
@@ -1378,6 +1383,7 @@ fn emit_instr(
         })?;
         load_operand(asm, alloc, Reg::Rax, ptr_src);
         load_operand(asm, alloc, Reg::Rcx, off_src);
+        emit_byte_bounds_check(asm, abi)?;
         asm.add(Reg::Rax, Reg::Rcx);
         asm.movzx_r64_byte_at(Reg::Rax, Reg::Rax);
         let slot = alloc.slot_of(dest);
@@ -1386,11 +1392,13 @@ fn emit_instr(
     }
 
     // `store_byte <ptr>, <offset>, <value>` — write the low 8 bits of
-    // `value` to `[ptr + offset]`.  No dest.
+    // `value` to `[ptr + offset]`.  No dest.  Bounds-checked like `load_byte`,
+    // and checked first: a trapping store writes nothing.
     //
     // Sequence:
     //   mov  rax, [rbp + ptr_slot]
     //   mov  rcx, [rbp + offset_slot]
+    //   <bounds check, or Trap.Bounds>
     //   add  rax, rcx
     //   mov  rdx, [rbp + value_slot]
     //   mov  byte ptr [rax], dl          ; store low 8 bits
@@ -1411,6 +1419,7 @@ fn emit_instr(
         })?;
         load_operand(asm, alloc, Reg::Rax, ptr_src);
         load_operand(asm, alloc, Reg::Rcx, off_src);
+        emit_byte_bounds_check(asm, abi)?;
         asm.add(Reg::Rax, Reg::Rcx);
         load_operand(asm, alloc, Reg::Rdx, val_src);
         asm.mov_byte_at_r8(Reg::Rax, Reg::Rdx);
@@ -1836,6 +1845,40 @@ fn emit_trap_call(asm: &mut Assembler, abi: X86_64Abi, kind_id: u32) {
     asm.mov_r64_imm32(abi.arg_regs()[0], kind_id as i32);
     asm.call_rel32("__twig_trap", ExternalRelocKind::PltRel32);
     asm.ud2();
+}
+
+/// With a byte buffer's address in RAX and an index in RCX, fall through only
+/// when `0 <= index < len`; otherwise raise `Trap.Bounds`. RDX is clobbered.
+///
+/// The buffer is a gc-core block, so `len` is the size word the collector keeps
+/// before the payload ([`gc_core::PAYLOAD_SIZE_BACK_OFFSET`]). The comparison is
+/// **unsigned**, so one branch rejects both a negative index (it reads as a huge
+/// number) and an index at or past the end. A null buffer is what
+/// `__twig_alloc_bytes` returns for zero bytes: it has no legal index, and its
+/// "header" must not be read.
+///
+/// ```text
+///         test rax, rax          ; empty (null) buffer?
+///         je   trap
+///         mov  rdx, [rax - 24]   ; len
+///         cmp  rcx, rdx
+///         jb   ok                ; index <u len
+///   trap: mov  edi, 1 ; call __twig_trap ; ud2      ; Trap.Bounds
+///   ok:
+/// ```
+fn emit_byte_bounds_check(asm: &mut Assembler, abi: X86_64Abi) -> Result<(), BackendError> {
+    use interpreter_ir::exception_kind::{trap_kind_id, TRAP_BOUNDS};
+    let trap = asm.create_label();
+    let ok = asm.create_label();
+    asm.test_(Reg::Rax, Reg::Rax);
+    asm.jcc(Cond::E, trap);
+    asm.mov_r64_mem(Reg::Rdx, Reg::Rax, -(gc_core::PAYLOAD_SIZE_BACK_OFFSET as i32));
+    asm.cmp(Reg::Rcx, Reg::Rdx);
+    asm.jcc(Cond::B, ok);
+    asm.bind(trap).map_err(BackendError::from)?;
+    emit_trap_call(asm, abi, trap_kind_id(TRAP_BOUNDS).expect("Trap.Bounds is a built-in kind"));
+    asm.bind(ok).map_err(BackendError::from)?;
+    Ok(())
 }
 
 /// `i64_div_floor` / `i64_mod_floor` (LANG83): floor quotient / remainder with

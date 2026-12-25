@@ -5,6 +5,8 @@ edition = "2021"
 description = "Complete Spec 07w x86-64 functional simulator plus the repository's host-independent backend runtime harness"
 
 [dependencies]
+# The block-header layout the simulated allocator must mirror.
+gc-core = { path = "../gc-core" }
 x86_64-encoder = { path = "../x86_64-encoder" }
 
 [dev-dependencies]

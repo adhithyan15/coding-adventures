@@ -156,7 +156,13 @@ impl Simulator {
             // `void* __twig_alloc_bytes(size_t n)` — bump-allocate `n` zeroed bytes.
             "__twig_alloc_bytes" => {
                 let n = self.state.get(Reg::Rdi);
-                let ptr = self.mem.alloc(n)?;
+                // The real block (gc-core) records its size just before the
+                // payload, and the back end bounds-checks `load_byte` /
+                // `store_byte` against that word, so the shim records it too.
+                let back = gc_core::PAYLOAD_SIZE_BACK_OFFSET as u64;
+                let total = n.checked_add(back).ok_or(Trap::MemoryFault(n))?;
+                let ptr = self.mem.alloc(total)? + back;
+                self.mem.store(ptr - back, 8, n)?;
                 self.state.set(Reg::Rax, ptr);
             }
             // `int putchar(int c)` — capture the byte.  The backend emits the
