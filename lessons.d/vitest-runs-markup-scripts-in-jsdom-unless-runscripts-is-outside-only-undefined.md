@@ -37,5 +37,8 @@ to set.
 - Exception: the Mosaic web-component emitter wires its controls with inline
   `onclick` attributes, so tests that drive its output still need
   `"dangerously"` (venture-browser's web acceptance test, VisiCalc's
-  `webcomponent-typography.test.mjs`). `"outside-only"` there fails as "the
+  `webcomponent-typography.test.mjs`, task-app's `webcomponent-host.test.ts`).
+  A test like that can import output that is generated only in a release
+  workflow, so a plain `npm test` does not show the breakage: run the build
+  script first. `"outside-only"` there fails as "the
   click did nothing", not as an error.
