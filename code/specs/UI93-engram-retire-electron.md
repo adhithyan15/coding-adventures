@@ -1,7 +1,7 @@
 # UI93 — Engram leaves Electron for Mosaic's native hosts
 
-**Status:** proposed (2026-12-25). Nothing here is implemented. The decisions
-in §10 are open.
+**Status:** proposed (2026-12-25). Nothing here is implemented. D1–D9 are
+decided (2026-12-25, §10).
 
 **Builds on:**
 - [UI38 — native application runtime](UI38-mosaic-native-application-runtime.md),
@@ -17,8 +17,8 @@ in §10 are open.
 **Numbering.** Engram's own specs are unnumbered (`engram-*.md`), and the
 [specs README](README.md)'s layer table predates Mosaic. This is mostly a
 Mosaic spec: every gap it finds is closed in Mosaic, and the Electron backend
-it removes is Mosaic's. So it takes the next free number in the Mosaic `UI`
-series, after UI92.
+it retires Engram from is Mosaic's. So it takes the next free number in the
+Mosaic `UI` series, after UI92.
 
 ---
 
@@ -51,7 +51,7 @@ The owner also set the direction:
 | Packaging | electron-builder 25.1.8: AppImage, macOS zip, Windows portable exe | `electron-builder.yml`: AppImage, dmg and zip, NSIS and portable |
 | IPC | generated preload, two channels | none; loads static files |
 
-This spec is mainly about the first. The second is an owner decision (D5).
+This spec is mainly about the first. The second is to be deleted (D5, slice 9).
 Its README still describes a tag-push release that `release-engram.yml` no
 longer performs. `code/programs/typescript/engram-docs` is a documentation
 site with no Electron dependency and is out of scope.
@@ -159,17 +159,23 @@ source. Nothing here is estimated.
 
 ## 5. Target
 
-### 5.1 Recommendation: one Mosaic host per platform
+### 5.1 Decided (D1): one Mosaic host per platform
 
 | Platform | At the switch | End state | Why |
 |---|---|---|---|
-| macOS | SwiftUI | SwiftUI | the platform's own toolkit, no third-party packages found, engine inside the app |
+| macOS | SwiftUI; Compose stays until SwiftUI passes slice 3 | SwiftUI | the platform's own toolkit, no third-party packages found, engine inside the app |
 | Windows | Compose | XAML | Compose is published and gated today; XAML is the platform's toolkit but not yet publishable |
 | Linux | Compose | Compose | published, gated, scrolls; Linux has no single platform toolkit |
 
 The switch does not wait for XAML, or for Venture.
 
+Other published hosts (D8): no new Qt builds are published; Qt keeps being
+emitted in CI, and existing downloads stay up. Flutter payloads keep being
+published until the switch.
+
 ### 5.2 Alternatives
+
+These were weighed for D1.
 
 | Choice | For | Against |
 |---|---|---|
@@ -184,10 +190,12 @@ The switch does not wait for XAML, or for Venture.
 2. A minimum window size. An initial size can already be declared
    (`[app]`, [UI32](UI32-cross-backend-project-shells.md) §2.4); Engram does not
    declare one, and Flutter is not listed among the hosts that honour it.
-3. A single-file desktop package (AppImage, portable exe), if wanted (D3).
-4. Scrolling on Qt, if Qt is kept.
-5. XAML: the standard runtime for Engram, and a publishable payload.
-6. Reproducible dependency pins for the native build projects.
+3. XAML: the standard runtime for Engram, and a publishable payload.
+4. Reproducible dependency pins for the native build projects.
+
+Not needed for the switch: a single-file desktop package (AppImage, portable
+exe), because zips are enough (D3); and scrolling on Qt, because no new Qt
+builds are published (D8).
 
 ### 5.4 The web build
 
@@ -206,7 +214,7 @@ Chromium does it. "Verify" means no evidence either way was found.
 
 | # | Electron behaviour | Native hosts today | Action |
 |---|---|---|---|
-| 1 | Window 1180×820, minimum 760×560, titled | Engram declares none; opens at 800×600. No minimum size exists in Mosaic | declare it; Mosaic gap for the minimum (slice 4) |
+| 1 | Window 1180×820, minimum 760×560, titled | Engram declares none; opens at 800×600. No minimum size exists in Mosaic | declare it; Mosaic gap for the minimum; lands before the switch (slice 4, D6) |
 | 2 | Close quits (not on macOS); dock reopen | platform default | verify |
 | 3 | Props and events cross a host bridge | standard Mosaic runtime | done, except XAML |
 | 4 | Engine runs in the app | `engram-mosaic-app` library | done, except XAML |
@@ -218,12 +226,12 @@ Chromium does it. "Verify" means no evidence either way was found.
 | 10 | Import `.apkg`/`.colpkg` through a dialog and merge (see §2.2 defect) | per-host handlers, 256 MiB limit | verify merge (slice 3) |
 | 11 | Export dialog, name from the deck, `.apkg` appended | per-host handlers | verify (slice 3) |
 | 12 | Status banner with error detail; cancel is reported | shared status slots | verify (slice 3) |
-| 13 | Every screen scrolls | all but Qt (`engram-anki-parity-plan.md` §5.3) | Qt only |
+| 13 | Every screen scrolls | all but Qt (`engram-anki-parity-plan.md` §5.3) | none for the switch: no new Qt builds are published (D8) |
 | 14 | Ctrl/Cmd+Enter saves a note | `DraftEditor` | verify per host |
-| 15 | Copy, paste, select all, undo in text fields; context menu; zoom; spellcheck (Chromium defaults) | platform text fields | verify; list what is missing before the switch (D6) |
+| 15 | Copy, paste, select all, undo in text fields; context menu; zoom; spellcheck (Chromium defaults) | platform text fields | copy, paste and undo must be verified before the switch; zoom, spellcheck and the context menu may follow, noted in the release notes (D6); verify select all |
 | 16 | Screen reader access to all controls | semantics gates on some hosts | verify on each chosen host |
 | 17 | Default theme and touch layout | emitted by each host | verify |
-| 18 | AppImage, macOS zip, portable exe | zips of application directories | D3 |
+| 18 | AppImage, macOS zip, portable exe | zips of application directories | zips are enough (D3) |
 | 19 | Anki card text drawn as plain text | the same | parity; see §7 |
 
 Electron has **no** auto-update, signing, installer or file association in the
@@ -244,8 +252,11 @@ Venture in the repository today is a browser **program**
 [completion roadmap](BR02-venture-completion-roadmap.md) whose gaps include no
 HTTPS, no JavaScript, no Linux text backend and page content not exposed to
 screen readers. No embeddable component or API was found, and the owner's aim
-for Venture as a drop-in HTML view is not yet written down in any spec. This
-spec does not guess its interface.
+for Venture as a drop-in HTML view was not written down in any spec when this
+one was drafted. This spec does not guess its interface. A one-paragraph
+statement of the aim will be added to BR02 in a separate change, without
+designing an interface; its wording is the coordinator's draft, for the owner
+to confirm (D4).
 
 Later rich content, beyond parity:
 
@@ -257,9 +268,9 @@ Later rich content, beyond parity:
 | MathJax `\(…\)` | Venture or an in-repo renderer (LaTeX plan §4) | raw source |
 | Markdown or HTML preview | Venture, when ready | not offered |
 
-The sequencing point is D4: before anyone builds a rich-content path that
-Venture would later replace. UI88 chose blocks over HTML in the host partly to
-avoid five HTML renderers; Venture could change that trade-off, and UI88
+The sequencing rule (D4): wait for Venture rather than build a rich-content
+path that Venture would later replace. UI88 chose blocks over HTML in the host
+partly to avoid five HTML renderers; Venture could change that trade-off, and UI88
 should be revisited when Venture offers an embeddable view. No webview and no
 HTML rendering dependency is added in the meantime.
 
@@ -322,6 +333,8 @@ with the runtime library removed fails the lane.
 
 ### Slice 4: window size
 
+Required before the switch (D6).
+
 **Files:** `engram-app/mosaic-package.toml` (`initial-window-width` 1180,
 `initial-window-height` 820); `mosaic-package-manifest` and
 `mosaic-package-artifact-builder` for a new minimum size (760×560); UI32 §2.4.
@@ -332,16 +345,22 @@ size fails at manifest parse.
 
 ### Slice 5: switch the release lane
 
-Needs slices 2 and 3 (and 4 unless D6 waives it).
+Needs slices 2, 3 and 4. Slice 2 must land first, so that no user's data is
+stranded (D7).
 
 **Files:** `release-engram.yml` (remove `build-desktop`, its `publish.needs`
-entry and its release notes; correct the stale `engram-capi` wording),
+entry and its release notes; do the same for `build-qt` if D8 has not already
+removed it, keeping Qt emitted in CI; correct the stale `engram-capi` wording),
 `code/scripts/engram_release.py` and its test (`DESKTOP_TARGETS`).
 
-**Acceptance:** a dispatch publishes no Electron payload; every desktop OS has
-a gated native one; the notes say how existing users' data moves.
+The macOS Compose payload is dropped only once SwiftUI passes slice 3 (D1).
+Existing downloads, Qt's included, stay up (D8).
+
+**Acceptance:** a dispatch publishes no Electron or Qt payload; every desktop
+OS has a gated native one; the notes say how existing users' data moves, and
+name any of zoom, spellcheck and the context menu still missing (D6).
 **Negative controls:** `publish` fails if a chosen host's payload is missing,
-or if an `engram-desktop-*` file is present.
+or if an `engram-desktop-*` file or a Qt payload is present.
 
 ### Slice 6: pin the native builds (Mosaic)
 
@@ -374,23 +393,29 @@ removes it.
 is unchanged. **Negative control:** the slice 1 gate fails if the deleted
 manifest entry is restored.
 
-### Slice 8: delete the emitter's Electron backend
+### Slice 8: delete the emitter's Electron backend (deferred, D2)
+
+Deferred until Venture Browser has a non-Electron host. Engram's exit is
+complete with slices 1–7.
 
 **Files:** `mosaic-package-artifact-builder` (`Backend::Electron`, the
 `build_electron_*` functions and tests), `mosaic-compile/src/main.rs`,
 `venture-browser` (`mosaic-package.toml`, `scripts/`, tests, its Electron
 interaction gate; the React gate stays), UI32, UI38's table, READMEs.
 
-Venture Browser emits the Electron backend too, so this needs D2.
+Venture Browser emits the Electron backend too, which is why this waits.
 
 **Acceptance:** `--backend electron` is refused by name; React output is byte
 identical. **Negative controls:** the unknown-backend test; a React golden
 comparison that fails on any change.
 
-### Slice 9: the legacy wrapper (if D5 says delete)
+### Slice 9: delete the legacy wrapper (D5)
+
+Queued as local work, to follow the merge of this spec (PR #22753). The wrapper
+was never released. `code/programs/typescript/engram-app` stays for now.
 
 **Files:** `code/programs/typescript/engram-electron/`, its slice 1 shard, and
-references to it in `engram-app/README.md`. The old SPA is separate.
+references to it in `engram-app/README.md`. The old SPA is not deleted.
 
 **Acceptance:** the build tool plans no missing package. **Negative control:**
 the slice 1 gate rejects the manifest if it returns.
@@ -403,49 +428,73 @@ Until slice 7 lands, for Engram's Electron shell:
 
 - security advisories only;
 - no feature work;
-- no major version bumps.
+- no major version bumps;
+- no new Electron releases (D7). `release-engram.yml` keeps its `build-desktop`
+  job until slice 5; it is not used to publish a new Electron payload.
 
 The owner approved the Electron 43.8.1 patch as a stopgap. The
 electron-builder 26 bump was deliberately **not** taken: Engram's lock stays
 on 25.1.8. At the time of writing, main still pins Electron 43.8.0.
 
 The §2.2 sidecar defect is not a security fix, so this policy leaves it alone
-and the switch resolves it (D7).
+and the switch resolves it. It is to be reproduced first, since so far it has
+only been read from the source (D7).
 
 ---
 
-## 10. Owner decisions required
+## 10. Decisions
 
-1. **D1. Hosts.** Accept §5.1 (SwiftUI on macOS, Compose on Linux and Windows,
-   XAML on Windows later), or pick Compose everywhere?
-2. **D2. Mosaic's Electron backend.** Remove it (slice 8), which also drops
-   Venture Browser's Electron output, or keep it for others and remove only
-   Engram's use?
-3. **D3. Package format.** Are zips enough, or must Mosaic produce an AppImage
-   and a single portable exe before the switch?
-4. **D4. Venture.** When Engram needs HTML and CSS card templates, does it
-   wait for Venture, and should the aim of an embeddable view be written into
-   the Venture roadmap now?
-5. **D5. `engram-electron` and `typescript/engram-app`.** Delete both, or only
-   the wrapper?
-6. **D6. Gaps accepted at the switch.** Which of window size, zoom,
-   spellcheck or context menu may follow later?
-7. **D7. Electron payloads now.** With import and export apparently broken
-   (§2.2), stop publishing Electron builds before the data migration lands, or
-   leave the lane as is?
-8. **D8. Other published hosts.** Keep releasing Flutter and Qt payloads, or
-   drop them to cut upkeep?
-9. **D9. Other Electron apps** (below): retire each, and when?
+Decided 2026-12-25 by the coordinator, under the owner's rule not to wait on
+open decisions: take the most reasonable one, and reverse it if it proves
+wrong. D4's wording, D8 and D9 are reported to the owner as updates.
 
-### Other Electron users, decided separately
+1. **D1. Hosts.** Accept §5.1: SwiftUI on macOS, Compose on Linux and Windows,
+   XAML on Windows later. Keep Compose on macOS until SwiftUI passes slice 3.
+   *Why:* each platform gets its own toolkit where that toolkit can ship, and
+   macOS keeps a working payload until SwiftUI has proven parity.
+2. **D2. Mosaic's Electron backend.** Engram's own use goes in slices 1–7.
+   Slice 8 is deferred. *Why:* Venture Browser still emits the backend, and
+   removing Engram's use does not depend on removing it.
+   *Revisit when:* Venture Browser has a non-Electron host.
+3. **D3. Package format.** Zips are enough. *Why:* the native hosts already
+   publish zips of application directories, so the switch does not wait on new
+   packaging work.
+4. **D4. Venture.** Engram waits for Venture; no webview is added now. A
+   one-paragraph aim for an embeddable view goes into BR02, in a separate
+   change, without designing an interface. **The wording is the coordinator's
+   draft, for the owner to confirm.** *Why:* no parity item needs embedded
+   HTML, and a webview now would be a path Venture later replaces.
+5. **D5. `engram-electron` and `typescript/engram-app`.** Delete only the
+   `engram-electron` wrapper, as local work after this spec merges (slice 9).
+   `typescript/engram-app` stays for now. *Why:* the wrapper is unreleased and
+   is the part that carries Electron.
+6. **D6. Gaps accepted at the switch.** Window size lands in slice 4, before
+   the switch. Copy, paste and undo must be verified. Zoom, spellcheck and the
+   context menu may follow, noted in the release notes. *Why:* editing cards
+   depends on the first group; the second can arrive later without risking
+   data.
+7. **D7. Electron payloads now.** No new Electron releases. Reproduce the
+   missing-sidecar defect (§2.2) first. Slice 2 lands before slice 5. *Why:* no
+   further build with apparently broken import and export goes out, and data
+   is never stranded between the two hosts.
+8. **D8. Other published hosts.** Stop publishing new Qt builds, keep Qt
+   emitted in CI, and leave existing downloads up. Flutter stays until the
+   switch. *Why:* this cuts release upkeep while withdrawing nothing.
+   *Reversible:* Qt is still emitted, so publishing can be turned back on.
+9. **D9. Other Electron apps** (below). `journal-app`'s Electron shell is
+   retired, since the Mosaic Journal replaces it. `todo-app` and
+   `visicalc-electron` are frozen. *Why:* only the journal has a known
+   replacement. *Revisit:* decide the two frozen apps after Engram's slice 7.
 
-| Path | Declares | Note |
+### Other Electron users
+
+| Path | Declares | Decision |
 |---|---|---|
-| `code/programs/typescript/engram-electron` | electron, electron-builder | D5 |
-| `code/programs/typescript/journal-app` | electron, electron-builder | the Mosaic Journal replaced its release |
-| `code/programs/typescript/todo-app` | electron, electron-builder | no release workflow found |
-| `code/programs/typescript/visicalc-electron` | electron | no release workflow found |
-| `code/programs/mosaic/venture-browser` | Mosaic Electron backend | D2 |
+| `code/programs/typescript/engram-electron` | electron, electron-builder | delete (D5, slice 9) |
+| `code/programs/typescript/journal-app` | electron, electron-builder | retire the Electron shell; the Mosaic Journal replaced its release (D9) |
+| `code/programs/typescript/todo-app` | electron, electron-builder | frozen; no release workflow found; decide after slice 7 (D9) |
+| `code/programs/typescript/visicalc-electron` | electron | frozen; no release workflow found; decide after slice 7 (D9) |
+| `code/programs/mosaic/venture-browser` | Mosaic Electron backend | kept until it has a non-Electron host (D2) |
 
 ---
 
