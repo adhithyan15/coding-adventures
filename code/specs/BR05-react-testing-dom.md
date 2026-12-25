@@ -12,7 +12,11 @@
 1. "Keep React. Build our own jsdom equivalent without its security issues, as
    a drop-in for testing React apps."
 2. "Build it, pilot first."
-3. CI-S16 is amended for the runner: a test runner may define its own realm's
+3. "We should always inject. Please do not write any spying tests. You make
+   the apps/components take in an interface to deal with that and then inject
+   it. This is the only way we are going to be able to also inject faults into
+   it and then drive that work to completion as well." (§10)
+4. CI-S16 is amended for the runner: a test runner may define its own realm's
    globals once, before any tested module loads (`test-bootstrap --dom`). Test
    code still may not touch globals.
 
@@ -42,7 +46,7 @@ DOM and Testing Library need, and nothing that can execute, fetch or persist.
   Only the runner preload (§7) installs them.
 
 `react`, `react-dom`, `@testing-library/react`, `@testing-library/dom` and
-`@testing-library/jest-dom` stay.
+`@testing-library/jest-dom` stay. The final cleanup removes `jsdom` only.
 
 ## 2. Relation to BR04 and `DomPort`
 
@@ -135,7 +139,7 @@ until the pilot gate passes.
 | Style | `style` (named setters, `setProperty`, `getPropertyValue`), `getComputedStyle`, `hidden` | A: getPropertyValue 3,704. T: getComputedStyle 2,894; hidden 2,431. R: style 2,386. X: getComputedStyle 82 | 6 |
 | Markup | `innerHTML` get and set, `outerHTML` | R: innerHTML set 16, two packages. T: outerHTML 172. X: innerHTML get 1 | 6 |
 | Mutation observation | `MutationObserver.observe`, `disconnect`, `takeRecords` | T: 205 observe and 205 disconnect (`waitFor`, `findBy*`) | 7 |
-| Window extras | `requestAnimationFrame`, `cancelAnimationFrame`, `devicePixelRatio`, `matchMedia`, `navigator.userAgent`, `navigator.clipboard`, canvas `getContext`, `clientWidth` | R: userAgent 90. X: canvas width and height 53 each; rAF 3; clientWidth 26 | 7 (canvas recording used from 9) |
+| Window extras | `requestAnimationFrame`, `cancelAnimationFrame`, `devicePixelRatio`, `matchMedia`, `navigator.userAgent`, `navigator.clipboard`, canvas `getContext`, `clientWidth` | R: userAgent 90. X: canvas width and height 53 each; rAF 3; clientWidth 26 | 7 |
 | jest-dom reads | `toBeInTheDocument` 263, `toHaveTextContent` 35, `toHaveAttribute` 22, `toHaveFocus` 8, `toHaveClass` 6, `toHaveValue` 4 (matcher calls) | J | 8 (§7.5) |
 
 Not measured but likely, and therefore **not** promised: text selection
@@ -301,7 +305,7 @@ It:
    (`createRequire` on its `package.json`), so test-bootstrap gains no
    dependency and only packages that use `--dom` install it (`dom-env`'s
    `exports` therefore need a `default` condition);
-3. calls `createDomEnvironment(options)`;
+3. calls `createDomEnvironment()`;
 4. picks exactly the names in its own frozen list, throwing on a missing or an
    extra one;
 5. installs them with a single statement,
@@ -348,26 +352,27 @@ assign one of these names afterwards is an assumption that slice 8 verifies.
   Leaked listeners and timers can therefore cross tests in one file. That is a
   stated limit; a test that needs isolation from them goes in its own file.
 
-### 7.5 Window extras are options, and timers are injected
+### 7.5 Window extras are inert defaults; behaviour is injected
 
-No test patches a window member. Two seams, in this order:
+No test patches, spies on or reconfigures a window member. Components take
+host behaviour as injected interfaces (§10.1), so the environment's own
+extras exist only so that third-party code finds them. They are fixed and the
+preload has **no options**:
 
-1. **The component takes it** (CI-S16 R2): a `clipboard`, `matchMedia` or
-   `scheduler` prop or parameter whose production default is the real one.
-   This is how a single test varies behaviour.
-2. **The environment has a neutral default**, fixed at start-up:
+| Extra | Value in `dom-env` |
+|---|---|
+| `matchMedia` | no query matches; listeners accepted, never called |
+| `navigator.clipboard` | absent |
+| canvas `getContext` | `null`, as jsdom without its canvas package |
+| `requestAnimationFrame` | `setTimeout` of 16 ms; `createDomEnvironment` takes a `scheduler` parameter for `dom-env`'s own tests |
+| `devicePixelRatio` | 1 |
 
-| Extra | Default | Option |
-|---|---|---|
-| `matchMedia` | no query matches; listeners accepted, never called | none |
-| `navigator.clipboard` | absent | none |
-| canvas `getContext` | `null`, as jsdom without its canvas package | `canvas: "recording"`: each canvas returns a context that records its calls; `readCanvasLog(context)` reads them |
-| `requestAnimationFrame` | the injected scheduler; default is `setTimeout` of 16 ms | `scheduler` on `createDomEnvironment` |
-| `devicePixelRatio` | 1 | none |
-
-The options of the preload are a closed vocabulary, not a config module that
-could run code before the globals exist. In the first version there is one:
-`--dom-canvas=recording`, passed as a query on the preload's file URL.
+An earlier draft had a `--dom-canvas=recording` preload option. It is removed.
+It made canvas behaviour a mode of the environment, so a test could neither
+choose it per case nor inject a fault into it, and recording would have
+happened inside an object standing for the host. A canvas is now an injected
+interface like any other (§10.1), which also keeps a canvas implementation out
+of `dom-env`.
 
 `dom-env` adds no fake timers and never replaces `setTimeout` or `Date`. Code
 that needs controllable time takes a `Scheduler`
@@ -422,6 +427,8 @@ proves it, including coverage through source maps.
   a throwing handler).
 - **Mutation checks:** at least one hand-made mutant per claim in this spec,
   shown to fail a test, with survivors listed.
+- **Fault suites** for every injected interface of every migrated component
+  (§10.2).
 - **Coverage** at least 95% line **and** branch, with the command reported.
 
 ## 9. Slices
@@ -436,10 +443,12 @@ proves it, including coverage through source maps.
    against both this DOM and jsdom. (Window extras land here too, and focus
    behaviour that slice 3 does not need.)
 8. Runner `--dom` option and a pilot on `code39-visualizer`,
-   `cryptography-visualizer` and `nib-web`.
+   `cryptography-visualizer` and `nib-web`, with their host collaborators
+   injected and their fault suites (§10).
 9. `ui-components`, `logic-gates-visualizer`, `arithmetic-visualizer`,
    `eniac-visualizer`.
-10. forme, store, journal, todo and the rest; then remove jsdom.
+10. forme, store, journal, todo and the rest; then remove jsdom (Testing
+    Library and jest-dom stay).
 
 **Gate: pilot first.** Slices 9 and 10 do not start until the owner has seen
 the pilot's result: tests before and after, coverage, lines written, every
@@ -449,22 +458,81 @@ Estimate, from the sizing research: about 4,300 lines of source and 8,000 of
 tests (tree 900, events 700, forms 600, selectors 500, style 350, parser and
 serializer 600, MutationObserver and window extras 350, runner 300).
 
-## 10. Migration notes
+## 10. Migration: always inject, never spy
+
+### 10.1 The hard rule
+
+These bind every test a BR05 slice touches.
+
+1. **No spies on real objects or prototypes.** No `vi.spyOn`, `jest.spyOn`,
+   test-bootstrap `spyOn`, wrapping of an existing method, or recording of
+   calls on a real host object, `dom-env`'s objects included.
+2. **Every host-facing collaborator is an interface the component takes as a
+   parameter**: clipboard, `matchMedia`, scheduler and timers, canvas context,
+   device pixel ratio, size observation, storage, fetch, random, clock and
+   anything else the component asks of the browser beyond rendering elements
+   and handling their events. Each interface holds only the operations the
+   consumer uses. The parameter is **required**: a component has no fallback
+   to the ambient global.
+3. **Production wiring is at the app's entry** (`main.tsx` or the equivalent),
+   which passes the real implementation. A published component such as one in
+   `ui-components` requires it from its consumer.
+4. **Tests pass a fake implementation of the interface.** There are three
+   kinds:
+   - a **well-behaved** fake;
+   - a **fault-injecting** fake, driven by a fault plan in the style of
+     [D21a §6](D21a-typescript-capability-lane.md#6-fault-plans-for-typescript):
+     versioned data, never code, naming the operation, which call (`nth`), how
+     often, and a fault from a closed list;
+   - where order or content matters, a **recording** fake, whose records are
+     the fake's own state.
+
+   A fake is an implementation of the interface. It is not a spy on a real
+   object. A plain function passed as an ordinary callback prop (`onChange`)
+   is not a host collaborator and is unaffected.
+5. **Fake timers are replaced by an injected `Scheduler`** with a deterministic
+   fake that the test steps explicitly.
+
+### 10.2 Fault suites are a deliverable
+
+A component is not migrated until it has fault tests for **every** interface it
+takes, not only the happy path. The test states what the user sees and that
+nothing is left running or half-done. The minimum per interface:
+
+| Interface | Faults |
+|---|---|
+| clipboard | unavailable; write rejects (permission denied); write delayed past unmount or a second click; write never settles |
+| `matchMedia` | unavailable or throws; value changes after mount; listener registration throws |
+| scheduler, clock | callback delayed, never run, or run after unmount (cancellation checked); clock jumps backward and forward |
+| canvas context | no context; a drawing call throws part way |
+| size observation | unavailable; zero, negative or non-finite sizes |
+| storage | read or write throws; quota exceeded; corrupt value |
+| fetch | rejects; non-success status; truncated or malformed body; delayed or never settles |
+| random | constant output; throws |
+
+A fault that the component mishandles is a bug to fix in that slice. The test
+is not weakened to match it.
+
+### 10.3 Tests that must change
 
 In every migrated test file: imports move from `vitest` to test-bootstrap,
 `@testing-library/jest-dom/vitest` becomes `createExpect` (§7.5),
 `afterEach(cleanup)` becomes explicit, and the legacy-tooling shard is
 rewritten to drop `vitest` and `jsdom`.
 
+The four spy and patch cases and the 24 fake-timer tests are **rewritten by
+injection**:
+
 | Test today | Change |
 |---|---|
-| `code39-visualizer`: defines `window.devicePixelRatio` and writes `HTMLCanvasElement.prototype.getContext` | delete both; the defaults are 1 and `null`, and the app returns early on `null`. Add a recording-canvas test if the canvas path should stay exercised. |
-| `useReducedMotion.test.ts`: assigns `window.matchMedia` | the hook takes `matchMedia` as a parameter with a production default; the test passes a fake |
-| `cryptography-visualizer`: redefines `navigator.clipboard` | `App` takes a `clipboard` prop defaulting to `navigator.clipboard`; the tests pass a fake, or nothing for the unavailable case |
-| `Table` and `CanvasTable`: `vi.spyOn(HTMLCanvasElement.prototype, "getContext")` | `--dom-canvas=recording` and assert on `readCanvasLog` |
+| `code39-visualizer`: defines `window.devicePixelRatio` and writes `HTMLCanvasElement.prototype.getContext` | `App` takes a canvas surface and a pixel ratio; `main.tsx` passes the real ones; tests pass a recording canvas and a faulting one |
+| `useReducedMotion.test.ts`: assigns `window.matchMedia` | the hook takes a `matchMedia` interface; tests pass fakes |
+| `cryptography-visualizer`: redefines `navigator.clipboard` | `App` takes a clipboard and a scheduler (it sets a timeout); tests pass well-behaved, unavailable and rejecting fakes |
+| `Table` and `CanvasTable`: `vi.spyOn(HTMLCanvasElement.prototype, "getContext")` | the component takes a canvas surface (`CanvasTable` also a pixel ratio, size observer and style reader); tests assert on a recording fake's records |
 | 24 tests using fake timers (among them `CalendarView`, `useAnimatedNumber`, `SequentialLogic`, todo-app) | the component takes a `Scheduler` or `Clock`; the test steps a fake |
 
-These are changes to production signatures with unchanged defaults. No test is
+These change production signatures, and every consumer is updated in the same
+change. Behaviour with the real implementations does not change. No test is
 deleted, skipped or weakened.
 
 ## 11. What this does NOT prove

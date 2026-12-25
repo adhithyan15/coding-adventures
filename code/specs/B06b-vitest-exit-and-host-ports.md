@@ -228,8 +228,17 @@ A package migrated in this program, and any new package, follows rules 16 to
 - **No module mocking as a substitute.** `vi.mock`, `mock.module`,
   `jest.mock`, monkey-patching of `fs` and loader tricks that swap modules
   are never acceptable. A test that has to mock a module has found a missing
-  capability. `vi.fn` and `vi.spyOn` used as spies on an injected collaborator
-  become recording fakes provided by the simulated host.
+  capability. `vi.fn` and `vi.spyOn` used to stand in for a collaborator
+  become fake implementations of its injected interface.
+- **No spies on real objects (owner, 2026-12-25: "We should always inject.
+  Please do not write any spying tests.").** No `vi.spyOn`, `jest.spyOn`,
+  test-bootstrap `spyOn`, wrapping of an existing method or recording on a real
+  host object or prototype. Every host-facing collaborator is an interface
+  passed as a parameter, wired to the real implementation at the application
+  entry. Tests pass fakes: well-behaved, fault-injecting (a data fault plan,
+  D21a section 6) and, where order matters, recording. A migrated package
+  includes fault tests for every injected interface. See
+  [BR05 section 10](BR05-react-testing-dom.md#10-migration-always-inject-never-spy).
 - **Invert the dependency instead.** Code that needs a collaborator takes a
   dependency on a narrow interface, and a factory or constructor parameter
   supplies the implementation. Production code passes the real one at the
@@ -244,10 +253,10 @@ A package migrated in this program, and any new package, follows rules 16 to
   deterministic fake that the test steps explicitly.
 - **Isolation first, ordering second.** Each component is tested in isolation
   against fakes of its collaborators. When components are composed, tests use
-  spies on the injected collaborators to check that the components call each
-  other in the right order. test-bootstrap provides this as a global
-  invocation sequence recorded on every spy call, plus a call-order assertion
-  across spies.
+  recording fakes to check that the components call each other in the right
+  order; the records are the fakes' own state. test-bootstrap provides a global
+  invocation sequence recorded on every `fn()` call, plus a call-order
+  assertion, which a recording fake may use.
 
 ### Interim bridges
 
@@ -377,8 +386,8 @@ migration `be5e369bdb7bd` (Wave 36).
    the inventory and fixes the six recently created `vitest` manifests. They
    do not need the capability lane.
 2. **`vi.*` rewrites. Can start now for packages without host access.** The 27
-   packages whose tests use `vi.*`. `vi.fn` and `vi.spyOn` become test-bootstrap
-   spies on injected collaborators. Fake timers become an injected clock or
+   packages whose tests use `vi.*`. `vi.fn` and `vi.spyOn` become fakes of
+   injected interfaces, with fault tests, never spies on real objects. Fake timers become an injected clock or
    scheduler with a deterministic fake, and the 3 `vi.mock` packages are
    rewritten by adding the missing interface parameter and factory. Where the
    interface stands for a host capability, the package either takes a narrow
