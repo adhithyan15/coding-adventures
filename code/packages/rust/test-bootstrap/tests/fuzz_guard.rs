@@ -15,6 +15,7 @@
 
 use std::cell::Cell;
 use std::hint::black_box;
+use std::num::NonZeroUsize;
 use std::panic::{catch_unwind, panic_any, AssertUnwindSafe};
 
 use coding_adventures_test_bootstrap::fuzz::{
@@ -250,6 +251,8 @@ fn the_wall_clock_budget_stops_the_campaign() {
     let found = timed(&[0], 100, false);
     assert!(found.stopped_by_time);
     assert!(found.report.iterations > 0 && found.report.iterations < 200);
+    assert!(found.report.is_clean(), "nothing was found ...");
+    assert!(!found.is_clean(), "... but the campaign did not finish");
 }
 
 #[test]
@@ -257,6 +260,7 @@ fn control_a_generous_clock_runs_every_iteration() {
     let found = timed(&[0], u64::MAX, false);
     assert!(!found.stopped_by_time);
     assert_eq!(found.report.iterations, 200);
+    assert!(found.is_clean());
 }
 
 #[test]
@@ -302,4 +306,114 @@ fn without_guards_tripping_the_campaign_matches_fuzz_target() {
     let plain = fuzz_target(&[vec![0; 4]], &options(200), target);
     let guarded = run(&[0; 4], &Budgets::default(), |i, c, _| target(i, c));
     assert_eq!(format!("{plain:?}"), format!("{:?}", guarded.report));
+}
+
+/// Ticks when dropped, as a tracing or cleanup guard might.
+struct TickOnDrop<'a>(&'a mut StepCounter);
+
+impl Drop for TickOnDrop<'_> {
+    fn drop(&mut self) {
+        self.0.tick();
+    }
+}
+
+fn five_steps() -> Budgets<'static> {
+    Budgets {
+        max_steps: Some(5),
+        ..Budgets::default()
+    }
+}
+
+#[test]
+fn ticking_from_a_destructor_after_the_trip_does_not_abort() {
+    let found = run(&[0], &five_steps(), |_, _, steps| {
+        let guard = TickOnDrop(steps);
+        loop {
+            guard.0.tick();
+        }
+    });
+    assert_eq!(found.report.timeouts, 1);
+}
+
+#[test]
+fn a_panic_is_not_relabelled_by_a_budget_tripped_during_cleanup() {
+    let found = run(&[0], &five_steps(), |_, _, steps| {
+        for _ in 0..5 {
+            steps.tick();
+        }
+        let _guard = TickOnDrop(steps);
+        panic!("the real defect");
+    });
+    assert_eq!(found.report.timeouts, 0);
+    assert_eq!(found.report.crashes[0].kind, "panic");
+}
+
+/// A panic payload whose destructor panics with another such payload.
+struct Bomb;
+
+impl Drop for Bomb {
+    fn drop(&mut self) {
+        panic_any(Bomb);
+    }
+}
+
+#[test]
+fn a_payload_whose_destructor_panics_does_not_escape() {
+    let found = run(&[0], &Budgets::default(), |_, _, _| panic_any(Bomb));
+    assert_eq!(found.report.crashes.len(), 1);
+    assert_eq!(found.report.crashes[0].kind, "panic");
+}
+
+/// Panics on every input longer than two bytes with `message(input)`.
+fn chatty(cap: Option<usize>, message: fn(&[u8]) -> String) -> GuardedReport {
+    let budgets = Budgets {
+        max_crash_records: cap.and_then(NonZeroUsize::new),
+        ..Budgets::default()
+    };
+    run(&[1, 2], &budgets, |i, c, _| {
+        c.record_edge(i.len());
+        assert!(i.len() <= 2, "{}", message(i));
+        FuzzOutcome::Pass
+    })
+}
+
+#[test]
+fn a_hex_dumping_target_yields_one_signature() {
+    let found = chatty(None, |i| {
+        let dump: String = i.iter().map(|b| format!("{b:02x}")).collect();
+        format!("bad module {dump}")
+    });
+    assert_eq!(found.report.crashes.len(), 1);
+    assert!(found.report.crashes[0].hits > 1);
+}
+
+#[test]
+fn the_record_cap_bounds_messages_that_defeat_deduplication() {
+    let message: fn(&[u8]) -> String = |i| "z".repeat(i.len());
+
+    let uncapped = chatty(None, message);
+    assert!(uncapped.report.crashes.len() > 2);
+    assert_eq!(uncapped.unrecorded_crashes, 0);
+
+    let capped = chatty(Some(2), message);
+    assert_eq!(capped.report.crashes.len(), 2);
+    assert!(capped.unrecorded_crashes > 0);
+    assert!(!capped.is_clean());
+}
+
+#[test]
+fn the_record_cap_also_applies_to_crashing_seeds() {
+    let budgets = Budgets {
+        max_crash_records: NonZeroUsize::new(1),
+        ..Budgets::default()
+    };
+    let found = fuzz_target_guarded(&[vec![1], vec![2]], &options(10), &budgets, |i, _, _| {
+        FuzzOutcome::Crash {
+            kind: format!("kind{}", i.first().copied().unwrap_or(0)),
+            frames: vec![],
+        }
+    })
+    .expect("no allocation budget");
+    assert_eq!(found.report.crashes.len(), 1);
+    assert_eq!(found.unrecorded_crashes, 1);
 }
