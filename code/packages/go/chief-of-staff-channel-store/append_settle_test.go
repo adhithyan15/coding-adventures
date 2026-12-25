@@ -35,6 +35,9 @@ const (
 	// Another writer takes over the channel first: ours is abandoned and
 	// theirs is reserved. Then this call fails.
 	effectSupersede
+	// Another writer takes over the channel first, and then this write goes
+	// through to storage, where its stale revision loses the compare-and-swap.
+	effectRaced
 )
 
 const (
@@ -54,7 +57,8 @@ var errInjected = errors.New("injected fault")
 type faultyStorage struct {
 	ChannelStorageBackend
 	faults []storageFault
-	// supersede is the rival writer's action for effectSupersede.
+	// supersede is the rival writer's action for effectSupersede and
+	// effectRaced.
 	supersede func()
 }
 
@@ -97,6 +101,9 @@ func (f *faultyStorage) Put(value StoragePut) (StorageRecord, error) {
 		}
 	case effectSupersede:
 		f.supersede()
+	case effectRaced:
+		f.supersede()
+		return f.ChannelStorageBackend.Put(value)
 	}
 	return StorageRecord{}, errInjected
 }
@@ -266,9 +273,7 @@ func TestAppendStoredMessageThatCannotBeFinishedStaysReadableAndPending(t *testi
 		t.Fatalf("stored %d messages", count)
 	}
 	// Recovery: clearing the marker loses nothing.
-	if abandoned, err := h.store.AbandonPending(); err != nil || abandoned == nil {
-		t.Fatal("abandon failed", err)
-	}
+	h.requireAbandonAt(0, true)
 	if count := len(h.stored()); count != 1 {
 		t.Fatalf("stored %d messages", count)
 	}
@@ -333,9 +338,7 @@ func TestAppendRefusedAbandonReportsBothFailuresAndCanBeRecovered(t *testing.T) 
 		t.Fatalf("got %q", err)
 	}
 	h.requirePending(0)
-	if abandoned, err := h.store.AbandonPending(); err != nil || abandoned == nil {
-		t.Fatal("abandon failed", err)
-	}
+	h.requireAbandonAt(0, true)
 	h.requireNextAppend(1)
 }
 
@@ -374,4 +377,98 @@ func TestAppendFailedEncryptionGivesReservationBack(t *testing.T) {
 	requireCode(t, err, ErrCrypto)
 	h.requireNothingPending()
 	h.requireNextAppend(1)
+}
+
+// -----------------------------------------------------------------------------
+// The sequence-scoped abandon (issue 22729). A recovering caller knows the
+// sequence it was told about, and must not disturb any other reservation.
+// -----------------------------------------------------------------------------
+
+// requireAbandonAt calls AbandonPendingAt and checks whether it abandoned.
+func (h settleHarness) requireAbandonAt(sequence uint64, want bool) {
+	h.t.Helper()
+	abandoned, err := h.store.AbandonPendingAt(sequence)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	if abandoned != want {
+		h.t.Fatalf("AbandonPendingAt(%d) = %v, want %v", sequence, abandoned, want)
+	}
+}
+
+func (h settleHarness) reserve(value byte) MessageHeader {
+	h.t.Helper()
+	header, err := h.store.ReserveAppend(request(h.c, value, uint64(value)), []byte{value})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return header
+}
+
+func (h settleHarness) requireNextSequence(want uint64) {
+	h.t.Helper()
+	state, err := h.store.State()
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	if state.NextSequence != want {
+		h.t.Fatalf("next sequence %d, want %d", state.NextSequence, want)
+	}
+}
+
+func TestAbandonPendingAtClearsTheReservationAtThatSequence(t *testing.T) {
+	h := newSettleHarness(t)
+	h.reserve(1)
+	h.requireAbandonAt(0, true)
+	h.requireNothingPending()
+	// The abandoned sequence stays consumed.
+	h.requireNextSequence(1)
+	h.requireNextAppend(1)
+}
+
+func TestAbandonPendingAtLeavesANewerReservationAlone(t *testing.T) {
+	h := newSettleHarness(t)
+	h.reserve(1)
+	h.requireAbandonAt(0, true)
+	newer := h.reserve(3)
+	// A late or repeated recovery of sequence 0 must not consume sequence 1.
+	h.requireAbandonAt(0, false)
+	// Nor does a sequence that has not been reserved yet match it.
+	h.requireAbandonAt(2, false)
+	if pending := h.pending(); pending == nil || !pending.Equal(newer) {
+		t.Fatal("newer reservation was disturbed")
+	}
+	h.requireNextSequence(2)
+}
+
+func TestAbandonPendingAtWithNothingPendingAbandonsNothing(t *testing.T) {
+	h := newSettleHarness(t)
+	h.requireAbandonAt(0, false)
+	h.requireNextAppend(0)
+}
+
+// The rival replaces the reservation between the read and the write. The write
+// loses the compare-and-swap, and the retry sees a sequence that is not ours.
+func TestAbandonPendingAtLosingARaceLeavesTheRivalReservationPending(t *testing.T) {
+	h := newSettleHarness(t)
+	h.reserve(1)
+	h.backend.supersede = h.rivalTakesOver
+	h.backend.arm(storageFault{callPut, stateKeyPart, 0, effectRaced})
+	h.requireAbandonAt(0, false)
+	if pending := h.pending(); pending == nil || string(pending.MessageID()) != string(uuid7(99)) {
+		t.Fatal("rival reservation was disturbed")
+	}
+	h.requireNextSequence(2)
+}
+
+func TestAbandonPendingAtReportsStorageFailure(t *testing.T) {
+	h := newSettleHarness(t)
+	h.reserve(1)
+	h.backend.arm(storageFault{callPut, stateKeyPart, 0, effectRefuse})
+	abandoned, err := h.store.AbandonPendingAt(0)
+	requireCode(t, err, ErrStorage)
+	if abandoned {
+		t.Fatal("reported an abandon that failed")
+	}
+	h.requirePending(0)
 }
