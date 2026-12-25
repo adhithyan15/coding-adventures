@@ -559,6 +559,14 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     entryShape: "bullet",
   },
 
+  // The GC crates, sharded before #22846 (fallible collector allocations)
+  // adds an entry to each. Every entry is a newest-first `##` section.
+  ...["gc-core", "gc-core-capi", "vm-core"].map((crate) => ({
+    path: `code/packages/rust/${crate}/CHANGELOG.md`,
+    headingLevel: 2 as const,
+    newestFirst: true,
+  })),
+
   // The three site changelogs (spec: code/specs/site-changelog-sharding.md).
   {
     // 57 top-level bullets under one `## [Unreleased]` and four `###` group

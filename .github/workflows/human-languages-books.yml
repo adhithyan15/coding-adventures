@@ -167,6 +167,9 @@ jobs:
               'code/packages/rust/moslayout-compiler/CHANGELOG.d/*.md'
               'code/packages/rust/html-parser/CHANGELOG.d/*.md'
               'code/packages/rust/dom-core/CHANGELOG.d/*.md'
+              'code/packages/rust/gc-core/CHANGELOG.d/*.md'
+              'code/packages/rust/gc-core-capi/CHANGELOG.d/*.md'
+              'code/packages/rust/vm-core/CHANGELOG.d/*.md'
               'code/programs/mosaic/engram-app/CHANGELOG.d/*.md'
               'code/programs/mosaic/journal-app/CHANGELOG.d/*.md'
               'code/programs/mosaic/venture-browser/CHANGELOG.d/*.md'
@@ -366,6 +369,9 @@ jobs:
             code/packages/rust/moslayout-compiler/CHANGELOG.md \
             code/packages/rust/html-parser/CHANGELOG.md \
             code/packages/rust/dom-core/CHANGELOG.md \
+            code/packages/rust/gc-core/CHANGELOG.md \
+            code/packages/rust/gc-core-capi/CHANGELOG.md \
+            code/packages/rust/vm-core/CHANGELOG.md \
             code/programs/mosaic/engram-app/CHANGELOG.md \
             code/programs/mosaic/journal-app/CHANGELOG.md \
             code/programs/mosaic/venture-browser/CHANGELOG.md \
