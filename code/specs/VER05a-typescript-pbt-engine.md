@@ -91,3 +91,50 @@ The implementation is verified against the canonical `pbt-v1` suite (`code/specs
 - All 25 conformance cases must pass.
 - Falsification suite validates that invalid or corrupted properties fail as expected.
 - Zero external runtime npm dependencies (`"dependencies": {}`).
+
+---
+
+## 6. The standalone `@coding-adventures/pbt` package (#22716)
+
+`code/packages/typescript/pbt` carries the same engine as a package of its own.
+The contract below is for that package. The copy inside `test-bootstrap` is not
+changed by it.
+
+### 6.1 CI mode is injected, never read
+
+The library reads no environment variable and no other ambient host state. The
+caller decides VER05 §5.2 disclosure with `PbtOptions.isCi`, and does so at the
+application boundary (for example `isCi: Boolean(process.env.CI)`).
+
+| `isCi`            | counterexample and thrown text |
+|-------------------|--------------------------------|
+| `false`           | shown                          |
+| `true`            | redacted                       |
+| absent, or any other value | redacted              |
+
+Only an **own** `isCi` property that is the boolean `false` discloses. An
+inherited one (for example a polluted `Object.prototype.isCi`) is ignored.
+A caller who forgets the option loses
+detail; it never leaks an input into a public log.
+
+### 6.2 `numTests`
+
+`numTests` is 100 when absent. Otherwise it must be a safe integer of at least
+1. Zero, negatives, fractions, `NaN`, `Infinity`, strings, booleans and `null`
+give a `property-exhausted` verdict that names the rule, and neither the
+generator nor the property is called. This extends VER05 §7.1 item 1.
+
+### 6.3 A verdict for every thrown value
+
+`checkProperty` returns a verdict whatever a generator or property throws,
+including a value whose prototype lookup, `message` or string conversion itself
+throws. Outside CI mode such a value is described as
+`[unprintable thrown value]`.
+
+### 6.4 The shrink step count
+
+The count is the shrinker's word, so it is bounded before it is printed: a safe
+integer is clamped to `[0, maxShrinkSteps]`, and anything else prints as 0. A
+`maxShrinkSteps` that is not a non-negative safe integer counts as the default,
+1000, for this purpose. The bound narrows, but does not close, what a hostile
+shrinker could encode in the number.

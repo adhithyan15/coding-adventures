@@ -106,6 +106,39 @@ class ChannelProfileError(ValueError):
         self.code = code
 
 
+class ReservationNotReleasedError(ChannelProfileError):
+    """A one-call append failed and could not settle its own reservation.
+
+    See D18P, "One-call append".  Two things went wrong, so both are kept:
+    ``cause`` is why the commit failed and ``release`` is why the reservation
+    could not then be settled.  The portable ``code`` is the commit's, because
+    that is what the operation failed with.
+
+    The channel may still refuse appends with ``pending_append``.  Once storage
+    recovers, call ``abandon_pending``; it consumes ``sequence`` and removes
+    nothing.  Whether the message was stored may be unknown, so read that
+    sequence before publishing the same payload again.
+    """
+
+    sequence: int
+    cause: Exception
+    release: Exception
+
+    def __init__(self, sequence: int, cause: Exception, release: Exception) -> None:
+        super().__init__(
+            cause.code if isinstance(cause, ChannelProfileError) else "storage_error"
+        )
+        self.sequence = sequence
+        self.cause = cause
+        self.release = release
+
+    def __str__(self) -> str:
+        return (
+            f"{self.cause}; the reservation at sequence {self.sequence} "
+            f"was not released: {self.release}"
+        )
+
+
 @dataclass(frozen=True, slots=True)
 class OriginatorIdentity:
     """The single durable writer identity."""

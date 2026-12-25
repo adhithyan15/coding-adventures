@@ -11005,6 +11005,7 @@ dependencies = [
  "directed-graph",
  "grammar-tools",
  "lexer",
+ "moslayout-compiler",
  "parser",
  "serde",
  "serde_json",
