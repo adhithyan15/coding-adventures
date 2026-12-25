@@ -1283,6 +1283,14 @@ class SqliteFileBackend(Backend):
                 return
             raise TableAlreadyExists(table=table)
 
+        # Table, sequence table and automatic indexes are one statement: all
+        # staged, then committed at most once.
+        with self._statement():
+            if self._stage_table(table, columns):
+                self._commit_ddl()
+
+    def _stage_table(self, table: str, columns: list[ColumnDef]) -> bool:
+        """Stage a new table; return whether it made automatic indexes."""
         sql = _columns_to_sql(table, columns)
         self._schema.create_table(table, sql)
 
@@ -1302,12 +1310,13 @@ class SqliteFileBackend(Backend):
                 continue
             auto_idx_n += 1
             auto_name = f"sqlite_autoindex_{table}_{auto_idx_n}"
-            self.create_index(
+            self._stage_index(
                 IndexDef(
                     name=auto_name, table=table,
                     columns=[col.name], unique=True, auto=True,
                 )
             )
+        return auto_idx_n > 0
 
     def drop_table(self, table: str, if_exists: bool) -> None:
         """Drop *table*, freeing all its pages.
@@ -1315,12 +1324,12 @@ class SqliteFileBackend(Backend):
         Raises :class:`~sql_backend.TableNotFound` if the table does not
         exist and *if_exists* is ``False``.
         """
-        try:
+        with self._statement():
+            if self._schema.find_table(table) is None:
+                if if_exists:
+                    return
+                raise TableNotFound(table=table)
             self._schema.drop_table(table)
-        except SchemaError:
-            if if_exists:
-                return
-            raise TableNotFound(table=table) from None
 
     def add_column(self, table: str, column: ColumnDef) -> None:
         """Add a new column to an existing table (ALTER TABLE … ADD COLUMN).
@@ -1339,7 +1348,8 @@ class SqliteFileBackend(Backend):
         if any(c.name == column.name for c in columns):
             raise ColumnAlreadyExists(table=table, column=column.name)
         new_sql = _columns_to_sql(table, columns + [column])
-        self._schema.update_table_sql(table, new_sql)
+        with self._statement():
+            self._schema.update_table_sql(table, new_sql)
 
     # ── Backend interface: Transactions ───────────────────────────────────────
 
@@ -1437,26 +1447,28 @@ class SqliteFileBackend(Backend):
         self._pager._size_pages = size  # noqa: SLF001
         self._schema = Schema(self._pager, freelist=self._freelist)
 
-    def _commit_ddl(self, staged: tuple[dict[int, bytes], int]) -> None:
-        """Commit a self-committing DDL statement, or un-stage it.
+    @contextlib.contextmanager
+    def _statement(self) -> Iterator[None]:
+        """Make one DDL statement all-or-nothing in the staged pages.
 
-        Without this, a ``DROP INDEX`` that reported "disk full" would stay
-        staged and take effect with the next unrelated commit.
+        Without this, a ``DROP INDEX`` that reported "disk full", or a
+        ``CREATE TABLE`` that failed on its second index, would stay partly
+        staged and reach the disk with the next unrelated commit.
         """
+        staged = self._snapshot()
         try:
-            self._update_commit_header()
-            self._pager.commit()
+            yield
         except BaseException:
-            self._restore_staged_after_failure(staged)
+            # A broken pager refuses reads, so re-attaching the schema can
+            # fail; the statement's own error is the one the caller must see.
+            with contextlib.suppress(Exception):
+                self._restore(staged)
             raise
 
-    def _restore_staged_after_failure(
-        self, staged: tuple[dict[int, bytes], int]
-    ) -> None:
-        # A broken pager refuses reads, so re-attaching the schema can fail;
-        # the commit's own error is the one the caller must see.
-        with contextlib.suppress(Exception):
-            self._restore(staged)
+    def _commit_ddl(self) -> None:
+        """Commit a self-committing DDL statement (inside :meth:`_statement`)."""
+        self._update_commit_header()
+        self._pager.commit()
 
     def create_savepoint(self, name: str) -> None:
         """Push a snapshot of the pager's dirty-page table.
@@ -1531,7 +1543,8 @@ class SqliteFileBackend(Backend):
         if self._schema.find_trigger(defn.name) is not None:
             raise TriggerAlreadyExists(name=defn.name)
         sql = _trigger_to_sql(defn)
-        self._schema.create_trigger(defn.name, defn.table, sql)
+        with self._statement():
+            self._schema.create_trigger(defn.name, defn.table, sql)
 
     def drop_trigger(self, name: str, if_exists: bool = False) -> None:
         """Remove a trigger definition by name.
@@ -1540,12 +1553,13 @@ class SqliteFileBackend(Backend):
         When ``if_exists=True`` and the trigger does not exist, this is a
         silent no-op.  Otherwise raises :class:`~sql_backend.TriggerNotFound`.
         """
-        try:
-            self._schema.drop_trigger(name)
-        except SchemaError:
-            if if_exists:
-                return
-            raise TriggerNotFound(name=name) from None
+        with self._statement():
+            try:
+                self._schema.drop_trigger(name)
+            except SchemaError:
+                if if_exists:
+                    return
+                raise TriggerNotFound(name=name) from None
 
     def list_triggers(self, table: str) -> list[TriggerDef]:
         """Return all triggers for *table* in creation order.
@@ -1598,6 +1612,13 @@ class SqliteFileBackend(Backend):
             When any element of ``index.columns`` is not a column of
             ``index.table``.
         """
+        with self._statement():
+            self._stage_index(index)
+            # Commit the backfill so it is durable.
+            self._commit_ddl()
+
+    def _stage_index(self, index: IndexDef) -> None:
+        """Steps 1-5 of :meth:`create_index`, staged but not committed."""
         # 1. Duplicate-name check.
         if self._schema.find_index(index.name) is not None:
             raise IndexAlreadyExists(index=index.name)
@@ -1615,7 +1636,6 @@ class SqliteFileBackend(Backend):
         sql = _columns_to_index_sql(
             index.name, index.table, index.columns, unique=index.unique
         )
-        staged = self._snapshot()
         idx_rootpage = self._schema.create_index(index.name, index.table, sql)
 
         # 5. Backfill existing rows.  When the index is UNIQUE,
@@ -1633,11 +1653,8 @@ class SqliteFileBackend(Backend):
                 key_vals: list[SqlValue] = [row.get(col) for col in index.columns]  # type: ignore[misc]
                 idx_tree.insert(key_vals, rowid)
         except DuplicateIndexKeyError as e:
-            # Backfill found pre-existing duplicates — abort the index
-            # creation by rolling back the pending writes (the schema row
-            # and any partial index pages) so the database is unchanged.
-            self._pager.rollback()
-            self._schema = Schema(self._pager, freelist=self._freelist)
+            # Backfill found pre-existing duplicates.  :meth:`_statement`
+            # removes the schema row and partial index pages.
             raise ConstraintViolation(
                 table=index.table,
                 column=", ".join(index.columns),
@@ -1646,9 +1663,6 @@ class SqliteFileBackend(Backend):
                     f"existing rows contain duplicate values ({e})"
                 ),
             ) from None
-
-        # Commit the backfill so it is durable.
-        self._commit_ddl(staged)
 
     def drop_index(self, name: str, *, if_exists: bool = False) -> None:
         """Drop an index by name.
@@ -1664,16 +1678,13 @@ class SqliteFileBackend(Backend):
             When ``True``, silently succeed if the index does not exist.
             When ``False`` (default), raise :class:`~sql_backend.IndexNotFound`.
         """
-        staged = self._snapshot()
-        try:
+        with self._statement():
+            if self._schema.find_index(name) is None:
+                if if_exists:
+                    return
+                raise IndexNotFound(index=name)
             self._schema.drop_index(name)
-        except SchemaError:
-            if if_exists:
-                return
-            raise IndexNotFound(index=name) from None
-
-        # Commit the structural change.
-        self._commit_ddl(staged)
+            self._commit_ddl()
 
     def list_indexes(self, table: str | None = None) -> list[IndexDef]:
         """Return all indexes, optionally filtered to one table.

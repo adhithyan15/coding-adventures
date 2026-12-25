@@ -110,7 +110,7 @@ small in-memory cache; coordinate writes with the rollback journal.
   - `Pager.commit()` — fsync journal, apply write-set to main file, fsync main, delete journal
   - `Pager.rollback()` — discard write-set, discard journal
 - Cache: simple LRU, default 32 pages. Invalidated on rollback.
-- **Rollback journal**: hot-journal file at `<db>-journal`. Before any page
+- **Rollback journal**: hot-journal file at `<db>-rjournal`. Before any page
   is written for the first time in a transaction, its original bytes are
   copied to the journal. On crash, recovery replays the journal back into
   the main file.
@@ -127,8 +127,19 @@ entirely the new state, and a commit that returned is kept.
 - **A failed commit** restores the database from the journal before raising.
   If that fails too, the pager refuses all work and keeps the journal.
 - **Recovery** runs before the database length is validated.
-- **The journal is private (version 2), not SQLite's**: `sqlite3` will not
-  replay it, so open a database with this package first after a crash.
+- **The journal is private (version 2), not SQLite's**, so it does not use
+  SQLite's name: it is `<db>-rjournal`.  `sqlite3` will not replay it, so
+  open a database with this package first after a crash.
+- **A `<db>-journal` file refuses the open** (`ForeignJournalError`), and
+  refuses creating `<db>`.  Another tool (or an earlier version of this
+  package) left it; it is neither read, replayed nor removed.
+- **The journal is a plain file**: never opened through a symbolic link
+  (`O_NOFOLLOW` where the host has it) and created with the database's
+  permission bits.
+- **"Cannot tell" is not "absent"**: `FileSystem.exists` raises on any error
+  but not-found; a database is created with exclusive creation.
+- **A DDL statement is all-or-nothing**: `CREATE TABLE` with its automatic
+  indexes commits at most once, and a failed statement leaves nothing staged.
 
 ```
 header   magic "RJRNL\0\2\0" (8) | page_size u32 | record_count u32 |
@@ -136,7 +147,9 @@ header   magic "RJRNL\0\2\0" (8) | page_size u32 | record_count u32 |
 record   page_no u32 | original page | CRC-32 of nonce+page_no+page u32
 ```
 
-The whole journal is verified before anything is written. It is discarded
+Recovery reads the 28-byte header first and reads on only if the length it
+implies matches the file and needs no more records than the database has
+pages.  The whole journal is verified before anything is written. It is discarded
 when provably unneeded (shorter than a header, zeroed header, never
 finalised, or a torn header while the database already equals every record)
 and otherwise refused with `JournalError` if any check fails. Version 1

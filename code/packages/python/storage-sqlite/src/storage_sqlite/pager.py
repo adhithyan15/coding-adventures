@@ -56,6 +56,12 @@ by a failed commit retries the restore first.)
 file is present, it is replayed (if finalised) or deleted (if not) so
 the main file is consistent before any caller sees it.
 
+**The journal is ``<db>-rjournal``.**  ``<db>-journal`` is sqlite3's name,
+for sqlite3's format.  Sharing it would invite sqlite3 to discard ours, so we
+use our own; and a ``<db>-journal`` found at :meth:`open` or :meth:`create`
+means some other tool has unfinished work, so both refuse with
+:class:`~storage_sqlite.errors.ForeignJournalError`.
+
 **A damaged journal is never applied.** The header and every record carry a
 CRC-32, and the whole journal is verified before the first byte is written to
 the database.  A journal that fails is kept and :meth:`open` raises
@@ -84,8 +90,18 @@ import zlib
 from collections import OrderedDict
 from types import TracebackType
 
-from storage_sqlite.errors import CorruptDatabaseError, JournalError
-from storage_sqlite.vfs import FileSystem, OsFileSystem, read_exact, write_all
+from storage_sqlite.errors import (
+    CorruptDatabaseError,
+    ForeignJournalError,
+    JournalError,
+)
+from storage_sqlite.vfs import (
+    DBFile,
+    FileSystem,
+    OsFileSystem,
+    read_exact,
+    write_all,
+)
 
 PAGE_SIZE: int = 4096
 """Default page size.  SQLite supports 512, 1024, 2048, 4096, 8192,
@@ -186,6 +202,7 @@ class Pager:
         "_closed",
         "_dirty",
         "_f",
+        "_foreign_journal_path",
         "_fs",
         "_initial_size_pages",
         "_journal_path",
@@ -205,7 +222,8 @@ class Pager:
     ) -> None:
         self._fs: FileSystem = fs if fs is not None else OsFileSystem()
         self._path: str = str(path)
-        self._journal_path: str = self._path + "-journal"
+        self._journal_path: str = self._path + "-rjournal"
+        self._foreign_journal_path: str = self._path + "-journal"
         self._cache_pages: int = cache_pages
         # Opened lazily in ``create`` / ``open``.
         self._f = None  # type: ignore[assignment]
@@ -272,12 +290,13 @@ class Pager:
             raise FileExistsError(
                 f"refusing to overwrite existing file: {pager._path}"
             )
+        pager._refuse_foreign_journal()
         # A journal with no database belongs to a file that no longer exists;
         # replaying it into the new one would invent contents.
         if pager._fs.exists(pager._journal_path):
             pager._fs.remove(pager._journal_path)
             pager._fs.sync_dir(pager._journal_path)
-        pager._fs.open(pager._path, create=True).close()
+        pager._fs.open(pager._path, create=True, exclusive=True).close()
         pager._open_file(page_size=page_size)
         return pager
 
@@ -303,7 +322,17 @@ class Pager:
         pager._open_file()
         return pager
 
+    def _refuse_foreign_journal(self) -> None:
+        """Fail closed on a journal we did not write and cannot read."""
+        if self._fs.exists(self._foreign_journal_path):
+            raise ForeignJournalError(
+                f"{self._foreign_journal_path} exists: another tool (sqlite3, or "
+                "an older version of this package) left a journal. Resolve it "
+                "with that tool first; it has not been read or changed."
+            )
+
     def _open_file(self, page_size: int = PAGE_SIZE) -> None:
+        self._refuse_foreign_journal()
         self._f = self._fs.open(self._path)
         try:
             self._page_size = self._probe_page_size(page_size)
@@ -595,7 +624,7 @@ class Pager:
         # the presence of *any* journal file on disk during the apply
         # phase is what makes the commit atomic.
         nonce = self._fs.random_bytes(_NONCE_SIZE)
-        j = self._fs.open(self._journal_path, create=True)
+        j = self._fs.open(self._journal_path, create=True, journal_of=self._path)
         try:
             j.truncate(0)
             def header(record_count: int) -> bytes:
@@ -644,12 +673,11 @@ class Pager:
     def _replay_journal(self) -> None:
         """Restore the database from the journal. Idempotent; keeps the journal."""
         try:
-            journal = self._fs.open(self._journal_path)
+            journal = self._fs.open(self._journal_path, journal_of=self._path)
             try:
-                data = read_exact(journal, 0, journal.size())
+                plan = self._verify_journal(journal)
             finally:
                 journal.close()
-            plan = self._verify_journal(data)
             if plan is None:
                 return
             # Nothing is written until the whole journal has been verified.
@@ -667,9 +695,13 @@ class Pager:
             raise JournalError(f"journal recovery failed: {e}") from e
 
     def _verify_journal(
-        self, data: bytes
+        self, journal: DBFile
     ) -> tuple[list[tuple[int, bytes]], int, int] | None:
         """Decide what a journal's bytes entitle us to do.
+
+        Only the header is read at first.  The rest is read once the header
+        has said how long the file should be and that length is no more than
+        the database could need, so a huge or lying file costs 28 bytes.
 
         Returns ``(records, initial_size_pages, page_size)`` to replay, or
         ``None`` if the journal is provably harmless to discard.  Anything
@@ -685,11 +717,13 @@ class Pager:
         already equals every record         there is nothing to undo)
         bad header checksum otherwise       refuse
         count is the sentinel               discard (never finalised)
+        more records than database pages    refuse
         finalised, every check passes       replay
         finalised, any check fails          refuse
         ==================================  ===============================
         """
-        header = data[:_JOURNAL_HEADER_SIZE]
+        size = journal.size()
+        header = read_exact(journal, 0, _JOURNAL_HEADER_SIZE)
         if len(header) < _JOURNAL_HEADER_SIZE or not any(header):
             return None
         magic, page_size, record_count, initial_size, nonce = struct.unpack_from(
@@ -700,7 +734,17 @@ class Pager:
         if header[_JOURNAL_PREAMBLE_SIZE:] != _u32(
             zlib.crc32(header[:_JOURNAL_PREAMBLE_SIZE])
         ):
-            if self._database_matches(data, page_size, initial_size, nonce):
+            # The count is not to be trusted here; bound the read by the
+            # database, which must be exactly its pre-transaction length.
+            assert self._f is not None
+            if (
+                page_size == self._page_size
+                and self._f.size() == initial_size * page_size
+                and size <= _JOURNAL_HEADER_SIZE + initial_size * (page_size + 8)
+                and self._database_matches(
+                    read_exact(journal, 0, size), page_size, initial_size, nonce
+                )
+            ):
                 return None
             raise JournalError("journal header checksum mismatch")
         if page_size not in _VALID_PAGE_SIZES:
@@ -716,8 +760,15 @@ class Pager:
             # The commit aborted mid-flight — main is still pre-txn, so there
             # is nothing to replay.
             return None
-        if len(data) != _JOURNAL_HEADER_SIZE + record_count * (page_size + 8):
+        # Every journaled page existed before the transaction, and a commit
+        # never shortens the file below that.
+        if record_count > min(initial_size, self._f.size() // page_size):
+            raise JournalError("journal names more pages than the database holds")
+        if size != _JOURNAL_HEADER_SIZE + record_count * (page_size + 8):
             raise JournalError("journal is truncated or has trailing bytes")
+        data = read_exact(journal, 0, size)
+        if len(data) != size:
+            raise JournalError("journal record truncated")
         records = _parse_records(data, page_size, nonce)
         pages = [page_no for page_no, _ in records]
         if len(set(pages)) != len(pages) or not all(
@@ -729,10 +780,11 @@ class Pager:
     def _database_matches(
         self, data: bytes, page_size: int, initial_size: int, nonce: bytes
     ) -> bool:
-        """Whether the database is already exactly what the journal would restore."""
+        """Whether the database is already exactly what the journal would restore.
+
+        The caller has checked the page size and the database's length.
+        """
         assert self._f is not None
-        if page_size != self._page_size or self._f.size() != initial_size * page_size:
-            return False
         try:
             records = _parse_records(data, page_size, nonce)
         except JournalError:

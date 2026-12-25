@@ -25,7 +25,7 @@ from storage_sqlite.errors import JournalError
 from storage_sqlite.pager import Pager
 
 DB = os.path.abspath("/faulty/app.db")
-JOURNAL = DB + "-journal"
+JOURNAL = DB + "-rjournal"
 PS = 512
 
 _KINDS = ("enospc", "eio", "short", "dead", "crash")

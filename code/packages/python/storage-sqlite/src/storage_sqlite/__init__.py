@@ -22,6 +22,7 @@ from storage_sqlite.backend import SqliteFileBackend
 from storage_sqlite.btree import BTree, BTreeError, DuplicateRowidError, PageFullError
 from storage_sqlite.errors import (
     CorruptDatabaseError,
+    ForeignJournalError,
     JournalError,
     StorageError,
 )
@@ -48,6 +49,7 @@ __all__ = [
     "DuplicateIndexKeyError",
     "DuplicateRowidError",
     "FileSystem",
+    "ForeignJournalError",
     "Freelist",
     "Header",
     "IndexTree",

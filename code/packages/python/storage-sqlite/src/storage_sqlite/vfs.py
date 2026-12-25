@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import errno
 import os
+import stat
 from typing import Protocol
 
 
@@ -63,14 +64,31 @@ class FileSystem(Protocol):
     """The handful of namespace operations the pager performs."""
 
     def exists(self, path: str) -> bool:
-        """Whether *path* names a file."""
+        """Whether *path* names a file.
+
+        ``False`` means certainly absent.  If the answer cannot be had (I/O
+        error, permission denied) this raises :class:`OSError`: a caller that
+        took "cannot tell" for "no" would skip recovery.
+        """
         ...
 
-    def open(self, path: str, *, create: bool = False) -> DBFile:
+    def open(
+        self,
+        path: str,
+        *,
+        create: bool = False,
+        exclusive: bool = False,
+        journal_of: str | None = None,
+    ) -> DBFile:
         """Open *path* for reading and writing.
 
         With ``create=True`` the file is created if missing; its existing
-        contents are kept either way.
+        contents are kept either way.  ``exclusive=True`` (with ``create``)
+        raises :class:`FileExistsError` instead of opening an existing file.
+
+        ``journal_of`` says *path* is the journal of that database: it must be
+        a plain file, never reached through a symbolic link, and it takes the
+        database's permission bits, since it holds copies of its pages.
         """
         ...
 
@@ -95,8 +113,8 @@ class OsFile:
     whatever recovery had just restored.
     """
 
-    def __init__(self, path: str, mode: str) -> None:
-        self._f = open(path, mode, buffering=0)  # noqa: SIM115 — owned by the pager
+    def __init__(self, fd: int) -> None:
+        self._f = open(fd, "r+b", buffering=0)  # noqa: SIM115 — owned by the pager
 
     def read_at(self, offset: int, length: int) -> bytes:
         self._f.seek(offset)
@@ -126,13 +144,46 @@ class OsFileSystem:
         return os.urandom(length)
 
     def exists(self, path: str) -> bool:
-        return os.path.exists(path)
+        # Not ``os.path.exists``: that answers False to *every* error.
+        # ``lstat``, so that a dangling link still counts as something there.
+        try:
+            os.lstat(path)
+        except (FileNotFoundError, NotADirectoryError):
+            return False
+        return True
 
-    def open(self, path: str, *, create: bool = False) -> OsFile:
+    def open(
+        self,
+        path: str,
+        *,
+        create: bool = False,
+        exclusive: bool = False,
+        journal_of: str | None = None,
+    ) -> OsFile:
+        # Never O_TRUNC: do not destroy what is already there.
+        flags = os.O_RDWR | getattr(os, "O_BINARY", 0)
         if create:
-            # O_CREAT without O_TRUNC: never destroy what is already there.
-            os.close(os.open(path, os.O_RDWR | os.O_CREAT, 0o666))
-        return OsFile(path, "r+b")
+            flags |= os.O_CREAT
+        if exclusive:
+            flags |= os.O_EXCL
+        mode = 0o666
+        if journal_of is not None:
+            flags |= getattr(os, "O_NOFOLLOW", 0)  # absent on Windows
+            mode = stat.S_IMODE(os.stat(journal_of).st_mode) & 0o777
+        fd = os.open(path, flags, mode)
+        try:
+            if journal_of is not None:
+                info = os.fstat(fd)
+                if not stat.S_ISREG(info.st_mode):
+                    raise OSError(errno.EINVAL, "journal is not a plain file", path)
+                # The umask (or a leftover file) may have given other bits.
+                wrong_mode = stat.S_IMODE(info.st_mode) != mode
+                if create and wrong_mode and hasattr(os, "fchmod"):
+                    os.fchmod(fd, mode)
+            return OsFile(fd)
+        except BaseException:
+            os.close(fd)
+            raise
 
     def remove(self, path: str) -> None:
         os.remove(path)

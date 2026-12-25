@@ -80,6 +80,10 @@ class FaultyDisk:
         self.dead = False
         self.triggered = False
         self.random_counter = 0  # deterministic stand-in for randomness
+        # Reads are numbered apart from changes: one can be made to fail, and
+        # their sizes are kept so a test can bound what recovery pulls in.
+        self.reads: list[tuple[str, int]] = []
+        self.fail_read_at = -1
 
     # -- fault machinery ------------------------------------------------
 
@@ -87,9 +91,13 @@ class FaultyDisk:
         """Script a fault *at* operations from now."""
         self.fault, self.at = fault, self.ops + at
 
+    def arm_read(self, at: int = 0) -> None:
+        """Fail, with EIO, the read *at* reads from now."""
+        self.fail_read_at, self.triggered = len(self.reads) + at, False
+
     def heal(self) -> None:
         """The disk comes back (space freed, cable reseated)."""
-        self.fault, self.dead = None, False
+        self.fault, self.dead, self.fail_read_at = None, False, -1
 
     def _step(self, op: str, path: str) -> str | None:
         """Count one operation and return the fault that applies to it."""
@@ -124,9 +132,18 @@ class FaultyDisk:
             raise Crash("machine is down")
         return path in self.nodes
 
-    def open(self, path: str, *, create: bool = False) -> _Handle:
+    def open(
+        self,
+        path: str,
+        *,
+        create: bool = False,
+        exclusive: bool = False,
+        journal_of: str | None = None,
+    ) -> _Handle:
         if self.crashed:
             raise Crash("machine is down")
+        if exclusive and path in self.nodes:
+            raise FileExistsError(path)
         if path not in self.nodes:
             if not create:
                 raise FileNotFoundError(path)
@@ -189,6 +206,11 @@ class _Handle:
     def read_at(self, offset: int, length: int) -> bytes:
         if self._disk.crashed:
             raise Crash("machine is down")
+        number = len(self._disk.reads)
+        self._disk.reads.append((self._path, length))
+        if number == self._disk.fail_read_at:
+            self._disk.triggered = True
+            raise OSError(errno.EIO, "read error")
         return bytes(self._node.live[offset : offset + length])
 
     def write_at(self, offset: int, data: bytes) -> int:

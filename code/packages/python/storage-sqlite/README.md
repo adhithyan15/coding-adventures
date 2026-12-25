@@ -368,6 +368,11 @@ with SqliteFileBackend("app.db") as b:
 - **Rollback journal only.** WAL is a separate, larger effort and is
   deliberately deferred.
 - **Single-process, single-writer.** No POSIX advisory locks in v1.
+- **Our journal is `<db>-rjournal`.** A `<db>-journal` file (sqlite3's name)
+  beside a database makes open raise `ForeignJournalError`; resolve it with
+  the tool that wrote it.
+- **DDL is all-or-nothing.** A failed `CREATE`/`DROP`/`ALTER` leaves nothing
+  behind, staged or committed.
 - **Commits are all-or-nothing on a failing disk.** Disk full, I/O errors,
   power cuts and journal bit flips are injected in `tests/test_durability.py`
   through the `FileSystem` port

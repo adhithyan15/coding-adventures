@@ -20,6 +20,7 @@ import test_header  # noqa: E402
 import test_index_tree  # noqa: E402
 import test_pager  # noqa: E402
 import test_record  # noqa: E402
+import test_review_findings  # noqa: E402
 import test_schema  # noqa: E402
 import test_varint  # noqa: E402
 from _harness import register_module  # noqa: E402
@@ -38,6 +39,7 @@ def build_suite() -> Suite:
         test_index_tree,
         test_pager,
         test_record,
+        test_review_findings,
         test_schema,
         test_varint,
     ):

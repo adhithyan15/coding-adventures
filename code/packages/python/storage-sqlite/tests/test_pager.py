@@ -145,7 +145,7 @@ def test_commit_is_noop_without_dirty(tmp_path: Path) -> None:
     p = tmp_path / "db"
     with Pager.create(p) as pager:
         pager.commit()  # nothing staged
-    assert not (tmp_path / "db-journal").exists()
+    assert not (tmp_path / "db-rjournal").exists()
 
 
 def test_commit_deletes_journal(tmp_path: Path) -> None:
@@ -154,7 +154,7 @@ def test_commit_deletes_journal(tmp_path: Path) -> None:
         pager.allocate()
         pager.write(1, _page(1))
         pager.commit()
-    assert not (tmp_path / "db-journal").exists()
+    assert not (tmp_path / "db-rjournal").exists()
 
 
 def test_rollback_discards_writes(tmp_path: Path) -> None:
@@ -270,11 +270,11 @@ def test_recover_finalised_journal_restores_original(tmp_path: Path) -> None:
 
     # Main file now has 0xBB; journal is finalised with 0xAA as the original.
     assert (tmp_path / "db").read_bytes() != original
-    assert (tmp_path / "db-journal").exists()
+    assert (tmp_path / "db-rjournal").exists()
 
     with Pager.open(p) as pager:
         assert pager.read(1) == _page(0xAA)
-    assert not (tmp_path / "db-journal").exists()
+    assert not (tmp_path / "db-rjournal").exists()
 
 
 def _header(page_size: int, count: int, initial_size: int) -> bytes:
@@ -294,23 +294,23 @@ def test_recover_non_finalised_journal_discards(tmp_path: Path) -> None:
     """A non-finalised journal means commit aborted before main was touched."""
     p = _one_page_db(tmp_path)
     # Write a non-finalised journal by hand.
-    (tmp_path / "db-journal").write_bytes(
+    (tmp_path / "db-rjournal").write_bytes(
         _header(PAGE_SIZE, _JOURNAL_SENTINEL, 1)
     )
 
     # Open: recovery sees sentinel, does nothing to main, drops journal.
     with Pager.open(p) as pager:
         assert pager.read(1) == _page(0xAA)
-    assert not (tmp_path / "db-journal").exists()
+    assert not (tmp_path / "db-rjournal").exists()
 
 
 def test_recover_truncated_journal_discards(tmp_path: Path) -> None:
     """A journal with a partial header is treated as non-existent."""
     p = _one_page_db(tmp_path)
-    (tmp_path / "db-journal").write_bytes(b"\x00" * 4)  # partial header
+    (tmp_path / "db-rjournal").write_bytes(b"\x00" * 4)  # partial header
     with Pager.open(p):
         pass
-    assert not (tmp_path / "db-journal").exists()
+    assert not (tmp_path / "db-rjournal").exists()
 
 
 @parametrize(
@@ -327,7 +327,7 @@ def test_recover_truncated_journal_discards(tmp_path: Path) -> None:
         ),
         (
             _header(PAGE_SIZE, 2, 1) + _journal_record(b"nonc", 1, _page(0)) * 2,
-            "twice",
+            "more pages than the database holds",
         ),
     ],
 )
@@ -335,7 +335,7 @@ def test_recover_rejects_a_bad_journal(
     tmp_path: Path, journal: bytes, message: str
 ) -> None:
     p = _one_page_db(tmp_path)
-    (tmp_path / "db-journal").write_bytes(journal)
+    (tmp_path / "db-rjournal").write_bytes(journal)
     with raises(JournalError, match=message):
         Pager.open(p)
     assert p.read_bytes() == _page(0xAA)
@@ -390,10 +390,10 @@ def test_recover_wraps_os_error(tmp_path: Path) -> None:
 class _UnreadableJournal(OsFileSystem):
     """A disk whose rollback journal cannot be read."""
 
-    def open(self, path: str, *, create: bool = False):  # type: ignore[no-untyped-def]
-        if path.endswith("-journal"):
+    def open(self, path: str, **options):  # type: ignore[no-untyped-def]
+        if path.endswith("-rjournal"):
             raise OSError("simulated")
-        return super().open(path, create=create)
+        return super().open(path, **options)
 
 
 # ------------------------------------------------------------------

@@ -29,3 +29,11 @@ class JournalError(StorageError):
     because a corrupt journal is often recoverable — we can just throw the
     journal away and trust the main file.
     """
+
+
+class ForeignJournalError(JournalError):
+    """A ``<db>-journal`` file, sqlite3's journal name, sits beside the database.
+
+    It is not ours, so we can neither replay it nor know that it is safe to
+    ignore.  The database is not opened and neither file is touched.
+    """
