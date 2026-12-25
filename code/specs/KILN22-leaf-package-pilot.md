@@ -1141,15 +1141,27 @@ takes two pull requests, the validator first.
 **The judge is built from base (P13, P18).**
 
 1. The head is checked out in `head/` with two commits. The base commit is
-   `HEAD^1`, on every event: a pull request's merge commit, or the previous
-   commit of `main`.
+   `HEAD^1`, on every event: for a pull request's merge commit, the target
+   branch. On a push the job assumes a squash or merge commit, and fails
+   unless `github.event.before` is `HEAD^1`: a push of several commits would
+   otherwise let one of them build the judge. It fails closed, a new branch's
+   all-zero `before` included.
 2. The base commit is checked out again in `base/`, and Kiln is built there,
    with `GOWORK=off`, no build cache and `-buildvcs=true`.
 3. The gate refuses to judge unless the commit stamped into its own binary and
    the commit of `base/` both equal the head's first parent.
 4. The test tooling is read from `base/`, not from the head: the pack names the
    repository paths that belong to the judge, and the gate serves those from
-   the base tree when it runs the actions.
+   the base tree when it runs the actions. So that the tooling used is the one
+   at those paths, the validator also refuses a head path that is another
+   spelling of one (`judge-path-alias`: letter case, trailing dots or spaces,
+   a `~` beside a judge path), a declared input or output outside both the
+   package and the judge (`input-outside-judge`), a directory dependency
+   outside the judge (`dependency-outside-judge`) and a base directory
+   dependency that head no longer takes from the same place
+   (`dependency-replaced`). The package is still head's, its tests included: a
+   test may import whatever the package itself holds, and Unicode spellings
+   a file system equates by other rules than case folding are not caught.
 
 So an edit at head to Kiln, to the plugin or to test-bootstrap does not take
 part in the verdict. The workflow file itself is still head content until the
@@ -1160,13 +1172,24 @@ gate to build. The workflow then builds from the head and passes
 `--bootstrap`; the job summary says so. The condition is read from the base
 tree alone (`base/code/programs/go/kiln/pilotgatecmd.go` is absent), a
 base-built gate refuses the flag, and the validator refuses a pull request
-that removes the gate's source or workflow, so it cannot happen again.
+that removes the gate's source or workflow. With an unmodified workflow it
+cannot happen again; until slice 6 the workflow is head content.
 
-**Order.** The validator and every Kiln verdict are finished before the first
-`BUILD` line runs, and are held in the gate's memory. The `BUILD` lines are
-head code outside any isolation, so they run last, without the runner's
-command files and tokens in their environment, and they can change only the
-comparison's `BUILD` side.
+**Order, and what head code can do.** The validator runs no head code. The
+declared actions then run head's tests through the runtime; §5.4's Linux tracer
+does not apply in this slice, so nothing observes or confines them. The `BUILD`
+lines run last. Kiln's verdicts are values in the gate's memory before the
+first of them, and the exit code follows from those. Head code runs as the same
+user with no sandbox, so that is all that holds: it can change files, the
+checkouts and the runner's command files among them. The command files and
+tokens are left out of the `BUILD` lines' environment, which prevents
+accidents and not a line that looks for them, and a hosted runner's
+passwordless `sudo` reaches the gate process itself.
+
+**The job summary** is replaced, not appended to, after the last `BUILD` line,
+so that nothing written there before can hide or forge the gate's text. A
+process that outlives the gate can still write to it afterwards: nothing kills
+a command's children on Windows yet, and `setsid` leaves the group on Unix.
 
 **The comparison.** For each package in `shadow` or `native` the gate runs the
 host's `BUILD` lines and compares: whether everything passed; each test name
