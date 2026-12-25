@@ -102,6 +102,53 @@ describe("the ASCII table shows control characters", () => {
   });
 });
 
+describe("the ASCII table escapes what could disguise a row", () => {
+  /** The data row of the one-state machine whose state is `name`. */
+  const cell = (name: string): string =>
+    new DFA(one(name), one("a"), new Map(), name, one()).toAscii().split("\n")[2];
+
+  const hidden = [
+    "\u2028", "\u2029", "\u202a", "\u202b", "\u202c", "\u202d", "\u202e",
+    "\u2066", "\u2067", "\u2068", "\u2069", "\u200e", "\u200f", "\u061c",
+  ];
+
+  it("line separators and bidi marks", () => {
+    for (const mark of hidden) {
+      const row = cell(`x${mark}y`);
+      expect(row.includes(mark)).toBe(false);
+      expect(row.includes("x\\x")).toBe(true);
+    }
+    expect(cell("\u2028").includes("\\xe2\\x80\\xa8")).toBe(true);
+    expect(cell("\u061c").includes("\\xd8\\x9c")).toBe(true);
+  });
+
+  it("the column bar", () => {
+    const row = cell("a\u2502b");
+    expect(row.split("\u2502").length).toBe(3);
+    expect(row.includes("a\\xe2\\x94\\x82b")).toBe(true);
+  });
+
+  it("the backslash, so an escape differs from the same letters", () => {
+    expect(cell("\n").includes(" \\x0a")).toBe(true);
+    expect(cell("\\x0a").includes(" \\\\x0a")).toBe(true);
+  });
+});
+
+describe("DOT output shows other control characters", () => {
+  it("as escapes that cannot collide with literal text", () => {
+    const esc = "a\u001b[2J\t\u007f\u009b";
+    const literal = "a\\x1b[2J\\x09\\x7f\\xc2\\x9b";
+    for (const dot of [
+      new DFA(one(esc, literal), one(esc), new Map([[transitionKey(esc, esc), literal]]), esc, one()).toDot(),
+      new NFA(one(esc, literal), one(esc), new Map([[transitionKey(esc, esc), one(literal)]]), esc, one()).toDot(),
+    ]) {
+      expect(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/.test(dot)).toBe(false);
+      expect(dot.includes('"a\\x1b[2J\\x09\\x7f\\xc2\\x9b" [shape')).toBe(true);
+      expect(dot.includes('"a\\\\x1b[2J\\\\x09\\\\x7f\\\\xc2\\\\x9b" [shape')).toBe(true);
+    }
+  });
+});
+
 /** A DFA with no rules, `states` by `symbols`. */
 function grid(states: number, symbols: number, width = 1): DFA {
   const names = Array.from({ length: states }, (_, i) => `q${i}`.padEnd(width, "x"));

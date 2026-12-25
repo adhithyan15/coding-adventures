@@ -31,9 +31,11 @@
  * @module state-machine
  */
 
-export { DFA } from "./dfa.js";
+export { DFA, MAX_LISTED_WARNING_ITEMS } from "./dfa.js";
 export { SmError, StateMachineError } from "./errors.js";
+export { MAX_STATES, MAX_SYMBOLS, MAX_WORK } from "./limits.js";
 export { minimize } from "./minimize.js";
+export type { MinimizeOptions } from "./minimize.js";
 export { ModalStateMachine } from "./modal.js";
 export type { ModeTransitionRecord } from "./modal.js";
 export { MAX_DEFINITION_BYTES, MAX_NAME_BYTES } from "./names.js";

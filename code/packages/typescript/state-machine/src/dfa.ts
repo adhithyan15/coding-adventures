@@ -55,6 +55,7 @@
 
 import { LabeledDirectedGraph } from "@coding-adventures/directed-graph";
 import { SmError, StateMachineError } from "./errors.js";
+import { checkStateCount, checkSymbolCount } from "./limits.js";
 import { compareUtf8, NameBudget } from "./names.js";
 import {
   dotQuote,
@@ -68,6 +69,29 @@ import {
 import { SealedSet } from "./sealed-set.js";
 import type { Action, TransitionRecord } from "./types.js";
 import { splitTransitionKey, transitionKey } from "./types.js";
+
+/** The most names or pairs one warning of {@link DFA.validate} lists. */
+export const MAX_LISTED_WARNING_ITEMS = 100;
+
+/**
+ * What the other algorithms of this package may ask a DFA.
+ *
+ * They read the machine's own data, not the copies the public getters hand
+ * out, and get answers rather than the sets themselves. Not exported from the
+ * package's index.
+ */
+export interface DfaReading {
+  readonly stateCount: number;
+  readonly symbolCount: number;
+  /** The alphabet, as a new array. */
+  symbols(): string[];
+  isAccepting(state: string): boolean;
+  /** Where the rule for (state, symbol) leads, if there is one. */
+  target(state: string, symbol: string): string | undefined;
+}
+
+/** Read `dfa`; see {@link DfaReading}. Set up by the class below. */
+export let readDfa: (dfa: DFA) => DfaReading;
 
 /**
  * Deterministic Finite Automaton.
@@ -98,6 +122,17 @@ import { splitTransitionKey, transitionKey } from "./types.js";
  * ```
  */
 export class DFA {
+  static {
+    readDfa = (dfa) => ({
+      stateCount: dfa._states.size,
+      symbolCount: dfa._alphabet.size,
+      symbols: () => [...dfa._alphabet],
+      isAccepting: (state) => dfa._accepting.has(state),
+      target: (state, symbol) =>
+        dfa._transitions.get(transitionKey(state, symbol)),
+    });
+  }
+
   // === Internal State ===
   //
   // We store the 5-tuple as private readonly fields, plus mutable
@@ -172,6 +207,10 @@ export class DFA {
         "States set must be non-empty",
       );
     }
+
+    // --- Validate counts ---
+    checkStateCount(states.size);
+    checkSymbolCount(alphabet.size);
 
     // --- Validate names and their sizes ---
     //
@@ -289,11 +328,6 @@ export class DFA {
     this._trace = [];
   }
 
-  // Read-only copies handed out by the getters, made on first use.
-  private _statesView?: SealedSet;
-  private _alphabetView?: SealedSet;
-  private _acceptingView?: SealedSet;
-
   // === Properties ===
 
   /** The UTF-8 bytes of every name occurrence in this machine's definition. */
@@ -303,12 +337,12 @@ export class DFA {
 
   /** The finite set of states. */
   get states(): ReadonlySet<string> {
-    return (this._statesView ??= new SealedSet(this._states));
+    return new SealedSet(this._states);
   }
 
   /** The finite set of input symbols. */
   get alphabet(): ReadonlySet<string> {
-    return (this._alphabetView ??= new SealedSet(this._alphabet));
+    return new SealedSet(this._alphabet);
   }
 
   /**
@@ -327,7 +361,7 @@ export class DFA {
 
   /** The set of accepting/final states. */
   get accepting(): ReadonlySet<string> {
-    return (this._acceptingView ??= new SealedSet(this._accepting));
+    return new SealedSet(this._accepting);
   }
 
   /** The state the machine is currently in. */
@@ -547,47 +581,67 @@ export class DFA {
    * - Missing transitions (incomplete DFA)
    * - Accepting states that are unreachable
    *
+   * A warning lists at most MAX_LISTED_WARNING_ITEMS names or pairs and then
+   * says how many more there are: a machine can lack a million rules. Names
+   * are escaped as in {@link toAscii}, so a warning stays on one line.
+   *
    * @returns A list of warning messages. Empty if no issues found.
    */
   validate(): string[] {
     const warnings: string[] = [];
+    // `total` items, of which the first few are written out.
+    const listed = (shown: string[], total: number): string =>
+      total > shown.length
+        ? `${shown.join(", ")}, ... and ${total - shown.length} more`
+        : shown.join(", ");
+    const names = (states: string[]): string =>
+      listed(
+        states
+          .sort(compareUtf8)
+          .slice(0, MAX_LISTED_WARNING_ITEMS)
+          .map(escapeControls),
+        states.length,
+      );
 
     // Check for unreachable states
     const reachable = this.reachableStates();
-    const unreachable: string[] = [];
-    for (const s of this._states) {
-      if (!reachable.has(s)) {
-        unreachable.push(s);
-      }
-    }
+    const unreachable = [...this._states].filter((s) => !reachable.has(s));
     if (unreachable.length > 0) {
-      warnings.push(`Unreachable states: [${unreachable.sort(compareUtf8).join(", ")}]`);
+      warnings.push(`Unreachable states: [${names(unreachable)}]`);
     }
 
     // Check for unreachable accepting states
-    const unreachableAccepting: string[] = [];
-    for (const s of this._accepting) {
-      if (!reachable.has(s)) {
-        unreachableAccepting.push(s);
-      }
-    }
+    const unreachableAccepting = [...this._accepting].filter(
+      (s) => !reachable.has(s),
+    );
     if (unreachableAccepting.length > 0) {
       warnings.push(
-        `Unreachable accepting states: [${unreachableAccepting.sort(compareUtf8).join(", ")}]`,
+        `Unreachable accepting states: [${names(unreachableAccepting)}]`,
       );
     }
 
-    // Check for missing transitions
-    const missing: string[] = [];
-    for (const state of [...this._states].sort(compareUtf8)) {
-      for (const event of [...this._alphabet].sort(compareUtf8)) {
-        if (!this._transitions.has(transitionKey(state, event))) {
-          missing.push(`(${state}, ${event})`);
+    // Check for missing transitions. Every rule is for a declared pair, so
+    // the number missing needs no search; only the listed ones do.
+    const total =
+      this._states.size * this._alphabet.size - this._transitions.size;
+    if (total > 0) {
+      const wanted = Math.min(total, MAX_LISTED_WARNING_ITEMS);
+      const shown: string[] = [];
+      const events = [...this._alphabet].sort(compareUtf8);
+      for (const state of [...this._states].sort(compareUtf8)) {
+        for (const event of events) {
+          if (
+            shown.length < wanted &&
+            !this._transitions.has(transitionKey(state, event))
+          ) {
+            shown.push(`(${escapeControls(state)}, ${escapeControls(event)})`);
+          }
+        }
+        if (shown.length === wanted) {
+          break;
         }
       }
-    }
-    if (missing.length > 0) {
-      warnings.push(`Missing transitions: ${missing.join(", ")}`);
+      warnings.push(`Missing transitions: ${listed(shown, total)}`);
     }
 
     return warnings;
@@ -673,7 +727,8 @@ export class DFA {
    * unlocked | unlocked | locked
    * ```
    *
-   * Control characters in names are shown as \\x escapes.
+   * Characters that could forge or disguise a row are shown as \\x escapes,
+   * and a backslash as two, so an escape is never confused with literal text.
    *
    * @returns A formatted ASCII table string.
    * @throws StateMachineError TABLE_LIMIT_EXCEEDED over MAX_TABLE_CELLS cells

@@ -15,9 +15,11 @@
  *     newline    as  \n
  *     return     as  \r
  *
- * The same goes for the ASCII table: a newline would forge a row and an escape
- * character would drive the terminal, so control characters are written as
- * \x and two hex digits per byte.
+ * Other control characters are written as \x and two hex digits per byte.
+ *
+ * The same goes for the ASCII table: a newline would forge a row, an escape
+ * character would drive the terminal and a bidi mark would reorder what is
+ * read, so those are written as \x escapes too, and a backslash as two.
  *
  * === Size ===
  *
@@ -45,11 +47,39 @@ export function tooLarge(): never {
   );
 }
 
-/** A name as a quoted DOT string. */
-export function dotQuote(text: string): string {
-  const escaped = text.replace(/[\\"\n\r]/g, (c) =>
-    c === "\n" ? "\\n" : c === "\r" ? "\\r" : `\\${c}`,
+/** One byte as the four characters \xNN. */
+const hex = (byte: number): string => `\\x${byte.toString(16).padStart(2, "0")}`;
+
+/** A character of the Basic Multilingual Plane, byte by UTF-8 byte. */
+function escapeBytes(character: string): string {
+  const code = character.charCodeAt(0);
+  if (code < 0x80) {
+    return hex(code);
+  }
+  if (code < 0x800) {
+    return hex(0xc0 | (code >> 6)) + hex(0x80 | (code & 0x3f));
+  }
+  return (
+    hex(0xe0 | (code >> 12)) +
+    hex(0x80 | ((code >> 6) & 0x3f)) +
+    hex(0x80 | (code & 0x3f))
   );
+}
+
+/**
+ * A name as a quoted DOT string.
+ *
+ * A literal backslash is always doubled, so the single backslash of the \x
+ * escape for another control character cannot be mistaken for text, and two
+ * different names never print as one id.
+ */
+export function dotQuote(text: string): string {
+  const escaped = text.replace(/[\\"\u0000-\u001f\u007f-\u009f]/g, (c) => {
+    if (c === "\\" || c === '"') {
+      return `\\${c}`;
+    }
+    return c === "\n" ? "\\n" : c === "\r" ? "\\r" : escapeBytes(c);
+  });
   return `"${escaped}"`;
 }
 
@@ -65,14 +95,20 @@ export function startNodeId(states: ReadonlySet<string>): string {
   return id;
 }
 
-/** A name with its control characters made visible, for the ASCII table. */
+/**
+ * Characters that must not reach an ASCII table as they are: control
+ * characters, the line and paragraph separators, the marks that reorder text
+ * on screen (bidi controls), the table's own column bar, and the backslash
+ * that starts an escape.
+ */
+const UNSAFE_IN_TABLE =
+  /[\\\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\u2502]/g;
+
+/** A name made safe to put in one cell of a text table, or one warning. */
 export function escapeControls(text: string): string {
-  return text.replace(/[\u0000-\u001f\u007f-\u009f]/g, (c) => {
-    const code = c.charCodeAt(0);
-    const hex = (byte: number) => `\\x${byte.toString(16).padStart(2, "0")}`;
-    // U+0080 to U+009F are two bytes of UTF-8: C2, then the code itself.
-    return code < 0x80 ? hex(code) : hex(0xc2) + hex(code);
-  });
+  return text.replace(UNSAFE_IN_TABLE, (c) =>
+    c === "\\" ? "\\\\" : escapeBytes(c),
+  );
 }
 
 /** Lines of output, refused as soon as they are too large together. */

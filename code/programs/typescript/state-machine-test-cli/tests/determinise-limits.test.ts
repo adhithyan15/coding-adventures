@@ -31,6 +31,8 @@ function kthFromEnd(k: number): NFA {
   return new NFA(new Set(names), new Set(["a", "b"]), rules, "q0", new Set([`q${k}`]));
 }
 
+const one = (...names: string[]) => new Set(names);
+
 function code(run: () => unknown): string {
   try {
     run();
@@ -59,9 +61,8 @@ describe("the state limit", () => {
 });
 
 describe("the work budget", () => {
-  // q0 --epsilon--> q1 --a--> q0: two DFA states' worth of looking.
-  // Start closure examines 1 rule; each of the two steps out examines 1 symbol
-  // rule and then 0 or 1 epsilon rules.
+  // q0 --epsilon--> q1 --a--> q0. A rule costs one unit, and one more for each
+  // of its targets, so each rule looked at here costs 2.
   const small = () =>
     new NFA(
       new Set(["q0", "q1"]),
@@ -75,9 +76,47 @@ describe("the work budget", () => {
     );
 
   it("counts the rules examined", () => {
-    // closure of q0: 1; a from {q0,q1}: 1; closure of q0: 1.
-    expect(small().toDfa({ maxWork: 3 }).states.size).toBe(1);
-    expect(code(() => small().toDfa({ maxWork: 2 }))).toBe(SmError.WORK_LIMIT_EXCEEDED);
+    // closure of q0: 2; a from {q0,q1}: 2; closure of q0: 2.
+    expect(small().toDfa({ maxWork: 6 }).states.size).toBe(1);
+    expect(code(() => small().toDfa({ maxWork: 5 }))).toBe(SmError.WORK_LIMIT_EXCEEDED);
+  });
+
+  it("drops symbol rules that have no target", () => {
+    const symbols = Array.from({ length: 200 }, (_, i) => `e${i}`);
+    const rules = new Map<string, Set<string>>(
+      symbols.map((e) => [transitionKey("q", e), new Set<string>()]),
+    );
+    rules.set(transitionKey("q", "e0"), new Set(["q"]));
+    const nfa = new NFA(one("q"), new Set(symbols), rules, "q", one());
+    // What subset construction walks, per state: only the one real rule.
+    const walked = (nfa as unknown as { _symbolRules: Map<string, Map<string, unknown>> })
+      ._symbolRules;
+    expect(walked.get("q")!.size).toBe(1);
+    expect(nfa.toDfa({ maxWork: 2 }).toTable()[1][1]).toBe("{q}");
+    expect(code(() => nfa.toDfa({ maxWork: 1 }))).toBe(SmError.WORK_LIMIT_EXCEEDED);
+  });
+
+  it("charges for an epsilon rule with no target", () => {
+    const nfa = new NFA(
+      one("q"),
+      one(),
+      new Map([[transitionKey("q", ""), new Set<string>()]]),
+      "q",
+      one(),
+    );
+    expect(nfa.toDfa({ maxWork: 1 }).states.size).toBe(1);
+    const two = new NFA(
+      one("q", "r"),
+      one(),
+      new Map([
+        [transitionKey("q", ""), one("r")],
+        [transitionKey("r", ""), new Set<string>()],
+      ]),
+      "q",
+      one(),
+    );
+    expect(two.toDfa({ maxWork: 3 }).states.size).toBe(1);
+    expect(code(() => two.toDfa({ maxWork: 2 }))).toBe(SmError.WORK_LIMIT_EXCEEDED);
   });
 });
 

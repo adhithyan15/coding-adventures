@@ -52,6 +52,14 @@ import { LabeledDirectedGraph } from "@coding-adventures/directed-graph";
 import { DFA } from "./dfa.js";
 import { SmError, StateMachineError } from "./errors.js";
 import { compareUtf8, MAX_NAME_BYTES, NameBudget, utf8Length } from "./names.js";
+import {
+  checkStateCount,
+  checkSymbolCount,
+  lowered,
+  MAX_STATES,
+  MAX_WORK,
+  workMeter,
+} from "./limits.js";
 import { dotQuote, Rendering, startNodeId } from "./render.js";
 import { SealedSet } from "./sealed-set.js";
 import { splitTransitionKey, transitionKey } from "./types.js";
@@ -71,16 +79,16 @@ import { splitTransitionKey, transitionKey } from "./types.js";
 export const EPSILON = "";
 
 /**
- * The most states subset construction may build (`max_states` in the Warrant
- * contract). Without a ceiling an NFA of n states can ask for 2^n.
+ * The most states subset construction may build: the ceiling on any machine.
+ * Without it an NFA of n states can ask for 2^n.
  */
-export const MAX_DFA_STATES = 4096;
+export const MAX_DFA_STATES = MAX_STATES;
 
 /**
- * The most NFA rules subset construction may examine (`max_work`): the cost of
- * a conversion can be large even when the number of states is not.
+ * The most work subset construction may do: the cost of a conversion can be
+ * large even when the number of states is not.
  */
-export const MAX_CONVERSION_WORK = 16_777_216;
+export const MAX_CONVERSION_WORK = MAX_WORK;
 
 /**
  * Budgets for {@link NFA.toDfa}. Each may be lowered, never raised: a value
@@ -91,21 +99,6 @@ export interface ToDfaOptions {
   readonly maxStates?: number;
   /** Defaults to {@link MAX_CONVERSION_WORK}. */
   readonly maxWork?: number;
-}
-
-/** A caller's budget, or the ceiling; anything outside 1..ceiling is refused. */
-function budget(value: number | undefined, ceiling: number): number {
-  if (value === undefined) {
-    return ceiling;
-  }
-  if (!Number.isInteger(value) || value < 1 || value > ceiling) {
-    throw new StateMachineError(
-      SmError.INVALID_LIMIT,
-      `A limit must be a whole number from 1 to ${ceiling}`,
-      value,
-    );
-  }
-  return value;
 }
 
 /**
@@ -164,8 +157,6 @@ export class NFA {
 
   /** The NFA starts in the epsilon closure of the initial state. */
   private _current: ReadonlySet<string>;
-  /** The read-only copy of _current; forgotten whenever _current changes. */
-  private _currentView?: SealedSet;
 
   /**
    * Create a new NFA.
@@ -194,6 +185,8 @@ export class NFA {
         "States set must be non-empty",
       );
     }
+    checkStateCount(states.size);
+    checkSymbolCount(alphabet.size);
     const names = new NameBudget();
     names.declareAll("State", states);
     if (alphabet.has(EPSILON)) {
@@ -266,7 +259,9 @@ export class NFA {
     this._symbolRules = new Map();
     for (const [key, targets] of this._transitions) {
       const [source, event] = splitTransitionKey(key);
-      if (event === EPSILON) {
+      // A rule with no targets changes nothing about the language, and must
+      // not be something subset construction has to walk past again and again.
+      if (event === EPSILON || targets.size === 0) {
         continue;
       }
       let rules = this._symbolRules.get(source);
@@ -298,21 +293,16 @@ export class NFA {
     this._current = this.epsilonClosure(new Set([initial]));
   }
 
-  // Read-only copies handed out by the getters, made on first use.
-  private _statesView?: SealedSet;
-  private _alphabetView?: SealedSet;
-  private _acceptingView?: SealedSet;
-
   // === Properties ===
 
   /** The finite set of states. */
   get states(): ReadonlySet<string> {
-    return (this._statesView ??= new SealedSet(this._states));
+    return new SealedSet(this._states);
   }
 
   /** The finite set of input symbols. */
   get alphabet(): ReadonlySet<string> {
-    return (this._alphabetView ??= new SealedSet(this._alphabet));
+    return new SealedSet(this._alphabet);
   }
 
   /** The initial state. */
@@ -322,12 +312,12 @@ export class NFA {
 
   /** The set of accepting/final states. */
   get accepting(): ReadonlySet<string> {
-    return (this._acceptingView ??= new SealedSet(this._accepting));
+    return new SealedSet(this._accepting);
   }
 
   /** The set of states the NFA is currently in (read-only). */
   get currentStates(): ReadonlySet<string> {
-    return (this._currentView ??= new SealedSet(this._current));
+    return new SealedSet(this._current);
   }
 
   // === Epsilon Closure ===
@@ -364,10 +354,13 @@ export class NFA {
     return this.closure(states, () => {});
   }
 
-  /** {@link epsilonClosure}, telling `spend` how many rules it looks at. */
+  /**
+   * {@link epsilonClosure}, telling `spend` what it looks at: one unit for
+   * each rule, and one for each of its targets.
+   */
   private closure(
     states: ReadonlySet<string>,
-    spend: (rules: number) => void,
+    spend: (units: number) => void,
   ): Set<string> {
     const closure = new Set(states);
     const worklist = [...states];
@@ -376,9 +369,11 @@ export class NFA {
       const state = worklist.pop()!;
       // Find epsilon transitions from this state
       const targets =
-        this._transitions.get(transitionKey(state, EPSILON)) ??
-        new Set<string>();
-      spend(targets.size);
+        this._transitions.get(transitionKey(state, EPSILON));
+      if (targets === undefined) {
+        continue;
+      }
+      spend(1 + targets.size);
       for (const target of targets) {
         if (!closure.has(target)) {
           closure.add(target);
@@ -404,6 +399,12 @@ export class NFA {
    * @throws Error if the event is not in the alphabet.
    */
   process(event: string): ReadonlySet<string> {
+    this.advance(event);
+    return this.currentStates;
+  }
+
+  /** Move the machine on by one symbol. */
+  private advance(event: string): void {
     if (!this._alphabet.has(event)) {
       throw new StateMachineError(
         SmError.UNKNOWN_SYMBOL,
@@ -425,8 +426,6 @@ export class NFA {
 
     // Expand via epsilon closure
     this._current = this.epsilonClosure(nextStates);
-    this._currentView = undefined;
-    return this.currentStates;
   }
 
   /**
@@ -441,10 +440,13 @@ export class NFA {
     events: string[],
   ): Array<[ReadonlySet<string>, string, ReadonlySet<string>]> {
     const trace: Array<[ReadonlySet<string>, string, ReadonlySet<string>]> = [];
+    // One step's "after" is the next step's "before": one copy serves both.
+    let before = this.currentStates;
     for (const event of events) {
-      const before = this.currentStates;
-      this.process(event);
-      trace.push([before, event, this.currentStates]);
+      this.advance(event);
+      const after = this.currentStates;
+      trace.push([before, event, after]);
+      before = after;
     }
     return trace;
   }
@@ -502,7 +504,6 @@ export class NFA {
    */
   reset(): void {
     this._current = this.epsilonClosure(new Set([this._initial]));
-    this._currentView = undefined;
   }
 
   // === Conversion to DFA ===
@@ -534,7 +535,8 @@ export class NFA {
    * An NFA with n states can need 2^n DFA states. "The k-th symbol from the
    * end is an a" takes k + 1 NFA states and 2^k DFA states, so 18 states ask
    * for 131,072. The conversion therefore stops with an error at
-   * MAX_DFA_STATES states, or after examining MAX_CONVERSION_WORK rules, and
+   * MAX_DFA_STATES states, or after MAX_CONVERSION_WORK units of work (one for
+   * each rule looked at and one for each of its targets), and
    * the result's names obey the same size limits as any definition. Each
    * budget is checked before the thing it pays for is stored.
    *
@@ -544,18 +546,8 @@ export class NFA {
    *   NAME_LIMIT_EXCEEDED, DEFINITION_LIMIT_EXCEEDED or INVALID_LIMIT.
    */
   toDfa(options: ToDfaOptions = {}): DFA {
-    const maxStates = budget(options.maxStates, MAX_DFA_STATES);
-    const maxWork = budget(options.maxWork, MAX_CONVERSION_WORK);
-    let work = 0;
-    const spend = (rules: number): void => {
-      work += rules;
-      if (work > maxWork) {
-        throw new StateMachineError(
-          SmError.WORK_LIMIT_EXCEEDED,
-          "Subset construction would examine too many rules",
-        );
-      }
-    };
+    const maxStates = lowered(options.maxStates, MAX_DFA_STATES);
+    const spend = workMeter(lowered(options.maxWork, MAX_CONVERSION_WORK));
     // The sizes of the DFA's names, counted as the DFA constructor will.
     const names = new NameBudget();
     for (const event of this._alphabet) {
@@ -605,7 +597,7 @@ export class NFA {
       const moves = new Map<string, Set<string>>();
       for (const nfaState of currentNfaStates) {
         for (const [event, targets] of this._symbolRules.get(nfaState) ?? []) {
-          spend(targets.size);
+          spend(1 + targets.size);
           let next = moves.get(event);
           if (next === undefined) {
             next = new Set();
@@ -620,9 +612,6 @@ export class NFA {
       // A symbol with no target gets no transition (the DFA is incomplete)
       for (const event of [...moves.keys()].sort(compareUtf8)) {
         const targets = moves.get(event)!;
-        if (targets.size === 0) {
-          continue;
-        }
         // Epsilon closure of the result
         const nextClosure = this.closure(targets, spend);
         const nextName = stateSetName(nextClosure);

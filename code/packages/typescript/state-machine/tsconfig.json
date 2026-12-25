@@ -4,6 +4,7 @@
     "src/index.ts",
     "src/dfa.ts",
     "src/errors.ts",
+    "src/limits.ts",
     "src/minimize.ts",
     "src/modal.ts",
     "src/names.ts",

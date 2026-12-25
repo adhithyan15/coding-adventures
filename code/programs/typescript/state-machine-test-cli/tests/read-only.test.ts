@@ -8,6 +8,7 @@ import {
   ModalStateMachine,
   NFA,
   PushdownAutomaton,
+  minimize,
   transitionKey,
 } from "@coding-adventures/state-machine/src/index.js";
 
@@ -39,10 +40,43 @@ describe("DFA sets", () => {
     expect(machine.toTable()).toEqual([["State", "a"], ["s", "s"]]);
   });
 
-  it("makes one copy per getter", () => {
+  it("makes a new copy for every get", () => {
     const machine = dfa();
-    expect(machine.states === machine.states).toBe(true);
+    expect(machine.states === machine.states).toBe(false);
     expect(new Set(machine.states)).toEqual(one("s"));
+  });
+
+  it("cannot have minimize fooled by editing a copy", () => {
+    const machine = new DFA(
+      one("p", "q"),
+      one("a"),
+      new Map([
+        [transitionKey("p", "a"), "q"],
+        [transitionKey("q", "a"), "p"],
+      ]),
+      "p",
+      one("q"),
+    );
+    Set.prototype.add.call(machine.accepting, "p");
+    Set.prototype.add.call(machine.states, "intruder");
+    Set.prototype.add.call(machine.alphabet, "intruder");
+    expect([...machine.accepting]).toEqual(["q"]);
+    const small = minimize(machine);
+    expect(small.accepts([])).toBe(false);
+    expect(small.states.size).toBe(2);
+    expect([...small.alphabet]).toEqual(["a"]);
+  });
+
+  it("is minimised from its own data, not from its getters", () => {
+    const machine = dfa();
+    for (const name of ["states", "alphabet", "accepting", "transitions"]) {
+      Object.defineProperty(machine, name, {
+        get: () => {
+          throw new Error(`minimize read ${name}`);
+        },
+      });
+    }
+    expect(minimize(machine).accepts(["a"])).toBe(true);
   });
 
   it("records frozen trace entries", () => {

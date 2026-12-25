@@ -116,9 +116,17 @@ describe("trace memory", () => {
     ]);
     expect(Object.isFrozen(trace[0])).toBe(true);
     expect(Object.isFrozen(trace[0].stackAfter)).toBe(true);
-    // Copying or printing an entry includes the stack, as before.
-    expect({ ...trace[0] }.stackAfter).toEqual(["$", "$"]);
-    expect(JSON.parse(JSON.stringify(trace[0])).stackAfter).toEqual(["$", "$"]);
+  });
+
+  it("leaves the stacks out of a printed trace, which stays linear", () => {
+    const short = JSON.stringify(counter().processSequence(a(2_500))).length;
+    const trace = counter().processSequence(a(5_000));
+    const long = JSON.stringify(trace).length;
+    // About 100 characters a step; with stacks it was over 50 million.
+    expect(long < 5_000 * 120).toBe(true);
+    expect(long < 2.1 * short).toBe(true);
+    expect(Object.keys(trace[0]).includes("stackAfter")).toBe(false);
+    expect(trace[4_999].stackAfter.length).toBe(5_001);
   });
 
   it("shares what two stacks have in common", () => {

@@ -41,6 +41,10 @@
  * algorithm does better, O(symbols * states * log states); it is not what is
  * implemented here.
  *
+ * Because of that square there is a work budget: each round costs
+ * states * symbols units and is paid for before it runs. A machine that needs
+ * more than MAX_WORK units is refused, not ground through.
+ *
  * === Missing rules ===
  *
  * A DFA here may be *partial*: some (state, symbol) pairs have no rule, and a
@@ -59,11 +63,33 @@
  * @module minimize
  */
 
-import { DFA } from "./dfa.js";
+import { DFA, readDfa } from "./dfa.js";
 import { SmError, StateMachineError } from "./errors.js";
+import {
+  checkStateCount,
+  checkSymbolCount,
+  lowered,
+  MAX_STATES,
+  MAX_SYMBOLS,
+  MAX_WORK,
+  workMeter,
+} from "./limits.js";
 import { compareUtf8, NameBudget } from "./names.js";
 import { stateSetName } from "./nfa.js";
 import { transitionKey } from "./types.js";
+
+/**
+ * Limits for {@link minimize}. Each may be lowered, never raised: a value
+ * above its ceiling, below 1 or not a whole number is INVALID_LIMIT.
+ */
+export interface MinimizeOptions {
+  /** Defaults to MAX_STATES. */
+  readonly maxStates?: number;
+  /** Defaults to MAX_SYMBOLS. */
+  readonly maxSymbols?: number;
+  /** Defaults to MAX_WORK. */
+  readonly maxWork?: number;
+}
 
 /**
  * Minimize a DFA.
@@ -79,9 +105,12 @@ import { transitionKey } from "./types.js";
  *   is kept, looping on every symbol.
  *
  * @param dfa - The DFA to minimize.
+ * @param options - Lower limits, if wanted.
  * @returns A new, minimized DFA.
  * @throws Error (NAME_COLLISION) if a merged state would get the name of
  *   another state of the result, which would silently fuse the two.
+ * @throws StateMachineError STATE_LIMIT_EXCEEDED, SYMBOL_LIMIT_EXCEEDED,
+ *   WORK_LIMIT_EXCEEDED or INVALID_LIMIT.
  *
  * @example
  * ```typescript
@@ -89,20 +118,35 @@ import { transitionKey } from "./types.js";
  * small.states.size < big.states.size; // true (if there were redundant states)
  * ```
  */
-export function minimize(dfa: DFA): DFA {
+export function minimize(dfa: DFA, options: MinimizeOptions = {}): DFA {
+  // Judge the sizes before anything proportional to them is built.
+  const machine = readDfa(dfa);
+  checkStateCount(machine.stateCount, lowered(options.maxStates, MAX_STATES));
+  checkSymbolCount(
+    machine.symbolCount,
+    lowered(options.maxSymbols, MAX_SYMBOLS),
+  );
+  const maxWork = lowered(options.maxWork, MAX_WORK);
+  const spend = workMeter(maxWork);
+
   // Step 0: keep only reachable states, and number them.
   const states = [...dfa.reachableStates()].sort(compareUtf8);
-  const alphabet = [...dfa.alphabet].sort(compareUtf8);
-  const rules = dfa.transitions;
+  const alphabet = machine.symbols().sort(compareUtf8);
   const numberOf = new Map(states.map((state, i) => [state, i]));
 
   // Step 1: the transition table. The dead state, if needed, is number
   // states.length. It has no name, so it cannot collide with a real one.
   const dead = states.length;
   let partial = false;
+  // One round reads every entry of the table (one row at least, even with no
+  // symbols). If the budget cannot pay for one, do not build the table.
+  const width = Math.max(1, alphabet.length);
+  if (states.length * width > maxWork) {
+    spend(states.length * width);
+  }
   const next = states.map((state) =>
     alphabet.map((symbol) => {
-      const target = rules.get(transitionKey(state, symbol));
+      const target = machine.target(state, symbol);
       if (target === undefined) {
         partial = true;
         return dead;
@@ -117,13 +161,14 @@ export function minimize(dfa: DFA): DFA {
 
   // Step 2: initial groups — 1 for accepting, 0 for the rest.
   let group: number[] = next.map((_, i) =>
-    i < states.length && dfa.accepting.has(states[i]) ? 1 : 0,
+    i < states.length && machine.isAccepting(states[i]) ? 1 : 0,
   );
   let count = new Set(group).size;
 
   // Step 3: refine until the number of groups stops growing. A signature
   // starts with the old group, so groups are only ever split.
   for (;;) {
+    spend(next.length * width);
     const ids = new Map<string, number>();
     group = next.map((targets, i) => {
       const signature = [group[i], ...targets.map((t) => group[t])].join(" ");
@@ -190,7 +235,7 @@ export function minimize(dfa: DFA): DFA {
   const newAccepting = new Set<string>();
   for (const [id, list] of members) {
     const name = nameOf.get(id)!;
-    if (list.some((i) => dfa.accepting.has(states[i]))) {
+    if (list.some((i) => machine.isAccepting(states[i]))) {
       newAccepting.add(name);
     }
     // All members behave alike, so the first one speaks for the group.
@@ -207,7 +252,7 @@ export function minimize(dfa: DFA): DFA {
 
   return new DFA(
     newStates,
-    new Set(dfa.alphabet),
+    new Set(alphabet),
     newTransitions,
     nameOf.get(group[initial])!,
     newAccepting,

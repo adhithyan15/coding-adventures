@@ -46,6 +46,7 @@
  */
 
 import { SmError, StateMachineError } from "./errors.js";
+import { checkStateCount, checkSymbolCount } from "./limits.js";
 import { NameBudget } from "./names.js";
 
 import { SealedSet } from "./sealed-set.js";
@@ -144,6 +145,11 @@ export interface PDATraceEntry {
    * Not stored: each read builds a new frozen array from the shared stack
    * (stack.ts), so a long trace costs memory in proportion to its length, not
    * to its length times the stack depth. Keep the result if you need it twice.
+   *
+   * It is **not enumerable**: JSON.stringify, spreading and structuredClone
+   * leave it out, because writing every stack of a long trace costs the square
+   * of its length. To include it, ask for it:
+   * `trace.map((e) => ({ ...e, stackAfter: e.stackAfter }))`.
    */
   readonly stackAfter: readonly string[];
 }
@@ -228,6 +234,9 @@ export class PushdownAutomaton {
         "States set must be non-empty",
       );
     }
+    checkStateCount(states.size);
+    checkSymbolCount(inputAlphabet.size);
+    checkSymbolCount(stackAlphabet.size);
     // Every name is checked, and all of them together are bounded (names.ts).
     const names = new NameBudget();
     names.declareAll("State", states);
@@ -333,26 +342,21 @@ export class PushdownAutomaton {
     this._trace = [];
   }
 
-  // Read-only copies handed out by the getters, made on first use.
-  private _statesView?: SealedSet;
-  private _inputAlphabetView?: SealedSet;
-  private _stackAlphabetView?: SealedSet;
-
   // === Properties ===
 
   /** The finite set of states. */
   get states(): ReadonlySet<string> {
-    return (this._statesView ??= new SealedSet(this._states));
+    return new SealedSet(this._states);
   }
 
   /** The finite set of valid input symbols. */
   get inputAlphabet(): ReadonlySet<string> {
-    return (this._inputAlphabetView ??= new SealedSet(this._inputAlphabet));
+    return new SealedSet(this._inputAlphabet);
   }
 
   /** The finite set of valid stack symbols. */
   get stackAlphabet(): ReadonlySet<string> {
-    return (this._stackAlphabetView ??= new SealedSet(this._stackAlphabet));
+    return new SealedSet(this._stackAlphabet);
   }
 
   /** The current state. */
@@ -610,17 +614,20 @@ function afterRule(stack: StackNode, rule: PDATransition): Stack {
 
 /** The trace record of one step. See {@link PDATraceEntry.stackAfter}. */
 function traceEntry(rule: PDATransition, after: Stack): PDATraceEntry {
-  return Object.freeze({
+  const entry = {
     source: rule.source,
     event: rule.event,
     stackRead: rule.stackRead,
     target: rule.target,
     // The machine's own frozen copy of the rule's list, shared by every entry.
     stackPush: rule.stackPush,
-    get stackAfter(): readonly string[] {
-      return Object.freeze(toArray(after));
-    },
+  };
+  // Not enumerable, so that printing a trace does not build every stack.
+  Object.defineProperty(entry, "stackAfter", {
+    enumerable: false,
+    get: () => Object.freeze(toArray(after)),
   });
+  return Object.freeze(entry) as PDATraceEntry;
 }
 
 /**
