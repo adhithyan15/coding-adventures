@@ -61,6 +61,7 @@ import (
 	progress "github.com/adhithyan15/coding-adventures/code/packages/go/progress-bar"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/cache"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/logtext"
 )
 
 // BuildResult holds the outcome of building a single package.
@@ -839,6 +840,9 @@ var leafBuildOutputs = []struct{ manifest, output string }{
 	{"package.json", "node_modules"},
 }
 
+// removeAll deletes a pruned directory. A test replaces it to see the warning.
+var removeAll = os.RemoveAll
+
 // pruneLeafCargoTarget applies the rule PruneLeafCargoTargets describes to
 // one package that has just finished building.
 func pruneLeafCargoTarget(pkg discovery.Package, graph *directedgraph.Graph) {
@@ -853,8 +857,8 @@ func pruneLeafCargoTarget(pkg discovery.Package, graph *directedgraph.Graph) {
 		if info, err := os.Lstat(output); err != nil || !info.IsDir() {
 			continue
 		}
-		if err := os.RemoveAll(output); err != nil {
-			fmt.Fprintf(os.Stderr, "Warning: could not prune %s: %v\n", output, err)
+		if err := removeAll(output); err != nil {
+			fmt.Fprintf(os.Stderr, "Warning: could not prune %s: %v\n", logtext.Inert(output), logtext.Inert(err.Error()))
 		}
 	}
 }
@@ -1059,9 +1063,11 @@ func ExecuteBuilds(
 				)
 				defer releaseResources()
 
-				tracker.Send(progress.Event{Type: progress.Started, Name: p.Name})
+				// The bar prints these names on standard error. Skipped events
+				// are only counted, so their names need no escaping.
+				tracker.Send(progress.Event{Type: progress.Started, Name: logtext.Inert(p.Name)})
 				result := runPackageBuild(p, clippy)
-				tracker.Send(progress.Event{Type: progress.Finished, Name: p.Name, Status: result.Status})
+				tracker.Send(progress.Event{Type: progress.Finished, Name: logtext.Inert(p.Name), Status: result.Status})
 				if PruneLeafCargoTargets {
 					pruneLeafCargoTarget(p, graph)
 				}

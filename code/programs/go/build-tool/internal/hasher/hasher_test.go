@@ -1849,3 +1849,24 @@ func TestHashDepsTransitive(t *testing.T) {
 		t.Fatal("changing transitive dep A should change C's deps hash")
 	}
 }
+
+// HASH_PACKAGE_FAILED regression: a Kiln plugin unit must hash, and be framed
+// under its real directory, although it is outside code/packages and
+// code/programs.
+func TestKilnPluginUnitHashes(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "code", "kiln", "plugins", "npm")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "npm.go"), []byte("package npm\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pkg := discovery.Package{Name: "go/kiln-plugins/npm", Path: root, Language: "go"}
+	if _, err := HashPackage(pkg); err != nil {
+		t.Fatalf("plugin unit did not hash: %v", err)
+	}
+	got, err := repositoryRelativePackagePath(pkg)
+	if err != nil || got != "code/kiln/plugins/npm" {
+		t.Fatalf("root = %q, %v", got, err)
+	}
+}

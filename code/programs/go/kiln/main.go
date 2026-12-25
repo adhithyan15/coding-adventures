@@ -12,6 +12,7 @@
 //	kiln sandbox-exec ...          run one traced BUILD step in the sandbox (KILN04 section 4.7)
 //	kiln record prepare ...        the recorder's pre-BUILD phase (KILN04 section 4.8)
 //	kiln record-merge ...          join every shard and write the ledger (KILN04 section 7.1)
+//	kiln pilot run ...             run one package's declared actions (KILN22)
 package main
 
 import (
@@ -33,7 +34,7 @@ func main() {
 // run executes the CLI and returns the process exit code.
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: kiln <version|verify-vectors <path>|plan|build|legacy-plan|explain|record|record-merge|sandbox-exec>")
+		fmt.Fprintln(stderr, "usage: kiln <version|verify-vectors <path>|plan|build|legacy-plan|explain|record|record-merge|sandbox-exec|pilot>")
 		return 2
 	}
 	switch args[0] {
@@ -74,6 +75,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runExplain(args[1:], stdout, stderr)
 	case "record":
 		return runRecord(args[1:], stdout, stderr)
+	case "pilot":
+		return runPilot(args[1:], stdout, stderr)
 	case "record-merge":
 		return runRecordMerge(args[1:], stdout, stderr)
 	case sandbox.ExecCommand:
