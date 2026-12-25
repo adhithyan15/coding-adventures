@@ -21,11 +21,16 @@ Release for the tag     Behaviour
 does not exist          ``gh release create`` with the files. ``gh`` creates a
                         draft, uploads, then publishes (unless ``--draft``), so
                         a half-uploaded release is never public.
-already exists          update title and notes, ``gh release upload --clobber``
+exists, not immutable   update title and notes, ``gh release upload --clobber``
 (a re-run)              (same-named assets are replaced), then publish it if it
                         was still a draft and ``--draft`` was not asked for. A
                         published release is never turned back into a draft.
+published and immutable fail before changing anything
 ======================  =====================================================
+
+This repository has immutable releases enabled, so re-running a workflow whose
+release is already published fails: its assets cannot be replaced. Publish a new
+tag instead. A re-run only repairs a release that is still a draft.
 
 Inputs
 ======
@@ -115,10 +120,18 @@ def match_files(
     return list(files)
 
 
-def _checked(run_gh: GhRunner, args: Sequence[str]) -> str:
+def _checked(run_gh: GhRunner, args: Sequence[str], say: Callable[[str], None]) -> str:
     result = run_gh(args)
     if result.returncode != 0:
         raise ReleaseError(f"gh {' '.join(args[:2])} failed: {result.stderr.strip()}")
+    # Show warnings, and the release URL that `gh release` prints. `gh api`
+    # output is data for us (notes built from commit titles), not for the log.
+    shown = [result.stderr]
+    if args[0] == "release":
+        shown.append(result.stdout)
+    for text in shown:
+        if text.strip():
+            say(text.strip())
     return result.stdout
 
 
@@ -136,7 +149,7 @@ def find_release(run_gh: GhRunner, repository: str, tag: str) -> dict | None:
             "--repo",
             repository,
             "--json",
-            "body,isDraft,name,targetCommitish",
+            "body,isDraft,isImmutable,name,targetCommitish",
         ]
     )
     if result.returncode == 0:
@@ -159,6 +172,11 @@ def publish(
         request.patterns, fail_on_unmatched=request.fail_on_unmatched, warn=say
     )
     existing = find_release(run_gh, repo, tag)
+    if existing and existing.get("isImmutable") and not existing.get("isDraft"):
+        raise ReleaseError(
+            f"release {tag!r} is already published and immutable, so its files "
+            "cannot be replaced. Nothing was changed; publish a new tag instead."
+        )
     where = [tag, "--repo", repo]
     verify = ["--verify-tag"] if request.verify_tag else []
     flags = ["--prerelease"] if request.prerelease else []
@@ -180,6 +198,7 @@ def publish(
                 ["release", "create", *where, *verify, *flags]
                 + ["--title", request.name or tag, "--notes-file", str(notes_file)]
                 + files,
+                say,
             )
             return
 
@@ -191,7 +210,7 @@ def publish(
             api += ["-f", f"tag_name={tag}", "--jq", ".body"]
             if request.target:
                 api += ["-f", f"target_commitish={request.target}"]
-            generated = _checked(run_gh, api).rstrip("\n")
+            generated = _checked(run_gh, api, say).rstrip("\n")
             notes = f"{notes}\n\n{generated}" if notes else generated
         else:
             notes = notes or existing.get("body") or ""
@@ -203,11 +222,12 @@ def publish(
             run_gh,
             ["release", "edit", *where, *flags]
             + ["--title", title, "--notes-file", str(notes_file)],
+            say,
         )
         if files:
-            _checked(run_gh, ["release", "upload", *where, "--clobber", *files])
+            _checked(run_gh, ["release", "upload", *where, "--clobber", *files], say)
         if existing.get("isDraft") and not request.draft:
-            _checked(run_gh, ["release", "edit", *where, *verify, "--draft=false"])
+            _checked(run_gh, ["release", "edit", *where, *verify, "--draft=false"], say)
 
 
 def request_from(argv: Sequence[str], env: Mapping[str, str]) -> ReleaseRequest:

@@ -42,7 +42,7 @@ class FakeGh:
             return done(0, json.dumps(self.existing))
         if args[0] == "api":
             return done(0, "## Generated\n")
-        return done()
+        return done(0, "https://example.test/release\n", "a warning\n")
 
     def verbs(self) -> list[str]:
         return [call[1] if call[0] == "release" else call[0] for call in self.calls]
@@ -123,6 +123,25 @@ class PublishTests(unittest.TestCase):
         self.assertEqual(gh.verbs(), ["view", "api", "edit", "upload"])
         self.assertEqual(gh.notes, ["notes\n\n## Generated"])
         self.assertNotIn("--target", gh.calls[2])
+
+    def test_published_immutable_release_is_refused_before_any_change(self) -> None:
+        gh = FakeGh({"isDraft": False, "isImmutable": True, "body": "old"})
+        with self.assertRaisesRegex(pgr.ReleaseError, "immutable"):
+            self.run_publish(gh)
+        self.assertEqual(gh.verbs(), ["view"])
+        self.assertIn("isImmutable", gh.calls[0][-1])
+
+    def test_an_immutable_repository_draft_can_still_be_finished(self) -> None:
+        gh = FakeGh({"isDraft": True, "isImmutable": True})
+        self.run_publish(gh)
+        self.assertEqual(gh.verbs(), ["view", "edit", "upload", "edit"])
+
+    def test_gh_output_and_warnings_reach_the_log(self) -> None:
+        said = self.run_publish(FakeGh())
+        self.assertIn("https://example.test/release", said)
+        self.assertIn("a warning", said)
+        said = self.run_publish(FakeGh({"isDraft": False}), generate_notes=True)
+        self.assertNotIn("## Generated", said)
 
     def test_unmatched_pattern_warns_or_fails_before_any_gh_call(self) -> None:
         missing = str(self.root / "*.deb")
