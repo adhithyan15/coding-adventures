@@ -7597,6 +7597,18 @@ jobs:
           fi
           $BT -root . -plan-file build-plan.json -shard-index "${{ matrix.shard_index }}" -force -validate-build-files -clippy -prune-leaf-targets -language all
 
+      # UI95 section 7.2: the component-contract properties no single package
+      # can judge, and the exhaustive typo walk that the gate's own BUILD only
+      # samples. Full builds of main, one Linux shard; no job of its own. About
+      # 5 minutes from an empty target (release build 50 s, walk 4 minutes).
+      - name: Reconcile component contracts
+        if: needs.detect.outputs.full_build == 'true' && github.ref == 'refs/heads/main' && matrix.os == 'ubuntu-latest' && matrix.shard_index == 0
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          cargo run --locked --manifest-path code/packages/rust/Cargo.toml -p mosaic-warrant-gate -- --reconcile .
+          cargo test --locked --release --manifest-path code/packages/rust/Cargo.toml -p mosaic-warrant-gate -- --ignored
+
       - name: Stage and validate BLE waiter receipts
         if: always() && runner.os == 'macOS'
         id: ble_receipt_stage

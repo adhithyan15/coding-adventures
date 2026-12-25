@@ -554,25 +554,26 @@ checked by a **reconciliation pass on the full build of `main`**, not on each
 PR. A reconciliation failure on `main` is fixed by the next PR touching the
 packages it names.
 
-**Proposed, not yet wired.** Nothing is added to `ci.yml` until a real package
-adopts `[contracts]` (brick W2 at the earliest): before then the pass has
-nothing the gate crate's own tests do not already check. The proposed step
-goes in the existing build job, on one shard, after "Full build on main
-merge", with no new job:
+**Wired** in `ci.yml` as the step "Reconcile component contracts", in the
+existing build job after "Full build on main merge", with no new job:
 
 ```yaml
 - name: Reconcile component contracts
   if: needs.detect.outputs.full_build == 'true' && github.ref == 'refs/heads/main' && matrix.os == 'ubuntu-latest' && matrix.shard_index == 0
+  timeout-minutes: 10
+  shell: bash
   run: |
     cargo run --locked --manifest-path code/packages/rust/Cargo.toml -p mosaic-warrant-gate -- --reconcile .
     cargo test --locked --release --manifest-path code/packages/rust/Cargo.toml -p mosaic-warrant-gate -- --ignored
 ```
 
-The second line is the exhaustive typo walk (about 240,000 edits, about five
-minutes on 4 cores). The crate's own `BUILD` runs only a bounded slice, so
-that a PR build stays short (about one minute); the build tool gives a `BUILD`
-no signal that it is in a full build, so it cannot choose by itself. Until the
-step is added, the exhaustive walk is run by hand.
+The second line is the exhaustive typo walk (about 240,000 edits). The crate's
+own `BUILD` runs only a bounded slice, so that a PR build stays short (about
+one minute); the build tool gives a `BUILD` no signal that it is in a full
+build, so it cannot choose by itself. From an empty target the step takes about
+5 minutes on 4 cores. A failure fails the job. If an earlier step of the job
+fails, this one does not run, and that is not a pass. A build-tool test pins
+the step, its condition and both commands.
 
 ### 7.3 Versioning: when a contract change forces a major
 
