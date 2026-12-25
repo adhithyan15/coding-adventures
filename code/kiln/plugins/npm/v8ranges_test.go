@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	kp "github.com/adhithyan15/coding-adventures/code/packages/go/kiln-plugin"
 )
@@ -246,5 +247,94 @@ func TestModuleWithNoCode(t *testing.T) {
 	reportRanges(&v, "src/a.ts", measurement{})
 	if v.Passed || codes(v) != "range-not-measured" {
 		t.Fatal(codes(v))
+	}
+}
+
+// The search for a quote before a comment runs once over a line.  Rescanning
+// the line's start after each run of text took minutes for these; both are
+// well within the limit on a built file.  Each case takes about 0.1 s here
+// and about 0.45 s under -race; the 10 s ceiling leaves room for a slow CI
+// runner with coverage on, and the quadratic scan still overshoots it by
+// orders of magnitude.
+func TestALongLineIsMeasuredQuickly(t *testing.T) {
+	const units = 1 << 20
+	words := strings.Repeat("a ", units/2)
+	for name, c := range map[string]struct {
+		mappings string
+		total    int // the one mapped position of line 1, and the unmapped runs
+	}{
+		// One stretch of text with many runs in it.
+		"no segment": {"AAAA", 1 + units/2},
+		// Many stretches of one run each: a segment naming no source at every
+		// second column of line 2.
+		"many segments": {"AAAA;A" + strings.Repeat(",E", units/4-1), 1 + units/2},
+	} {
+		js := "a();\n" + words + "\n"
+		start := time.Now()
+		m := measured(t, js, c.mappings, 5, len(js))
+		if spent := time.Since(start); spent > 10*time.Second {
+			t.Error(name, "took", spent)
+		}
+		if m.covered != 1 || m.total != c.total {
+			t.Error(name, m.covered, m.total)
+		}
+	}
+}
+
+// A quote anywhere earlier on the line, also in an earlier segment's stretch,
+// keeps a later comment counted; a line without one drops it, whatever the
+// lines before it held.
+func TestAQuoteIsRememberedForItsLineOnly(t *testing.T) {
+	const js = "a();\nq(\"s\"); /* c */\nb(); /* d */\n"
+	// Without segments, then with line 2 cut in two after the quote.
+	for _, mappings := range []string{"AAAA", "AAAA;A,M"} {
+		m := measured(t, js, mappings, 5, len(js))
+		// Line 2: q("s"); and /*, c, */.  Line 3: b(); alone.
+		if m.covered != 1 || m.total != 6 {
+			t.Errorf("%q: %d of %d, %v", mappings, m.covered, m.total, m.missed)
+		}
+	}
+}
+
+// A value that is skipped may not nest without limit: the decoder keeps every
+// open bracket, so depth alone would cost gigabytes.
+func TestDeepNestingIsRefused(t *testing.T) {
+	nest := func(depth int) string { return strings.Repeat("[", depth) + strings.Repeat("]", depth) }
+	// Each place where a value is skipped.
+	places := map[string]string{
+		"timestamp":        `{"result":[],"timestamp":%s}`,
+		"source-map-cache": `{"result":[],"source-map-cache":{"a":%s}}`,
+		"scriptId":         `{"result":[{"scriptId":%s}]}`,
+		"isBlockCoverage":  `{"result":[{"functions":[{"isBlockCoverage":%s}]}]}`,
+	}
+	for where, file := range places {
+		// The object around the cache's entry is one level of its own.
+		most := maxSkipDepth
+		if where == "source-map-cache" {
+			most--
+		}
+		if _, err := readRanges([][]byte{[]byte(strings.Replace(file, "%s", nest(most), 1))}, nil); err != nil {
+			t.Error(where, "at the limit:", err)
+		}
+		_, err := readRanges([][]byte{[]byte(strings.Replace(file, "%s", nest(most+1), 1))}, nil)
+		if err == nil || !strings.Contains(err.Error(), "nests more than 64 deep") {
+			t.Error(where, "over the limit:", err)
+		}
+	}
+	// Never closed, and as long as the files may be.
+	for _, bracket := range []string{"[", `{"a":`} {
+		head := `{"timestamp":`
+		data := [][]byte{[]byte(head + strings.Repeat(bracket, (maxRangeBytes-len(head))/len(bracket)))}
+		var before, after runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+		_, err := readRanges(data, nil)
+		runtime.ReadMemStats(&after)
+		if err == nil || !strings.Contains(err.Error(), "nests more than") {
+			t.Fatal(bracket, err)
+		}
+		if spent := after.TotalAlloc - before.TotalAlloc; spent > 1<<20 {
+			t.Error(bracket, "allocated", spent>>10, "KiB")
+		}
 	}
 }

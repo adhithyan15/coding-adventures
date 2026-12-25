@@ -81,6 +81,7 @@ package CodingAdventures::BuildTool::GitExec;
 #   GIT_CONFIG_GLOBAL=/dev/null  no global gitconfig either, and so no
 #                              operator safe.directory (as in Go, #22197)
 #   GIT_PAGER=cat              no pager program, even past --no-pager
+#   LC_ALL=C                   untranslated messages, byte-order sorting
 #   GIT_CEILING_DIRECTORIES=<parent of the resolved root>
 #                              git never walks up out of the checkout to a
 #                              repository above it. Git splits this list at
@@ -144,8 +145,8 @@ package CodingAdventures::BuildTool::GitExec;
 #                    inside /work/repo
 #        resolved    the same comparison on the symlink-free paths
 #        identity    stat of the root against stat of every directory above
-#                    the program: a hard link, a bind mount or a case-
-#                    insensitive alias the spelling missed still matches
+#                    the program: a bind mount or a case-insensitive alias
+#                    the spelling missed still matches
 #                    (skipped where stat reports no inode numbers, as on
 #                    older Windows perls; the other two checks still hold)
 #
@@ -154,9 +155,11 @@ package CodingAdventures::BuildTool::GitExec;
 #
 # With no trustworthy git every call returns a failed result, exactly as if
 # git were missing, and every caller already reads that as "build more".
-# Between the check and the exec a writer could still swap a file outside
-# the checkout; that needs write access outside it, which the threat here
-# does not have.
+#
+# Out of scope, as for Go: a hard link to a file in the repository placed
+# outside it, and a file or directory outside the checkout swapped between
+# the check and the exec. Both need write access outside the checkout, which
+# the threat here does not have.
 #
 # Git starts without a shell, with the null device as standard input, so a
 # configuration include of /dev/stdin cannot read the build tool's input.
@@ -237,6 +240,9 @@ our %HARDENED_ENV = (
     GIT_CONFIG_NOSYSTEM    => '1',
     GIT_CONFIG_GLOBAL      => $NULL_DEVICE,
     GIT_PAGER              => 'cat',
+    # Untranslated messages and byte-order sorting, so what a caller reads
+    # back does not depend on the operator's language (as the Go adapter).
+    LC_ALL                 => 'C',
     GIT_NO_LAZY_FETCH      => '1',
     GIT_ALLOW_PROTOCOL     => 'none',
     GIT_TERMINAL_PROMPT    => '0',

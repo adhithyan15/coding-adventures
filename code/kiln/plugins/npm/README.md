@@ -176,9 +176,13 @@ rule runs it yet: the test library's preload is not on the main branch.
 - V8 has no counter for some skipped code, so it reads as covered: the rest of
   a block after anything that throws, the unneeded right side of `??=`, `||=`
   and `&&=`, an unused default of a parameter or destructuring, arguments after
-  one that throws, and the update of a loop that always leaves from its body.
+  one that throws, the update of a loop that always leaves from its body or
+  never runs it, and the condition of a `do`-`while` that the body always
+  leaves.
   The amount is **not bounded** by the 95% threshold. The tracer slice is the
-  place to close it; the `gaps` fixture pins it.
+  place to close it; the `gaps` fixture pins it. The fixtures change only when
+  `testdata/range/generate.sh` is run; a test fails if they were not made by
+  the pinned Node, so run it whenever the pin moves.
 - Under 5% of a file may stay unexecuted, and added covered code raises the
   share. A long literal is one position.
 - The checks on sources are textual. A directive or loader name assembled at

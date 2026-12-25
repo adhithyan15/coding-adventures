@@ -21,6 +21,21 @@ function argument() { return eat(boom() + eat(1)) + eat(1); }
 function update() { for (let i = 0;; i += eat(1) + eat(1)) {
     return i;
 } }
+// 6. The condition of a do-while that the body always leaves.
+function condition() { do {
+    return 1;
+} while (eat(1)); }
+// 7. The update of a loop whose body never runs.
+function never() { for (let i = 0; i < 0; i += eat(1)) { } }
+// 8. As 1, with the throw and the skipped code both inside a try block.
+function inside() { try {
+    boom();
+    eat(1);
+    eat(1);
+}
+catch {
+    eat(0);
+} }
 export function score(n) {
     eat(0);
     for (const f of [afterThrow, argument]) {
@@ -37,6 +52,9 @@ export function score(n) {
     parameter(n);
     destructured({ a: n });
     update();
+    condition();
+    never();
+    inside();
     new Array(-skipped);
     return n;
 }

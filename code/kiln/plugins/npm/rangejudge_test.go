@@ -8,6 +8,7 @@ package npm
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -149,10 +150,63 @@ func TestUncalledFunctionOnOneLine(t *testing.T) {
 
 // The known blind spot, pinned (section 4.5, "What it still does not show"):
 // none of the code gaps.ts skips is reported as skipped by V8, so every
-// position reads as executed.  If a runtime or a judge change starts to see
-// one, this fails, and the specification's list is to be updated.
+// position reads as executed.
+//
+// What V8 said is read from a stored file, which changes only when generate.sh
+// is run again.  So this fails when a judge change starts to see one of these,
+// and when regenerated fixtures show that a runtime does; moving the runtime
+// pin does not by itself run the new runtime here.
+// TestFixturesWereMadeByThePinnedRuntime is what insists on regenerating.
+// Either way, update the specification's list.
 func TestCodeV8ReportsAsExecutedThoughItDidNotRun(t *testing.T) {
 	p := fixture(t, "gaps")
+	m := p.measure(t)
+	if m.total == 0 || m.covered != m.total || len(m.uncalled) != 0 {
+		t.Fatal(m.covered, m.total, m.missed, m.uncalled)
+	}
+	// Each case is there, as the compiler wrote it, and was not rewritten.
+	for _, shape := range []string{"boom(); eat(1)", "??=", "||=", "&&=", "a = eat(1) + eat(1)) {",
+		"{ a = eat(1) + eat(1) } = o", "eat(boom() + eat(1))", "i += eat(1) + eat(1)",
+		"do { return 1; } while (eat(1));", "for (let i = 0; i < 0; i += eat(1)) { }", "try { boom(); eat(1); eat(1); }"} {
+		if !strings.Contains(strings.Join(strings.Fields(string(p.result.Built["dist-unit/src/lz77.js"])), " "), shape) {
+			t.Error("the compiled file has no " + shape)
+		}
+	}
+	// The whole judge sees full range coverage too.  (The fixture misses the
+	// branch floor for its own reasons.)
+	if v := p.judge(t); codes(v) != "branch-coverage" || v.Coverage[0].Range != 10000 {
+		t.Fatalf("%+v", v)
+	}
+}
+
+// The fixtures' measurements, as they were before the search for quotes was
+// made to run once over a line instead of once per stretch of text.  A faster
+// judge must not be a different one.
+func TestRangeMeasurementsOfTheFixtures(t *testing.T) {
+	for name, want := range map[string]struct {
+		covered, total   int
+		missed, uncalled string
+	}{
+		"all-run": {185, 185, "", ""},
+		"one-line-block": {190, 367,
+			"src/lz77.ts:29:20 src/lz77.ts:29:24 src/lz77.ts:29:29 src/lz77.ts:29:32 src/lz77.ts:29:35", ""},
+		"many-line-block": {190, 367,
+			"src/lz77.ts:30:5 src/lz77.ts:30:9 src/lz77.ts:30:14 src/lz77.ts:30:17 src/lz77.ts:31:5", ""},
+		"one-line-uncalled": {331, 337,
+			"src/lz77.ts:60:7 src/lz77.ts:60:17 src/lz77.ts:60:35 src/lz77.ts:60:42 src/lz77.ts:60:44",
+			"never at src/lz77.ts:60"},
+	} {
+		m := fixture(t, name).measure(t)
+		if m.covered != want.covered || m.total != want.total || strings.Join(m.missed, " ") != want.missed ||
+			strings.Join(m.uncalled, " ") != want.uncalled {
+			t.Errorf("%s: %+v", name, m)
+		}
+	}
+}
+
+// measure is the range judge's measurement of the fixture's planted source.
+func (p planted) measure(t *testing.T) measurement {
+	t.Helper()
 	source := compiledSource{source: "src/lz77.ts", js: "dist-unit/src/lz77.js", sourceMap: "dist-unit/src/lz77.js.map",
 		script: "/work/dist-unit/src/lz77.js"}
 	scripts, err := readRanges(p.result.Ranges, map[string]bool{source.script: true})
@@ -163,20 +217,23 @@ func TestCodeV8ReportsAsExecutedThoughItDidNotRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.total == 0 || m.covered != m.total || len(m.uncalled) != 0 {
-		t.Fatal(m.covered, m.total, m.missed, m.uncalled)
+	return m
+}
+
+// The fixtures are the runtime's own output, so they say what it did only for
+// the version that made them.  generate.sh records that version beside each;
+// this compares it with the pack's pin, so that moving the pin without
+// regenerating fails here.
+func TestFixturesWereMadeByThePinnedRuntime(t *testing.T) {
+	sources, err := filepath.Glob("testdata/range/*.ts")
+	if err != nil || len(sources) == 0 {
+		t.Fatal(sources, err)
 	}
-	// Each case is there, as the compiler wrote it, and was not rewritten.
-	for _, shape := range []string{"boom(); eat(1)", "??=", "||=", "&&=", "a = eat(1) + eat(1)) {",
-		"{ a = eat(1) + eat(1) } = o", "eat(boom() + eat(1))", "i += eat(1) + eat(1)"} {
-		if !strings.Contains(strings.Join(strings.Fields(string(p.result.Built[source.js])), " "), shape) {
-			t.Error("the compiled file has no " + shape)
+	for _, source := range sources {
+		data, err := os.ReadFile(strings.TrimSuffix(source, ".ts") + "/node-version")
+		if err != nil || strings.TrimSpace(string(data)) != runtimeVersion {
+			t.Errorf("%s was not generated with Node %s (%q, %v): run generate.sh", source, runtimeVersion, data, err)
 		}
-	}
-	// The whole judge sees full range coverage too.  (The fixture misses the
-	// branch floor for its own reasons.)
-	if v := p.judge(t); codes(v) != "branch-coverage" || v.Coverage[0].Range != 10000 {
-		t.Fatalf("%+v", v)
 	}
 }
 
