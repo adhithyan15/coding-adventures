@@ -35,13 +35,14 @@ const tokens2 = encode(data, 2048, 128, 3);
 
 | Function | Signature | Description |
 |----------|-----------|-------------|
-| `encode` | `(data: Uint8Array, windowSize?, maxMatch?, minMatch?) → Token[]` | Encode to token stream |
-| `decode` | `(tokens: Token[], initialBuffer?) → Uint8Array` | Decode token stream |
-| `compress` | `(data: Uint8Array, windowSize?, maxMatch?, minMatch?) → Uint8Array` | Encode + serialise |
-| `decompress` | `(data: Uint8Array) → Uint8Array` | Deserialise + decode |
-| `serialiseTokens` | `(tokens: Token[]) → Uint8Array` | Serialise token list |
-| `deserialiseTokens` | `(data: Uint8Array) → Token[]` | Deserialise token list |
-| `token` | `(offset, length, nextChar) → Token` | Token constructor |
+| `encode` | `(data, windowSize?, maxMatch?, minMatch?, maxInputBytes?) → Token[]` | Encode to token stream |
+| `decode` | `(tokens, initialBuffer?, maxOutputBytes?) → Uint8Array` | Decode token stream |
+| `compress` | `(data, windowSize?, maxMatch?, minMatch?, maxInputBytes?) → Uint8Array` | Encode + serialise |
+| `decompress` | `(data, maxOutputBytes?, maxTokens?) → Uint8Array` | Deserialise + decode |
+| `serialiseTokens` | `(tokens, maxTokens?) → Uint8Array` | Serialise token list (framing only) |
+| `deserialiseTokens` | `(data, maxTokens?) → Token[]` | Deserialise token list (framing only) |
+| `token` | `(offset, length, nextChar) → Token` | Token constructor; validates nothing |
+| `Lz77Error` | `class extends Error { code }` | The error every operation throws |
 
 ### Token
 
@@ -53,20 +54,97 @@ interface Token {
 }
 ```
 
-### Parameters
+### Parameters and budgets
 
-| Parameter  | Default | Meaning |
-|------------|---------|---------|
-| windowSize | 4096    | Maximum lookback distance. |
-| maxMatch   | 255     | Maximum match length. |
-| minMatch   | 3       | Minimum match length for backreference. |
+| Parameter      | Default   | Allowed | Meaning |
+|----------------|-----------|---------|---------|
+| windowSize     | 4096      | 1..4096 | Maximum lookback distance. |
+| maxMatch       | 255       | 0..255  | Maximum match length. |
+| minMatch       | 3         | 1..255  | Minimum match length for backreference. |
+| maxInputBytes  | 4 MiB     | integer ≥ 0 | Longest data `encode` and `compress` accept. |
+| maxOutputBytes | 64 MiB    | integer ≥ 0 | Largest output, seed included, of `decode` and `decompress`. |
+| maxTokens      | 4,194,304 | integer ≥ 0 | Largest declared token count, or list to serialise. |
+
+## Untrusted input
+
+Decoding is strict (CMP00 "Errors" and "Hostile input"). A call returns the whole
+result or throws an `Lz77Error`; there is no partial result and no lenient mode.
+Each code has one fixed message that holds nothing from the input.
+
+```ts
+import { decompress, Lz77Error } from "@coding-adventures/lz77";
+
+try {
+  decompress(untrusted, 1_000_000); // choose a budget that fits your use
+} catch (error) {
+  if (error instanceof Lz77Error) console.log(error.code); // e.g. TRUNCATED_INPUT
+  else throw error;
+}
+```
+
+| Code | When |
+|------|------|
+| `MALFORMED_HEADER` | fewer than 4 bytes |
+| `TRUNCATED_INPUT` | fewer tokens present than declared |
+| `TRAILING_BYTES` | bytes after the last declared token |
+| `OFFSET_OUT_OF_RANGE` | a copy with offset 0 or before the first byte, a literal with a non-zero offset, any offset above 4096 |
+| `INVALID_TOKEN` | a token field that is not an integer in range |
+| `INVALID_PARAMETER` | an argument of the wrong type or range |
+| `OUTPUT_LIMIT_EXCEEDED`, `TOKEN_LIMIT_EXCEEDED`, `INPUT_LIMIT_EXCEEDED` | a budget |
+
+**Warning: do not compress secrets together with attacker-chosen data
+(CWE-208).** The compressed length, and the time `encode` takes, depend on the
+content. If a secret and text an attacker controls go into one `compress` call,
+and the attacker can see the size, they can guess the secret piece by piece (the
+CRIME and BREACH attacks). This library treats all data as public.
+
+Do not take `windowSize` or `minMatch` from an untrusted caller either: encoding
+can cost `windowSize × length × minMatch` comparisons. (When `maxMatch` is below
+`minMatch` no match could be used, so nothing is searched.)
+
+Byte arguments must be real `Uint8Array`s (a `Buffer` is one); look-alikes and
+detached buffers are `INVALID_PARAMETER`. A token list and its tokens are read
+once, so a getter cannot show one value to the check and another to the copy.
+
+These limits are tested, not proved. CWE-190, CWE-400, CWE-409 and CWE-704 stay
+open until TypeScript proof tooling exists (issue #22588).
+
+## Capabilities
+
+None: [`required_capabilities.json`](required_capabilities.json) is empty. The
+library reads only its arguments.
 
 ## Development
 
+Tests run on our own
+[`@coding-adventures/test-bootstrap`](../test-bootstrap/), so build that sibling
+first (the `BUILD` file does exactly this):
+
 ```bash
-npm install
-npx vitest run
-npx vitest run --coverage
+npm ci --prefix ../test-bootstrap
+npm run build --prefix ../test-bootstrap
+npm ci
+npm test                 # the tests plus the coverage thresholds
 ```
 
-Coverage target: 95%+ (currently passing all 33 tests).
+### Coverage thresholds
+
+`npm test` (the same as `npm run test:coverage`) requires at least **95% of
+lines and 95% of branches** of `src/`, measured by Node's built-in coverage.
+
+The script passes two `--test-coverage-include` patterns on purpose. Node applies
+the filter to the compiled file and again to its source-mapped path, so
+`src/**/*.ts` alone gives an **empty report that passes at 100%**. If you change
+the patterns, check that the coverage table still lists `src/lz77.ts`.
+
+The expected test names are declared in the `tests` list of the `unit` action in
+the package's Kiln declaration shard (`CHANGELOG.d/kiln-*.json`). The Kiln npm
+plugin's Judge compares the TAP results with that list. To add or rename a test,
+append a new declaration shard; do not edit a text file.
+
+**Temporary gap.** The per-file gate, test-name matching and the source rules
+belong to that Judge (KILN22 slice 1d). Until the shadow job is required (KILN22
+slice 2), lz77 has only Node's total 95/95 thresholds. So a source file that no
+test loads, a test that calls `process.exit(0)`, a skipped test or a
+`node:coverage` comment would currently pass, and nothing yet reads the
+declared `unit` test list.

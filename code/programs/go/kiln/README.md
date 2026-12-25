@@ -62,8 +62,10 @@ whole tree and `**/*.log` ignores logs at any depth. `.git` is always skipped.
 It uses the Go standard library plus in-repo modules (wired with `replace`);
 it never depends on third-party modules. The in-repo modules are the shared
 grammar lexer and parser, which Kiln uses instead of hand-written scanners,
-and the pure action-key protocol brick
-(KILN04 section 4.9). Those modules may themselves depend only on the standard
+the pure action-key protocol brick
+(KILN04 section 4.9), and [`diagnostics`](../../../packages/go/diagnostics/README.md),
+the shared problem, catalog and recorder shape that packages moving off `fmt`
+adopt (KILN20). Those modules may themselves depend only on the standard
 library or other in-repo modules. A CI check (`TestNoThirdPartyDependencies`, in `deps_test.go`)
 enforces it: `go list -deps` filtered to non-standard, non-repo paths must be
 empty, every `require` names a repo module, and every `replace` target is a
@@ -230,6 +232,73 @@ while N1 planning remains available. This adds no Android or SDK support.
 k, err := key.Key(action)   // [32]byte
 fmt.Println(key.Hex(k))     // 64 lowercase hex characters
 ```
+
+## The leaf-package pilot (`kiln pilot`, KILN22)
+
+```text
+kiln pilot run typescript/lz77 --no-skip [--root DIR] [--report FILE]
+```
+
+Runs the actions the package's `CHANGELOG.d/` declares. Each action gets a fresh
+tree holding only its declared inputs and the outputs of the actions it uses;
+every file is hashed before and after, and the pack's `Judge` gives the verdict.
+Exit 0 means every action passed, 1 that something did not, 2 a usage error.
+There is no skipping: the flag is required.
+
+A test action is judged on Node's line, branch and function counts and, beside
+them, on the share of each source's code that ran, taken from V8's raw ranges
+through the compiler's maps (KILN22 section 4.5; the rules are in
+[the npm pack](../../../kiln/plugins/npm/README.md)). The report prints it as
+`range`. For that the core gives the last step of an action its extra
+environment, reads the files the pack names before that step runs, and reads
+the raw coverage directory afterwards (256 files and 64 MiB at most).
+
+### Kiln accounts for every file
+
+Kiln's inputs and outputs are listed by path (KILN22 sections 3.4 and 3.6).
+Each tracked file of the package has an `@file:<path>` record with a role
+(`source`, `test`, `config` or `doc`); only the log's own files are exempt. A
+`null` value is a tombstone: the same pull request deletes the file, and adding
+it back needs a change that names the tombstone. Action inputs and outputs are
+exact paths; the one pattern is the fetch's dependency directory.
+
+Before anything runs, the tracked files are compared with the records:
+`undeclared-file`, `declared-file-missing`, `tombstoned-file-present`. The pack
+holds each compiler configuration's `files` to the declared sources
+(`compile-list-mismatch`). A declared output that is not written, or a written
+file that is not listed, fails the action, and so does a file the judge read
+that differs from the bytes that were staged (`judged-bytes-differ`).
+
+### What the host does, and does not yet
+
+- A command gets nothing of the host's environment, except five variables on
+  Windows without which programs do not start, and the proxy for the fetch.
+- Each command runs in its own process group, which is killed when it ends.
+  Gaps: a process that starts its own session leaves the group, and Windows has
+  no Job Object yet.
+- Network isolation is **not** enforced in this slice; the report says so.
+- Reading back a tree is bounded (16 MiB a file read, 256 MiB a file hashed,
+  2 GiB and 200000 entries a tree).
+- The report is removed at the start and renamed into place at the end. It
+  records whether the files came from git or from a plain folder, which is used
+  only when there is no `.git` at all.
+
+| piece | job |
+|---|---|
+| `internal/pilot` | the core: replay, plan, stage, run, judge. No host access; a test enforces the imports |
+| `internal/pilothost` | temporary trees and processes (hand-written bridge; to be generated from Warrant capability contracts) |
+| `pilotcmd.go` | the only wiring |
+| `pilotpacks.go` | the only core file that imports a language pack |
+| `code/packages/go/kiln-plugin` | the pack interface |
+
+The tests need the pinned Node toolchain and reach the package registry. That
+is Node 22.23.5 with npm 11.13.0, not the npm that release bundles; with mise's
+Node, run `npm install --global npm@11.13.0` once. On Windows the copy beside
+`node.exe` is the one used, so add `--prefix` with Node's directory.
+
+Not done yet: tracing on Linux, records and skipping, the sabotage run, judging
+with the base branch's build. Code under test runs with this process's
+authority.
 
 ## Regenerating the vectors
 
@@ -718,6 +787,14 @@ if res.Emitted { /* res.Manifests and res.Passes go to the ledger */ }
 `FuzzMerge` (`go test -fuzz FuzzMerge ./internal/recmerge`) compares `Merge`
 with an independent brute-force oracle; its seed corpus runs in a normal
 `go test`.
+
+`internal/recmerge` does not use `fmt` (KILN18 §3.5.1). The words of every void
+cause are constants in its `messages.go`, and `causes.go` joins them with the
+values using `strconv`. The causes are part of the verdict (`Result.RunVoid` is
+sorted, capped and counted by their bytes), so they are exactly the bytes the
+old `fmt` format strings gave, and `TestCauseBytesMatchFmt` holds every builder
+to its old format string. The worded manifest reasons are tokens in
+`tokens.go`.
 
 ## The shard recorder, first part (`internal/record`, KILN04 stage 4a)
 

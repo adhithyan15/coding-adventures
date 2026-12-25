@@ -1,0 +1,1 @@
+- Map production and developer declarations to their Tier 3 and Tier 1 ceilings.

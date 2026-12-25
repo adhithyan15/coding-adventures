@@ -1,0 +1,1 @@
+- Add an OS-random 256-bit local daemon bearer credential encoded as lowercase hex.

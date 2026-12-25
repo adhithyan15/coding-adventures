@@ -23,14 +23,14 @@
 % its source, on the CPU, with zero model calls, and abstains on any codon
 % the source's `Starts` line does not mark.
 %
-% DECODING THE SOURCE (no new WebFetch — the artifact is already quoted
-% verbatim inside `genetic-code.adj`'s own `source` field, and in this
-% file's own `source` below. THE BLOCK DRAWN HERE IS RE-INDENTED FOR
-% READING and is NOT the page's own bytes: it pads `AAs` on the wrong side
-% so all five labels line up, where the page indents line 1 by four spaces
-% and puts two spaces after `AAs`. Its data columns are internally aligned,
-% so the decoding below is sound — but for the page's bytes read `source`,
-% not this drawing.)
+% DECODING THE SOURCE (copied, not re-checked against the page at authoring —
+% the artifact is already quoted verbatim inside `genetic-code.adj`'s own
+% `source` field, and in this file's own `source` below. THE BLOCK DRAWN HERE
+% IS RE-INDENTED FOR READING and is NOT the page's own bytes: it pads `AAs` on
+% the wrong side so all five labels line up, where the page indents line 1 by
+% four spaces and puts two spaces after `AAs`. Its data columns are internally
+% aligned, so the decoding below is sound — but for the page's bytes read
+% `source`, not this drawing.)
 % ------------------------------------------------------------------------
 % NCBI's canonical 5-line block aligns four lines column-by-column; column i
 % names one codon (`Base1[i] Base2[i] Base3[i]`) and, when the `Starts` line

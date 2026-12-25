@@ -103,7 +103,7 @@ fn seatbelt_shim_lines() -> String {
     #[cfg(not(target_os = "macos"))]
     String::new()
 }
-const SKILL: &str = "---\nagent: weather-reporter\ndescription: Reports a forecast for a requested city.\nprivilege_tier: 0\nreads: [weather-requests]\nwrites: [weather-reports]\nmessage_schema_versions: [weather-requests=1, weather-reports=1]\n---\n# Weather Reporter\n\nReport a brief forecast for the requested city.\n\n## Capabilities needed\n- none\n\n## Tools needed\n- none\n\n## Tool capabilities needed\n- none\n";
+const SKILL: &str = "---\nagent: weather-reporter\ndescription: Reports a forecast for a requested city.\nprivilege_tier: 0\nreads: [weather-requests]\nwrites: [weather-reports]\nmessage_schema_versions: [weather-requests=1, weather-reports=1]\n---\n# Weather Reporter\n\nReport a brief forecast for the requested city.\n\n## Capabilities needed\n- none\n\n## Tools needed\n- smart_home.list_devices\n\n## Tool capabilities needed\n- smart_home:read\n";
 
 fn uuid_v7(last: u8) -> [u8; 16] {
     let mut bytes = [0; 16];
@@ -118,11 +118,22 @@ struct TestPackage {
     digest: [u8; 32],
 }
 
+/// A per-process counter for temporary directory names. Tests run in
+/// parallel, and on Windows two of them can read the same wall-clock
+/// nanoseconds, so the process id and time alone can name one directory
+/// twice (`TargetExists`). The counter makes every name in this process
+/// distinct; the time keeps names distinct across runs that reuse a pid.
+fn unique_suffix() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
 impl TestPackage {
     fn new() -> (Self, PackageKeyring) {
         let path = std::env::temp_dir().join(format!(
-            "chief-level-one-host-{}-{}",
+            "chief-level-one-host-{}-{}-{}",
             std::process::id(),
+            unique_suffix(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap()
@@ -169,8 +180,9 @@ struct TestHome(PathBuf);
 impl TestHome {
     fn new() -> Self {
         let path = std::env::temp_dir().join(format!(
-            "chief-level-one-production-{}-{}",
+            "chief-level-one-production-{}-{}-{}",
             std::process::id(),
+            unique_suffix(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap()
@@ -362,9 +374,19 @@ impl SessionIdSource for TestSessions {
 #[derive(Default)]
 struct ScriptedDataPlane {
     operations: Mutex<Vec<DataPlaneOperation>>,
+    /// When set, `ExecuteTool` answers `Failed` with this class instead of
+    /// executing.
+    tool_failure: Option<DataPlaneFailure>,
 }
 
 impl ScriptedDataPlane {
+    fn failing_tool(failure: DataPlaneFailure) -> Self {
+        Self {
+            operations: Mutex::default(),
+            tool_failure: Some(failure),
+        }
+    }
+
     fn operations(&self) -> Vec<DataPlaneOperation> {
         self.operations.lock().unwrap().clone()
     }
@@ -476,7 +498,19 @@ impl HostDataPlaneDispatcher for ScriptedDataPlane {
                     })
                 } else {
                     assert_eq!(call.results.len(), 1);
-                    assert_eq!(call.results[0].output, serde_json::json!({"entities": []}));
+                    match self.tool_failure {
+                        None => {
+                            assert_eq!(call.results[0].output, serde_json::json!({"entities": []}))
+                        }
+                        // The failed call comes back to the model as an
+                        // error result it can read, not as a dead host.
+                        Some(_) => {
+                            assert!(call.results[0].is_error);
+                            assert_eq!(call.results[0].call.call_id, "call-1");
+                            assert_eq!(call.results[0].output["kind"], "tool_failed");
+                            assert_eq!(call.results[0].output["details"]["reason"], "internal");
+                        }
+                    }
                     ToolCompletionOutput::FinalText("Sunny and mild.".to_string())
                 };
                 DataPlaneResponse::ToolCompleted {
@@ -486,6 +520,9 @@ impl HostDataPlaneDispatcher for ScriptedDataPlane {
             }
             DataPlaneRequest::ExecuteTool { id, call } => {
                 operations.push(DataPlaneOperation::ExecuteTool);
+                if let Some(failure) = self.tool_failure {
+                    return DataPlaneResponse::Failed { id: *id, failure };
+                }
                 DataPlaneResponse::ToolExecuted {
                     id: *id,
                     result: Box::new(ModelToolResult {
@@ -608,6 +645,121 @@ fn real_level_one_host_runs_one_authenticated_turn_and_terminates_cleanly() {
         SupervisorPhase::Exited { exit_code: Some(0) },
     );
     assert_eq!(dispatcher.operations(), expected);
+}
+
+/// The same turn as above, except the tool execution fails. The host must
+/// hand the model an error result and finish the turn: it used to exit, and
+/// because the input is acknowledged last, a restart replayed the message
+/// into the same failure (#22146).
+#[test]
+fn a_failed_tool_execution_reaches_the_model_and_the_host_keeps_running() {
+    let (package, keyring) = TestPackage::new();
+    let registration = package.registration();
+    let dispatcher = Arc::new(ScriptedDataPlane::failing_tool(DataPlaneFailure::Internal));
+    let program = HostProgram::new(
+        env!("CARGO_BIN_EXE_chief-of-staff-host"),
+        std::iter::empty::<&str>(),
+    )
+    .unwrap();
+    let config =
+        ProcessSupervisorConfig::new(program, Duration::from_secs(3), Duration::from_secs(3))
+            .unwrap();
+    let mut supervisor = ProcessHostSupervisor::new(
+        config,
+        Arc::new(keyring),
+        Arc::new(TestLaunchBindings),
+        Arc::new(generate_identity_keypair()),
+        Arc::new(TestClock::default()),
+        Box::new(TestSessions(0)),
+    )
+    .with_data_plane_dispatcher(dispatcher.clone());
+
+    supervisor.start(&registration).unwrap();
+    let expected = [
+        DataPlaneOperation::Receive,
+        DataPlaneOperation::ListModelTools,
+        DataPlaneOperation::CompleteWithTools,
+        DataPlaneOperation::ExecuteTool,
+        DataPlaneOperation::CompleteWithTools,
+        DataPlaneOperation::Publish,
+        DataPlaneOperation::Acknowledge,
+        DataPlaneOperation::Receive,
+        DataPlaneOperation::Receive,
+    ];
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        // `inspect` errors if the child died, so a fatal tool failure fails
+        // here rather than timing out silently.
+        supervisor.inspect(&registration).unwrap();
+        if dispatcher.operations() == expected {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for the turn; saw {:?}",
+            dispatcher.operations()
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+    supervisor.stop(registration.host_name()).unwrap();
+    await_phase(
+        &mut supervisor,
+        &registration,
+        SupervisorPhase::Exited { exit_code: Some(0) },
+    );
+}
+
+/// `Unavailable` during tool execution means the service the loop depends on
+/// is gone, so the host still exits and the message is replayed after a
+/// restart.
+#[test]
+fn an_unavailable_data_plane_during_tool_execution_stays_terminal() {
+    let (package, keyring) = TestPackage::new();
+    let registration = package.registration();
+    let dispatcher = Arc::new(ScriptedDataPlane::failing_tool(
+        DataPlaneFailure::Unavailable,
+    ));
+    let program = HostProgram::new(
+        env!("CARGO_BIN_EXE_chief-of-staff-host"),
+        std::iter::empty::<&str>(),
+    )
+    .unwrap();
+    let config =
+        ProcessSupervisorConfig::new(program, Duration::from_secs(3), Duration::from_secs(3))
+            .unwrap();
+    let mut supervisor = ProcessHostSupervisor::new(
+        config,
+        Arc::new(keyring),
+        Arc::new(TestLaunchBindings),
+        Arc::new(generate_identity_keypair()),
+        Arc::new(TestClock::default()),
+        Box::new(TestSessions(0)),
+    )
+    .with_data_plane_dispatcher(dispatcher.clone());
+
+    supervisor.start(&registration).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        match supervisor.inspect(&registration) {
+            Ok(SupervisorObservation::Instance(instance))
+                if matches!(
+                    instance.phase(),
+                    SupervisorPhase::Exited {
+                        exit_code: Some(code)
+                    } if code != 0
+                ) =>
+            {
+                break
+            }
+            _ => {}
+        }
+        assert!(Instant::now() < deadline, "the host should have exited");
+        thread::sleep(Duration::from_millis(10));
+    }
+    let operations = dispatcher.operations();
+    assert_eq!(operations.last(), Some(&DataPlaneOperation::ExecuteTool));
+    assert!(!operations.contains(&DataPlaneOperation::Publish));
+    assert!(!operations.contains(&DataPlaneOperation::Acknowledge));
 }
 
 #[cfg(unix)]
@@ -768,7 +920,7 @@ state_dir = "~/state"
 credential_path = "~/run/operator.credential"
 
 [keyring]
-trusted_keys = [{{ id = "dev", path = "~/keys/dev.pub", type = "developer" }}]
+trusted_keys = [{{ id = "{TEST_KEY_ID}", path = "~/keys/dev.pub", type = "developer" }}]
 
 [hosts.defaults]
 restart_policy = "on-failure"

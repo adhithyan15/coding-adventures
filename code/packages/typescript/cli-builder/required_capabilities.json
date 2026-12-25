@@ -2,6 +2,13 @@
   "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
   "version": 1,
   "package": "typescript/cli-builder",
-  "capabilities": [],
-  "justification": "Pure computation. No filesystem, network, process, or environment access needed."
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "*",
+      "justification": "Only src/node.host.ts touches the host: readSpecFile reads the spec file whose path the application supplies, and nodePathKind stats the values a person typed for arguments of type file or directory. Neither path is known in advance, so the target cannot be narrower."
+    }
+  ],
+  "justification": "The core (src/core.ts and what it exports) takes spec text and an injected pathKind function and makes no host call. The read access belongs to the hand-written Node bridge in src/node.host.ts, which the package root links in for applications (owner decisions P28 and P29); it is to be generated from Warrant capability contracts. No write, network, process or environment access."
 }

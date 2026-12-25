@@ -83,6 +83,15 @@ describe("CLI Builder integration for test-bootstrap (TF01b)", () => {
     expect(res.stdout).toContain("pass");
   });
 
+  it("the self-corpus refuses every sabotage mode but always-pass", () => {
+    for (const mode of ["never-pass", "invert", "timeout", "crash"]) {
+      const res = runCli("--sabotage", mode);
+      expect(res.status).toBe(USAGE_EXIT);
+      expect(res.stdout).toBe("");
+      expect(res.stderr).toContain("the self-corpus accepts only --sabotage always-pass");
+    }
+  });
+
   it("sabotage always-pass mode exits with code 1 and emits not ok TAP line", () => {
     const res = runCli("--sabotage", "always-pass");
     expect(res.status).toBe(1);

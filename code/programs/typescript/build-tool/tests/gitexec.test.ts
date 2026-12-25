@@ -12,7 +12,8 @@
  *
  * Sections:
  *
- *   1. Arguments and environment -- the exact hardening.
+ *   1. Arguments and environment -- the exact hardening, an environment
+ *      built from nothing (#22382), and the ceiling above the root.
  *   2. Ratchet -- no source file but gitexec.ts and executor.ts starts a
  *      program.
  *   3. Planted programs -- diff.external, textconv, fsmonitor, clean filters.
@@ -24,7 +25,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawn, spawnSync, type SpawnSyncReturns } from "node:child_process";
 import * as fs from "node:fs";
 import * as net from "node:net";
 import * as os from "node:os";
@@ -42,6 +43,8 @@ import {
   gitEnv,
   resolveGit,
   runGit,
+  sharesDirWith,
+  walksOutside,
 } from "../src/gitexec.js";
 import { getChangedFiles } from "../src/gitdiff.js";
 import {
@@ -97,8 +100,10 @@ describe("arguments and environment", () => {
     expect(Object.isFrozen(HARDENED_ENV)).toBe(true);
   });
 
-  it("overrides the environment", () => {
+  it("sets the hardened environment", () => {
+    // The same keys and values as the Python port's HARDENED_ENV.
     expect(HARDENED_ENV).toEqual({
+      GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_PAGER: "cat", LC_ALL: "C",
       GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "", GIT_TERMINAL_PROMPT: "0",
       GIT_OPTIONAL_LOCKS: "0", GIT_NO_REPLACE_OBJECTS: "1",
       GIT_GRAFT_FILE: "/dev/null", GIT_TEST_COMMIT_GRAPH: "0",
@@ -113,7 +118,7 @@ describe("arguments and environment", () => {
       // Read the values back through a child that prints its own environment.
       const out = execFileSync(process.execPath, [
         "-e", "process.stdout.write(JSON.stringify([process.env.GIT_ALLOW_PROTOCOL, process.env.GIT_NO_LAZY_FETCH]))",
-      ], { env: gitEnv(), encoding: "utf-8" });
+      ], { env: builtEnv(tempDir()), encoding: "utf-8" });
       expect(JSON.parse(out)).toEqual(["", "1"]);
     } finally {
       restore("GIT_ALLOW_PROTOCOL", saved.allow);
@@ -175,6 +180,231 @@ describe("arguments and environment", () => {
       "--no-index", "x", "--unified=3\n", "--unified=12345", "--ext-diff"]) {
       expect(() => diffCommits(".", "base", "HEAD", [option])).toThrow(/not allowed/);
     }
+  });
+});
+
+// Issue #22382: git's environment is built from nothing. Each redirect test
+// sets what a hostile caller (or a step before the build tool) could put in
+// process.env, first shows that plain git, run with that environment, gives
+// a different answer (the negative control: without it a pass proves
+// nothing), then shows the build tool's own runGit or diffCommits does not.
+//
+//   variable                 plain git answers about   the build tool
+//   GIT_DIR                  the other repository      its own HEAD
+//   GIT_INDEX_FILE           the other index file      .git/index
+//   GIT_WORK_TREE            the other work tree       its own root
+//   GIT_CONFIG_PARAMETERS    core.abbrev=20            git's own default
+//   GIT_CONFIG_COUNT/KEY/VALUE  diff.noprefix=true     a/ and b/ prefixes
+describe("an environment built from nothing", () => {
+  /** Two unrelated repositories, `a/repo` and `b/repo`, with different HEADs. */
+  function twoRepositories(): [Hostile, Hostile] {
+    const a = new Hostile();
+    const b = new Hostile();
+    b.write("code/packages/typescript/demo/ci.txt", "three\n");
+    b.git("commit", "-qam", "b only");
+    return [a, b];
+  }
+
+  /** Plain git in `cwd` with this process's environment, as a caller would run it. */
+  function plainOut(cwd: string, args: string[]): string {
+    const result = spawnSync("git", args, {
+      cwd, env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" },
+      encoding: "utf-8", timeout: 30_000,
+    });
+    return (result.stdout ?? "").trim();
+  }
+
+  /** The build tool's rev-parse, which must succeed. */
+  function hardenedOut(cwd: string, args: string[]): string {
+    const result = runGit(cwd, "rev-parse", args);
+    expect(result.ok, result.stderr).toBe(true);
+    return result.stdout.toString("utf-8").trim();
+  }
+
+  it("a caller's GIT_DIR cannot redirect a pass", () => {
+    const [a, b] = twoRepositories();
+    const [headA, headB] = [a.git("rev-parse", "HEAD"), b.git("rev-parse", "HEAD")];
+    expect(headA).not.toBe(headB);
+    withEnv({ GIT_DIR: path.join(b.dir, ".git") }, () => {
+      expect(plainOut(a.dir, ["rev-parse", "HEAD"]), "negative control: GIT_DIR did not redirect").toBe(headB);
+      expect(hardenedOut(a.dir, ["HEAD"])).toBe(headA);
+    });
+  });
+
+  it("a caller's GIT_INDEX_FILE cannot redirect a pass", () => {
+    const [a] = twoRepositories();
+    const elsewhere = path.join(a.root, "elsewhere-index");
+    withEnv({ GIT_INDEX_FILE: elsewhere }, () => {
+      // Plain git reads (and a writing command would write) the other index.
+      expect(plainOut(a.dir, ["rev-parse", "--git-path", "index"]), "negative control").toBe(elsewhere);
+      expect(hardenedOut(a.dir, ["--git-path", "index"])).toBe(".git/index");
+    });
+  });
+
+  it("a caller's GIT_WORK_TREE cannot redirect a pass", () => {
+    // --work-tree=. already outranks GIT_WORK_TREE; the built environment is
+    // a second layer, so this test passes on either one alone.
+    const [a, b] = twoRepositories();
+    const real = (dir: string) => fs.realpathSync.native(dir);
+    withEnv({ GIT_WORK_TREE: b.dir }, () => {
+      expect(real(plainOut(a.dir, ["rev-parse", "--show-toplevel"])), "negative control").toBe(real(b.dir));
+      expect(real(hardenedOut(a.dir, ["--show-toplevel"]))).toBe(real(a.dir));
+    });
+  });
+
+  it("a caller's GIT_CONFIG_PARAMETERS cannot reconfigure a pass", () => {
+    // The variable git itself uses to hand -c settings to its children: they
+    // outrank every configuration file, so any key (core.fsmonitor,
+    // diff.external) could be set this way. core.abbrev shows it in an
+    // answer rev-parse gives.
+    const [a] = twoRepositories();
+    const head = a.git("rev-parse", "HEAD");
+    withEnv({ GIT_CONFIG_PARAMETERS: "'core.abbrev'='20'" }, () => {
+      expect(plainOut(a.dir, ["rev-parse", "--short", "HEAD"]), "negative control").toBe(head.slice(0, 20));
+      const short = hardenedOut(a.dir, ["--short", "HEAD"]);
+      expect(short.length).toBeLessThan(20);
+      expect(head.startsWith(short)).toBe(true);
+    });
+  });
+
+  it("a caller's GIT_CONFIG_COUNT cannot reconfigure a diff", () => {
+    // The numbered form of the same thing. diff.noprefix drops the a/ and b/
+    // a patch reader looks for.
+    const [a] = twoRepositories();
+    const file = "code/packages/typescript/demo/ci.txt";
+    withEnv({ GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "diff.noprefix", GIT_CONFIG_VALUE_0: "true" }, () => {
+      const control = plainOut(a.dir, ["diff", "base", "HEAD", "--", file]);
+      expect(control, "negative control: diff.noprefix did not apply").toContain(`--- ${file}`);
+      const result = diffCommits(a.dir, "base", "HEAD", ["--unified=0"], { paths: [file], mergeBase: false });
+      expect(result.ok, result.stderr).toBe(true);
+      expect(result.stdout.toString("utf-8")).toContain(`--- a/${file}`);
+    });
+  });
+
+  it("passes nothing else from process.env", () => {
+    // A sentinel and every variable the issue names: none may reach git.
+    const dir = tempDir();
+    const hostile = {
+      GITEXEC_TEST_SENTINEL: "leaked", GIT_DIR: dir, GIT_WORK_TREE: dir,
+      GIT_INDEX_FILE: path.join(dir, "index"), GIT_OBJECT_DIRECTORY: dir,
+      GIT_CONFIG_PARAMETERS: "'core.fsmonitor'='/tmp/x'", GIT_CONFIG_COUNT: "1",
+      GIT_CONFIG_KEY_0: "diff.external", GIT_CONFIG_VALUE_0: "/tmp/x",
+      GIT_EXTERNAL_DIFF: "/tmp/x", GIT_EXEC_PATH: dir, GIT_CEILING_DIRECTORIES: "",
+      HOME: dir, XDG_CONFIG_HOME: dir, GIT_ALLOW_PROTOCOL: "file:https:ext",
+      GIT_NO_LAZY_FETCH: "0",
+    };
+    withEnv(hostile, () => {
+      const repo = path.join(dir, "repo");
+      fs.mkdirSync(repo);
+      expect(gitEnv(repo, false)).toEqual({
+        ...HARDENED_ENV,
+        GIT_CEILING_DIRECTORIES: fs.realpathSync.native(dir),
+      });
+      expect(Object.keys(gitEnv(repo, false) ?? {}).sort()).toEqual([
+        "GIT_ALLOW_PROTOCOL", "GIT_CEILING_DIRECTORIES", "GIT_CONFIG_GLOBAL",
+        "GIT_CONFIG_NOSYSTEM", "GIT_GRAFT_FILE", "GIT_NO_LAZY_FETCH",
+        "GIT_NO_REPLACE_OBJECTS", "GIT_OPTIONAL_LOCKS", "GIT_PAGER",
+        "GIT_TERMINAL_PROMPT", "GIT_TEST_COMMIT_GRAPH", "LC_ALL",
+      ]);
+      // And as a child process sees it (on this platform's rules, so a
+      // Windows child keeps the SYSTEMROOT it needs to start).
+      const out = execFileSync(process.execPath, [
+        "-e", `process.stdout.write(JSON.stringify(${JSON.stringify(Object.keys(hostile))}.map((k) => process.env[k] ?? null)))`,
+      ], { env: gitEnv(repo), encoding: "utf-8" });
+      const seen = Object.fromEntries(Object.keys(hostile).map((key, i) => [key, JSON.parse(out)[i]]));
+      expect(seen).toEqual({
+        ...Object.fromEntries(Object.keys(hostile).map((key) => [key, null])),
+        GIT_ALLOW_PROTOCOL: "", GIT_NO_LAZY_FETCH: "1",
+        // Only a ceiling of its own: the caller's empty one is gone.
+        GIT_CEILING_DIRECTORIES: fs.realpathSync.native(dir),
+      });
+    });
+  });
+
+  it("keeps SYSTEMROOT on Windows only", () => {
+    // Windows sockets and crypto need it; nowhere else does git. The
+    // platform is a parameter, so both rules run on every runner.
+    const repo = path.join(tempDir(), "repo");
+    fs.mkdirSync(repo);
+    withEnv({ SYSTEMROOT: "C:\\Windows-sentinel" }, () => {
+      expect(gitEnv(repo, true)?.SYSTEMROOT).toBe("C:\\Windows-sentinel");
+      expect(gitEnv(repo, false)).not.toHaveProperty("SYSTEMROOT");
+      expect(gitEnv(repo)?.SYSTEMROOT).toBe(
+        process.platform === "win32" ? "C:\\Windows-sentinel" : undefined,
+      );
+    });
+    // Unset or empty, there is nothing to copy.
+    for (const value of [undefined, ""]) {
+      withEnv({ SYSTEMROOT: value }, () => {
+        expect(gitEnv(repo, true)).not.toHaveProperty("SYSTEMROOT");
+      });
+    }
+  });
+
+  it("sets the ceiling to the parent of the resolved root", () => {
+    const top = fs.realpathSync.native(tempDir());
+    const repo = path.join(top, "real", "repo");
+    fs.mkdirSync(repo, { recursive: true });
+    expect(gitEnv(repo)?.GIT_CEILING_DIRECTORIES).toBe(path.join(top, "real"));
+    // Through a symlink, the ceiling is above the real directory, not the
+    // link: git compares it with the directories it really walks.
+    const link = path.join(top, "link");
+    try {
+      fs.symlinkSync(repo, link, "dir");
+    } catch {
+      return; // no symlinks here (Windows without the privilege)
+    }
+    expect(gitEnv(link)?.GIT_CEILING_DIRECTORIES).toBe(path.join(top, "real"));
+    expect(gitEnv(path.join(link, "."))?.GIT_CEILING_DIRECTORIES).toBe(path.join(top, "real"));
+  });
+
+  it("a directory that is not a repository does not borrow an enclosing one", () => {
+    const h = new Hostile();
+    const inner = path.join(h.dir, "code");
+    expect(plainOut(inner, ["rev-parse", "--git-dir"]), "negative control: plain git did not walk up").not.toBe("");
+    const result = runGit(inner, "rev-parse", ["--git-dir"]);
+    expect(result.ok).toBe(false);
+    expect(result.stdout.toString("utf-8")).toBe("");
+  });
+
+  it("has no environment, and so no git, without a ceiling", () => {
+    // Missing: nothing to resolve. A file-system root: nothing above it.
+    expect(gitEnv(path.join(tempDir(), "missing"))).toBeUndefined();
+    expect(gitEnv(path.parse(process.cwd()).root)).toBeUndefined();
+    // Git splits the ceiling at ":" and ";", so a parent spelled with either
+    // would stop being one.
+    for (const name of ["a:b", "a;b"]) {
+      const root = path.join(tempDir(), name, "repo");
+      try {
+        fs.mkdirSync(root, { recursive: true });
+      } catch {
+        continue; // not a legal file name here (":" on Windows)
+      }
+      expect(gitEnv(root), name).toBeUndefined();
+      // Only the parent counts: the same name as the root itself is fine.
+      expect(gitEnv(path.dirname(root)), `${name} as the root`).toBeDefined();
+    }
+    const plain = path.join(tempDir(), "plain", "repo");
+    fs.mkdirSync(plain, { recursive: true });
+    expect(gitEnv(plain)).toBeDefined();
+  });
+
+  it("fails closed before starting git", () => {
+    // A root under "a;b" (legal on every platform) that is not a
+    // repository. Plain git walks up and answers from the enclosing one; the
+    // build tool must refuse before spawning, never fall back to an
+    // inherited environment (spawnSync's env: undefined).
+    const h = new Hostile();
+    const inner = path.join(h.dir, "a;b", "repo");
+    fs.mkdirSync(inner, { recursive: true });
+    expect(plainOut(inner, ["rev-parse", "--show-toplevel"]), "negative control").not.toBe("");
+    const refused = { ok: false, timedOut: false, stderr: "no git ceiling for this repository root" };
+    expect(runGit(inner, "rev-parse", ["--show-toplevel"])).toMatchObject(refused);
+    // diffCommits reports its first step's refusal as an unresolved side.
+    expect(diffCommits(inner, "base", "HEAD", ["--name-only"]))
+      .toMatchObject({ ok: false, timedOut: false, stderr: "unresolved revision" });
+    // A root that cannot be resolved is refused the same way.
+    expect(runGit(path.join(h.root, "missing"), "rev-parse", ["HEAD"])).toMatchObject(refused);
   });
 });
 
@@ -325,7 +555,117 @@ describe("which git", () => {
     const linked = path.join(root, "linked");
     fs.mkdirSync(linked);
     fs.symlinkSync(systemGit(), path.join(linked, "git"));
-    expect(resolveGit(path.join(root, "repo"), linked, 0)).toBe(systemGit());
+    const repo = path.join(root, "repo");
+    fs.mkdirSync(repo);
+    expect(resolveGit(repo, linked, 0)).toBe(systemGit());
+  });
+
+  /**
+   * A repository (with `.git`) and an executable file called git outside it,
+   * under real paths, so each case below is refused by the check it names
+   * and not by a path that fails to resolve. uid 0 turns off the unrelated
+   * "a path this user controls" rule, which would refuse all of /tmp.
+   */
+  function layout(): { root: string; repo: string; outside: string; git: string } {
+    const root = fs.realpathSync.native(tempDir());
+    const repo = path.join(root, "repo");
+    fs.mkdirSync(path.join(repo, ".git"), { recursive: true });
+    const outside = path.join(root, "opt");
+    return { root, repo, outside, git: fakeGit(outside) };
+  }
+
+  function fakeGit(dir: string): string {
+    fs.mkdirSync(dir, { recursive: true });
+    const git = path.join(dir, "git");
+    fs.writeFileSync(git, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    return git;
+  }
+
+  posixOnly("refuses a git in the repository, or a symlink into it", () => {
+    const { root, repo, outside, git } = layout();
+    const planted = fakeGit(path.join(repo, "tools"));
+    const linked = path.join(root, "linked");
+    fs.mkdirSync(linked);
+    fs.symlinkSync(planted, path.join(linked, "git"));
+    expect(resolveGit(repo, path.join(repo, "tools"), 0)).toBeUndefined();
+    expect(resolveGit(repo, linked, 0)).toBeUndefined();
+    expect(resolveGit(repo, outside, 0), "control").toBe(git);
+  });
+
+  posixOnly("refuses a chain that passes through the repository and ends outside it", () => {
+    // bin/git -> repo/tools/git -> opt/git: where it ends is fine, but the
+    // repository chose it.
+    const { root, repo, outside, git } = layout();
+    fs.mkdirSync(path.join(repo, "tools"));
+    fs.symlinkSync(git, path.join(repo, "tools", "git"));
+    const bin = path.join(root, "bin");
+    fs.mkdirSync(bin);
+    fs.symlinkSync(path.join(repo, "tools", "git"), path.join(bin, "git"));
+    expect(fs.realpathSync.native(path.join(bin, "git")), "the chain ends outside").toBe(git);
+    expect(resolveGit(repo, bin, 0)).toBeUndefined();
+    // A refused candidate does not hide a good one later on PATH.
+    expect(resolveGit(repo, [bin, outside].join(path.delimiter), 0)).toBe(git);
+  });
+
+  posixOnly("refuses a directory the repository redirects under an outside alias", () => {
+    // /x/link -> repo, PATH /x/link/out, repo/out -> opt.
+    const { root, repo, outside, git } = layout();
+    fs.symlinkSync(outside, path.join(repo, "out"));
+    fs.symlinkSync(repo, path.join(root, "link"));
+    fs.symlinkSync(path.join(root, "link"), path.join(root, "link2"));
+    for (const alias of ["link", "link2"]) {
+      expect(resolveGit(repo, path.join(root, alias, "out"), 0), alias).toBeUndefined();
+    }
+    // A relative symlink and a ".." are followed as the kernel follows them.
+    fs.symlinkSync("repo/out", path.join(root, "relative"));
+    expect(resolveGit(repo, path.join(root, "relative"), 0)).toBeUndefined();
+    expect(resolveGit(repo, `${root}/repo/out/../opt`, 0)).toBeUndefined();
+    expect(resolveGit(repo, `${root}/bin/../opt`, 0), "a missing name before ..").toBeUndefined();
+    fs.mkdirSync(path.join(root, "bin"));
+    expect(resolveGit(repo, `${root}/bin/../opt`, 0), "control").toBe(git);
+    // Given through the alias, the repository itself is still the root.
+    expect(resolveGit(path.join(root, "link"), path.join(repo, "out"), 0)).toBeUndefined();
+  });
+
+  it("refuses when the repository cannot be resolved", () => {
+    const root = fs.realpathSync.native(tempDir());
+    const tools = path.join(root, "tools");
+    fakeGit(tools);
+    fs.writeFileSync(path.join(tools, "git.exe"), "");
+    expect(resolveGit(path.join(root, "missing"), tools, 0)).toBeUndefined();
+    fs.mkdirSync(path.join(root, "missing"));
+    expect(resolveGit(path.join(root, "missing"), tools, 0), "control").toBeDefined();
+  });
+
+  posixOnly("compares whole components: repo-other is not inside repo", () => {
+    const { root, repo } = layout();
+    const sibling = fakeGit(path.join(root, "repo-other"));
+    expect(resolveGit(repo, path.dirname(sibling), 0)).toBe(sibling);
+  });
+
+  it("knows the root by identity, and counts an unreadable path as inside", () => {
+    const root = fs.realpathSync.native(tempDir());
+    const repo = path.join(root, "repo");
+    fs.mkdirSync(path.join(repo, "tools"), { recursive: true });
+    fs.mkdirSync(path.join(root, "repo-other"));
+    expect(sharesDirWith(path.join(repo, "tools"), repo)).toBe(true);
+    expect(sharesDirWith(repo, repo)).toBe(true);
+    expect(sharesDirWith(path.join(root, "repo-other"), repo)).toBe(false);
+    expect(sharesDirWith(path.join(root, "missing"), repo)).toBe(true);
+    expect(sharesDirWith(repo, path.join(root, "missing"))).toBe(true);
+  });
+
+  posixOnly("walks hop by hop and refuses what it cannot follow", () => {
+    const root = fs.realpathSync.native(tempDir());
+    const outside = () => false;
+    expect(walksOutside(path.join(root, "missing", "git"), outside)).toBe(false);
+    fs.symlinkSync("loop", path.join(root, "loop"));
+    expect(walksOutside(path.join(root, "loop"), outside)).toBe(false);
+    const git = fakeGit(path.join(root, "a"));
+    fs.symlinkSync("./a/../a/git", path.join(root, "hop"));
+    expect(walksOutside(path.join(root, "hop"), outside)).toBe(true);
+    // The file reached is checked too, not only the directories.
+    expect(walksOutside(git, (at) => at === git)).toBe(false);
   });
 
   (process.platform === "win32" ? it : it.skip)("looks for git.exe on Windows", () => {
@@ -333,6 +673,7 @@ describe("which git", () => {
     const tools = path.join(root, "tools");
     fs.mkdirSync(tools);
     fs.writeFileSync(path.join(tools, "git"), "");
+    fs.mkdirSync(path.join(root, "repo"));
     expect(resolveGit(path.join(root, "repo"), tools)).toBeUndefined();
     fs.writeFileSync(path.join(tools, "git.exe"), "");
     // Production answers the native (long-name) spelling, so compare against it
@@ -1404,6 +1745,47 @@ function restore(key: string, value: string | undefined): void {
   else process.env[key] = value;
 }
 
+/**
+ * Run `body` with `vars` set in this process's environment (undefined
+ * removes one), then put every one back. The redirect tests set what a
+ * hostile caller would, and must not leak it into the next test.
+ */
+function withEnv<T>(vars: Record<string, string | undefined>, body: () => T): T {
+  const saved = Object.keys(vars).map((key) => [key, process.env[key]] as const);
+  for (const [key, value] of Object.entries(vars)) restore(key, value);
+  try {
+    return body();
+  } finally {
+    for (const [key, value] of saved) restore(key, value);
+  }
+}
+
+/** gitEnv(root), which these tests expect to exist. */
+function builtEnv(root: string): Record<string, string> {
+  const env = gitEnv(root);
+  if (env === undefined) throw new Error(`no git environment for ${root}`);
+  return env;
+}
+
+/**
+ * Start git exactly as capture() does (the git resolveGit trusts, the
+ * environment gitEnv builds, standard input closed) but with `args` given
+ * whole, plus `extraEnv`. The layer tests drop one piece of the hardening
+ * at a time to show each piece holds by itself, so everything else must be
+ * what the build tool really uses.
+ */
+function hardenedSpawn(
+  cwd: string,
+  args: readonly string[],
+  extraEnv: NodeJS.ProcessEnv = {},
+): SpawnSyncReturns<string> {
+  const git = resolveGit(cwd, process.env.PATH ?? "");
+  if (git === undefined) throw new Error("no trusted git on PATH");
+  return spawnSync(git, [...args], {
+    cwd, env: { ...builtEnv(cwd), ...extraEnv }, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"],
+  });
+}
+
 function listFiles(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
     entry.isDirectory() ? listFiles(path.join(dir, entry.name)) : [path.join(dir, entry.name)],
@@ -1458,9 +1840,7 @@ function forgeCommitGraphTree(h: Hostile, oldTree: string, newTree: string): voi
 
 /** One hardening layer by itself: the hardened environment plus `extraEnv`. */
 function layerOutput(h: Hostile, args: string[], extraEnv: NodeJS.ProcessEnv = {}): string {
-  const result = spawnSync("git", args, {
-    cwd: h.dir, env: { ...gitEnv(), ...extraEnv }, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"],
-  });
+  const result = hardenedSpawn(h.dir, args, extraEnv);
   expect(result.status, result.stderr).toBe(0);
   return result.stdout;
 }
@@ -1496,9 +1876,7 @@ describe("planted programs", () => {
     expect(h.tripped(), "negative control: core.fsmonitor did not fire").toBe(true);
     // runGit refuses a working-tree diff outright, so check the -c layer by
     // itself with the same arguments and environment.
-    const layer = spawnSync("git", gitArgs("diff", "--name-only"), {
-      cwd: h.dir, env: gitEnv(), stdio: ["ignore", "pipe", "pipe"],
-    });
+    const layer = hardenedSpawn(h.dir, gitArgs("diff", "--name-only"));
     expect(layer.status).toBe(0);
     expect(h.tripped(), "the hardened arguments ran core.fsmonitor").toBe(false);
     expect(getChangedFiles(h.dir, "base")).toEqual([
@@ -1570,11 +1948,8 @@ describe("no fetch", () => {
   posixOnly("each fetch layer holds on its own", () => {
     const h = new Hostile();
     const tree = partialCloneWithTrappedUploadPack(h);
-    const diff = (overrides: Record<string, string>): [ReturnType<typeof spawnSync>, boolean] => {
-      const result = spawnSync("git", gitArgs("diff", "--name-only", "base", "HEAD", "--"), {
-        cwd: h.dir, env: { ...gitEnv(), ...overrides }, encoding: "utf-8",
-        stdio: ["ignore", "pipe", "pipe"],
-      });
+    const diff = (overrides: Record<string, string>): [SpawnSyncReturns<string>, boolean] => {
+      const result = hardenedSpawn(h.dir, gitArgs("diff", "--name-only", "base", "HEAD", "--"), overrides);
       return [result, h.tripped()];
     };
     // Control: with both layers off, the rest of the hardening does not stop
@@ -1681,9 +2056,18 @@ describe("submodules", () => {
     const withoutOption = full.filter((arg) => arg !== "--submodule=short");
     for (const [label, args] of [["-c diff.submodule=short", withoutConfig], ["--submodule=short", withoutOption]] as const) {
       expect(args.length, label).toBeLessThan(full.length);
-      spawnSync("git", args, { cwd: h.dir, env: gitEnv(), stdio: ["ignore", "pipe", "pipe"] });
+      const result = hardenedSpawn(h.dir, args);
+      // A git that failed to start would also leave the trap unfired.
+      expect(result.status, `without ${label}`).toBe(0);
       expect(h.tripped(), `without ${label}`).toBe(false);
     }
+    // Control: with both layers dropped, the same spawn (same resolved git,
+    // same built environment) does start the child diff, so the checks
+    // above test the layers and not a git that could not run.
+    const withoutBoth = withoutConfig.filter((arg) => arg !== "--submodule=short");
+    expect(withoutBoth.length).toBe(full.length - 3);
+    expect(hardenedSpawn(h.dir, withoutBoth).status).toBe(0);
+    expect(h.tripped(), "negative control: no layer, yet the child diff did not run").toBe(true);
   });
 });
 
@@ -1828,9 +2212,7 @@ describe("fail closed", () => {
     // Each of the two layers keeps the answer whole by itself.
     for (const dropped of ["--work-tree=.", "--no-relative"]) {
       const args = gitArgs("diff", "--name-only", "base", "HEAD", "--").filter((arg) => arg !== dropped);
-      const result = spawnSync("git", args, {
-        cwd: h.dir, env: gitEnv(), encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"],
-      });
+      const result = hardenedSpawn(h.dir, args);
       expect(result.status, `without ${dropped}`).toBe(0);
       expect(result.stdout, `without ${dropped}`).toBe(`${CI}\n`);
     }

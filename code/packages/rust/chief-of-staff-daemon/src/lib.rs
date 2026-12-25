@@ -4,6 +4,9 @@
 #![deny(missing_docs)]
 
 mod agent_tools;
+mod reconcile_log;
+
+pub use reconcile_log::LineReconcileObserver;
 
 use actor::{ActorError, ActorSystem};
 use chief_of_staff_broker_launcher::{
@@ -32,7 +35,11 @@ use chief_of_staff_daemon_policy::{
     production_wiring_authorizer, LocalAuthError, LocalBearerAuthorizer, ProductionPolicyError,
 };
 use chief_of_staff_daemon_runtime::{ChiefDaemonRuntime, DaemonRuntimeError, ReconcileSchedule};
-use chief_of_staff_daemon_secret_file::{read_owner_only_secret, SecretFileError};
+#[cfg(unix)]
+use chief_of_staff_daemon_secret_file::open_public_material;
+use chief_of_staff_daemon_secret_file::{
+    check_owner_only_directory, read_owner_only_secret, SecretFileError,
+};
 use chief_of_staff_host_control_protocol::{
     DataPlaneFailure, ModelToolCall, ModelToolDefinition, ModelToolResult,
 };
@@ -42,7 +49,9 @@ use chief_of_staff_host_data_plane::{
     ModelToolDispatcher, UnavailableHostDataPlaneService,
 };
 use chief_of_staff_host_runtime::PackageKeyring;
-use chief_of_staff_net_fetch::{Fetcher, NetFetch, Resolver, Transport};
+use chief_of_staff_net_fetch::{
+    Fetcher, MonotonicClock as FetchMonotonicClock, NetFetch, Resolver, Transport,
+};
 use chief_of_staff_orchestrator_core::OrchestratorCore;
 use chief_of_staff_pipeline_bindings::PipelineId;
 use chief_of_staff_process_supervisor::{
@@ -51,13 +60,14 @@ use chief_of_staff_process_supervisor::{
 };
 use chief_of_staff_service_reconciler::{ConfigError as ReconcileConfigError, ReconcileConfig};
 use chief_of_staff_smart_home_tools::{
-    smart_home_tool_definition, SmartHomeToolBridge, SMART_HOME_COMMAND_TOOL_ID,
-    SMART_HOME_COMPLETE_PAIRING_TOOL_ID, SMART_HOME_DESCRIBE_CAPABILITIES_TOOL_ID,
-    SMART_HOME_DISCOVER_TOOL_ID, SMART_HOME_GET_HEALTH_TOOL_ID, SMART_HOME_GET_STATE_TOOL_ID,
-    SMART_HOME_LIST_BRIDGES_TOOL_ID, SMART_HOME_LIST_DEVICES_TOOL_ID,
-    SMART_HOME_OBSERVE_SUPERVISION_TOOL_ID, SMART_HOME_PAIR_BRIDGE_TOOL_ID,
+    smart_home_tool_definition, DenyAllToolApprovals, SmartHomeToolBridge,
+    SMART_HOME_COMMAND_TOOL_ID, SMART_HOME_COMPLETE_PAIRING_TOOL_ID,
+    SMART_HOME_DESCRIBE_CAPABILITIES_TOOL_ID, SMART_HOME_DISCOVER_TOOL_ID,
+    SMART_HOME_GET_HEALTH_TOOL_ID, SMART_HOME_GET_STATE_TOOL_ID, SMART_HOME_LIST_BRIDGES_TOOL_ID,
+    SMART_HOME_LIST_DEVICES_TOOL_ID, SMART_HOME_OBSERVE_SUPERVISION_TOOL_ID,
+    SMART_HOME_PAIR_BRIDGE_TOOL_ID,
 };
-use chief_of_staff_tool_api::{RequestedBy, ToolInvocationRequest};
+use chief_of_staff_tool_api::{RequestedBy, ToolDefinition, ToolInvocationRequest};
 use chief_of_staff_vault_runtime::ChiefVaultRuntime;
 use chief_of_staff_vault_secret_store::{ChiefSecretStore, StoreError};
 use coding_adventures_json_serializer::serialize as serialize_json;
@@ -121,11 +131,14 @@ use smart_home_zoneminder_pairing_service::{
     OwnerOnlyZoneMinderCredentialInput, ZoneMinderPairingRequest,
     ZoneMinderPairingServiceActorState, ZoneMinderPairingServiceError,
 };
+use std::collections::BTreeSet;
 use std::convert::Infallible;
 use std::env;
 use std::ffi::OsString;
 use std::fmt::{self, Display, Formatter};
-use std::fs::{self, File, Metadata};
+#[cfg(not(unix))]
+use std::fs::Metadata;
+use std::fs::{self, File};
 use std::io::Read;
 use std::net::SocketAddr;
 use std::path::{Component, Path, PathBuf};
@@ -192,6 +205,9 @@ pub enum ChiefDaemonError {
     ConfigFileNotRegular,
     /// The config path stopped naming the opened file during validation.
     ConfigFileChanged,
+    /// The config file, or a directory on the way to it, could be changed by
+    /// another user: a foreign owner, or group or other write access.
+    ConfigFileInsecure,
     /// The config file exceeded the parser's documented bound.
     ConfigFileTooLarge,
     /// The config file was not valid UTF-8.
@@ -314,6 +330,10 @@ pub enum ChiefDaemonError {
     SmartHomeSynologyPairingWorkerPanicked,
     /// The configured Chief vault KEK file could not be loaded safely.
     ChiefVaultSecret(SecretFileError),
+    /// The directory holding a vault KEK (the Chief vault's or a pairing
+    /// vault's) is not private to this user, so someone else could replace
+    /// the KEK or its freshness anchor.
+    ChiefVaultKekDirectory(SecretFileError),
     /// The Chief vault could not initialize or unseal.
     ChiefVault(SealedStoreError),
     /// A sealed secret record could not be loaded into the vault runtime
@@ -391,6 +411,9 @@ impl Display for ChiefDaemonError {
             Self::ConfigFileUnavailable => "chief daemon: config file unavailable",
             Self::ConfigFileNotRegular => "chief daemon: config path is not a regular file",
             Self::ConfigFileChanged => "chief daemon: config path changed during validation",
+            Self::ConfigFileInsecure => {
+                "chief daemon: config file or its directory is not protected from other users"
+            }
             Self::ConfigFileTooLarge => "chief daemon: config file exceeds size limit",
             Self::ConfigFileEncoding => "chief daemon: config file is not UTF-8",
             Self::Config(_) => "chief daemon: config validation failed",
@@ -506,6 +529,9 @@ impl Display for ChiefDaemonError {
                 "chief daemon: Synology pairing worker panicked"
             }
             Self::ChiefVaultSecret(_) => "chief daemon: vault KEK file failed",
+            Self::ChiefVaultKekDirectory(_) => {
+                "chief daemon: the directory holding the vault KEK must be mode 0700, owned by the daemon's user, with no symlinks on its path"
+            }
             Self::ChiefVault(_) => "chief daemon: vault failed to open",
             Self::ChiefVaultLoad(_) => "chief daemon: vault secrets failed to load",
             Self::ChiefVaultAnchor(_) => "chief daemon: vault freshness anchor failed",
@@ -556,6 +582,7 @@ impl std::error::Error for ChiefDaemonError {
         match self {
             Self::Config(error) => Some(error),
             Self::ChiefVaultSecret(error) => Some(error),
+            Self::ChiefVaultKekDirectory(error) => Some(error),
             Self::ChiefVault(error) => Some(error),
             Self::ChiefVaultLoad(error) => Some(error),
             Self::ChiefVaultAnchor(error) => Some(error),
@@ -583,6 +610,10 @@ impl std::error::Error for ChiefDaemonError {
 /// manifest. So when a pairing KEK and `[vault] kek_path` are both
 /// configured they must name the same key, or this fails with
 /// `SealedStoreError::InvalidKek` (D18U, "Shared storage root").
+///
+/// The directory holding the KEK must be owned by this user and closed to
+/// group and others (mode 0700), or this fails with
+/// [`ChiefDaemonError::ChiefVaultKekDirectory`].
 pub fn open_chief_vault(
     config: &ChiefConfig,
     home: &Path,
@@ -596,6 +627,9 @@ pub fn open_chief_vault(
         .storage_path()
         .resolve(home)
         .map_err(ChiefDaemonError::Config)?;
+    // Checked before the KEK is read. `open_anchored_vault` checks again for
+    // every opener; this one is early so nothing is done before refusing.
+    check_kek_directory(&kek_path)?;
     // Read the key before touching the store, so a bad KEK file leaves no
     // trace on disk.
     let kek = read_owner_only_secret(&kek_path, SMART_HOME_PAIRING_KEK_BYTES)
@@ -621,6 +655,22 @@ pub fn open_chief_vault(
     Ok(Some(vault))
 }
 
+/// Require the directory holding `kek_path` to be this user's alone.
+///
+/// It also holds the freshness anchor (VLT01 F11), which is trusted only
+/// because of where it is: whoever can write this directory can swap the KEK,
+/// or rename the anchor away so an empty one is created. The KEK reader
+/// checks the file, not the directory around it. Directories further up are
+/// not checked; they must not be writable by others either.
+fn check_kek_directory(kek_path: &Path) -> Result<(), ChiefDaemonError> {
+    let directory = kek_path
+        .parent()
+        .ok_or(ChiefDaemonError::ChiefVaultKekDirectory(
+            SecretFileError::InvalidPath,
+        ))?;
+    check_owner_only_directory(directory).map_err(ChiefDaemonError::ChiefVaultKekDirectory)
+}
+
 /// Open the sealed store in `vault_dir` under its freshness anchor (VLT01 F11).
 ///
 /// Every vault the daemon opens comes through here: the Chief vault and the
@@ -629,9 +679,9 @@ pub fn open_chief_vault(
 /// pairing namespaces open to F10 (an old index restored together with the
 /// old record it pins) even though the Chief namespaces were anchored.
 ///
-/// The anchor lives next to the KEK, in `<kek_path>.freshness/`. That is
-/// the directory whose owner-only-ness the KEK check already relies on, and
-/// it is outside the storage directory it protects. An index older than the
+/// The anchor lives next to the KEK, in `<kek_path>.freshness/`. The KEK's
+/// directory must be owner-only, which is checked here so that no opener can
+/// skip it, and it is outside the storage directory it protects. An index older than the
 /// anchor, or a missing index the anchor remembers, is then `Tamper` even
 /// across restarts.
 ///
@@ -653,6 +703,8 @@ fn open_anchored_vault(vault_dir: &Path, kek_path: &Path) -> Result<SealedStore,
     if anchor_dir.starts_with(vault_dir) || vault_dir.starts_with(&anchor_dir) {
         return Err(ChiefDaemonError::ChiefVaultAnchorInsideStorage);
     }
+    // Before the store or the anchor is created.
+    check_kek_directory(kek_path)?;
     let backend: Arc<dyn StorageBackend> = Arc::new(FsStorageBackend::new(vault_dir));
     backend.initialize().map_err(ChiefDaemonError::Storage)?;
     // The spellings can differ while the places are the same: a symlinked
@@ -741,6 +793,22 @@ struct AgentToolInputs {
     fetcher: Arc<dyn Fetcher>,
 }
 
+/// The daemon's monotonic process clock, as `net.fetch` reads it (D18V V-R5).
+///
+/// `net.fetch` ships no clock of its own. Reading time is this binary's
+/// authority (`time:read`), and this adapter is how it is lent to the fetch.
+struct FetchClock(Arc<dyn MonotonicClock>);
+
+impl FetchMonotonicClock for FetchClock {
+    fn now(&self) -> std::time::Duration {
+        std::time::Duration::from_nanos(self.0.now_ns())
+    }
+}
+
+fn fetch_clock(clock: Arc<dyn MonotonicClock>) -> Arc<dyn FetchMonotonicClock> {
+    Arc::new(FetchClock(clock))
+}
+
 /// Where the composition gets its [`AgentToolInputs`].
 enum AgentToolSource {
     /// [`run`] already loaded them at startup (D18V V-D1).
@@ -816,10 +884,45 @@ where
 }
 
 /// Load one bounded, stable, regular config file and apply the strict schema.
+///
+/// The config names the trusted package keys and the executables the daemon
+/// runs, so on Unix only this user or root may be able to change it, or any
+/// directory above it. It may be world-readable. This is the
+/// `open_public_material` policy of `chief-of-staff-daemon-secret-file`. On
+/// Windows the ACL is not yet inspected.
 pub fn load_config_file(path: &Path) -> Result<ChiefConfig, ChiefDaemonError> {
     if !is_safe_absolute(path) {
         return Err(ChiefDaemonError::InvalidInvocation);
     }
+    let file = open_config_file(path)?;
+    let mut bytes = Vec::with_capacity(MAX_CONFIG_BYTES + 1);
+    file.take((MAX_CONFIG_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|_| ChiefDaemonError::ConfigFileUnavailable)?;
+    if bytes.len() > MAX_CONFIG_BYTES {
+        return Err(ChiefDaemonError::ConfigFileTooLarge);
+    }
+    let source = std::str::from_utf8(&bytes).map_err(|_| ChiefDaemonError::ConfigFileEncoding)?;
+    parse_config(source).map_err(ChiefDaemonError::Config)
+}
+
+/// Owner, mode and every ancestor are checked on the descriptor returned, so
+/// what was judged is what gets read.
+#[cfg(unix)]
+fn open_config_file(path: &Path) -> Result<File, ChiefDaemonError> {
+    open_public_material(path).map_err(|error| match error {
+        SecretFileError::InsecureOwner | SecretFileError::InsecurePermissions => {
+            ChiefDaemonError::ConfigFileInsecure
+        }
+        SecretFileError::UnsafeFileType => ChiefDaemonError::ConfigFileNotRegular,
+        _ => ChiefDaemonError::ConfigFileUnavailable,
+    })
+}
+
+/// Without the Unix policy: refuse links and non-files, and check that the
+/// path still names the file that was opened.
+#[cfg(not(unix))]
+fn open_config_file(path: &Path) -> Result<File, ChiefDaemonError> {
     let before = fs::symlink_metadata(path).map_err(|_| ChiefDaemonError::ConfigFileUnavailable)?;
     if !before.file_type().is_file() {
         return Err(ChiefDaemonError::ConfigFileNotRegular);
@@ -835,18 +938,10 @@ pub fn load_config_file(path: &Path) -> Result<ChiefConfig, ChiefDaemonError> {
     if !same_file(&before, &opened) || !same_file(&after, &opened) {
         return Err(ChiefDaemonError::ConfigFileChanged);
     }
-    let mut bytes = Vec::with_capacity(MAX_CONFIG_BYTES + 1);
-    file.take((MAX_CONFIG_BYTES + 1) as u64)
-        .read_to_end(&mut bytes)
-        .map_err(|_| ChiefDaemonError::ConfigFileUnavailable)?;
-    if bytes.len() > MAX_CONFIG_BYTES {
-        return Err(ChiefDaemonError::ConfigFileTooLarge);
-    }
-    let source = std::str::from_utf8(&bytes).map_err(|_| ChiefDaemonError::ConfigFileEncoding)?;
-    parse_config(source).map_err(ChiefDaemonError::Config)
+    Ok(file)
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(unix, windows)))]
 fn open_readonly(path: &Path) -> Result<File, ChiefDaemonError> {
     File::open(path).map_err(|_| ChiefDaemonError::ConfigFileUnavailable)
 }
@@ -892,11 +987,13 @@ pub fn run(config: ChiefConfig, home: &Path) -> Result<(), ChiefDaemonError> {
 
     let keyring =
         Arc::new(load_package_keyring(config.keyring(), home).map_err(ChiefDaemonError::Keyring)?);
+    // One process clock: restart windows and `net.fetch` deadlines read it.
+    let clock: Arc<dyn MonotonicClock> = Arc::new(SystemMonotonicClock::new());
     // V-D1: before anything serves. A vault that fails to load stops startup.
     let agent_tools = AgentToolInputs {
         keyring: Arc::clone(&keyring),
         vault: load_chief_vault_runtime(&config, home)?,
-        fetcher: Arc::new(NetFetch::production()),
+        fetcher: Arc::new(NetFetch::production(fetch_clock(Arc::clone(&clock)))),
     };
     let credential =
         load_or_create_credential(&credential_path).map_err(ChiefDaemonError::Credential)?;
@@ -948,7 +1045,6 @@ pub fn run(config: ChiefConfig, home: &Path) -> Result<(), ChiefDaemonError> {
     })
     .map_err(ChiefDaemonError::Reconciliation)?;
     let schedule = ReconcileSchedule::new(interval).map_err(ChiefDaemonError::Runtime)?;
-    let clock: Arc<dyn MonotonicClock> = Arc::new(SystemMonotonicClock::new());
     let launch_bindings = Arc::new(DurableHostLaunchBindings::new(Arc::clone(&backend)));
     let needs_smart_home_controller = config.smart_home().is_some()
         || !config.data_plane().ollama_models().is_empty()
@@ -1274,7 +1370,8 @@ pub fn compose_host_data_plane(
     home: &Path,
     backend: Arc<dyn StorageBackend>,
 ) -> Result<Arc<dyn HostDataPlaneDispatcher>, ChiefDaemonError> {
-    compose_host_data_plane_with_fetcher(config, home, backend, NetFetch::production())
+    let clock = fetch_clock(Arc::new(SystemMonotonicClock::new()));
+    compose_host_data_plane_with_fetcher(config, home, backend, NetFetch::production(clock))
 }
 
 /// [`compose_host_data_plane`] with the `net.fetch` resolver and transport
@@ -1367,7 +1464,9 @@ fn compose_data_plane_service(
         home,
         controller,
         Arc::new(SystemUnixTimeClock),
-        AgentToolSource::FromConfig(Arc::new(NetFetch::production())),
+        AgentToolSource::FromConfig(Arc::new(NetFetch::production(fetch_clock(Arc::new(
+            SystemMonotonicClock::new(),
+        ))))),
     )
 }
 
@@ -1400,10 +1499,7 @@ fn compose_data_plane_service_with_controller(
         )));
     }
     let agent_tools = agent_tools.resolve(config, home)?;
-    let bridge = SmartHomeToolBridge::new(
-        controller,
-        SmartHomeAgentId::trusted("chief-daemon-model-tools"),
-    );
+    let bridge = production_smart_home_bridge(controller);
     // Smart home is now ONE source behind a composite, not the tool surface.
     // The service takes a single `ModelToolDispatcher`, which is what made it
     // the whole surface: there was no way to add a second source without
@@ -1411,14 +1507,14 @@ fn compose_data_plane_service_with_controller(
     // today and makes adding the second an addition rather than a rewrite.
     //
     // The second source is `net.fetch` and `vault.request_lease` (D18V
-    // V-D2). Unlike smart home it offers each host a different surface,
-    // computed from that host's own signed manifest.
+    // V-D2). Both sources offer each host only what that host's own signed
+    // manifest admits, read through the same keyring.
     let model_tools: Vec<Arc<dyn ModelToolDispatcher>> = vec![
-        Arc::new(D18dSmartHomeModelTools {
+        Arc::new(D18dSmartHomeModelTools::new(
             bridge,
-            clock: Arc::clone(&unix_clock),
-            offered: OnceLock::new(),
-        }),
+            Arc::clone(&unix_clock),
+            Arc::clone(&agent_tools.keyring),
+        )),
         Arc::new(agent_tools::AgentModelTools::new(
             agent_tools.keyring,
             agent_tools.vault,
@@ -3179,22 +3275,102 @@ fn provision_smart_home_http_grant<B: StorageBackend>(
     Ok(())
 }
 
+/// The model-facing smart-home bridge as the daemon assembles it.
+///
+/// Tools declared `Tier2` or above (`pair_bridge`, `complete_pairing`) need a
+/// human approval grant. The daemon has no synchronous approval surface to
+/// hand the bridge: the notification, biometric and hardware-key approval
+/// crates verify an out-of-band answer to a challenge, and nothing here can
+/// wait on one inside a model-tool call. So the provider wired is explicit
+/// deny-all, and those tools fail with `ToolApprovalRequired` until a real
+/// provider replaces it at this boundary.
+fn production_smart_home_bridge<B: StorageBackend + 'static>(
+    controller: SmartHomeControllerRuntime<B>,
+) -> SmartHomeToolBridge<B> {
+    SmartHomeToolBridge::new(
+        controller,
+        SmartHomeAgentId::trusted("chief-daemon-model-tools"),
+    )
+    .with_approval_provider(Arc::new(DenyAllToolApprovals))
+}
+
+/// The smart-home model-tool source.
+///
+/// Running a tool here needs **both** of two independent authorities:
+///
+/// ```text
+///   signed manifest (the agent asked)  ──┐
+///                                        ├─ AND ─▶ tier approval ─▶ run
+///   operator grant (the owner allowed) ──┘
+/// ```
+///
+/// A grant alone used to be enough, and grants are keyed by host *name*, so a
+/// grant meant for one agent reached any package later registered under that
+/// name (#22148). The manifest is checked first, both when tools are listed
+/// and when one is executed: listing keeps an undeclared tool out of the
+/// model's view, and the execute check holds even for a caller that never
+/// listed, or that invents a tool name.
 struct D18dSmartHomeModelTools<B> {
     bridge: SmartHomeToolBridge<B>,
     clock: Arc<dyn UnixTimeClock>,
-    /// Memoized offered set.
+    manifests: agent_tools::ManifestAdmission,
+    /// The production definitions, built once.
     ///
-    /// `definitions` ignores the binding, and every call rebuilt the whole
-    /// 322-entry smart-home catalog once per production tool id --
-    /// `smart_home_tool_definition` builds the catalog and linear-scans it --
-    /// so one call constructed roughly 3,220 definitions plus ten JSON round
-    /// trips. Measured at 17ms.
-    ///
-    /// `ListModelTools` and `CompleteWithTools` already paid that. Routing a
-    /// composite by tool name made `ExecuteTool` pay it too, on a path whose
-    /// rate a child controls and where the previous gate was a ten-element
-    /// `&str` scan. Computed once instead.
-    offered: OnceLock<Vec<ModelToolDefinition>>,
+    /// `smart_home_tool_definition` builds the whole 322-entry catalog and
+    /// linear-scans it, so doing that per tool per call cost about 17ms on
+    /// `ListModelTools`, and on `ExecuteTool`, a path whose rate a child
+    /// controls. Which of these a host sees is decided per host, from the
+    /// manifest; only the constants are memoized here.
+    catalog: OnceLock<Vec<(ToolDefinition, ModelToolDefinition)>>,
+}
+
+impl<B> D18dSmartHomeModelTools<B> {
+    fn new(
+        bridge: SmartHomeToolBridge<B>,
+        clock: Arc<dyn UnixTimeClock>,
+        keyring: Arc<PackageKeyring>,
+    ) -> Self {
+        Self {
+            bridge,
+            clock,
+            manifests: agent_tools::ManifestAdmission::new(keyring),
+            catalog: OnceLock::new(),
+        }
+    }
+
+    fn catalog(&self) -> Result<&[(ToolDefinition, ModelToolDefinition)], DataPlaneFailure> {
+        if let Some(catalog) = self.catalog.get() {
+            return Ok(catalog);
+        }
+        let catalog = PRODUCTION_SMART_HOME_MODEL_TOOLS
+            .iter()
+            .map(|tool_id| {
+                let definition =
+                    smart_home_tool_definition(tool_id).ok_or(DataPlaneFailure::Internal)?;
+                let input_schema_json = serialize_json(&definition.input_json_schema())
+                    .map_err(|_| DataPlaneFailure::Internal)?;
+                let offered = ModelToolDefinition {
+                    name: definition.tool_id.clone(),
+                    description: definition.description.clone(),
+                    input_schema: serde_json::from_str(&input_schema_json)
+                        .map_err(|_| DataPlaneFailure::Internal)?,
+                };
+                Ok((definition, offered))
+            })
+            .collect::<Result<Vec<_>, DataPlaneFailure>>()?;
+        // A racing thread may win the init; both computed the same set from
+        // constants, so either is correct.
+        Ok(self.catalog.get_or_init(|| catalog))
+    }
+
+    /// The tools this host's signed manifest admits.
+    fn admitted(
+        &self,
+        binding: &chief_of_staff_pipeline_bindings::HostPipelineBinding,
+    ) -> Result<Arc<BTreeSet<String>>, DataPlaneFailure> {
+        let candidates = self.catalog()?.iter().map(|(definition, _)| definition);
+        self.manifests.admitted(binding, candidates)
+    }
 }
 
 trait UnixTimeClock: Send + Sync {
@@ -3296,29 +3472,15 @@ fn production_smart_home_tool(tool_id: &str) -> Option<SmartHomeTool> {
 impl<B: StorageBackend + 'static> ModelToolDispatcher for D18dSmartHomeModelTools<B> {
     fn definitions(
         &self,
-        _binding: &chief_of_staff_pipeline_bindings::HostPipelineBinding,
+        binding: &chief_of_staff_pipeline_bindings::HostPipelineBinding,
     ) -> Result<Vec<ModelToolDefinition>, DataPlaneFailure> {
-        if let Some(offered) = self.offered.get() {
-            return Ok(offered.clone());
-        }
-        let offered = PRODUCTION_SMART_HOME_MODEL_TOOLS
+        let admitted = self.admitted(binding)?;
+        Ok(self
+            .catalog()?
             .iter()
-            .map(|tool_id| {
-                let definition =
-                    smart_home_tool_definition(tool_id).ok_or(DataPlaneFailure::Internal)?;
-                let input_schema_json = serialize_json(&definition.input_json_schema())
-                    .map_err(|_| DataPlaneFailure::Internal)?;
-                Ok(ModelToolDefinition {
-                    name: definition.tool_id,
-                    description: definition.description,
-                    input_schema: serde_json::from_str(&input_schema_json)
-                        .map_err(|_| DataPlaneFailure::Internal)?,
-                })
-            })
-            .collect::<Result<Vec<_>, DataPlaneFailure>>()?;
-        // A racing thread may win the init; both computed the same set from
-        // constants, so either is correct.
-        Ok(self.offered.get_or_init(|| offered).clone())
+            .filter(|(definition, _)| admitted.contains(&definition.tool_id))
+            .map(|(_, offered)| offered.clone())
+            .collect())
     }
 
     fn execute(
@@ -3326,7 +3488,11 @@ impl<B: StorageBackend + 'static> ModelToolDispatcher for D18dSmartHomeModelTool
         binding: &chief_of_staff_pipeline_bindings::HostPipelineBinding,
         call: &ModelToolCall,
     ) -> Result<ModelToolResult, DataPlaneFailure> {
-        if !PRODUCTION_SMART_HOME_MODEL_TOOLS.contains(&call.name.as_str()) {
+        // Checked again here, not inferred from what was listed, and before
+        // the clock, the grant lookup, the approval and the tool itself. The
+        // admitted set holds production tool ids only, so this one test also
+        // refuses every other name.
+        if !self.admitted(binding)?.contains(&call.name) {
             return Err(DataPlaneFailure::Unauthorized);
         }
         let arguments_json =
@@ -3417,6 +3583,8 @@ where
         WebSocketServerOptions::default(),
         Arc::clone(&api),
         schedule,
+        // The one place the reconcile sink is chosen.
+        Arc::new(LineReconcileObserver::new(std::io::stderr())),
     )
     .map_err(ChiefDaemonError::Runtime)?;
     let (
@@ -3806,12 +3974,6 @@ fn is_safe_absolute(path: &Path) -> bool {
         && !path
             .components()
             .any(|component| matches!(component, Component::CurDir | Component::ParentDir))
-}
-
-#[cfg(unix)]
-fn same_file(left: &Metadata, right: &Metadata) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    left.dev() == right.dev() && left.ino() == right.ino()
 }
 
 #[cfg(windows)]

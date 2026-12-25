@@ -1,0 +1,1 @@
+- Deterministic in-memory tool registry with duplicate detection and call validation.

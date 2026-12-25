@@ -7,6 +7,9 @@ on:
       - '.github/workflows/kiln-declared-package.yml'
       - 'code/programs/go/kiln/**'
       - 'code/packages/go/action-key/**'
+      - 'code/packages/go/kiln-plugin/**'
+      - 'code/kiln/plugins/**'
+      - 'code/packages/go/diagnostics/**'
       - 'code/packages/go/bitset/**'
       - 'code/packages/go/grammar-tools/**'
       - 'code/packages/go/lexer/**'
@@ -21,6 +24,7 @@ on:
       - 'code/scripts/tests/test_kiln_compiler_contract.py'
       - 'code/scripts/tests/test_kiln_go_contract_probe.py'
       - 'code/scripts/tests/test_kiln_change_checkpoint.py'
+      - 'code/scripts/tests/test_kiln_action_replay.py'
       - 'code/specs/KILN07-changelog-package-pilot.md'
       - 'code/specs/CAS02-reusable-verified-object-store.md'
       - 'code/specs/KILN08-verified-output-cas.md'
@@ -59,6 +63,7 @@ jobs:
             .github
             code/programs/go/kiln
             code/packages/go
+            code/kiln/plugins
             code/packages/python/content_addressable_storage
             code/scripts
             code/specs
@@ -81,6 +86,8 @@ jobs:
           python3 -m unittest discover -s code/scripts/tests -p test_kiln_go_contract_probe.py -v
           test -f code/scripts/tests/test_kiln_change_checkpoint.py
           python3 -m unittest discover -s code/scripts/tests -p test_kiln_change_checkpoint.py -v
+          test -f code/scripts/tests/test_kiln_action_replay.py
+          python3 -m unittest discover -s code/scripts/tests -p test_kiln_action_replay.py -v
 
       - name: Check the fixed Go adapter
         working-directory: code/programs/go/kiln

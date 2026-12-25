@@ -1,0 +1,1 @@
+- Preserve separate durable and authoritative health evidence with precision-safe JSON encoding.

@@ -12,12 +12,14 @@
 %     ? rock_formation(igneous, $How)   % cooled_magma (igneous = cooled magma)
 %
 % A native `table` (ADJ-TABLES RS-5): each `row` lowers to a ground relation
-% `rock_formation(rock_type, forms_from)` carrying the NPS citation, so the
-% lookup above is the ordinary SLD binding query — the engine returns HOW the
-% rock forms WITH its source, on the CPU, with zero model calls. It abstains on
-% anything the page does not name as one of the three rock types: `magma` is the
-% molten material rock forms FROM, not a rock type, so a query for `magma`
-% honestly binds nothing rather than inventing a formation.
+% `rock_formation(rock_type, forms_from)` carrying the provenance that row
+% states in its own `{ … }` block, and the envelope's for whatever the row does
+% not state, so the lookup above is the ordinary SLD binding query — the engine
+% returns HOW the rock forms WITH its source, on the CPU, with zero model
+% calls. It abstains on anything the page does not name as one of the three
+% rock types: `magma` is the molten material rock forms FROM, not a rock type,
+% so a query for `magma` honestly binds nothing rather than inventing a
+% formation.
 %
 % The three rock families, as a truth table:
 %

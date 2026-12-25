@@ -396,8 +396,42 @@ jobs:
             CRATE=$(sed -n 's/^name = "\(.*\)"$/\1/p' "$PKG_DIR/Cargo.toml" | head -1)
             (cd "$PKG_DIR" && cargo tarpaulin --engine llvm -p "$CRATE" --out Lcov --output-dir "$RUNNER_TEMP/cov")
           else
-            (cd "$PKG_DIR" && npx --no-install vitest run --coverage --coverage.reporter=lcov \
-              --coverage.reportsDirectory="$RUNNER_TEMP/cov")
+            # A TypeScript package whose tests live outside it has them in the
+            # program named exactly <name>-test-cli (VER31 F2). Its BUILD runs
+            # them with a 95/95 line and branch gate and writes lcov.info; a
+            # failing line stops this step. Every other package uses vitest.
+            # PKG_DIR was validated by parse-tag; the path is built, never
+            # searched for, so no other program can stand in.
+            PKG_NAME="${PKG_DIR#code/packages/typescript/}"
+            PROGRAM_DIR="code/programs/typescript/${PKG_NAME}-test-cli"
+            if [ -d "$PROGRAM_DIR" ]; then
+              BUILD_FILE="$PROGRAM_DIR/BUILD"
+              if [ -f "$PROGRAM_DIR/BUILD_linux" ]; then BUILD_FILE="$PROGRAM_DIR/BUILD_linux"; fi
+              rm -f "$PROGRAM_DIR/lcov.info"
+              while IFS= read -r line || [ -n "$line" ]; do
+                case "$line" in ''|'#'*) continue ;; esac
+                echo "::group::$line"
+                (cd "$PROGRAM_DIR" && sh -c "$line" </dev/null)
+                echo "::endgroup::"
+              done < "$BUILD_FILE"
+              test -s "$PROGRAM_DIR/lcov.info"
+              # Node names sources relative to the program; the judge looks
+              # for code/packages/typescript/<name>/src/. Only records for
+              # this package's own src/ are handed over: a tests file, another
+              # package, or a path that climbs with ".." is dropped, and a
+              # report with nothing left stops the publish.
+              sed 's#^SF:\.\./\.\./\.\./packages/#SF:code/packages/#' \
+                "$PROGRAM_DIR/lcov.info" |
+                awk -v prefix="SF:code/packages/typescript/${PKG_NAME}/src/" '
+                  /^SF:/ { keep = (index($0, prefix) == 1 && index($0, "..") == 0) }
+                  keep { print }
+                  /^end_of_record/ { keep = 0 }
+                ' > "$RUNNER_TEMP/cov/lcov.info"
+              grep -q '^SF:' "$RUNNER_TEMP/cov/lcov.info"
+            else
+              (cd "$PKG_DIR" && npx --no-install vitest run --coverage --coverage.reporter=lcov \
+                --coverage.reportsDirectory="$RUNNER_TEMP/cov")
+            fi
           fi
           cp "$RUNNER_TEMP/cov/lcov.info" "$RUNNER_TEMP/raw/lcov.info"
 

@@ -1,9 +1,11 @@
 import { describe, expect, it } from "@coding-adventures/test-bootstrap";
-import { parseFragment } from "parse5";
 import {
   collectElementIdCounts,
   prepareInteractivity,
 } from "../src/interactivity.js";
+import { parseFragment } from "parse5";
+import { boundedTreeAdapter } from "../src/bounded-tree-adapter.js";
+import { HtmlNodeBudgetExceededError } from "../src/index.js";
 
 const ASSET_ID = "01952c0d-7e63-7000-8000-000000000090";
 const SCRIPT_SHA256 = "a".repeat(64);
@@ -70,35 +72,99 @@ describe("element ID collection", () => {
     expect([...collectElementIdCounts(html)]).toEqual([["deep", 1]]);
   });
 
-  it("matches unmodified parse5 across malformed and foreign-content scope changes", () => {
-    const cases = [
-      "</p><div id=after-malformed-p></div>",
-      "<p id=outer><button><p id=inner></button></p>",
-      "<template><p id=detached></template><main id=active>",
-      "<svg><title><p id=html-integration></p></title><g id=svg></g></svg>",
-      "<math><mtext><p id=math-integration></p></mtext><mi id=math></mi></math>",
-      '<p id=outer><math><annotation-xml encoding="text/html"></p><svg id=k></math><td id=g></annotation-xml></math><span id=tail>',
-      "<table><p id=fostered><tr><td id=cell></table>",
+  it("stops a formatting-element reconstruction bomb while parsing", () => {
+    // 37 KB that asks for about 4,000,000 elements (2,000 openers that are
+    // rebuilt in each of 2,000 paragraphs). The error class is thrown only from
+    // inside the parse, so it proves the tree was never completed.
+    const openers = Array.from({ length: 2_000 }, (_, i) => `<b id=${i}>`).join("");
+    const bomb = `<p>${openers}</p>${"<p>x</p>".repeat(2_000)}`;
+    const started = performance.now();
+    let caught: unknown;
+    try {
+      collectElementIdCounts(bomb);
+    } catch (error) {
+      caught = error;
+    }
+    const elapsed = performance.now() - started;
+    expect(caught instanceof HtmlNodeBudgetExceededError).toBe(true);
+    expect((caught as Error).message).toContain("1000000-node traversal budget");
+    // Stopping at 1,000,000 nodes takes under a second on its own, and up to
+    // about two with coverage on; the bound leaves room for loaded CI workers.
+    expect(elapsed < 5_000).toBe(true);
+  });
+
+  it("still parses a document just under the node budget", () => {
+    // The walk counts the fragment root too, so 999,999 elements is the most.
+    const atBudget = `${"<br>".repeat(999_998)}<br id=last>`;
+    expect([...collectElementIdCounts(atBudget)]).toEqual([["last", 1]]);
+    let caught: unknown;
+    try {
+      collectElementIdCounts("<br>".repeat(1_000_001));
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught instanceof HtmlNodeBudgetExceededError).toBe(true);
+  });
+
+  it("charges elements, clones, text and comments, but not merged text", () => {
+    // [markup, the exact number of nodes it creates]. A small budget keeps the
+    // boundary cheap; production passes 1,000,000.
+    const cases: ReadonlyArray<readonly [string, number]> = [
+      ["<br><br><br>", 3],
+      ["<br>x<br>y", 4],
+      ["<!--a--><!--b-->", 2],
+      ["<template><br></template>", 2],
+      ["a</x>b</x>c", 1], // ignored end tags: three text tokens, one node
+      ["<table>a<tr></tr></table>", 4], // text moved in front of the table
+      ["<table><br>a</x>b</table>", 3], // ...and merged there
+      ["<p><b>1</p><p>2", 6], // the unclosed <b> is rebuilt in the second <p>
+      ["<b><p>x</b>", 4], // the adoption agency clones <b> into the <p>
     ];
-    for (const html of cases) {
-      expect([...collectElementIdCounts(html)]).toEqual([...referenceElementIdCounts(html)]);
+    for (const [html, nodes] of cases) {
+      parseFragment(html, { treeAdapter: boundedTreeAdapter(nodes) });
+      let caught: unknown;
+      try {
+        parseFragment(html, { treeAdapter: boundedTreeAdapter(nodes - 1) });
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught instanceof HtmlNodeBudgetExceededError).toBe(true);
+    }
+    // createTextNode is part of the interface but the parser never calls it, so
+    // call it directly: the first three calls use the scaffold allowance.
+    const adapter = boundedTreeAdapter(0);
+    for (let i = 0; i < 3; i++) adapter.createTextNode("allowed");
+    expect(() => adapter.createTextNode("x")).toThrow();
+  });
+
+  it("searches a rebuilt tag's attributes once, not once per clone", () => {
+    // 20,000 attributes on a <b> that is rebuilt 100,000 times: searching every
+    // clone's list would be 2,000,000,000 comparisons.
+    const attrs = Array.from({ length: 20_000 }, (_, i) => `a${i}`).join(" ");
+    const html = `<p><b ${attrs} id=k></p>${"<p>x</p>".repeat(100_000)}`;
+    const started = performance.now();
+    expect([...collectElementIdCounts(html)]).toEqual([["k", 100_001]]);
+    expect(performance.now() - started < 5_000).toBe(true);
+  });
+
+  it("keeps tree construction across malformed and foreign-content scope changes", () => {
+    // Each row is [markup, the element IDs found, in document order]. These are
+    // the answers parse5 7.3.0 gave, so a parser upgrade cannot change them
+    // silently.
+    const cases: ReadonlyArray<readonly [string, ReadonlyArray<readonly [string, number]>]> = [
+      ["</p><div id=after-malformed-p></div>", [["after-malformed-p", 1]]],
+      ["<p id=outer><button><p id=inner></button></p>", [["outer", 1], ["inner", 1]]],
+      ["<template><p id=detached></template><main id=active>", [["active", 1]]],
+      ["<svg><title><p id=html-integration></p></title><g id=svg></g></svg>", [["html-integration", 1], ["svg", 1]]],
+      ["<math><mtext><p id=math-integration></p></mtext><mi id=math></mi></math>", [["math-integration", 1], ["math", 1]]],
+      ['<p id=outer><math><annotation-xml encoding="text/html"></p><svg id=k></math><td id=g></annotation-xml></math><span id=tail>', [["outer", 1], ["k", 1], ["tail", 1]]],
+      ["<table><p id=fostered><tr><td id=cell></table>", [["fostered", 1], ["cell", 1]]],
+    ];
+    for (const [html, expected] of cases) {
+      expect([...collectElementIdCounts(html)]).toEqual(expected);
     }
   });
 });
-
-function referenceElementIdCounts(html: string): ReadonlyMap<string, number> {
-  const counts = new Map<string, number>();
-  const stack: Array<ReturnType<typeof parseFragment> | ReturnType<typeof parseFragment>["childNodes"][number]> = [parseFragment(html)];
-  while (stack.length !== 0) {
-    const node = stack.pop()!;
-    const id = "attrs" in node ? node.attrs.find(attribute => attribute.name === "id")?.value : undefined;
-    if (id !== undefined) counts.set(id, (counts.get(id) ?? 0) + 1);
-    if ("childNodes" in node) {
-      for (let index = node.childNodes.length - 1; index >= 0; index--) stack.push(node.childNodes[index]);
-    }
-  }
-  return counts;
-}
 
 describe("interactivity composition config", () => {
   const emptyDocument = {

@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -56,7 +55,7 @@ const (
 func (f *Folder) loadIgnore() ([]string, error) {
 	root, err := os.OpenRoot(f.dir)
 	if err != nil {
-		return nil, err
+		return nil, wrapPath(f.dir, err)
 	}
 	defer root.Close()
 	return loadIgnoreIn(root)
@@ -76,7 +75,7 @@ func loadIgnoreIn(root *os.Root) ([]string, error) {
 		return nil, err
 	}
 	if len(data) > MaxIgnoreBytes {
-		return nil, fmt.Errorf("%s exceeds the %d byte limit", IgnoreFile, MaxIgnoreBytes)
+		return nil, errIgnoreTooLarge()
 	}
 	var pats []string
 	for n, raw := range strings.Split(string(data), "\n") {
@@ -85,10 +84,10 @@ func loadIgnoreIn(root *os.Root) ([]string, error) {
 			continue
 		}
 		if err := ValidatePattern(line); err != nil {
-			return nil, fmt.Errorf("%s line %d: %w", IgnoreFile, n+1, err)
+			return nil, wrapIgnoreLine(n+1, err)
 		}
 		if len(pats) == MaxIgnorePatterns {
-			return nil, fmt.Errorf("%s has more than %d patterns", IgnoreFile, MaxIgnorePatterns)
+			return nil, errTooManyIgnorePatterns()
 		}
 		pats = append(pats, line)
 	}
@@ -119,7 +118,13 @@ func (f *Folder) list() ([]string, error) {
 	var out []string
 	err = filepath.WalkDir(f.dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
-			return err
+			// Name the entry as the listing would, relative to the folder;
+			// the folder itself has no such name and keeps its own.
+			name := f.dir
+			if rel, e := filepath.Rel(f.dir, p); e == nil && p != f.dir {
+				name = filepath.ToSlash(rel)
+			}
+			return wrapPath(name, err)
 		}
 		if p == f.dir {
 			return nil
@@ -172,7 +177,7 @@ func (f *Folder) Revision() (string, error) {
 	}
 	root, err := os.OpenRoot(f.dir)
 	if err != nil {
-		return "", err
+		return "", wrapPath(f.dir, err)
 	}
 	defer root.Close()
 	h := sha256.New()
@@ -200,15 +205,15 @@ func (f *Folder) Revision() (string, error) {
 func digestEntry(root *os.Root, name string) (byte, []byte, error) {
 	fi, err := root.Lstat(name)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, wrapPath(filepath.ToSlash(name), err)
 	}
 	h := sha256.New()
 	if fi.Mode()&fs.ModeSymlink != 0 {
-		target, err := root.Readlink(name)
+		target, err := linkTarget(root, filepath.ToSlash(name))
 		if err != nil {
 			return 0, nil, err
 		}
-		h.Write([]byte(filepath.ToSlash(target)))
+		h.Write([]byte(target))
 		return 2, h.Sum(nil), nil
 	}
 	file, err := openRegularIn(root, filepath.ToSlash(name))

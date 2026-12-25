@@ -84,6 +84,17 @@
         "$ref": "#/$defs/shard_entry"
       }
     },
+    "windows_pr_sharding_selected": {
+      "type": "boolean",
+      "description": "Optional marker that the bounded adaptive incremental Windows PR policy selected a split. When true, windows_pr_shards contains the strict partition consumed by Windows PR shard workers."
+    },
+    "windows_pr_shards": {
+      "type": "array",
+      "description": "Optional prerequisite-closed partition of the Windows affected set (platform_overrides.windows) for an incremental pull request. Independent of the Linux pr_shards partition. See build-plan-sharding.md.",
+      "items": {
+        "$ref": "#/$defs/shard_entry"
+      }
+    },
     "ci_jobs": {
       "type": "object",
       "description": "Optional. Maps each gate id in code/specs/data/ci-gates.json to whether this change requires that CI job. Absent when no gate registry was consulted. See code/specs/ci-gate-registry.md.",

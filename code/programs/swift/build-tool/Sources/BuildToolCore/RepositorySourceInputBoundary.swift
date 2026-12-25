@@ -109,7 +109,7 @@ enum RepositorySourceInputBoundaryProjection {
     private static let embeddedJSON = #"""
         {
           "schema_version": 1,
-          "language_source_input_registry_sha256": "dd4c5c02625d1ee106222b28fd1c3f44468804e927d153902f6d77e04453928b",
+          "language_source_input_registry_sha256": "18d5d0d34389471f8830e93c6e9008b425e28eef6da3aaf885135c66c264ac25",
           "boundaries": [
             {
               "id": "dart-hash-map-v1-corpus-input",
@@ -198,14 +198,11 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/python/indian-percussion",
                   "code/packages/python/indian-plucked-drone",
                   "code/packages/python/indian-wind-bowed-reed",
-                  "code/packages/python/intel4004-simulator",
-                  "code/packages/python/intel8008-gatelevel",
                   "code/packages/python/jit-compiler",
                   "code/packages/python/synth-fm-wavetable",
                   "code/packages/python/synth-physical-granular",
                   "code/packages/python/synth-subtractive",
-                  "code/packages/python/test-bootstrap",
-                  "code/packages/python/tree-set-native"
+                  "code/packages/python/test-bootstrap"
                 ],
                 "descendant_roots": [],
                 "excluded_roots": []
@@ -901,9 +898,12 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/programs/java/conduit-hello",
                   "code/programs/mosaic/task-app/host/web",
                   "code/programs/rust/brick-proofs",
+                  "code/programs/rust/hnl-flat-votes",
                   "code/programs/rust/hnl-verilog-votes",
+                  "code/programs/rust/ingot4-abc-votes",
                   "code/programs/rust/ingot4-golden",
                   "code/programs/rust/ingot4-proofs",
+                  "code/programs/rust/ingot4-tt-package",
                   "code/programs/rust/ircd",
                   "code/programs/rust/vos-capacity-probe",
                   "code/programs/rust/vos-link",
@@ -1058,7 +1058,6 @@ enum RepositorySourceInputBoundaryProjection {
                 "exact_roots": [
                   "code/packages/rust/adj-constraint-solver",
                   "code/packages/rust/adjudication-adversarial",
-                  "code/packages/rust/adjudication-audit-trail",
                   "code/packages/rust/adjudication-clarification",
                   "code/packages/rust/adjudication-clinical-demo",
                   "code/packages/rust/adjudication-connector",
@@ -1179,6 +1178,57 @@ enum RepositorySourceInputBoundaryProjection {
                 }
               ],
               "reason": "These two TypeScript programs extend the exact package-workspace compiler configuration outside their program roots.",
+              "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+            },
+            {
+              "id": "typescript-snapshot-registry-fixture-inputs",
+              "input_origin": "typescript",
+              "applies_to": {
+                "exact_roots": [
+                  "code/packages/typescript/capability-ts-generator"
+                ],
+                "descendant_roots": [],
+                "excluded_roots": []
+              },
+              "inputs": [
+                {
+                  "path": "code/packages/typescript/capability-registry/package-lock.json",
+                  "role": "cross_package_exact"
+                },
+                {
+                  "path": "code/packages/typescript/capability-registry/package.json",
+                  "role": "cross_package_exact"
+                },
+                {
+                  "path": "code/packages/typescript/capability-registry/required_capabilities.json",
+                  "role": "cross_package_exact"
+                },
+                {
+                  "path": "code/packages/typescript/capability-registry/src/bytes.ts",
+                  "role": "cross_package_exact"
+                },
+                {
+                  "path": "code/packages/typescript/capability-registry/src/errors.ts",
+                  "role": "cross_package_exact"
+                },
+                {
+                  "path": "code/packages/typescript/capability-registry/src/host.ts",
+                  "role": "cross_package_exact"
+                },
+                {
+                  "path": "code/packages/typescript/capability-registry/src/index.ts",
+                  "role": "cross_package_exact"
+                },
+                {
+                  "path": "code/packages/typescript/capability-registry/src/internal.ts",
+                  "role": "cross_package_exact"
+                },
+                {
+                  "path": "code/packages/typescript/capability-registry/tsconfig.json",
+                  "role": "cross_package_exact"
+                }
+              ],
+              "reason": "The TypeScript generator fixed compiler fixture consumes these nine exact registry source/config/metadata files; this build boundary grants no runtime authority.",
               "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
             },
             {

@@ -1,1 +1,6 @@
-cargo test --locked -p adjudication-audit-trail -- --nocapture
+# needs-toolchain: python
+cargo test --locked -q -p adjudication-audit-trail --lib
+cargo run --locked -q -p coding_adventures_warrant_grammar --example gen_evidence -- --check adjudication-audit-trail
+set WARRANT_EVIDENCE_OUT=evidence/test-manifest.json&& cargo test --locked -q -p adjudication-audit-trail --test warrant_evidence
+set WARRANT_EVIDENCE_FAULT=flip-result-bit&& set WARRANT_EVIDENCE_FILTER=/exhaustive/&& python ../../../scripts/warrant_negctl.py -- cargo test --locked -q -p adjudication-audit-trail --test warrant_evidence
+set WARRANT_EVIDENCE_FAULT=drop-last-result-byte&& set WARRANT_EVIDENCE_FILTER=/exhaustive/&& python ../../../scripts/warrant_negctl.py -- cargo test --locked -q -p adjudication-audit-trail --test warrant_evidence

@@ -29,6 +29,38 @@
 //
 // and refuses to answer for a shallow repository (ProblemShallowRepository).
 //
+// # When the two revisions share no history
+//
+// The port's question is "what changed on To since the point it shares with
+// From?" (KILN19 §3). Two revisions with no common ancestor, such as an
+// orphan branch, share no point, and git refuses FROM...TO outright. The
+// port's answer for a store without ancestry is "compare with From itself",
+// and the adapter gives the same answer here. Only when the diff has failed
+// does it ask, with the same global options and environment,
+//
+//	git <the same global options> merge-base --end-of-options FROM TO
+//
+// and only if git says "no merge base" (exit status 1, no output, nothing on
+// standard error) does it go on. That answer alone is not proof: before git
+// 2.45, merge-base that cannot read a commit it walks prints "error: Could
+// not read …" and also exits 1, as if the histories were unrelated. So the
+// adapter next proves that both histories can be read to their roots,
+//
+//	git <the same global options> rev-list --count --end-of-options FROM TO --
+//
+// which must exit 0, print only a count and say nothing on standard error
+// (a missing commit makes it exit 128: "Failed to traverse parents"). Only
+// then does it run the direct comparison
+//
+//	git <the same global options> diff <the same diff options>
+//	    --end-of-options FROM TO --
+//
+// Any other answer leaves the original failure standing, so an unknown
+// revision or a missing object still ends in a Problem and the port falls
+// back to "everything changed". The shallow check has already run, so a
+// cut history never reaches this step: a shallow repository is refused
+// before git is asked about a merge base at all.
+//
 // # It starts no process itself
 //
 // The adapter builds a Command and hands it to a Runner the composer
@@ -59,21 +91,35 @@ type Command struct {
 	MaxStdoutBytes int      // fail rather than return more than this
 }
 
-// Step names which of the adapter's two questions a Command asks. A real
+// Step names which of the adapter's questions a Command asks. A real
 // Runner runs every Command the same way and can ignore it; a scripted
 // Runner (gittest) uses it to pick an answer.
 type Step uint8
 
 const (
-	StepNone         Step = iota // never set on a Command the adapter makes
-	StepShallowCheck             // is the repository shallow? (runs first)
-	StepDiff                     // which paths changed?
+	StepNone            Step = iota // never set on a Command the adapter makes
+	StepShallowCheck                // is the repository shallow? (runs first)
+	StepDiff                        // which paths changed since the shared point?
+	StepSharedPoint                 // after a failed diff: do the revisions share a point?
+	StepDirectDiff                  // when they share none: which paths differ from From?
+	StepReadableHistory             // before the direct diff: can both histories be read?
 )
 
 // Result is what a finished process produced.
+//
+// Stdout is returned whatever the exit status (still bounded by
+// MaxStdoutBytes): the adapter checks that a "no merge base" answer printed
+// nothing, and a Runner that dropped the output of a failed run would make
+// that check pass vacuously.
+//
+// Quiet reports that the Runner watched the process's standard error and saw
+// nothing written to it. A Runner that does not watch must leave it false;
+// the adapter then never treats an answer as proof that two histories are
+// unrelated, and falls back instead.
 type Result struct {
 	Stdout   []byte
 	ExitCode int
+	Quiet    bool
 }
 
 // Runner starts a process and waits for it, honouring ctx. It must not
@@ -94,8 +140,9 @@ type Git struct {
 var _ sc.ChangeProvider = Git{}
 
 // Changes asks git which paths changed on q.To since the point it shares
-// with q.From. It first checks that the repository is not shallow, and runs
-// nothing at all if the configuration or the query is refused.
+// with q.From (or, when they share none, since q.From itself). It first
+// checks that the repository is not shallow, and runs nothing at all if the
+// configuration or the query is refused.
 func (g Git) Changes(ctx context.Context, q sc.Query) (sc.ChangeSet, error) {
 	diff, err := g.Command(q)
 	if err != nil {
@@ -117,6 +164,9 @@ func (g Git) Changes(ctx context.Context, q sc.Query) (sc.ChangeSet, error) {
 		return sc.ChangeSet{}, &Error{Problem: ProblemMalformedOutput, Index: -1}
 	}
 	out, err := g.run(ctx, diff)
+	if isNonZeroExit(err) {
+		out, err = g.whenUnrelated(ctx, q, err)
+	}
 	if err != nil {
 		return sc.ChangeSet{}, err
 	}
@@ -131,6 +181,64 @@ func (g Git) Changes(ctx context.Context, q sc.Query) (sc.ChangeSet, error) {
 	return set, nil
 }
 
+// whenUnrelated runs after the diff exited non-zero. If git shows that the
+// two revisions share no point in history, it answers with the direct
+// comparison; otherwise it returns diffErr unchanged.
+//
+//	merge-base              rev-list --count          what Changes returns
+//	exit 1, no output,      exit 0, a count, quiet    the direct diff's answer
+//	quiet                                             (or its failure)
+//	exit 1, no output,      exit 128 (a commit        diffErr: a commit could
+//	quiet                   cannot be read), noise,   not be read, so "no merge
+//	                        anything but a count      base" proves nothing
+//	exit 0 (a shared point) not run                   diffErr
+//	exit 128, a run         not run                   diffErr: nothing shows
+//	failure, output, noise                            the histories unrelated
+func (g Git) whenUnrelated(ctx context.Context, q sc.Query, diffErr error) ([]byte, error) {
+	probe, err := g.SharedPointCheck(q)
+	if err != nil {
+		return nil, diffErr
+	}
+	res, err := g.runRaw(ctx, probe)
+	if err != nil || res.ExitCode != noSharedPointExit || len(res.Stdout) != 0 || !res.Quiet {
+		return nil, diffErr
+	}
+	walk, err := g.HistoryCheck(q)
+	if err != nil {
+		return nil, diffErr
+	}
+	res, err = g.runRaw(ctx, walk)
+	if err != nil || res.ExitCode != 0 || !res.Quiet || !isCount(res.Stdout) {
+		return nil, diffErr
+	}
+	direct, err := g.DirectCommand(q)
+	if err != nil {
+		return nil, err
+	}
+	return g.run(ctx, direct)
+}
+
+// isCount reports whether out is exactly what rev-list --count prints: one
+// or more decimal digits and a newline.
+func isCount(out []byte) bool {
+	if len(out) < 2 || out[len(out)-1] != '\n' {
+		return false
+	}
+	for _, c := range out[:len(out)-1] {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// isNonZeroExit reports whether err is the adapter's own report that git
+// ran and exited non-zero: the one failure that can mean "no shared point".
+func isNonZeroExit(err error) bool {
+	e, ok := err.(*Error)
+	return ok && e.Problem == ProblemNonZeroExit
+}
+
 // run starts cmd and returns its output, refusing any run that failed,
 // exited non-zero, or filled the room it was given.
 func (g Git) run(ctx context.Context, cmd Command) ([]byte, error) {
@@ -141,37 +249,107 @@ func (g Git) run(ctx context.Context, cmd Command) ([]byte, error) {
 	if res.ExitCode != 0 {
 		return nil, &Error{Problem: ProblemNonZeroExit, Index: res.ExitCode}
 	}
-	if len(res.Stdout) >= cmd.MaxStdoutBytes {
-		// The Runner was given room for one byte more than any acceptable
-		// answer. Output that fills the room means git said more than the
-		// limit allows, or a Runner truncated silently instead of failing.
-		// Either way the answer may be missing paths: refuse it.
+	if overflowed(res, cmd) {
 		return nil, &Error{Problem: ProblemOutputTooLarge, Index: -1}
 	}
 	return res.Stdout, nil
 }
 
+// runRaw starts cmd and returns its result whatever the exit status,
+// refusing only a run that failed or filled the room it was given.
+func (g Git) runRaw(ctx context.Context, cmd Command) (Result, error) {
+	res, err := g.Runner.Run(ctx, cmd)
+	if err != nil {
+		return Result{}, &Error{Problem: ProblemRunFailed, Index: -1, Err: err}
+	}
+	if overflowed(res, cmd) {
+		return Result{}, &Error{Problem: ProblemOutputTooLarge, Index: -1}
+	}
+	return res, nil
+}
+
+// overflowed reports output that fills the room the Runner was given. The
+// room is one byte more than any acceptable answer, so output that fills
+// it means git said more than the limit allows, or a Runner truncated
+// silently instead of failing. Either way the answer may be missing paths:
+// refuse it.
+func overflowed(res Result, cmd Command) bool { return len(res.Stdout) >= cmd.MaxStdoutBytes }
+
 // Command returns the exact diff Changes would run for q, after checking
 // the adapter's configuration and both revisions.
 func (g Git) Command(q sc.Query) (Command, error) {
-	cmd, err := g.command(StepDiff)
+	return g.diffCommand(StepDiff, q)
+}
+
+// DirectCommand returns the exact diff Changes runs when q's revisions
+// share no point in history: the same diff, comparing To with From itself.
+func (g Git) DirectCommand(q sc.Query) (Command, error) {
+	return g.diffCommand(StepDirectDiff, q)
+}
+
+// SharedPointCheck returns the exact command Changes runs after a failed
+// diff, to learn whether q's revisions share a point in history.
+func (g Git) SharedPointCheck(q sc.Query) (Command, error) {
+	cmd, from, to, err := g.queryCommand(StepSharedPoint, q)
 	if err != nil {
 		return Command{}, err
 	}
-	if !q.Valid() {
-		return Command{}, &Error{Problem: ProblemIncompleteQuery, Index: -1}
+	cmd.Args = append(cmd.Args, sharedPointArgs...)
+	cmd.Args = append(cmd.Args, from, to)
+	cmd.MaxStdoutBytes = sharedPointMaxStdout
+	return cmd, nil
+}
+
+// HistoryCheck returns the exact command Changes runs after git has said
+// that q's revisions share no point, to prove that both histories can be
+// read to their roots before the direct diff is trusted.
+func (g Git) HistoryCheck(q sc.Query) (Command, error) {
+	cmd, from, to, err := g.queryCommand(StepReadableHistory, q)
+	if err != nil {
+		return Command{}, err
 	}
-	from, to := q.From.Text(), q.To.Text()
-	if !safeRevision(from) || !safeRevision(to) {
-		return Command{}, &Error{Problem: ProblemInvalidRevision, Index: -1}
+	cmd.Args = append(cmd.Args, historyArgs...)
+	cmd.Args = append(cmd.Args, from, to)
+	cmd.Args = append(cmd.Args, historyArgsAfter...)
+	cmd.MaxStdoutBytes = historyMaxStdout
+	return cmd, nil
+}
+
+// diffCommand builds the diff for step: FROM...TO for StepDiff, FROM TO
+// for StepDirectDiff. Everything else about the two is identical.
+func (g Git) diffCommand(step Step, q sc.Query) (Command, error) {
+	cmd, from, to, err := g.queryCommand(step, q)
+	if err != nil {
+		return Command{}, err
 	}
 	cmd.Args = append(cmd.Args, diffArgsBefore...)
-	cmd.Args = append(cmd.Args, from+rangeSeparator+to)
+	if step == StepDirectDiff {
+		cmd.Args = append(cmd.Args, from, to)
+	} else {
+		cmd.Args = append(cmd.Args, from+rangeSeparator+to)
+	}
 	cmd.Args = append(cmd.Args, diffArgsAfter...)
 	// One byte of room beyond the limit, so that overflow is visible even
 	// to a Runner that truncates instead of failing.
 	cmd.MaxStdoutBytes = g.Limits.MaxInput + 1
 	return cmd, nil
+}
+
+// queryCommand checks the configuration and both revisions, and returns
+// the shared part of a command about q with the two revision tokens.
+func (g Git) queryCommand(step Step, q sc.Query) (Command, string, string, error) {
+	cmd, err := g.command(step)
+	if err != nil {
+		return Command{}, "", "", err
+	}
+	if !q.Valid() {
+		return Command{}, "", "", &Error{Problem: ProblemIncompleteQuery, Index: -1}
+	}
+	from, to := q.From.Text(), q.To.Text()
+	if !safeRevision(from) || !safeRevision(to) {
+		return Command{}, "", "", &Error{Problem: ProblemInvalidRevision, Index: -1}
+	}
+	return cmd, from, to, nil
 }
 
 // ShallowCheck returns the exact command Changes runs first, to learn
@@ -190,16 +368,41 @@ func (g Git) ShallowCheck() (Command, error) {
 // the program, the directory, the global options and a fresh copy of the
 // hardened environment.
 func (g Git) command(step Step) (Command, error) {
-	parent, ok := parentDir(g.RepoRoot)
-	if g.Runner == nil || !g.Limits.Valid() || g.Limits.MaxInput == maxInt || !isAbsolute(g.Program) || !ok {
+	env, err := Environment(g.RepoRoot)
+	if err != nil || g.Runner == nil || !g.Limits.Valid() || g.Limits.MaxInput == maxInt || !isAbsolute(g.Program) {
 		return Command{}, &Error{Problem: ProblemInvalidConfig, Index: -1}
 	}
-	args := make([]string, 0, len(globalArgs)+len(diffArgsBefore)+1+len(diffArgsAfter))
+	args := make([]string, 0, len(globalArgs)+len(diffArgsBefore)+2+len(diffArgsAfter))
 	args = append(args, globalArgs...)
+	return Command{Step: step, Program: g.Program, Args: args, Dir: g.RepoRoot, Env: env}, nil
+}
+
+// Environment returns a fresh copy of the complete environment the adapter
+// runs git with for the repository at repoRoot: the hardened variables (see
+// hardenedEnv) and GIT_CEILING_DIRECTORIES set to repoRoot's parent.
+// Nothing in it comes from the host.
+//
+//	Environment("/work/repo")
+//	  → GIT_CONFIG_NOSYSTEM=1 … GIT_GRAFT_FILE=/dev/null
+//	    GIT_CEILING_DIRECTORIES=/work
+//	Environment("/work/repo/")  → ProblemInvalidConfig (see parentDir)
+//
+// It is exported for a composer that must still run git for a question the
+// port cannot ask yet (the Go build tool's BUILD-front -G pass, CI-workflow
+// patch and ls-files validators, issue #22197). Such a composer starts git
+// with the same environment instead of keeping a second, drifting copy. The
+// copy is the caller's: changing it changes no later answer.
+//
+// repoRoot must be absolute and clean, exactly as for Git.RepoRoot;
+// anything else is a ProblemInvalidConfig error and no environment.
+func Environment(repoRoot string) ([]string, error) {
+	parent, ok := parentDir(repoRoot)
+	if !ok {
+		return nil, &Error{Problem: ProblemInvalidConfig, Index: -1}
+	}
 	env := make([]string, 0, len(hardenedEnv)+1)
 	env = append(env, hardenedEnv...)
-	env = append(env, ceilingVar+parent)
-	return Command{Step: step, Program: g.Program, Args: args, Dir: g.RepoRoot, Env: env}, nil
+	return append(env, ceilingVar+parent), nil
 }
 
 // safeRevision accepts the revision spellings a build needs (branch and tag

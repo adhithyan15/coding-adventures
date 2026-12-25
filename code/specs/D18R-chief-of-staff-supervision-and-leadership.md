@@ -173,6 +173,101 @@ callers that want all-or-nothing. Rules:
 - Store-wide failures (backend error, more than 4096 hosts) still fail the
   whole call: there is no per-host attribution for them.
 
+**R2b — a stop the reconciler issued for relaunch is relaunched.** When the
+heartbeat is stale and the policy is `on-failure` or `always`, the reconciler
+stops the host and persists `Restarting`, with the stopped process still
+recorded. That status is the reconciler's own marker: "relaunch this host". A
+host that honours the Terminate frame exits cleanly with code 0, so on the next
+tick the exit must not be put through the ordinary exit-code test, which would
+read `on-failure` + code 0 as a deliberate exit and leave a host whose desired
+state is still Running stopped for good. The rule is:
+
+> An exit observed while the persisted status is `Restarting` **and** a process
+> is still recorded against it is relaunched regardless of exit code and
+> policy.
+
+The process-id condition separates this from the other writer of `Restarting`,
+`start_instance`, which records it with *no* process while a relaunch is in
+flight; an exit seen then is an ordinary exit and obeys the policy. A stop need
+not finish within the tick that asked for it: a tick that sees the host still
+`Stopping` keeps `Restarting`, rather than overwriting it with `Stopping`.
+
+The relaunch is an ordinary restart: it passes through `start_instance`, so the
+restart-window, lifetime counter and quarantine of R2 apply unchanged. The
+restart is charged **once, at the relaunch** (`start_instance`); the stale stop
+charges nothing. A host that keeps going stale therefore spends its budget one
+relaunch at a time and is quarantined when it runs out, exactly as a crash loop
+is. Operator intent is unaffected: a host whose desired state is Stopped is
+drained, never relaunched, whatever its status. Under `never` a stale host is
+drained to `Stopping` and is not relaunched, as before.
+
+**R2c — a failure that does not stop the daemon is still reported, and a
+repeating one is slowed down.** R2 and R2a turn one host's failure into data so
+that it cannot stop the walk. Data that nobody reads is silence: a host whose
+`inspect` or `stop` fails was retried every tick for ever, and a partial storage
+outage failed every host with no signal at all. So:
+
+- **Reporting.** The scheduler reads every report it produces and emits events
+  to an observer that is injected at construction; the daemon's sink writes one
+  line per event to standard error. An event carries the host name, a failure
+  class (`inspect`, `start`, `stop`, `future-observation`, `registry`,
+  `corrupt-record`) and a diagnostic of at most `MAX_DIAGNOSTIC_BYTES` with no
+  control characters, line or paragraph separators (U+2028, U+2029) or
+  bidirectional controls (U+202A to U+202E, U+2066 to U+2069). Record bytes and
+  unusable keys are never included. The write is synchronous on the scheduler
+  thread: a standard error that is not drained stalls supervision until it is.
+  An operator's own `reconcile_once` returns its report to the operator and is
+  not fed to the observer.
+- **Deduplication.** A host is reported when it starts failing, when its failure
+  class changes, and when it recovers. Every 720 scheduled ticks (one hour at
+  5 s) each host still failing is reported again with the number of failed
+  attempts. In one such window a host gets at most 6 transition events, except
+  that the first failure of each class in a window is always reported, so that
+  cheap fail-and-recover pairs cannot silence a different failure. Further
+  transitions are counted, and the summary carries the count and names their
+  classes, so a host that flaps cannot flood the log. Unreadable records have
+  no name, so they are reported when the set of their diagnostics changes, when
+  it becomes empty, and by count in the periodic summary.
+- **Whole-store failure.** A tick is *failing* when no host succeeded, at least
+  two hosts or records are failing or backed off, and at least one of them was
+  attempted. After 3 consecutive failing ticks one `storage unhealthy` event
+  replaces the per-host ones (which are held back from the first failing tick).
+  It carries the number failing and one sample class and diagnostic (the cause
+  may be the process authority rather than storage, and the class says which).
+  It ends with `storage recovered` after 3 consecutive ticks on which some host
+  succeeded; hosts still failing are then reported individually. If fewer than
+  two hosts or records remain failing or backed off with none succeeding
+  (hosts were removed), it ends at once with `storage signal cleared`, which
+  claims no recovery. A tick on which all of two or more were backed off is no
+  evidence either way. Storage changes have their own budget of 6 per window,
+  and the summary reports the number withheld.
+- **A tick that fails as a whole** is reported before the daemon stops, as it
+  already did: as `storage unhealthy` when the failure is internal (the
+  registry cannot be listed), and as a regressed monotonic clock, not storage,
+  when it is that.
+- **Backoff.** After 3 consecutive failures the scheduled tick skips that host
+  for 1, 2, 4, ... scheduled ticks, up to 60. A skipped host is not inspected,
+  started or stopped, and is listed in the report as backed off, so it is not
+  mistaken for recovered or removed. A success resets it. Backoff counts
+  scheduled ticks, not wall time.
+- **What backoff never delays.** (1) A host whose desired state is `Stopped`:
+  a stop the operator asked for is attempted every tick. (2) A quarantined
+  host: its stop is containment. (3) A `start` failure: starts are already
+  charged to the R2 ledger, and spacing them out would keep R2 from ever
+  tripping. (4) A `stop` failure: the stale-heartbeat stop (R2b) and the
+  package-mismatch stop are containment too. (5) Anything after an operator
+  action: registering, reloading, deregistering, changing desired state (even
+  to the current value) or wiring a pipeline forgets that host's history, a
+  changed registration does the same, and an operator's `reconcile_once`
+  forgets all history and attempts every host.
+- **Residual risk.** A backed-off host is not inspected, and `inspect` is what
+  reaps an exited process and kills one whose request pump has faulted. Both
+  can therefore be delayed until the next attempt: up to 60 x
+  `health_check_interval` (five minutes only at the 5 s interval). And an
+  unhealthy state whose successes never run 3 ticks in a row (every other host
+  broken and the last one alternating) stays in force, with per-host events
+  held, until that changes.
+
 **R3 — restarting an agent host re-verifies the package.** `spawn_verified`
 already checks the signature and re-checks `package.digest()` against
 `registration.package_hash()`. A restart is a spawn and takes the same path. A
@@ -188,6 +283,105 @@ Note the asymmetry R1–R3 create: agent hosts are supervised by a reconciler th
 tracks them durably, while the root supervisor is supervised by the daemon and
 tracked nowhere. R4 needs its own intensity bound, or a root that crash-loops
 takes the machine with it just as surely as an agent would.
+
+### Liveness while a host waits on a request (host-request pump)
+
+A host is single-threaded and heartbeats only between steps. A step that needs
+N data-plane round trips (receive, completion, publish, acknowledge, tool
+calls) therefore sends no heartbeat for its whole duration. Two defects
+followed from servicing those requests only inside the reconcile tick:
+
+1. **Latency.** Each request waited, on average, half a tick to be read, and a
+   host waiting on N replies took up to N ticks.
+2. **False staleness.** With `health_check_interval = 5000` ms the staleness
+   bound is 3 x 5 s = 15 s. A four-round-trip step needs about 20 s, so the
+   reconciler stopped a healthy host as `Restarting`, charged the restart to
+   the R2 window, and five of them in a minute quarantined it. A slow local
+   model completion alone could do the same. Tests hid it by using a 20 ms
+   interval.
+
+Rules (named, not numbered, so they do not collide with R-numbers in flight):
+
+- **Pump.** Each owned instance has its own *host-request pump*, a thread
+  started with the instance and ended with it. It alone reads the instance's
+  record queue, authenticates each frame, applies the per-host request budget
+  and hands the request to the broker relay or the dispatch worker. Request
+  service no longer depends on the reconcile cadence. The pump never takes the
+  daemon's control-plane lock and never waits on a dispatcher.
+- **No waiting under the control-plane lock** (issue 22138). The daemon calls
+  the supervisor with that lock held, and every API request and tick needs it,
+  so neither `start` nor `stop` waits for a host.
+  - `start` spawns the process and returns with the instance `Starting`. The
+    pump does the secure bootstrap: it sends the offer, reads the hello, and
+    sends package trust and launch bindings. A host that has not said Ready by
+    the bootstrap timeout, measured from the spawn, is ended by the next
+    `refresh`, which reports why. A launch failure is therefore returned by
+    `inspect`, not `start`. The supervisor says it is one (the host was ended
+    before it was ever Ready), and it is still classed `start`: reported as
+    such, and, as R2c (3) says, never backed off. A host that ended before the bootstrap
+    finished is recorded with no exit code, so restart policy treats it as a
+    failed launch, and the relaunch is charged to the restart window as usual.
+  - `stop` sends Terminate and returns with the instance `Stopping`. A later
+    `refresh` reaps it, or kills it once the graceful-stop timeout has passed.
+    A host with no channel yet is killed at once. `start` refuses a `Stopping`
+    host, and a host cannot be reloaded or deregistered until it has exited.
+    While a host is `Stopping`, the reconciler keeps the `Restarting` mark of a
+    stop it issued in order to relaunch.
+  - Both timeouts are therefore enforced with the granularity of the reconcile
+    tick (the hello deadline is also checked by the pump).
+  - Daemon shutdown drops the supervisor, which kills and reaps every host,
+    `Starting` and `Stopping` ones included.
+
+- **Nor for a broker** (issue 22645). `start` starts the agent's broker
+  (P2.6d-2b), spawns the host and returns. The host needs nothing from the
+  broker's Ready, so both processes start at once; what is kept is that the
+  host is *offered* nothing until the broker is verified.
+  - The broker's relay thread sends Bootstrap, waits for Ready and applies
+    the whole Ready check before it relays anything. The host's pump waits for
+    that verdict before it sends the offer, so no package trust, launch binding
+    or request passes to a host whose broker is unverified.
+  - The broker's deadline is its ready timeout, never later than the host's
+    bootstrap deadline.
+  - A broker that misses it, sends anything but a passing Ready, or exits is a
+    launch failure: the next `refresh` kills and reaps host and broker and
+    returns `BrokerLaunch`, classed `start` like any other. Until that refresh
+    a refused broker still runs, as after any other relay fault.
+  - A broker that cannot be started at all (key file, secret directory,
+    confinement, spawn) still fails `start` itself, before a host exists.
+  - `stop` and daemon shutdown end both processes at once during this phase.
+- **Short joins that remain.** Ending a host joins its reader and pump
+  (`READER_JOIN_DEADLINE`, 2 s each) and stops its broker's relay (2 s), after
+  the processes are killed, so they normally finish in milliseconds. A thread
+  still running at its bound is left behind.
+- **Bounds preserved.** Record size, queue capacity, the request budget, one
+  outstanding request per host and per-host ordering are unchanged: the pump is
+  one thread per host reading one FIFO queue, and the request budget is owned
+  by it.
+- **Ending.** `refresh` still owns the process: it reaps exits, ends a host
+  whose pump recorded a fault (framing, control, broker, dispatch), and
+  performs the transitions. A fault ends the host at the next refresh, as a
+  dispatch fault always did. The pump ends when its queue closes, on a fault,
+  or when the instance finishes; the instance joins it (bounded) so no pump
+  outlives a restart. A pump that panics records a fault like any other, and a
+  poisoned lock ends the host too: a host that can no longer be served is never
+  left reported alive.
+- **Liveness.** The supervisor reports as a host's last heartbeat the latest of
+  its last heartbeat and its last authenticated frame (a request is proof of
+  life), and *now* while a request of that host is in flight. A host waiting for
+  its answer is blocked on the supervisor, not hung. The supervisor also stamps
+  its own clock when it answers, and counts that "last answered" time: otherwise
+  liveness would fall back to the request's arrival as soon as the answer was
+  sent, and a tick before the host's next frame would stop a healthy host after
+  any request longer than the maximum heartbeat age. The reconciler's staleness
+  check is otherwise unchanged. Because the pump runs concurrently with the
+  tick, a liveness stamp may be a little later than the tick's own clock
+  reading, so the reconciler tolerates a heartbeat ahead of `now` by up to the
+  maximum heartbeat age (more than that is still a `FutureObservation`).
+- **Residual risk.** An in-flight request counts as liveness only for as long
+  as it is unanswered, which the dispatcher's own timeouts bound. A request an
+  external adapter never answers (the manual `pending_data_plane_request`
+  path, tests only) would keep a host alive; production always has a
+  dispatcher.
 
 ---
 

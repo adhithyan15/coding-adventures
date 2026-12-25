@@ -409,6 +409,44 @@ Tool call
 The router should separate "request accepted by bridge" from "device definitely
 changed state." Smart home networks are lossy and eventually consistent.
 
+It must also separate "request accepted for dispatch" from "nothing can
+dispatch this". A caller that owns an integration records optimistic state,
+returns `accepted`, and then performs the device I/O. A caller with no
+integration for a command must return `not_dispatched`, record the result for
+audit (counted as a failure), and leave the state cache unchanged.
+
+Which of the two applies is decided per command by an injected
+`CommandDispatcher` (`can_dispatch(command)`). Answering yes is a promise to
+deliver the command. When nothing is injected the answer is no. The paths that
+do not perform their own device I/O all follow this rule:
+
+| Path | Where the dispatcher is injected | Undispatchable outcome |
+|---|---|---|
+| `smart_home.command` tool | none: no integration is composed behind it | result `not_dispatched` |
+| Local HTTP service routes | `SmartHomePlatformHttpRuntime::with_command_dispatcher` | result `not_dispatched` |
+| Automation engine | `SmartHomeAutomationRuntime::with_command_dispatcher` | audit outcome `failed` |
+| Desired-state reconciliation and supervision tick | `reconcile_desired_states_with`, `run_supervision_tick_with`; the forms without `_with` dispatch nothing | result `not_dispatched`, recorded once |
+
+Integration code that performs its own I/O keeps calling the runtime's accepting
+command entry points and is unaffected.
+
+**Automations.** A run containing any undispatched command is audited as
+`failed` with a fixed message beginning `not dispatched:`. It deliberately does
+not add a persisted outcome variant, so an older binary can still restore the
+snapshot. The trigger occurrence is consumed, so it is not retried on each
+evaluation. Commands in the same run that were dispatched stay dispatched.
+
+**Desired state.** An unmet target stays unmet, so every reconciliation still
+returns it. Its drift event and `not_dispatched` result are published only when
+first found, and again only if the desired value or owning bridge changes, the
+target is cleared and set again, it is met and later drifts, or a dispatcher
+accepts it. This record is part of the durable runtime snapshot, so a restart
+does not publish it again, and the event and audit logs do not grow per tick.
+
+A new desired state that names a capability more than once is refused. A
+retained one that already does still loads, and reconciliation and drift plans
+use only the first delta for each capability.
+
 ### Integration Supervisor
 
 Each integration runs under a supervisor tree.
@@ -468,7 +506,7 @@ input
 
 output
 |-- command_id
-|-- status             accepted | rejected | timed_out | failed
+|-- status             accepted | rejected | timed_out | failed | not_dispatched
 |-- bridge_id
 |-- correlation_id
 |-- message?
@@ -503,6 +541,69 @@ output
 ```
 
 Side effects: `read`
+
+### Model-Facing Pairing Tools (`pair_bridge`, `complete_pairing`)
+
+These two tools are `Tier2` and are reachable by a model through the D18D
+agent surface (`SmartHomeToolBridge::invoke_for_agent`). A model is not a
+trusted party, so the following rules hold on that path:
+
+1. **Trusted completion time.** `complete_pairing` takes its completion time
+   from the invocation clock (`ToolExecutionContext.requested_at`). The
+   `completed_at_ms` input property is removed from the input schema. The
+   schema is closed (`additionalProperties: false`), so a caller that still
+   sends `completed_at_ms` is rejected with a validation error rather than
+   having the field ignored. Expiry is judged on the trusted clock only.
+2. **Session owner.** Only the principal that started a session may complete
+   it (`session.requested_by == principal`). A session started by anyone
+   else, or one that does not exist, returns the same `UnknownPairingSession`
+   error, so the response does not reveal whether a session exists.
+3. **The model never chooses the credential reference.** The `vault_ref` input
+   property is removed (closed schema, so sending it is rejected). The
+   completion uses the `VaultRef` already bound to the session by trusted
+   code through `bind_pairing_credential`. No tool, and no model-reachable
+   path, can call that binder. If no reference is bound, completion is
+   refused with `PairingCredentialNotBound`. At the time of writing no
+   production service mints and binds a reference before a model-driven
+   completion, so a model-driven completion currently always refuses; the
+   credential-minting pairing services complete through the trusted runtime
+   API instead. `bind_pairing_credential` takes the session id, the expected
+   `bridge_id`, the owning principal and the trusted time, and refuses without
+   changing anything when the reference is empty; the session is missing or
+   was started by another principal (both `UnknownPairingSession`, checked
+   first); the session is for another bridge
+   (`PairingSessionBridgeMismatch`); it is not pending
+   (`PairingSessionNotPending`) or has expired (`PairingSessionExpired`); or a
+   reference is already bound (`PairingCredentialAlreadyBound`). A binding is
+   never replaced.
+4. **No Online on the model's word.** A model-driven completion records the
+   session as `Completed` and sets the bridge `auth_ref` to the bound
+   reference, but leaves the bridge health and `last_seen_at_ms` unchanged
+   and publishes no health event. The bridge becomes `Online` only through a
+   real observation (a bridge health report from the integration).
+5. **Tier enforcement with an injected approval provider.** The agent
+   surface enforces each tool's declared `required_tier`: a tool at `Tier2` or
+   above is held by a policy that requires approval. The bridge is given a
+   `ToolApprovalProvider` (dependency injection; no global). The provider is
+   handed the challenge for the call and returns a challenge-bound
+   `ToolApprovalGrant` or nothing. With nothing, the call fails with
+   `ToolApprovalRequired`. The default provider denies every request, so an
+   unwired surface fails closed. Tier0 and Tier1 tools are unaffected.
+   The daemon assembles the bridge with an explicit deny-all provider
+   (`DenyAllToolApprovals`), because no production surface can answer an
+   approval challenge synchronously inside a model-tool call: the pairing
+   tools stay closed until a real provider replaces it at that boundary.
+6. **Bounded lifetime on the trusted clock.** `pair_bridge` takes `ttl_ms`,
+   not a timestamp: `expires_at_ms` is removed from the input schema, which is
+   closed, so sending it is rejected. The session expires at
+   `requested_at + ttl_ms`. A `ttl_ms` of 0 or above `MAX_PAIRING_TTL_MS`
+   (600000, ten minutes: ample for a person to reach the bridge and press its
+   button) is a validation error. Without a bound, a model could start a
+   session that never expires, and the expiry check in rule 1 would never
+   fire. The trusted runtime API still takes an absolute `expires_at_ms`.
+7. **The credential reference is not echoed.** Neither tool returns
+   `vault_ref`, in its output or its progress events. Both return the boolean
+   `credential_bound`.
 
 ---
 

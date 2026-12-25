@@ -5,6 +5,15 @@ All notable changes to the TypeScript Lexer (TypeScript) package will be documen
 
 ## Unreleased
 
+### Fixed
+
+- An unknown version named after an `Object.prototype` member
+  (`"constructor"`, `"__proto__"`, `"toString"`, ...) is refused with
+  `Unknown TypeScript version "..."` like any other (#21928). The version
+  table was a plain object, so those names found a prototype function,
+  which the lexer then failed on with "grammar.definitions is not
+  iterable". The table is a `Map` now.
+
 ### Changed
 
 - The shared `ts5.8.tokens` now declares F10 lexer modes copied from ES2025

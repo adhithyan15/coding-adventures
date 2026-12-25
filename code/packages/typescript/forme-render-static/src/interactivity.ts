@@ -1,6 +1,7 @@
 import { types as utilTypes } from "node:util";
 import { isLogicalIdShape } from "@coding-adventures/forme-identity";
-import { Parser, html as parse5Html } from "parse5";
+import { parseFragment } from "parse5";
+import { boundedTreeAdapter } from "./bounded-tree-adapter.js";
 import {
   canonicalInteractivityDocument,
   validateInteractivityDocument,
@@ -40,6 +41,7 @@ const EXPORT_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 const MAX_ROUTE_DOCUMENT_BYTES = 16 * 1024 * 1024;
 const MAX_INTERACTIVE_BODY_BYTES = 8 * 1024 * 1024;
+const MAX_INTERACTIVE_BODY_NODES = 1_000_000;
 
 export function prepareInteractivity(
   routeEntries: unknown,
@@ -276,17 +278,32 @@ export function collectElementIdCounts(
   wanted?: ReadonlySet<string>,
 ): ReadonlyMap<string, number> {
   const counts = new Map<string, number>();
-  const fragment = parseInteractivityFragment(html);
+  // Plain parse5 tree construction. Since 8.1.1 parse5 indexes its stack of
+  // open elements, so the per-token "is a <p> open?" search takes constant
+  // time and deeply nested documents parse in linear time. The number of nodes
+  // is another matter: a short input can ask for millions, so the tree adapter
+  // stops the parse at the budget (see bounded-tree-adapter.ts).
+  const fragment = parseFragment(html, { treeAdapter: boundedTreeAdapter(MAX_INTERACTIVE_BODY_NODES) });
   type HtmlNode = { readonly nodeName: string; readonly attrs?: readonly { readonly name: string; readonly value: string }[]; readonly childNodes?: readonly unknown[] };
   const stack: HtmlNode[] = [fragment as typeof fragment & HtmlNode];
   let visited = 0;
+  // Every clone parse5 makes of one start tag shares that tag's attribute list.
+  // Searching it once per list, not once per node, keeps a tag with thousands of
+  // attributes that is rebuilt thousands of times from costing their product.
+  const idByAttrs = new WeakMap<object, string | undefined>();
+  const idOf = (attrs: NonNullable<HtmlNode["attrs"]>): string | undefined => {
+    if (!idByAttrs.has(attrs)) idByAttrs.set(attrs, attrs.find(attribute => attribute.name === "id")?.value);
+    return idByAttrs.get(attrs);
+  };
   while (stack.length !== 0) {
     const node = stack.pop()!;
-    if (++visited > 1_000_000) {
+    // Defence in depth: the adapter above should have stopped the parse first.
+    // This walk also counts the fragment root, so it is one node stricter.
+    if (++visited > MAX_INTERACTIVE_BODY_NODES) {
       throw new Error("forme-render-static: interactive rendered body exceeds the 1000000-node traversal budget");
     }
     if (node.nodeName === "#template") continue;
-    const id = node.attrs?.find(attribute => attribute.name === "id")?.value;
+    const id = node.attrs === undefined ? undefined : idOf(node.attrs);
     if (id !== undefined && (wanted === undefined || wanted.has(id))) {
       counts.set(id, (counts.get(id) ?? 0) + 1);
     }
@@ -294,106 +311,4 @@ export function collectElementIdCounts(
     for (let index = children.length - 1; index >= 0; index--) stack.push(children[index] as HtmlNode);
   }
   return counts;
-}
-
-const HTML_BUTTON_SCOPE_BOUNDARIES = new Set([
-  parse5Html.TAG_ID.APPLET,
-  parse5Html.TAG_ID.BUTTON,
-  parse5Html.TAG_ID.CAPTION,
-  parse5Html.TAG_ID.HTML,
-  parse5Html.TAG_ID.MARQUEE,
-  parse5Html.TAG_ID.OBJECT,
-  parse5Html.TAG_ID.TABLE,
-  parse5Html.TAG_ID.TD,
-  parse5Html.TAG_ID.TEMPLATE,
-  parse5Html.TAG_ID.TH,
-]);
-const MATHML_SCOPE_BOUNDARIES = new Set([
-  parse5Html.TAG_ID.ANNOTATION_XML,
-  parse5Html.TAG_ID.MI,
-  parse5Html.TAG_ID.MN,
-  parse5Html.TAG_ID.MO,
-  parse5Html.TAG_ID.MS,
-  parse5Html.TAG_ID.MTEXT,
-]);
-const SVG_SCOPE_BOUNDARIES = new Set([
-  parse5Html.TAG_ID.DESC,
-  parse5Html.TAG_ID.FOREIGN_OBJECT,
-  parse5Html.TAG_ID.TITLE,
-]);
-
-/**
- * Parse with exact parse5 tree construction while avoiding its quadratic
- * repeated search for an open `<p>` on deeply nested block documents. The
- * cache follows parse5's live open-element stack, including transient elements
- * synthesized while recovering from malformed input. Unusual middle-stack
- * mutations rebuild the cache before parsing continues. All other parser
- * bookkeeping and every tree-adapter operation remain standard parse5.
- */
-function parseInteractivityFragment(html: string) {
-  const parser = Parser.getFragmentParser();
-  installParagraphScopeCache(parser);
-  parser.tokenizer.write(html, true);
-  return parser.getFragment();
-}
-
-function installParagraphScopeCache(parser: ReturnType<typeof Parser.getFragmentParser>): void {
-  const stack = parser.openElements;
-  const paragraphInScope: boolean[] = [];
-
-  const extend = (index: number): void => {
-    const tagId = stack.tagIDs[index];
-    const namespace = parser.treeAdapter.getNamespaceURI(stack.items[index]);
-    const previous = index === 0 ? false : paragraphInScope[index - 1];
-    paragraphInScope[index] = namespace === parse5Html.NS.HTML && tagId === parse5Html.TAG_ID.P
-      ? true
-      : isButtonScopeBoundary(namespace, tagId) ? false : previous;
-  };
-  const rebuild = (): void => {
-    paragraphInScope.length = stack.stackTop + 1;
-    for (let index = 0; index <= stack.stackTop; index++) extend(index);
-  };
-  rebuild();
-
-  const push = stack.push.bind(stack);
-  stack.push = (element, tagId) => {
-    push(element, tagId);
-    extend(stack.stackTop);
-  };
-  const pop = stack.pop.bind(stack);
-  stack.pop = () => {
-    pop();
-    paragraphInScope.length = stack.stackTop + 1;
-  };
-  const shortenToLength = stack.shortenToLength.bind(stack);
-  stack.shortenToLength = index => {
-    shortenToLength(index);
-    paragraphInScope.length = stack.stackTop + 1;
-  };
-  const replace = stack.replace.bind(stack);
-  stack.replace = (oldElement, newElement) => {
-    replace(oldElement, newElement);
-    rebuild();
-  };
-  const insertAfter = stack.insertAfter.bind(stack);
-  stack.insertAfter = (referenceElement, newElement, newElementId) => {
-    insertAfter(referenceElement, newElement, newElementId);
-    rebuild();
-  };
-  const remove = stack.remove.bind(stack);
-  stack.remove = element => {
-    remove(element);
-    rebuild();
-  };
-
-  const hasInButtonScope = stack.hasInButtonScope.bind(stack);
-  stack.hasInButtonScope = tagId => tagId === parse5Html.TAG_ID.P
-    ? (paragraphInScope[stack.stackTop] ?? false)
-    : hasInButtonScope(tagId);
-}
-
-function isButtonScopeBoundary(namespace: string, tagId: number): boolean {
-  if (namespace === parse5Html.NS.HTML) return HTML_BUTTON_SCOPE_BOUNDARIES.has(tagId);
-  if (namespace === parse5Html.NS.MATHML) return MATHML_SCOPE_BOUNDARIES.has(tagId);
-  return namespace === parse5Html.NS.SVG && SVG_SCOPE_BOUNDARIES.has(tagId);
 }

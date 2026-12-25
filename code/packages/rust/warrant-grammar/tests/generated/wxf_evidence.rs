@@ -1120,15 +1120,94 @@ fn counterexample_message(what: &str, env: &[V]) -> String {
 type Admit = fn(&[V]) -> bool;
 type Holds = fn(&[V], Fault) -> bool;
 
-/// Bounded-exhaustive enumeration of the Cartesian product of binder domains.
-pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+/// The result of the one evaluation used by a D202b ordinary exhaustive case.
+/// Only an actual `V::Bool(false)` is a semantic refutation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CaseEvaluation {
+    Satisfied,
+    Refuted,
+    Skipped,
+    Unavailable,
+}
+
+impl CaseEvaluation {
+    fn positive(self) -> bool {
+        matches!(self, Self::Satisfied | Self::Skipped)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MemberDetection {
+    Detected,
+    NoDetection,
+    Inconclusive,
+}
+
+#[derive(Default)]
+struct FirstFailureOrigin(std::sync::OnceLock<MemberDetection>);
+
+impl FirstFailureOrigin {
+    fn observe(&self, evaluation: CaseEvaluation) -> bool {
+        match evaluation {
+            CaseEvaluation::Satisfied | CaseEvaluation::Skipped => true,
+            CaseEvaluation::Refuted => {
+                let _ = self.0.set(MemberDetection::Detected);
+                false
+            }
+            CaseEvaluation::Unavailable => {
+                let _ = self.0.set(MemberDetection::Inconclusive);
+                false
+            }
+        }
+    }
+
+    fn record_crash(&self, detection: MemberDetection) {
+        let _ = self.0.set(detection);
+    }
+
+    fn after_failure(&self) -> MemberDetection {
+        self.0.get().copied().unwrap_or(MemberDetection::Inconclusive)
+    }
+}
+
+fn is_detected_member(result: &MemberDetection) -> bool {
+    matches!(result, MemberDetection::Detected)
+}
+
+fn legacy_member_detection(verdict: &Verdict) -> MemberDetection {
+    if is_detected(verdict) {
+        MemberDetection::Detected
+    } else {
+        MemberDetection::NoDetection
+    }
+}
+
+fn legacy_member_detection_fuzz(result: &(Verdict, Stats)) -> MemberDetection {
+    if is_detected_fuzz(result) {
+        MemberDetection::Detected
+    } else {
+        MemberDetection::NoDetection
+    }
+}
+
+/// D202b's bounded first slice: retain the public exhaustive verdict and stats
+/// while privately attributing only an observed Bool(false) from an admitted
+/// case to a negative-control member.
+fn exhaustive_core<Evaluate>(
+    tys: &[Ty],
+    admit: Admit,
+    mut evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: FnMut(&[V], Fault) -> CaseEvaluation,
+{
     let mut stats = Stats::default();
-    // Check the budget BEFORE materialising any domain: a hostile width would
-    // otherwise allocate gigabytes first and be refused afterwards.
     if !within_budget(tys) {
         return (
             Verdict::fail("corpus-malformed", "exhaustive domain exceeds the budget"),
             stats,
+            MemberDetection::Inconclusive,
         );
     }
     let domains: Vec<Vec<V>> = tys.iter().map(|t| domain(*t)).collect();
@@ -1137,14 +1216,28 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
         let env: Vec<V> = idx.iter().zip(&domains).map(|(i, d)| d[*i].clone()).collect();
         if admit(&env) {
             stats.cases += 1;
-            if !holds(&env, fault) {
-                return (
-                    Verdict::fail(
-                        "property-counterexample",
-                        counterexample_message("exhaustive suite falsified the claim", &env),
-                    ),
-                    stats,
-                );
+            match evaluate(&env, fault) {
+                CaseEvaluation::Satisfied | CaseEvaluation::Skipped => {}
+                CaseEvaluation::Refuted => {
+                    return (
+                        Verdict::fail(
+                            "property-counterexample",
+                            counterexample_message("exhaustive suite falsified the claim", &env),
+                        ),
+                        stats,
+                        MemberDetection::Detected,
+                    );
+                }
+                CaseEvaluation::Unavailable => {
+                    return (
+                        Verdict::fail(
+                            "property-counterexample",
+                            counterexample_message("exhaustive suite falsified the claim", &env),
+                        ),
+                        stats,
+                        MemberDetection::Inconclusive,
+                    );
+                }
             }
         } else {
             stats.discarded += 1;
@@ -1156,9 +1249,10 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
                     return (
                         Verdict::fail("property-exhausted", "refinement admitted no case"),
                         stats,
+                        MemberDetection::Inconclusive,
                     );
                 }
-                return (Verdict::Pass, stats);
+                return (Verdict::Pass, stats, MemberDetection::NoDetection);
             }
             pos -= 1;
             idx[pos] += 1;
@@ -1167,6 +1261,33 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
             }
             idx[pos] = 0;
         }
+    }
+}
+
+impl V {
+    /// `Some(false)` is Detected, `Some(true)` is NoDetection, and `None`
+    /// is Inconclusive. The public example still uses `truthy()` directly.
+    fn __warrant_d202_example_classify(value: V) -> ::std::option::Option<bool> {
+        match value {
+            V::Bool(false) => ::std::option::Option::Some(false),
+            V::Bool(true) => ::std::option::Option::Some(true),
+            _ => ::std::option::Option::None,
+        }
+    }
+}
+/// Bounded-exhaustive enumeration of the Cartesian product of binder domains.
+pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+    let (verdict, stats, _) = exhaustive_core(tys, admit, |env, fault| exhaustive_bool_case(holds, env, fault), fault);
+    (verdict, stats)
+}
+
+/// The public boolean runner shares the typed campaign loop but discards its
+/// private origin classification, preserving the established API and rows.
+fn exhaustive_bool_case(holds: Holds, env: &[V], fault: Fault) -> CaseEvaluation {
+    if holds(env, fault) {
+        CaseEvaluation::Satisfied
+    } else {
+        CaseEvaluation::Refuted
     }
 }
 
@@ -1567,8 +1688,19 @@ fn shrink_comp(tys: &[Ty], cand: Vec<V>, prop_raw: &dyn Fn(&Vec<V>) -> bool) -> 
     (cur, steps)
 }
 
-/// L2 property suite over relation-biased generators.
-pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+// D202b ordinary-profile negative controls use this same property campaign
+// with a typed result from each predicate invocation. The public runner above
+// remains the compatibility path for every other profile.
+fn property_core<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation + std::panic::RefUnwindSafe,
+{
     let seed = SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64();
     let options = PbtOptions {
         num_tests: PROPERTY_CASES as usize,
@@ -1579,6 +1711,7 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
     let cases = Cell::new(0u64);
     let discarded = Cell::new(0u64);
     let equal = Cell::new(0u64);
+    let origin = FirstFailureOrigin::default();
     let gen = |rng: &mut SplitMix64| -> Result<Vec<V>, String> {
         for _ in 0..100 {
             let mode = rng.bounded(8) as u8;
@@ -1598,7 +1731,7 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
         seed,
         &options,
         gen,
-        move |env: &Vec<V>| holds(env, fault),
+        |env: &Vec<V>| origin.observe(evaluate(env, fault)),
         |c: Vec<V>, p: &dyn Fn(&Vec<V>) -> bool| shrink_comp(tys, c, p),
     );
     let stats = Stats {
@@ -1607,7 +1740,30 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
         equal: equal.get(),
         ..Stats::default()
     };
+    let detection = match &verdict {
+        Verdict::Pass => MemberDetection::NoDetection,
+        Verdict::Fail { .. } => origin.after_failure(),
+    };
+    (verdict, stats, detection)
+}
+pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+    let (verdict, stats, _) = property_core(tag, tys, admit, |env, fault| {
+        if holds(env, fault) { CaseEvaluation::Satisfied } else { CaseEvaluation::Refuted }
+    }, fault);
     (verdict, stats)
+}
+
+fn property_member<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation + std::panic::RefUnwindSafe,
+{
+    property_core(tag, tys, admit, evaluate, fault)
 }
 
 fn cover(cov: &mut CoverageBitmap, env: &[V]) {
@@ -1639,15 +1795,21 @@ fn cover(cov: &mut CoverageBitmap, env: &[V]) {
     }
 }
 
-/// Coverage-guided fuzz campaign; the claim body is the oracle.
-pub fn fuzz_claim(
+// D202b ordinary-profile fuzz controls preserve the existing campaign and
+// minimizer calls while retaining only the first original crash's typed
+// source. Probe callbacks remain observable to the public counters, but cannot
+// replace the campaign's first failure origin.
+fn fuzz_claim_core<Evaluate>(
     tag: &str,
     tys: &[Ty],
     admit: Admit,
-    holds: Holds,
+    evaluate: Evaluate,
     fault: Fault,
     iterations: u64,
-) -> (Verdict, Stats) {
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation,
+{
     let opts = FuzzOptions {
         max_iterations: iterations as usize,
         seed: SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64(),
@@ -1662,6 +1824,7 @@ pub fn fuzz_claim(
         })
         .collect();
     let admitted = Cell::new(0u64);
+    let first_origin = FirstFailureOrigin::default();
     let report = fuzz::fuzz_target(&corpus, &opts, |input, cov| {
         let env = decode(input, tys);
         cover(cov, &env);
@@ -1670,16 +1833,30 @@ pub fn fuzz_claim(
             return FuzzOutcome::Pass;
         }
         admitted.set(admitted.get() + 1);
-        match catch_unwind(AssertUnwindSafe(|| holds(&env, fault))) {
-            Ok(true) => FuzzOutcome::Pass,
-            Ok(false) => FuzzOutcome::Crash {
-                kind: "claim-violated".into(),
-                frames: vec![tag.to_string()],
-            },
-            Err(_) => FuzzOutcome::Crash {
-                kind: "panic".into(),
-                frames: vec![tag.to_string()],
-            },
+        let result = catch_unwind(AssertUnwindSafe(|| evaluate(&env, fault)));
+        match result {
+            Ok(CaseEvaluation::Satisfied | CaseEvaluation::Skipped) => FuzzOutcome::Pass,
+            Ok(CaseEvaluation::Refuted) => {
+                first_origin.record_crash(MemberDetection::Detected);
+                FuzzOutcome::Crash {
+                    kind: "claim-violated".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
+            Ok(CaseEvaluation::Unavailable) => {
+                first_origin.record_crash(MemberDetection::Inconclusive);
+                FuzzOutcome::Crash {
+                    kind: "claim-violated".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
+            Err(_) => {
+                first_origin.record_crash(MemberDetection::Inconclusive);
+                FuzzOutcome::Crash {
+                    kind: "panic".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
         }
     });
     let stats = Stats {
@@ -1691,12 +1868,45 @@ pub fn fuzz_claim(
         return (
             Verdict::fail(FID_FUZZ_CRASH, format!("fuzz campaign found {} ({} hits)", c.kind, c.hits)),
             stats,
+            first_origin.after_failure(),
         );
     }
     if stats.admitted == 0 {
-        return (Verdict::fail("corpus-mismatch", "fuzz campaign admitted no input"), stats);
+        return (
+            Verdict::fail("corpus-mismatch", "fuzz campaign admitted no input"),
+            stats,
+            MemberDetection::Inconclusive,
+        );
     }
-    (Verdict::Pass, stats)
+    (Verdict::Pass, stats, MemberDetection::NoDetection)
+}
+
+pub fn fuzz_claim(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    holds: Holds,
+    fault: Fault,
+    iterations: u64,
+) -> (Verdict, Stats) {
+    let (verdict, stats, _) = fuzz_claim_core(tag, tys, admit, |env, fault| {
+        if holds(env, fault) { CaseEvaluation::Satisfied } else { CaseEvaluation::Refuted }
+    }, fault, iterations);
+    (verdict, stats)
+}
+
+fn fuzz_claim_member<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+    iterations: u64,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation,
+{
+    fuzz_claim_core(tag, tys, admit, evaluate, fault, iterations)
 }
 
 // ----- manifest recording ---------------------------------------------------
@@ -1753,6 +1963,12 @@ fn is_detected(v: &Verdict) -> bool {
         }
         Verdict::Pass => false,
     }
+}
+
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
 }
 
 fn seed_of(tag: &str) -> u64 {
@@ -1995,23 +2211,119 @@ fn model_high(b_b0: V, b_b1: V, b_b2: V, b_b3: V, b_b4: V, b_b5: V, b_b6: V, b_b
 }
 
 #[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_nothing_set(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_nothing_set(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_nothing_set("tally", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_tally(&[], &[V::Con("Cells", 0, "Cells", vec![V::Bytes(vec![0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])])], fault)) == V::Con("Total", 0, "Total", vec![V::Fixed(F::U8, 0i128)]))
+    }
+}
+
+#[allow(unused_variables)]
 pub fn example_nothing_set(fault: Fault) -> bool {
-    V::Bool(op_tally(&[], &[V::Con("Cells", 0, "Cells", vec![V::Bytes(vec![0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])])], fault) == V::Con("Total", 0, "Total", vec![V::Fixed(F::U8, 0i128)])).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_nothing_set(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_two_set(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_two_set(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_two_set("tally", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_tally(&[], &[V::Con("Cells", 0, "Cells", vec![V::Bytes(vec![0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00])])], fault)) == V::Con("Total", 0, "Total", vec![V::Fixed(F::U8, 2i128)]))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_two_set(fault: Fault) -> bool {
-    V::Bool(op_tally(&[], &[V::Con("Cells", 0, "Cells", vec![V::Bytes(vec![0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00])])], fault) == V::Con("Total", 0, "Total", vec![V::Fixed(F::U8, 2i128)])).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_two_set(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_lowest_of_cells_two_and_five(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_lowest_of_cells_two_and_five(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_lowest_of_cells_two_and_five("lowest", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_lowest(&[], &[V::Con("Cells", 0, "Cells", vec![V::Bytes(vec![0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00])])], fault)) == V::Con("Pick", 1, "Run", vec![V::Fixed(F::U8, 2i128)]))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_lowest_of_cells_two_and_five(fault: Fault) -> bool {
-    V::Bool(op_lowest(&[], &[V::Con("Cells", 0, "Cells", vec![V::Bytes(vec![0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00])])], fault) == V::Con("Pick", 1, "Run", vec![V::Fixed(F::U8, 2i128)])).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_lowest_of_cells_two_and_five(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_highest_of_none_is_idle(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_highest_of_none_is_idle(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_highest_of_none_is_idle("highest", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_highest(&[], &[V::Con("Cells", 0, "Cells", vec![V::Bytes(vec![0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])])], fault)) == V::Con("Pick", 0, "Idle", vec![]))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_highest_of_none_is_idle(fault: Fault) -> bool {
-    V::Bool(op_highest(&[], &[V::Con("Cells", 0, "Cells", vec![V::Bytes(vec![0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])])], fault) == V::Con("Pick", 0, "Idle", vec![])).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_highest_of_none_is_idle(fault, ::std::option::Option::None, &completed).truthy()
 }
 
 const CLAIM_TALLY_MATCHES_THE_MODEL_NAMES: &[&str] = &["b0", "b1", "b2", "b3", "b4", "b5", "b6", "b7"];
@@ -2033,8 +2345,25 @@ fn claim_tally_matches_the_model_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_tally_matches_the_model_holds(env: &[V], fault: Fault) -> bool {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_tally_matches_the_model(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_tally_matches_the_model(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_b0 = env[0].clone();
     let b_b1 = env[1].clone();
     let b_b2 = env[2].clone();
@@ -2043,34 +2372,63 @@ fn claim_tally_matches_the_model_holds(env: &[V], fault: Fault) -> bool {
     let b_b5 = env[5].clone();
     let b_b6 = env[6].clone();
     let b_b7 = env[7].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(V::to_int(&op_tally(&[], &[model_build(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone(), b_b4.clone(), b_b5.clone(), b_b6.clone(), b_b7.clone())], fault).field("n")) == model_ones(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone(), b_b4.clone(), b_b5.clone(), b_b6.clone(), b_b7.clone())).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
-        }
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::to_int(&V::__warrant_d202_claim_after_adapter_tally_matches_the_model("tally", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_tally(&[], &[model_build(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone(), b_b4.clone(), b_b5.clone(), b_b6.clone(), b_b7.clone())], fault)).field("n")) == model_ones(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone(), b_b4.clone(), b_b5.clone(), b_b6.clone(), b_b7.clone())))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
 }
 
-pub fn exh_tally_matches_the_model(fault: Fault) -> (Verdict, Stats) {
+fn claim_tally_matches_the_model_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_tally_matches_the_model(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_tally_matches_the_model_holds(env: &[V], fault: Fault) -> bool {
+    claim_tally_matches_the_model_exh_case(env, fault).positive()
+}
+
+fn exh_tally_matches_the_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_TALLY_MATCHES_THE_MODEL_TYS, claim_tally_matches_the_model_admit, claim_tally_matches_the_model_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_TALLY_MATCHES_THE_MODEL_TYS, claim_tally_matches_the_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_tally_matches_the_model(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_tally_matches_the_model(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_tally_matches_the_model_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_tally_matches_the_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/wxf/tally_matches_the_model", CLAIM_TALLY_MATCHES_THE_MODEL_TYS, claim_tally_matches_the_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_tally_matches_the_model(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_tally_matches_the_model(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/wxf/tally_matches_the_model", CLAIM_TALLY_MATCHES_THE_MODEL_TYS, claim_tally_matches_the_model_admit, claim_tally_matches_the_model_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_tally_matches_the_model_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_tally_matches_the_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_tally_matches_the_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/wxf/tally_matches_the_model", CLAIM_TALLY_MATCHES_THE_MODEL_TYS, claim_tally_matches_the_model_admit, claim_tally_matches_the_model_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/wxf/tally_matches_the_model", CLAIM_TALLY_MATCHES_THE_MODEL_TYS, claim_tally_matches_the_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_tally_matches_the_model(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_tally_matches_the_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_tally_matches_the_model_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2093,8 +2451,25 @@ fn claim_lowest_matches_the_model_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_lowest_matches_the_model_holds(env: &[V], fault: Fault) -> bool {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_lowest_matches_the_model(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_lowest_matches_the_model(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_b0 = env[0].clone();
     let b_b1 = env[1].clone();
     let b_b2 = env[2].clone();
@@ -2103,34 +2478,63 @@ fn claim_lowest_matches_the_model_holds(env: &[V], fault: Fault) -> bool {
     let b_b5 = env[5].clone();
     let b_b6 = env[6].clone();
     let b_b7 = env[7].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_lowest(&[], &[model_build(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone(), b_b4.clone(), b_b5.clone(), b_b6.clone(), b_b7.clone())], fault) == model_low(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone(), b_b4.clone(), b_b5.clone(), b_b6.clone(), b_b7.clone())).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
-        }
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_lowest_matches_the_model("lowest", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_lowest(&[], &[model_build(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone(), b_b4.clone(), b_b5.clone(), b_b6.clone(), b_b7.clone())], fault)) == model_low(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone(), b_b4.clone(), b_b5.clone(), b_b6.clone(), b_b7.clone())))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
 }
 
-pub fn exh_lowest_matches_the_model(fault: Fault) -> (Verdict, Stats) {
+fn claim_lowest_matches_the_model_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_lowest_matches_the_model(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_lowest_matches_the_model_holds(env: &[V], fault: Fault) -> bool {
+    claim_lowest_matches_the_model_exh_case(env, fault).positive()
+}
+
+fn exh_lowest_matches_the_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_LOWEST_MATCHES_THE_MODEL_TYS, claim_lowest_matches_the_model_admit, claim_lowest_matches_the_model_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_LOWEST_MATCHES_THE_MODEL_TYS, claim_lowest_matches_the_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_lowest_matches_the_model(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_lowest_matches_the_model(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_lowest_matches_the_model_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_lowest_matches_the_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/wxf/lowest_matches_the_model", CLAIM_LOWEST_MATCHES_THE_MODEL_TYS, claim_lowest_matches_the_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_lowest_matches_the_model(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_lowest_matches_the_model(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/wxf/lowest_matches_the_model", CLAIM_LOWEST_MATCHES_THE_MODEL_TYS, claim_lowest_matches_the_model_admit, claim_lowest_matches_the_model_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_lowest_matches_the_model_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_lowest_matches_the_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_lowest_matches_the_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/wxf/lowest_matches_the_model", CLAIM_LOWEST_MATCHES_THE_MODEL_TYS, claim_lowest_matches_the_model_admit, claim_lowest_matches_the_model_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/wxf/lowest_matches_the_model", CLAIM_LOWEST_MATCHES_THE_MODEL_TYS, claim_lowest_matches_the_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_lowest_matches_the_model(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_lowest_matches_the_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_lowest_matches_the_model_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2153,8 +2557,25 @@ fn claim_highest_matches_the_model_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_highest_matches_the_model_holds(env: &[V], fault: Fault) -> bool {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_highest_matches_the_model(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_highest_matches_the_model(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_b0 = env[0].clone();
     let b_b1 = env[1].clone();
     let b_b2 = env[2].clone();
@@ -2163,34 +2584,63 @@ fn claim_highest_matches_the_model_holds(env: &[V], fault: Fault) -> bool {
     let b_b5 = env[5].clone();
     let b_b6 = env[6].clone();
     let b_b7 = env[7].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_highest(&[], &[model_build(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone(), b_b4.clone(), b_b5.clone(), b_b6.clone(), b_b7.clone())], fault) == model_high(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone(), b_b4.clone(), b_b5.clone(), b_b6.clone(), b_b7.clone())).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
-        }
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_highest_matches_the_model("highest", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_highest(&[], &[model_build(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone(), b_b4.clone(), b_b5.clone(), b_b6.clone(), b_b7.clone())], fault)) == model_high(b_b0.clone(), b_b1.clone(), b_b2.clone(), b_b3.clone(), b_b4.clone(), b_b5.clone(), b_b6.clone(), b_b7.clone())))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
 }
 
-pub fn exh_highest_matches_the_model(fault: Fault) -> (Verdict, Stats) {
+fn claim_highest_matches_the_model_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_highest_matches_the_model(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_highest_matches_the_model_holds(env: &[V], fault: Fault) -> bool {
+    claim_highest_matches_the_model_exh_case(env, fault).positive()
+}
+
+fn exh_highest_matches_the_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_HIGHEST_MATCHES_THE_MODEL_TYS, claim_highest_matches_the_model_admit, claim_highest_matches_the_model_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_HIGHEST_MATCHES_THE_MODEL_TYS, claim_highest_matches_the_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_highest_matches_the_model(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_highest_matches_the_model(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_highest_matches_the_model_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_highest_matches_the_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/wxf/highest_matches_the_model", CLAIM_HIGHEST_MATCHES_THE_MODEL_TYS, claim_highest_matches_the_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_highest_matches_the_model(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_highest_matches_the_model(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/wxf/highest_matches_the_model", CLAIM_HIGHEST_MATCHES_THE_MODEL_TYS, claim_highest_matches_the_model_admit, claim_highest_matches_the_model_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_highest_matches_the_model_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_highest_matches_the_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_highest_matches_the_model_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/wxf/highest_matches_the_model", CLAIM_HIGHEST_MATCHES_THE_MODEL_TYS, claim_highest_matches_the_model_admit, claim_highest_matches_the_model_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/wxf/highest_matches_the_model", CLAIM_HIGHEST_MATCHES_THE_MODEL_TYS, claim_highest_matches_the_model_admit, |env, case_fault| V::__warrant_d202_claim_eval_highest_matches_the_model(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_highest_matches_the_model(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_highest_matches_the_model_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2236,56 +2686,88 @@ fn op_highest(_w: &[u64], args: &[V], fault: Fault) -> V {
     }
 }
 
-fn neg_ex_nothing_set(fault: Fault) -> Verdict {
-    example_verdict(example_nothing_set(fault))
+fn neg_ex_nothing_set(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_nothing_set(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_two_set(fault: Fault) -> Verdict {
-    example_verdict(example_two_set(fault))
+fn neg_ex_two_set(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_two_set(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_lowest_of_cells_two_and_five(fault: Fault) -> Verdict {
-    example_verdict(example_lowest_of_cells_two_and_five(fault))
+fn neg_ex_lowest_of_cells_two_and_five(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_lowest_of_cells_two_and_five(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_highest_of_none_is_idle(fault: Fault) -> Verdict {
-    example_verdict(example_highest_of_none_is_idle(fault))
+fn neg_ex_highest_of_none_is_idle(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_highest_of_none_is_idle(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_exh_tally_matches_the_model(fault: Fault) -> Verdict {
-    exh_tally_matches_the_model(fault).0
+fn neg_exh_tally_matches_the_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_tally_matches_the_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_tally_matches_the_model(fault: Fault) -> Verdict {
-    prop_tally_matches_the_model(fault).0
+fn neg_prop_tally_matches_the_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_tally_matches_the_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_tally_matches_the_model(fault: Fault) -> Verdict {
-    fuz_tally_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_tally_matches_the_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_tally_matches_the_model_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_lowest_matches_the_model(fault: Fault) -> Verdict {
-    exh_lowest_matches_the_model(fault).0
+fn neg_exh_lowest_matches_the_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_lowest_matches_the_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_lowest_matches_the_model(fault: Fault) -> Verdict {
-    prop_lowest_matches_the_model(fault).0
+fn neg_prop_lowest_matches_the_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_lowest_matches_the_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_lowest_matches_the_model(fault: Fault) -> Verdict {
-    fuz_lowest_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_lowest_matches_the_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_lowest_matches_the_model_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_highest_matches_the_model(fault: Fault) -> Verdict {
-    exh_highest_matches_the_model(fault).0
+fn neg_exh_highest_matches_the_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_highest_matches_the_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_highest_matches_the_model(fault: Fault) -> Verdict {
-    prop_highest_matches_the_model(fault).0
+fn neg_prop_highest_matches_the_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_highest_matches_the_model_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_highest_matches_the_model(fault: Fault) -> Verdict {
-    fuz_highest_matches_the_model(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_highest_matches_the_model(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_highest_matches_the_model_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -2339,63 +2821,63 @@ pub fn build_suite(fault: Fault) -> Suite {
         (v, s, String::new())
     });
     reg(&mut suite, Meta { fault: "wrong-ctor".into(), target: "example".into(), ..Meta::new("warrant/wxf/negctl/example/highest/wrong-ctor", "negctl", "highest", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("highest_of_none_is_idle", neg_ex_highest_of_none_is_idle)];
-        let caught: Vec<&str> = attacking("highest", || runs.iter().find(|(_, f)| is_detected(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 1] = [("highest_of_none_is_idle", neg_ex_highest_of_none_is_idle)];
+        let caught: Vec<&str> = attacking("highest", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("highest", Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "wrong-ctor")
     });
     reg(&mut suite, Meta { fault: "wrong-ctor".into(), target: "exhaustive".into(), ..Meta::new("warrant/wxf/negctl/exhaustive/highest/wrong-ctor", "negctl", "highest", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("highest_matches_the_model", neg_exh_highest_matches_the_model)];
-        let caught: Vec<&str> = attacking("highest", || runs.iter().find(|(_, f)| is_detected(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("highest_matches_the_model", neg_exh_highest_matches_the_model)];
+        let caught: Vec<&str> = attacking("highest", || runs.iter().find(|(_, f)| is_detected_member(&f("highest", Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "wrong-ctor")
     });
     reg(&mut suite, Meta { fault: "wrong-ctor".into(), target: "property".into(), ..Meta::new("warrant/wxf/negctl/property/highest/wrong-ctor", "negctl", "highest", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("highest_matches_the_model", neg_prop_highest_matches_the_model)];
-        let caught: Vec<&str> = attacking("highest", || runs.iter().find(|(_, f)| is_detected(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("highest_matches_the_model", neg_prop_highest_matches_the_model)];
+        let caught: Vec<&str> = attacking("highest", || runs.iter().find(|(_, f)| is_detected_member(&f("highest", Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "wrong-ctor")
     });
     reg(&mut suite, Meta { fault: "wrong-ctor".into(), target: "fuzz".into(), ..Meta::new("warrant/wxf/negctl/fuzz/highest/wrong-ctor", "negctl", "highest", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("highest_matches_the_model", neg_fuz_highest_matches_the_model)];
-        let caught: Vec<&str> = attacking("highest", || runs.iter().find(|(_, f)| is_detected(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("highest_matches_the_model", neg_fuz_highest_matches_the_model)];
+        let caught: Vec<&str> = attacking("highest", || runs.iter().find(|(_, f)| is_detected_member(&f("highest", Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "wrong-ctor")
     });
     reg(&mut suite, Meta { fault: "wrong-ctor".into(), target: "example".into(), ..Meta::new("warrant/wxf/negctl/example/lowest/wrong-ctor", "negctl", "lowest", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("lowest_of_cells_two_and_five", neg_ex_lowest_of_cells_two_and_five)];
-        let caught: Vec<&str> = attacking("lowest", || runs.iter().find(|(_, f)| is_detected(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 1] = [("lowest_of_cells_two_and_five", neg_ex_lowest_of_cells_two_and_five)];
+        let caught: Vec<&str> = attacking("lowest", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("lowest", Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "wrong-ctor")
     });
     reg(&mut suite, Meta { fault: "wrong-ctor".into(), target: "exhaustive".into(), ..Meta::new("warrant/wxf/negctl/exhaustive/lowest/wrong-ctor", "negctl", "lowest", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("lowest_matches_the_model", neg_exh_lowest_matches_the_model)];
-        let caught: Vec<&str> = attacking("lowest", || runs.iter().find(|(_, f)| is_detected(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("lowest_matches_the_model", neg_exh_lowest_matches_the_model)];
+        let caught: Vec<&str> = attacking("lowest", || runs.iter().find(|(_, f)| is_detected_member(&f("lowest", Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "wrong-ctor")
     });
     reg(&mut suite, Meta { fault: "wrong-ctor".into(), target: "property".into(), ..Meta::new("warrant/wxf/negctl/property/lowest/wrong-ctor", "negctl", "lowest", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("lowest_matches_the_model", neg_prop_lowest_matches_the_model)];
-        let caught: Vec<&str> = attacking("lowest", || runs.iter().find(|(_, f)| is_detected(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("lowest_matches_the_model", neg_prop_lowest_matches_the_model)];
+        let caught: Vec<&str> = attacking("lowest", || runs.iter().find(|(_, f)| is_detected_member(&f("lowest", Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "wrong-ctor")
     });
     reg(&mut suite, Meta { fault: "wrong-ctor".into(), target: "fuzz".into(), ..Meta::new("warrant/wxf/negctl/fuzz/lowest/wrong-ctor", "negctl", "lowest", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("lowest_matches_the_model", neg_fuz_lowest_matches_the_model)];
-        let caught: Vec<&str> = attacking("lowest", || runs.iter().find(|(_, f)| is_detected(&f(Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("lowest_matches_the_model", neg_fuz_lowest_matches_the_model)];
+        let caught: Vec<&str> = attacking("lowest", || runs.iter().find(|(_, f)| is_detected_member(&f("lowest", Fault::WrongCtor))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "wrong-ctor")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "example".into(), ..Meta::new("warrant/wxf/negctl/example/tally/field-zero", "negctl", "tally", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("nothing_set", neg_ex_nothing_set), ("two_set", neg_ex_two_set)];
-        let caught: Vec<&str> = attacking("tally", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 2] = [("nothing_set", neg_ex_nothing_set), ("two_set", neg_ex_two_set)];
+        let caught: Vec<&str> = attacking("tally", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("tally", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "exhaustive".into(), ..Meta::new("warrant/wxf/negctl/exhaustive/tally/field-zero", "negctl", "tally", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("tally_matches_the_model", neg_exh_tally_matches_the_model)];
-        let caught: Vec<&str> = attacking("tally", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("tally_matches_the_model", neg_exh_tally_matches_the_model)];
+        let caught: Vec<&str> = attacking("tally", || runs.iter().find(|(_, f)| is_detected_member(&f("tally", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "property".into(), ..Meta::new("warrant/wxf/negctl/property/tally/field-zero", "negctl", "tally", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("tally_matches_the_model", neg_prop_tally_matches_the_model)];
-        let caught: Vec<&str> = attacking("tally", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("tally_matches_the_model", neg_prop_tally_matches_the_model)];
+        let caught: Vec<&str> = attacking("tally", || runs.iter().find(|(_, f)| is_detected_member(&f("tally", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "fuzz".into(), ..Meta::new("warrant/wxf/negctl/fuzz/tally/field-zero", "negctl", "tally", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("tally_matches_the_model", neg_fuz_tally_matches_the_model)];
-        let caught: Vec<&str> = attacking("tally", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("tally_matches_the_model", neg_fuz_tally_matches_the_model)];
+        let caught: Vec<&str> = attacking("tally", || runs.iter().find(|(_, f)| is_detected_member(&f("tally", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     suite

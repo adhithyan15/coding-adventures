@@ -1,0 +1,1 @@
+- Add exact package re-verification before every host spawn.

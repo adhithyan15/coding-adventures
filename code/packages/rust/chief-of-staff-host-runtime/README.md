@@ -37,6 +37,15 @@ The verified result retains the exact authenticated manifest bytes so discovery
 does not re-read policy through a verify/read race. For Level 1 it also retains
 the authenticated skill bytes for the same reason.
 
+Every public function that admits or launches a verified package applies
+`check_package_manifest` before it does anything else with it (D18V V-D2a): the
+signed manifest must parse, derive a host profile (an empty tool catalogue is
+allowed), and claim no `privilege_tier` above the signing key's ceiling. That
+covers `spawn_verified`, `spawn_deno_verified`, `spawn_deno_from_package`,
+`HostProcessSpec::deny_all_deno` and `run_deno_agent_verified`. The operator
+profile's `max_tier` is checked against the same ceiling as well, so a low
+profile cannot admit a package whose manifest asks for more than its key allows.
+
 `spawn_deno_verified` closes the next launch boundary. It re-verifies the sealed
 package immediately before creating processes, requires the signed
 `code/agent_runtime.ts` entrypoint, and derives every worker command internally
@@ -59,7 +68,8 @@ allowlisted, capability-checked handler catalog. Unknown tools and malformed
 arguments are rejected before any handler can run.
 
 `ActiveHostToolRuntime::run_deno_agent_verified` closes the live agent side of
-that boundary. It re-verifies the package and signer tier, launches the canonical
+that boundary. It re-verifies the package, admits its signed manifest, checks
+the profile tier against the signer's ceiling, launches the canonical
 deny-all Deno command, decodes agent-originated requests, requires the envelope
 id to match the D18D call id, and writes typed success or rejection responses
 back to the child until it exits. The executable Deno test proves an allowed

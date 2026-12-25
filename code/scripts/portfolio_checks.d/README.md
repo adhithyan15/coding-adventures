@@ -24,3 +24,9 @@ Rules, enforced by the runner (it fails closed):
   test_<name>.py` for a test file that exists. No shell, no other programs.
 
 Run locally: `python3 code/scripts/portfolio_checks.py` (or `--list`).
+
+Direct Python children always receive `-B`, so automatic import bytecode writes
+are disabled without relying on caller flags or environment. Script checks keep
+`-I`; unittest discovery keeps its normal path handling. Existing cache reads,
+explicit file writes and descendant interpreters are outside this guarantee.
+This is workflow cache hygiene, not filesystem confinement or release approval.

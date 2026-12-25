@@ -3,15 +3,31 @@
 //! The service registry contains durable intent, not process authority. This
 //! adapter re-verifies packages, owns child handles, carries the secure control
 //! protocol over bounded pipes, and fails closed on transport or protocol error.
+//!
+//! ## Nothing here waits for a host
+//!
+//! The daemon calls this adapter while holding its control-plane lock, which
+//! every API request and every reconcile tick needs. So `start` and `stop`
+//! only *begin* something, and `refresh` (which `inspect` runs) later looks
+//! at how far it got (issue 22138):
+//!
+//! ```text
+//! start ──▶ Starting ──── Ready seen by refresh ─────▶ Running
+//!              │  the broker's relay checks its Ready     │
+//!              │  the host's pump then does the handshake │
+//!              │  Ready not seen by the deadline          │ stop
+//!              ▼                                          ▼
+//!           Exited ◀── host exited, or deadline passed ─ Stopping
+//! ```
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
 use chief_of_staff_broker_callbacks::InFlight;
 use chief_of_staff_broker_launcher::{
-    abandon_pending_on_write_channels, launch as launch_broker, start_relay, BrokerChild,
-    BrokerKeyFiles, BrokerProgram, BrokerRelay, HostGone, PinnedBindingResolver, RelayConfig,
-    ResponseSink,
+    abandon_pending_on_write_channels, spawn as spawn_broker, start_relay_pending, BrokerChild,
+    BrokerKeyFiles, BrokerProgram, BrokerRelay, HostGone, PendingBroker, PinnedBindingResolver,
+    RelayConfig, ResponseSink,
 };
 use chief_of_staff_channel_crypto::ChannelId;
 use chief_of_staff_channel_endpoints::MessageMetadataSource;
@@ -22,7 +38,8 @@ use chief_of_staff_host_control_protocol::{
 };
 use chief_of_staff_host_data_plane::HostDataPlaneDispatcher;
 use chief_of_staff_host_runtime::{
-    verify_agent_package, AgentPackageRuntime, PackageKeyType, PackageKeyring, TrustedPackageKey,
+    check_package_manifest, verify_agent_package, AgentPackageRuntime, HostRuntimeError,
+    PackageKeyType, PackageKeyring, TrustedPackageKey,
 };
 use chief_of_staff_pipeline_bindings::{HostPipelineBinding, PipelineBindingStore, PipelineId};
 use chief_of_staff_secure_host_channel::{
@@ -38,8 +55,9 @@ use std::ffi::OsString;
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 use storage_core::StorageBackend;
@@ -51,7 +69,6 @@ use request_budget::TokenBucket;
 const MAX_RECORD_BYTES: usize = 1024 * 1024;
 const MAX_FIXED_ARGUMENTS: usize = 128;
 const MAX_PENDING_RECORDS: usize = 64;
-const STOP_POLL_INTERVAL: Duration = Duration::from_millis(10);
 const PACKAGE_RUNTIME_ARGUMENT: &str = "--package-runtime";
 
 /// Stable, input-independent process-supervision failure.
@@ -63,6 +80,12 @@ pub enum ProcessSupervisorError {
     PackageVerification,
     /// The verified package identity differs from the registered hash.
     PackageMismatch,
+    /// The signed manifest does not parse, or no host profile can be derived
+    /// from it (D18V V-D2a).
+    PackageManifest,
+    /// The signed manifest claims a privilege tier above the ceiling of the
+    /// key that signed the package (D18V V-D2a).
+    PackageTierExceeded,
     /// A fresh valid UUID-v7 session could not be produced.
     SessionGeneration,
     /// Secure-channel bootstrap construction or authentication failed.
@@ -72,6 +95,8 @@ pub enum ProcessSupervisorError {
     /// A pipe read, write, flush, or process-management operation failed.
     ProcessIo,
     /// The child did not complete secure bootstrap before the deadline.
+    /// Reported by the first call that looks at the host after it, not by
+    /// `start`, which does not wait.
     BootstrapTimeout,
     /// A length-prefixed stream record was invalid or incomplete.
     Framing,
@@ -85,8 +110,13 @@ pub enum ProcessSupervisorError {
     ActivePackageMismatch,
     /// No supervised process exists under the requested host name.
     HostNotFound,
+    /// The host was asked to stop and has not exited yet; try again later.
+    StillStopping,
     /// The agent's broker could not be launched, or its keys did not match
-    /// its channel definitions (D18S P2.6d).
+    /// its channel definitions (D18S P2.6d). `start` returns it for a broker
+    /// that cannot be started at all; one that starts and then misses its
+    /// ready deadline, sends a wrong `Ready` or exits is reported by the
+    /// first call that looks at the host afterwards.
     BrokerLaunch,
     /// The agent's previous broker has not finished yet; try again later.
     BrokerBusy,
@@ -107,6 +137,10 @@ impl Display for ProcessSupervisorError {
             Self::InvalidConfiguration => "process-supervisor: invalid configuration",
             Self::PackageVerification => "process-supervisor: package verification failed",
             Self::PackageMismatch => "process-supervisor: package identity mismatch",
+            Self::PackageManifest => "process-supervisor: signed package manifest refused",
+            Self::PackageTierExceeded => {
+                "process-supervisor: package privilege tier exceeds its signing key's ceiling"
+            }
             Self::SessionGeneration => "process-supervisor: session generation failed",
             Self::Bootstrap => "process-supervisor: secure bootstrap failed",
             Self::Spawn => "process-supervisor: child spawn failed",
@@ -118,6 +152,7 @@ impl Display for ProcessSupervisorError {
             Self::LaunchBindings => "process-supervisor: launch bindings unavailable",
             Self::ActivePackageMismatch => "process-supervisor: active package identity mismatch",
             Self::HostNotFound => "process-supervisor: host not found",
+            Self::StillStopping => "process-supervisor: host is still stopping",
             Self::BrokerLaunch => "process-supervisor: broker launch failed",
             Self::BrokerBusy => "process-supervisor: previous broker still finishing",
             Self::DispatchBusy => "process-supervisor: previous dispatch still finishing",
@@ -306,6 +341,8 @@ pub struct ChannelBrokers {
     backend: Arc<dyn StorageBackend>,
     metadata: Arc<dyn MessageMetadataSource>,
     relay: RelayConfig,
+    /// How long a new broker has to send its `Ready`. The host's bootstrap
+    /// timeout caps it.
     ready_timeout: Duration,
 }
 
@@ -409,6 +446,13 @@ struct HostLink {
     /// Why the dispatch worker could not answer, if it could not. The next
     /// refresh ends the host with it (P2.6d-4).
     fault: Option<ProcessSupervisorError>,
+    /// The supervisor's clock, to stamp an answer as it goes out.
+    clock: Arc<dyn MonotonicClock>,
+    /// When the supervisor last answered the host. Without it, liveness
+    /// would fall back from "now" to the request's arrival the moment the
+    /// answer cleared `pending`, and a host just answered after a long
+    /// request would read as stale until its next frame (issue 22136).
+    last_answered_ns: Option<u64>,
 }
 
 type SharedLink = Arc<Mutex<HostLink>>;
@@ -417,11 +461,21 @@ fn lock(link: &SharedLink) -> Result<MutexGuard<'_, HostLink>, ProcessSupervisor
     link.lock().map_err(|_| ProcessSupervisorError::Control)
 }
 
+/// Lock a link to close it. Poisoning does not matter here: the handles are
+/// only dropped, never used again.
+fn lock_for_teardown(link: &SharedLink) -> MutexGuard<'_, HostLink> {
+    link.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Answer the host's pending request on its link.
 fn respond_on(
     link: &SharedLink,
     response: DataPlaneResponse,
 ) -> Result<(), ProcessSupervisorError> {
+    // The injected clock is never called with the link locked, so a clock
+    // that panics cannot poison the link.
+    let clock = Arc::clone(&lock(link)?.clock);
+    let answered_ns = clock.now_ns();
     let mut link = lock(link)?;
     let frame = link
         .control
@@ -433,8 +487,11 @@ fn respond_on(
         .as_ref()
         .ok_or(ProcessSupervisorError::ProcessIo)?
         .send(frame)?;
+    // Cleared and stamped under one lock: a liveness read sees one or the
+    // other, never neither.
     link.pending = None;
     link.delegated = false;
+    link.last_answered_ns = Some(answered_ns);
     Ok(())
 }
 
@@ -507,19 +564,16 @@ impl DispatchWorker {
         self.requests = None;
     }
 
+    /// A handle the host's pump hands requests through. The pump is ended
+    /// (and its handle dropped) before [`Self::close`], so closing still
+    /// ends the worker's queue.
+    fn handle(&self) -> Option<mpsc::SyncSender<DataPlaneRequest>> {
+        self.requests.clone()
+    }
+
     /// Whether a dispatch may still be running.
     fn is_busy(&self) -> bool {
         !self.thread.is_finished()
-    }
-
-    /// Hand over one request. Refused only if the worker has stopped: the
-    /// queue cannot be full while the protocol allows one request at a time.
-    fn dispatch(&self, request: DataPlaneRequest) -> Result<(), ProcessSupervisorError> {
-        self.requests
-            .as_ref()
-            .ok_or(ProcessSupervisorError::ProcessIo)?
-            .try_send(request)
-            .map_err(|_| ProcessSupervisorError::ProcessIo)
     }
 }
 
@@ -536,12 +590,15 @@ impl ResponseSink for LinkSink {
 /// is the launcher's [`BrokerChild`], the same on every OS (P2.8b-2).
 struct OwnedBroker {
     child: Option<BrokerChild>,
-    relay: BrokerRelay,
+    /// Shared with the host's pump, which hands channel requests over
+    /// (`try_send`, never blocking). Locked only briefly, except while the
+    /// relay is stopped.
+    relay: Arc<Mutex<BrokerRelay>>,
     identity: (PipelineId, Vec<u8>),
     /// Latched once an end is seen: the relay's report is consumed when it
     /// is read, and the host must still be ended on a later refresh if
     /// ending it failed this time (P2.6d-2b review round 1).
-    ended: bool,
+    ended: Option<ProcessSupervisorError>,
 }
 
 impl OwnedBroker {
@@ -551,24 +608,425 @@ impl OwnedBroker {
         if let Some(child) = self.child.take() {
             child.end();
         }
-        let _ = self.relay.stop();
+        // A relay poisoned by a pump panic must still be stopped: teardown
+        // only stops it, so recovering the lock cannot act on half-done work.
+        let _ = self
+            .relay
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .stop();
     }
 
     /// Whether anything of it may still act: the process, or a relay thread
     /// that has not finished (it commits on the broker's behalf).
     fn is_live(&self) -> bool {
-        self.child.is_some() || !self.relay.is_finished()
+        // Read through a poisoned lock too, or a relay poisoned by a pump panic
+        // would read as live forever and block every relaunch with BrokerBusy.
+        self.child.is_some()
+            || !self
+                .relay
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .is_finished()
     }
 
-    /// Whether it has ended on its own: its relay reported an end, or its
-    /// process exited. The exit is seen without reaping, so the session
-    /// kill that follows still reaches the right group.
-    fn has_ended(&mut self) -> bool {
-        if !self.ended {
-            self.ended = self.relay.ended().is_some()
-                || self.child.as_mut().is_some_and(BrokerChild::has_exited);
+    /// Why it has ended on its own, if it has: its relay reported an end,
+    /// or its process exited. The exit is seen without reaping, so the
+    /// session kill that follows still reaches the right group.
+    ///
+    /// An end before the broker passed its `Ready` check is a launch
+    /// failure (`BrokerLaunch`); after it, a broker fault (`Broker`).
+    fn end_reason(&mut self) -> Option<ProcessSupervisorError> {
+        if self.ended.is_none() {
+            let exited = self.child.as_mut().is_some_and(BrokerChild::has_exited);
+            // A poisoned relay can relay nothing: that is an end too.
+            let (reported, verdict) = self.relay.lock().map_or((true, None), |relay| {
+                // The verdict is read after the end, so a broker that passed
+                // and then ended is not taken for one that never passed.
+                let reported = relay.ended().is_some();
+                (reported, relay.readiness())
+            });
+            if exited || reported || matches!(verdict, Some(Err(_))) {
+                self.ended = Some(if verdict == Some(Ok(())) {
+                    ProcessSupervisorError::Broker
+                } else {
+                    ProcessSupervisorError::BrokerLaunch
+                });
+            }
         }
         self.ended
+    }
+
+    /// Whether its `Ready` has been checked and accepted.
+    fn is_ready(&self) -> bool {
+        self.relay
+            .lock()
+            .is_ok_and(|relay| relay.readiness() == Some(Ok(())))
+    }
+}
+
+/// What a host's pump has learned, for `refresh` and the observation.
+#[derive(Default)]
+struct PumpState {
+    /// The host sent an authenticated Ready or Heartbeat.
+    ready: bool,
+    last_heartbeat_ns: Option<u64>,
+    /// The last authenticated frame of any kind: a request is proof of life.
+    last_activity_ns: Option<u64>,
+    /// Why the pump stopped, for `refresh` to end the host with.
+    failure: Option<ProcessSupervisorError>,
+}
+
+#[derive(Default)]
+struct PumpShared {
+    state: Mutex<PumpState>,
+    /// How many requests the budget refused (D18S S-K5).
+    rate_limited: AtomicU64,
+}
+
+/// One host's request pump (D18R, host-request pump; issue 22136).
+///
+/// Before it, the host's requests were read only inside `refresh`, which
+/// only the reconcile tick calls: each round trip waited for a tick, and a
+/// host blocked on its reply could not heartbeat, so a busy host looked
+/// stale. The pump is the only reader of the host's record queue. It
+/// authenticates each frame, applies the request budget and hands the
+/// request to the broker relay or the dispatch worker, none of which it
+/// waits on, and it never touches the daemon's control-plane lock.
+///
+/// It ends when the queue closes, on a fault (recorded for `refresh`), or
+/// when its instance finishes. The instance joins it, so no pump outlives a
+/// restart.
+struct HostPump {
+    shared: Arc<PumpShared>,
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+/// Counts a pump thread while it runs, however it ends.
+struct PumpCount(Arc<AtomicUsize>);
+
+impl Drop for PumpCount {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// What a new host's secure bootstrap needs, carried to its pump.
+///
+/// `start` used to do this itself and waited for the host's hello, holding the
+/// daemon's control-plane lock for up to the bootstrap timeout (issue 22138).
+/// The pump is already the only reader of the host's records and never
+/// touches that lock, so the wait lives there.
+struct Handshake {
+    identity: Arc<IdentityKeyPair>,
+    host: HostId,
+    session: SessionId,
+    package_hash: [u8; 32],
+    package_trust: PackageTrust,
+    launch_bindings: LaunchBindings,
+    /// A hello not read by now is refused. The same instant ends a host that
+    /// has not said it is ready (see [`OwnedInstance::ready_deadline`]).
+    deadline: Instant,
+}
+
+/// Everything a pump needs, moved into its thread.
+struct PumpTask {
+    /// Taken by [`PumpTask::run`] before it serves anything.
+    handshake: Option<Handshake>,
+    records: Receiver<ReaderEvent>,
+    link: SharedLink,
+    requests: TokenBucket,
+    worker: Option<mpsc::SyncSender<DataPlaneRequest>>,
+    relay: Option<Arc<Mutex<BrokerRelay>>>,
+    shared: Arc<PumpShared>,
+    stop: Arc<AtomicBool>,
+}
+
+/// Record why a pump stopped; the first reason wins. A poisoned state is
+/// written all the same, or the reason for the poisoning would be lost.
+fn record_pump_failure(shared: &PumpShared, error: ProcessSupervisorError) {
+    shared
+        .state
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .failure
+        .get_or_insert(error);
+}
+
+impl PumpTask {
+    fn run(mut self) {
+        if let Some(handshake) = self.handshake.take() {
+            // The host is offered nothing until its broker has passed its
+            // check: the host's process exists, and waits.
+            let started = self
+                .await_broker(handshake.deadline)
+                .and_then(|ready| match ready {
+                    true => self.bootstrap(handshake),
+                    false => Ok(false),
+                });
+            match started {
+                Ok(true) => {}
+                // Told to stop: the host is being ended for another reason.
+                Ok(false) => return,
+                Err(error) => {
+                    record_pump_failure(&self.shared, error);
+                    return;
+                }
+            }
+        }
+        while !self.stop.load(Ordering::SeqCst) {
+            let result = match self.records.recv_timeout(PUMP_POLL) {
+                Ok(ReaderEvent::Record {
+                    bytes,
+                    received_at_ns,
+                }) => self.handle(&bytes, received_at_ns),
+                Ok(ReaderEvent::Failure(error)) => Err(error),
+                Err(RecvTimeoutError::Timeout) => continue,
+                Err(RecvTimeoutError::Disconnected) => return,
+            };
+            if let Err(error) = result {
+                record_pump_failure(&self.shared, error);
+                return;
+            }
+        }
+    }
+
+    /// Wait for the host's broker, if it has one, to pass its `Ready` check.
+    /// Its relay thread does the checking (issue 22645); this only watches
+    /// for the verdict, the stop flag, the deadline and the host's own end.
+    ///
+    /// Returns `false` if the pump was stopped first.
+    fn await_broker(&self, deadline: Instant) -> Result<bool, ProcessSupervisorError> {
+        let Some(relay) = self.relay.as_ref() else {
+            return Ok(true);
+        };
+        loop {
+            if self.stop.load(Ordering::SeqCst) {
+                return Ok(false);
+            }
+            let (finished, verdict) = {
+                let relay = relay
+                    .lock()
+                    .map_err(|_| ProcessSupervisorError::BrokerLaunch)?;
+                // In this order: a thread seen finished has already written
+                // any verdict it was going to write.
+                (relay.is_finished(), relay.readiness())
+            };
+            match verdict {
+                Some(Ok(())) => return Ok(true),
+                Some(Err(_)) => return Err(ProcessSupervisorError::BrokerLaunch),
+                None if finished || Instant::now() >= deadline => {
+                    return Err(ProcessSupervisorError::BrokerLaunch)
+                }
+                None => {}
+            }
+            // Waiting on the host's queue paces the loop and sees a host
+            // that dies meanwhile. A record now would be a host speaking
+            // before it was offered a channel.
+            match self.records.recv_timeout(PUMP_POLL) {
+                Ok(ReaderEvent::Record { .. }) => return Err(ProcessSupervisorError::Bootstrap),
+                Ok(ReaderEvent::Failure(error)) => return Err(error),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => {
+                    return Err(ProcessSupervisorError::ProcessIo)
+                }
+            }
+        }
+    }
+
+    /// Offer the secure channel, wait for the host's hello, authenticate it,
+    /// and hand the host its package trust and launch bindings.
+    ///
+    /// Returns `false` if the pump was stopped first.
+    fn bootstrap(&self, handshake: Handshake) -> Result<bool, ProcessSupervisorError> {
+        let bootstrap = OrchestratorBootstrap::new(
+            handshake.identity.as_ref(),
+            handshake.host,
+            handshake.session,
+        )
+        .map_err(|_| ProcessSupervisorError::Bootstrap)?;
+        let offer = bootstrap
+            .offer()
+            .map_err(|_| ProcessSupervisorError::Bootstrap)?;
+        lock(&self.link)?
+            .writer
+            .as_ref()
+            .ok_or(ProcessSupervisorError::ProcessIo)?
+            .send(offer.as_bytes().to_vec())?;
+        let hello = loop {
+            if self.stop.load(Ordering::SeqCst) {
+                return Ok(false);
+            }
+            if Instant::now() >= handshake.deadline {
+                return Err(ProcessSupervisorError::BootstrapTimeout);
+            }
+            match self.records.recv_timeout(PUMP_POLL) {
+                Ok(ReaderEvent::Record { bytes, .. }) => {
+                    break ClientHello::from_bytes(&bytes)
+                        .map_err(|_| ProcessSupervisorError::Bootstrap)?
+                }
+                Ok(ReaderEvent::Failure(error)) => return Err(error),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => {
+                    return Err(ProcessSupervisorError::ProcessIo)
+                }
+            }
+        };
+        let channel = bootstrap
+            .accept(&hello)
+            .map_err(|_| ProcessSupervisorError::Bootstrap)?;
+        let mut control = OrchestratorControl::new(channel, handshake.package_hash)
+            .map_err(|_| ProcessSupervisorError::Control)?;
+        let trust = control
+            .provide_package_trust(handshake.package_trust)
+            .map_err(|_| ProcessSupervisorError::Control)?;
+        let bindings = control
+            .provide_launch_bindings(handshake.launch_bindings)
+            .map_err(|_| ProcessSupervisorError::Control)?;
+        // Queued and published under one lock, so a concurrent `stop` cannot
+        // number its Terminate ahead of these two frames.
+        let mut link = lock(&self.link)?;
+        let writer = link
+            .writer
+            .as_ref()
+            .ok_or(ProcessSupervisorError::ProcessIo)?;
+        writer.send(trust)?;
+        writer.send(bindings)?;
+        link.control = Some(control);
+        Ok(true)
+    }
+
+    fn note(&self, update: impl FnOnce(&mut PumpState)) -> Result<(), ProcessSupervisorError> {
+        let mut state = self
+            .shared
+            .state
+            .lock()
+            .map_err(|_| ProcessSupervisorError::Control)?;
+        update(&mut state);
+        Ok(())
+    }
+
+    fn handle(&mut self, bytes: &[u8], received_at_ns: u64) -> Result<(), ProcessSupervisorError> {
+        let event = lock(&self.link).and_then(|mut link| {
+            link.control
+                .as_mut()
+                .ok_or(ProcessSupervisorError::Control)?
+                .receive_child(bytes, received_at_ns)
+                .map_err(|_| ProcessSupervisorError::Control)
+        })?;
+        match event {
+            ChildEvent::Ready { received_at_ns, .. } | ChildEvent::Heartbeat { received_at_ns } => {
+                self.note(|state| {
+                    state.ready = true;
+                    state.last_heartbeat_ns = Some(received_at_ns);
+                    state.last_activity_ns = Some(received_at_ns);
+                })
+            }
+            ChildEvent::Request(request) => {
+                self.note(|state| state.last_activity_ns = Some(received_at_ns))?;
+                // Over budget: answered at once, never queued or dispatched.
+                // Hosts treat Unavailable as "idle, retry later", so a
+                // polite host never notices.
+                if !self.requests.take(received_at_ns) {
+                    self.shared.rate_limited.fetch_add(1, Ordering::SeqCst);
+                    return respond_on(
+                        &self.link,
+                        DataPlaneResponse::Failed {
+                            id: request.id(),
+                            failure: DataPlaneFailure::Unavailable,
+                        },
+                    );
+                }
+                // A channel operation goes to the agent's broker, never
+                // waited on here: its relay answers the host itself (D18S
+                // P2.6d-2b). Everything else goes to the dispatch worker,
+                // also never waited on here (D18S P2.6d-4).
+                let relayed = self.relay.is_some() && InFlight::for_request(&request).is_some();
+                let delegated = relayed || self.worker.is_some();
+                {
+                    let mut link = lock(&self.link)?;
+                    link.pending = Some(request.clone());
+                    link.delegated = delegated;
+                }
+                if let Some(relay) = self.relay.as_ref().filter(|_| relayed) {
+                    return relay
+                        .lock()
+                        .map_err(|_| ProcessSupervisorError::Broker)?
+                        .relay(request)
+                        .map_err(|_| ProcessSupervisorError::Broker);
+                }
+                if let Some(worker) = self.worker.as_ref() {
+                    worker
+                        .try_send(request)
+                        .map_err(|_| ProcessSupervisorError::ProcessIo)?;
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+impl HostPump {
+    fn start(task: PumpTask, running: &Arc<AtomicUsize>) -> Result<Self, ProcessSupervisorError> {
+        let shared = Arc::clone(&task.shared);
+        let stop = Arc::clone(&task.stop);
+        running.fetch_add(1, Ordering::SeqCst);
+        let count = PumpCount(Arc::clone(running));
+        let thread = thread::Builder::new()
+            .name("host-pump".into())
+            .spawn(move || {
+                let _count = count;
+                let shared = Arc::clone(&task.shared);
+                // A pump that panics serves nothing more. Unrecorded, its
+                // host would be reported alive while it waited for good, so
+                // the panic is a failure like any other (as in the dispatch
+                // worker).
+                if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| task.run())).is_err() {
+                    record_pump_failure(&shared, ProcessSupervisorError::Control);
+                }
+            })
+            .map_err(|_| ProcessSupervisorError::ProcessIo)?;
+        Ok(Self {
+            shared,
+            stop,
+            thread: Some(thread),
+        })
+    }
+
+    /// Give the pump a bounded time to work through what is queued and end
+    /// on the closed queue, then stop it if it has not.
+    fn finish_draining(&mut self) {
+        self.join(false);
+    }
+
+    /// Stop the pump, and join it (bounded).
+    fn stop(&mut self) {
+        self.join(true);
+    }
+
+    fn join(&mut self, stop_now: bool) {
+        if stop_now {
+            self.stop.store(true, Ordering::SeqCst);
+        }
+        if let Some(thread) = self.thread.take() {
+            let deadline = Instant::now() + READER_JOIN_DEADLINE;
+            while !thread.is_finished() && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(2));
+            }
+            // Past the deadline the thread is told to stop and left to
+            // notice within one poll interval: it never blocks.
+            self.stop.store(true, Ordering::SeqCst);
+            if thread.is_finished() {
+                let _ = thread.join();
+            }
+        }
+    }
+}
+
+impl Drop for HostPump {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
     }
 }
 
@@ -576,7 +1034,12 @@ struct OwnedInstance {
     package_hash: [u8; 32],
     child: Option<Child>,
     reader: Option<JoinHandle<()>>,
-    records: Receiver<ReaderEvent>,
+    /// The reader's queue, until the pump takes it over (see [`HostPump`]).
+    records: Option<Receiver<ReaderEvent>>,
+    /// Serves this host's requests as they arrive, whatever the reconcile
+    /// cadence (D18R, host-request pump).
+    pump: Option<HostPump>,
+    clock: Arc<dyn MonotonicClock>,
     link: SharedLink,
     broker: Option<OwnedBroker>,
     /// Serves the host's non-channel requests, when a dispatcher is set.
@@ -586,13 +1049,19 @@ struct OwnedInstance {
     started_at_ns: u64,
     last_heartbeat_ns: Option<u64>,
     channel_id: ChannelId,
-    /// This host's request budget (D18S S-K5, P2.6b).
-    requests: TokenBucket,
+    /// This host's request budget (D18S S-K5, P2.6b), until the pump owns it.
+    requests: Option<TokenBucket>,
+    /// The secure bootstrap still to do, until the pump owns it.
+    handshake: Option<Handshake>,
+    /// When a host still `Stopping` is killed. Set by `stop`, and so also the
+    /// record that a stop was asked for.
+    stop_deadline: Option<Instant>,
+    /// The host ended while its launch was still under way: it never said it
+    /// was ready, and nobody had asked it to stop.
+    ended_before_ready: bool,
     /// When a host still `Starting` is ended: it has had the bootstrap
     /// timeout to say it is ready (review round 9).
     ready_deadline: Instant,
-    /// How many of this host's requests the budget refused.
-    rate_limited: u64,
 }
 
 impl OwnedInstance {
@@ -629,19 +1098,31 @@ impl OwnedInstance {
             .map_err(|_| ProcessSupervisorError::ProcessIo)
     }
 
+    /// Settle a reaped host: close its pipes and threads, and end what it
+    /// owned.
+    ///
+    /// A host that ended while still `Starting`, before the secure bootstrap
+    /// finished, never ran as this host. It is recorded with no exit code,
+    /// which restart policy reads as a failed launch: a clean `exit(0)` there
+    /// must not pass for a deliberate exit and keep an `on-failure` host down.
     fn finish_exit(&mut self, status: ExitStatus) {
         self.child.take();
-        if let Ok(mut link) = self.link.lock() {
-            link.writer.take();
-        }
+        lock_for_teardown(&self.link).writer.take();
         if let Some(reader) = self.reader.take() {
             join_bounded(reader);
         }
-        if let Ok(mut link) = self.link.lock() {
-            link.control.take();
+        // The pump is stopped before the link is cleared: still running, it
+        // could set `pending` again for a host that is gone. It is stopped
+        // after the reader's join, which needs the pump to keep draining.
+        if let Some(pump) = self.pump.as_mut() {
+            pump.stop();
+        }
+        let bootstrapped = {
+            let mut link = lock_for_teardown(&self.link);
             link.pending = None;
             link.delegated = false;
-        }
+            link.control.take().is_some()
+        };
         // The host's end ends its broker, and closes its dispatch worker's
         // queue. A dispatch already running is left to finish: it then
         // finds the link closed.
@@ -651,15 +1132,26 @@ impl OwnedInstance {
         if let Some(worker) = self.worker.as_mut() {
             worker.close();
         }
+        // The pump, now stopped, may have seen Ready since the last refresh.
+        let said_ready = self.pump.as_ref().is_some_and(|pump| {
+            pump.shared
+                .state
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .ready
+        });
+        // A stop before the handshake ends the host while it is still
+        // `Starting`; that was asked for, so it is not a failed launch.
+        self.ended_before_ready =
+            self.phase == InstancePhase::Starting && !said_ready && self.stop_deadline.is_none();
+        let failed_launch = self.phase == InstancePhase::Starting && !bootstrapped;
         self.phase = InstancePhase::Exited {
-            exit_code: status.code(),
+            exit_code: status.code().filter(|_| !failed_launch),
         };
     }
 
     fn hard_kill_and_reap(&mut self) -> Result<(), ProcessSupervisorError> {
-        if let Ok(mut link) = self.link.lock() {
-            link.writer.take();
-        }
+        lock_for_teardown(&self.link).writer.take();
         let status = match self.try_reap()? {
             Some(status) => status,
             None => {
@@ -682,26 +1174,30 @@ impl OwnedInstance {
     }
 
     fn refresh(&mut self) -> Result<(), ProcessSupervisorError> {
-        if matches!(self.phase, InstancePhase::Exited { .. }) {
-            return Ok(());
+        match self.phase {
+            InstancePhase::Exited { .. } => return Ok(()),
+            // Nothing the host does now changes what happens to it, so no
+            // fault is looked for: a host closing its pipes on the way out
+            // is not a failure.
+            InstancePhase::Stopping => return self.advance_stop(),
+            InstancePhase::Starting | InstancePhase::Running => {}
         }
-        // Capped (review round 7): a host writing faster than the
-        // supervisor decrypts would otherwise keep this loop running, and
-        // with it the one thread that drives every host. The rest waits for
-        // the next refresh.
+        // The host's pump serves its requests on a thread of its own, so a
+        // host writing faster than the supervisor decrypts no longer holds
+        // up this thread (review round 7), or any other host.
         self.end_on_fault()?;
-        self.drain_records(Some(MAX_RECORDS_PER_DRAIN))?;
+        self.absorb_pump()?;
         self.end_on_fault()?;
 
         // The broker's end, or misbehaviour, ends its host.
         // The broker is ended here, whatever happens to the host: if
         // ending the host fails, the latched end tries again next refresh.
-        if self.broker.as_mut().is_some_and(OwnedBroker::has_ended) {
+        if let Some(reason) = self.broker.as_mut().and_then(OwnedBroker::end_reason) {
             if let Some(broker) = self.broker.as_mut() {
                 broker.end();
             }
             let _ = self.hard_kill_and_reap();
-            return Err(ProcessSupervisorError::Broker);
+            return Err(reason);
         }
 
         if let Some(status) = self.try_reap()? {
@@ -723,117 +1219,158 @@ impl OwnedInstance {
             //   finish_exit -> Exited      send(Failure)   <- never read
             //
             // Joining the reader first means every event it will ever
-            // send is already queued, and the second drain surfaces it.
-            // This is the same join `finish_exit` always performed, just
-            // moved ahead of the drain, so it waits no longer than before.  A failure found here reaps through
+            // send is already queued. The pump then works through them and
+            // ends on its own, as the queue closes; waiting for it is what
+            // the second absorb is for. A failure found here reaps through
             // `hard_kill_and_reap`, which sees the exit status and
             // finishes the exit itself.
             if let Some(reader) = self.reader.take() {
                 join_bounded(reader);
             }
-            // Uncapped: the reader is joined, so the queue is final, and
-            // bounded by the reader channel's capacity.
-            self.drain_records(None)?;
+            if let Some(pump) = self.pump.as_mut() {
+                pump.finish_draining();
+            }
+            self.absorb_pump()?;
             self.finish_exit(status);
             return Ok(());
         }
         // A host that never becomes ready is ended (review round 9). It has
         // had the bootstrap timeout to send Ready since its spawn.
         if self.phase == InstancePhase::Starting && Instant::now() >= self.ready_deadline {
+            // A host still waiting on its broker was offered nothing: the
+            // broker is what failed.
+            let broker_pending = self.broker.as_ref().is_some_and(|b| !b.is_ready());
             let _ = self.hard_kill_and_reap();
-            return Err(ProcessSupervisorError::BootstrapTimeout);
+            return Err(if broker_pending {
+                ProcessSupervisorError::BrokerLaunch
+            } else {
+                ProcessSupervisorError::BootstrapTimeout
+            });
         }
         Ok(())
     }
 
-    /// Apply every event the reader thread has queued so far, failing closed
-    /// (hard kill + reap) on the first framing, control, or dispatch error.
-    fn drain_records(&mut self, limit: Option<usize>) -> Result<(), ProcessSupervisorError> {
-        let mut handled = 0usize;
-        loop {
-            if limit.is_some_and(|limit| handled >= limit) {
-                break;
-            }
-            handled += 1;
-            match self.records.try_recv() {
-                Ok(ReaderEvent::Record {
-                    bytes,
-                    received_at_ns,
-                }) => {
-                    let event = lock(&self.link).and_then(|mut link| {
-                        link.control
-                            .as_mut()
-                            .ok_or(ProcessSupervisorError::Control)?
-                            .receive_child(&bytes, received_at_ns)
-                            .map_err(|_| ProcessSupervisorError::Control)
-                    });
-                    match event {
-                        Ok(ChildEvent::Ready { received_at_ns, .. })
-                        | Ok(ChildEvent::Heartbeat { received_at_ns }) => {
-                            self.phase = InstancePhase::Running;
-                            self.last_heartbeat_ns = Some(received_at_ns);
-                        }
-                        Ok(ChildEvent::Request(request)) => {
-                            // Over budget: answered at once, never queued or
-                            // dispatched. Hosts treat Unavailable as "idle,
-                            // retry later", so a polite host never notices.
-                            if !self.requests.take(received_at_ns) {
-                                self.rate_limited = self.rate_limited.saturating_add(1);
-                                let refusal = DataPlaneResponse::Failed {
-                                    id: request.id(),
-                                    failure: DataPlaneFailure::Unavailable,
-                                };
-                                if let Err(error) = self.send_data_plane_response(refusal) {
-                                    let _ = self.hard_kill_and_reap();
-                                    return Err(error);
-                                }
-                                continue;
-                            }
-                            // A channel operation goes to the agent's broker,
-                            // never waited on here: its relay answers the
-                            // host itself (D18S P2.6d-2b).
-                            let relayed =
-                                self.broker.is_some() && InFlight::for_request(&request).is_some();
-                            // Everything else goes to the dispatch worker,
-                            // also never waited on here (D18S P2.6d-4).
-                            let delegated = relayed || self.worker.is_some();
-                            let stored = lock(&self.link).map(|mut link| {
-                                link.pending = Some(request.clone());
-                                link.delegated = delegated;
-                            });
-                            if let Err(error) = stored {
-                                let _ = self.hard_kill_and_reap();
-                                return Err(error);
-                            }
-                            if let Some(broker) = self.broker.as_ref().filter(|_| relayed) {
-                                if broker.relay.relay(request).is_err() {
-                                    let _ = self.hard_kill_and_reap();
-                                    return Err(ProcessSupervisorError::Broker);
-                                }
-                                continue;
-                            }
-                            if let Some(worker) = self.worker.as_ref() {
-                                if let Err(error) = worker.dispatch(request) {
-                                    let _ = self.hard_kill_and_reap();
-                                    return Err(error);
-                                }
-                            }
-                        }
-                        Err(error) => {
-                            let _ = self.hard_kill_and_reap();
-                            return Err(error);
-                        }
-                    }
-                }
-                Ok(ReaderEvent::Failure(error)) => {
-                    let _ = self.hard_kill_and_reap();
-                    return Err(error);
-                }
-                Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
-            }
+    /// Reap a `Stopping` host that has exited, or kill one that has had its
+    /// graceful-stop time.
+    fn advance_stop(&mut self) -> Result<(), ProcessSupervisorError> {
+        if let Some(status) = self.try_reap()? {
+            self.finish_exit(status);
+            return Ok(());
         }
+        match self.stop_deadline {
+            Some(deadline) if Instant::now() < deadline => Ok(()),
+            // Past the deadline, or a kill that failed when `stop` could not
+            // even ask: kill now.
+            _ => self.hard_kill_and_reap(),
+        }
+    }
 
+    /// Ask the host to stop, without waiting for it.
+    fn begin_stop(&mut self, graceful: Duration) -> Result<(), ProcessSupervisorError> {
+        // Before the handshake there is no channel to ask through, and the
+        // host has done nothing to wind down.
+        if lock(&self.link)?.control.is_none() {
+            self.stop_deadline = Some(Instant::now());
+            return self.hard_kill_and_reap();
+        }
+        self.phase = InstancePhase::Stopping;
+        self.stop_deadline = Some(Instant::now() + graceful);
+        let write_result = lock(&self.link).and_then(|mut link| {
+            let frame = link
+                .control
+                .as_mut()
+                .ok_or(ProcessSupervisorError::Control)?
+                .terminate()
+                .map_err(|_| ProcessSupervisorError::Control)?;
+            link.writer
+                .as_ref()
+                .ok_or(ProcessSupervisorError::ProcessIo)?
+                .send(frame)
+        });
+        if let Err(error) = write_result {
+            self.stop_deadline = None;
+            let _ = self.hard_kill_and_reap();
+            return Err(error);
+        }
         Ok(())
+    }
+
+    /// Start the pump that serves this host's requests. Called once, after
+    /// the broker and dispatch worker are in place.
+    fn start_pump(&mut self, running: &Arc<AtomicUsize>) -> Result<(), ProcessSupervisorError> {
+        let (Some(records), Some(requests)) = (self.records.take(), self.requests.take()) else {
+            return Err(ProcessSupervisorError::Control);
+        };
+        let shared = Arc::new(PumpShared::default());
+        let task = PumpTask {
+            handshake: self.handshake.take(),
+            records,
+            link: Arc::clone(&self.link),
+            requests,
+            worker: self.worker.as_ref().and_then(DispatchWorker::handle),
+            relay: self.broker.as_ref().map(|broker| Arc::clone(&broker.relay)),
+            shared,
+            stop: Arc::new(AtomicBool::new(false)),
+        };
+        self.pump = Some(HostPump::start(task, running)?);
+        Ok(())
+    }
+
+    /// Take what the host's pump has learned since the last refresh: the
+    /// host became ready, and its latest heartbeat. A fault the pump found
+    /// (framing, control, broker, dispatch) fails closed here: hard kill +
+    /// reap.
+    ///
+    /// The pump serves the requests itself, so this only reports state and
+    /// ends the host; it no longer reads the record queue.
+    fn absorb_pump(&mut self) -> Result<(), ProcessSupervisorError> {
+        let Some(pump) = self.pump.as_ref() else {
+            return Ok(());
+        };
+        // The failure stays latched, so if ending the host fails now the
+        // next refresh tries again. A poisoned state is itself a failure:
+        // returning early would leave the host running.
+        let (ready, heartbeat, failure) = match pump.shared.state.lock() {
+            Ok(state) => (state.ready, state.last_heartbeat_ns, state.failure),
+            Err(poisoned) => {
+                let state = poisoned.into_inner();
+                let failure = state.failure.or(Some(ProcessSupervisorError::Control));
+                (state.ready, state.last_heartbeat_ns, failure)
+            }
+        };
+        if ready && self.phase == InstancePhase::Starting {
+            self.phase = InstancePhase::Running;
+        }
+        if heartbeat.is_some() {
+            self.last_heartbeat_ns = heartbeat;
+        }
+        match failure {
+            Some(error) => {
+                let _ = self.hard_kill_and_reap();
+                Err(error)
+            }
+            None => Ok(()),
+        }
+    }
+
+    /// When the host was last known to be alive: its last heartbeat or
+    /// authenticated frame, the supervisor's last answer to it, and *now*
+    /// while a request of its is unanswered. A host waiting for its reply is blocked on the supervisor, not hung,
+    /// and cannot heartbeat (D18R, host-request pump).
+    fn liveness_ns(&self) -> Option<u64> {
+        let (heartbeat, activity) = self.pump.as_ref().map_or((None, None), |pump| {
+            pump.shared.state.lock().map_or((None, None), |state| {
+                (state.last_heartbeat_ns, state.last_activity_ns)
+            })
+        });
+        let (in_flight, answered) = self.link.lock().map_or((false, None), |link| {
+            (link.pending.is_some(), link.last_answered_ns)
+        });
+        let busy = in_flight.then(|| self.clock.now_ns());
+        [self.last_heartbeat_ns, heartbeat, activity, answered, busy]
+            .into_iter()
+            .flatten()
+            .max()
     }
 
     /// A response the dispatch worker could not deliver ends the host, as
@@ -842,7 +1379,12 @@ impl OwnedInstance {
     /// again (review round 1, L2); once the host has exited, refresh no
     /// longer looks.
     fn end_on_fault(&mut self) -> Result<(), ProcessSupervisorError> {
-        let fault = lock(&self.link)?.fault;
+        // A poisoned link can answer nothing, so it ends the host too:
+        // returning early would leave the host running.
+        let fault = match self.link.lock() {
+            Ok(link) => link.fault,
+            Err(_) => Some(ProcessSupervisorError::Control),
+        };
         match fault {
             Some(fault) => {
                 let _ = self.hard_kill_and_reap();
@@ -872,15 +1414,14 @@ impl OwnedInstance {
                 self.package_hash,
                 self.process_id,
                 self.started_at_ns,
-                self.last_heartbeat_ns
-                    .ok_or(ProcessSupervisorError::Control)?,
+                self.liveness_ns().ok_or(ProcessSupervisorError::Control)?,
                 self.channel_id,
             ),
             InstancePhase::Stopping => SupervisorObservation::stopping(
                 self.package_hash,
                 self.process_id,
                 self.started_at_ns,
-                self.last_heartbeat_ns,
+                self.liveness_ns(),
                 Some(self.channel_id),
             ),
             InstancePhase::Exited { exit_code } => SupervisorObservation::exited(
@@ -906,6 +1447,7 @@ pub struct ProcessHostSupervisor {
     channel_brokers: Option<ChannelBrokers>,
     refuse_unbrokered_channels: bool,
     request_budget: RequestBudget,
+    pumps_running: Arc<AtomicUsize>,
     instances: BTreeMap<String, OwnedInstance>,
 }
 
@@ -930,6 +1472,7 @@ impl ProcessHostSupervisor {
             channel_brokers: None,
             refuse_unbrokered_channels: false,
             request_budget: RequestBudget::DEFAULT,
+            pumps_running: Arc::new(AtomicUsize::new(0)),
             instances: BTreeMap::new(),
         }
     }
@@ -952,14 +1495,27 @@ impl ProcessHostSupervisor {
     ) -> Result<u64, ProcessSupervisorError> {
         self.instances
             .get(host_name.as_str())
-            .map(|instance| instance.rate_limited)
+            .map(|instance| {
+                instance
+                    .pump
+                    .as_ref()
+                    .map_or(0, |pump| pump.shared.rate_limited.load(Ordering::SeqCst))
+            })
             .ok_or(ProcessSupervisorError::HostNotFound)
+    }
+
+    /// How many host-request pump threads are running, for the audit record
+    /// and for tests: it returns to zero once every host has ended.
+    pub fn running_host_pumps(&self) -> usize {
+        self.pumps_running.load(Ordering::SeqCst)
     }
 
     /// Give every agent with bound channels its own broker (D18S P2.6d-2b).
     ///
-    /// Each such agent's broker is launched before its host, holding only
-    /// that agent's channel keys. The host's Receive, Publish and
+    /// Each such agent's broker is started before its host, holding only
+    /// that agent's channel keys, and the host is offered its secure channel
+    /// only once the broker has passed its `Ready` check. `start` waits for
+    /// neither. The host's Receive, Publish and
     /// Acknowledge requests go to it; everything else still goes to the
     /// dispatcher. The host's end ends the broker, and the broker's end, or
     /// any misbehaviour, ends the host.
@@ -1017,6 +1573,16 @@ impl ProcessHostSupervisor {
         if package.digest() != *registration.package_hash() {
             return Err(ProcessSupervisorError::PackageMismatch);
         }
+        // D18V V-D2a. The signature proves who sealed these bytes, not that
+        // the signer may claim what they claim. Refuse here, before bindings
+        // are resolved, a broker launched or a host spawned: the host gets
+        // model and channel access from those, whatever tools it is offered.
+        check_package_manifest(&package).map_err(|error| match error {
+            HostRuntimeError::PackageTierExceeded { .. } => {
+                ProcessSupervisorError::PackageTierExceeded
+            }
+            _ => ProcessSupervisorError::PackageManifest,
+        })?;
         let package_trust = self
             .keyring
             .trusted_key(package.key_id())
@@ -1038,15 +1604,15 @@ impl ProcessHostSupervisor {
         ) {
             Ok(instance) => instance,
             Err(error) => {
-                if let Some((_, _, launched)) = broker {
-                    launched.discard();
+                if let Some((_, _, pending)) = broker {
+                    pending.discard();
                 }
                 return Err(error);
             }
         };
-        if let Some((binding, identity, launched)) = broker {
+        if let Some((binding, identity, pending)) = broker {
             let Some(brokers) = self.channel_brokers.as_ref() else {
-                launched.discard();
+                pending.discard();
                 let _ = instance.hard_kill_and_reap();
                 return Err(ProcessSupervisorError::BrokerLaunch);
             };
@@ -1056,20 +1622,26 @@ impl ProcessHostSupervisor {
                 move || provider.pipeline_binding(&resolve_as).ok(),
                 &binding,
             );
-            match start_relay(
-                launched,
+            // The broker's own deadline, never later than the host's.
+            let host_deadline = instance.ready_deadline;
+            let ready_deadline = Instant::now()
+                .checked_add(brokers.ready_timeout)
+                .map_or(host_deadline, |deadline| deadline.min(host_deadline));
+            match start_relay_pending(
+                pending,
                 Arc::clone(&brokers.backend),
                 Arc::clone(&brokers.metadata),
                 Box::new(resolver),
                 Box::new(LinkSink(Arc::clone(&instance.link))),
                 brokers.relay,
+                ready_deadline,
             ) {
                 Ok((child, relay)) => {
                     instance.broker = Some(OwnedBroker {
                         child: Some(child),
-                        relay,
+                        relay: Arc::new(Mutex::new(relay)),
                         identity,
-                        ended: false,
+                        ended: None,
                     });
                 }
                 Err(_) => {
@@ -1078,11 +1650,18 @@ impl ProcessHostSupervisor {
                 }
             }
         }
+        // Last, so the pump sees the broker and the worker it hands to. It
+        // begins with the secure bootstrap; the host waits for the offer.
+        if let Err(error) = instance.start_pump(&self.pumps_running) {
+            let _ = instance.hard_kill_and_reap();
+            return Err(error);
+        }
         Ok(instance)
     }
 
-    /// Launch the agent's broker, if brokers are configured and the agent
-    /// has bound channels (D18S P2.6d-2b).
+    /// Start the agent's broker, if brokers are configured and the agent
+    /// has bound channels (D18S P2.6d-2b), without waiting for its `Ready`
+    /// (issue 22645).
     ///
     /// At most one live broker per agent: while a previous one, or its
     /// relay, is still finishing, the launch is refused and the reconciler
@@ -1094,11 +1673,7 @@ impl ProcessHostSupervisor {
         registration: &HostRegistration,
         launch_bindings: &LaunchBindings,
     ) -> Result<
-        Option<(
-            HostPipelineBinding,
-            (PipelineId, Vec<u8>),
-            chief_of_staff_broker_launcher::LaunchedBroker,
-        )>,
+        Option<(HostPipelineBinding, (PipelineId, Vec<u8>), PendingBroker)>,
         ProcessSupervisorError,
     > {
         let Some(brokers) = self.channel_brokers.as_ref() else {
@@ -1133,18 +1708,13 @@ impl ProcessHostSupervisor {
         }
         abandon_pending_on_write_channels(brokers.backend.as_ref(), &binding)
             .map_err(|_| ProcessSupervisorError::BrokerLaunch)?;
-        let launched = launch_broker(
-            &brokers.program,
-            &binding,
-            &brokers.keys,
-            brokers.backend.as_ref(),
-            brokers.ready_timeout,
-        )
-        .map_err(|_| ProcessSupervisorError::BrokerLaunch)?;
-        Ok(Some((binding, identity, launched)))
+        let pending = spawn_broker(&brokers.program, &binding, &brokers.keys)
+            .map_err(|_| ProcessSupervisorError::BrokerLaunch)?;
+        Ok(Some((binding, identity, pending)))
     }
 
-    /// Spawn the host process and complete its secure bootstrap.
+    /// Spawn the host process, without waiting for it: its pump does the
+    /// secure bootstrap once [`OwnedInstance::start_pump`] runs.
     fn spawn_host(
         &mut self,
         registration: &HostRegistration,
@@ -1158,11 +1728,6 @@ impl ProcessHostSupervisor {
         let dispatcher = self.data_plane_dispatcher.clone();
         let session = self.sessions.next_session()?;
         let host = HostId::new(registration.host_name().as_str().to_owned())
-            .map_err(|_| ProcessSupervisorError::Bootstrap)?;
-        let bootstrap = OrchestratorBootstrap::new(self.identity.as_ref(), host, session)
-            .map_err(|_| ProcessSupervisorError::Bootstrap)?;
-        let offer = bootstrap
-            .offer()
             .map_err(|_| ProcessSupervisorError::Bootstrap)?;
 
         let mut command = Command::new(self.config.program.executable());
@@ -1204,10 +1769,9 @@ impl ProcessHostSupervisor {
             }
         };
         // From the first byte, the host's stdin is written by its own thread
-        // (review round 8, L2): a host that sends its hello and then stops
-        // reading cannot block the supervisor in startup either. A frame it
-        // never reads leaves the bootstrap timeout (no hello) or the
-        // readiness deadline in `refresh` (no Ready) to end it.
+        // (review round 8, L2): a host that never reads cannot block whoever
+        // queues for it. A frame it never reads leaves the deadline (no
+        // hello, or no Ready) to end it.
         let stdin = match RecordWriter::start(BufWriter::new(child_stdin)) {
             Ok(stdin) => stdin,
             Err(error) => {
@@ -1243,92 +1807,65 @@ impl ProcessHostSupervisor {
             }
         });
 
-        let startup = (|| {
-            stdin.send(offer.as_bytes().to_vec())?;
-            let hello = match records.recv_timeout(self.config.bootstrap_timeout) {
-                Ok(ReaderEvent::Record { bytes, .. }) => ClientHello::from_bytes(&bytes)
-                    .map_err(|_| ProcessSupervisorError::Bootstrap)?,
-                Ok(ReaderEvent::Failure(error)) => return Err(error),
-                Err(RecvTimeoutError::Timeout) => {
-                    return Err(ProcessSupervisorError::BootstrapTimeout)
-                }
-                Err(RecvTimeoutError::Disconnected) => {
-                    return Err(ProcessSupervisorError::ProcessIo)
-                }
-            };
-            let channel = bootstrap
-                .accept(&hello)
-                .map_err(|_| ProcessSupervisorError::Bootstrap)?;
-            let mut control = OrchestratorControl::new(channel, *registration.package_hash())
-                .map_err(|_| ProcessSupervisorError::Control)?;
-            let trust = control
-                .provide_package_trust(package_trust)
-                .map_err(|_| ProcessSupervisorError::Control)?;
-            stdin.send(trust)?;
-            let bindings = control
-                .provide_launch_bindings(launch_bindings)
-                .map_err(|_| ProcessSupervisorError::Control)?;
-            stdin.send(bindings)?;
-            Ok(control)
-        })();
-
-        match startup {
-            Ok(control) => {
-                let channel_id = ChannelId(control.session_id().as_bytes());
-                let link = Arc::new(Mutex::new(HostLink {
-                    control: Some(control),
-                    writer: Some(stdin),
-                    pending: None,
-                    delegated: false,
-                    fault: None,
-                }));
-                // D18S P2.6d-4: the host's non-channel requests are served
-                // off the supervisor's thread.
-                let worker = match dispatcher
-                    .map(|dispatcher| {
-                        DispatchWorker::start(dispatcher, registration.clone(), Arc::clone(&link))
-                    })
-                    .transpose()
-                {
-                    Ok(worker) => worker,
-                    Err(error) => {
-                        if let Ok(mut link) = link.lock() {
-                            link.writer.take();
-                        }
-                        let _ = chief_of_staff_spawn_isolation::kill_session(&child);
-                        let _ = child.kill();
-                        let _ = child.wait();
-                        join_bounded(reader);
-                        return Err(error);
-                    }
-                };
-                Ok(OwnedInstance {
-                    package_hash: *registration.package_hash(),
-                    child: Some(child),
-                    reader: Some(reader),
-                    records,
-                    channel_id,
-                    link,
-                    broker: None,
-                    worker,
-                    phase: InstancePhase::Starting,
-                    process_id,
-                    started_at_ns,
-                    last_heartbeat_ns: None,
-                    requests: TokenBucket::new(request_budget),
-                    ready_deadline: Instant::now() + ready_timeout,
-                    rate_limited: 0,
-                })
-            }
+        let link = Arc::new(Mutex::new(HostLink {
+            control: None,
+            writer: Some(stdin),
+            pending: None,
+            delegated: false,
+            fault: None,
+            clock: Arc::clone(&self.clock),
+            last_answered_ns: None,
+        }));
+        // D18S P2.6d-4: the host's non-channel requests are served off the
+        // supervisor's thread.
+        let worker = match dispatcher
+            .map(|dispatcher| {
+                DispatchWorker::start(dispatcher, registration.clone(), Arc::clone(&link))
+            })
+            .transpose()
+        {
+            Ok(worker) => worker,
             Err(error) => {
-                drop(stdin);
+                if let Ok(mut link) = link.lock() {
+                    link.writer.take();
+                }
                 let _ = chief_of_staff_spawn_isolation::kill_session(&child);
                 let _ = child.kill();
                 let _ = child.wait();
                 join_bounded(reader);
-                Err(error)
+                return Err(error);
             }
-        }
+        };
+        let ready_deadline = Instant::now() + ready_timeout;
+        Ok(OwnedInstance {
+            package_hash: *registration.package_hash(),
+            child: Some(child),
+            reader: Some(reader),
+            records: Some(records),
+            pump: None,
+            clock: Arc::clone(&self.clock),
+            channel_id: ChannelId(session.as_bytes()),
+            link,
+            broker: None,
+            worker,
+            phase: InstancePhase::Starting,
+            process_id,
+            started_at_ns,
+            last_heartbeat_ns: None,
+            requests: Some(TokenBucket::new(request_budget)),
+            handshake: Some(Handshake {
+                identity: Arc::clone(&self.identity),
+                host,
+                session,
+                package_hash: *registration.package_hash(),
+                package_trust,
+                launch_bindings,
+                deadline: ready_deadline,
+            }),
+            stop_deadline: None,
+            ended_before_ready: false,
+            ready_deadline,
+        })
     }
 }
 
@@ -1414,10 +1951,13 @@ impl HostSupervisor for ProcessHostSupervisor {
         if let Some(instance) = self.instances.get_mut(registration.host_name().as_str()) {
             instance.refresh()?;
             if instance.is_active() {
-                return if instance.package_hash == *registration.package_hash() {
-                    Ok(())
-                } else {
+                return if instance.package_hash != *registration.package_hash() {
                     Err(ProcessSupervisorError::ActivePackageMismatch)
+                } else if instance.phase == InstancePhase::Stopping {
+                    // "Started" would be false: this one is on its way out.
+                    Err(ProcessSupervisorError::StillStopping)
+                } else {
+                    Ok(())
                 };
             }
             // One worker per host at a time: a restart waits until the
@@ -1437,6 +1977,9 @@ impl HostSupervisor for ProcessHostSupervisor {
         Ok(())
     }
 
+    /// Ask a host to stop and return at once. It is `Stopping` until a later
+    /// `inspect` finds that it exited, or kills it once the graceful-stop
+    /// timeout has passed.
     fn stop(&mut self, host_name: &HostName) -> Result<(), Self::Error> {
         let Some(instance) = self.instances.get_mut(host_name.as_str()) else {
             return Ok(());
@@ -1448,43 +1991,19 @@ impl HostSupervisor for ProcessHostSupervisor {
         ) {
             return Ok(());
         }
+        instance.begin_stop(self.config.graceful_stop_timeout)
+    }
 
-        instance.phase = InstancePhase::Stopping;
-        let write_result = lock(&instance.link).and_then(|mut link| {
-            let frame = link
-                .control
-                .as_mut()
-                .ok_or(ProcessSupervisorError::Control)?
-                .terminate()
-                .map_err(|_| ProcessSupervisorError::Control)?;
-            link.writer
-                .as_ref()
-                .ok_or(ProcessSupervisorError::ProcessIo)?
-                .send(frame)
-        });
-        if let Err(error) = write_result {
-            let _ = instance.hard_kill_and_reap();
-            return Err(error);
-        }
-
-        let deadline = Instant::now() + self.config.graceful_stop_timeout;
-        loop {
-            if instance.child.is_none() {
-                return Err(ProcessSupervisorError::ProcessIo);
-            }
-            if let Some(status) = instance.try_reap()? {
-                instance.finish_exit(status);
-                return Ok(());
-            }
-            let now = Instant::now();
-            if now >= deadline {
-                return instance.hard_kill_and_reap();
-            }
-            thread::sleep(STOP_POLL_INTERVAL.min(deadline - now));
-        }
+    fn launch_failed(&self, host_name: &HostName) -> bool {
+        self.instances
+            .get(host_name.as_str())
+            .is_some_and(|instance| instance.ended_before_ready)
     }
 }
 
+/// Dropping the supervisor ends every host at once: killed and reaped, without
+/// a graceful stop. This is the daemon's shutdown path, after it has given up
+/// the control-plane lock.
 impl Drop for ProcessHostSupervisor {
     fn drop(&mut self) {
         for instance in self.instances.values_mut() {
@@ -1760,9 +2279,8 @@ fn join_bounded(reader: JoinHandle<()>) {
     let _ = reader.join();
 }
 
-/// Most records one `refresh` handles for a host; the rest wait for the
-/// next one (D18S S-K5, review round 7).
-const MAX_RECORDS_PER_DRAIN: usize = MAX_PENDING_RECORDS;
+/// How often a pump waiting on its queue looks at its stop flag.
+const PUMP_POLL: Duration = Duration::from_millis(25);
 
 /// Most response frames queued for a host that is not reading them.
 const MAX_QUEUED_FRAMES: usize = 8;
@@ -1884,6 +2402,115 @@ mod tests {
         child.kill().unwrap();
         child.wait().unwrap();
         drop(writer);
+    }
+
+    /// An instance whose "host" is a `sleep`, for failure paths a real
+    /// host cannot be driven into.
+    #[cfg(unix)]
+    fn sleeping_instance() -> OwnedInstance {
+        let clock: Arc<dyn MonotonicClock> = Arc::new(SystemMonotonicClock::new());
+        let child = Command::new("sleep").arg("30").spawn().expect("sleep runs");
+        OwnedInstance {
+            package_hash: [1; 32],
+            process_id: child.id(),
+            child: Some(child),
+            reader: None,
+            records: None,
+            pump: None,
+            link: Arc::new(Mutex::new(HostLink {
+                control: None,
+                writer: None,
+                pending: None,
+                delegated: false,
+                fault: None,
+                clock: Arc::clone(&clock),
+                last_answered_ns: None,
+            })),
+            clock,
+            broker: None,
+            worker: None,
+            phase: InstancePhase::Running,
+            started_at_ns: 0,
+            last_heartbeat_ns: None,
+            channel_id: ChannelId([0; 16]),
+            requests: None,
+            handshake: None,
+            stop_deadline: None,
+            ended_before_ready: false,
+            ready_deadline: Instant::now(),
+        }
+    }
+
+    /// Panic while holding `mutex`, as a thread dying mid-update would.
+    #[cfg(unix)]
+    fn poison<T: Send>(mutex: &Mutex<T>) {
+        thread::scope(|scope| {
+            let died = scope
+                .spawn(|| {
+                    let _held = mutex.lock();
+                    panic!("injected: poison the lock");
+                })
+                .join();
+            assert!(died.is_err());
+        });
+        assert!(mutex.is_poisoned());
+    }
+
+    /// The host is gone: killed, reaped, and reported as exited.
+    #[cfg(unix)]
+    fn assert_ended(instance: &OwnedInstance) {
+        assert!(instance.child.is_none(), "the host was left running");
+        assert!(matches!(instance.phase, InstancePhase::Exited { .. }));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_poisoned_link_ends_its_host() {
+        let mut instance = sleeping_instance();
+        poison(&instance.link);
+        assert_eq!(instance.refresh(), Err(ProcessSupervisorError::Control));
+        assert_ended(&instance);
+        assert_eq!(instance.refresh(), Ok(()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_poisoned_pump_state_ends_its_host() {
+        let mut instance = sleeping_instance();
+        let shared = Arc::new(PumpShared::default());
+        instance.pump = Some(HostPump {
+            shared: Arc::clone(&shared),
+            stop: Arc::new(AtomicBool::new(false)),
+            thread: None,
+        });
+        poison(&shared.state);
+        assert_eq!(instance.refresh(), Err(ProcessSupervisorError::Control));
+        assert_ended(&instance);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_exit_stops_the_pump_before_clearing_the_pending_request() {
+        let mut instance = sleeping_instance();
+        let stop = Arc::new(AtomicBool::new(false));
+        let (stopping, link) = (Arc::clone(&stop), Arc::clone(&instance.link));
+        // A stand-in pump caught mid-request: it hands one over just as it
+        // is told to stop.
+        let thread = thread::spawn(move || {
+            while !stopping.load(Ordering::SeqCst) {
+                thread::sleep(Duration::from_millis(1));
+            }
+            link.lock().unwrap().pending = Some(DataPlaneRequest::ListModelTools {
+                id: chief_of_staff_host_control_protocol::RequestId::new(1).unwrap(),
+            });
+        });
+        instance.pump = Some(HostPump {
+            shared: Arc::new(PumpShared::default()),
+            stop,
+            thread: Some(thread),
+        });
+        instance.hard_kill_and_reap().unwrap();
+        assert!(instance.link.lock().unwrap().pending.is_none());
     }
 
     #[cfg(unix)]

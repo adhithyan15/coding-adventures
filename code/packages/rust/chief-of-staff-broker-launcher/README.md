@@ -8,6 +8,8 @@ P2.6d-2a). It holds no channel key itself.
 | `BrokerKeyFiles::slots_for(binding)` | Maps the binding's channels, in order, to the key files the broker gets on descriptors 3..3+n. A bound channel without its keys is refused before anything is spawned. |
 | `abandon_pending_on_write_channels` | Gives back any reservation a previous broker left on the agent's write channels. Call it only once that broker is killed and reaped, and its relay joined. |
 | `launch(program, binding, keys, ..)` | Checks every directory holding secrets is owner-only, opens the key files (owner-only, never read here), execs the *verified descriptor* of the broker binary, confined under `broker_plan()` and holding the keys at 3..3+n, sends Bootstrap, and checks `Ready`. Any failure kills and reaps the broker. |
+| `spawn(program, binding, keys)` | `launch` up to the exec: a `PendingBroker` that has been sent nothing and is not waited for. `launch` is `spawn` plus a blocking wait. |
+| `start_relay_pending(pending, .., ready_deadline)` | As `start_relay`, but the relay thread itself sends Bootstrap and checks `Ready` first, so the caller never waits (issue 22645). `BrokerRelay::readiness` gives the verdict; a failure ends the relay with `RelayEnd::Launch`, and the caller kills and reaps the broker. |
 | `check_ready` | `Ready`'s public keys must be exactly the slots' public halves, in order, and each must be the key the channel definition names for this agent. |
 | `start_relay` | One thread per broker. It relays each channel request, answers each callback with the daemon's `CallbackServer`, and delivers the response through a `ResponseSink`. |
 
@@ -22,6 +24,11 @@ P2.6d-2a). It holds no channel key itself.
 - **The relay never blocks on the broker.** Writes go through a writer
   thread it only queues to. A broker that stops reading cannot hold the
   relay; it stops answering, and the deadline ends it.
+- **No request leaves the channel stuck.** After each response, and before
+  the host sees it, the relay gives back any reservation the request left
+  pending. If storage refuses, it tries again around later requests. When
+  the relay ends for any reason, including mid-request, it makes one more
+  pass.
 - **Anything wrong ends the broker:** a violating callback, a missed
   deadline, a response that does not answer its request, a broken or
   out-of-order frame, an exit, or a host that is gone.
