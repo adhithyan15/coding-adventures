@@ -152,7 +152,13 @@ and root full uppercase without inheriting host-runtime Unicode data.
 
 Change detection reads the repository under test, and that repository's
 own `.git/config`, attributes and info files are input the build tool does
-not trust. Every git command goes through `src/gitexec.rs`:
+not trust. Every git command goes through `src/gitexec.rs`. It finds `git` in
+absolute `PATH` entries only, resolves it through symlinks, and refuses one the
+repository holds or chose (including part-way through a symlink chain). Git's
+environment is built from nothing, so a caller's `GIT_DIR`, `GIT_WORK_TREE` or
+`GIT_INDEX_FILE` cannot redirect a pass. With no trustworthy git, the run builds
+more. The module's comment lists every variable and why.
+
 
 - `run_git` runs only `rev-parse` and `merge-base`, which read refs and
   objects and never the working tree.
