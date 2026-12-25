@@ -179,19 +179,44 @@ fn a_sparse_text_is_not_dense() {
     }
 }
 
-/// H1 compares SafeX with a PikeVM that has a prefilter. A pattern that
-/// begins with literal text must get one.
+/// H1 compares SafeX with a PikeVM that has a prefilter. Which workloads get
+/// one is written out for all of them, so that a change in how `regex`
+/// extracts literals, after an upgrade, is noticed.
 #[test]
 fn the_h1_baseline_has_a_prefilter_where_the_pattern_allows_one() {
-    let has = |name: &str| {
-        let (_, pattern) = WORKLOADS.iter().find(|w| w.0 == name).unwrap();
-        Pike::new(pattern).unwrap().has_prefilter()
-    };
-    for name in ["literal", "keywords", "hex-colour", "log-captures", "quoted"] {
-        assert!(has(name), "{name}");
-    }
-    // The control: a match of `[a-z]+ing` may start with any letter.
-    assert!(!has("suffix"));
+    let expected = [
+        ("literal", true),
+        ("keywords", true),
+        // `\d` is every Unicode digit: too many to search for.
+        ("date", false),
+        // The alternatives multiply out to too many prefixes.
+        ("ipv4", false),
+        // A class of 40 characters.
+        ("email-like", false),
+        ("hex-colour", true),
+        ("log-captures", true),
+        // A match may start with any letter.
+        ("suffix", false),
+        ("quoted", true),
+        // Ten possible first bytes are few enough.
+        ("digits", true),
+    ];
+    let actual: Vec<(&str, bool)> = WORKLOADS
+        .iter()
+        .map(|&(name, pattern)| (name, Pike::new(pattern).unwrap().has_prefilter()))
+        .collect();
+    assert_eq!(actual, expected);
+}
+
+/// An anchored search never calls its prefilter, so it does not count.
+#[test]
+fn an_anchored_pattern_has_no_prefilter() {
+    let has = |pattern: &str| Pike::new(pattern).unwrap().has_prefilter();
+    assert!(!has("^needle"));
+    assert!(!has(r"\Aneedle"));
+    // The controls: unanchored, and anchored only at line starts.
+    assert!(has("needle"));
+    assert!(has("(?m)^needle"));
 }
 
 /// A report names its baseline, and an earlier result file, which has no

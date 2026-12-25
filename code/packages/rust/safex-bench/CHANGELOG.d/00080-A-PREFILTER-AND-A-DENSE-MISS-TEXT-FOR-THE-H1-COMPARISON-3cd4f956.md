@@ -1,8 +1,9 @@
 ### A prefilter and a dense miss text for the H1 comparison
 
 - H1's PikeVM baseline now has a prefilter wherever the pattern has usable
-  literal prefixes, built as `regex`'s meta engine builds its own (the
-  pattern's prefixes under leftmost-first). SafeX is to skip to possible start
+  literal prefixes, taken by the same `prefixes()` extraction `regex`'s meta
+  engine uses (leftmost-first). The meta engine builds none for anchored
+  patterns and runs no engine for pure literals. SafeX is to skip to possible start
   characters, so the comparison should be like for like.
 - The results say which baseline was used: `h1.baseline` is
   `regex-pikevm+prefilter`, each workload has `pikevm_prefilter`, and
@@ -30,3 +31,12 @@
   matches, so the PikeVM only scans on their dense text too.
 - Tests: every workload's dense text has no match in any engine and is as
   dense in possible starts as the pattern allows, with a sparse control.
+
+#### Review fixes
+
+- A pattern anchored at the start of the text is no longer reported as having
+  a prefilter, in `pikevm_prefilter` and `corpus.measured_with_prefilter`:
+  the PikeVM never calls it there.
+- Each workload has `safex_start_skip`, `null` until SafeX has a
+  start-character skip that can be asked about.
+- The smoke test pins prefilter presence for all ten workloads.

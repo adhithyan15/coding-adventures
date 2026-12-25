@@ -143,10 +143,13 @@ impl Engine for Meta {
 /// is to skip to the characters a match can start with, so a baseline without
 /// such a skip would compare unlike things.
 ///
-/// The prefilter is the one `regex`'s own meta engine would extract: the
-/// literal prefixes of the parsed pattern, under leftmost-first. Some
-/// patterns have no usable prefix (`[a-z]+ing` may start with any letter);
-/// their PikeVM runs without one.
+/// The prefilter comes from the same `prefixes()` extraction `regex`'s meta
+/// engine uses: the literal prefixes of the parsed pattern, under
+/// leftmost-first. The meta engine does not always do the same with them: it
+/// builds no prefilter for a pattern anchored at the start, and for a pattern
+/// that is only literals it runs no regex engine at all, just the literal
+/// search. Some patterns have no usable prefix (`[a-z]+ing` may start with
+/// any letter); their PikeVM runs without one.
 pub struct Pike {
     vm: PikeVM,
     cache: regex_automata::nfa::thompson::pikevm::Cache,
@@ -170,9 +173,15 @@ impl Pike {
         Ok(Self { vm, cache })
     }
 
-    /// Whether this pattern's search has a prefilter.
+    /// Whether this pattern's search **uses** a prefilter.
+    ///
+    /// Being configured with one is not enough. A pattern whose every match
+    /// begins at the start of the text, such as `^abc`, has nowhere to skip
+    /// to: the PikeVM searches it anchored and never calls the prefilter.
+    /// (`(?m)^abc` can match after any newline, so it is not such a pattern.)
     pub fn has_prefilter(&self) -> bool {
         self.vm.get_config().get_prefilter().is_some()
+            && !self.vm.get_nfa().is_always_start_anchored()
     }
 }
 

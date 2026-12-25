@@ -36,13 +36,18 @@ Medians carry 95% intervals from order statistics.
 
 The PikeVM of the 1.5 bar has a prefilter: a fast scan to the next place a
 match can begin. SafeX is to skip to possible start characters, and the
-comparison should be like for like. The prefilter is built as `regex`'s meta
-engine builds its own, from the pattern's literal prefixes under
-leftmost-first. A pattern with no usable prefix runs without one.
+comparison should be like for like. The prefilter comes from the same
+`prefixes()` extraction `regex`'s meta engine uses (literal prefixes under
+leftmost-first), though the meta engine builds none for anchored patterns and
+runs no engine at all for pure literals. A pattern with no usable prefix, or
+one anchored at the start of the text (the PikeVM never calls its prefilter
+there), counts as having none.
 
 `results.json` says so in `h1.baseline` (`regex-pikevm+prefilter`), says per
 workload whether there was one (`pikevm_prefilter`), and counts the corpus
-patterns that had one (`corpus.measured_with_prefilter`). Result files without
+patterns that had one (`corpus.measured_with_prefilter`). Each workload also
+has `safex_start_skip`, whether SafeX could skip too; it is `null` until
+SafeX has that skip and can be asked. Result files without
 `h1.baseline`, including `results/m8-a489b93/`, were measured against a PikeVM
 with **no** prefilter. Their ratios are not comparable with new ones.
 The `regex_pikevm` compile time now includes building the prefilter.

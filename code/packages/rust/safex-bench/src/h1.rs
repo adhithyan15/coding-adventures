@@ -226,6 +226,17 @@ fn compile_times(
     }))
 }
 
+/// Whether SafeX's search of `pattern` skips ahead to the characters a match
+/// can start with. The answer belongs beside `pikevm_prefilter`, so that a
+/// ratio says which of the two sides could skip.
+///
+/// SafeX has no such skip yet, and no way to ask. This returns `None`, written
+/// as `null`, until it does; it will then call SafeX's own API.
+fn safex_start_skip(pattern: &str) -> Option<bool> {
+    let _ = pattern;
+    None
+}
+
 /// One pattern: agreement first, then every measurement. Returns the report
 /// and, per operation in the order of [`OPERATIONS`], SafeX's time over the
 /// PikeVM's. A pattern with a dense miss text is a workload, whose texts must
@@ -275,6 +286,7 @@ fn one(
     let value = json!({
         "name": name,
         "pikevm_prefilter": prefiltered,
+        "safex_start_skip": safex_start_skip(pattern),
         "matches_in_hit_text": found,
         "miss_bytes": texts.miss.len(),
         "dense_miss_bytes": texts.dense.map(str::len),
