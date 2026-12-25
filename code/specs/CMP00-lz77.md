@@ -1,6 +1,7 @@
 # CMP00 — LZ77
 
-**Revision r2.** Decoding is strict: malformed streams are numbered errors (see "Errors"). The
+**Revision r3.** Decoding is strict: malformed streams are numbered errors (see "Errors"), and
+"Hostile input" says what every implementation does with data it must not trust. The
 normative machine-readable contract is
 [`contracts/lz77/lz77.warrant`](contracts/lz77/lz77.warrant).
 
@@ -11,6 +12,15 @@ the types, operations, errors, examples, claims and resource bounds every implem
 checked against. This document explains the algorithm. If the two disagree, that is a defect;
 fix both in one change. [Its README](contracts/lz77/README.md) records the owner decisions and
 the open questions.
+
+## Scope and Status
+
+"Parameters", "Budgets", "Errors", "Hostile input" and the "Interface Contract" are **normative
+for every implementation, in every language**. Only TypeScript
+([`typescript/lz77`](../packages/typescript/lz77/)) implements them today. The other ports in the
+"Package Matrix" still have their earlier, lenient behaviour until each one is brought up to this
+revision in its own exercise (issue #22587); none of them may be assumed safe on hostile input.
+The paragraphs marked "TypeScript" are about that implementation only.
 
 ## Overview
 
@@ -142,7 +152,7 @@ decoder would refuse, or truncate a number to fit a field.
 |--------------------|---------------------|----------------------------------------------------|-------------------------|
 | `max_input_bytes`  | 4194304 (4 MiB)     | `encode`, `compress`                               | `INPUT_LIMIT_EXCEEDED`  |
 | `max_output_bytes` | 67108864 (64 MiB)   | `decode`, `decompress`: seed buffer plus output    | `OUTPUT_LIMIT_EXCEEDED` |
-| `max_tokens`       | 4194304             | `decompress`: the DECLARED count, before anything is allocated from it | `TOKEN_LIMIT_EXCEEDED` |
+| `max_tokens`       | 4194304             | `decompress`, `deserialise`: the DECLARED count, before anything is allocated from it | `TOKEN_LIMIT_EXCEEDED` |
 
 A caller may set a budget lower or higher. A budget that is not a non-negative integer is
 `INVALID_PARAMETER`: it must never silently switch a check off. The defaults keep every default
@@ -502,6 +512,43 @@ no operation returns part of the output with or instead of an error.
 
 ---
 
+## Hostile input
+
+The "Invariants" below describe what an *encoder* writes. They promise nothing about what a
+*decoder* receives: compressed bytes, token lists and seed buffers may all come from an attacker.
+
+1. **All or nothing.** An operation returns its whole result or one of the errors above. There is
+   one decoder and no lenient, recovering or partial mode. A stream cut at any byte, a count
+   larger than the tokens present and a byte after the last declared token are all errors.
+2. **Judged before it is paid for.** The declared token count is checked against `max_tokens` and
+   against the bytes present before anything is allocated or looped from it. A seed or token list
+   that fails a check or a budget causes no output to be allocated.
+3. **Every number is checked, never converted.** A parameter, budget or token field that is not
+   an integer in its range is an error. Nothing is truncated, wrapped or rounded to fit.
+4. **Framing and meaning are separate.** `serialise` and `deserialise` move any token the wire
+   can hold (offset 0..65535, length and next_char 0..255) both ways. The window and literal
+   rules belong to `decode`, so `decompress` applies them after framing.
+5. **A token that does not fit the wire.** An integer offset above 65535 is
+   `OFFSET_OUT_OF_RANGE` (it is above 4096). Any other bad field is `INVALID_TOKEN`.
+6. **Wrong types.** A language that cannot stop a caller passing the wrong type at run time still
+   answers with these codes: data or a seed that is not a byte string, a token list that is not a
+   list, or a budget that is not a number is `INVALID_PARAMETER`; a token that is not a record,
+   or has a field that is not a number, is `INVALID_TOKEN`.
+7. **Which check comes first.** A decoding call checks its own arguments (types and budgets,
+   `INVALID_PARAMETER`) before it reads the stream or the tokens.
+
+A failed internal self-check (for example an output buffer of the wrong size) is a defect, not
+one of the nine errors, and must still produce no output.
+
+**TypeScript.** Errors are thrown as `Lz77Error`, with a closed `code` and one fixed message per
+code. `decode` makes two passes: it checks every token and adds up the size, then allocates one
+`Uint8Array` of exactly that size, and refuses to return unless it was filled exactly. Two seams,
+exported from `src/lz77.ts` and not from the package index, let tests check the bounds:
+`decodedSize(lengths, seedLength, max)` and a decoder that is given its allocator. Both the
+encoder and that decoder can also be given a counter of the work they do.
+
+---
+
 ## Interface Contract
 
 ### Types
@@ -519,10 +566,16 @@ no operation returns part of the output with or instead of an error.
 | `compress`    | `(data: bytes, window_size: int = 4096, max_match: int = 255, min_match: int = 3, max_input_bytes: int = 4194304) -> bytes`       | Encode then serialise tokens to bytes. |
 | `decompress`  | `(data: bytes, max_output_bytes: int = 67108864, max_tokens: int = 4194304) -> bytes`                                                                           | Deserialise and decode back to original bytes. |
 
+An implementation that also exposes the framing has `serialise(tokens) -> bytes` and
+`deserialise(data, max_tokens: int = 4194304) -> list[Token]`, with the same errors.
+
 All four fail with the errors above, in the language's usual way (a result type or a typed
 exception).
 
 ### Invariants
+
+These are properties of encoder output and of round trips. For input that did not come from the
+encoder, see "Hostile input".
 
 1. `decode(encode(data)) == data` for all `data` within the default input budget.
 2. `decompress(compress(data)) == data` for all `data` within the default input budget.
