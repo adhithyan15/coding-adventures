@@ -67,8 +67,12 @@ import { defaultTreeAdapter, type DefaultTreeAdapterMap, type TreeAdapter } from
 /** Elements parse5 itself creates to set up a fragment parse. */
 const FRAGMENT_SCAFFOLD_ELEMENTS = 3;
 
-/** Parser-created nodes one rendered body may cost. */
-export const MAX_BODY_NODES = 1_000_000;
+/**
+ * Parser-created nodes one rendered body may cost. The largest document measured
+ * in this repository builds 39,993. A parse at this limit peaks near 400 MB of
+ * resident memory; the earlier 1,000,000 peaked between 1.2 and 1.5 GB.
+ */
+export const MAX_BODY_NODES = 250_000;
 
 /**
  * Attributes one rendered body may cost, counted once per element created.

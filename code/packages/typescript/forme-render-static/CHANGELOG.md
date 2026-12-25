@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Security (CWE-400, #22713):** the interactive-body node budget is 250,000
+  (was 1,000,000). A parse at the old limit peaked at 1.2 to 1.5 GB of resident
+  memory; at the new one, near 400 MB. The largest document measured in the
+  repository builds 39,993 nodes.
 - **Security (CWE-407, #22713):** the parse now has cumulative attribute
   budgets: 1,000,000 attributes, and 16,777,216 code units of attribute names
   and values, counted for every element parse5 creates. The adoption agency

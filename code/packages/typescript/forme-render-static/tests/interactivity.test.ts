@@ -93,19 +93,19 @@ describe("element ID collection", () => {
     }
     const elapsed = performance.now() - started;
     expect(caught instanceof HtmlNodeBudgetExceededError).toBe(true);
-    expect((caught as Error).message).toContain("1000000-node traversal budget");
-    // Stopping at 1,000,000 nodes takes under a second on its own, and up to
-    // about two with coverage on; the bound leaves room for loaded CI workers.
+    expect((caught as Error).message).toContain("250000-node traversal budget");
+    // Stopping at 250,000 nodes takes well under a second on its own, and more
+    // with coverage on; the bound leaves room for loaded CI workers.
     expect(elapsed < 5_000).toBe(true);
   });
 
   it("still parses a document just under the node budget", () => {
-    // The walk counts the fragment root too, so 999,999 elements is the most.
-    const atBudget = `${"<br>".repeat(999_998)}<br id=last>`;
+    // The walk counts the fragment root too, so 249,999 elements is the most.
+    const atBudget = `${"<br>".repeat(249_998)}<br id=last>`;
     expect([...collectElementIdCounts(atBudget)]).toEqual([["last", 1]]);
     let caught: unknown;
     try {
-      collectElementIdCounts("<br>".repeat(1_000_001));
+      collectElementIdCounts("<br>".repeat(250_001));
     } catch (error) {
       caught = error;
     }
@@ -114,7 +114,7 @@ describe("element ID collection", () => {
 
   it("charges elements, clones, text and comments, but not merged text", () => {
     // [markup, the exact number of nodes it creates]. A small budget keeps the
-    // boundary cheap; production passes 1,000,000.
+    // boundary cheap; production passes 250,000.
     const cases: ReadonlyArray<readonly [string, number]> = [
       ["<br><br><br>", 3],
       ["<br>x<br>y", 4],
@@ -207,9 +207,9 @@ describe("element ID collection", () => {
   });
 
   it("throws the node budget error at the walk's one-node-stricter boundary", () => {
-    // Exactly 1,000,000 parser nodes pass the adapter; the walk's count of the
+    // Exactly 250,000 parser nodes pass the adapter; the walk's count of the
     // fragment root is the one too many.
-    const caught = thrownBy(() => collectElementIdCounts("<br>".repeat(1_000_000)));
+    const caught = thrownBy(() => collectElementIdCounts("<br>".repeat(250_000)));
     expect(caught instanceof HtmlNodeBudgetExceededError).toBe(true);
   });
 
