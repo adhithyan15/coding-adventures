@@ -150,6 +150,10 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/typescript/capability-ts-generator/CHANGELOG.md": 3,
   // Sharded so concurrent TLS changes stop sharing one append point (#22149).
   "code/packages/rust/tls-platform/CHANGELOG.md": 4,
+  // One or two release sections; sharded before the #22983 change.
+  "code/packages/rust/armv7-backend/CHANGELOG.md": 0,
+  "code/packages/rust/ibm704-backend/CHANGELOG.md": 1,
+  "code/packages/rust/intel8008-backend/CHANGELOG.md": 0,
   "code/sites/landing-page/CHANGELOG.md": 5,
   "code/sites/blog/CHANGELOG.md": 5,
   "code/packages/go/storage-lsm-run-store/CHANGELOG.md": 4,

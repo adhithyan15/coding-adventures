@@ -1,5 +1,3 @@
-# Changelog — intel8008-backend
-
 ## v0.1.0 — 2026-06-03 — Phase 6 of historical-arch backend migration
 
 Initial release.  Minimal viable Backend trait impl over CIR.
