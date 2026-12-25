@@ -96,7 +96,7 @@ def test_engine_binds_every_origin_with_authoritative_citation() -> None:
             bound[a["bindings"][VAR]] = (a.get("citations") or [{}])[0]
         assert set(bound) == {origin}, f"{structure}: bound {set(bound)} != {{{origin}}}"
         cite = bound[origin]
-        assert cite.get("trust") == "authoritative", f"{structure}/{origin} not authoritative"
+        assert cite["annotations"]["trust"] == "authoritative", f"{structure}/{origin} not authoritative"
         assert cite.get("source"), f"{structure}/{origin} has no source span"
         assert cite.get("locator", "").startswith("https://www.ncbi.nlm.nih.gov/")
 

@@ -92,7 +92,7 @@ def test_engine_binds_every_characteristic_with_authoritative_citation() -> None
             bound[a["bindings"][VAR]] = (a.get("citations") or [{}])[0]
         assert set(bound) == {characteristic}, f"{gland}: bound {set(bound)} != {{{characteristic}}}"
         cite = bound[characteristic]
-        assert cite.get("trust") == "authoritative", f"{gland}/{characteristic} not authoritative"
+        assert cite["annotations"]["trust"] == "authoritative", f"{gland}/{characteristic} not authoritative"
         assert cite.get("source"), f"{gland}/{characteristic} has no source span"
         assert cite.get("locator", "").startswith("https://www.ncbi.nlm.nih.gov/")
 

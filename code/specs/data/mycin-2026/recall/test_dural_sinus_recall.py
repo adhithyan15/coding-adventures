@@ -91,7 +91,7 @@ def test_engine_binds_every_destination_with_authoritative_citation() -> None:
             bound[a["bindings"][VAR]] = (a.get("citations") or [{}])[0]
         assert set(bound) == {destination}, f"{sinus}: bound {set(bound)} != {{{destination}}}"
         cite = bound[destination]
-        assert cite.get("trust") == "authoritative", f"{sinus}/{destination} not authoritative"
+        assert cite["annotations"]["trust"] == "authoritative", f"{sinus}/{destination} not authoritative"
         assert cite.get("source"), f"{sinus}/{destination} has no source span"
         assert cite.get("locator", "").startswith("https://www.ncbi.nlm.nih.gov/")
 

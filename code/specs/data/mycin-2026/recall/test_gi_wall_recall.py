@@ -90,7 +90,7 @@ def test_engine_binds_every_tissue_with_authoritative_citation() -> None:
             bound[a["bindings"][VAR]] = (a.get("citations") or [{}])[0]
         assert set(bound) == {tissue}, f"{layer}: bound {set(bound)} != {{{tissue}}}"
         cite = bound[tissue]
-        assert cite.get("trust") == "authoritative", f"{layer}/{tissue} not authoritative"
+        assert cite["annotations"]["trust"] == "authoritative", f"{layer}/{tissue} not authoritative"
         assert cite.get("source"), f"{layer}/{tissue} has no source span"
         assert cite.get("locator", "").startswith("https://www.ncbi.nlm.nih.gov/")
 

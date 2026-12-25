@@ -91,7 +91,7 @@ def test_engine_binds_every_disease_with_authoritative_citation() -> None:
             bound[a["bindings"][VAR]] = (a.get("citations") or [{}])[0]
         assert set(bound) == {disease}, f"{collagen}: bound {set(bound)} != {{{disease}}}"
         cite = bound[disease]
-        assert cite.get("trust") == "authoritative", f"{collagen}/{disease} not authoritative"
+        assert cite["annotations"]["trust"] == "authoritative", f"{collagen}/{disease} not authoritative"
         assert cite.get("source"), f"{collagen}/{disease} has no source span"
         assert cite.get("locator", "").startswith("https://www.ncbi.nlm.nih.gov/")
 

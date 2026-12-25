@@ -85,7 +85,7 @@ def derive_contraindications(cli: Path, contexts) -> dict[str, dict]:
             # Keep the strongest (first) provenance if a drug is hit by multiple contexts.
             derived.setdefault(drug, {"context": context, "source": cite.get("source", ""),
                                       "locator": cite.get("locator"),
-                                      "trust": cite.get("trust", "unattributed")})
+                                      "trust": cite.get("annotations", {}).get("trust", "unattributed")})
     return derived
 
 

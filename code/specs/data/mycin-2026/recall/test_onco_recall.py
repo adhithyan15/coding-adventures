@@ -91,7 +91,7 @@ def test_engine_binds_every_marker_with_authoritative_citation() -> None:
             bound[a["bindings"][VAR]] = (a.get("citations") or [{}])[0]
         assert set(bound) == markers, f"{neoplasm}: bound {set(bound)} != {markers}"
         for m, cite in bound.items():
-            assert cite.get("trust") == "authoritative", f"{neoplasm}/{m} not authoritative"
+            assert cite["annotations"]["trust"] == "authoritative", f"{neoplasm}/{m} not authoritative"
             assert cite.get("source"), f"{neoplasm}/{m} has no source span"
             assert cite.get("locator", "").startswith("https://www.ncbi.nlm.nih.gov/")
 

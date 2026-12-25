@@ -90,7 +90,7 @@ def test_engine_binds_every_compensation_with_authoritative_citation() -> None:
             bound[a["bindings"][VAR]] = (a.get("citations") or [{}])[0]
         assert set(bound) == {compensation}, f"{disturbance}: bound {set(bound)} != {{{compensation}}}"
         cite = bound[compensation]
-        assert cite.get("trust") == "authoritative", f"{disturbance}/{compensation} not authoritative"
+        assert cite["annotations"]["trust"] == "authoritative", f"{disturbance}/{compensation} not authoritative"
         assert cite.get("source"), f"{disturbance}/{compensation} has no source span"
         assert cite.get("locator", "").startswith("https://www.ncbi.nlm.nih.gov/")
 

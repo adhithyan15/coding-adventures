@@ -145,7 +145,7 @@ def test_engine_resolves_every_edge_with_authoritative_citation() -> None:
         ans = r["answers"][0]
         assert ans["bindings"][VAR[rel]] == expected, f"{q} -> {ans['bindings']}"
         cite = ans["citations"][0]
-        assert cite["trust"] == "authoritative", f"{q} citation not authoritative"
+        assert cite["annotations"]["trust"] == "authoritative", f"{q} citation not authoritative"
         assert cite["source"], f"{q} citation has no source span"
         assert cite["locator"].startswith("https://www.ncbi.nlm.nih.gov/"), cite["locator"]
 

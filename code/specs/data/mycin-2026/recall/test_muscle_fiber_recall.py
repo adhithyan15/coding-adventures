@@ -90,7 +90,7 @@ def test_engine_binds_every_property_with_authoritative_citation() -> None:
             bound[a["bindings"][VAR]] = (a.get("citations") or [{}])[0]
         assert set(bound) == properties, f"{fiber_type}: bound {set(bound)} != {properties}"
         for prop, cite in bound.items():
-            assert cite.get("trust") == "authoritative", f"{fiber_type}/{prop} not authoritative"
+            assert cite["annotations"]["trust"] == "authoritative", f"{fiber_type}/{prop} not authoritative"
             assert cite.get("source"), f"{fiber_type}/{prop} has no source span"
             assert cite.get("locator", "").startswith("https://www.ncbi.nlm.nih.gov/")
 

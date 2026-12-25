@@ -90,7 +90,7 @@ def test_engine_binds_every_definition_with_authoritative_citation() -> None:
             bound[a["bindings"][VAR]] = (a.get("citations") or [{}])[0]
         assert set(bound) == {definition}, f"{volume}: bound {set(bound)} != {{{definition}}}"
         cite = bound[definition]
-        assert cite.get("trust") == "authoritative", f"{volume}/{definition} not authoritative"
+        assert cite["annotations"]["trust"] == "authoritative", f"{volume}/{definition} not authoritative"
         assert cite.get("source"), f"{volume}/{definition} has no source span"
         assert cite.get("locator", "").startswith("https://www.ncbi.nlm.nih.gov/")
 

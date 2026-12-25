@@ -145,7 +145,10 @@ def resolve_recall(recall_items: list[dict]) -> dict[str, dict]:
         citations = top.get("citations") or []
         resolved[it["id"]] = {
             "answer": top.get("bindings", {}).get(it["var"]),
-            "trust": citations[0].get("trust") if citations else None,
+            # The author's `@trust` annotation. ADJ does not interpret it; counting
+            # it as grounding is THIS application's policy. A cited answer without
+            # one is an error, never a silent default.
+            "trust": citations[0]["annotations"]["trust"] if citations else None,
             "abstained": False,
         }
     return resolved
