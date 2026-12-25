@@ -914,7 +914,8 @@ pub fn lower_iir_to_llvm(
                 // LANG83 PR5a: a folded out-of-range `str_index` / `str_slice`
                 // raises `Trap.Bounds` through the module's own `@__iir_trap`.
                 // (The runtime path's helpers trap through `__twig_trap`.)
-                "str_index" | "str_slice" | "load_byte" | "store_byte" => {
+                // `alloc_array` traps `Trap.Bounds` on a negative count (#22993).
+                "str_index" | "str_slice" | "load_byte" | "store_byte" | "alloc_array" => {
                     trap_kinds.extend(interpreter_ir::exception_kind::trap_kind_id(
                         interpreter_ir::exception_kind::TRAP_BOUNDS,
                     ));
@@ -1144,6 +1145,8 @@ define internal void @__iir_windows_stdout_binary() {\n\
             // exists (a single module may contain both kinds of array), and
             // an unused `declare` is harmless.
             out.push_str("declare i64 @__twig_alloc_ref_array_bytes(i64)\n");
+            // #22993: what `alloc_array` calls when the block cannot be had.
+            out.push_str("declare void @__twig_heap_limit_exceeded() noreturn\n");
         }
         if used_gc_alloc {
             // E6d-6-LLVM: the GC allocator (twig_gc.c), shared with the native
@@ -4047,9 +4050,12 @@ fn array_elem_llvm(elem: &str, fn_name: &str) -> Result<(&'static str, u32), IIR
 /// Lower `alloc_array dest <- count : array<T>`.
 ///
 /// ```llvm
+/// ; count < 0                      -> Trap.Bounds   (@__iir_trap)
+/// ; count > (i64::MAX-8)/elemsize  -> heap limit    (@__twig_heap_limit_exceeded)
 /// %sz    = mul i64 <count>, <elemsize>
 /// %total = add i64 %sz, 8
 /// %raw   = call i64 @__twig_alloc_ref_array_bytes(i64 %total)   ; or @__twig_alloc_bytes for scalar T
+/// ; %raw == 0                      -> heap limit
 /// %base  = inttoptr i64 %raw to ptr
 /// store i64 <count>, ptr %base                 ; length header
 /// %dest  = getelementptr i8, ptr %base, i64 8  ; handle = payload
@@ -4115,18 +4121,13 @@ fn array_elem_llvm(elem: &str, fn_name: &str) -> Result<(&'static str, u32), IIR
 /// threaded through the specialiser. See
 /// `AOT00-T7-array-reference-tracing.md` for the full writeup.
 ///
-/// **Trust boundary (size overflow).** `count` is a *compiler-produced* operand
-/// (a constant or a bounded length expression from a frontend), not an
-/// end-user-controlled value, so the size `mul`/`add` is left as plain wrapping
-/// i64 arithmetic. A hostile *hand-built* IIR could pass `count ≈ 2⁶¹` so
-/// `count*elemsize + 8` wraps to a small allocation while the stored `len`
-/// stays huge — letting later in-bounds-looking indices overrun the
-/// undersized block at runtime. This is the same trust contract the existing
-/// `alloc_bytes` lowering already relies on (its `size` is likewise
-/// unchecked), and the array path is strictly *safer*: it adds the per-access
-/// bounds check `alloc_bytes` lacks. A future hardening could gate the size
-/// on `@llvm.umul.with.overflow.i64` and branch to the same trap; unneeded
-/// for the trusted-frontend threat model.
+/// **Size overflow (#22993).** The size arithmetic is wrapping i64, so a
+/// `count` of 2^61 would allocate 8 bytes and record 2^61 elements, after which
+/// every bounds check passes for memory outside the block. The count is a
+/// run-time value, so it is checked before the `mul`: a negative one raises
+/// `Trap.Bounds`, one whose size would not fit an i64 ends the run as
+/// `HeapLimitExceeded` (LANG83 A2: out of memory is not a trap), and so does a
+/// null result from the allocator. A block is therefore never partial.
 fn lower_alloc_array(
     instr: &IIRInstr,
     state: &mut FnState,
@@ -4145,14 +4146,54 @@ fn lower_alloc_array(
     let total = state.fresh("atot");
     let raw = state.fresh("araw");
     let base = state.fresh("abase");
+    emit_array_count_check(&count, elem_size, state, out);
     out.push_str(&format!("  {sz} = mul i64 {count}, {elem_size}\n"));
     out.push_str(&format!("  {total} = add i64 {sz}, 8\n"));
     out.push_str(&format!("  {raw} = call i64 @{alloc_fn}(i64 {total})\n"));
+    // A refused allocation is null: end the run rather than store through it.
+    let refused = state.fresh("anull");
+    let oom = state.fresh_bare("aoom");
+    let got = state.fresh_bare("agot");
+    out.push_str(&format!("  {refused} = icmp eq i64 {raw}, 0\n"));
+    out.push_str(&format!("  br i1 {refused}, label %{oom}, label %{got}\n"));
+    emit_heap_limit_block(&oom, out);
+    out.push_str(&format!("{got}:\n"));
     out.push_str(&format!("  {base} = inttoptr i64 {raw} to ptr\n"));
     out.push_str(&format!("  store i64 {count}, ptr {base}\n"));
     out.push_str(&format!("  %{dest} = getelementptr i8, ptr {base}, i64 8\n"));
     state.env.insert(dest.clone(), format!("%{dest}"));
     Ok(())
+}
+
+/// Continue only when `8 + count * elem_size` is a size that does not wrap:
+/// branch to `Trap.Bounds` for a negative count, and to the heap-limit exit for
+/// one above `(i64::MAX - 8) / elem_size`. Leaves the cursor in an open block.
+fn emit_array_count_check(count: &str, elem_size: u32, state: &mut FnState, out: &mut String) {
+    use interpreter_ir::exception_kind::{trap_kind_id, TRAP_BOUNDS};
+    let id = trap_kind_id(TRAP_BOUNDS).expect("Trap.Bounds is a built-in kind");
+    let max = (i64::MAX - 8) / i64::from(elem_size);
+    let neg = state.fresh("aneg");
+    let big = state.fresh("abig");
+    let trap = state.fresh_bare("anegtrap");
+    let nonneg = state.fresh_bare("anonneg");
+    let oom = state.fresh_bare("ahuge");
+    let fits = state.fresh_bare("afits");
+    out.push_str(&format!("  {neg} = icmp slt i64 {count}, 0\n"));
+    out.push_str(&format!("  br i1 {neg}, label %{trap}, label %{nonneg}\n"));
+    out.push_str(&format!("{trap}:\n"));
+    emit_trap_call(id, out);
+    out.push_str(&format!("{nonneg}:\n"));
+    out.push_str(&format!("  {big} = icmp ugt i64 {count}, {max}\n"));
+    out.push_str(&format!("  br i1 {big}, label %{oom}, label %{fits}\n"));
+    emit_heap_limit_block(&oom, out);
+    out.push_str(&format!("{fits}:\n"));
+}
+
+/// The block `label`: report `HeapLimitExceeded` and abort (`twig_runtime.c`).
+fn emit_heap_limit_block(label: &str, out: &mut String) {
+    out.push_str(&format!("{label}:\n"));
+    out.push_str("  call void @__twig_heap_limit_exceeded()\n");
+    out.push_str("  unreachable\n");
 }
 
 /// Whether an `array<T>` element type `elem` (the *original* IIR type string,

@@ -1598,7 +1598,10 @@ fn emit_instr(
 
     // `alloc_array <count> -> <dest>` (ty = `array<i64>`). Allocate `8 + count*8`
     // bytes via the shared runtime helper, store the length header, return base.
-    //   x0 = count ; x0 = count<<3 ; x0 += 8 ; bl __twig_alloc_bytes ; [x0]=count
+    //   x0 = count ; <refuse a bad count> ; x0 = count<<3 ; x0 += 8 ;
+    //   bl __twig_alloc_bytes ; <refuse null> ; [x0]=count
+    //
+    // The count is checked BEFORE it is multiplied: see `emit_array_count_check`.
     //
     // `alloc_ref_array` is the same block for an array whose elements are GC
     // references (BASIC `DIM A$(n)`: each element a string handle). It calls
@@ -1625,11 +1628,20 @@ fn emit_instr(
         // validate the element width.
         let elem_size: i32 = 8;
         load_operand(asm, alloc, Reg::X0, count_src)?;
-        // total = count*8 + 8 → count<<3, then +8.
+        emit_array_count_check(asm)?;
+        // total = count*8 + 8 → count<<3, then +8 (cannot wrap: checked above).
         asm.mov_imm64(Reg::X1, elem_size.trailing_zeros() as u64); // log2(8)=3
         asm.lsl_reg(Reg::X0, Reg::X0, Reg::X1);
         asm.add_imm(Reg::X0, Reg::X0, 8)?;
         asm.bl_external(allocator);
+        // A refused allocation is null: end the run rather than write to it.
+        let refused = asm.create_label();
+        let got = asm.create_label();
+        asm.cbz(Reg::X0, refused);
+        asm.b(got);
+        asm.bind(refused).map_err(BackendError::from)?;
+        emit_heap_limit_call(asm);
+        asm.bind(got).map_err(BackendError::from)?;
         // dest = base (x0); then write the length header [base+0] = count.
         let slot = alloc.slot_of(dest);
         asm.str_(Reg::X0, Reg::Sp, slot)?;
@@ -2284,6 +2296,53 @@ fn emit_byte_bounds_check(asm: &mut Assembler) -> Result<(), BackendError> {
     Ok(())
 }
 
+/// The largest element count whose block, `8 + count * 8` bytes, fits an `i64`.
+const MAX_ARRAY_COUNT: i64 = (i64::MAX - 8) / 8;
+
+/// With an `alloc_array` element count in X0, fall through only when
+/// `8 + count * 8` is a size that does not wrap. X1 is clobbered.
+///
+/// Without this, `count = 2^61` multiplies to 0: an 8-byte block is allocated,
+/// its header says 2^61 elements, and every later bounds check passes for
+/// memory outside the block (#22993). The two refusals are LANG83 A2's:
+///
+/// ```text
+///         movz x1, #0 ; cmp x0, x1
+///         b.ge nonneg
+///         movz w0, #1 ; bl __twig_trap ; udf              ; Trap.Bounds
+///   nonneg:
+///         mov  x1, #MAX_ARRAY_COUNT ; cmp x0, x1
+///         b.ls fits
+///         bl __twig_heap_limit_exceeded ; udf             ; heap limit
+///   fits:
+/// ```
+///
+/// A count that fits but is still more than the machine can supply is caught
+/// after the call, by the allocator's null result.
+fn emit_array_count_check(asm: &mut Assembler) -> Result<(), BackendError> {
+    use interpreter_ir::exception_kind::{trap_kind_id, TRAP_BOUNDS};
+    let nonneg = asm.create_label();
+    let fits = asm.create_label();
+    asm.mov_imm64(Reg::X1, 0);
+    asm.cmp(Reg::X0, Reg::X1);
+    asm.b_cond(Cond::Ge, nonneg);
+    emit_trap_call(asm, trap_kind_id(TRAP_BOUNDS).expect("Trap.Bounds is a built-in kind"))?;
+    asm.bind(nonneg).map_err(BackendError::from)?;
+    asm.mov_imm64(Reg::X1, MAX_ARRAY_COUNT as u64);
+    asm.cmp(Reg::X0, Reg::X1);
+    asm.b_cond(Cond::Ls, fits);
+    emit_heap_limit_call(asm);
+    asm.bind(fits).map_err(BackendError::from)?;
+    Ok(())
+}
+
+/// `bl __twig_heap_limit_exceeded ; udf`: the runtime flushes output, reports
+/// `HeapLimitExceeded` and aborts. It takes no argument and is not a trap.
+fn emit_heap_limit_call(asm: &mut Assembler) {
+    asm.bl_external("__twig_heap_limit_exceeded");
+    asm.udf(0xDEAD);
+}
+
 /// `i64_div_floor` / `i64_mod_floor` (LANG83): floor quotient / remainder with
 /// *defined* edges. AArch64's `SDIV` does not fault — it returns 0 for a zero
 /// divisor and `MIN` for `MIN / -1` — so both edges are tested explicitly
@@ -2859,6 +2918,12 @@ mod tests {
         assert!(!bytes.is_empty() && bytes.len().is_multiple_of(4));
     }
 
+    /// The external calls of an array allocation, in emission order: the two
+    /// refusals of a bad count, the allocator, and the refusal of its null (#22993).
+    fn around(allocator: &str) -> [&str; 4] {
+        ["__twig_trap", "__twig_heap_limit_exceeded", allocator, "__twig_heap_limit_exceeded"]
+    }
+
     /// `alloc_ref_array` (an array of GC references, e.g. BASIC `A$`) allocates through
     /// the reference-tracing `__twig_alloc_ref_array_bytes`; `alloc_array` keeps the
     /// no-reference `__twig_alloc_bytes`. Otherwise the two lower identically.
@@ -2876,8 +2941,8 @@ mod tests {
         let (refs, ref_ext) = compile_with_relocs(&ctx("arr", &[], "u64"), &build("alloc_ref_array"))
             .unwrap_or_else(|e| panic!("alloc_ref_array: {e}"));
         let syms = |ext: &[Reloc]| ext.iter().map(|r| r.symbol.clone()).collect::<Vec<_>>();
-        assert_eq!(syms(&plain_ext), ["__twig_alloc_bytes"]);
-        assert_eq!(syms(&ref_ext), ["__twig_alloc_ref_array_bytes"]);
+        assert_eq!(syms(&plain_ext), around("__twig_alloc_bytes"));
+        assert_eq!(syms(&ref_ext), around("__twig_alloc_ref_array_bytes"));
         assert_eq!(plain.len(), refs.len(), "same instruction sequence, other callee");
     }
 

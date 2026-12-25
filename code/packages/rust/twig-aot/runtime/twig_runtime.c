@@ -37,6 +37,7 @@
  * | `__twig_f64_digits`   | LANG83 PR7b `f64_digits`: shortest round-trip significand D. |
  * | `__twig_f64_exp10`    | LANG83 PR7b `f64_exp10`: exponent of D's leading digit.      |
  * | `__twig_trap`         | LANG83: flush stdout, report the trap kind on stderr, abort. |
+ * | `__twig_heap_limit_exceeded` | Flush stdout, report `HeapLimitExceeded`, abort.      |
  * | `__twig_putchar`      | Write one byte to stdout.                    |
  * | `__twig_getchar`      | Read one byte from stdin (-1 on EOF).        |
  * | `__twig_print_string` | Write `len` bytes from `ptr` to stdout.      |
@@ -449,6 +450,29 @@ void __twig_trap(int32_t kind_id) {
     } else {
         fprintf(stderr, "trap: unknown kind id %d\n", (int)kind_id);
     }
+    fflush(stderr);
+    abort();
+}
+
+/* __twig_heap_limit_exceeded — an array the program asked for cannot be
+ * allocated (#22993).  LANG83 amendment A2: out of memory is NOT a trap (there
+ * is no trap kind for it); the run ends as `HeapLimitExceeded`, with earlier
+ * output flushed, a non-zero exit, and never a partial block.  So this is
+ * `__twig_trap` without the `trap: ` prefix a harness reads as a trap kind.
+ *
+ * `alloc_array` calls it in two cases: `count` is so large that
+ * `8 + count * elem_size` would not fit in an int64 (checked BEFORE the
+ * multiplication, which would otherwise wrap to a small block), or the
+ * allocator returned NULL.  This never returns.
+ */
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((noreturn))
+#elif defined(_MSC_VER)
+__declspec(noreturn)
+#endif
+void __twig_heap_limit_exceeded(void) {
+    fflush(stdout);
+    fputs("HeapLimitExceeded\n", stderr);
     fflush(stderr);
     abort();
 }
