@@ -5,7 +5,7 @@
 //! pointed at deliberately broken memos, which it must catch.
 
 use crate::ir::{AmbiguityPolicy, LineFamily, MatchPolicy, NodeKind};
-use crate::memo::Rule;
+use crate::memo::{Memo, Rule};
 use crate::support::generate::Gen;
 use crate::support::smith::{self, Choices, Config, Tree};
 use crate::{CheckedPattern, Extent, Limits, Pattern, TemplatePart};
@@ -315,4 +315,28 @@ fn remembering_dead_states_changes_no_result_under_leftmost_first() {
     assert!(compared >= 20_000, "{compared}");
     assert!(remembered > compared / 10, "{remembered}");
     assert!(caught > 100, "{caught}");
+}
+
+/// The question the start skip asks: could anything from here on be pruned?
+#[test]
+fn a_memo_says_where_it_may_still_prune() {
+    let marked = |rule| {
+        let mut memo = Memo::new(rule, u64::MAX);
+        memo.begin(0);
+        assert!(!memo.may_prune_from(0), "nothing is dead yet");
+        memo.visited(1, 200, 100);
+        assert!(!memo.may_prune_from(0), "pending marks prune nothing");
+        memo.commit();
+        memo
+    };
+    let memo = marked(Rule::Sound);
+    // The mark is in block 3, offsets 192..256.
+    for at in [0, 192, 200, 201, 255] {
+        assert!(memo.may_prune_from(at), "{at}");
+    }
+    for at in [256, 10_000] {
+        assert!(!memo.may_prune_from(at), "{at}");
+    }
+    // A memo that forgets positions prunes anywhere once it holds a mark.
+    assert!(marked(Rule::IgnorePosition).may_prune_from(10_000));
 }
