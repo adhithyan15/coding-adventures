@@ -789,6 +789,19 @@ pub(crate) mod seccomp {
     const ENOSYS: u32 = libc::SECCOMP_RET_ERRNO | (libc::ENOSYS as u32 & libc::SECCOMP_RET_DATA);
     const EACCES: u32 = libc::SECCOMP_RET_ERRNO | (libc::EACCES as u32 & libc::SECCOMP_RET_DATA);
 
+    /// Every `clone` flag that puts the child in a new namespace.
+    ///
+    /// `CLONE_NEWTIME` is not here because `clone` cannot ask for it: its
+    /// bit lies in the low byte, which `clone` reads as the exit signal.
+    /// Only `clone3` (answered `ENOSYS`) and `unshare` (killed) take it.
+    const NAMESPACE_FLAGS: u32 = (libc::CLONE_NEWNS
+        | libc::CLONE_NEWCGROUP
+        | libc::CLONE_NEWUTS
+        | libc::CLONE_NEWIPC
+        | libc::CLONE_NEWUSER
+        | libc::CLONE_NEWPID
+        | libc::CLONE_NEWNET) as u32;
+
     fn op(code: u16, k: u32) -> libc::sock_filter {
         libc::sock_filter {
             code,
@@ -948,11 +961,25 @@ pub(crate) mod seccomp {
         #[cfg(target_arch = "x86_64")]
         program.extend([jump(JGE, X32_SYSCALL_BIT, 0, 1), op(RET, KILL)]);
 
-        // clone: threads (CLONE_THREAD) only. Every agent gets them, so the
-        // plan calls `thread:*` ambient (D18S S-P1a).
+        // clone: threads (CLONE_THREAD) only, and never a new namespace.
+        // Every agent gets threads, so the plan calls `thread:*` ambient
+        // (D18S S-P1a).
+        //
+        // The kernel refuses CLONE_NEWUSER and CLONE_NEWPID beside
+        // CLONE_THREAD itself, and the other CLONE_NEW* flags only without
+        // CAP_SYS_ADMIN. The filter must not lean on either: "agents cannot
+        // create namespaces" has to hold even for an agent that has
+        // privilege (#22726). So two masked tests on the flags, ANDed:
+        //
+        //   any CLONE_NEW* bit | CLONE_THREAD | answer
+        //   -------------------+--------------+-------
+        //   set                | (either)     | kill
+        //   clear              | set          | allow
+        //   clear              | clear        | kill
         program.extend([
-            jump(JEQ, nr(libc::SYS_clone), 0, 4),
+            jump(JEQ, nr(libc::SYS_clone), 0, 5),
             op(LD, argument(0)),
+            jump(JSET, NAMESPACE_FLAGS, 2, 0),
             jump(JSET, libc::CLONE_THREAD as u32, 0, 1),
             op(RET, ALLOW),
             op(RET, KILL),
@@ -1178,6 +1205,51 @@ pub(crate) mod seccomp {
                 run(&program, arch(), libc::SYS_clone3 as u32, [0; 6]),
                 ENOSYS
             );
+        }
+
+        #[test]
+        fn the_thread_clone_grant_never_creates_a_namespace() {
+            // #22726. `CLONE_THREAD` alone must not carry a `CLONE_NEW*` bit
+            // past the filter, whatever privilege the agent has.
+            let program = program(BINARY, SOCKET).unwrap();
+            let decide = |flags: libc::c_int| {
+                let args = [flags as u32, 0, 0, 0, 0, 0];
+                run(&program, arch(), libc::SYS_clone as u32, args)
+            };
+            // What glibc's and musl's pthread_create (and so Rust std) pass
+            // when they fall back from clone3.
+            let pthread = libc::CLONE_VM
+                | libc::CLONE_FS
+                | libc::CLONE_FILES
+                | libc::CLONE_SIGHAND
+                | libc::CLONE_THREAD
+                | libc::CLONE_SYSVSEM
+                | libc::CLONE_SETTLS
+                | libc::CLONE_PARENT_SETTID
+                | libc::CLONE_CHILD_CLEARTID;
+            assert_eq!(decide(pthread), ALLOW);
+            // musl also sets CLONE_DETACHED, an old flag the kernel ignores.
+            assert_eq!(decide(pthread | libc::CLONE_DETACHED), ALLOW);
+            for namespace in [
+                libc::CLONE_NEWNS,
+                libc::CLONE_NEWCGROUP,
+                libc::CLONE_NEWUTS,
+                libc::CLONE_NEWIPC,
+                libc::CLONE_NEWUSER,
+                libc::CLONE_NEWPID,
+                libc::CLONE_NEWNET,
+            ] {
+                for flags in [libc::CLONE_THREAD, pthread] {
+                    assert_eq!(
+                        decide(flags | namespace),
+                        KILL,
+                        "clone({:#x}) makes a namespace",
+                        flags | namespace
+                    );
+                }
+                // And without CLONE_THREAD it is a process, killed as before.
+                assert_eq!(decide(namespace), KILL, "clone({namespace:#x})");
+            }
         }
 
         #[test]

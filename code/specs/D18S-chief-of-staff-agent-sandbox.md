@@ -1033,7 +1033,7 @@ them, with or without the capability:
 
 | Platform | What the base grants every agent |
 |---|---|
-| Linux | seccomp allows `getrandom`, `clock_gettime`, `clock_getres`, `gettimeofday`, `nanosleep`, `clock_nanosleep`, `clone` with `CLONE_THREAD` and `futex` (`clone3` answers `ENOSYS`, so libc falls back to `clone`); Landlock grants read of `/dev/urandom` |
+| Linux | seccomp allows `getrandom`, `clock_gettime`, `clock_getres`, `gettimeofday`, `nanosleep`, `clock_nanosleep`, `clone` with `CLONE_THREAD` and no `CLONE_NEW*` bit, and `futex` (`clone3` answers `ENOSYS`, so libc falls back to `clone`); Landlock grants read of `/dev/urandom` |
 | macOS | Seatbelt allows reading `/dev/urandom` and `/dev/random`; it does not mediate the clock, `getentropy` or thread creation |
 | Windows, FreeBSD, OpenBSD | AppContainer (and a job that limits processes, not threads), Capsicum capability mode and `pledge("stdio")` all leave randomness, the clock and threads available |
 
@@ -1404,8 +1404,13 @@ through S-I3 before two weeks are spent on Windows.
      memory, signals, futexes, time, reading and writing its descriptors,
      opening files (which Landlock then decides), and exiting.
    - Argument filters:
-     - `clone` only with `CLONE_THREAD`, so threads are allowed but processes
-       are not;
+     - `clone` only with `CLONE_THREAD` and none of the namespace flags
+       `CLONE_NEWNS`, `CLONE_NEWCGROUP`, `CLONE_NEWUTS`, `CLONE_NEWIPC`,
+       `CLONE_NEWUSER`, `CLONE_NEWPID` and `CLONE_NEWNET`, so threads are
+       allowed but processes and new namespaces are not. The kernel's own
+       refusals are not relied on: it rejects only the user and PID flags
+       beside `CLONE_THREAD`, and the rest only for a caller without
+       `CAP_SYS_ADMIN` (#22726);
      - `clone3` returns `ENOSYS`, so libc falls back to `clone`;
      - `ioctl` never with `TIOCSTI` or `TIOCLINUX`;
      - `prctl` only to get or set a thread name;
