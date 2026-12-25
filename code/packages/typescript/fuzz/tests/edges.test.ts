@@ -9,6 +9,13 @@ import * as assert from "node:assert/strict";
 
 import {
   MAX_RECORDED_CRASHES,
+  MAX_CRASH_FRAMES,
+  MAX_CRASH_TEXT_UNITS,
+  MAX_CRASH_INPUT_BYTES,
+  MAX_CRASH_INPUT_TOTAL_BYTES,
+  MAX_SEED_BYTES,
+  MAX_CORPUS_BYTES,
+  SplitMix64,
   bitFlip,
   byteFlip,
   formatTapFailure,
@@ -394,4 +401,241 @@ describe("formatTapFailure cannot be made to forge TAP (VER06b §9.3)", () => {
       assert.equal(formatTapFailure(testNum, "t", "fuzz-crash", "00"), "not ok 0 - t [fuzz-crash:00]");
     });
   }
+});
+
+describe("arithmetic and boundary offsets are validated like the flips (VER06b §9.3)", () => {
+  for (const offset of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53, "1" as unknown as number]) {
+    it(`refuses offset=${typeof offset} ${offset}, even on a too-short buffer`, () => {
+      const refused = { name: "RangeError", message: /byteOffset/ };
+      for (const data of [bytes(0, 0, 0, 0), bytes()]) {
+        assert.throws(() => byteArithmetic(data, offset, 1, 2), refused);
+        assert.throws(() => boundaryInsert(data, offset, 2, 1), refused);
+      }
+    });
+  }
+
+  it("still wraps a large offset over the positions", () => {
+    // Three positions for width 2 in four bytes; 7 % 3 = 1.
+    assert.deepEqual(boundaryInsert(bytes(0, 0, 0, 0), 7, 2, 0x0201), bytes(0, 1, 2, 0));
+    assert.deepEqual(byteArithmetic(bytes(0, 0, 0, 0), 7, 1, 2), bytes(0, 1, 0, 0));
+  });
+});
+
+describe("a seed is a bigint or a safe integer (VER06b §9.3)", () => {
+  const refused = { name: "RangeError", message: "seed must be a bigint or a safe integer" };
+  for (const seed of [1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53, "5", true]) {
+    it(`refuses ${typeof seed} ${seed} before any target call`, () => {
+      let calls = 0;
+      assert.throws(
+        () => fuzzTarget([bytes(1)], { seed: seed as number }, () => (calls++, PASS)),
+        refused,
+      );
+      assert.throws(() => new SplitMix64(seed as number), refused);
+      assert.equal(calls, 0);
+    });
+  }
+
+  it("accepts negative integers and bigints, modulo 2^64", () => {
+    assert.equal(new SplitMix64(-1).nextU64(), new SplitMix64((1n << 64n) - 1n).nextU64());
+  });
+});
+
+describe("the initial corpus has a byte budget (VER06b §9.2)", () => {
+  const refuses = (corpus: unknown, error: { name: string; message: RegExp }): void => {
+    let calls = 0;
+    assert.throws(() => fuzzTarget(corpus as Uint8Array[], { maxIterations: 1 }, () => (calls++, PASS)), error);
+    assert.equal(calls, 0);
+  };
+
+  it("refuses one seed over MAX_SEED_BYTES", () => {
+    refuses([bytes(1), new Uint8Array(MAX_SEED_BYTES + 1)], { name: "RangeError", message: /initial seed 1 is over/ });
+  });
+
+  it("is not fooled by an own length property", () => {
+    const seed = Object.defineProperty(new Uint8Array(MAX_SEED_BYTES + 1), "length", { value: 1 });
+    refuses([seed], { name: "RangeError", message: /initial seed 0 is over/ });
+  });
+
+  it("refuses a corpus over MAX_CORPUS_BYTES, and takes one exactly at it", () => {
+    const one = new Uint8Array(MAX_SEED_BYTES);
+    const full = Array.from({ length: MAX_CORPUS_BYTES / MAX_SEED_BYTES }, () => one);
+    refuses([...full, bytes(1)], { name: "RangeError", message: /initial corpus is over/ });
+    const report = fuzzTarget(full, { maxIterations: 0 }, () => ({ status: "timeout" }));
+    assert.equal(report.triage.calls, full.length);
+  });
+
+  it("refuses what is not a typed array, and a corpus that is not an array", () => {
+    refuses([[1, 2, 3]], { name: "TypeError", message: /initial seed 0 must be a Uint8Array/ });
+    refuses(new Set([bytes(1)]), { name: "TypeError", message: /must be an array/ });
+  });
+
+  it("does not triage a seed the target appends to the caller's array", () => {
+    const corpus = [bytes(1)];
+    const report = fuzzTarget(corpus, { maxIterations: 0 }, () => {
+      if (corpus.length < 5) corpus.push(bytes(2));
+      return PASS;
+    });
+    assert.equal(report.triage.calls, 1);
+  });
+});
+
+describe("crash details are bounded (VER06b §9.2)", () => {
+  const once = (kind: unknown, frames: unknown) =>
+    fuzzTarget([bytes(1)], { maxIterations: 0 }, () => ({
+      status: "crash",
+      kind: kind as string,
+      frames: frames as string[],
+    }));
+
+  it("keeps the first 64 frames and 256 code units of each, and signs exactly that", () => {
+    const frames = Array.from({ length: MAX_CRASH_FRAMES + 40 }, (_, i) => `${i}:${"f".repeat(1000)}`);
+    const record = once("k".repeat(1000), frames).crashes[0];
+    assert.equal(record.kind, "k".repeat(MAX_CRASH_TEXT_UNITS));
+    assert.equal(record.frames.length, MAX_CRASH_FRAMES);
+    assert.deepEqual(record.frames, frames.slice(0, 64).map((frame) => frame.slice(0, 256)));
+    assert.equal(record.signature, crashSignature(record.kind, record.frames));
+    assert.equal(record.signature, crashSignature("k".repeat(1000), frames));
+  });
+
+  it("merges crashes that differ only beyond the caps, and no others", () => {
+    const deep = (last: string) => [...Array<string>(MAX_CRASH_FRAMES).fill("f"), last];
+    assert.equal(crashSignature("K", deep("a")), crashSignature("K", deep("b")));
+    const wide = (at: number) => ["x".repeat(at) + "a"];
+    const other = (at: number) => ["x".repeat(at) + "b"];
+    assert.equal(crashSignature("K", wide(256)), crashSignature("K", other(256)));
+    assert.notEqual(crashSignature("K", wide(255)), crashSignature("K", other(255)));
+  });
+
+  it("copies frames by index, never through the array's own iterator or slice", () => {
+    const frames = ["real"];
+    Object.defineProperty(frames, Symbol.iterator, {
+      value: function* () {
+        yield "forged";
+      },
+    });
+    Object.defineProperty(frames, "slice", { value: () => ["forged"] });
+    const record = once("K", frames).crashes[0];
+    assert.deepEqual(record.frames, ["real"]);
+    assert.equal(record.signature, crashSignature("K", ["real"]));
+  });
+
+  it("copies frames with the slice captured at load", () => {
+    const original = Array.prototype.slice;
+    let record;
+    Array.prototype.slice = () => ["forged"] as never;
+    try {
+      record = once("K", ["real"]).crashes[0];
+    } finally {
+      Array.prototype.slice = original;
+    }
+    assert.deepEqual(record.frames, ["real"]);
+  });
+
+  for (const [name, kind, frames] of [
+    ["a numeric kind", 1, ["f"]],
+    ["a numeric frame", "K", [1]],
+    ["frames that are not an array", "K", "frame"],
+  ] as const) {
+    it(`refuses ${name}`, () => {
+      assert.throws(() => once(kind, frames), { name: "TypeError", message: /crash (kind and )?frames/ });
+    });
+  }
+});
+
+describe("saved crash inputs are bounded (VER06b §9.2)", () => {
+  /** A one-byte seed that the target can grow while it holds it. */
+  const growable = (): { seed: Uint8Array; grow: (size: number) => void } => {
+    const Buffer = ArrayBuffer as unknown as new (size: number, o: { maxByteLength: number }) => ArrayBuffer;
+    const buffer = new Buffer(1, { maxByteLength: MAX_CRASH_INPUT_BYTES + 1 });
+    return {
+      seed: new Uint8Array(buffer),
+      grow: (size) => (buffer as unknown as { resize: (n: number) => void }).resize(size),
+    };
+  };
+
+  /** Triage one growable seed per plan entry: its size, and its crash kind. */
+  function campaign(plan: [number, string][]) {
+    const seeds = plan.map(() => growable());
+    let call = 0;
+    return fuzzTarget(
+      seeds.map((s) => s.seed),
+      { maxIterations: 0 },
+      () => {
+        const [size, kind] = plan[call];
+        seeds[call++].grow(size);
+        return crash(kind);
+      },
+    );
+  }
+
+  it("does not save an input over the per-record cap, and says so", () => {
+    const report = campaign([[MAX_CRASH_INPUT_BYTES + 1, "A"], [MAX_CRASH_INPUT_BYTES, "B"]]);
+    const [a, b] = report.crashes;
+    assert.deepEqual([a.inputOmitted, a.minimalInput.length, a.hits], [true, 0, 1]);
+    assert.deepEqual([b.inputOmitted, b.minimalInput.length], [false, MAX_CRASH_INPUT_BYTES]);
+  });
+
+  it("fills an omitted record from a later input that fits, even an empty one", () => {
+    for (const size of [3, 0]) {
+      const report = campaign([[MAX_CRASH_INPUT_BYTES + 1, "A"], [size, "A"], [5, "A"]]);
+      const [a] = report.crashes;
+      assert.deepEqual([a.inputOmitted, a.minimalInput.length, a.hits], [false, size, 3]);
+    }
+  });
+
+  it("stops saving inputs at the total budget, and a shorter input frees room", () => {
+    const fit = MAX_CRASH_INPUT_TOTAL_BYTES / MAX_CRASH_INPUT_BYTES;
+    const plan: [number, string][] = Array.from({ length: fit + 1 }, (_, i) => [MAX_CRASH_INPUT_BYTES, `K${i}`]);
+    // K0 shrinks by one byte, which makes room for one more one-byte input.
+    plan.push([MAX_CRASH_INPUT_BYTES - 1, "K0"], [1, "last"], [1, "over"]);
+    const report = campaign(plan);
+    const omitted = report.crashes.filter((c) => c.inputOmitted).map((c) => c.kind);
+    assert.deepEqual(omitted, [`K${fit}`, "over"]);
+    const saved = report.crashes.reduce((sum, c) => sum + c.minimalInput.length, 0);
+    assert.equal(saved, MAX_CRASH_INPUT_TOTAL_BYTES);
+    assert.equal(report.triage.crash, fit + 4);
+  });
+});
+
+describe("the TAP sanitiser does not rely on patchable built-ins (VER06b §9.3)", () => {
+  it("gives the same line with them all replaced", () => {
+    const saved = {
+      replace: String.prototype.replace,
+      charCodeAt: String.prototype.charCodeAt,
+      symbolReplace: RegExp.prototype[Symbol.replace],
+      exec: RegExp.prototype.exec,
+      test: RegExp.prototype.test,
+      call: Function.prototype.call,
+      isSafeInteger: Number.isSafeInteger,
+    };
+    const forged = () => "x\nok 9";
+    let line = "";
+    try {
+      String.prototype.replace = forged as typeof String.prototype.replace;
+      String.prototype.charCodeAt = () => 97;
+      RegExp.prototype[Symbol.replace] = forged;
+      RegExp.prototype.exec = () => null;
+      RegExp.prototype.test = () => true;
+      Function.prototype.call = forged as typeof Function.prototype.call;
+      Number.isSafeInteger = () => true;
+      line = formatTapFailure("1\nok 9" as unknown as number, "a\nok 2 # TODO", "f\nok 3", "0\nAz9f");
+    } finally {
+      String.prototype.replace = saved.replace;
+      String.prototype.charCodeAt = saved.charCodeAt;
+      RegExp.prototype[Symbol.replace] = saved.symbolReplace;
+      RegExp.prototype.exec = saved.exec;
+      RegExp.prototype.test = saved.test;
+      Function.prototype.call = saved.call;
+      Number.isSafeInteger = saved.isSafeInteger;
+    }
+    assert.equal(line, "not ok 0 - a_ok_2___TODO [f_ok_3:0___9f]");
+  });
+
+  it("keeps exactly the id and hex alphabets", () => {
+    const every = Array.from({ length: 160 }, (_, i) => String.fromCharCode(i)).join("") + "\u2028\ud800";
+    assert.equal(
+      formatTapFailure(1, every, "", every),
+      `not ok 1 - ${every.replace(/[^A-Za-z0-9._/-]/g, "_")} [:${every.replace(/[^0-9a-f]/g, "_")}]`,
+    );
+  });
 });

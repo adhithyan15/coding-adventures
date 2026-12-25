@@ -8,6 +8,25 @@
  * TAP reporting.
  */
 
+// --- Intrinsics captured when the module loads ------------------------------
+//
+// A fuzz target runs in this process and may patch built-ins.  Whatever guards
+// a report or a limit is therefore looked up once, here, before any target has
+// run (VER06b §9.2, §9.3).  `call.bind(f)` turns `x.f(a)` into `g(x, a)`.
+
+const uncurry = Function.prototype.call.bind(Function.prototype.bind, Function.prototype.call) as (
+  method: Function,
+) => Function;
+const arraySlice = uncurry(Array.prototype.slice) as (list: string[], from: number, to: number) => string[];
+const charCodeAt = uncurry(String.prototype.charCodeAt) as (text: string, index: number) => number;
+const fromCharCode = String.fromCharCode;
+const isArray = Array.isArray;
+const isSafeInteger = Number.isSafeInteger;
+/** The element count of a typed array, whatever own `length` it may carry. */
+const typedLength = uncurry(
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), "length")!.get!,
+) as (array: unknown) => number;
+
 // --- PRNG & Hashing (SplitMix64 & FNV-1a) -----------------------------------
 
 const GOLDEN_GAMMA = 0x9e37_79b9_7f4a_7c15n;
@@ -18,6 +37,11 @@ export class SplitMix64 {
   private state: bigint;
 
   constructor(seed: bigint | number) {
+    // BigInt(1.5) throws an error that names no parameter, and BigInt("5")
+    // silently converts.  Neither is a seed (VER06b §9.3).
+    if (typeof seed !== "bigint" && !isSafeInteger(seed)) {
+      throw new RangeError("seed must be a bigint or a safe integer");
+    }
     this.state = BigInt.asUintN(64, BigInt(seed));
   }
 
@@ -162,11 +186,12 @@ export function byteArithmetic(
   width: number = 1,
   endian: "little" | "big" | string = "little"
 ): Uint8Array {
+  requireInteger("byteOffset", byteOffset);
   if (data.length < width) {
     return new Uint8Array(data);
   }
   const buf = new Uint8Array(data);
-  const offset = ((byteOffset % (buf.length - width + 1)) + (buf.length - width + 1)) % (buf.length - width + 1);
+  const offset = byteOffset % (buf.length - width + 1);
   const isLittle = endian !== "big";
   const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
   const bigDelta = BigInt(delta);
@@ -214,11 +239,12 @@ export function boundaryInsert(
   val: number | bigint,
   endian: "little" | "big" | string = "little"
 ): Uint8Array {
+  requireInteger("byteOffset", byteOffset);
   if (data.length < width) {
     return new Uint8Array(data);
   }
   const buf = new Uint8Array(data);
-  const offset = ((byteOffset % (buf.length - width + 1)) + (buf.length - width + 1)) % (buf.length - width + 1);
+  const offset = byteOffset % (buf.length - width + 1);
   const isLittle = endian !== "big";
   const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
   const bigVal = BigInt(val);
@@ -489,11 +515,50 @@ export class CoverageBitmap {
 // --- Crash Deduplication & Privacy-Preserving TAP (VER06 §5, VER00 §7.3) -----
 
 /**
+ * Bounds on what one crash may make the engine hash and keep (VER06b §9.2).
+ * A recursion crash can carry a hundred thousand frames; the first 64 name it.
+ */
+export const MAX_CRASH_FRAMES = 64;
+export const MAX_CRASH_TEXT_UNITS = 256;
+
+/**
+ * The first 256 code units of `text`, rebuilt one at a time.  `text.slice`
+ * would do for length, but V8 may keep the whole parent string alive behind a
+ * slice, and then the cap would not bound memory.
+ */
+function boundedText(text: unknown): string {
+  if (typeof text !== "string") {
+    throw new TypeError("crash kind and frames must be strings");
+  }
+  const units = text.length < MAX_CRASH_TEXT_UNITS ? text.length : MAX_CRASH_TEXT_UNITS;
+  let out = "";
+  for (let i = 0; i < units; i++) out += fromCharCode(charCodeAt(text, i));
+  return out;
+}
+
+/**
+ * A private, bounded copy of a crash's details.  The copy is made with the
+ * captured `slice`, which reads by index: an own `slice` or iterator on the
+ * target's array is never consulted.
+ */
+function boundCrash(kind: unknown, frames: unknown): { kind: string; frames: string[] } {
+  if (!isArray(frames)) {
+    throw new TypeError("crash frames must be an array");
+  }
+  const copy = arraySlice(frames as string[], 0, MAX_CRASH_FRAMES);
+  for (let i = 0; i < copy.length; i++) copy[i] = boundedText(copy[i]);
+  return { kind: boundedText(kind), frames: copy };
+}
+
+/**
  * Compute 8-hex-digit normalized crash signature hash (VER06 §5.2).
  * Hashes `kind:frame_1:frame_2:...` with FNV-1a 64-bit and formats lower 32 bits.
+ * Only the bounded details are hashed (VER06b §9.2), so a signature can always
+ * be recomputed from a stored record.
  */
 export function crashSignature(kind: string, frames: string[]): string {
-  const raw = `${kind}:${frames.join(":")}`;
+  const bounded = boundCrash(kind, frames);
+  const raw = `${bounded.kind}:${bounded.frames.join(":")}`;
   const encoder = new TextEncoder();
   const h = fnv1a64(encoder.encode(raw));
   const lower32 = Number(h & 0xffff_ffffn);
@@ -510,6 +575,28 @@ export function isDuplicateCrash(
   return crashSignature(crashA.kind, crashA.frames) === crashSignature(crashB.kind, crashB.frames);
 }
 
+// Character classes, by code unit:  0-9 = 48-57, A-Z = 65-90, a-z = 97-122.
+const isDigit = (c: number): boolean => c >= 48 && c <= 57;
+/** `[A-Za-z0-9._/-]` */
+const isIdUnit = (c: number): boolean =>
+  isDigit(c) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 45 && c <= 47) || c === 95;
+/** `[0-9a-f]` */
+const isHexUnit = (c: number): boolean => isDigit(c) || (c >= 97 && c <= 102);
+
+/**
+ * Keep the code units `allowed` accepts and print `_` for every other one.  The
+ * types are not enforced at run time, so anything but a string primitive is a
+ * single `_`, and none of its methods is called.
+ */
+function onlyUnits(value: unknown, allowed: (unit: number) => boolean): string {
+  if (typeof value !== "string") return "_";
+  let out = "";
+  for (let i = 0; i < value.length; i++) {
+    out += allowed(charCodeAt(value, i)) ? value[i] : "_";
+  }
+  return out;
+}
+
 /**
  * Format privacy-preserving TAP failure line (VER00 §7.3 / VER06 §5.2).
  * Contains NO raw input bytes: only test number, target ID, failure vocabulary ID, and sig hash.
@@ -519,6 +606,9 @@ export function isDuplicateCrash(
  * and a "#" could mark the failure as "# TODO" or "# SKIP":
  *
  *   "a\nok 2 - b"  ->  "a_ok_2_-_b"
+ *
+ * No RegExp and no String method looked up at call time: a target that
+ * patches `String.prototype.replace` cannot switch the sanitiser off.
  */
 export function formatTapFailure(
   testNum: number,
@@ -526,14 +616,8 @@ export function formatTapFailure(
   failureId: string,
   sigHash: string
 ): string {
-  const num = Number.isSafeInteger(testNum) && testNum >= 0 ? testNum : 0;
-  // The types are not enforced at run time.  An object could bring its own
-  // `replace`, so only a string primitive is read, with the built-in method.
-  const replace = String.prototype.replace as (this: string, outside: RegExp, by: string) => string;
-  const only = (value: unknown, outside: RegExp): string =>
-    typeof value === "string" ? replace.call(value, outside, "_") : "_";
-  const id = (value: string): string => only(value, /[^A-Za-z0-9._/-]/g);
-  return `not ok ${num} - ${id(targetId)} [${id(failureId)}:${only(sigHash, /[^0-9a-f]/g)}]`;
+  const num = isSafeInteger(testNum) && testNum >= 0 ? testNum : 0;
+  return `not ok ${num} - ${onlyUnits(targetId, isIdUnit)} [${onlyUnits(failureId, isIdUnit)}:${onlyUnits(sigHash, isHexUnit)}]`;
 }
 
 // --- Energy Scheduling (VER06 §4.3) -----------------------------------------
@@ -583,7 +667,10 @@ export interface CrashRecord {
   signature: string;
   kind: string;
   frames: string[];
+  /** Empty when `inputOmitted`; otherwise the shortest input kept. */
   minimalInput: Uint8Array;
+  /** No input for this signature fitted the byte caps (VER06b §9.2). */
+  inputOmitted: boolean;
   hits: number;
 }
 
@@ -604,6 +691,14 @@ export interface FuzzPhaseStats {
  * signatures never repeat would otherwise grow memory with every iteration.
  */
 export const MAX_RECORDED_CRASHES = 1024;
+
+/** Input bytes one record may keep, and all records together (VER06b §9.2). */
+export const MAX_CRASH_INPUT_BYTES = 1_048_576;
+export const MAX_CRASH_INPUT_TOTAL_BYTES = 33_554_432;
+
+/** Bytes one initial seed, and the whole initial corpus, may hold. */
+export const MAX_SEED_BYTES = 1_048_576;
+export const MAX_CORPUS_BYTES = 16_777_216;
 
 /**
  * Summary report returned after a bounded fuzzing run.
@@ -628,6 +723,38 @@ export interface FuzzReport {
   clean: boolean;
   /** Crash outcomes whose new signature arrived after the record table filled. */
   unrecordedCrashOutcomes: number;
+}
+
+/**
+ * Copy the caller's corpus array and check it against the byte budget, all
+ * before the first target call.  The copy means a target that appends to the
+ * caller's array cannot lengthen triage.
+ */
+function admitSeeds(initialCorpus: Uint8Array[]): Uint8Array[] {
+  if (!isArray(initialCorpus)) {
+    throw new TypeError("the initial corpus must be an array");
+  }
+  const seeds: Uint8Array[] = [];
+  let total = 0;
+  const count = initialCorpus.length;
+  for (let i = 0; i < count; i++) {
+    const seed = initialCorpus[i];
+    let size: number;
+    try {
+      size = typedLength(seed);
+    } catch {
+      throw new TypeError(`initial seed ${i} must be a Uint8Array`);
+    }
+    if (size > MAX_SEED_BYTES) {
+      throw new RangeError(`initial seed ${i} is over ${MAX_SEED_BYTES} bytes`);
+    }
+    total += size;
+    if (total > MAX_CORPUS_BYTES) {
+      throw new RangeError(`the initial corpus is over ${MAX_CORPUS_BYTES} bytes`);
+    }
+    seeds.push(seed);
+  }
+  return seeds;
 }
 
 /** Add one returned status to a ledger.  An unknown one is a broken target. */
@@ -723,7 +850,7 @@ export function fuzzTarget(
   target: (input: Uint8Array, cov: CoverageBitmap) => FuzzOutcome
 ): FuzzReport {
   const maxIterations = opts.maxIterations ?? 1000;
-  const seed = BigInt(opts.seed ?? 42);
+  const seed = opts.seed ?? 42;
   const maxInputLen = opts.maxInputLen ?? 4096;
   const baseEnergy = opts.baseEnergy ?? 10;
   // Before any target call (VER06b §9.0).  A NaN energy would otherwise leave
@@ -741,29 +868,45 @@ export function fuzzTarget(
   const triage: FuzzPhaseStats = { calls: 0, pass: 0, crash: 0, timeout: 0, oom: 0 };
   const mutation: FuzzPhaseStats = { calls: 0, pass: 0, crash: 0, timeout: 0, oom: 0 };
 
+  // Bytes held by all records' inputs together.
+  let savedInputBytes = 0;
+
+  // Keep `input` for this record if it is shorter than what the record has and
+  // fits both byte caps.  The length is read with the intrinsic, because the
+  // target has had its hands on this array.
+  const offerInput = (record: CrashRecord, input: Uint8Array): void => {
+    const size = typedLength(input);
+    if (!record.inputOmitted && size >= record.minimalInput.length) return;
+    const total = savedInputBytes - record.minimalInput.length + size;
+    if (size > MAX_CRASH_INPUT_BYTES || total > MAX_CRASH_INPUT_TOTAL_BYTES) return;
+    savedInputBytes = total;
+    record.minimalInput = new Uint8Array(input);
+    record.inputOmitted = false;
+  };
+
   // One record per signature (VER06 §5.2), whether the crash came from an
   // initial seed or a mutant.  The shortest input seen is the one kept.
-  const recordCrash = (kind: string, frames: string[], input: Uint8Array): void => {
+  const recordCrash = (rawKind: string, rawFrames: string[], input: Uint8Array): void => {
+    // Bounded private copies: a target may reuse its frames array.
+    const { kind, frames } = boundCrash(rawKind, rawFrames);
     const signature = crashSignature(kind, frames);
-    const existing = crashes.get(signature);
-    if (existing === undefined) {
+    let record = crashes.get(signature);
+    if (record === undefined) {
       if (crashes.size >= MAX_RECORDED_CRASHES) {
         unrecordedCrashOutcomes++;
         return;
       }
-      // Copies: a target may reuse its frames array for the next outcome.
-      crashes.set(signature, { signature, kind, frames: [...frames], minimalInput: new Uint8Array(input), hits: 1 });
-      return;
+      record = { signature, kind, frames, minimalInput: new Uint8Array(0), inputOmitted: true, hits: 0 };
+      crashes.set(signature, record);
     }
-    existing.hits++;
-    if (input.length < existing.minimalInput.length) {
-      existing.minimalInput = new Uint8Array(input);
-    }
+    record.hits++;
+    offerInput(record, input);
   };
 
   // 1. Initial corpus triage
-  const usedFallbackSeed = initialCorpus.length === 0;
-  const seeds = usedFallbackSeed ? [new Uint8Array(1)] : initialCorpus;
+  const supplied = admitSeeds(initialCorpus);
+  const usedFallbackSeed = supplied.length === 0;
+  const seeds = usedFallbackSeed ? [new Uint8Array(1)] : supplied;
 
   for (const s of seeds) {
     const stepCov = new CoverageBitmap();

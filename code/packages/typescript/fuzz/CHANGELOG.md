@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security (#22723)
+- Crash records are bounded: 64 frames, 256 code units per frame and `kind`,
+  1 MiB of input per record and 32 MiB across records (`inputOmitted`).
+  `crashSignature` now hashes the bounded details, so signatures of crashes
+  beyond those caps differ from before (VER06b §9.2).
+- The initial corpus must be an array of typed arrays within 1 MiB per seed and
+  16 MiB in total; it is copied before the first target call.
+- `kind` and frames must be strings in an array (`TypeError`); frames are copied
+  with the `Array.prototype.slice` captured at load.
+- `byteArithmetic` and `boundaryInsert` now throw `RangeError` for a negative,
+  fractional or non-finite offset, as the flips do. **Breaking** for a caller
+  that relied on negative offsets wrapping.
+- A seed that is not a bigint or safe integer is a `RangeError` naming `seed`,
+  instead of BigInt's own error or a silent conversion.
+- `formatTapFailure` works with a character loop and intrinsics captured at
+  load, so a target that patches `replace` or `RegExp` cannot defeat it.
+
 ### Changed
 - `bitFlip` and `byteFlip` throw `RangeError` unless `count` is a non-negative
   safe integer, and apply wrapped windows by parity (#22716).
