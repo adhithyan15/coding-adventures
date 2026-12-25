@@ -18,9 +18,11 @@
 /// (no capabilities: the library is pure).  Needed by the effect certificate.
 pub mod capabilities;
 
+mod input_sync;
 mod port_latch;
 mod vga_timing;
 
+pub use input_sync::*;
 pub use port_latch::*;
 pub use vga_timing::*;
 
