@@ -533,10 +533,7 @@ impl BenchmarkResult {
     pub fn to_tap_yaml(&self) -> String {
         let mut yaml = String::new();
         yaml.push_str("  ---\n");
-        yaml.push_str(&format!(
-            "  benchmark: \"{}\"\n",
-            escape_quoted(&self.name)
-        ));
+        yaml.push_str(&format!("  benchmark: \"{}\"\n", escape_quoted(&self.name)));
         yaml.push_str(&format!("  batch_size: {}\n", self.batch_size));
         yaml.push_str(&format!("  sample_count: {}\n", self.sample_count));
         yaml.push_str("  timing_ns:\n");
@@ -951,7 +948,9 @@ impl BenchmarkHarness {
             }
             "alloc_bytes" => {
                 if let CounterSample::Live(val) = sample {
-                    result.unchecked_hard_budgets.retain(|n| *n != "alloc_bytes");
+                    result
+                        .unchecked_hard_budgets
+                        .retain(|n| *n != "alloc_bytes");
                     let per_iter = val as f64 / result.batch_size as f64;
                     result.alloc_bytes_per_iter = Some(per_iter);
                     if let Some(limit) = budget.max_alloc_bytes {
@@ -968,7 +967,9 @@ impl BenchmarkHarness {
             "instructions" => {
                 result.instructions_per_iter = sample;
                 if let CounterSample::Live(val) = sample {
-                    result.unchecked_hard_budgets.retain(|n| *n != "instructions");
+                    result
+                        .unchecked_hard_budgets
+                        .retain(|n| *n != "instructions");
                     let per_iter = (val as f64 / result.batch_size as f64).ceil() as u64;
                     if let Some(limit) = budget.max_instructions {
                         if per_iter > limit {
@@ -1145,14 +1146,10 @@ mod tests {
             ..Default::default()
         };
 
-        let result = harness.run_with_counter(
-            "step_exceeded",
-            &failing_budget,
-            &step_counter,
-            || {
+        let result =
+            harness.run_with_counter("step_exceeded", &failing_budget, &step_counter, || {
                 step_counter.advance(10);
-            },
-        );
+            });
 
         assert!(matches!(
             result.budget_verdict,
@@ -1171,15 +1168,11 @@ mod tests {
             ..Default::default()
         };
 
-        let result_pass = harness.run_with_counter(
-            "zero_alloc",
-            &passing_budget,
-            &alloc_counter,
-            || {
+        let result_pass =
+            harness.run_with_counter("zero_alloc", &passing_budget, &alloc_counter, || {
                 // No heap allocation
                 black_box(1 + 1)
-            },
-        );
+            });
 
         assert_eq!(result_pass.budget_verdict, BudgetVerdict::Pass);
         assert!(result_pass.budget_verdict.is_acceptable());
@@ -1204,9 +1197,7 @@ mod tests {
             ..Default::default()
         };
 
-        let result = harness.run("tight_timing", &tight_timing_budget, || {
-            black_box(42 * 42)
-        });
+        let result = harness.run("tight_timing", &tight_timing_budget, || black_box(42 * 42));
 
         assert!(matches!(
             result.budget_verdict,

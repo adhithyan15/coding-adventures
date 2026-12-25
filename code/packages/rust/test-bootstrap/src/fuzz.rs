@@ -8,7 +8,9 @@
 //! Conforms to specification `code/specs/VER06-coverage-guided-fuzz-engine.md`.
 
 use std::collections::HashSet;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 
+use crate::capture::{normalize_panic_message, panic_message};
 use crate::prng::{fnv1a64, SplitMix64};
 
 // --- Closed Failure Vocabulary (VER06 §5.1, §6) -----------------------------
@@ -538,17 +540,84 @@ impl Default for FuzzOptions {
     }
 }
 
+/// Most distinct panic signatures one campaign records (VER06 §10.1). A target
+/// that puts input text into its panic message could otherwise produce one
+/// record, and one minimization, per execution.
+pub const MAX_PANIC_RECORDS: usize = 16;
+
+/// Kind of the [`CrashRecord`] a captured panic produces.
+pub const PANIC_KIND: &str = "panic";
+
+/// How one campaign run by [`fuzz_target_with`] differs from [`fuzz_target`].
+///
+/// Built from `default()` with the methods below; it is `non_exhaustive` so
+/// that a new limit can never break a caller.
+#[derive(Clone, Copy, Debug, Default)]
+#[non_exhaustive]
+pub struct FuzzLimits {
+    /// Crash inputs must not be echoed: stop at the first captured panic
+    /// without minimizing it, and redact inputs from `Debug` output.
+    pub private_inputs: bool,
+}
+
+impl FuzzLimits {
+    /// Mark the campaign's inputs as private (see [`FuzzLimits::private_inputs`]).
+    pub fn private(mut self) -> Self {
+        self.private_inputs = true;
+        self
+    }
+}
+
 /// Deduplicated crash record.
-#[derive(Clone, Debug)]
+///
+/// `Debug` never shows a panic message, and shows the input only when the
+/// campaign was not marked private.
+#[derive(Clone)]
 pub struct CrashRecord {
     pub signature: String,
     pub kind: String,
     pub frames: Vec<String>,
     pub minimal_input: Vec<u8>,
     pub hits: usize,
+    message: Option<String>,
+    private: bool,
+}
+
+impl CrashRecord {
+    /// The captured panic message, if this record came from a panic. It may
+    /// quote the input, so it is read only on request (VER00 §7.3).
+    pub fn panic_message(&self) -> Option<&str> {
+        self.message.as_deref()
+    }
+}
+
+impl std::fmt::Debug for CrashRecord {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut s = f.debug_struct("CrashRecord");
+        s.field("signature", &self.signature);
+        // Returned kinds and frames are the target's own tokens; a private
+        // campaign hides them too, because nothing limits what they contain.
+        if self.private {
+            s.field("minimal_input", &Redacted);
+        } else {
+            s.field("kind", &self.kind)
+                .field("frames", &self.frames)
+                .field("minimal_input", &self.minimal_input);
+        }
+        s.field("hits", &self.hits).finish_non_exhaustive()
+    }
+}
+
+struct Redacted;
+
+impl std::fmt::Debug for Redacted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("<private>")
+    }
 }
 
 /// Summary report returned after a bounded fuzzing run.
+#[must_use = "a panic in the target is now a finding in this report, not a failed test"]
 #[derive(Clone, Debug)]
 pub struct FuzzReport {
     /// Mutation iterations executed (initial-corpus triage is not counted).
@@ -562,6 +631,8 @@ pub struct FuzzReport {
     pub timeouts: usize,
     /// Executions (triage included) that returned [`FuzzOutcome::Oom`].
     pub ooms: usize,
+    /// Panics with a new signature seen after [`MAX_PANIC_RECORDS`].
+    pub dropped_panics: usize,
 }
 
 impl FuzzReport {
@@ -572,7 +643,11 @@ impl FuzzReport {
     /// got past triage (every seed crashed or timed out, or
     /// `max_iterations == 0`) fuzzed nothing and is never clean.
     pub fn is_clean(&self) -> bool {
-        self.iterations > 0 && self.crashes.is_empty() && self.timeouts == 0 && self.ooms == 0
+        self.iterations > 0
+            && self.crashes.is_empty()
+            && self.timeouts == 0
+            && self.ooms == 0
+            && self.dropped_panics == 0
     }
 }
 
@@ -636,36 +711,82 @@ where
     current
 }
 
-/// Record one crash into `crashes`, deduplicating by signature (VER06 §5.2).
-///
-/// A signature seen before only increments `hits` (keeping the shorter input);
-/// a new one is minimized (VER06 §5.3) with `probe`, which re-runs the target
-/// on a candidate, before being stored.
-fn record_crash<P>(
-    crashes: &mut Vec<CrashRecord>,
-    kind: String,
-    frames: Vec<String>,
-    input: Vec<u8>,
-    mut probe: P,
-) where
-    P: FnMut(&[u8]) -> FuzzOutcome,
-{
-    let frame_refs: Vec<&str> = frames.iter().map(String::as_str).collect();
-    let signature = crash_signature(&kind, &frame_refs);
-    if let Some(existing) = crashes.iter_mut().find(|c| c.signature == signature) {
-        existing.hits += 1;
-        if input.len() < existing.minimal_input.len() {
-            existing.minimal_input = input;
+fn signature_of(kind: &str, frames: &[String]) -> String {
+    let refs: Vec<&str> = frames.iter().map(String::as_str).collect();
+    crash_signature(kind, &refs)
+}
+
+/// What one guarded execution produced: an outcome, and for a captured panic
+/// its message.
+struct Execution {
+    outcome: FuzzOutcome,
+    message: Option<String>,
+}
+
+/// Everything a campaign has found so far, whichever way it was found.
+#[derive(Default)]
+struct Findings {
+    crashes: Vec<CrashRecord>,
+    timeouts: usize,
+    ooms: usize,
+    dropped_panics: usize,
+    /// Set when a private campaign captured a panic.
+    stop: bool,
+}
+
+impl Findings {
+    /// Record a non-passing execution of `input`. `probe` re-runs the target
+    /// on a candidate, for minimization.
+    fn record<P>(&mut self, execution: Execution, input: Vec<u8>, limits: &FuzzLimits, mut probe: P)
+    where
+        P: FnMut(&[u8]) -> FuzzOutcome,
+    {
+        let private = limits.private_inputs;
+        match execution.outcome {
+            FuzzOutcome::Pass => {}
+            FuzzOutcome::Crash { kind, frames } => {
+                let panicked = execution.message.is_some();
+                if panicked && private {
+                    self.stop = true;
+                }
+                // One record per signature: a repeat only counts, and keeps
+                // the shorter input (VER06 §5.2).
+                let signature = signature_of(&kind, &frames);
+                if let Some(known) = self.crashes.iter_mut().find(|c| c.signature == signature) {
+                    known.hits += 1;
+                    if input.len() < known.minimal_input.len() {
+                        known.minimal_input = input;
+                        known.message = execution.message;
+                    }
+                    return;
+                }
+                if panicked {
+                    let recorded = self.crashes.iter().filter(|c| c.message.is_some()).count();
+                    if recorded >= MAX_PANIC_RECORDS {
+                        self.dropped_panics += 1;
+                        return;
+                    }
+                }
+                // A private panic is not minimized: every probe that panics
+                // would hand another candidate to the process panic hook.
+                let minimal_input = if panicked && private {
+                    input
+                } else {
+                    minimize_crashing_input(&input, &signature, &mut probe)
+                };
+                self.crashes.push(CrashRecord {
+                    signature,
+                    kind,
+                    frames,
+                    minimal_input,
+                    hits: 1,
+                    message: execution.message,
+                    private,
+                });
+            }
+            FuzzOutcome::Timeout => self.timeouts += 1,
+            FuzzOutcome::Oom => self.ooms += 1,
         }
-    } else {
-        let minimal_input = minimize_crashing_input(&input, &signature, &mut probe);
-        crashes.push(CrashRecord {
-            signature,
-            kind,
-            frames,
-            minimal_input,
-            hits: 1,
-        });
     }
 }
 
@@ -678,15 +799,56 @@ pub struct CorpusSeed {
 }
 
 /// Run a coverage-guided fuzz campaign over `initial_corpus` seeds (VER06 §7).
-pub fn fuzz_target<F>(initial_corpus: &[Vec<u8>], opts: &FuzzOptions, mut target: F) -> FuzzReport
+///
+/// A panic in `target` is captured and reported as a `Crash` (VER06 §10.1), so
+/// **read the report**: the test run no longer stops by itself.
+pub fn fuzz_target<F>(initial_corpus: &[Vec<u8>], opts: &FuzzOptions, target: F) -> FuzzReport
 where
     F: FnMut(&[u8], &mut CoverageBitmap) -> FuzzOutcome,
 {
+    fuzz_target_with(initial_corpus, opts, &FuzzLimits::default(), target)
+}
+
+/// [`fuzz_target`] with [`FuzzLimits`] (VER06 §10).
+pub fn fuzz_target_with<F>(
+    initial_corpus: &[Vec<u8>],
+    opts: &FuzzOptions,
+    limits: &FuzzLimits,
+    mut target: F,
+) -> FuzzReport
+where
+    F: FnMut(&[u8], &mut CoverageBitmap) -> FuzzOutcome,
+{
+    // Every call of the target, triage, mutation and minimization alike, goes
+    // through this one guarded door.
+    let mut execute = |input: &[u8], coverage: &mut CoverageBitmap| -> Execution {
+        // The target's state may be half-updated after a panic; that is the
+        // target's business, and it is why the witness is only ever trusted
+        // after the same signature reproduces.
+        match catch_unwind(AssertUnwindSafe(|| target(input, coverage))) {
+            Ok(outcome) => Execution {
+                outcome,
+                message: None,
+            },
+            Err(payload) => {
+                let message = panic_message(payload);
+                let normalized = normalize_panic_message(&message);
+                let frame = format!("msg-{:08x}", fnv1a64(normalized.as_bytes()) as u32);
+                Execution {
+                    outcome: FuzzOutcome::Crash {
+                        kind: PANIC_KIND.to_string(),
+                        frames: vec![frame],
+                    },
+                    message: Some(message),
+                }
+            }
+        }
+    };
+
     let mut rng = SplitMix64::new(opts.seed);
     let mut cumulative_coverage = CoverageBitmap::new();
     let mut corpus: Vec<CorpusSeed> = Vec::new();
-    let mut crashes: Vec<CrashRecord> = Vec::new();
-    let (mut timeouts, mut ooms) = (0usize, 0usize);
+    let mut findings = Findings::default();
 
     // 1. Initial corpus triage
     let seeds = if initial_corpus.is_empty() {
@@ -696,40 +858,38 @@ where
     };
 
     for seed in seeds {
+        if findings.stop {
+            break;
+        }
         let mut step_coverage = CoverageBitmap::new();
-        let outcome = target(&seed, &mut step_coverage);
-        match outcome {
-            FuzzOutcome::Pass => {
-                let trace = step_coverage.covered_edges();
-                let (has_new, new_count) = cumulative_coverage.admit_trace(&trace);
-                if has_new || corpus.is_empty() {
-                    corpus.push(CorpusSeed {
-                        data: seed,
-                        new_edges: new_count,
-                        generation: 0,
-                    });
-                }
-            }
-            FuzzOutcome::Crash { kind, frames } => {
-                record_crash(&mut crashes, kind, frames, seed, |data| {
-                    target(data, &mut CoverageBitmap::new())
+        let execution = execute(&seed, &mut step_coverage);
+        if execution.outcome == FuzzOutcome::Pass {
+            let trace = step_coverage.covered_edges();
+            let (has_new, new_count) = cumulative_coverage.admit_trace(&trace);
+            if has_new || corpus.is_empty() {
+                corpus.push(CorpusSeed {
+                    data: seed,
+                    new_edges: new_count,
+                    generation: 0,
                 });
             }
-            FuzzOutcome::Timeout => timeouts += 1,
-            FuzzOutcome::Oom => ooms += 1,
+        } else {
+            findings.record(execution, seed, limits, |data| {
+                execute(data, &mut CoverageBitmap::new()).outcome
+            });
         }
     }
 
     // 2. Fuzzing loop
     let mut iterations = 0;
-    while iterations < opts.max_iterations && !corpus.is_empty() {
+    while iterations < opts.max_iterations && !corpus.is_empty() && !findings.stop {
         let seed_idx = rng.bounded(corpus.len() as u64) as usize;
         let seed = corpus[seed_idx].clone();
         let total_cov = cumulative_coverage.count();
         let energy = calculate_energy(opts.base_energy, seed.data.len(), seed.new_edges, total_cov);
 
         for _ in 0..energy {
-            if iterations >= opts.max_iterations {
+            if iterations >= opts.max_iterations || findings.stop {
                 break;
             }
             iterations += 1;
@@ -752,27 +912,22 @@ where
             }
 
             let mut step_cov = CoverageBitmap::new();
-            let outcome = target(&candidate, &mut step_cov);
+            let execution = execute(&candidate, &mut step_cov);
 
-            match outcome {
-                FuzzOutcome::Pass => {
-                    let trace = step_cov.covered_edges();
-                    let (has_new, new_count) = cumulative_coverage.admit_trace(&trace);
-                    if has_new {
-                        corpus.push(CorpusSeed {
-                            data: candidate,
-                            new_edges: new_count,
-                            generation: seed.generation + 1,
-                        });
-                    }
-                }
-                FuzzOutcome::Crash { kind, frames } => {
-                    record_crash(&mut crashes, kind, frames, candidate, |data| {
-                        target(data, &mut CoverageBitmap::new())
+            if execution.outcome == FuzzOutcome::Pass {
+                let trace = step_cov.covered_edges();
+                let (has_new, new_count) = cumulative_coverage.admit_trace(&trace);
+                if has_new {
+                    corpus.push(CorpusSeed {
+                        data: candidate,
+                        new_edges: new_count,
+                        generation: seed.generation + 1,
                     });
                 }
-                FuzzOutcome::Timeout => timeouts += 1,
-                FuzzOutcome::Oom => ooms += 1,
+            } else {
+                findings.record(execution, candidate, limits, |data| {
+                    execute(data, &mut CoverageBitmap::new()).outcome
+                });
             }
         }
     }
@@ -781,9 +936,10 @@ where
         iterations,
         admitted_seeds: corpus.len(),
         total_edges: cumulative_coverage.count(),
-        crashes,
-        timeouts,
-        ooms,
+        crashes: findings.crashes,
+        timeouts: findings.timeouts,
+        ooms: findings.ooms,
+        dropped_panics: findings.dropped_panics,
     }
 }
 

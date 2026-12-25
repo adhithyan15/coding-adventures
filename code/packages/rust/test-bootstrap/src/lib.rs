@@ -32,10 +32,14 @@
 //! - [`prng`] is the deterministic randomness that orders a run.
 //! - [`run`] registers tests, shuffles them, runs them and prints TAP.
 //!
+//! [`fuzz`] and [`pbt`] run code they do not trust; [`capture`] holds how they
+//! turn its panics into findings.
+//!
 //! What it deliberately lacks (fixtures, hooks, parallelism, rich assertions)
 //! is listed in TF01 §7; all of it belongs to the layers built on this one.
 
 pub mod bench;
+pub mod capture;
 pub mod counting_alloc;
 pub mod fuzz;
 pub mod manifest;
