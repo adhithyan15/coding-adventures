@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cannot set `numTests` or `seed` or widen `maxShrinkSteps` (VER05a §6.5).
 - A throwing `maxShrinkSteps` getter no longer makes `checkProperty` throw;
   shrinking runs with 1000.
+- All options, `maxShrinkSteps` included, are read before the property runs,
+  and the own-property check uses `Object.hasOwn` captured at load.
 - Documented the step-count channel and that `verdict.message` holds raw thrown
   text with `isCi: false` (VER05a §6.7, §6.8).
 

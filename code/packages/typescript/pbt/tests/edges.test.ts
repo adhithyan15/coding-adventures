@@ -464,6 +464,42 @@ describe("a throwing maxShrinkSteps getter (VER05a §6.4)", () => {
   }
 });
 
+describe("every option is read before the property runs (VER05a §6.5)", () => {
+  it("does not let the property widen maxShrinkSteps", () => {
+    const options: PbtOptions = { numTests: 1 };
+    let given: number | undefined;
+    const property = (): boolean => {
+      options.maxShrinkSteps = 1_000_000_000;
+      return false;
+    };
+    checkProperty(1n, options, () => 100, property, (_value, _prop, maxSteps) => {
+      given = maxSteps;
+      return [10, 1];
+    });
+    assert.equal(given, 1000);
+  });
+
+  it("reads each option exactly once, also when the property passes", () => {
+    const reads: string[] = [];
+    const options = {
+      get numTests() {
+        reads.push("numTests");
+        return 3;
+      },
+      get isCi() {
+        reads.push("isCi");
+        return true;
+      },
+      get maxShrinkSteps() {
+        reads.push("maxShrinkSteps");
+        return 5;
+      },
+    };
+    checkProperty(1n, options, () => 100, () => true);
+    assert.deepEqual(reads, ["numTests", "isCi", "maxShrinkSteps"]);
+  });
+});
+
 describe("the CI report never serialises the input (VER05a §6.6)", () => {
   it("does not call toJSON", () => {
     let serialised = 0;

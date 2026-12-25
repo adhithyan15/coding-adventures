@@ -149,6 +149,10 @@ widen an option. The same rule means a getter defined on a class prototype is
 not seen; pass a plain object. `maxRetries` is declared but `checkProperty`
 never reads it (retry budgets live in `Gen.filter`).
 
+All four are read before the property first runs, each exactly once, so a
+property cannot change the limits of its own run. The own-property check uses
+`Object.hasOwn` as captured when the module loads.
+
 ### 6.6 The CI report carries no digest (#22723)
 
 In CI mode the counterexample message is exactly:

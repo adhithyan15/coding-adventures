@@ -587,16 +587,20 @@ function safeStringify(val: unknown): string {
   }
 }
 
+// Looked up once, when the module loads: a property runs in this process and
+// may replace `Object.hasOwn` before a later call reads its options.
+const hasOwn = Object.hasOwn;
+
 /**
  * Read an option only if the caller's object carries it itself.
  *
  *   { numTests: 5 }                  -> 5
- *   {}  with Object.prototype.numTests = 0  -> undefined, so the default
+ *   {}  inheriting numTests: 0       -> undefined, so the default
  *
  * An inherited value is not the caller's decision (VER05a §6.5).
  */
 function ownOption<K extends keyof PbtOptions>(options: PbtOptions, name: K): PbtOptions[K] | undefined {
-  return Object.hasOwn(options, name) ? options[name] : undefined;
+  return hasOwn(options, name) ? options[name] : undefined;
 }
 
 /** `instanceof` that answers "no" when asking the question throws. */
@@ -622,6 +626,15 @@ export function checkProperty<T>(
   // Fail closed: a forgotten option must not put an input in a public log.
   // A polluted Object.prototype.isCi must not switch disclosure on.
   const isCi = ownOption(options, "isCi") !== false;
+  // Every option is read here, before the property has run even once, so
+  // nothing the property does can change the limits of this call.  A getter
+  // that throws must not stop a verdict: shrink with the default then.
+  let maxSteps = 1000;
+  try {
+    maxSteps = ownOption(options, "maxShrinkSteps") ?? 1000;
+  } catch {
+    // Keep the default.
+  }
 
   // What was thrown may quote the input (a failed assertion does), so in CI its
   // text is redacted along with the counterexample (VER05 §5.2).
@@ -685,14 +698,6 @@ export function checkProperty<T>(
       let minimal = candidate;
       let steps = 0;
       if (shrink) {
-        // The option may be a getter, and a verdict must come back even if
-        // it throws: shrink with the default then.
-        let maxSteps = 1000;
-        try {
-          maxSteps = ownOption(options, "maxShrinkSteps") ?? 1000;
-        } catch {
-          // Keep the default.
-        }
         // The most that may be reported (VER05a §6.4).
         const ceiling = Number.isSafeInteger(maxSteps) && maxSteps >= 0 ? maxSteps : 1000;
         try {
