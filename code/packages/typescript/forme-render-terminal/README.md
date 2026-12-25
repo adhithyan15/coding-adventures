@@ -18,8 +18,10 @@ property, raw node, asset reference, and dropped island in deterministic
 Hostile inputs fail closed: bounded descriptor snapshots reject proxies,
 accessors, sparse arrays, cycles, and malformed AST/buffer shapes without
 traversing symbol metadata; AST and raw-HTML traversal is bounded, with the raw
-HTML node limit enforced while parse5 builds the tree
-(`HtmlNodeBudgetExceededError`); authored
+HTML limits enforced while parse5 builds the tree and shared by all of one
+document's raw HTML: 20,000 nodes (`HtmlNodeBudgetExceededError`), and 100,000
+attributes holding 2,097,152 code units of names and values
+(`HtmlAttributeBudgetExceededError`); authored
 control and Unicode-format characters are removed; and terminal text is capped
 at 8 MiB per route.
 
