@@ -61,7 +61,6 @@ package reporter
 
 import (
 	"io"
-	"os"
 	"regexp"
 	"sort"
 	"strings"
@@ -171,15 +170,8 @@ func coverageNotCollected(result executor.BuildResult) bool {
 // failed package whose output shows coverlet recorded no coverage data, so the
 // cause is on the run summary instead of only deep in a shard log. Outside
 // GitHub Actions it writes nothing; the report text already says it.
-func PrintCoverageAnnotations(results map[string]executor.BuildResult, w io.Writer) {
-	if w == nil {
-		w = os.Stdout
-	}
-	printCoverageAnnotations(results, w, os.Getenv("GITHUB_ACTIONS") == "true")
-}
-
-func printCoverageAnnotations(results map[string]executor.BuildResult, w io.Writer, githubActions bool) {
-	if !githubActions {
+func PrintCoverageAnnotations(results map[string]executor.BuildResult, w io.Writer, guard LogGuard) {
+	if !guard.Actions {
 		return
 	}
 	names := make([]string, 0, len(results))

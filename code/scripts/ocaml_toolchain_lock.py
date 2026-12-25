@@ -187,11 +187,14 @@ GENERIC_BOOTSTRAP_RUN_SHA256 = (
 )
 GENERIC_MATRIX_PLAN_RUN_SHA256 = (
     # S0 adds adaptive Linux PR shards; B1 adds the selected VOS native-Windows
-    # owner. Review confirms OCaml routing and full-build behavior are unchanged.
+    # owner. W1 (build-plan-sharding.md, "Adaptive Windows pull-request
+    # sharding") adds adaptive Windows PR shard rows and the primary-Windows-row
+    # assertion. Review confirms OCaml routing (NEEDS_OCAML in needs_windows
+    # and in WINDOWS_PACKAGE_BUILD_FLAGS) and full-build behavior are unchanged.
     # Pull requests never get a macOS leg (the macOS-only suites gate is gone
     # too); OCaml's generic-CI macOS coverage is the daily cross-OS full build
     # (unchanged).
-    "29d42bcff84d156a3a66621fa7fb3bd13e9f6176c68ac3b87ae348c0727c5052"
+    "4f48fb7b925fc719b6e2cd9be5070f75141bac39d9bf4a232bf939ce64329744"
 )
 # The build job's checkout: shallow (depth 1, the build runs from the detect
 # job's build-plan.json and only the plan-less fallback deepens history), and

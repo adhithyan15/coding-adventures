@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+- `BUILD` no longer installs `test-bootstrap`: `directed-graph` stopped
+  naming it as a dev dependency, so it is no longer a prerequisite and the
+  build tool rejected the reference as undeclared.
+
 ## [1.0.0] - 2026-03-21
 
 ### Added
