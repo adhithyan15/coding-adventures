@@ -72,6 +72,7 @@
 //! two successors are considered per charged instruction, so the uncharged
 //! "already has a thread" checks are proportional to charged work.
 
+use crate::class::{self, AsciiSet};
 use crate::error::{MatchError, MatchResource};
 use crate::ir::MatchPolicy;
 use crate::limits::Limits;
@@ -315,6 +316,8 @@ pub(crate) struct Vm<'a> {
     skip: Option<(&'a StartSkip, SkipMode)>,
     /// An injected byte scan for the skip, and whether it is trusted.
     scanner: Option<(&'static dyn StartScan, bool)>,
+    /// The ASCII map of each class, or none: the test then searches.
+    class_sets: &'a [AsciiSet],
     /// One per `text up to` table.
     scanners: Vec<Scanner>,
     /// What `after` / `before` windows are run in.
@@ -449,6 +452,7 @@ impl<'a> Vm<'a> {
             memo: None,
             skip: None,
             scanner: None,
+            class_sets: &[],
             scanners,
             looks: crate::look::Scratch::new(program)?,
             from: 0,
@@ -524,6 +528,12 @@ impl<'a> Vm<'a> {
     /// [`skip_scan::scan_injected`] for what is checked.
     pub(crate) fn use_start_scan(&mut self, scanner: &'static dyn StartScan, trusted: bool) {
         self.scanner = Some((scanner, trusted));
+    }
+
+    /// Test ASCII characters against these maps, which must be those of this
+    /// program's classes ([`class::ascii_sets`]).
+    pub(crate) fn use_class_sets(&mut self, sets: &'a [AsciiSet]) {
+        self.class_sets = sets;
     }
 
     /// Is the skip one of the variants a test broke on purpose? Those may
@@ -815,11 +825,15 @@ impl<'a> Vm<'a> {
                 }
                 Inst::Scan(_) => self.stack.push((pc + 1, slots)),
                 Inst::Look(window) => {
-                    let passes =
-                        self.looks
-                            .test(self.program, self.text, pc, window, at, |cost| {
-                                meters.charge(cost)
-                            })?;
+                    let passes = self.looks.test(
+                        self.program,
+                        self.class_sets,
+                        self.text,
+                        pc,
+                        window,
+                        at,
+                        |cost| meters.charge(cost),
+                    )?;
                     meters.note(pc, if passes { did::PASSED } else { did::FAILED });
                     if passes {
                         self.stack.push((self.program.looks[window].exit, slots));
@@ -977,10 +991,11 @@ impl<'a> Vm<'a> {
                     // Asked before and told no: it reads on.
                     Inst::Scan(_) => Some(thread.pc),
                     Inst::Char(expected) => (c == expected).then_some(thread.pc + 1),
-                    Inst::Class(class) => self.program.classes[class]
-                        .iter()
-                        .any(|&(low, high)| (low..=high).contains(&u32::from(c)))
-                        .then_some(thread.pc + 1),
+                    // Charged above, by its ranges, however it is tested.
+                    Inst::Class(class) => {
+                        class::contains(self.class_sets.get(class), &self.program.classes[class], c)
+                            .then_some(thread.pc + 1)
+                    }
                     Inst::Switch(table) => {
                         let table = &self.program.tables[table];
                         table

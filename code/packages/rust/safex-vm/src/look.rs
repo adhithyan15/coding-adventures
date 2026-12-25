@@ -25,6 +25,7 @@
 //! Position tests inside the window are answered at their real offsets. Under
 //! `each line` the window ends at a line break, as if the text did.
 
+use crate::class::{self, AsciiSet};
 use crate::error::MatchError;
 use crate::ir::Extent;
 use crate::program::{Inst, Program};
@@ -76,9 +77,12 @@ impl Scratch {
 
     /// Does the window of the `Look` at `pc` pass at byte `at`? `charge` is
     /// given the weight of every instruction run, before it runs.
+    // One simulation's inputs; a struct for them would be built at every call.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn test<E>(
         &mut self,
         program: &Program,
+        class_sets: &[AsciiSet],
         text: &str,
         pc: usize,
         window: usize,
@@ -136,9 +140,9 @@ impl Scratch {
             for pc in self.waiting.drain(..) {
                 let accepts = match program.insts[pc] {
                     Inst::Char(expected) => expected == c,
-                    Inst::Class(class) => program.classes[class]
-                        .iter()
-                        .any(|&(low, high)| (low..=high).contains(&u32::from(c))),
+                    Inst::Class(class) => {
+                        class::contains(class_sets.get(class), &program.classes[class], c)
+                    }
                     _ => false,
                 };
                 if accepts {

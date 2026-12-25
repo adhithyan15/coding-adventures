@@ -35,6 +35,7 @@
 //! matching line; `find_all` returns every matching line.
 
 use crate::ambiguity::{self, AmbiguityAnalysis};
+use crate::class::{self, AsciiSet};
 use crate::error::{CompileError, DiagnosticId, MatchError, MatchResource, Operation};
 use crate::ir::MatchPolicy;
 use crate::ir::{AmbiguityPolicy, CapturePath, Extent, Pattern, Policies};
@@ -155,6 +156,8 @@ pub struct CheckedPattern {
     /// An injected byte scan, and whether it is trusted; `None` for the
     /// built-in one.
     scanner: Option<(&'static dyn StartScan, bool)>,
+    /// The ASCII map of each of the program's classes ([`crate::class`]).
+    class_sets: Box<[AsciiSet]>,
 }
 
 impl CheckedPattern {
@@ -250,6 +253,7 @@ impl CheckedPattern {
             start_skip: StartSkip::of(&program),
             skip: SkipMode::Exact,
             scanner: None,
+            class_sets: class::ascii_sets(&program),
             // Equality allows only the operations with one candidate start,
             // which `each line` otherwise has more than.
             // By what the pattern says, even if no comparison was written out.
@@ -276,6 +280,7 @@ impl CheckedPattern {
             start_skip: self.start_skip.clone(),
             skip: self.skip,
             scanner: self.scanner,
+            class_sets: self.class_sets.clone(),
         }
     }
 
@@ -495,6 +500,7 @@ impl CheckedPattern {
         visit: &mut Visit<'_, ControlFlow<()>>,
     ) -> Result<(), MatchError> {
         let mut vm = Vm::new(&self.program, text, &self.limits, meters)?;
+        vm.use_class_sets(&self.class_sets);
         if matches!(self.program.extent, Extent::EachLine(_)) {
             let mut from = 0;
             loop {

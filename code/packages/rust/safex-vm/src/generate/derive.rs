@@ -662,7 +662,9 @@ impl Generator {
         };
         meter.work(program.insts.len() as u64)?;
         let mut scratch = Scratch::new(program)?;
-        scratch.test(program, text, pc, window, at, |units| meter.work(units))
+        scratch.test(program, &[], text, pc, window, at, |units| {
+            meter.work(units)
+        })
     }
 
     /// Where the first stop of `node` begins at or after `from`, and which.
