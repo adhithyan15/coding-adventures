@@ -242,6 +242,15 @@ pub trait HostSupervisor {
     /// Idempotently begin stopping the named host.
     fn stop(&mut self, host_name: &HostName) -> Result<(), Self::Error>;
 
+    /// Whether a process is still supervised under this name and has not been
+    /// reaped.
+    ///
+    /// By name alone, unlike `inspect`: repairing a corrupt registry record
+    /// (D18R R2d) has no registration to inspect with, and must not remove the
+    /// record while something is still running under it. There is no default,
+    /// because a guessed `false` would orphan a process.
+    fn is_active(&mut self, host_name: &HostName) -> Result<bool, Self::Error>;
+
     /// Whether the error `inspect` just returned for this host is its launch
     /// failing: the host was ended before it was ever ready.
     ///
@@ -1496,10 +1505,10 @@ fn classify<E: Display>(error: &ReconcileError<E>) -> (FailureClass, String) {
     }
 }
 
-/// Make a reason safe to hand to a log: no control characters (a newline would
+/// Make a reason safe to hand to a log or an operator's terminal: no control characters (a newline would
 /// let it forge a second line), and at most [`MAX_DIAGNOSTIC_BYTES`], cut on a
 /// character boundary.
-fn bounded_cause(cause: &str) -> String {
+pub fn bounded_cause(cause: &str) -> String {
     let mut bounded = String::new();
     for character in cause.chars() {
         // Besides the controls: the two Unicode line separators, and the
@@ -1751,6 +1760,10 @@ mod tests {
                 );
             }
             Ok(())
+        }
+
+        fn is_active(&mut self, _host_name: &HostName) -> Result<bool, Self::Error> {
+            Ok(false)
         }
 
         fn stop(&mut self, host_name: &HostName) -> Result<(), Self::Error> {
@@ -2726,6 +2739,10 @@ mod tests {
         fn start(&mut self, _registration: &HostRegistration) -> Result<(), Self::Error> {
             self.starts += 1;
             Ok(())
+        }
+
+        fn is_active(&mut self, _host_name: &HostName) -> Result<bool, Self::Error> {
+            Ok(false)
         }
 
         fn stop(&mut self, _host_name: &HostName) -> Result<(), Self::Error> {

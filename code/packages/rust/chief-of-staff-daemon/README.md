@@ -284,3 +284,7 @@ read, or that storage looks unhealthy (D18R R2c). Repeats are summarised hourly
 at a five-second tick. A repeatedly failing host is retried less often, up to 60
 ticks apart; setting its desired state, or asking for `reconcile_once`, retries
 it at once.
+
+A line naming a corrupt record is repaired from the command line: `agents` shows
+its revision, then `deregister HOST --corrupt-revision REV` or `register ...
+--replace-corrupt REV` (D18R R2d).

@@ -268,6 +268,48 @@ outage failed every host with no signal at all. So:
   broken and the last one alternating) stays in force, with per-host events
   held, until that changes.
 
+**R2d — an operator can repair a corrupt record, and nothing else can be harmed
+by the repair.** R2a keeps a corrupt record from stopping the daemon and R2c
+reports it, but every ordinary operation on a record has to decode it first:
+`register` (which reads the existing record on conflict), `set_desired_state`,
+`reload` and `deregister` all fail on it, and the strict listing failed
+altogether. So:
+
+- **Seeing it.** `list_hosts` (`agents` on the command line) lists every record.
+  A corrupt one appears as `host_name` (null when its key is unusable),
+  `corrupt: true`, the same bounded and sanitised diagnostic as R2c, and the
+  record's storage `revision`. Never its bytes or an unusable key.
+- **Two explicit repairs.** `deregister_corrupt_host(name, revision)` removes
+  the record (`deregister HOST --corrupt-revision REV`).
+  `replace_corrupt_host(registration, desired_state, revision)` overwrites it
+  (`register ... --replace-corrupt REV`). Each is authorized as its own
+  operation. `register` and `deregister` without a revision are unchanged and
+  still refuse a corrupt record.
+- **Why replace is explicit.** A `register` that silently overwrote whatever it
+  could not decode would discard a record on the strength of this binary's
+  inability to read it, which includes a record written by a newer version
+  before a downgrade. Naming the revision is the operator saying which bytes
+  they looked at and mean to discard.
+- **Fail closed.** The record is read first. If it is missing the repair is
+  `not found`; if its revision differs from the one named, or it decodes, the
+  repair is refused with `conflict` before anything is stopped or written. The
+  delete or write then carries the revision, so a writer that gets in between
+  wins. A valid record can therefore never be removed or replaced by a repair.
+- **No orphaned process.** Both repairs ask the supervisor to stop whatever runs
+  under the name, and while it has not been reaped they fail with `conflict` and
+  leave the record. The operator repeats the command; the repeat is also what
+  reaps the exit or enforces the graceful-stop timeout, because the reconciler
+  never inspects a corrupt host. Desired state is not consulted: it is part of
+  what cannot be read.
+- **What is lost.** A replacement starts from nothing: observation, restart
+  ledger and quarantine are reset.
+- **History.** A repair forgets the host's backoff. Reporting deduplication
+  needs no separate action: the next scheduled tick reports the replaced host as
+  recovered, or drops the deregistered one.
+- **Not covered.** A record whose key is not a valid host name cannot be
+  addressed by either operation and needs repair in the store itself, as does
+  damage that makes the storage backend fail the whole listing.
+
 **R3 — restarting an agent host re-verifies the package.** `spawn_verified`
 already checks the signature and re-checks `package.digest()` against
 `registration.package_hash()`. A restart is a spawn and takes the same path. A

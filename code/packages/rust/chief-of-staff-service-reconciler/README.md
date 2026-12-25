@@ -131,6 +131,12 @@ failures a host is skipped for 1, 2, 4, ... up to 60 ticks and listed in
 stop are never backed off: stopping contains a host and must not be delayed, and
 starts are already bounded by the restart budget above.
 
+`HostSupervisor::is_active(name)` says whether a process is still supervised
+under a name. The reconciler does not use it: it is for repairing a corrupt
+record (D18R R2d), where there is no registration to `inspect` with.
+`bounded_cause` is public so that other operator-facing surfaces sanitise a
+diagnostic the same way.
+
 ## Validation
 
 ```sh

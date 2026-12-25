@@ -295,7 +295,9 @@ mod tests {
     use chief_of_staff_daemon_api::Operation;
     use chief_of_staff_orchestrator_core::HostHealth;
     use chief_of_staff_service_reconciler::ReconcileReport;
-    use chief_of_staff_service_registry::{DesiredState, HostName, HostRegistration, LoadedHost};
+    use chief_of_staff_service_registry::{
+        DesiredState, HostName, HostRegistration, LoadedHost, RegistryListEntry, Revision,
+    };
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Instant;
 
@@ -382,7 +384,7 @@ mod tests {
             Err(ControlPlaneError::Internal)
         }
 
-        fn list_hosts(&mut self) -> Result<Vec<LoadedHost>, ControlPlaneError> {
+        fn list_hosts(&mut self) -> Result<Vec<RegistryListEntry>, ControlPlaneError> {
             Ok(Vec::new())
         }
 
@@ -417,6 +419,23 @@ mod tests {
 
         fn deregister_host(&mut self, _host_name: &HostName) -> Result<(), ControlPlaneError> {
             Err(ControlPlaneError::NotFound)
+        }
+
+        fn deregister_corrupt_host(
+            &mut self,
+            _host_name: &HostName,
+            _revision: &Revision,
+        ) -> Result<(), ControlPlaneError> {
+            Err(ControlPlaneError::Internal)
+        }
+
+        fn replace_corrupt_host(
+            &mut self,
+            _registration: HostRegistration,
+            _desired_state: DesiredState,
+            _revision: &Revision,
+        ) -> Result<LoadedHost, ControlPlaneError> {
+            Err(ControlPlaneError::Internal)
         }
 
         fn wire_host_pipeline(

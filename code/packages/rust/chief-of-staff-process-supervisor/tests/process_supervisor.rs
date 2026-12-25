@@ -1896,6 +1896,8 @@ fn stop_returns_at_once_and_a_later_inspect_kills_a_host_that_ignores_it() {
         SupervisorObservation::Instance(instance)
             if instance.phase() == SupervisorPhase::Stopping
     ));
+    // Asked to stop is not gone: a corrupt-record repair must wait (D18R R2d).
+    assert!(supervisor.is_active(registration.host_name()).unwrap());
     // A stopping host is not a started one.
     assert_eq!(
         supervisor.start(&registration),
@@ -1911,6 +1913,7 @@ fn stop_returns_at_once_and_a_later_inspect_kills_a_host_that_ignores_it() {
     );
     assert!(asked.elapsed() >= graceful, "killed before its time");
     assert_eq!(exited.process_id(), None);
+    assert!(!supervisor.is_active(registration.host_name()).unwrap());
     assert_reaped(pid);
     assert_no_pumps_soon(&supervisor);
 }

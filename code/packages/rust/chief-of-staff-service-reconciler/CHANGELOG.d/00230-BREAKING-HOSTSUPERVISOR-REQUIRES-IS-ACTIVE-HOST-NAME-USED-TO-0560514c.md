@@ -1,0 +1,1 @@
+- Breaking: `HostSupervisor` requires `is_active(host_name)`, used to repair a corrupt record without orphaning its process; `bounded_cause` is now public. See D18R R2d (#12138).

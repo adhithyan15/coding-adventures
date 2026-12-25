@@ -1,0 +1,1 @@
+- `list_hosts` now lists corrupt records instead of failing on them, and new `deregister_corrupt_host` and `replace_corrupt_host` methods, operations and client calls repair one by revision. Breaking for `ChiefControlPlane` implementors. See D18R R2d (#12138).
