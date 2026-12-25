@@ -3,19 +3,21 @@
 //! `is_match` and `find` are timed on two texts with no match: a **sparse**
 //! one, which for most patterns an engine can scan past without ever starting
 //! its machine, and a
-//! **dense** one of near misses, which makes it start again and again. The
-//! judged ratio uses the dense rows and `find_all`; the sparse rows are
-//! reported apart, as a comparison of scanners. So is every row of a pattern
-//! whose prefilter finds only real matches ([`stratum`]).
+//! **dense** one of near misses, which makes it start again and again.
+//!
+//! One timed operation of one pattern is a **row**. The judged ratio is to
+//! compare machine with machine, so each row is classified on its own
+//! ([`pikevm_work`]): only rows on the dense and hit texts where the PikeVM
+//! runs its VM are judged.
 //!
 //! **Nothing is timed until every engine has given the same matches** on the
 //! very text it will be timed on. A pattern that fails that check is listed
 //! and left out.
 
 use crate::clock::{measure, Clock, Sampling};
-use crate::engines::{agree, bench_options, engines, Engine, Pike};
+use crate::engines::{agree, bench_options, engines, Engine, Pike, Prefiltering};
 use crate::inputs::{dense_miss_text, hit_text, miss_text, Rng};
-use crate::stats::{bootstrap_median, growth_exponent, Summary};
+use crate::stats::{cluster_bootstrap_median, growth_exponent, Summary};
 use safex_regex::CaptureMode;
 use safex_vm::ir::{AmbiguityPolicy, MatchPolicy};
 use safex_vm::{AmbiguityAnalysis, CheckedPattern};
@@ -26,6 +28,10 @@ use std::hint::black_box;
 /// field were measured against a PikeVM with **no** prefilter; their ratios
 /// must not be compared or pooled with these.
 pub const BASELINE: &str = "regex-pikevm+prefilter";
+
+/// The layout of the `h1` results. Schema 2 judges row by row; results
+/// without the field judged whole patterns or texts.
+pub const SCHEMA: u64 = 2;
 
 /// The texts the judged ratio is taken over, written into the results:
 /// `is_match` and `find` on the dense miss text, `find_all` on the hit text.
@@ -42,53 +48,155 @@ const OPERATIONS: [&str; 5] = [
     "find_dense",
 ];
 
-/// Which of [`OPERATIONS`] are judged against the bar, and which are timed
-/// on the sparse miss text and so only compare scanners.
+/// Which of [`OPERATIONS`] are timed on a headline text, and so may be judged.
 const HEADLINE: [usize; 3] = [2, 3, 4];
-const SPARSE: [usize; 2] = [0, 1];
 
-/// Which stratum a pattern's rows belong to, and why.
+/// What a pattern's prefilter is like, as two names for the results.
 ///
-/// `"scan"`: the PikeVM's prefilter reports only real matches, so it never
-/// runs its machine where there is none. SafeX against it is a machine against
-/// a scan, on any text, and none of the pattern's rows is judged.
-/// `"headline"`: the PikeVM has to run, and the pattern is judged.
+/// `"scan"`: the prefilter reports only real matches, so on any text with no
+/// match the PikeVM never runs its machine; every row of the pattern is classed
+/// a scan.
+/// `"headline"`: its rows are classified one by one ([`pikevm_work`]), and
+/// may be judged.
 ///
 /// It is decided from the pattern, not from a list of names, and applies to
 /// workloads and corpus patterns alike.
 pub fn stratum(pike: &Pike) -> (&'static str, &'static str) {
-    if pike.prefilter_is_exact() {
-        ("scan", "prefilter-exact")
-    } else if pike.has_prefilter() {
-        ("headline", "prefilter-inexact")
-    } else {
-        ("headline", "no-prefilter")
+    match pike.classify() {
+        Prefiltering::Exact => ("scan", "prefilter-exact"),
+        Prefiltering::Inexact => ("headline", "prefilter-inexact"),
+        Prefiltering::Absent => ("headline", "no-prefilter"),
     }
 }
 
-/// SafeX's time over the PikeVM's, pattern by pattern, sorted into strata.
-#[derive(Default)]
-struct Ratios {
-    /// By [`OPERATIONS`]. The sparse ones hold every pattern; the judged ones
-    /// only the patterns of the headline stratum.
-    by_operation: [Vec<f64>; 5],
-    /// The scan stratum: the sparse operations of every pattern, and all the
-    /// operations of a scan-stratum pattern.
-    scan: Vec<f64>,
+/// How a workload's dense miss text makes the machines work.
+///
+/// `"single-run"`: `quoted` matches any two quotes, so its text has one, and
+/// the machines step from there to the end: sustained stepping, no restarts.
+/// `"no-start"`: a digit is a match, so the `digits` text has none.
+/// `"restarts"`: near misses, one after another.
+pub fn dense_kind(workload: &str) -> &'static str {
+    match workload {
+        "quoted" => "single-run",
+        "digits" => "no-start",
+        _ => "restarts",
+    }
 }
 
-impl Ratios {
-    fn add(&mut self, ratios: Vec<f64>, scan_pattern: bool) {
-        for (operation, ratio) in ratios.into_iter().enumerate() {
-            let sparse = SPARSE.contains(&operation);
-            if sparse || scan_pattern {
-                self.scan.push(ratio);
-            }
-            if sparse || !scan_pattern {
-                self.by_operation[operation].push(ratio);
-            }
-        }
+/// What the PikeVM mostly does on a text of `bytes` bytes in which its
+/// prefilter reports `candidates` places: `"scan"` or `"vm"`.
+///
+/// | prefilter | candidates            | work   |
+/// |-----------|-----------------------|--------|
+/// | none      | (not looked for)      | `vm`   |
+/// | exact     | any                   | `scan` |
+/// | inexact   | fewer than `bytes/32` | `scan` |
+/// | inexact   | `bytes/32` or more    | `vm`   |
+///
+/// One exception: on a `single_run` text one candidate is enough, because the
+/// machine started there steps through all the rest ([`dense_kind`]).
+pub fn pikevm_work(
+    prefiltering: Prefiltering,
+    candidates: usize,
+    bytes: usize,
+    single_run: bool,
+) -> &'static str {
+    match prefiltering {
+        Prefiltering::Absent => "vm",
+        Prefiltering::Exact => "scan",
+        Prefiltering::Inexact if single_run && candidates > 0 => "vm",
+        Prefiltering::Inexact if candidates < bytes / 32 => "scan",
+        Prefiltering::Inexact => "vm",
     }
+}
+
+/// One timed operation of one pattern.
+#[derive(Clone, Debug)]
+pub struct Row {
+    /// One of the five operation names.
+    pub operation: &'static str,
+    /// SafeX's time over the PikeVM's.
+    pub ratio: f64,
+    /// From [`pikevm_work`].
+    pub pikevm_work: &'static str,
+    /// Counted against the bar: on a headline text, and `vm`.
+    pub judged: bool,
+}
+
+/// The rows of one pattern: the unit the bootstrap resamples.
+#[derive(Clone, Debug)]
+pub struct PatternRows {
+    pub corpus: bool,
+    pub rows: Vec<Row>,
+}
+
+/// The median ratio over the rows `wanted` picks, with what it covers written
+/// beside it. `null` if it picks none.
+fn median_of(patterns: &[PatternRows], covers: &str, wanted: &dyn Fn(bool, &Row) -> bool) -> Value {
+    let clusters: Vec<Vec<f64>> = patterns
+        .iter()
+        .map(|p| {
+            p.rows
+                .iter()
+                .filter(|r| wanted(p.corpus, r))
+                .map(|r| r.ratio)
+                .collect()
+        })
+        .collect();
+    let Some(summary) = cluster_bootstrap_median(&clusters, 2_000) else {
+        return Value::Null;
+    };
+    let mut value = summary_json(summary);
+    value["rows"] = json!(summary.n);
+    value["patterns"] = json!(clusters.iter().filter(|c| !c.is_empty()).count());
+    value["covers"] = json!(covers);
+    value
+}
+
+/// `h1.safex_time_over_pikevm`: the judged medians, pooled and apart, the
+/// unjudged ones, and the verdict, which is on the pooled judged median.
+pub fn ratio_medians(patterns: &[PatternRows]) -> Value {
+    let mut out = serde_json::Map::new();
+    for &index in &HEADLINE {
+        let operation = OPERATIONS[index];
+        let covers = format!("judged {operation} rows");
+        let median = median_of(patterns, &covers, &|_, r| {
+            r.judged && r.operation == operation
+        });
+        out.insert(operation.to_owned(), median);
+    }
+    let all = median_of(patterns, "all judged rows", &|_, r| r.judged);
+    let verdict = all["median"].as_f64().map(|m| m <= 1.5);
+    out.insert("all_searches".to_owned(), all);
+    out.insert(
+        "all_searches_workloads".to_owned(),
+        median_of(patterns, "judged rows of workloads", &|corpus, r| {
+            r.judged && !corpus
+        }),
+    );
+    out.insert(
+        "all_searches_corpus".to_owned(),
+        median_of(patterns, "judged rows of corpus patterns", &|corpus, r| {
+            r.judged && corpus
+        }),
+    );
+    out.insert(
+        "unjudged_scan".to_owned(),
+        median_of(patterns, "unjudged rows where the PikeVM scans", &|_, r| {
+            !r.judged && r.pikevm_work == "scan"
+        }),
+    );
+    out.insert(
+        "unjudged_sparse_vm".to_owned(),
+        median_of(
+            patterns,
+            "sparse-text rows where the PikeVM runs its VM, unjudged",
+            &|_, r| !r.judged && r.pikevm_work == "vm",
+        ),
+    );
+    out.insert("bar".to_owned(), json!(1.5));
+    out.insert("within_bar".to_owned(), json!(verdict));
+    Value::Object(out)
 }
 
 /// The texts one pattern is timed on.
@@ -285,8 +393,7 @@ fn safex_start_skip(pattern: &str) -> Option<bool> {
 }
 
 /// One pattern: agreement first, then every measurement. Returns the report
-/// and, per operation in the order of [`OPERATIONS`], SafeX's time over the
-/// PikeVM's. A pattern with a dense miss text is a workload, whose texts must
+/// and its rows, in the order of [`OPERATIONS`]. A pattern with a dense miss text is a workload, whose texts must
 /// be what they claim.
 fn one(
     clock: &mut dyn Clock,
@@ -294,7 +401,7 @@ fn one(
     name: &str,
     pattern: &str,
     texts: &Texts<'_>,
-) -> Result<(Value, Vec<f64>), String> {
+) -> Result<(Value, Vec<Row>), String> {
     let mut all = engines(pattern)?;
     let missed = agree(&mut all, texts.miss)?;
     let found = agree(&mut all, texts.hit)?;
@@ -326,17 +433,49 @@ fn one(
     let (Some(safex), Some(pike)) = (safex, pike) else {
         return Err("SafeX and the PikeVM are both needed".to_owned());
     };
-    let ratio = safex.iter().zip(pike).map(|(s, p)| s / p).collect();
     // A prefilter is not to be had for every pattern, so the report says
     // which patterns' baseline had one.
     let baseline = Pike::new(pattern)?;
     let prefiltered = baseline.has_prefilter();
+    let prefiltering = baseline.classify();
     let (stratum, stratum_reason) = stratum(&baseline);
+    let kind = texts.dense.map(|_| dense_kind(name));
+    let mut rows = Vec::new();
+    let mut row_values = serde_json::Map::new();
+    for (index, (s, p)) in safex.iter().zip(pike).enumerate() {
+        let (text, single_run) = match (index, texts.dense) {
+            (0 | 1, _) => (texts.miss, false),
+            (3 | 4, Some(dense)) => (dense, kind == Some("single-run")),
+            _ => (texts.hit, false),
+        };
+        let candidates = baseline.candidates(text);
+        let work = pikevm_work(prefiltering, candidates, text.len(), single_run);
+        let row = Row {
+            operation: OPERATIONS[index],
+            ratio: s / p,
+            pikevm_work: work,
+            judged: HEADLINE.contains(&index) && work == "vm",
+        };
+        row_values.insert(
+            row.operation.to_owned(),
+            json!({
+                "judged": row.judged,
+                "pikevm_work": work,
+                // `null`, not 0, where there is no prefilter to report any.
+                "pikevm_candidates": prefiltered.then_some(candidates),
+                "bytes": text.len(),
+                "safex_over_pikevm": row.ratio,
+            }),
+        );
+        rows.push(row);
+    }
     let value = json!({
         "name": name,
         "pikevm_prefilter": prefiltered,
         "stratum": stratum,
         "stratum_reason": stratum_reason,
+        "dense_kind": kind,
+        "rows": row_values,
         "safex_start_skip": safex_start_skip(pattern),
         "matches_in_hit_text": found,
         "miss_bytes": texts.miss.len(),
@@ -345,12 +484,12 @@ fn one(
         "engines": measured,
         "compile": compile_times(clock, config.sampling, pattern)?,
     });
-    Ok((value, ratio))
+    Ok((value, rows))
 }
 
 /// One engine's measurements of the iteration case.
 #[derive(Default)]
-struct Row {
+struct IterationRow {
     name: &'static str,
     sizes: Vec<Value>,
     one: Vec<(f64, f64)>,
@@ -360,11 +499,11 @@ struct Row {
 /// `.*[^A-Z]|[A-Z]` on `AAAA…`: one search and all matches, at growing sizes.
 fn iteration(clock: &mut dyn Clock, config: &Config) -> Result<Value, String> {
     let mut all = engines(ITERATION)?;
-    let mut rows: Vec<Row> = all
+    let mut rows: Vec<IterationRow> = all
         .iter()
-        .map(|e| Row {
+        .map(|e| IterationRow {
             name: e.name(),
-            ..Row::default()
+            ..IterationRow::default()
         })
         .collect();
     for &n in &config.iteration_sizes {
@@ -411,7 +550,7 @@ pub fn run(clock: &mut dyn Clock, config: &Config, corpus: &[String]) -> Value {
     let hit = hit_text(config.haystack_bytes);
     let mut patterns = Vec::new();
     let mut failures = Vec::new();
-    let mut ratios = Ratios::default();
+    let mut judging = Vec::new();
     for &(name, pattern) in WORKLOADS {
         let Some(dense) = dense_miss_text(name, config.haystack_bytes) else {
             failures.push(json!({ "name": name, "why": "no dense miss text" }));
@@ -423,8 +562,11 @@ pub fn run(clock: &mut dyn Clock, config: &Config, corpus: &[String]) -> Value {
             hit: &hit,
         };
         match one(clock, config, name, pattern, &texts) {
-            Ok((value, ratio)) => {
-                ratios.add(ratio, value["stratum"] == "scan");
+            Ok((value, rows)) => {
+                judging.push(PatternRows {
+                    corpus: false,
+                    rows,
+                });
                 patterns.push(value);
             }
             Err(why) => failures.push(json!({ "name": name, "why": why })),
@@ -440,7 +582,7 @@ pub fn run(clock: &mut dyn Clock, config: &Config, corpus: &[String]) -> Value {
     }
     let (mut tried, mut not_expressible, mut taken) = (0, 0, 0);
     let mut taken_with_prefilter = 0;
-    let mut taken_in_scan = 0;
+    let (mut rows_judged, mut rows_dropped) = (0, 0);
     let mut corpus_failures = Vec::new();
     for index in order {
         if taken == config.corpus_patterns {
@@ -461,42 +603,27 @@ pub fn run(clock: &mut dyn Clock, config: &Config, corpus: &[String]) -> Value {
             hit: &hit,
         };
         match one(clock, config, "corpus", pattern, &texts) {
-            Ok((value, ratio)) => {
+            Ok((value, rows)) => {
                 taken += 1;
                 if value["pikevm_prefilter"] == true {
                     taken_with_prefilter += 1;
                 }
-                let scan_pattern = value["stratum"] == "scan";
-                if scan_pattern {
-                    taken_in_scan += 1;
-                }
-                ratios.add(ratio, scan_pattern);
+                // Of the rows on a headline text: `find_all` alone.
+                rows_judged += rows.iter().filter(|r| r.judged).count();
+                rows_dropped += rows
+                    .iter()
+                    .filter(|r| r.operation == "find_all" && !r.judged)
+                    .count();
+                judging.push(PatternRows { corpus: true, rows });
             }
             // A disagreement or a failed call: counted, with no pattern text.
             Err(why) => corpus_failures.push(json!({ "corpus_index": index, "why": why })),
         }
     }
 
-    let median = |values: &[f64]| bootstrap_median(values, 2_000).map(summary_json);
-    let pool = |chosen: &[usize]| -> Vec<f64> {
-        chosen
-            .iter()
-            .flat_map(|&i| ratios.by_operation[i].iter().copied())
-            .collect()
-    };
-    let headline = pool(&HEADLINE);
-    let verdict = bootstrap_median(&headline, 2_000).map(|s| s.median <= 1.5);
-    let mut over_pikevm: serde_json::Map<String, Value> = OPERATIONS
-        .iter()
-        .zip(&ratios.by_operation)
-        .map(|(operation, r)| ((*operation).to_owned(), json!(median(r))))
-        .collect();
-    // `all_searches` is the judged median; `scan` is the scan stratum.
-    over_pikevm.insert("all_searches".to_owned(), json!(median(&headline)));
-    over_pikevm.insert("scan".to_owned(), json!(median(&ratios.scan)));
-    over_pikevm.insert("bar".to_owned(), json!(1.5));
-    over_pikevm.insert("within_bar".to_owned(), json!(verdict));
+    let over_pikevm = ratio_medians(&judging);
     json!({
+        "schema": SCHEMA,
         "baseline": BASELINE,
         "haystack_bytes": config.haystack_bytes,
         "safex_budgets_raised_for_throughput": true,
@@ -508,8 +635,8 @@ pub fn run(clock: &mut dyn Clock, config: &Config, corpus: &[String]) -> Value {
             "not_expressible_by_all": not_expressible,
             "measured": taken,
             "measured_with_prefilter": taken_with_prefilter,
-            "measured_in_scan_stratum": taken_in_scan,
-            "measured_in_headline_stratum": taken - taken_in_scan,
+            "rows_judged": rows_judged,
+            "rows_dropped_as_scan": rows_dropped,
             "failures": corpus_failures,
         },
         "headline_texts": HEADLINE_TEXTS,

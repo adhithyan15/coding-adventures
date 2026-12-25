@@ -154,10 +154,26 @@ impl Engine for Meta {
 pub struct Pike {
     vm: PikeVM,
     cache: regex_automata::nfa::thompson::pikevm::Cache,
-    exact: bool,
+    /// The parsed pattern, kept for [`Pike::classify`].
+    hir: Hir,
+}
+
+/// What a PikeVM's prefilter does for one pattern.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Prefiltering {
+    /// The search uses none.
+    Absent,
+    /// It reports places where a match may or may not be.
+    Inexact,
+    /// Every place it reports is a match, so a text with no match never makes
+    /// the PikeVM start: true of `needle`, of a list of words, and of
+    /// `[0-9]+`; false of `needle[0-9]`.
+    Exact,
 }
 
 impl Pike {
+    /// Builds the engine and nothing else, since this is what H1 times as
+    /// compile time: parse, prefilter, NFA, PikeVM and its cache.
     pub fn new(pattern: &str) -> Result<Self, String> {
         // Parsed once, with the defaults `PikeVM::new` would use. The same
         // tree gives both the prefilter and the NFA.
@@ -172,23 +188,48 @@ impl Pike {
             .build_from_nfa(nfa)
             .map_err(|e| e.to_string())?;
         let cache = vm.create_cache();
-        let mut pike = Self {
-            vm,
-            cache,
-            exact: false,
-        };
-        pike.exact = pike.has_prefilter() && pike.every_prefix_matches(&hir);
-        Ok(pike)
+        Ok(Self { vm, cache, hir })
     }
 
-    /// Whether every candidate the prefilter reports is a match, so that a
-    /// text with no match never makes the PikeVM start: true of `needle`, of
-    /// a list of words, and of `[0-9]+`; false of `needle[0-9]`.
+    /// Bookkeeping about the prefilter, for the results. It searches, so it
+    /// is kept out of [`Pike::new`] and of the timed compile.
+    pub fn classify(&self) -> Prefiltering {
+        if !self.has_prefilter() {
+            Prefiltering::Absent
+        } else if self.every_prefix_matches() {
+            Prefiltering::Exact
+        } else {
+            Prefiltering::Inexact
+        }
+    }
+
+    /// Whether [`Pike::classify`] says [`Prefiltering::Exact`].
     pub fn prefilter_is_exact(&self) -> bool {
-        self.exact
+        self.classify() == Prefiltering::Exact
     }
 
-    /// The test behind [`Pike::prefilter_is_exact`].
+    /// How many places the prefilter reports in `text`: each is somewhere the
+    /// PikeVM may have to start its machine. Zero if the search uses none.
+    pub fn candidates(&self, text: &str) -> usize {
+        let Some(prefilter) = self.vm.get_config().get_prefilter() else {
+            return 0;
+        };
+        if !self.has_prefilter() {
+            return 0;
+        }
+        let (mut from, mut found) = (0, 0);
+        while let Some(span) = prefilter.find(
+            text.as_bytes(),
+            regex_automata::Span::from(from..text.len()),
+        ) {
+            found += 1;
+            // A literal is never empty, so this stays within the text.
+            from = span.start + 1;
+        }
+        found
+    }
+
+    /// The test behind [`Prefiltering::Exact`].
     ///
     /// The prefilter reports places where one of a few literal strings
     /// occurs. If the pattern matches at the start of each of those strings,
@@ -201,18 +242,19 @@ impl Pike {
     /// `is_exact` flag is not enough: it says that a literal is a whole match
     /// and nothing longer is, which is false for `[0-9]+`, although every
     /// digit found is a match.)
-    fn every_prefix_matches(&mut self, hir: &Hir) -> bool {
-        if !hir.properties().look_set().is_empty() {
+    fn every_prefix_matches(&self) -> bool {
+        if !self.hir.properties().look_set().is_empty() {
             return false;
         }
-        let mut prefixes = Extractor::new().extract(hir);
+        let mut prefixes = Extractor::new().extract(&self.hir);
         prefixes.optimize_for_prefix_by_preference();
         let Some(literals) = prefixes.literals() else {
             return false;
         };
+        let mut cache = self.vm.create_cache();
         literals.iter().all(|literal| {
             let input = Input::new(literal.as_bytes()).anchored(Anchored::Yes);
-            self.vm.is_match(&mut self.cache, input)
+            self.vm.is_match(&mut cache, input)
         })
     }
 

@@ -1,21 +1,24 @@
 //! A fast check that the harness measures what it says. Nothing here reads a
 //! corpus or a clock: the patterns are written here and time is a counter.
 
-use regex_automata::util::prefilter::Prefilter;
-use regex_automata::util::syntax;
-use regex_automata::MatchKind;
 use safex_bench::chunks::{names_g_or_verb, Cuts, CHUNK_BYTES};
 use safex_bench::clock::{measure, Clock, Sampling};
 use safex_bench::engines::{
-    agree, engines, shim_answer, Engine, Failed, Latch, Pike, Span, WORKLOAD_CHECK_BYTES,
+    agree, engines, shim_answer, Engine, Failed, Latch, Pike, Prefiltering, Span,
+    WORKLOAD_CHECK_BYTES,
 };
-use safex_bench::h1::{stratum, BASELINE, WORKLOADS};
+use safex_bench::h1::{
+    self, dense_kind, pikevm_work, ratio_medians, stratum, PatternRows, Row, BASELINE, SCHEMA,
+    WORKLOADS,
+};
 use safex_bench::h2::{self, Backtracker, Bounds, Ecosystem, Outcome};
 use safex_bench::h4;
 use safex_bench::inputs::{dense_miss_text, hit_text, miss_text};
 use safex_bench::report;
-use safex_bench::stats::{growth_exponent, interval_rank, summarise, wilson};
-use serde_json::json;
+use safex_bench::stats::{
+    bootstrap_median, cluster_bootstrap_median, growth_exponent, interval_rank, summarise, wilson,
+};
+use serde_json::{json, Value};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -88,18 +91,9 @@ fn every_workload_agrees_and_is_what_it_claims() {
 
 /// How many places the PikeVM's prefilter reports in `text`.
 fn candidates(pattern: &str, text: &str) -> usize {
-    let hir = syntax::parse(pattern).unwrap();
-    let prefilter = Prefilter::from_hir_prefix(MatchKind::LeftmostFirst, &hir)
-        .unwrap_or_else(|| panic!("{pattern}: no prefilter"));
-    let (mut from, mut found) = (0, 0);
-    while let Some(span) = prefilter.find(
-        text.as_bytes(),
-        regex_automata::Span::from(from..text.len()),
-    ) {
-        found += 1;
-        from = span.start + 1;
-    }
-    found
+    let pike = Pike::new(pattern).unwrap();
+    assert!(pike.has_prefilter(), "{pattern}: no prefilter");
+    pike.candidates(text)
 }
 
 /// How many bytes of `text` a match of the workload could begin with.
@@ -655,4 +649,177 @@ fn a_search_without_a_deadline_is_counted() {
     let factory = |_: &str| Some(Box::new(Unbounded) as Box<dyn Backtracker>);
     let result = h2::run(&mut Fake::new(1), config, &corpus, Some(&factory));
     assert_eq!(result["backtracker"]["searched_without_deadline"], 2);
+}
+
+/// Each line of the table in [`pikevm_work`]'s documentation.
+#[test]
+fn a_row_is_classified_by_the_prefilter_and_the_text() {
+    use Prefiltering::{Absent, Exact, Inexact};
+    assert_eq!(pikevm_work(Absent, 0, 4096, false), "vm");
+    assert_eq!(pikevm_work(Exact, 4000, 4096, false), "scan");
+    assert_eq!(pikevm_work(Inexact, 0, 4096, false), "scan");
+    assert_eq!(pikevm_work(Inexact, 127, 4096, false), "scan");
+    assert_eq!(pikevm_work(Inexact, 128, 4096, false), "vm");
+    // One start is enough only on a single-run text, and none is not.
+    assert_eq!(pikevm_work(Inexact, 1, 4096, true), "vm");
+    assert_eq!(pikevm_work(Inexact, 0, 4096, true), "scan");
+    assert_eq!(pikevm_work(Exact, 1, 4096, true), "scan");
+    // A corpus-like pattern: inexact, and nothing in the hit text.
+    let pike = Pike::new("zebra[0-9]").unwrap();
+    let hit = hit_text(WORKLOAD_CHECK_BYTES);
+    assert_eq!(pike.classify(), Inexact);
+    assert_eq!(pike.candidates(&hit), 0);
+    assert_eq!(dense_kind("quoted"), "single-run");
+    assert_eq!(dense_kind("date"), "restarts");
+}
+
+fn row(operation: &'static str, ratio: f64, work: &'static str, judged: bool) -> Row {
+    Row {
+        operation,
+        ratio,
+        pikevm_work: work,
+        judged,
+    }
+}
+
+/// Unjudged rows, whatever their ratios, leave the judged medians alone.
+#[test]
+fn the_headline_excludes_unjudged_rows() {
+    let patterns = [
+        PatternRows {
+            corpus: false,
+            rows: vec![
+                row("is_match", 900.0, "vm", false),
+                row("find_dense", 1.0, "vm", true),
+            ],
+        },
+        PatternRows {
+            corpus: true,
+            rows: vec![row("find_all", 100.0, "scan", false)],
+        },
+        PatternRows {
+            corpus: true,
+            rows: vec![row("find_all", 3.0, "vm", true)],
+        },
+    ];
+    let m = ratio_medians(&patterns);
+    assert_eq!(m["all_searches"]["median"], 2.0);
+    assert_eq!(m["all_searches"]["rows"], 2);
+    assert_eq!(m["all_searches"]["patterns"], 2);
+    assert_eq!(m["all_searches_workloads"]["median"], 1.0);
+    assert_eq!(m["all_searches_corpus"]["median"], 3.0);
+    assert_eq!(m["unjudged_scan"]["median"], 100.0);
+    assert_eq!(m["unjudged_sparse_vm"]["median"], 900.0);
+    assert_eq!(m["within_bar"], false);
+    assert!(m["all_searches"]["covers"].is_string());
+    assert!(m["is_match_dense"].is_null());
+    assert!(m.get("scan").is_none());
+}
+
+/// Whole patterns are resampled: rows of one pattern are not independent.
+#[test]
+fn the_bootstrap_resamples_patterns() {
+    let five: Vec<Vec<f64>> = (0..5).map(|i| vec![f64::from(i); 10]).collect();
+    let s = cluster_bootstrap_median(&five, 2_000).unwrap();
+    assert_eq!((s.n, s.median, s.ci), (50, 2.0, None));
+    let eight: Vec<Vec<f64>> = (0..8).map(|i| vec![f64::from(i); 10]).collect();
+    let flat: Vec<f64> = eight.concat();
+    let (low, high) = cluster_bootstrap_median(&eight, 2_000).unwrap().ci.unwrap();
+    let (rlow, rhigh) = bootstrap_median(&flat, 2_000).unwrap().ci.unwrap();
+    assert!(high - low > rhigh - rlow, "{low} {high} {rlow} {rhigh}");
+    assert!(cluster_bootstrap_median(&[Vec::new()], 2_000).is_none());
+}
+
+/// Judged rows that are not VM rows, found again from the results alone and
+/// without the harness's own classifier.
+fn wrongly_judged(patterns: &Value) -> Vec<String> {
+    let mut wrong = Vec::new();
+    for p in patterns.as_array().unwrap() {
+        for (operation, r) in p["rows"].as_object().unwrap() {
+            let scans = p["pikevm_prefilter"] == true
+                && (p["stratum_reason"] == "prefilter-exact"
+                    || (r["pikevm_candidates"].as_u64().unwrap()
+                        < r["bytes"].as_u64().unwrap() / 32
+                        && !(p["dense_kind"] == "single-run" && operation.ends_with("_dense"))));
+            let sparse = operation == "is_match" || operation == "find";
+            if r["judged"] == true && (scans || sparse) {
+                wrong.push(format!("{} {operation}", p["name"]));
+            }
+        }
+    }
+    wrong
+}
+
+/// A small whole run: what is judged, what the corpus adds, and the schema.
+#[test]
+fn a_run_judges_only_vm_rows() {
+    let config = h1::Config {
+        sampling: Sampling {
+            samples: 1,
+            min_sample_ns: 1,
+        },
+        haystack_bytes: WORKLOAD_CHECK_BYTES,
+        iteration_sizes: vec![8],
+        corpus_patterns: 2,
+    };
+    // One whose prefilter finds nothing in the hit text, and one without any.
+    let corpus = ["zebra[0-9]".to_owned(), "[a-z]+ing".to_owned()];
+    let mut result = h1::run(&mut Fake::new(1), &config, &corpus);
+    assert_eq!(result["schema"], SCHEMA);
+    assert_eq!(result["failures"], json!([]));
+    assert_eq!(result["corpus"]["measured"], 2);
+    assert_eq!(result["corpus"]["rows_judged"], 1);
+    assert_eq!(result["corpus"]["rows_dropped_as_scan"], 1);
+    let medians = &result["safex_time_over_pikevm"];
+    assert_eq!(medians["all_searches_corpus"]["rows"], 1);
+
+    let patterns = result["patterns"].as_array().unwrap();
+    let of = |name: &str| patterns.iter().find(|p| p["name"] == name).unwrap();
+    assert_eq!(of("quoted")["dense_kind"], "single-run");
+    assert_eq!(of("quoted")["rows"]["find_dense"]["judged"], true);
+    assert_eq!(of("literal")["rows"]["find_all"]["judged"], false);
+    assert_eq!(of("date")["rows"]["is_match"]["pikevm_work"], "vm");
+    assert_eq!(of("date")["rows"]["is_match"]["judged"], false);
+    assert!(of("date")["rows"]["find_all"]["pikevm_candidates"].is_null());
+    assert_eq!(of("hex-colour")["rows"]["is_match_dense"]["judged"], true);
+
+    assert_eq!(wrongly_judged(&result["patterns"]), Vec::<String>::new());
+    let judged: usize = patterns
+        .iter()
+        .flat_map(|p| p["rows"].as_object().unwrap().values())
+        .filter(|r| r["judged"] == true)
+        .count();
+    assert_eq!(medians["all_searches_workloads"]["rows"], judged);
+
+    let text = report::markdown(&json!({ "mode": "full", "machine": {}, "h1": result }));
+    assert!(text.contains("### Not judged"));
+    assert!(
+        text.contains("| quoted | prefilter-inexact | single-run | find_dense | vm | 1 | true |")
+    );
+
+    // The negative control: judge a row where a prefilter reports nothing.
+    let row = &mut result["patterns"][0]["rows"]["is_match_dense"];
+    assert_eq!(row["pikevm_candidates"], 0);
+    row["judged"] = json!(true);
+    assert_eq!(
+        wrongly_judged(&result["patterns"]),
+        ["\"literal\" is_match_dense"]
+    );
+}
+
+/// A result file from before `schema` is rendered as what it measured.
+#[test]
+fn a_report_without_a_schema_keeps_its_old_sections() {
+    let old = json!({ "mode": "full", "machine": {}, "h1": {
+        "baseline": BASELINE,
+        "headline_texts": ["dense_miss", "hit"],
+        "patterns": [{ "name": "literal", "stratum": "scan", "stratum_reason": "prefilter-exact" }],
+        "safex_time_over_pikevm": { "scan": { "median": 7.5, "ci_low": null } },
+    }});
+    let text = report::markdown(&old);
+    assert!(text.contains("Scan stratum, not judged"));
+    assert!(text.contains("- scan: 7.500 [no CI]"));
+    assert!(text.contains("| literal | scan | prefilter-exact |"));
+    assert!(!text.contains("### Not judged"));
+    assert!(!text.contains("unjudged_scan"));
 }

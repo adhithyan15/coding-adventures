@@ -26,11 +26,12 @@ A full run screens every FSE'18 pattern under PCRE2 and can take hours.
 
 | | Question | Method |
 |---|---|---|
-| H1 | Is SafeX fast enough? | Compile time (with and without the ambiguity check), `is_match`, `find`, `find_all` against `regex` (meta, PikeVM), `regex-automata` (lazy DFA) and RE2; `.*[^A-Z]\|[A-Z]` on `AAAA…` for iteration. Bar: median of SafeX time over the time of the PikeVM **with a prefilter**, on the dense miss text and `find_all`, over the headline stratum, at most 1.5 (see below) |
+| H1 | Is SafeX fast enough? | Compile time (with and without the ambiguity check), `is_match`, `find`, `find_all` against `regex` (meta, PikeVM), `regex-automata` (lazy DFA) and RE2; `.*[^A-Z]\|[A-Z]` on `AAAA…` for iteration. Bar: median of SafeX time over the time of the PikeVM **with a prefilter**, over the rows on the dense miss text and `find_all` where the PikeVM runs its VM, at most 1.5 (see below) |
 | H2 | Is it safer? | Corpus patterns on which PCRE2 grows faster than linear or reaches a limit: does SafeX reject them, or run them linearly? Every SafeX run is checked against `P x (N + 1)` steps |
 | H4 | Fewer bugs? | Standard vectors against SafeX's built-ins and against hand-written corpus validators, with Wilson intervals |
 
-Medians carry 95% intervals from order statistics.
+Medians carry 95% intervals from order statistics. PCRE2 is not among the H1
+engines; it is H2's.
 
 ### The H1 baseline
 
@@ -50,7 +51,9 @@ has `safex_start_skip`, whether SafeX could skip too; it is `null` until
 SafeX has that skip and can be asked. Result files without
 `h1.baseline`, including `results/m8-a489b93/`, were measured against a PikeVM
 with **no** prefilter. Their ratios are not comparable with new ones.
-The `regex_pikevm` compile time now includes building the prefilter.
+The `regex_pikevm` compile time includes building the prefilter, and nothing
+else is added to it: it is parsing, the prefilter, the NFA and the PikeVM with
+its cache. Classifying the prefilter is done outside the timed call.
 
 ### The two miss texts
 
@@ -62,36 +65,47 @@ The `regex_pikevm` compile time now includes building the prefilter.
   runs. SafeX's start-character skip, where it applies, is a scan too. A ratio
   there compares scanners, not regex engines. The exceptions are `email-like`
   and `suffix`: a match of either may begin with any letter, and neither has a
-  prefilter, so the PikeVM's VM does run on this text. All sparse rows are
-  reported in the `scan` stratum and none is judged.
+  prefilter, so the PikeVM's VM does run on this text. No sparse row is
+  judged.
 - **Dense** (`is_match_dense`, `find_dense`): near misses throughout, such as a
   colour one hex digit short or a log line with no number, so that an engine
-  has to start matching again and again. These rows and `find_all` make the
-  judged ratio (`all_searches`), for the patterns of the headline stratum.
+  has to start matching again and again.
 
-`results.json` names the judged texts in `h1.headline_texts`. Results without
-it judged the sparse text. Corpus patterns have no dense text (none can be
-built for an arbitrary pattern), so they add only `find_all` to the judged
-ratio.
+`results.json` names the headline texts in `h1.headline_texts`: the dense miss
+text, and the hit text `find_all` runs on. Results without it judged the sparse
+text. Corpus patterns have no dense text (none can be built for an arbitrary
+pattern), so they add only `find_all`.
 
-### The two strata
+### Judged rows
 
-For some patterns every candidate the PikeVM's prefilter reports is a match:
-`literal`, `keywords` and `digits` among the workloads. On **any** text with no
-match the PikeVM then only scans, so SafeX against it is scanner against
-scanner (or machine against scanner), not VM against VM. All rows of such a
-pattern are in the `scan` stratum, together with every pattern's sparse rows,
-and none of them is judged.
+A **row** is one operation of one pattern. The bar is to compare VM with VM, so
+each row is classified on its own (`h1.schema` 2), and recorded under the
+pattern's `rows` with `pikevm_candidates`, `pikevm_work` and `judged`.
 
-This is worked out from each pattern, not listed by name: it has a prefilter,
-no look-around, and matches at the start of each literal the prefilter looks
-for. `results.json` records `stratum` and `stratum_reason` per workload. The
-same rule applies to corpus patterns (`corpus.measured_in_scan_stratum`,
-`corpus.measured_in_headline_stratum`).
+| The PikeVM's prefilter | Places it reports in the row's text | `pikevm_work` |
+|---|---|---|
+| none | | `vm` |
+| exact for the pattern (`literal`, `keywords`, `digits`) | any | `scan` |
+| inexact | fewer than one in 32 bytes | `scan` |
+| inexact | at least that | `vm` |
 
-`quoted` stays in the headline: its prefilter finds a quote, which alone is no
-match. It matches any two quotes, so its dense text has one, at the start, and
-both engines stay inside the unclosed string to the end.
+A prefilter is **exact** if every place it reports is a match. That is worked
+out from the pattern, not listed by name: no look-around, and a match at the
+start of each literal the prefilter looks for.
+
+`judged` is true for `vm` rows on the headline texts. The verdict is on the
+median over all judged rows (`all_searches`); the workload-only and corpus-only
+medians are published beside it, and `corpus.rows_judged` and
+`corpus.rows_dropped_as_scan` say what the corpus added. The other rows are in
+`unjudged_scan` and `unjudged_sparse_vm`. Each median says how many rows and
+patterns it covers. Its interval resamples whole patterns, because a pattern's
+rows move together.
+
+Each workload's `dense_kind` says what its dense text does. `quoted` matches
+any two quotes, so its text has one, at the start, and both engines stay inside
+the unclosed string to the end: a `single-run`. It measures sustained stepping,
+not restarts, and it is judged although its prefilter reports only one place.
+`digits` has a `no-start` text; the others are `restarts`.
 
 ## Controls
 

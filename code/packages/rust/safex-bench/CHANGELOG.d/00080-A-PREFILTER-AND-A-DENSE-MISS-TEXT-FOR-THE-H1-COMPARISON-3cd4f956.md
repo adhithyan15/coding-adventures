@@ -23,7 +23,7 @@
   there compares scanners.
 - The judged ratio (`all_searches`, `within_bar`) is now taken over
   `is_match_dense`, `find_dense` and `find_all`. The sparse rows are reported
-  as the `scan` stratum. `h1.headline_texts` records this; earlier headline
+  unjudged. `h1.headline_texts` records this; earlier headline
   ratios are not comparable.
 - Corpus patterns have no dense text and add only `find_all` to the judged
   ratio.
@@ -50,3 +50,21 @@
 - New dependency: `regex-syntax`, already in the lock file, for the literal
   extraction.
 - The smoke test pins which workloads are in the scan stratum.
+
+#### Rows are judged one by one
+
+- Each row (one pattern, one operation) records `pikevm_candidates`,
+  `pikevm_work` (`scan` or `vm`) and `judged`. It is a scan if the prefilter is
+  exact or reports fewer than one place in 32 bytes; only `vm` rows on the
+  dense and hit texts are judged. `quoted`'s `single-run` dense text is the one
+  exception: one start makes the VM step through all of it.
+- The verdict stays on the pooled judged median. Workload-only and corpus-only
+  medians are published beside it, and `corpus.rows_judged` and
+  `rows_dropped_as_scan` replace the per-stratum pattern counts.
+- The `scan` median is replaced by `unjudged_scan` and `unjudged_sparse_vm`.
+  Each median says how many rows and patterns it covers.
+- Intervals of ratio medians resample whole patterns (a cluster bootstrap).
+- `h1.schema` is 2. Reports of earlier result files render as before.
+- Each workload has `dense_kind`.
+- Classifying a prefilter is no longer inside `Pike::new`, so it is not in the
+  timed compile.
