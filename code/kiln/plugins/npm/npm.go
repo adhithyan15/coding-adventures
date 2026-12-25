@@ -193,6 +193,33 @@ func localDependencies(m manifest) (map[string]string, error) {
 	return out, nil
 }
 
+// LocalDependencies names each "file:" dependency and its directory, for the
+// gate's check that the test tooling is the judge's own (KILN22 section 5.1).
+// A name that one group takes from a directory and the other from somewhere
+// else is refused: which of the two is installed is not for a reader to guess.
+func (Pack) LocalDependencies(read kp.Reader) (map[string]string, error) {
+	m, err := readManifest(read, "package.json")
+	if err != nil {
+		return nil, err
+	}
+	if _, err := localDependencies(m); err != nil {
+		return nil, err
+	}
+	specs, out := map[string]string{}, map[string]string{}
+	for _, group := range []map[string]string{m.Dependencies, m.DevDependencies} {
+		for name, spec := range group {
+			if other, seen := specs[name]; seen && other != spec {
+				return nil, errors.New(name + " is taken from two places")
+			}
+			specs[name] = spec
+			if rel, ok := strings.CutPrefix(spec, "file:"); ok {
+				out[name] = path.Clean(rel)
+			}
+		}
+	}
+	return out, nil
+}
+
 // directoryOf says where an action runs: "." for a plain name, or the sibling
 // named after the colon.
 func directoryOf(name string, deps map[string]string) (string, error) {

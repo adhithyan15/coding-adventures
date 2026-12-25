@@ -68,6 +68,16 @@ type Comparer interface {
 	LegacyResults(report, coverage []byte) ([]Test, []Coverage, error)
 }
 
+// LocalDependent is a pack that can say which directories of the repository a
+// package's manifest depends on.  A gate uses it to hold the test tooling to
+// the judge's own sources (KILN22 section 5.1).  It is pure.
+type LocalDependent interface {
+	// LocalDependencies maps each dependency taken from a directory to that
+	// directory, relative to the package.  A name the manifest also takes from
+	// somewhere else is an error.
+	LocalDependencies(read Reader) (map[string]string, error)
+}
+
 // EntryKind is what a directory entry is.  Links are never followed.
 type EntryKind string
 

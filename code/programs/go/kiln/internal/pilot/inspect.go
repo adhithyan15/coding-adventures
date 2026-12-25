@@ -11,6 +11,8 @@ type Inspection struct {
 	Dir string
 	// Tracked is every tracked file of the repository.
 	Tracked []string
+	// Pack is the pack that claimed the package.
+	Pack kp.Pack
 	// Declared are the declared actions, by name.
 	Declared map[string]kp.Declared
 	// Roles is every declared file of the package and its role.
@@ -26,6 +28,6 @@ func Inspect(c Config) (Inspection, error) {
 	if err != nil {
 		return Inspection{}, err
 	}
-	return Inspection{Dir: p.dir, Tracked: p.tracked, Declared: p.declared, Roles: p.roles,
+	return Inspection{Dir: p.dir, Pack: p.pack, Tracked: p.tracked, Declared: p.declared, Roles: p.roles,
 		Unaccounted: p.unaccounted}, nil
 }

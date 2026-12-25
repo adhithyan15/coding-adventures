@@ -55,3 +55,23 @@ func TestLegacyResultsRefusesWhatItCannotRead(t *testing.T) {
 		}
 	}
 }
+
+// manifestOnly is a reader that holds one package.json.
+type manifestOnly string
+
+func (m manifestOnly) ReadFile(string) ([]byte, error) { return []byte(m), nil }
+func (manifestOnly) Glob(string) ([]string, error)     { return nil, nil }
+
+func TestLocalDependenciesNamesEveryDirectoryDependency(t *testing.T) {
+	got, err := Pack{}.LocalDependencies(manifestOnly(`{"name":"a","dependencies":{"b":"file:../b","r":"1.0.0"},
+		"devDependencies":{"c":"file:../c/"}}`))
+	if err != nil || len(got) != 2 || got["b"] != "../b" || got["c"] != "../c" {
+		t.Fatal(got, err)
+	}
+	for _, bad := range []string{`not json`, `{"name":"a","dependencies":{"b":"file:../../b"}}`,
+		`{"name":"a","dependencies":{"b":"9"},"devDependencies":{"b":"file:../b"}}`} {
+		if _, err := (Pack{}).LocalDependencies(manifestOnly(bad)); err == nil {
+			t.Error(bad + ": accepted")
+		}
+	}
+}

@@ -135,6 +135,9 @@ func Validate(in Input) (Validation, error) {
 		}
 	}
 
+	for _, alias := range judgeAliases(headFiles, JudgeSources(in.Packs)) {
+		v.fail("judge-path-alias", alias+" is another spelling of a path of the judge; some file systems would make them one")
+	}
 	overlay := Overlay{Head: in.Head, Base: in.Base, Prefixes: JudgeSources(in.Packs)}
 	for _, name := range sortedKeys(names) {
 		h, inHead := head[name]
@@ -206,6 +209,8 @@ func inspectPackage(v *Validation, p *PackagePlan, in Input, overlay Tree, inBas
 		v.fail(f.Code, p.Name+": "+f.Detail)
 	}
 	testRules(v, p.Name, in.Packs, head)
+	stagedRules(v, p.Name, JudgeSources(in.Packs), head)
+	toolingRules(v, p.Name, in, overlay, head)
 	var base pilot.Inspection
 	if inBase {
 		// Base is planned as base was: its own tooling, its own files.
@@ -333,7 +338,7 @@ func engineChanged(in Input) bool {
 	return false
 }
 
-func sortedKeys(m map[string]bool) []string {
+func sortedKeys[V any](m map[string]V) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {
 		out = append(out, k)
