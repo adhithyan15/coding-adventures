@@ -1,5 +1,12 @@
 # Changelog: `brick-models`
 
+## Unreleased (B2, #21578)
+
+- `rom_model::RomModel` (the model of the `rom-cut`), `rom_image` (`RomImageModel`, three wrong
+  variants) and `read_reg` (`ReadRegModel`, three wrong variants, `ReadRegCell`).
+- Bounds are total: `RomModel::new` returns an error; widths outside 1 to 16 are refused with
+  release-mode asserts.
+
 ## Unreleased (B4, #21580)
 
 - Models of `port-latch`, `input-sync` and `gpio`, each with its wrong variants and a third
