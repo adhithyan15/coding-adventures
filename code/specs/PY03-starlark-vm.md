@@ -150,6 +150,28 @@ The VM executes bytecode. In starlark mode, it adds three behaviors:
 3. **Deterministic built-ins only** (see Section 7)
 
 
+## Host isolation
+
+A Starlark program is untrusted input. The VM is written in a host language, so
+it must not let the host language's object model show through (CWE-1321
+prototype pollution, CWE-913 improper control of dynamically-managed code
+resources). These rules bind every implementation:
+
+- Names, attributes, dict keys, keyword arguments and `load()` symbols resolve
+  only against the **own** entries of the store being searched. Writes create
+  own entries, even for names such as `__proto__`, `constructor` or
+  `prototype`, which are ordinary Starlark names with no special meaning. A
+  store may be a map, a null-prototype object, or an ordinary object that is
+  only read through an own-property check and only written with a
+  define-property operation.
+- Only dicts have keys. Functions, built-ins, bound methods, iterators and
+  objects the embedder injects that are not plain records are opaque: a program
+  cannot subscript them, iterate them, or read their internals.
+- List, tuple and string indexes and slice bounds are integers (or `None` for
+  an omitted slice bound). Any other value is a type error.
+- **Host objects are never reachable from a program**, and no program value is
+  converted to text through a host conversion hook.
+
 ## 3. What Starlark Keeps from Python
 
 Starlark retains a substantial subset of Python. Here is the complete list
