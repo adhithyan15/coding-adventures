@@ -36,7 +36,7 @@
 //! assert_eq!(msg.params, vec!["alice"]);
 //! assert_eq!(msg.prefix, None);
 //!
-//! let bytes = serialize(&msg);
+//! let bytes = serialize(&msg).unwrap();
 //! assert_eq!(bytes, b"NICK alice\r\n");
 //! ```
 
@@ -178,9 +178,134 @@ pub fn parse(line: &str) -> Result<Message, ParseError> {
 // Serialization
 // ──────────────────────────────────────────────────────────────────────────────
 
+/// The longest line `serialize` will emit, **including** the final CRLF
+/// (RFC 1459 §2.3, RFC 2812 §2.3).
+pub const MAX_LINE_BYTES: usize = 512;
+
+/// Which part of a [`Message`] broke a rule.  `Param(i)` counts from zero.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Field {
+    Prefix,
+    Command,
+    Param(usize),
+}
+
+/// Why a [`Message`] cannot be written to the wire.
+///
+/// The variants carry positions and lengths only, never the offending text:
+/// that text is attacker-controlled and error values tend to end up in logs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SerializeError {
+    /// CR, LF or NUL.  Any of them would let data become protocol (CWE-93).
+    ForbiddenByte(Field),
+    /// The command is empty or is not ASCII letters and digits.
+    InvalidCommand,
+    /// The prefix is empty or contains a space.
+    InvalidPrefix,
+    /// A non-last param is empty, contains a space or starts with `:`, so the
+    /// receiver would split the line differently from the `Message`.
+    InvalidMiddleParam(usize),
+    /// More than 15 params.
+    TooManyParams,
+    /// The line, with CRLF, would be longer than [`MAX_LINE_BYTES`].
+    LineTooLong { len: usize },
+}
+
+impl std::fmt::Display for SerializeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::ForbiddenByte(field) => write!(f, "CR, LF or NUL in {:?}", field),
+            Self::InvalidCommand => write!(f, "command must be ASCII letters or digits"),
+            Self::InvalidPrefix => write!(f, "prefix is empty or contains a space"),
+            Self::InvalidMiddleParam(i) => write!(
+                f,
+                "param {} is not last, so it cannot be empty, contain a space or start with ':'",
+                i
+            ),
+            Self::TooManyParams => write!(f, "more than {} params", MAX_PARAMS),
+            Self::LineTooLong { len } => {
+                write!(f, "line of {} bytes exceeds {}", len, MAX_LINE_BYTES)
+            }
+        }
+    }
+}
+
+impl std::error::Error for SerializeError {}
+
+/// The three bytes that must never appear inside a line.
+///
+/// Only these.  U+2028 and U+0085 are *allowed*: IRC frames on the bytes CR LF,
+/// and their UTF-8 encodings (`E2 80 A8`, `C2 85`) contain neither.
+fn has_forbidden_byte(text: &str) -> bool {
+    text.bytes().any(|b| matches!(b, b'\r' | b'\n' | b'\0'))
+}
+
+/// Would the last param be read back differently without a leading `:`?
+fn needs_colon(param: &str) -> bool {
+    param.is_empty() || param.contains(' ') || param.starts_with(':')
+}
+
+/// Check every rule and return the exact wire length, without allocating.
+fn checked_line_len(msg: &Message) -> Result<usize, SerializeError> {
+    // Start with the CRLF.
+    let mut len = 2usize;
+
+    if let Some(prefix) = &msg.prefix {
+        if has_forbidden_byte(prefix) {
+            return Err(SerializeError::ForbiddenByte(Field::Prefix));
+        }
+        if prefix.is_empty() || prefix.contains(' ') {
+            return Err(SerializeError::InvalidPrefix);
+        }
+        len = len.saturating_add(prefix.len()).saturating_add(2); // ':' and ' '
+    }
+
+    if has_forbidden_byte(&msg.command) {
+        return Err(SerializeError::ForbiddenByte(Field::Command));
+    }
+    if msg.command.is_empty() || !msg.command.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return Err(SerializeError::InvalidCommand);
+    }
+    len = len.saturating_add(msg.command.len());
+
+    if msg.params.len() > MAX_PARAMS {
+        return Err(SerializeError::TooManyParams);
+    }
+    for (i, param) in msg.params.iter().enumerate() {
+        if has_forbidden_byte(param) {
+            return Err(SerializeError::ForbiddenByte(Field::Param(i)));
+        }
+        let is_last = i + 1 == msg.params.len();
+        let colon = needs_colon(param);
+        if colon && !is_last {
+            return Err(SerializeError::InvalidMiddleParam(i));
+        }
+        len = len
+            .saturating_add(1) // the separating space
+            .saturating_add(usize::from(colon))
+            .saturating_add(param.len());
+    }
+
+    if len > MAX_LINE_BYTES {
+        return Err(SerializeError::LineTooLong { len });
+    }
+    Ok(len)
+}
+
 /// Serialize a [`Message`] to IRC wire format (CRLF terminated).
 ///
 /// Returns bytes ready to be written to a socket.
+///
+/// # Errors
+///
+/// Returns [`SerializeError`] instead of producing a line that a peer would
+/// read differently from `msg`.  Nothing is ever repaired or stripped.
+///
+/// ```text
+/// params: ["#c", "hi\r\nERROR :injected"]   -> ForbiddenByte(Param(1))
+/// params: ["a b", "x"]                      -> InvalidMiddleParam(0)
+/// params: ["#c", "a b"]                     -> "... #c :a b\r\n"
+/// ```
 ///
 /// # Examples
 ///
@@ -188,41 +313,39 @@ pub fn parse(line: &str) -> Result<Message, ParseError> {
 /// use irc_proto::{serialize, Message};
 ///
 /// let msg = Message { prefix: None, command: "NICK".to_string(), params: vec!["alice".to_string()] };
-/// assert_eq!(serialize(&msg), b"NICK alice\r\n");
+/// assert_eq!(serialize(&msg).unwrap(), b"NICK alice\r\n");
 ///
 /// let msg = Message {
 ///     prefix: None,
 ///     command: "PRIVMSG".to_string(),
 ///     params: vec!["#chan".to_string(), "hello world".to_string()],
 /// };
-/// assert_eq!(serialize(&msg), b"PRIVMSG #chan :hello world\r\n");
+/// assert_eq!(serialize(&msg).unwrap(), b"PRIVMSG #chan :hello world\r\n");
 /// ```
-pub fn serialize(msg: &Message) -> Vec<u8> {
-    let mut parts: Vec<String> = Vec::new();
+pub fn serialize(msg: &Message) -> Result<Vec<u8>, SerializeError> {
+    let len = checked_line_len(msg)?;
+    let mut line = String::with_capacity(len); // len <= MAX_LINE_BYTES
 
     // Prefix: if present, prepend with ":"
-    if let Some(ref p) = msg.prefix {
-        parts.push(format!(":{}", p));
+    if let Some(prefix) = &msg.prefix {
+        line.push(':');
+        line.push_str(prefix);
+        line.push(' ');
     }
 
-    // Command
-    parts.push(msg.command.clone());
+    line.push_str(&msg.command);
 
-    // Parameters: the last param gets a ":" prefix if it contains spaces,
-    // is empty, or starts with ":"
-    let n = msg.params.len();
-    for (i, param) in msg.params.iter().enumerate() {
-        let is_last = i == n - 1;
-        if is_last && (param.contains(' ') || param.is_empty() || param.starts_with(':')) {
-            parts.push(format!(":{}", param));
-        } else {
-            parts.push(param.clone());
+    // Parameters: only the last one can need a ":" (the rest were checked).
+    for param in &msg.params {
+        line.push(' ');
+        if needs_colon(param) {
+            line.push(':');
         }
+        line.push_str(param);
     }
 
-    // Join with spaces and append CRLF
-    let line = parts.join(" ") + "\r\n";
-    line.into_bytes()
+    line.push_str("\r\n");
+    Ok(line.into_bytes())
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -319,7 +442,7 @@ mod tests {
             command: "NICK".to_string(),
             params: vec!["alice".to_string()],
         };
-        assert_eq!(serialize(&msg), b"NICK alice\r\n");
+        assert_eq!(serialize(&msg).unwrap(), b"NICK alice\r\n");
     }
 
     #[test]
@@ -329,7 +452,7 @@ mod tests {
             command: "PRIVMSG".to_string(),
             params: vec!["#chan".to_string(), "hello world".to_string()],
         };
-        assert_eq!(serialize(&msg), b":alice!alice@host PRIVMSG #chan :hello world\r\n");
+        assert_eq!(serialize(&msg).unwrap(), b":alice!alice@host PRIVMSG #chan :hello world\r\n");
     }
 
     #[test]
@@ -339,7 +462,7 @@ mod tests {
             command: "PING".to_string(),
             params: vec![],
         };
-        assert_eq!(serialize(&msg), b"PING\r\n");
+        assert_eq!(serialize(&msg).unwrap(), b"PING\r\n");
     }
 
     #[test]
@@ -349,7 +472,7 @@ mod tests {
             command: "AWAY".to_string(),
             params: vec!["".to_string()],
         };
-        let output = std::str::from_utf8(&serialize(&msg)).unwrap().to_string();
+        let output = std::str::from_utf8(&serialize(&msg).unwrap()).unwrap().to_string();
         assert_eq!(output, "AWAY :\r\n");
     }
 
@@ -357,14 +480,14 @@ mod tests {
     fn test_round_trip_privmsg() {
         let original = ":alice!alice@host PRIVMSG #chan :hello world\r\n";
         let msg = parse(original.trim_end_matches("\r\n")).unwrap();
-        let reserialized = serialize(&msg);
+        let reserialized = serialize(&msg).unwrap();
         assert_eq!(reserialized, original.as_bytes());
     }
 
     #[test]
     fn test_round_trip_nick() {
         let msg = parse("NICK alice").unwrap();
-        assert_eq!(serialize(&msg), b"NICK alice\r\n");
+        assert_eq!(serialize(&msg).unwrap(), b"NICK alice\r\n");
     }
 
     #[test]
