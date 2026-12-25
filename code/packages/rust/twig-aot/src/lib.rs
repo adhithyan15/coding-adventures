@@ -434,6 +434,16 @@ pub enum AotError {
     Packager(String),
     /// Filesystem error while writing the output binary.
     Io(std::io::Error),
+    /// An in-process call was asked to start at an offset that is not an
+    /// instruction of the code: past its end, or not 4-byte aligned.
+    BadEntryOffset {
+        /// Function name whose offset was looked up.
+        function: String,
+        /// The offending byte offset.
+        offset: usize,
+        /// Length of the code buffer in bytes.
+        code_len: usize,
+    },
     /// The system linker (`ld`) returned a non-zero exit code or could
     /// not be located on `PATH`.
     Linker {
@@ -484,6 +494,11 @@ impl std::fmt::Display for AotError {
             AotError::BackendRefused { function } =>
                 write!(f, "backend refused function '{function}' (untyped or unsupported op)"),
             AotError::NoEntryPoint          => write!(f, "module has no entry point"),
+            AotError::BadEntryOffset { function, offset, code_len } => write!(
+                f,
+                "cannot call '{function}': offset {offset} is not a 4-byte-aligned \
+                 instruction inside {code_len} bytes of code"
+            ),
             AotError::Packager(s)           => write!(f, "packager: {s}"),
             AotError::Io(e)                 => write!(f, "io: {e}"),
             AotError::Linker { status, stderr } =>
@@ -718,7 +733,8 @@ pub fn pre_lower_aot_builtins_on_module(module: &mut IIRModule) {
 ///
 /// ## How it works
 ///
-/// 1. Check that `fn_name` has an offset inside `code`.
+/// 1. Check that `fn_name` has a 4-byte-aligned offset inside `code`
+///    (every A64 instruction is 4 bytes).
 /// 2. Install the bytes with [`jit_loader_macos::CodePage`].
 /// 3. Cast the byte at `fn_name`'s offset to `extern "C" fn(i64) -> i64`
 ///    and call it.
@@ -753,11 +769,14 @@ pub fn call_arm64_function_in_process(
         function: fn_name.to_string(),
     })?;
 
-    // An out-of-range offset means a compiler bug or a mismatched
-    // (code, offsets) pair.  It is refused before anything is mapped.
-    if fn_offset >= code.len() {
-        return Err(AotError::BackendRefused {
-            function: format!("{fn_name}: offset {fn_offset} >= code length {}", code.len()),
+    // An offset past the end or between instructions means a compiler bug
+    // or a mismatched (code, offsets) pair.  It is refused before anything
+    // is mapped.
+    if fn_offset >= code.len() || fn_offset % 4 != 0 {
+        return Err(AotError::BadEntryOffset {
+            function: fn_name.to_string(),
+            offset: fn_offset,
+            code_len: code.len(),
         });
     }
 
@@ -770,6 +789,7 @@ pub fn call_arm64_function_in_process(
     })?;
 
     // SAFETY: `fn_offset < code.len()`, and the page holds all of `code`.
+    // The page is page-aligned, so the pointer is instruction-aligned.
     let fn_ptr = unsafe { page.entry().add(fn_offset) };
     // SAFETY: the twig AOT backend emits AAPCS64 functions taking and
     // returning one 64-bit word; `page` stays mapped until after the call.
@@ -4761,6 +4781,52 @@ fn compile_one_with_globals(
 // `__dyn_*` C functions directly.
 #[cfg(test)]
 mod dynval_runtime_golden;
+
+/// #22843: the only test that executes
+/// [`call_arm64_function_in_process`].  It exists on Apple Silicon alone,
+/// where the macOS CI leg runs it with the other `--lib` tests.
+#[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
+mod in_process_tests {
+    use super::*;
+
+    #[test]
+    fn runs_fib_and_refuses_bad_offsets() {
+        let mut module = twig_ir_compiler::compile_source(
+            "(define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2))))) (fib 10)",
+            "fib",
+        )
+        .expect("twig source compiles");
+        // Type the parameter.  Untyped `fib` boxes integers through runtime
+        // calls, and in-process code is not linked against the runtime.
+        pre_lower_aot_builtins_on_module(&mut module);
+        for func in &mut module.functions {
+            for (_, ty) in &mut func.params {
+                *ty = "i64".to_string();
+            }
+        }
+        let (code, offsets) =
+            compile_typed_module_to_arm64_bytes(&module).expect("arm64 code");
+        // An unpatched `bl` (displacement 0) would branch to itself and hang.
+        // Check what gets executed here: everything before the GC set-up.
+        let executed = &code[..offsets[GC_INIT_STACKMAPS]];
+        assert!(
+            executed.as_chunks::<4>().0.iter().all(|w| *w != 0x9400_0000_u32.to_le_bytes()),
+            "fib must not need the runtime"
+        );
+
+        let result = call_arm64_function_in_process(&code, &offsets, "fib", 10);
+        assert_eq!(result.expect("call fib"), 55);
+
+        for bad in [code.len(), offsets["fib"] + 2] {
+            let mut wrong = offsets.clone();
+            wrong.insert("fib".to_string(), bad);
+            assert!(matches!(
+                call_arm64_function_in_process(&code, &wrong, "fib", 10),
+                Err(AotError::BadEntryOffset { offset, .. }) if offset == bad
+            ));
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {

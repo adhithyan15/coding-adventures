@@ -5,5 +5,7 @@
   AArch64 CPU could run stale instructions. It now installs code through
   `jit-loader-macos`'s `CodePage` (`MAP_JIT`, W^X, `sys_icache_invalidate`),
   and the duplicate `mmap`/`mprotect` code is gone.
-- An out-of-range function offset is now refused before anything is mapped.
+- An out-of-range or misaligned function offset is now refused, before anything
+  is mapped, with the new `AotError::BadEntryOffset`.
+- An Apple Silicon unit test compiles and runs `fib` through this function.
 
