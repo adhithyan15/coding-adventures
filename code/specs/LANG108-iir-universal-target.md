@@ -3,7 +3,7 @@
 **Status:** Draft, 2026-12-25. Spec only. No code has landed for it.
 **Tracks:** #22831 (direction), parent #22579 (validation), #22854 (Tetrad and tiny targets),
 #22858 (front-end isolation), #22859 (swappable engines), #22864 (reverse leaks), #22866
-(optimizer stage).
+(optimizer stage), #22890 (performance evidence, §16).
 **Depends on:** [LANG01](LANG01-interpreter-ir.md),
 [LANG83](LANG83-iir-standard-operation-registry.md),
 [LANG85](LANG85-uniform-dynamic-value-representation.md),
@@ -1119,7 +1119,145 @@ swappability and optimizer rules; their order follows their blockers, not their 
 | 30 | `jit-core` optimizer under the interface (#22866 OP-2) | §7.5; the fold and dead-code fix (OP12, OP13) is bug #22868 and lands earlier, in slice 4a with #22826 | blocked: slice 29 |
 | 31 | Translation-validation tests (#22866 OP-3) | OP09, OP10 | blocked: slice 29; #22814; #22815 |
 | 32 | Miscompiling-pass negative control (#22866 OP-4) | OP11 | blocked: slice 31 |
+| PE-0 | JIT capability inventory (#22890) | what `jit-core` compiles, its back ends, ops and fallbacks; which corpus programs get native code (#21482); what diagnostics report today against PE08 | unblocked |
+| PE-1 | Performance evidence rules (#22890) | §16; lands with slice 1 | unblocked |
+| PE-2 | `iir-engine-microbenchmark` crate (#22890) | a composition root: §16.2 to §16.5 over today's entry points, then `IirEngine` | unblocked; the `IirEngine` migration is blocked: slice 25a; the optimizer pair: slice 29; the Tetrad workload: slice 9 |
+| PE-3 | CI evidence and showcase page (#22890) | §16.6 | blocked: PE-2 |
+| PE-4 | Regression watch, advisory (#22890) | §16.7 | blocked: PE-3 |
 
 The pause (LANG107 §9) also covers slices that add a feature, even where the table names only an
 issue. Slice 4 is exempt because an owner decision requires it, and slice 9 by the owner exemption on
 #22854.
+
+## 16. Performance evidence
+
+Adding a JIT should help, and the repository should be able to show it (#22890). The showing MUST
+NOT turn speed into something a program or a test can rely on.
+
+The measurement method already exists. This section cites it and adds only what engine pairs need:
+
+- [VER07](VER07-microbenchmarks.md): wall-clock time is advisory, and shared CI runners never gate
+  on it (§1);
+- [VER07b](VER07b-polyglot-microbenchmark-comparisons.md): paired baseline and candidate
+  collection, the ratio interval and the verdicts `faster`, `slower`, `equivalent` and
+  `inconclusive`;
+- [VER07c](VER07c-rank-statistics.md): the sample median and exact median interval;
+- [VER07x](VER07x-guest-microbenchmark-integration.md): the strict guest envelope and overhead
+  probes;
+- the `microbenchmark`, `twig-guest-microbenchmark` and `sir-bench` crates under
+  `code/packages/rust/`.
+
+The rule IDs PE01 to PE28 here are not the slice labels PE-0 to PE-4 of #22890.
+
+### 16.1 Outside the contract
+
+| ID | Rule |
+|---|---|
+| PE01 | Performance is outside the observable contract (§8.2, HL05). No program, driver or front end may rely on any result in this section. |
+| PE02 | Each engine is measured by a composition root that names it (HL03). Engine evidence is read only through the diagnostics interface (HL05b). Nothing is added to `IirEngine` for benchmarking. |
+| PE03 | Benchmarks are not part of the swap drill (§8.4) and add nothing to the ledger's pass or fail. |
+| PE04 | No elapsed time, ratio, verdict or break-even point is a correctness threshold or a merge gate (VER07 §1). No test asserts on measured time. Tests of collection and report logic inject a fake clock and fake diagnostics. |
+
+### 16.2 Pairs
+
+Every comparison is a VER07b paired experiment: the same verified module, arguments and `Limits` on
+both sides, with VER07b's collection and analysis rules unchanged. Both sides are timed at the same
+boundary, and the report describes it. Engines use production default options, with no
+perturbation (§8.3), and the options are recorded.
+
+One **iteration** is one complete run of a workload's entry. Program state is fresh each run
+(§8.1). Compiled code is engine-private and MAY be kept by one engine instance.
+
+| ID | Pair | Baseline | Candidate | Timed |
+|---|---|---|---|---|
+| PE05 | JIT, steady state | interpreter | JIT | execution only; compile and warm-up happen before the timer |
+| PE06 | JIT, cold | interpreter | JIT | N iterations on a fresh engine instance, warm-up and compile included |
+| PE07 | optimizer | pipeline off | pipeline on (§7) | execution on one fixed engine; pipeline time is reported separately |
+| PE08 | AOT or native | interpreter | compiled artifact | run; emit and compile times are reported separately, as in `sir-bench` |
+
+As in `sir-bench`, a missing toolchain or a typed refusal is a reported skip, never a zero.
+
+### 16.3 Proof that the JIT ran
+
+A JIT that silently falls back measures the interpreter twice (#21482). So a speedup needs evidence.
+
+| ID | Rule |
+|---|---|
+| PE09 | For every JIT sample, the composition root records the diagnostics below for each IIR function the sample entered. Counts cover the timed region only, as differences of cumulative counters. |
+| PE10 | A steady-state sample is proven when every entered function had compiled code at the start of the region, `compiled_entries > 0`, `interpreted_entries = 0`, `deopts = 0` and `invalidated = false`. |
+| PE11 | A cold sample is proven when every entered function has `compiled_entries > 0`, `deopts = 0`, `invalidated = false` and no interpreted entry after it was compiled. Interpreted entries before compilation are part of the cost. |
+| PE12 | If any JIT sample of a pair is not proven, the pair's verdict is `not-jitted`. It is never published as a speedup, whatever the ratio says. |
+| PE13 | An engine that returns no diagnostics (HL05b permits this) gives `not-jitted`. Missing evidence is never proof. |
+
+The minimum fields are these. They are engine-private diagnostics, versioned on their own (§8.2),
+and no program can read them.
+
+| Field | Per | Meaning |
+|---|---|---|
+| `function` | function | the IIR function name |
+| `compiled_at_start` | function | compiled code existed when the region began |
+| `compiled_entries` | function | calls that ran as compiled code |
+| `interpreted_entries` | function | calls that ran in the interpreter |
+| `interpreted_after_compile` | function | interpreted calls made once compiled code existed |
+| `deopts` | function | fallbacks from compiled code to the interpreter |
+| `invalidated` | function | the compiled code was discarded |
+| `compile_time_ns` | function | time spent compiling it |
+
+`jit-core` already has `is_compiled`, `take_deopt_events` and `cache_stats` (`exec_count`,
+`deopt_count`, `compilation_time_ns`) (`jit-core/src/core.rs:310-345`). That list has no
+interpreted-entry count. A function being compiled after a run is also no proof: `execute_with_jit`
+promotes hot functions after the interpreted phase (`jit-core/src/core.rs:193-231`). PE-0 records
+what is missing.
+
+### 16.4 Correctness, outside the timer
+
+| ID | Rule |
+|---|---|
+| PE14 | Each batch's checksum and each run's observable outcome (§8.2: output bytes, outcome kind, trap kind and code, returned values) MUST equal the oracle's. The check runs outside the timer. |
+| PE15 | A wrong answer voids the sample. VER07b keeps every pair and fails the experiment when a variant fails, so the pair is reported as `void`, with no ratio. It is a correctness finding, handled as one. |
+| PE16 | Until the oracle (#22814) covers a workload, the expected values committed with the corpus program are used, and the report says so. |
+
+Negative controls prove PE12 and PE15: an engine that never compiles gives `not-jitted`, and an
+engine that answers wrongly gives `void`.
+
+### 16.5 Break-even and workloads
+
+| ID | Rule |
+|---|---|
+| PE17 | For each workload, cold pairs (PE06) are run at a ladder of iteration counts N chosen before collection. |
+| PE18 | The **break-even point** is the smallest measured N at which the whole ratio interval is below 1, for that N and every larger one, with each of those points proven (PE11). Otherwise it is reported as not reached up to the largest N. No value is extrapolated. |
+| PE19 | Workloads are verified portable IIR in the conformance corpus, written once. They take the same front end, builder and verify path as every other program. Until the builder exists (slice 5), they take whatever path other corpus programs take. |
+| PE20 | No front end, pass, lowering or engine may recognise a benchmark or shape IIR for one (FI12 to FI14, OP03 to OP05). A benchmark harness does not hand-build or edit IIR. |
+
+The initial set is that of #22890 PE-2:
+
+- a hot integer loop (sum 1 to N);
+- recursive `fib`;
+- nested loops with array or byte-tape access;
+- dynamic-typed (`Dyn`) arithmetic;
+- call-heavy small functions;
+- string building;
+- a Brainfuck interpreter running a known program;
+- one Tetrad and one Twig program through their front ends.
+
+### 16.6 Reporting
+
+| ID | Rule |
+|---|---|
+| PE21 | Each pair keeps its raw VER07b report, unchanged and replayable, and a VER07x guest envelope. CI stores both as artifacts. As in VER07x, overhead probes are recorded and never subtracted. |
+| PE22 | JIT evidence, the oracle check and break-even points go in a versioned record bound to the report's digest. Neither the core report nor the strict envelope gains unknown fields. Where this record says `not-jitted` or `void`, it overrides the report's verdict in every summary. |
+| PE23 | A summary (table and chart) is generated from those artifacts, never edited by hand. For each workload and pair it shows the ratio interval, verdict, break-even point and whether the JIT ran. Slower and unproven results are shown with the rest. |
+| PE24 | The summary is published as a page that meets [PF02](PF02-every-page-responsive-acceptance.md), and the README links it. |
+| PE25 | Every result is advisory and applies to one workload in one environment. It names the machine, OS, architecture, revision, build profile and compiler. |
+
+PE-3 runs nightly or on demand on Linux x86_64 and macOS arm64 runners. A failed job keeps its
+complete log, not a filtered tail, following the contract of
+[VER07z](VER07z-microbenchmark-ci-evidence.md) (which is written for one repeated test step).
+
+### 16.7 Regression watch
+
+| ID | Rule |
+|---|---|
+| PE26 | A workload's verdict class drops when it leaves `faster` (for example to `equivalent`, `inconclusive` or `not-jitted`), or becomes `slower`. Only runs of the same pair on the same runner class are compared. |
+| PE27 | A drop that a fresh confirmation run repeats files a P2 issue with both reports. |
+| PE28 | The watch never blocks a PR (PE04). |
