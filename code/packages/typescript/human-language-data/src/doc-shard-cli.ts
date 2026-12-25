@@ -702,6 +702,7 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
       ["code/packages/typescript/chief-of-staff-channel-store/CHANGELOG.md", true],
       ["code/packages/typescript/chief-of-staff-sdk/CHANGELOG.md", true],
       ["code/packages/typescript/forme-plugin-host/CHANGELOG.md", true],
+      ["code/programs/typescript/engram-electron/CHANGELOG.md", true],
     ] as const
   ).map(
     ([path, newestFirst]): DocShardPlan => ({
