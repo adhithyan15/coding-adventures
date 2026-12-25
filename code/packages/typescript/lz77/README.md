@@ -35,13 +35,14 @@ const tokens2 = encode(data, 2048, 128, 3);
 
 | Function | Signature | Description |
 |----------|-----------|-------------|
-| `encode` | `(data: Uint8Array, windowSize?, maxMatch?, minMatch?) → Token[]` | Encode to token stream |
-| `decode` | `(tokens: Token[], initialBuffer?) → Uint8Array` | Decode token stream |
-| `compress` | `(data: Uint8Array, windowSize?, maxMatch?, minMatch?) → Uint8Array` | Encode + serialise |
-| `decompress` | `(data: Uint8Array) → Uint8Array` | Deserialise + decode |
-| `serialiseTokens` | `(tokens: Token[]) → Uint8Array` | Serialise token list |
-| `deserialiseTokens` | `(data: Uint8Array) → Token[]` | Deserialise token list |
-| `token` | `(offset, length, nextChar) → Token` | Token constructor |
+| `encode` | `(data, windowSize?, maxMatch?, minMatch?, maxInputBytes?) → Token[]` | Encode to token stream |
+| `decode` | `(tokens, initialBuffer?, maxOutputBytes?) → Uint8Array` | Decode token stream |
+| `compress` | `(data, windowSize?, maxMatch?, minMatch?, maxInputBytes?) → Uint8Array` | Encode + serialise |
+| `decompress` | `(data, maxOutputBytes?, maxTokens?) → Uint8Array` | Deserialise + decode |
+| `serialiseTokens` | `(tokens) → Uint8Array` | Serialise token list (framing only) |
+| `deserialiseTokens` | `(data, maxTokens?) → Token[]` | Deserialise token list (framing only) |
+| `token` | `(offset, length, nextChar) → Token` | Token constructor; validates nothing |
+| `Lz77Error` | `class extends Error { code }` | The error every operation throws |
 
 ### Token
 
@@ -53,13 +54,60 @@ interface Token {
 }
 ```
 
-### Parameters
+### Parameters and budgets
 
-| Parameter  | Default | Meaning |
-|------------|---------|---------|
-| windowSize | 4096    | Maximum lookback distance. |
-| maxMatch   | 255     | Maximum match length. |
-| minMatch   | 3       | Minimum match length for backreference. |
+| Parameter      | Default   | Allowed | Meaning |
+|----------------|-----------|---------|---------|
+| windowSize     | 4096      | 1..4096 | Maximum lookback distance. |
+| maxMatch       | 255       | 0..255  | Maximum match length. |
+| minMatch       | 3         | 1..255  | Minimum match length for backreference. |
+| maxInputBytes  | 4 MiB     | integer ≥ 0 | Longest data `encode` and `compress` accept. |
+| maxOutputBytes | 64 MiB    | integer ≥ 0 | Largest output, seed included, of `decode` and `decompress`. |
+| maxTokens      | 4,194,304 | integer ≥ 0 | Largest declared token count. |
+
+## Untrusted input
+
+Decoding is strict (CMP00 "Errors" and "Hostile input"). A call returns the whole
+result or throws an `Lz77Error`; there is no partial result and no lenient mode.
+Each code has one fixed message that holds nothing from the input.
+
+```ts
+import { decompress, Lz77Error } from "@coding-adventures/lz77";
+
+try {
+  decompress(untrusted, 1_000_000); // choose a budget that fits your use
+} catch (error) {
+  if (error instanceof Lz77Error) console.log(error.code); // e.g. TRUNCATED_INPUT
+  else throw error;
+}
+```
+
+| Code | When |
+|------|------|
+| `MALFORMED_HEADER` | fewer than 4 bytes |
+| `TRUNCATED_INPUT` | fewer tokens present than declared |
+| `TRAILING_BYTES` | bytes after the last declared token |
+| `OFFSET_OUT_OF_RANGE` | a copy with offset 0 or before the first byte, a literal with a non-zero offset, any offset above 4096 |
+| `INVALID_TOKEN` | a token field that is not an integer in range |
+| `INVALID_PARAMETER` | an argument of the wrong type or range |
+| `OUTPUT_LIMIT_EXCEEDED`, `TOKEN_LIMIT_EXCEEDED`, `INPUT_LIMIT_EXCEEDED` | a budget |
+
+**Warning: do not compress secrets together with attacker-chosen data
+(CWE-208).** The compressed length, and the time `encode` takes, depend on the
+content. If a secret and text an attacker controls go into one `compress` call,
+and the attacker can see the size, they can guess the secret piece by piece (the
+CRIME and BREACH attacks). This library treats all data as public.
+
+Do not take `windowSize` or `minMatch` from an untrusted caller either: encoding
+can cost `windowSize × length × minMatch` comparisons.
+
+These limits are tested, not proved. CWE-190, CWE-400, CWE-409 and CWE-704 stay
+open until TypeScript proof tooling exists (issue #22588).
+
+## Capabilities
+
+None: [`required_capabilities.json`](required_capabilities.json) is empty. The
+library reads only its arguments.
 
 ## Development
 

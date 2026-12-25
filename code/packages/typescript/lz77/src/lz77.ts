@@ -36,6 +36,20 @@
  * Example: output = [A, B], token = (2, 5, Z):
  *   Copy byte-by-byte → [A, B, A, B, A, B, A], then append Z → ABABABAZ.
  *
+ * ## Hostile Input
+ *
+ * The encoder's promises say nothing about what the decoder is handed: the
+ * bytes, the tokens and the seed buffer may all come from an attacker. So:
+ *
+ * - There is one decoder. It returns the whole output or throws an
+ *   {@link Lz77Error}; it never returns a prefix.
+ * - Every number is checked, never converted. `setUint8(x)` keeps only the
+ *   low 8 bits of x, so a length of 256 would silently become 0.
+ * - Nothing is allocated from a number that has not been checked.
+ * - Every operation that can grow has a budget.
+ *
+ * The rules are CMP00's "Errors" and "Hostile input" sections.
+ *
  * ## The Series: CMP00 → CMP05
  *
  * - CMP00 (LZ77, 1977) — Sliding-window backreferences. This module.
@@ -45,6 +59,51 @@
  * - CMP04 (Huffman, 1952) — Entropy coding; prerequisite for DEFLATE.
  * - CMP05 (DEFLATE, 1996) — LZ77 + Huffman; ZIP/gzip/PNG/zlib standard.
  */
+
+/**
+ * The ways an operation can fail. The list is closed, and the names are the
+ * ones `code/specs/contracts/lz77/lz77.warrant` fixes (LZ77-001 to LZ77-009,
+ * in this order).
+ */
+export type Lz77ErrorCode =
+  | "MALFORMED_HEADER"
+  | "TRUNCATED_INPUT"
+  | "OFFSET_OUT_OF_RANGE"
+  | "TRAILING_BYTES"
+  | "INVALID_TOKEN"
+  | "INVALID_PARAMETER"
+  | "OUTPUT_LIMIT_EXCEEDED"
+  | "TOKEN_LIMIT_EXCEEDED"
+  | "INPUT_LIMIT_EXCEEDED";
+
+// One fixed sentence per code.  Nothing is ever interpolated: an error message
+// often ends up in a log or a response, and a byte, offset or count copied from
+// the input would carry attacker-chosen or secret data there with it (CWE-209).
+const MESSAGES: Readonly<Record<Lz77ErrorCode, string>> = {
+  MALFORMED_HEADER: "lz77: the stream is too short to hold a header",
+  TRUNCATED_INPUT: "lz77: the stream ends before the declared tokens",
+  OFFSET_OUT_OF_RANGE: "lz77: a token offset is out of range",
+  TRAILING_BYTES: "lz77: there are bytes after the last declared token",
+  INVALID_TOKEN: "lz77: a token field is not an integer in range",
+  INVALID_PARAMETER: "lz77: an argument is not of the right type or range",
+  OUTPUT_LIMIT_EXCEEDED: "lz77: the output would exceed its budget",
+  TOKEN_LIMIT_EXCEEDED: "lz77: the declared token count exceeds its budget",
+  INPUT_LIMIT_EXCEEDED: "lz77: the input exceeds its budget",
+};
+
+/**
+ * The only error lz77 throws for bad input. Callers branch on `code`; the
+ * message is for people and is the same for every input with that code.
+ */
+export class Lz77Error extends Error {
+  readonly code: Lz77ErrorCode;
+
+  constructor(code: Lz77ErrorCode) {
+    super(MESSAGES[code]);
+    this.name = "Lz77Error";
+    this.code = code;
+  }
+}
 
 /** A single LZ77 token: (offset, length, nextChar). */
 export interface Token {
@@ -59,6 +118,10 @@ export interface Token {
 /**
  * Creates a Token.
  *
+ * This only builds the record. Whether the three numbers are acceptable is
+ * judged by whatever consumes the token ({@link decode},
+ * {@link serialiseTokens}), because a caller can write the same object by hand.
+ *
  * @param offset - Distance back the match starts.
  * @param length - Number of bytes the match covers.
  * @param nextChar - Literal byte after the match.
@@ -66,6 +129,86 @@ export interface Token {
 export function token(offset: number, length: number, nextChar: number): Token {
   return { offset, length, nextChar };
 }
+
+// ---- Limits -----------------------------------------------------------------
+
+// The furthest back a copy may reach.  The wire's offset field is 16 bits wide,
+// but the window is the limit: nothing this encoder writes goes further.
+const MAX_OFFSET = 4096;
+// The widest values the wire fields hold: offset is a u16, the others a u8.
+const MAX_WIRE_OFFSET = 0xffff;
+const MAX_BYTE = 0xff;
+
+// Budgets.  Each token stands for at least one input byte, so these three keep
+// every default round trip legal.
+const DEFAULT_MAX_INPUT_BYTES = 4 * 1024 * 1024;
+const DEFAULT_MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
+const DEFAULT_MAX_TOKENS = 4 * 1024 * 1024;
+
+/** A non-negative integer. `NaN`, `Infinity`, `"3"` and `{valueOf}` are not. */
+function isCount(value: unknown): value is number {
+  // Number.isInteger is false for anything that is not already a number, so
+  // no caller-supplied valueOf ever runs.
+  return Number.isInteger(value) && (value as number) >= 0;
+}
+
+/** Refuses an encoder parameter or budget outside `low..high`. */
+function requireRange(value: unknown, low: number, high: number): void {
+  if (!isCount(value) || value < low || value > high) {
+    throw new Lz77Error("INVALID_PARAMETER");
+  }
+}
+
+/** Refuses a budget that is not a count: it must never switch a check off. */
+function requireBudget(value: unknown): void {
+  if (!isCount(value)) throw new Lz77Error("INVALID_PARAMETER");
+}
+
+/** Refuses an argument that should be bytes and is not. */
+function requireBytes(value: unknown): void {
+  if (!(value instanceof Uint8Array)) throw new Lz77Error("INVALID_PARAMETER");
+}
+
+/** Refuses an argument that should be a token list and is not. */
+function requireList(value: unknown): void {
+  if (!Array.isArray(value)) throw new Lz77Error("INVALID_PARAMETER");
+}
+
+/**
+ * Checks that a value is a token whose fields are non-negative integers, with
+ * length and nextChar no wider than a byte.  Returns the fields as read, so a
+ * check and its use see the same numbers.  The offset's own limits differ
+ * between framing and decoding, so each caller applies its own.
+ */
+function checkToken(value: unknown): Token {
+  if (typeof value !== "object" || value === null) {
+    throw new Lz77Error("INVALID_TOKEN");
+  }
+  const { offset, length, nextChar } = value as Token;
+  if (
+    !isCount(offset) ||
+    !isCount(length) ||
+    !isCount(nextChar) ||
+    length > MAX_BYTE ||
+    nextChar > MAX_BYTE
+  ) {
+    throw new Lz77Error("INVALID_TOKEN");
+  }
+  return { offset, length, nextChar };
+}
+
+// ---- Work counters -----------------------------------------------------------
+
+/**
+ * Called once for each unit of work.  A test passes a counter so that "the
+ * work is bounded" is a number it can check.  The counter sees only the work
+ * that calls it.
+ */
+export type CountStep = () => void;
+
+const uncounted: CountStep = () => {};
+
+// ---- Encoder ------------------------------------------------------------------
 
 /**
  * Finds the longest match in the search buffer.
@@ -77,6 +220,7 @@ export function token(offset: number, length: number, nextChar: number): Token {
  * @param cursor - Current position (start of lookahead).
  * @param windowSize - Maximum lookback distance.
  * @param maxMatch - Maximum match length.
+ * @param countComparison - Called once per byte comparison.
  * @returns [bestOffset, bestLength], both 0 if no match found.
  */
 function findLongestMatch(
@@ -84,6 +228,7 @@ function findLongestMatch(
   cursor: number,
   windowSize: number,
   maxMatch: number,
+  countComparison: CountStep,
 ): [number, number] {
   let bestOffset = 0;
   let bestLength = 0;
@@ -98,10 +243,9 @@ function findLongestMatch(
   for (let pos = searchStart; pos < cursor; pos++) {
     let length = 0;
     // Match byte by byte. Matches may overlap (extend past cursor).
-    while (
-      cursor + length < lookaheadEnd &&
-      data[pos + length] === data[cursor + length]
-    ) {
+    while (cursor + length < lookaheadEnd) {
+      countComparison();
+      if (data[pos + length] !== data[cursor + length]) break;
       length++;
     }
     if (length > bestLength) {
@@ -120,11 +264,24 @@ function findLongestMatch(
  * buffer for each position. If a match is long enough (≥ minMatch), emits
  * a backreference token; otherwise, emits a literal token.
  *
+ * ## How much work can this be?
+ *
+ * For every position the encoder tries up to `windowSize` starting points and
+ * compares each until the first difference. A match of length L costs at most
+ * L + 1 comparisons per start and consumes L + 1 bytes; a position with no
+ * usable match costs at most `minMatch` per start and consumes one byte. So
+ * the total is at most `windowSize × data.length × minMatch`. At the largest
+ * window and `minMatch` that is large: do not take these two from an untrusted
+ * caller.
+ *
  * @param data - Input bytes.
- * @param windowSize - Maximum lookback distance (default 4096).
- * @param maxMatch - Maximum match length (default 255).
- * @param minMatch - Minimum length for a backreference (default 3).
+ * @param windowSize - Maximum lookback distance, 1..4096 (default 4096). A
+ *   larger window would write offsets the decoder refuses.
+ * @param maxMatch - Maximum match length, 0..255 (default 255).
+ * @param minMatch - Minimum length for a backreference, 1..255 (default 3).
+ * @param maxInputBytes - Refuse longer input (default 4 MiB).
  * @returns Array of Token objects representing the compressed stream.
+ * @throws {Lz77Error} `INVALID_PARAMETER` or `INPUT_LIMIT_EXCEEDED`.
  *
  * @example
  * ```ts
@@ -137,7 +294,30 @@ export function encode(
   windowSize = 4096,
   maxMatch = 255,
   minMatch = 3,
+  maxInputBytes = DEFAULT_MAX_INPUT_BYTES,
 ): Token[] {
+  return encodeCounted(data, windowSize, maxMatch, minMatch, maxInputBytes, uncounted);
+}
+
+/**
+ * {@link encode} with a counter of byte comparisons. A test seam: it is
+ * exported from this module and not from the package index.
+ */
+export function encodeCounted(
+  data: Uint8Array,
+  windowSize: number,
+  maxMatch: number,
+  minMatch: number,
+  maxInputBytes: number,
+  countComparison: CountStep,
+): Token[] {
+  requireBytes(data);
+  requireRange(windowSize, 1, MAX_OFFSET);
+  requireRange(maxMatch, 0, MAX_BYTE);
+  requireRange(minMatch, 1, MAX_BYTE);
+  requireBudget(maxInputBytes);
+  if (data.length > maxInputBytes) throw new Lz77Error("INPUT_LIMIT_EXCEEDED");
+
   const tokens: Token[] = [];
   let cursor = 0;
 
@@ -149,7 +329,13 @@ export function encode(
       continue;
     }
 
-    const [offset, length] = findLongestMatch(data, cursor, windowSize, maxMatch);
+    const [offset, length] = findLongestMatch(
+      data,
+      cursor,
+      windowSize,
+      maxMatch,
+      countComparison,
+    );
 
     if (length >= minMatch) {
       // Emit a backreference token.
@@ -166,16 +352,151 @@ export function encode(
   return tokens;
 }
 
+// ---- Decoder ------------------------------------------------------------------
+
+/**
+ * Adds up how many bytes a decode will produce, stopping as soon as the total
+ * would pass `max`.  It is separate from the decoder so that the arithmetic can
+ * be tested with sizes no real stream could reach: the sum is an ordinary
+ * number (exact up to 2^53), never a 32-bit one.  `value | 0` would turn
+ * 2^31 into a negative size and slip under every budget.
+ *
+ * ```
+ * size = seedLength + (length₁ + 1) + (length₂ + 1) + ...
+ * ```
+ *
+ * The lengths are pulled one at a time, so a generator that checks each token
+ * as it yields it gets the errors in stream order: a bad offset in token 3 is
+ * not reached if token 2 already broke the budget.
+ *
+ * A test seam: exported from this module and not from the package index.
+ *
+ * @param lengths - Each token's match length, in order.
+ * @param seedLength - Bytes already in the output before the first token.
+ * @param max - The output budget.
+ * @returns The exact output size.
+ * @throws {Lz77Error} `INVALID_PARAMETER`, `INVALID_TOKEN` or
+ *   `OUTPUT_LIMIT_EXCEEDED`.
+ */
+export function decodedSize(lengths: Iterable<number>, seedLength: number, max: number): number {
+  requireBudget(seedLength);
+  requireBudget(max);
+  let size = seedLength;
+  if (size > max) throw new Lz77Error("OUTPUT_LIMIT_EXCEEDED");
+  for (const length of lengths) {
+    if (!isCount(length)) throw new Lz77Error("INVALID_TOKEN");
+    size += length + 1; // the copy, then nextChar
+    if (size > max) throw new Lz77Error("OUTPUT_LIMIT_EXCEEDED");
+  }
+  return size;
+}
+
+/**
+ * First pass: judges each token against the output as it will be at that
+ * point, and yields its length.
+ *
+ * | length | offset                  | verdict             |
+ * |--------|-------------------------|---------------------|
+ * | 0      | 0                       | literal             |
+ * | 0      | anything else           | OFFSET_OUT_OF_RANGE |
+ * | > 0    | 0                       | OFFSET_OUT_OF_RANGE |
+ * | > 0    | 1..min(produced, 4096)  | copy                |
+ * | > 0    | beyond either limit     | OFFSET_OUT_OF_RANGE |
+ */
+function* checkedLengths(tokens: Token[], seedLength: number): Generator<number> {
+  let produced = seedLength;
+  for (const value of tokens) {
+    const { offset, length } = checkToken(value);
+    if (
+      offset > MAX_OFFSET ||
+      (length === 0 ? offset !== 0 : offset === 0 || offset > produced)
+    ) {
+      throw new Lz77Error("OFFSET_OUT_OF_RANGE");
+    }
+    yield length;
+    produced += length + 1;
+  }
+}
+
+/** Supplies the output buffer: exactly `size` bytes, all zero. */
+export type Allocator = (size: number) => Uint8Array;
+
+const allocateBytes: Allocator = (size) => new Uint8Array(size);
+
+// A typed array ignores a write past its end without a word, so a buffer of the
+// wrong size would give back truncated output that looks fine.  This is a
+// defect in lz77 or its allocator, not bad input, so it is not an Lz77Error.
+function requireExactly(actual: number, expected: number): void {
+  if (actual !== expected) {
+    throw new Error("lz77 internal error: the output was not filled exactly");
+  }
+}
+
+/**
+ * {@link decode} with its allocator given to it, and an optional counter. A
+ * test seam: exported from this module and not from the package index.
+ *
+ * Two passes. The first checks every token and finds the size; only then is
+ * one buffer of exactly that size asked for. So refused input allocates no
+ * output at all, and accepted input allocates it once.
+ *
+ * @param allocate - Called once, after every check has passed.
+ * @param tokens - The token stream.
+ * @param initialBuffer - Seed for the search buffer.
+ * @param maxOutputBytes - Budget for seed plus output.
+ * @param countStep - Called once per token and once per copied byte.
+ */
+export function decodeWithAllocator(
+  allocate: Allocator,
+  tokens: Token[],
+  initialBuffer: Uint8Array,
+  maxOutputBytes: number,
+  countStep: CountStep = uncounted,
+): Uint8Array {
+  requireList(tokens);
+  requireBytes(initialBuffer);
+  const size = decodedSize(
+    checkedLengths(tokens, initialBuffer.length),
+    initialBuffer.length,
+    maxOutputBytes,
+  );
+
+  const output = allocate(size);
+  requireExactly(output.length, size);
+  output.set(initialBuffer);
+
+  // Second pass: nothing here can fail on input the first pass accepted.
+  let cursor = initialBuffer.length;
+  for (const { offset, length, nextChar } of tokens) {
+    countStep();
+    const start = cursor - offset;
+    // Copy byte by byte: when offset < length the copy reads bytes that this
+    // same loop has just written.
+    for (let i = 0; i < length; i++) {
+      countStep();
+      output[cursor + i] = output[start + i]!;
+    }
+    cursor += length;
+    output[cursor++] = nextChar;
+  }
+  requireExactly(cursor, size);
+
+  return output;
+}
+
 /**
  * Decodes an LZ77 token stream back into the original bytes.
  *
  * Processes each token: if length > 0, copies length bytes byte-by-byte
  * from the search buffer (handling overlapping matches), then appends
- * nextChar.
+ * nextChar. It returns the whole output or throws.
  *
  * @param tokens - The token stream (output of encode).
  * @param initialBuffer - Optional seed for the search buffer (streaming use).
- * @returns Reconstructed bytes.
+ * @param maxOutputBytes - Budget for seed plus output (default 64 MiB).
+ * @returns Reconstructed bytes, seed included.
+ * @throws {Lz77Error} `INVALID_PARAMETER`, `INVALID_TOKEN`,
+ *   `OFFSET_OUT_OF_RANGE` or `OUTPUT_LIMIT_EXCEEDED`.
  *
  * @example
  * ```ts
@@ -183,29 +504,15 @@ export function encode(
  * decode(tokens); // Uint8Array [65, 65, 65, 65, 68] = "AAAAD"
  * ```
  */
-export function decode(tokens: Token[], initialBuffer: Uint8Array = new Uint8Array()): Uint8Array {
-  // Use a growing array for efficient byte-by-byte appending.
-  const output: number[] = [...initialBuffer];
-
-  for (const tok of tokens) {
-    if (tok.length > 0) {
-      // Copy length bytes from position (output.length - offset).
-      // A zero offset or one reaching before the start of the output is
-      // invalid (corrupt or hostile input): stop and return what has been
-      // produced so far rather than reading undefined bytes.
-      if (tok.offset === 0 || tok.offset > output.length) break;
-      const start = output.length - tok.offset;
-      // Copy byte-by-byte to handle overlapping matches (offset < length).
-      for (let i = 0; i < tok.length; i++) {
-        output.push(output[start + i]!);
-      }
-    }
-    // Always append nextChar.
-    output.push(tok.nextChar);
-  }
-
-  return new Uint8Array(output);
+export function decode(
+  tokens: Token[],
+  initialBuffer: Uint8Array = new Uint8Array(),
+  maxOutputBytes = DEFAULT_MAX_OUTPUT_BYTES,
+): Uint8Array {
+  return decodeWithAllocator(allocateBytes, tokens, initialBuffer, maxOutputBytes);
 }
+
+// ---- Wire format ----------------------------------------------------------------
 
 /**
  * Serialises a token list to bytes using a fixed-width format.
@@ -217,10 +524,16 @@ export function decode(tokens: Token[], initialBuffer: Uint8Array = new Uint8Arr
  * This is a teaching format, not an industry one. Production compressors use
  * variable-width bit-packing (see DEFLATE, zstd).
  *
+ * This is framing only: any token the fields can hold is written. Whether its
+ * offset makes sense is for {@link decode} to judge.
+ *
  * @param tokens - Token list to serialise.
  * @returns Binary representation.
+ * @throws {Lz77Error} `INVALID_PARAMETER`, `INVALID_TOKEN`, or
+ *   `OFFSET_OUT_OF_RANGE` for an offset too wide for its 16 bits.
  */
 export function serialiseTokens(tokens: Token[]): Uint8Array {
+  requireList(tokens);
   const buf = new ArrayBuffer(4 + tokens.length * 4);
   const view = new DataView(buf);
 
@@ -229,10 +542,12 @@ export function serialiseTokens(tokens: Token[]): Uint8Array {
 
   for (let i = 0; i < tokens.length; i++) {
     const base = 4 + i * 4;
-    const tok = tokens[i]!;
-    view.setUint16(base, tok.offset, false);     // 2 bytes: offset
-    view.setUint8(base + 2, tok.length);          // 1 byte: length
-    view.setUint8(base + 3, tok.nextChar);        // 1 byte: nextChar
+    // Checked before writing: setUint8/16 keep only the low bits.
+    const { offset, length, nextChar } = checkToken(tokens[i]);
+    if (offset > MAX_WIRE_OFFSET) throw new Lz77Error("OFFSET_OUT_OF_RANGE");
+    view.setUint16(base, offset, false); // 2 bytes: offset
+    view.setUint8(base + 2, length); //     1 byte:  length
+    view.setUint8(base + 3, nextChar); //   1 byte:  nextChar
   }
 
   return new Uint8Array(buf);
@@ -241,48 +556,55 @@ export function serialiseTokens(tokens: Token[]): Uint8Array {
 /**
  * Deserialises bytes back into a token list.
  *
- * Inverse of serialiseTokens.
+ * Inverse of serialiseTokens. The stream must be exactly `4 + 4 × count`
+ * bytes, and the three checks on the header's count are all made before a
+ * single token object exists:
+ *
+ * ```
+ * fewer than 4 bytes        MALFORMED_HEADER
+ * count > maxTokens         TOKEN_LIMIT_EXCEEDED
+ * length < 4 + 4 × count    TRUNCATED_INPUT
+ * length > 4 + 4 × count    TRAILING_BYTES
+ * ```
+ *
+ * The count is attacker-controlled, up to 2^32 - 1; `4 + 4 × count` is then
+ * about 2^34, which ordinary numbers hold exactly.
  *
  * @param data - Binary data (output of serialiseTokens).
+ * @param maxTokens - Largest declared count accepted (default 4,194,304).
  * @returns Token list.
  */
-export function deserialiseTokens(data: Uint8Array): Token[] {
-  if (data.length < 4) return [];
+export function deserialiseTokens(data: Uint8Array, maxTokens = DEFAULT_MAX_TOKENS): Token[] {
+  requireBytes(data);
+  requireBudget(maxTokens);
+  if (data.length < 4) throw new Lz77Error("MALFORMED_HEADER");
 
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
-  // Security: the header count is attacker-controlled (up to 2^32-1).  Clamp
-  // it to the number of complete 4-byte tokens actually present so neither
-  // allocation nor iteration follows the claim; a larger claim is treated as
-  // truncated.
-  const count = Math.min(view.getUint32(0, false), Math.floor((data.length - 4) / 4));
+  const count = view.getUint32(0, false);
+  if (count > maxTokens) throw new Lz77Error("TOKEN_LIMIT_EXCEEDED");
+  const expected = 4 + count * 4;
+  if (data.length < expected) throw new Lz77Error("TRUNCATED_INPUT");
+  if (data.length > expected) throw new Lz77Error("TRAILING_BYTES");
+
   const tokens: Token[] = [];
-
-  for (let i = 0; i < count; i++) {
-    const base = 4 + i * 4;
-    if (base + 4 > data.length) break;
-
+  for (let base = 4; base < expected; base += 4) {
     tokens.push(
-      token(
-        view.getUint16(base, false),
-        view.getUint8(base + 2),
-        view.getUint8(base + 3),
-      ),
+      token(view.getUint16(base, false), view.getUint8(base + 2), view.getUint8(base + 3)),
     );
   }
-
   return tokens;
 }
+
+// ---- One-shot API -----------------------------------------------------------------
 
 /**
  * Compresses data using LZ77.
  *
- * One-shot API: encode then serialise the token stream to bytes.
+ * One-shot API: encode then serialise the token stream to bytes. The
+ * parameters are {@link encode}'s.
  *
- * @param data - Input bytes.
- * @param windowSize - Maximum lookback distance (default 4096).
- * @param maxMatch - Maximum match length (default 255).
- * @param minMatch - Minimum match length for backreferences (default 3).
- * @returns Compressed bytes.
+ * Do not compress a secret together with text someone else chooses: the
+ * compressed length shows how much the two have in common (the CRIME attack).
  *
  * @example
  * ```ts
@@ -295,20 +617,30 @@ export function compress(
   windowSize = 4096,
   maxMatch = 255,
   minMatch = 3,
+  maxInputBytes = DEFAULT_MAX_INPUT_BYTES,
 ): Uint8Array {
-  const tokens = encode(data, windowSize, maxMatch, minMatch);
-  return serialiseTokens(tokens);
+  return serialiseTokens(encode(data, windowSize, maxMatch, minMatch, maxInputBytes));
 }
 
 /**
  * Decompresses data that was compressed with compress().
  *
- * Deserialises the byte stream into tokens, then decodes.
+ * Deserialises the byte stream into tokens, then decodes. A 4-byte token
+ * yields at most 256 bytes, so the output is under 64 times the input, and in
+ * any case under `maxOutputBytes`.
  *
  * @param data - Compressed bytes.
+ * @param maxOutputBytes - Output budget (default 64 MiB).
+ * @param maxTokens - Declared-count budget (default 4,194,304).
  * @returns Original uncompressed bytes.
+ * @throws {Lz77Error}
  */
-export function decompress(data: Uint8Array): Uint8Array {
-  const tokens = deserialiseTokens(data);
-  return decode(tokens);
+export function decompress(
+  data: Uint8Array,
+  maxOutputBytes = DEFAULT_MAX_OUTPUT_BYTES,
+  maxTokens = DEFAULT_MAX_TOKENS,
+): Uint8Array {
+  // Our own arguments first, so a bad budget is not reported as a bad stream.
+  requireBudget(maxOutputBytes);
+  return decode(deserialiseTokens(data, maxTokens), new Uint8Array(), maxOutputBytes);
 }
