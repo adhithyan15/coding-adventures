@@ -144,7 +144,7 @@ export interface RuntimeConstructor {
 /**
  * The shape of the loaded native addon.
  */
-interface MatrixRustNapi {
+export interface MatrixRustNapi {
   /**
    * Round-trip a graph through `matrix-ir-json::decode` followed by
    * `matrix-ir-json::encode`.  Useful as a JSON-schema validator
@@ -218,30 +218,56 @@ const ADDON_CANDIDATES = [
 ];
 
 /**
- * Lazy + memoised addon loader.  Defers the `require()` call until
- * first access so that simply importing this module (e.g. for the
- * exported types) doesn't crash on a fresh checkout where the
- * `.node` artifact hasn't been built yet.  Throws a precise,
- * actionable error listing every candidate path it tried.
+ * The two things loading an addon asks of the host.  Naming them lets a test
+ * drive the "not built yet" path without touching the filesystem.
+ *
+ * Hand-written bridge; to be generated from Warrant capability contracts (see
+ * `required_capabilities.json`).
  */
-let cached: MatrixRustNapi | null = null;
-function loadAddon(): MatrixRustNapi {
-  if (cached !== null) return cached;
-
-  const found = ADDON_CANDIDATES.find((p) => existsSync(p));
-  if (!found) {
-    throw new Error(
-      `matrix_rust_napi addon not found.  Looked at:\n` +
-        ADDON_CANDIDATES.map((p) => `  - ${p}`).join("\n") +
-        `\n\nRun \`./BUILD\` in code/packages/typescript/matrix-rust-napi/, ` +
-        `or \`npm run build\` in code/packages/rust/matrix-rust-napi/.`,
-    );
-  }
-
-  const req = createRequire(import.meta.url);
-  cached = req(found) as MatrixRustNapi;
-  return cached;
+export interface AddonHost {
+  /** Whether a file is present at `path`. */
+  exists(path: string): boolean;
+  /** Load the native module at `path`. */
+  load(path: string): MatrixRustNapi;
 }
+
+/**
+ * Lazy + memoised addon loader.  Defers the load until first access so that
+ * simply importing this module (e.g. for the exported types) doesn't crash on a
+ * fresh checkout where the `.node` artifact hasn't been built yet.  Throws a
+ * precise, actionable error listing every candidate path it tried.  A failure
+ * is not memoised: building the addon and calling again works.
+ */
+export function createAddonLoader(
+  host: AddonHost,
+  candidates: readonly string[],
+): () => MatrixRustNapi {
+  let cached: MatrixRustNapi | null = null;
+  return () => {
+    if (cached !== null) return cached;
+
+    const found = candidates.find((p) => host.exists(p));
+    if (!found) {
+      throw new Error(
+        `matrix_rust_napi addon not found.  Looked at:\n` +
+          candidates.map((p) => `  - ${p}`).join("\n") +
+          `\n\nRun \`./BUILD\` in code/packages/typescript/matrix-rust-napi/, ` +
+          `or \`npm run build\` in code/packages/rust/matrix-rust-napi/.`,
+      );
+    }
+
+    cached = host.load(found);
+    return cached;
+  };
+}
+
+const loadAddon = createAddonLoader(
+  {
+    exists: existsSync,
+    load: (path) => createRequire(import.meta.url)(path) as MatrixRustNapi,
+  },
+  ADDON_CANDIDATES,
+);
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Public re-exports

@@ -32,10 +32,12 @@
  * * Malformed JSON to `Graph` constructor.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, fn } from "@coding-adventures/test-bootstrap";
 import {
   Graph,
   Runtime,
+  createAddonLoader,
+  type MatrixRustNapi,
   graphRoundTripJson,
   runGraphOnCpu,
 } from "../src/index.js";
@@ -251,5 +253,57 @@ describe("runGraphOnCpu (Phase 2 JSON envelope)", () => {
 
   it("throws on envelope missing the graph field", () => {
     expect(() => runGraphOnCpu(JSON.stringify({ inputs: [] }))).toThrow();
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Addon resolution, against a fake host
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe("createAddonLoader", () => {
+  const addon = {} as MatrixRustNapi;
+
+  function fakeHost(present: string[]) {
+    return {
+      exists: fn((path: string) => present.includes(path)),
+      load: fn((_path: string) => addon),
+    };
+  }
+
+  it("loads the first candidate that exists, once", () => {
+    const host = fakeHost(["/b", "/c"]);
+    const load = createAddonLoader(host, ["/a", "/b", "/c"]);
+
+    expect(load()).toBe(addon);
+    expect(load()).toBe(addon);
+    expect(host.load).toHaveBeenCalledTimes(1);
+    expect(host.load).toHaveBeenCalledWith("/b");
+  });
+
+  it("does not touch the host until asked", () => {
+    const host = fakeHost(["/a"]);
+    createAddonLoader(host, ["/a"]);
+    expect(host.exists).toHaveBeenCalledTimes(0);
+    expect(host.load).toHaveBeenCalledTimes(0);
+  });
+
+  it("names every candidate when none exists, and retries later", () => {
+    const present: string[] = [];
+    const host = fakeHost(present);
+    const load = createAddonLoader(host, ["/x/one.node", "/y/two.node"]);
+
+    expect(load).toThrow("/x/one.node");
+    expect(load).toThrow("/y/two.node");
+    expect(host.load).toHaveBeenCalledTimes(0);
+
+    present.push("/y/two.node");
+    expect(load()).toBe(addon);
+  });
+});
+
+describe("Graph and Runtime facades", () => {
+  it("expose only their static constructor", () => {
+    expect((Graph as unknown as Record<string, unknown>).nothing).toBeUndefined();
+    expect((Runtime as unknown as Record<string, unknown>).nothing).toBeUndefined();
   });
 });

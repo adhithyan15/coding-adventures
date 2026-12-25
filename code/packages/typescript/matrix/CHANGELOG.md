@@ -4,6 +4,10 @@ All notable changes to the TypeScript matrix package will be documented here.
 
 ## Unreleased
 
+### Changed (test runner)
+
+- Regenerated `package-lock.json` after `matrix-rust-napi` dropped Vitest; no source change.
+
 ### Added
 - Added a `MatrixBackend` contract plus pure-JS `CpuMatrixBackend` with
   `getMatrixBackend`, `setMatrixBackend`, and `resetMatrixBackend`, giving

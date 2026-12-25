@@ -4,7 +4,7 @@ TypeScript wrapper for the [matrix-rust-napi](../../rust/matrix-rust-napi/)
 Node.js N-API addon.  Provides typed re-exports of the addon's
 four entry points — `Graph` class, `Runtime` class, plus the legacy
 `graphRoundTripJson` / `runGraphOnCpu` string-only functions — and
-ships the end-to-end vitest smoke suite that drives the addon
+ships the end-to-end smoke suite that drives the addon
 through real JS (Buffer-based MatMul, Add, error paths).
 
 This is **MX07 Phase 4** in the ARCH02 rollout.
@@ -16,7 +16,7 @@ cd code/packages/typescript/matrix-rust-napi
 npm install
 ```
 
-The wrapper has no runtime dependencies — only typescript + vitest +
+The wrapper has no runtime dependencies — only typescript, test-bootstrap and
 @types/node as devDeps.
 
 To run the tests you need the Rust `.node` artifact built first:
@@ -31,8 +31,8 @@ The wrapper resolves the addon at
 throws a precise error explaining how to build it.
 
 The `BUILD` script in this directory handles both steps for CI:
-it `cd`s into the Rust crate, runs `npm run build` there, then
-runs `npx vitest run --coverage` here.
+it builds the crate with cargo, copies the library to this package's
+root, then runs `npm test`.
 
 ## Usage
 
@@ -92,8 +92,7 @@ The string-only `graphRoundTripJson(json)` rounds the graph through
 ## Testing
 
 ```sh
-npm run test               # 15 vitest tests
-npm run test:coverage      # with c8 line-coverage report
+npm test                   # the suite, with Node's line and branch coverage
 ```
 
 The smoke suite covers:
@@ -106,6 +105,8 @@ The smoke suite covers:
 * **`graphRoundTripJson`**: idempotence + malformed-input rejection.
 * **`runGraphOnCpu` JSON envelope**: hex-encoded Add round-trip +
   schema-missing-graph rejection.
+* **Addon resolution** (`createAddonLoader` against a fake host): candidate
+  order, laziness, memoisation and the "not built" error.
 
 ## License
 
