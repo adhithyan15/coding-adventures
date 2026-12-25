@@ -765,6 +765,27 @@ mod tests {
     }
 
     #[test]
+    fn transport_errors_keep_their_kind() {
+        let cases = [
+            (PlatformError::AddressInUse, ErrorKind::AddrInUse),
+            (PlatformError::AddressNotAvailable, ErrorKind::AddrNotAvailable),
+            (PlatformError::PermissionDenied, ErrorKind::PermissionDenied),
+            (PlatformError::ConnectionRefused, ErrorKind::ConnectionRefused),
+            (PlatformError::ConnectionReset, ErrorKind::ConnectionReset),
+            (PlatformError::BrokenPipe, ErrorKind::BrokenPipe),
+            (PlatformError::TimedOut, ErrorKind::TimedOut),
+            (PlatformError::Interrupted, ErrorKind::Interrupted),
+            (PlatformError::InvalidResource, ErrorKind::InvalidInput),
+            (PlatformError::ResourceClosed, ErrorKind::BrokenPipe),
+            (PlatformError::Unsupported("x"), ErrorKind::Unsupported),
+            (PlatformError::Io("x".into()), ErrorKind::Other),
+        ];
+        for (error, kind) in cases {
+            assert_eq!(into_io_error(error).kind(), kind);
+        }
+    }
+
+    #[test]
     fn delivery_before_the_mailbox_exists_is_dropped_quietly() {
         let outbound = Outbound::default();
         deliver(&outbound, vec![response(1, "x")]);
