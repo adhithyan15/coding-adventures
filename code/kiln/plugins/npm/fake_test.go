@@ -181,6 +181,7 @@ func judge(t *testing.T, host fakeHost, tap, records string, change func(*kp.Tes
 		}
 	}
 	r := kp.TestRunResult{TAP: []byte(tap), LCOV: []byte(records)}
+	compiledEmpty(&a, &r)
 	if change != nil {
 		change(&r)
 	}
@@ -203,4 +204,26 @@ func refused(t *testing.T, v kp.Verdict, code string) {
 		}
 	}
 	t.Fatalf("want %s, got %v", code, v.Failures)
+}
+
+// compiledEmpty gives the range judge something that always satisfies it, for
+// the tests of the other rules: every source compiles to a module with no code,
+// which one process loaded.  rangejudge_test.go plants the range faults.
+func compiledEmpty(a *kp.Action, r *kp.TestRunResult) {
+	r.WorkDir, r.Built = "/work", map[string][]byte{}
+	var scripts []string
+	a.BuiltFiles = nil
+	for _, f := range a.Inputs {
+		if !strings.HasPrefix(f, "src/") || !strings.HasSuffix(f, ".ts") || f == barrel {
+			continue
+		}
+		js, sourceMap := builtPaths("dist-unit", f)
+		a.BuiltFiles = append(a.BuiltFiles, js, sourceMap)
+		text := "export {};\n" + mapDirective + path.Base(sourceMap) + "\n"
+		r.Built[js] = []byte(text)
+		r.Built[sourceMap] = []byte(`{"version":3,"sources":["../../` + f + `"],"mappings":""}`)
+		scripts = append(scripts, `{"url":"file:///work/`+js+`","functions":[{"functionName":"","ranges":[{"startOffset":0,"endOffset":`+
+			strconv.Itoa(len(text))+`,"count":1}]}]}`)
+	}
+	r.Ranges = [][]byte{[]byte(`{"result":[` + strings.Join(scripts, ",") + `]}`)}
 }

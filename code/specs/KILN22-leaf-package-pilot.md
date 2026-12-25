@@ -626,8 +626,9 @@ rewrites a map does not change what is judged.
 **Intervals.** Within one process, ranges nest: a range's count replaces its
 parent's over its own extent. Ranges that overlap without nesting are refused.
 A code unit is **executed** if, in at least one process, the innermost range
-holding it has a non-zero count. A function is **uncalled** if no process gives
-its first range a non-zero count.
+holding it has a non-zero count. Two ranges with the same extent take the
+smaller count. A function is **uncalled** if no process gives its first range a
+non-zero count.
 
 **The source map.** There is no earlier map parser to reuse. What slice 1d
 validates, and what this rests on, is that only the compiler writes maps
@@ -652,8 +653,8 @@ uncovered block unless the `Judge` lexed TypeScript.
 
 **Code with no mapping counts against the file.** Unexecuted generated text
 that no segment covers is never dropped: each white-space separated run of it
-adds one position that is not covered. Comment lines are not code, including
-the inner lines of a block comment that a mapped segment opens.
+that carries code adds one position that is not covered. Comments are not code,
+including the inner lines of a block comment that a mapped segment opens.
 
 **Thresholds, per source file.**
 

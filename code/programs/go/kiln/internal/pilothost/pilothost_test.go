@@ -332,3 +332,57 @@ func TestNothingOutlivesACommand(t *testing.T) {
 		t.Fatal("a process left behind wrote after the command ended")
 	}
 }
+
+// The raw coverage directory is written by the command that ran, so it is read
+// within limits and without following anything.
+func TestReadTmpDir(t *testing.T) {
+	_, made := newDir(t)
+	d := made.(dir)
+	d.limits.TmpFiles, d.limits.TmpBytes = 2, 4
+	put := func(dirName, name, data string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Join(d.Tmp(), dirName), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(d.Tmp(), dirName, name), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := d.ReadTmpDir("absent"); got != nil || err != nil {
+		t.Fatal(got, err)
+	}
+	put("ok", "b.json", "22")
+	put("ok", "a.json", "1")
+	if got, err := d.ReadTmpDir("ok"); err != nil || len(got) != 2 || string(got[0]) != "1" || string(got[1]) != "22" {
+		t.Fatal(got, err)
+	}
+	put("many", "a.json", "")
+	put("many", "b.json", "")
+	put("many", "c.json", "")
+	put("big", "a.json", "123")
+	put("big", "b.json", "45")
+	put("other", "a.txt", "1")
+	put("sub/deeper.json", "x.json", "1")
+	put("file", "x.json", "1")
+	for _, name := range []string{"many", "big", "other", "sub", "file/x.json"} {
+		if got, err := d.ReadTmpDir(name); err == nil {
+			t.Error(name, got)
+		}
+	}
+	if runtime.GOOS != "windows" {
+		if err := os.Symlink(filepath.Join(d.Tmp(), "ok"), filepath.Join(d.Tmp(), "linked")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(d.Tmp(), "links"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(d.Tmp(), "ok", "a.json"), filepath.Join(d.Tmp(), "links", "a.json")); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"linked", "links"} {
+			if got, err := d.ReadTmpDir(name); err == nil {
+				t.Error(name, got)
+			}
+		}
+	}
+}

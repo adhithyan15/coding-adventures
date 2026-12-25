@@ -1,0 +1,237 @@
+package npm
+
+// The range judge's planted controls (KILN22 section 4.5).  Each case under
+// testdata/range was compiled by the real compiler and run by the real runtime
+// (generate.sh there), so the maps, ranges and lcov records are theirs.  Every
+// fault is paired with its negative control: what the line and branch floors
+// say of the same run.
+
+import (
+	"os"
+	"strings"
+	"testing"
+
+	kp "github.com/adhithyan15/coding-adventures/code/packages/go/kiln-plugin"
+)
+
+// planted is one fixture put in the place of src/lz77.ts.
+type planted struct {
+	host   fakeHost
+	action kp.Action
+	result kp.TestRunResult
+}
+
+func fixture(t *testing.T, name string) planted {
+	t.Helper()
+	read := func(file string) []byte {
+		data, err := os.ReadFile("testdata/range/" + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	p := planted{host: newHost(), action: unit(t)}
+	p.host.files["src/lz77.ts"] = string(read(name + ".ts"))
+	p.result = kp.TestRunResult{
+		TAP:     []byte(tapOf(good())),
+		LCOV:    read(name + "/lcov.info"),
+		Ranges:  [][]byte{read(name + "/v8.json")},
+		WorkDir: "/work",
+		Built: map[string][]byte{
+			"dist-unit/src/lz77.js":     read(name + "/lz77.js"),
+			"dist-unit/src/lz77.js.map": read(name + "/lz77.js.map"),
+		},
+	}
+	return p
+}
+
+func (p planted) judge(t *testing.T) kp.Verdict {
+	t.Helper()
+	v, err := New().Judge(p.action, p.result, p.host, p.host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+// lcovOnly is the judge as it was: the same records under judgeCoverage alone.
+func (p planted) lcovOnly() kp.Verdict {
+	v := kp.Verdict{Passed: true}
+	judgeCoverage(&v, p.result, p.action.Inputs)
+	return v
+}
+
+// floors is what the runtime's own 95/95 line and branch thresholds see.
+func (p planted) floors(t *testing.T) (line, branch bool) {
+	t.Helper()
+	records, err := parseRecords(string(p.result.LCOV))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := records["src/lz77.ts"]
+	return enough(r.linesHit, r.linesFound), enough(r.branchesHit, r.branchesFound)
+}
+
+func codes(v kp.Verdict) string {
+	var out []string
+	for _, f := range v.Failures {
+		out = append(out, f.Code)
+	}
+	return strings.Join(out, " ")
+}
+
+func TestExpandAsksForRanges(t *testing.T) {
+	a := unit(t)
+	if a.RangeDir != rangeDir || len(a.LastEnv) != 1 || a.LastEnv[0] != (kp.Env{Name: "NODE_V8_COVERAGE", Value: "{tmp}/v8-coverage"}) {
+		t.Fatal(a.LastEnv, a.RangeDir)
+	}
+	if strings.Join(a.BuiltFiles, " ") != "dist-unit/src/lz77.js dist-unit/src/lz77.js.map" {
+		t.Fatal(a.BuiltFiles)
+	}
+}
+
+func TestRangeJudgePassesWhatRan(t *testing.T) {
+	v := fixture(t, "all-run").judge(t)
+	if !v.Passed || v.Coverage[0].Range != 10000 {
+		t.Fatalf("%+v", v)
+	}
+}
+
+// A block that never runs, on one line of a called function: every line runs
+// and one branch of 28 is missed.
+func TestUntakenBlockOnOneLine(t *testing.T) {
+	p := fixture(t, "one-line-block")
+	if line, branch := p.floors(t); !line || !branch {
+		t.Fatal("the floors refuse the plant, so it proves nothing")
+	}
+	if v := p.lcovOnly(); !v.Passed {
+		t.Fatal("the lcov judge refuses the plant: " + codes(v))
+	}
+	v := p.judge(t)
+	if v.Passed || codes(v) != "range-coverage" {
+		t.Fatal(v.Passed, codes(v))
+	}
+	// The same code over many lines measures the same: layout does not count.
+	wide := fixture(t, "many-line-block")
+	w := wide.judge(t)
+	if w.Coverage[0].Range != v.Coverage[0].Range || v.Coverage[0].Range >= 9500 {
+		t.Fatal(v.Coverage[0].Range, w.Coverage[0].Range)
+	}
+	if line, _ := wide.floors(t); line {
+		t.Fatal("spread over lines, the line floor should see it")
+	}
+}
+
+// An uncalled function on one line, small enough for the share rule.  The line
+// and branch floors pass it; the lcov judge has refused it since slice 1d's
+// function rule, and the range judge refuses it from the ranges as well.
+func TestUncalledFunctionOnOneLine(t *testing.T) {
+	p := fixture(t, "one-line-uncalled")
+	if line, branch := p.floors(t); !line || !branch {
+		t.Fatal("the floors refuse the plant, so it proves nothing")
+	}
+	v := p.judge(t)
+	if v.Coverage[0].Range < 9500 || codes(v) != "function-coverage range-uncalled-function" {
+		t.Fatal(v.Coverage[0].Range, codes(v))
+	}
+	if !strings.Contains(v.Failures[1].Detail, "never at src/lz77.ts:") {
+		t.Fatal(v.Failures[1].Detail)
+	}
+	// Records that claim the function ran do not sway the ranges.
+	p.result.LCOV = []byte(strings.NewReplacer("FNDA:0,never", "FNDA:1,never", "FNH:1", "FNH:2").Replace(string(p.result.LCOV)))
+	if v := p.lcovOnly(); !v.Passed {
+		t.Fatal("the lcov judge refuses forged records: " + codes(v))
+	}
+	if v := p.judge(t); codes(v) != "range-uncalled-function" {
+		t.Fatal(codes(v))
+	}
+}
+
+// Every input the range judge needs, missing or wrong, is a failure.
+func TestRangeJudgeFailsClosed(t *testing.T) {
+	const js, sourceMap = "dist-unit/src/lz77.js", "dist-unit/src/lz77.js.map"
+	edit := func(name, old, new string) func(p *planted) {
+		return func(p *planted) {
+			text := string(p.result.Built[name])
+			if !strings.Contains(text, old) {
+				panic("cannot plant " + old)
+			}
+			p.result.Built[name] = []byte(strings.Replace(text, old, new, 1))
+		}
+	}
+	ranges := func(files ...string) func(p *planted) {
+		return func(p *planted) {
+			p.result.Ranges = nil
+			for _, f := range files {
+				p.result.Ranges = append(p.result.Ranges, []byte(f))
+			}
+		}
+	}
+	entry := func(functions string) func(p *planted) {
+		return ranges(`{"result":[{"url":"file:///work/` + js + `","functions":[` + functions + `]}]}`)
+	}
+	for name, c := range map[string]struct {
+		code, detail string
+		plant        func(p *planted)
+	}{
+		"no raw coverage":  {"range-unreadable", "no raw coverage", ranges()},
+		"not JSON":         {"range-unreadable", "not JSON", ranges("x")},
+		"no result":        {"range-unreadable", "no result list", ranges("{}")},
+		"too many files":   {"range-unreadable", "more than 256", ranges(make([]string, maxRangeFiles+1)...)},
+		"too many bytes":   {"range-unreadable", "larger than", ranges(strings.Repeat(" ", maxRangeBytes+1))},
+		"another script":   {"range-not-measured", "no process", ranges(`{"result":[{"url":"file:///work/x/` + js + `","functions":[]}]}`)},
+		"a copy by suffix": {"range-not-measured", "no process", func(p *planted) { p.result.WorkDir = "/other" }},
+		"a query": {"range-not-measured", "no process",
+			ranges(`{"result":[{"url":"file:///work/` + js + `?x","functions":[]}]}`)},
+		"no functions":     {"range-unreadable", "whole script", entry("")},
+		"a function alone": {"range-unreadable", "no range", entry(`{"ranges":[]}`)},
+		"a short script":   {"range-unreadable", "whole script", entry(`{"ranges":[{"startOffset":0,"endOffset":9,"count":1}]}`)},
+		"past the end":     {"range-unreadable", "does not fit", entry(`{"ranges":[{"startOffset":0,"endOffset":999999,"count":1}]}`)},
+		"negative":         {"range-unreadable", "does not fit", entry(`{"ranges":[{"startOffset":-1,"endOffset":9,"count":1}]}`)},
+		"not built":        {"range-unreadable", "was not built", func(p *planted) { delete(p.result.Built, js) }},
+		"no map":           {"range-unreadable", "was not built", func(p *planted) { delete(p.result.Built, sourceMap) }},
+		"no built file":    {"range-unreadable", "no built file", func(p *planted) { p.action.BuiltFiles = nil }},
+		"no work dir":      {"range-unreadable", "no built file", func(p *planted) { p.result.WorkDir = "" }},
+		"a huge script": {"range-unreadable", "larger than", func(p *planted) {
+			p.result.Built[js] = []byte(strings.Repeat(" ", maxBuiltBytes+1))
+		}},
+		"a split line":      {"range-unreadable", "source-text-encoding", edit(js, "export", "\u2028export")},
+		"another map named": {"range-unreadable", "naming its own map", edit(js, "lz77.js.map", "x.js.map")},
+		"version 2":         {"range-unreadable", "version 3", edit(sourceMap, `"version":3`, `"version":2`)},
+		"sections":          {"range-unreadable", "sections", edit(sourceMap, `"version":3`, `"version":3,"sections":[]`)},
+		"a key twice":       {"range-unreadable", "appears twice", edit(sourceMap, `"version":3`, `"version":3,"version":3`)},
+		"a bad root":        {"range-unreadable", "sourceRoot", edit(sourceMap, `"sourceRoot":""`, `"sourceRoot":1`)},
+		"another source":    {"range-unreadable", "not a map of", edit(sourceMap, `../../src/lz77.ts`, `../../src/index.ts`)},
+		"two sources":       {"range-unreadable", "exactly one source", edit(sourceMap, `"../../src/lz77.ts"`, `"../../src/lz77.ts","x"`)},
+		"no mappings":       {"range-unreadable", "no mappings", edit(sourceMap, `"mappings"`, `"m"`)},
+		"a bad digit":       {"range-unreadable", "malformed number", edit(sourceMap, `"mappings":"`, `"mappings":"!`)},
+		"a short segment":   {"range-unreadable", "wrong size", edit(sourceMap, `"mappings":"`, `"mappings":"AA,`)},
+		"a second source":   {"range-unreadable", "outside its files", edit(sourceMap, `"mappings":"`, `"mappings":"ACAA,`)},
+		"a far line":        {"range-unreadable", "outside src/lz77.ts", edit(sourceMap, `"mappings":"`, `"mappings":"AAggCA;`)},
+		"a far column":      {"range-unreadable", "column outside", edit(sourceMap, `"mappings":"`, `"mappings":"ggCAAA,`)},
+		"too many lines":    {"range-unreadable", "more lines", edit(sourceMap, `"mappings":"`, `"mappings":"`+strings.Repeat(";", 500))},
+		"too many segments": {"range-unreadable", "segments", edit(sourceMap, `"mappings":"`, `"mappings":"`+strings.Repeat(",", maxSegments))},
+		"an empty map": {"range-coverage", "", func(p *planted) {
+			p.result.Built[sourceMap] = []byte(`{"version":3,"sources":["../../src/lz77.ts"],"mappings":""}`)
+			noneRan(p)
+		}},
+	} {
+		p := fixture(t, "all-run")
+		c.plant(&p)
+		v := p.judge(t)
+		found := false
+		for _, f := range v.Failures {
+			found = found || f.Code == c.code && strings.Contains(f.Detail, c.detail)
+		}
+		if v.Passed || !found {
+			t.Error(name, v.Failures)
+		}
+	}
+}
+
+// noneRan says the module was loaded and nothing inside it ran.
+func noneRan(p *planted) {
+	n := len(p.result.Built["dist-unit/src/lz77.js"])
+	p.result.Ranges = [][]byte{[]byte(`{"result":[{"url":"file:///work/dist-unit/src/lz77.js","functions":[{"ranges":[{"startOffset":0,"endOffset":` +
+		itoa(n) + `,"count":0}]}]}]}`)}
+}

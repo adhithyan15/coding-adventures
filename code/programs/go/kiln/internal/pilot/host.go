@@ -65,6 +65,10 @@ type Dir interface {
 	Write(rel string, data []byte, executable bool) error
 	// ReadTmp returns a regular file in Tmp, or nil if there is none.
 	ReadTmp(name string) ([]byte, error)
+	// ReadTmpDir returns the files of a directory in Tmp, in name order,
+	// within fixed limits on their number and size; none if it is not there.
+	// Anything in it that is not a regular .json file is an error.
+	ReadTmpDir(name string) ([][]byte, error)
 	Read(rel string) ([]byte, error)
 	Link(rel, target string) error
 	// MkdirAll makes an empty directory, so a command can start there.
