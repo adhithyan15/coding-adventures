@@ -148,6 +148,9 @@ pub enum VerifyError {
     FallsOffEnd { at: Location },                            // V23
     BadTypeHint { at: Option<Location>, hint: Name },        // V24
     LimitExceeded { at: Option<Location>, limit: LimitId, got: u64, max: u64 }, // V25
+    BadArrayHint { at: Location, hint: Name },               // V26
+    BadTypeTarget { at: Location, target: Name },            // V27
+    BadConstLiteral { at: Location, hint: Name },            // V28
 }
 
 impl VerifyError {
@@ -262,14 +265,15 @@ The registry rows #22812 adds or completes. Operand kinds:
 | `store_reg` `store_mem` | `v, v` | no | yes | yes |
 | `global_load` | `name` | yes | yes | yes |
 | `global_store` | `name, v` | no | yes | yes |
-| `alloc_bytes` | `v*` (0 or 1) | yes | **no** | yes (a stub that returns 0) |
+| `alloc_bytes` | `v` | yes | **no** | yes (a stub that returns 0) |
 | `load_byte` | `v, v` | yes | **no** | yes |
 | `store_byte` | `v, v, v` | no | **no** | yes |
 | `alloc_array` | `v` | yes | yes | yes |
 | `array_len` | `v` | yes | yes | yes |
 | `array_get` | `v, v` | yes | yes | yes |
 | `array_set` | `v, v, v` | no | yes | yes |
-| `alloc` `gc_alloc` | `v*` (0 to 2) | yes | `alloc` only | yes |
+| `alloc` | `v` (0 operands is a deprecated form, LANG83 A2) | yes | yes | yes |
+| `gc_alloc` | `v*` (0 to 2) | yes | **no** | yes |
 | `field_load` `gc_field_load` | `v, v` | yes | `field_load` only | yes |
 | `field_store` `gc_field_store` | `v, v, v` | no | `field_store` only | yes |
 | `is_null` `box` `unbox` | `v` | yes | yes | yes |
@@ -431,6 +435,14 @@ T := "u4" | "u8" | "u16" | "u32" | "u64" | "i8" | "i16" | "i32" | "i64"
 - `polymorphic` is a profiler value for `observed_type`. It is not a valid `type_hint`.
 - `void` is not valid on an instruction that has a `dest`.
 
+**Rules from [LANG83](LANG83-iir-standard-operation-registry.md) amendment A2.**
+
+| ID | Rule |
+|---|---|
+| V26 | The `type_hint` of `alloc_array` is `array<T>`. |
+| V27 | The target `T` of `cast` and `type_assert` is `srcs[1]` (`Operand::Str`) when present, else the `type_hint`. When both are present they are equal. `T` is in A2's list for that op. |
+| V28 | A `const` with a narrow hint (`u4 u8 u16 u32 i8 i16 i32`) has a literal inside that type's range. A `const` with a `ref<…>` hint has no integer literal other than `0`, which means `Null`. |
+
 **Disagreement.** `CONCRETE_TYPES` (`opcodes.rs:93-98`) omits `u4`, which `vm-core` masks
 (`dispatch.rs:213`) and Nib front ends use. The corpus run of
 #22813 may find more hints. Each one is either added here by a spec change or
@@ -468,8 +480,8 @@ There are two stages.
 
 | Stage | Where | Checks |
 |---|---|---|
-| `Portable` | at front-end exit, on what the front end actually emits, and on the output of every pass | V01 to V25 against the registry; `lowered_only` ops and hints are refused (§2.4, §2.9) |
-| `Lowered(column)` | after that column's lowering, before anything consumes the column IIR | V01 to V25 with `lowered_only` forms allowed, plus the column's op-support, feature, type and limit tables |
+| `Portable` | at front-end exit, on what the front end actually emits, and on the output of every pass | V01 to V28 against the registry; `lowered_only` ops and hints are refused (§2.4, §2.9) |
+| `Lowered(column)` | after that column's lowering, before anything consumes the column IIR | V01 to V28 with `lowered_only` forms allowed, plus the column's op-support, feature, type and limit tables |
 
 A consumer MUST verify before its first effect: before running, compiling, emitting or writing
 anything. This is enforced by type, not by call-site obligations. `VerifiedModule` is a typestate
@@ -714,14 +726,14 @@ text; this section restates it.
   until an unsigned family exists. No front end emits `"u64"`.
 - **`div` and `mod`.** `div`: a zero divisor raises `Trap.DivZero`; `MIN / -1`, or any quotient
   outside `T`, raises `Trap.Overflow`. `mod`: zero raises `Trap.DivZero`; `MIN mod -1` is 0. This
-  matches `i64_div_floor` and `i64_mod_floor`.
+  matches `i64_div_floor` and `i64_mod_floor`. A `mod` result outside `T` raises `Trap.Overflow` (LANG83 A2).
 - **Shifts.** `shl`: an amount outside `0..=N-1` raises `Trap.Overflow`, and so does a result
-  outside `T`. `shr`: the same amount rule; it is an arithmetic shift of the 64-bit value. For
-  unsigned narrow types this equals a logical shift **only if the operand is in `T`'s range**. That is the narrow-range invariant, which LANG83
-  A2 (#22861) will define: producing ops trap or wrap, and values entering a function (parameters,
-  loads, call results, `io_in`) are range-checked. `verify` cannot prove it. Until A2 merges, an
-  out-of-range operand to any narrow-hinted op is
-  `SemError::Undefined { case: NarrowOperandOutOfRange }` in the oracle.
+  outside `T`. `shr`: the same amount rule; it is an arithmetic shift of the exact value, and a
+  result outside `T` raises `Trap.Overflow`.
+- **Narrow ranges.** LANG83 A2 is the normative text for the narrow-range invariant: every narrow
+  definition is in range (checked, trapping or reducing as the op says), and every op reads its
+  operands as their exact values. So no operand is undefined, whatever the hint. `verify` proves only
+  the `const` case (V28).
 - **Wrap ops.** `add_wrap` would be an illegal name: LANG83's naming rule and `DISPATCH_PREFIXES`
   (`op_registry.rs:540`) would make native back ends read it as `add` with type suffix `wrap`. Each
   `int_*_wrap` op reduces its result modulo 2^N, zero-extending unsigned results and sign-extending
@@ -744,8 +756,7 @@ text; this section restates it.
 | shifts | one unsigned compare, `amt >u N-1` |
 
 **The oracle** computes in `i128` and range-checks against `T`, a different method from every back
-end. `SemError::Undefined` applies to these cases only as stated under
-Shifts.
+end. No case here is `SemError::Undefined`.
 
 **No configuration-dependent masking.** `VMCore::u8_wrap` and `with_u8_wrap` ("Tetrad mode",
 `vm-core/src/core.rs:94`, `:361`) are removed. A module's meaning must not depend on VM
@@ -760,7 +771,7 @@ amounts to 0..63 (`handle_shl`, `handle_shr`) and wraps `MIN / -1` in `div`.
 ### 3.6 Traps
 
 The oracle raises exactly the closed table of LANG83: `Trap.Bounds`, `Trap.Null`, `Trap.DivZero`,
-`Trap.ConvRange`, `Trap.Overflow`, `Trap.User`, `Trap.Unbound`. Output written before a trap is part
+`Trap.ConvRange`, `Trap.Overflow`, `Trap.User`, `Trap.Unbound`, `Trap.Type` (LANG83 A2). Output written before a trap is part
 of the outcome.
 
 **Disagreement.** LANG83 and `opcodes::trap_kinds` say `unbox` traps `Trap.Null`. `vm-core` maps
@@ -800,21 +811,22 @@ Each op the oracle runs names the text it is written from. An op with **no norma
 |---|---|---|
 | `const`, `add sub mul div mod neg` | LANG01 "Arithmetic"; LANG83 A1 | defined |
 | `and or xor not` | LANG01 "Bitwise"; `LANG-FULL-IMPLEMENTATION.md` E2 for narrow widths | defined |
-| `shl shr`, `int_*_wrap`, `i64_*_overflows` | LANG01 "Bitwise"; LANG83 A1 | defined |
+| `shl shr`, `int_*_wrap`, `i64_*_overflows` | LANG01 "Bitwise"; LANG83 A1, A2 (narrow ranges) | defined |
 | `cmp_*` | LANG01 "Comparison"; LANG83 "Families" | defined |
 | `jmp jmp_if_* label ret ret_void call` | LANG01 "Control flow", "Function calls"; V15 to V23 | defined |
 | other registry ops (`i64_*`, `f64_*`, conversions, `str_*`, `print_str`, `trap`, `dyn_*`) and registry builtins | LANG83 | defined |
 | `alloc_closure` `call_closure` | `LANG34-closures.md` | defined; **required before the lift** |
-| cells: `alloc` `field_load` `field_store` `is_null` | none | `Unsupported`; **a spec PR is required before the lift** |
-| `mov` | none | `Unsupported` |
-| `load_mem` `store_mem`, `io_in` `io_out`, `cast`, `type_assert` | LANG01 lists the operand shape only | `Unsupported` |
+| cells: `alloc` `field_load` `field_store` `is_null` | LANG83 A2 "Cells" | defined; **required before the lift** |
+| `mov` | LANG83 A2 "`mov`" | defined |
+| `load_mem` `store_mem`, `io_in` `io_out`, `cast`, `type_assert` | LANG83 A2 "Byte memory", "Ports", "`cast`", "`type_assert`" | defined |
 | lowered-only forms (§2.4): `gc_*`, `safepoint`, `box`, `unbox`, `load_reg` `store_reg` | not portable IIR | never reach the oracle |
-| `alloc_bytes` `load_byte` `store_byte` (`vm-core`'s `alloc_bytes` is a stub that returns 0) | none | `Unsupported` |
-| `alloc_array` `array_*` | `lang-full-e5-arrays.md`, to be cited in a spec PR | `Unsupported` until then |
-| `global_load` `global_store` | `lang-full-e6-globals.md`, to be cited in a spec PR | `Unsupported` until then |
+| `alloc_bytes` `load_byte` `store_byte` | LANG83 A2 "Byte memory" | defined |
+| `alloc_array` `array_*` | LANG83 A2 "Arrays" | defined |
+| `global_load` `global_store` | LANG83 A2 "Globals" | defined |
 
-The `Unsupported` rows are gaps the harness reports. #22861 (LANG83 A2) closes them, and is a lift
-condition (§9).
+An op with no row here is `Unsupported`, a gap the harness reports. LANG83 A2 (#22861) is the source
+for the data ops above, and is a lift condition (§9). Where `vm-core` differs from A2 is tracked in
+#22978.
 
 ## 4. Conformance ledger
 
