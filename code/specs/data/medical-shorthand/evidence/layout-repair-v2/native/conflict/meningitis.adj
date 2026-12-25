@@ -1,0 +1,28 @@
+import "cas/objects/b587cfc1579500f5c4393b0d86d1588e3c7adc963d4d97287827c0e6ee5319a0"
+% Medical language-to-ADJ v2; model interpretations are inferred, not clinical truth.
+relate finding(patient, mycin_observation, obs_csf_gram_stain_positive, affirmed, certain, current)
+    quote "CSF GS pos" at 0 snapshot "a43f355ed94152c93756a40775fc05b325b2478af711f93136f9eccf0f7448fb" source "local medical note" trust inferred
+relate finding(patient, mycin_observation, obs_csf_gram_stain_negative, affirmed, certain, current)
+    quote "CSF GS neg" at 12 snapshot "a43f355ed94152c93756a40775fc05b325b2478af711f93136f9eccf0f7448fb" source "local medical note" trust inferred
+rule { head: needs_clarification($S, $P, $V, $Pol, $T)
+    when: finding($S, $P, $V, $Pol, possible, $T)
+    quote "A possible finding requires clarification about its subject, predicate, value, polarity and time." at 0 snapshot "245eee4e4963441696830fc462877533c60a295c1adc2724d93e4062dbaedcc9" source "demonstration workflow policy v1" trust authoritative
+}
+rule { head: open_question($S, $P, $V, $T)
+    when: asked($S, $P, $V, $T), needs_clarification($S, $P, $V, $Pol, $T)
+    quote "A question about a finding requiring clarification in the same scope remains open." at 98 snapshot "245eee4e4963441696830fc462877533c60a295c1adc2724d93e4062dbaedcc9" source "demonstration workflow policy v1" trust authoritative
+}
+rule { head: open_question($S, $P, $V, unspecified)
+    when: asked($S, $P, $V, unspecified), needs_clarification($S, $P, $V, $Pol, $T)
+    quote "A question without an explicit time can request clarification about any time." at 181 snapshot "245eee4e4963441696830fc462877533c60a295c1adc2724d93e4062dbaedcc9" source "demonstration workflow policy v1" trust authoritative
+}
+rule { head: needs_review($Fragment)
+    when: uninterpreted($Fragment)
+    quote "Uninterpreted source text requires review." at 259 snapshot "245eee4e4963441696830fc462877533c60a295c1adc2724d93e4062dbaedcc9" source "demonstration workflow policy v1" trust authoritative
+}
+? finding($Subject, $Predicate, $Value, $Polarity, $Certainty, $Time)
+? asked($Subject, $Predicate, $Value, $Time)
+? uninterpreted($Fragment)
+? needs_clarification($Subject, $Predicate, $Value, $Polarity, $Time)
+? open_question($Subject, $Predicate, $Value, $Time)
+? needs_review($Fragment)

@@ -1,0 +1,1 @@
+{"discards":[],"items":[{"certainty":"certain","kind":"fact","occurrence":0,"polarity":"denied","predicate":"mycin_observation","quote":"absent","subject":"patient","time":"current","value":"obs_healthcare_associated_present"}]}

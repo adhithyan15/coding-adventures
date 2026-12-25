@@ -1,0 +1,23 @@
+{
+  "task": "threshold",
+  "attempt": 2,
+  "supervisor_pid": 111717,
+  "started_at_utc": "2026-12-22T02:52:27.911983+00:00",
+  "command": [
+    "/workspace/medical-extractor-design/.tools/pointer-venv/bin/python",
+    "-u",
+    "/workspace/medical-extractor-design/audit-layout-thresholds-v2.py"
+  ],
+  "shell": "umask 077\nset -o noclobber\n{ time /workspace/medical-extractor-design/.tools/pointer-venv/bin/python -u /workspace/medical-extractor-design/audit-layout-thresholds-v2.py > /workspace/medical-extractor-design/layout-repair-threshold-diagnostic-v2.log 2>&1; } 2> /workspace/medical-extractor-design/layout-repair-threshold-diagnostic-v2.resources\nlayout_worker_exit=$?\nprintf \"%s\\n\" \"$layout_worker_exit\" > /workspace/medical-extractor-design/layout-worker-threshold-v2-attempt2.exit\nexit \"$layout_worker_exit\"\n",
+  "log": "/workspace/medical-extractor-design/layout-repair-threshold-diagnostic-v2.log",
+  "resources": "/workspace/medical-extractor-design/layout-repair-threshold-diagnostic-v2.resources",
+  "exit_status_file": "/workspace/medical-extractor-design/layout-worker-threshold-v2-attempt2.exit",
+  "launcher_sha256": "b21a343a8e50bf130cf570f927624e5347a3a4eaa161db081916e31cf6c2d7c9",
+  "numeric_environment": {
+    "JAX_PLATFORMS": null,
+    "OPENBLAS_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": null,
+    "XLA_FLAGS": null
+  },
+  "clinical_validation": false
+}

@@ -1,0 +1,26 @@
+Inference for viral_meningitis:
+  prior on viral_meningitis = logit 3.2591354991539 [source "Unconfirmed archived MYCIN lib/viral-arm.adj" trust inferred quote "prior 0.963 for viral_meningitis" @1035]
+Inference for bacterial_meningitis:
+  prior on bacterial_meningitis = logit -3.259135499153901 [source "Unconfirmed archived MYCIN lib/bacterial-arm.adj" trust inferred quote "prior 0.037 for bacterial_meningitis" @1629]
+
+Decision:
+  viral_meningitis — posterior 0.9630000000000001 (logit 3.2591354991539)
+    warning: no contributions active for viral_meningitis (posterior equals the prior)
+  bacterial_meningitis — posterior 0.037000000000000005 (logit -3.259135499153901)
+    warning: no contributions active for bacterial_meningitis (posterior equals the prior)
+  => viral_meningitis (determinate; posterior 0.9630000000000001, margin 0.926; trust inferred)
+
+Argument for finding(Subject, Predicate, Value, Polarity, Certainty, Time):
+  premise finding(mother, mycin_observation, obs_fever_present, affirmed, certain, historical)  [source "local medical note" trust inferred quote "Chart of mom: fever; timing: prior" @0]
+  premise finding(patient, mycin_observation, obs_csf_gram_stain_negative, affirmed, certain, current)  [source "local medical note" trust inferred quote "patient | time=now | CSF GS neg" @37]
+Argument for asked(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for uninterpreted(Fragment):
+  premise uninterpreted(fragment_0)  [source "uninterpreted medical input" trust inferred quote " | " @34]
+Argument for needs_clarification(Subject, Predicate, Value, Polarity, Time):
+  abstained: no grounded chain derives this
+Argument for open_question(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for needs_review(Fragment):
+  needs_review(fragment_0)  <= inference [source "demonstration workflow policy v1" trust authoritative quote "Uninterpreted source text requires review." @259]
+    premise uninterpreted(fragment_0)  [source "uninterpreted medical input" trust inferred quote " | " @34]

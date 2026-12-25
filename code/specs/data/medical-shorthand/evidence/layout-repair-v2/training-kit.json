@@ -1,0 +1,19 @@
+{
+  "path": "/workspace/medical-extractor-design/layout-repair-cpu-training-kit-v2.zip",
+  "sha256": "10213131557576b4ab09b437745b3d619bc91e6df3eef142962c4fe260d1e395",
+  "bytes": 186911054,
+  "members": 1961,
+  "producer_sha256": "acd23801d7ee605b37f1870e85a7a36dc030da71363fc09839f705ceda21b9b7",
+  "producer_completion": [
+    {
+      "task": "finish",
+      "receipt": "layout-worker-finish-v2-attempt1.json",
+      "receipt_sha256": "86ce3af664f4c541cfc7ba358984ebd753893cfcc933e054330c1568aa3fba25",
+      "exit_status_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "supervisor_pid": 114132,
+      "launcher_sha256": "79e2622c8cb5e13df0cd2bb47a1767211af2312a3f0fd5352be394a87f49f934",
+      "waiter_sha256": "76460552ee335de8c9d93c3c562123566116e75fc22c352c3dbdbc1877a8f575"
+    }
+  ],
+  "clinical_validation": false
+}

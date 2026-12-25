@@ -10,6 +10,12 @@ reader to existing meningitis and bloodstream-infection rulebooks, grouped CPU
 follow-up questions, candidate coverage constraints and immutable offline replay.
 It is an unconfirmed research workflow; its clinical rules need review.
 
+Numerical reader/training dependencies stay in an explicitly selected local
+research environment. Standard CI installs no numerical Python packages and
+checks stdlib contracts plus native fixture replay. The complete numerical
+suite remains available as [local qualification](LOCAL_QUALIFICATION.md);
+passing the standard subset does not qualify model inference or training.
+
 The [source-informed synthetic pipeline](source_synth/README.md) adds licensed
 context/format sources, million-note compressed shards and CPU adaptation with
 bounded disk-backed batches. Its intended labels remain assistant-authored and
@@ -23,6 +29,15 @@ optimizer continuation and separate fresh/exposed-test comparisons. The
 37,500 CPU updates, full coverage, fresh synthetic gains and substantial
 remaining layout regressions; its [review guide](evidence/full-million-curriculum-v1/REVIEW_GUIDE.md)
 explains the extraction, rulebook and replay boundaries.
+
+The [layout-repair follow-up](layout_repair/README.md) targets the measured
+metadata segmentation and scope/time weaknesses while preserving v1 evidence.
+It adds independently checked synthetic clauses, exact target TRAIN rehearsal,
+fresh stratified holdouts and explicitly exposed old regression endpoints.
+Its [completed v2 evidence](evidence/layout-repair-v2/README.md) records 43,750
+CPU updates, 200,000 new repair notes, complete 1.3-million-example coverage,
+matched-threshold layout repair, fresh synthetic results and raw-reader
+regressions alongside actual offline inference and zero-model replay.
 
 The first case preserves a complaint, explicit denial, possible condition,
 question and family history. CPU rules derive clarification needs and leave a

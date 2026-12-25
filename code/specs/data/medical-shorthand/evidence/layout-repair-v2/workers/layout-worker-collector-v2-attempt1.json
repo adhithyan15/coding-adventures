@@ -1,0 +1,29 @@
+{
+  "task": "collector",
+  "attempt": 1,
+  "supervisor_pid": 114141,
+  "started_at_utc": "2026-12-22T03:28:12.683931+00:00",
+  "command": [
+    "/workspace/medical-extractor-design/.tools/pointer-venv/bin/python",
+    "-u",
+    "/workspace/medical-extractor-design/collect-layout-repair-evidence-v2.py",
+    "--after-receipt",
+    "/workspace/medical-extractor-design/layout-worker-finish-v2-attempt1.json",
+    "--after-receipt",
+    "/workspace/medical-extractor-design/layout-worker-package-v2-attempt1.json",
+    "--after-receipt",
+    "/workspace/medical-extractor-design/layout-worker-benchmark-v2-attempt1.json"
+  ],
+  "shell": "umask 077\nset -o noclobber\n{ time /workspace/medical-extractor-design/.tools/pointer-venv/bin/python -u /workspace/medical-extractor-design/collect-layout-repair-evidence-v2.py --after-receipt /workspace/medical-extractor-design/layout-worker-finish-v2-attempt1.json --after-receipt /workspace/medical-extractor-design/layout-worker-package-v2-attempt1.json --after-receipt /workspace/medical-extractor-design/layout-worker-benchmark-v2-attempt1.json > /workspace/medical-extractor-design/layout-repair-evidence-collection-v2.log 2>&1; } 2> /workspace/medical-extractor-design/layout-repair-evidence-collection-v2.resources\nlayout_worker_exit=$?\nprintf \"%s\\n\" \"$layout_worker_exit\" > /workspace/medical-extractor-design/layout-worker-collector-v2-attempt1.exit\nexit \"$layout_worker_exit\"\n",
+  "log": "/workspace/medical-extractor-design/layout-repair-evidence-collection-v2.log",
+  "resources": "/workspace/medical-extractor-design/layout-repair-evidence-collection-v2.resources",
+  "exit_status_file": "/workspace/medical-extractor-design/layout-worker-collector-v2-attempt1.exit",
+  "launcher_sha256": "79e2622c8cb5e13df0cd2bb47a1767211af2312a3f0fd5352be394a87f49f934",
+  "numeric_environment": {
+    "JAX_PLATFORMS": null,
+    "OPENBLAS_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": null,
+    "XLA_FLAGS": null
+  },
+  "clinical_validation": false
+}

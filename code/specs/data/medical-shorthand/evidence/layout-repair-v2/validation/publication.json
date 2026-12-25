@@ -1,0 +1,32 @@
+{
+  "captured": {
+    "COLLECTION.json": {
+      "identity": {
+        "bytes": 358804,
+        "sha256": "8313c73aa4d643489911577f39f437a84f038d4cf964d1fc42608c24889320df"
+      },
+      "verified_files": 1804
+    },
+    "SUPPLEMENT.json": {
+      "identity": {
+        "bytes": 22842,
+        "sha256": "8ec750c6fbfa8600a242804e4e4f9a5f06fafb81e08610e497fa362da01faa3b"
+      },
+      "verified_files": 124
+    }
+  },
+  "clinical_validation": false,
+  "kit_members_verified": 1960,
+  "kit_sha256": "10213131557576b4ab09b437745b3d619bc91e6df3eef142962c4fe260d1e395",
+  "model_calls": 0,
+  "native_case_directories": 12,
+  "producer": {
+    "bytes": 5415,
+    "sha256": "2338d95ef56148994a63df65c3a96ca98b6d9fe2709561091e986b5ec4ca1449"
+  },
+  "successful_pipeline_workers": 7,
+  "training_report": {
+    "bytes": 26967,
+    "sha256": "22506ec5df6f16f3804844fa01d1eb1ca9feed67615a31678b5c9933e93f2518"
+  }
+}

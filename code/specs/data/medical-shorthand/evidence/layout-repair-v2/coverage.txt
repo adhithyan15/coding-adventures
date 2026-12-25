@@ -1,0 +1,17 @@
+Name                                 Stmts   Miss  Cover
+--------------------------------------------------------
+layout_repair/__init__.py                0      0   100%
+layout_repair/app.py                   221     27    88%
+layout_repair/render.py                 82      2    98%
+layout_repair/test_data.py             118      0   100%
+layout_repair/test_training.py          36      0   100%
+layout_repair/train.py                  18      1    94%
+source_curriculum/__init__.py            0      0   100%
+source_curriculum/app.py               146     28    81%
+source_curriculum/render.py             70      3    96%
+source_curriculum/schedule.py           18      0   100%
+source_curriculum/test_data.py          78      0   100%
+source_curriculum/test_training.py      87      0   100%
+source_curriculum/train.py             303     40    87%
+--------------------------------------------------------
+TOTAL                                 1177    101    91%

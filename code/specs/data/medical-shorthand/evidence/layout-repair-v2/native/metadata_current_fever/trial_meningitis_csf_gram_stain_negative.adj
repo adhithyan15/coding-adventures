@@ -1,0 +1,5 @@
+import "cas/objects/b587cfc1579500f5c4393b0d86d1588e3c7adc963d4d97287827c0e6ee5319a0"
+observe fever(present)
+    quote "Chart of patient: fever; timing: now" at 0 snapshot "9094942fea50167b41450f2739a1d02d0364cd890be267d9570b14e23c3003c8" source "Interpreted local source, unconfirmed" trust inferred
+observe csf_gram_stain(negative)
+    quote "Counterfactual only: csf_gram_stain(negative)" at 0 snapshot "3a6adeebf642eeaa3be0b6f43c7d1f4c1ad63b67d6ee86c991180ee031db5296" source "Hypothetical branch, not patient evidence" trust inferred

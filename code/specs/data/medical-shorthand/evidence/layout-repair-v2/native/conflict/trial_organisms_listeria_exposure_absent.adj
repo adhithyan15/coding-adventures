@@ -1,0 +1,3 @@
+import "cas/objects/36b90b2f105611212aeb8a08bda82add08f890587b7723559fdff16536092247"
+observe listeria_exposure(absent)
+    quote "Counterfactual only: listeria_exposure(absent)" at 0 snapshot "fcbb78f042f05d66c02e2ad282c08ad738c37958ece4905952b149e3036e85c5" source "Hypothetical branch, not patient evidence" trust inferred

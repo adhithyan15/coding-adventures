@@ -1,0 +1,86 @@
+{
+  "clinical_validation": false,
+  "final_exposure": {
+    "complete_original_passes": 1,
+    "complete_target_passes": 1,
+    "draws": 1400000,
+    "eligible": true,
+    "original_draws": 1050000,
+    "original_unique": 1000000,
+    "target_draws": 350000,
+    "target_unique": 300000
+  },
+  "final_step": 43750,
+  "implementation_commit": "bbb2c6131b836de8bb2c4206d85c99cc48e5295c",
+  "producer_completion": [
+    {
+      "exit_status_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "launcher_sha256": "79e2622c8cb5e13df0cd2bb47a1767211af2312a3f0fd5352be394a87f49f934",
+      "receipt": "layout-worker-finish-v2-attempt1.json",
+      "receipt_sha256": "86ce3af664f4c541cfc7ba358984ebd753893cfcc933e054330c1568aa3fba25",
+      "supervisor_pid": 114132,
+      "task": "finish",
+      "waiter_sha256": "76460552ee335de8c9d93c3c562123566116e75fc22c352c3dbdbc1877a8f575"
+    },
+    {
+      "exit_status_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "launcher_sha256": "79e2622c8cb5e13df0cd2bb47a1767211af2312a3f0fd5352be394a87f49f934",
+      "receipt": "layout-worker-package-v2-attempt1.json",
+      "receipt_sha256": "66ebd6b03375482c6c85b147da5c1564a8b565254a876d204a960325b5eeff6c",
+      "supervisor_pid": 114135,
+      "task": "package",
+      "waiter_sha256": "76460552ee335de8c9d93c3c562123566116e75fc22c352c3dbdbc1877a8f575"
+    },
+    {
+      "exit_status_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "launcher_sha256": "79e2622c8cb5e13df0cd2bb47a1767211af2312a3f0fd5352be394a87f49f934",
+      "receipt": "layout-worker-benchmark-v2-attempt1.json",
+      "receipt_sha256": "82d120f429c36198c394b89bf6351869232846ed7fc7733c2141f2bcf13894a0",
+      "supervisor_pid": 114138,
+      "task": "benchmark",
+      "waiter_sha256": "76460552ee335de8c9d93c3c562123566116e75fc22c352c3dbdbc1877a8f575"
+    }
+  ],
+  "producer_sha256": "622f926c716db0e4bae5b69ba9ab367bf156a662b753c5b357a4e685678184af",
+  "replay_archive": {
+    "bytes": 13375534,
+    "sha256": "8e24293ab6901b60646aa86141de0956bc60d75d139059b10d12345c512fbf0f"
+  },
+  "selected_exposure": {
+    "complete_original_passes": 1,
+    "complete_target_passes": 1,
+    "draws": 1400000,
+    "eligible": true,
+    "original_draws": 1050000,
+    "original_unique": 1000000,
+    "target_draws": 350000,
+    "target_unique": 300000
+  },
+  "selected_reader": {
+    "manifest_sha256": "fcaf91ea1105686915b7675da577bd3f44594f85e93084abb3dbcb2a15c235b5",
+    "path": "selected-reader",
+    "weights_sha256": "a2fa0166fd882f04ab1910c3229018a7a6fda6cf7e3ed8eb48274d1055b73173"
+  },
+  "selected_step": 43750,
+  "stage": "complete",
+  "training_kit": {
+    "bytes": 186911054,
+    "clinical_validation": false,
+    "members": 1961,
+    "path": "/workspace/medical-extractor-design/layout-repair-cpu-training-kit-v2.zip",
+    "producer_completion": [
+      {
+        "exit_status_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+        "launcher_sha256": "79e2622c8cb5e13df0cd2bb47a1767211af2312a3f0fd5352be394a87f49f934",
+        "receipt": "layout-worker-finish-v2-attempt1.json",
+        "receipt_sha256": "86ce3af664f4c541cfc7ba358984ebd753893cfcc933e054330c1568aa3fba25",
+        "supervisor_pid": 114132,
+        "task": "finish",
+        "waiter_sha256": "76460552ee335de8c9d93c3c562123566116e75fc22c352c3dbdbc1877a8f575"
+      }
+    ],
+    "producer_sha256": "acd23801d7ee605b37f1870e85a7a36dc030da71363fc09839f705ceda21b9b7",
+    "sha256": "10213131557576b4ab09b437745b3d619bc91e6df3eef142962c4fe260d1e395"
+  },
+  "training_report_sha256": "22506ec5df6f16f3804844fa01d1eb1ca9feed67615a31678b5c9933e93f2518"
+}

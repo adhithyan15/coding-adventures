@@ -1,0 +1,39 @@
+{
+  "stage": "preparing_cache_and_training",
+  "captured_at_utc": "2026-12-22T03:01:20.664188+00:00",
+  "worker_started_at_utc": "2026-12-22T03:00:36.388685+00:00",
+  "implementation_commit": "bbb2c6131b836de8bb2c4206d85c99cc48e5295c",
+  "spec_commit": "f0cf2e104ac6a65c977893ec8bc5f10b824c9767",
+  "pid": 111877,
+  "supervisor_pid": 111876,
+  "log": "layout-repair-training-v2.log",
+  "run_directory": "layout-repair-reader-v2",
+  "targets_directory": "layout-repair-targets-v2",
+  "plan": {
+    "batch_size": 32,
+    "coverage_step": 40625,
+    "format": "complete_then_balanced_rehearsal_v1",
+    "order_sha256": "8efdefd53d2c97d7cbba17c021b3c1ea9ce759cacc2f23d97b6fdc9e3829b121",
+    "original_count": 1000000,
+    "seed": 104729,
+    "steps": 43750,
+    "tail_count": 100000,
+    "target_count": 300000
+  },
+  "expected_final_exposure": {
+    "complete_original_passes": 1,
+    "complete_target_passes": 1,
+    "draws": 1400000,
+    "eligible": true,
+    "original_draws": 1050000,
+    "original_unique": 1000000,
+    "target_draws": 350000,
+    "target_unique": 300000
+  },
+  "base_manifest_sha256": "7a0d52f44b8df250cd7e415cbd3a7802ca885234481f2427728bbbf0e9681daa",
+  "target_manifest_sha256": "7e15dffebc5dc2da892e782c4b3ddd9250d92a4c4080615d8066a1e636355097",
+  "parent_weights_sha256": "41519f002c26c7878f4944d4090d7d753b6da8a01d2e1e9b0aa59b16a1601908",
+  "preflight_sha256": "232866941d41e978c29d01eb3d703d32af8eef043bd3bc08fa42be605964d33c",
+  "clinical_validation": false,
+  "test_policy": "fresh controlled stratified holdout scored only after complete-coverage dev selection; all prior endpoints exposed regressions"
+}
