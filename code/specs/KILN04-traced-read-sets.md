@@ -752,8 +752,37 @@ first successful exec of a non-Kiln path is the step.**
   non-thread spawn, the init child; a second is `helper-spawn`. Before it,
   its calls are setup and are discarded, and it may clone into new
   namespaces. After it, only ignored-class calls (`wait4`, `waitid`,
-  `kill`, `exit*`) are allowed; anything else is `helper-activity`. A root
-  that never spawns is `helper-no-init`.
+  `kill`, `exit*`) and a thread creation (D51, below) are allowed; anything
+  else is `helper-activity`. A root that never spawns is `helper-no-init`.
+- **A runtime thread after the spawn (D51, #22697).** The helper is a Go
+  program, and the Go runtime starts an OS thread whenever its scheduler finds
+  none idle. It offers no way to forbid that, so a loaded machine can produce a
+  thread creation after the spawn however many threads were warmed. It did:
+  the root's `clone` of a thread right after the spawn refused `record step`
+  and the structure probes at random. So after the spawn a root-group `clone`
+  is accepted when it **succeeded** and its flags are exactly the kind the Go
+  runtime uses to make a thread on linux/amd64 (`clone3` is refused: the
+  runtime makes its threads with `clone` only):
+  - all of `CLONE_VM`, `CLONE_SIGHAND` and `CLONE_THREAD` are present; and
+  - every flag is one of `CLONE_VM`, `CLONE_FS`, `CLONE_FILES`,
+    `CLONE_SIGHAND`, `CLONE_SYSVSEM`, `CLONE_THREAD`, `CLONE_SETTLS`.
+
+  The set is `cloneFlags` in the runtime's `os_linux.go` (the first six, the
+  only flags `newosproc` passes) plus `CLONE_SETTLS`, which the runtime's
+  `clone` in `sys_linux_amd64.s` adds for a thread that has an `m`; checked at
+  Go 1.26.0 and seen on every thread of the captured traces. Anything else is
+  refused, `CLONE_UNTRACED`, `CLONE_NEW*`, `CLONE_PTRACE`, `CLONE_PARENT`,
+  `CLONE_VFORK`, `CLONE_PIDFD`, `CLONE_INTO_CGROUP`, the tid-pointer flags,
+  an exit signal and an unnamed token included: the root group is our own Go
+  helper, so a flag its runtime does not use has no reason to be there. The
+  helper does not link `runtime/cgo`; if it ever did, its threads would come
+  from `pthread_create` (`clone3`, with more flags) and be refused (fail
+  closed) until this rule is revisited. Nothing is lost by the exception: it starts no process,
+  touches no file and runs no program; `strace -f` follows the new thread
+  (which is why `CLONE_UNTRACED` must stay refused); and the thread joins the root
+  group, so any other call it makes is judged by this same rule, and the
+  trace still needs its exit line. A second process, a `fork` or `vfork` and a
+  failed clone are still refused.
 - **The init child's window.** It lasts until the init child's first
   successful exec of a path other than `HelperExe`. Inside it, events are
   discarded and calls the table would refuse or not know (`unshare`,
@@ -779,9 +808,10 @@ first successful exec of a non-Kiln path is the step.**
   - do its setup `chdir`s before any thread starts, or after
     `unshare(CLONE_FS)`: threads that share a cwd make a `chdir` that
     overlaps one of their cwd-dependent calls a `cwd-race` (D46);
-  - make **no traced call in the root group after the spawn**. Go runtime
-    thread creation is a `clone`, so the helper starts all the threads it
-    will need before it spawns the init child;
+  - make **no traced call in the root group after the spawn** other than the
+    Go runtime's own thread creation (D51). The helper still starts the
+    threads it expects to need before it spawns the init child, which keeps
+    the trace short, but the model no longer depends on that succeeding;
   - live at a `HelperExe` path **outside the repository tree**. The parser
     only compares paths; the caller verifies this.
 - **PID namespaces.** The init and everything under it run in a PID namespace
@@ -3088,8 +3118,10 @@ version of this section led to these. Each is a decision, not a sketch.
 - **`--pidns-translation` is required.** The recorder and the real-strace test
   run strace with it, and the parser refuses an untranslated spawn inside the
   namespace (§4.5), so a missing flag fails closed. `TestSandboxStraceTraceSetNamesAreValid` checks the runner's strace accepts it.
-- **`clone3` in the helper's groups.** The Go runtime makes its threads with
-  `clone3`, which strace 6.8 prints as a struct with an output annotation:
+- **`clone3` in the helper's groups.** The Go runtime makes its own threads with
+  `clone` (D51), but a `clone3` can still reach the helper's groups from other
+  code, such as Go's `forkExec` when it asks for a pidfd or a cgroup, or a C
+  library's `pthread_create` or `posix_spawn`. strace 6.8 prints one as a struct with an output annotation:
   `clone3({flags=A|B, child_tid=0x.., ..., tls=0x..} => {parent_tid=[N]}, 88) = N`
   (inline, or split into `<unfinished ...>` and `<... clone3 resumed> => {...},
   88) = N`). The parser decodes the struct's leading `flags=` field and records
@@ -3097,18 +3129,21 @@ version of this section led to these. Each is a decision, not a sketch.
   group is a root-group thread and a thread of the init window shares its cwd.
   A struct it cannot decode exactly (not a struct, no leading `flags=`, a
   truncated one with `...`, numeric flags, a missing size argument, trailing
-  text) is `clone-flags`. The policy is unchanged: in the root group and the
-  init window a `clone3` is tolerated (threads only; a second process in the
-  init window is `helper-spawn`, and `CLONE_NEW*` or `CLONE_UNTRACED` is
-  `clone-flags`); anywhere else, the step's own included, it is
+  text) is `clone-flags`. The policy is unchanged: in the root group before
+  the spawn and in the init window a `clone3` is tolerated (threads only; a
+  second process in the init window is `helper-spawn`, and `CLONE_NEW*` or
+  `CLONE_UNTRACED` is `clone-flags`); in the root group after the spawn a
+  successful `clone3` is `helper-activity` (D51); anywhere else, the step's own included, it is
   `refused:clone3`, because the sandbox filter answers `ENOSYS` and a `clone3`
   that did not fail with `ENOSYS` means the filter failed. A `clone3 = -1
   ENOSYS` (what glibc's `pthread_create` and `posix_spawn` try first before
   falling back to `clone`) is the filter working: it is tolerated everywhere,
   its struct is not decoded, and it spawns nothing. `RecorderVersion` is 4 since
   this rule.
-- **No late runtime threads.** Both helpers call `debug.SetGCPercent(-1)`, so
-  no garbage-collector worker thread starts after the spawn.
+- **Late runtime threads.** Both helpers call `debug.SetGCPercent(-1)`, so no
+  garbage-collector worker thread starts after the spawn. The scheduler can
+  still start a thread there under load, which the parser accepts (D51, §4.5).
+  `RecorderVersion` is 23 since D51: the accept set grows.
 - **CI.** `ci.yml` has a required `kiln-sandbox` job (linux/amd64,
   a matrix over `ubuntu-24.04` and `ubuntu-26.04` (D27), in `ci-gate`) that lifts the AppArmor restriction on
   unprivileged user namespaces unconditionally, installs `strace` through
@@ -4515,7 +4550,7 @@ strace version except to record it in the binding and the census "Host" line;
 its path is sealed in `pre/tools.json`. Such a run says so in every shard's summary and is NOT PR8
 evidence; the scheduled run is always `system`.
 
-**Decision D52: an exec the kernel restarted (parser pass 2, `internal/trace/model.go`; `kiln:recorder` 23 to 24; 23 is D51, #22742, and whichever lands second renumbers).**
+**Decision D52: an exec the kernel restarted (parser pass 2, `internal/trace/model.go`; `kiln:recorder` 23 to 24).**
 Found while fixing #22697. Under load, `TestSandboxExecNotifyRealStrace`
 was refused `trace-incomplete:result` at the init's exec of the step:
 

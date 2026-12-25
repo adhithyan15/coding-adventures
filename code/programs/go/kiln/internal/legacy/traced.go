@@ -185,13 +185,17 @@ const TracedSemantics uint64 = 2
 // -e verbose=!io_uring_setup), so a line split between threads keeps a shape
 // the parser accepts.  The trace text changes, so every weak key changes.
 //
+// Version 23: the helper root may create a runtime thread after it has spawned
+// the init child (KILN04 D51).  The Go runtime does that on a loaded machine,
+// and the trace was refused as helper-activity.  The accept set grows, so
+// every weak key changes.
+//
 // Version 24: an exec the kernel restarted (KILN04 D52).  An execve or
 // execveat that ended `= ? ERESTARTSYS` (a signal, such as the Go runtime's
 // preemption SIGURG, interrupted its wait for the exec listener) makes no
 // event when the pid's next call is its byte-identical restart; the restart is
 // judged with its interval widened to the first attempt.  The accept set grows,
-// so every weak key changes.  (23 is KILN04 D51, #22742; whichever of the two
-// lands second renumbers.)
+// so every weak key changes.
 const RecorderVersion = 24
 
 // Names of the weak key's Kiln-owned env entries.  A ':' makes a name reserved

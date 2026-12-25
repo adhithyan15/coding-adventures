@@ -330,6 +330,15 @@ Lowering:
 
 The `index:` binding is optional. When omitted, only `as:` is bound.
 
+Each of `each:`, `as:` and `index:` appears at most once (#22424). A
+second one is an error (`InvalidPrimitiveUsage`): a loop iterates one
+collection and binds one element and one index, and no emitter gives a
+repeated binder a meaning. The analyzer used to accept repeats. Each
+repeated binder then cost the inliner's hygiene pass a walk of the
+loop's body, and every scope inside the loop held every binder: P
+binders over N nodes cost O(P × N). With the rule, a scope holds at most
+two names per enclosing loop.
+
 ### 3.2 `If (when: <expr>) { <then> } Else { <else>? }`
 
 Conditional render. As with `For`, the `when:` binding sits inside

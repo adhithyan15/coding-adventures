@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Security
+
+- **Security:** the lockfile resolves `vite` 8.3.8 (was 8.3.4), clearing
+  GHSA-p4f5-76q4-ffq7 (critical: remote code execution through a dev server
+  exposed to the network). `rolldown` moves 1.2.14 to 1.2.18 with it.
+  Development dependency only; `package.json` is unchanged.
+
 ### Changed
 - Migrated off Vitest + jsdom onto Node's built-in test runner plus `@coding-adventures/test-bootstrap` (spec B06 Phase 1). `vitest.config.ts` and the `jsdom` devDependency removed; `tests/resolve-ts.mjs` added.
 - Dependency inversion: `initPopup(info, resolveApi)` now receives the popup element (narrow `InfoTarget` contract) and the browser-API resolver as parameters instead of reading `document` and the `chrome`/`browser` globals. The DOM/global wiring (`DOMContentLoaded` listener) moved to the new boundary module `src/popup/main.ts`, which `popup.html` now loads; Vite still bundles it to `popup.js`.

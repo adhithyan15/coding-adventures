@@ -1,0 +1,37 @@
+{
+  "name": "@coding-adventures/dom-port",
+  "version": "0.1.0",
+  "description": "A narrow, injected DOM capability with bounded recording and hostile fakes (BR04)",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "test": "node --test --experimental-test-coverage --test-coverage-include=dist/** --test-coverage-lines=95 --test-coverage-functions=95 --test-coverage-branches=90 tests/*.test.mjs"
+  },
+  "keywords": [
+    "dom",
+    "capability",
+    "dependency-injection",
+    "testing",
+    "security"
+  ],
+  "author": "Adhithya Rajasekaran",
+  "license": "MIT",
+  "dependencies": {},
+  "devDependencies": {
+    "typescript": "^5.0.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

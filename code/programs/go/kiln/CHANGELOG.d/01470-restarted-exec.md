@@ -28,8 +28,8 @@ exec was waiting for the exec listener. strace printed the attempt as
   refused `exechead-pair`, as before.
 - **Still refused:** `ERESTARTSYS` on any other call, and other `ERESTART*`
   names, a bare `?` or `<unavailable>` on an exec.
-- **`kiln:recorder` 22 to 24** (23 is D51, #22742; whichever lands second
-  renumbers). The accept set grows, so every weak key changes.
+- **`kiln:recorder` 23 to 24.** The accept set grows, so every weak key
+  changes.
 - **Tests, no load needed.** `internal/trace/d52_test.go` covers accepted
   shapes, the init window, the widened interval (a sharer's `chdir` between the
   attempt and the restart is a `cwd-race`), and refused neighbours. It also
