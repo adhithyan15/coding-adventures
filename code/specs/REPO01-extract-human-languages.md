@@ -60,6 +60,14 @@ These came from the repository owner and are not open:
    slowly and waits for validation, not the other way round. Until a package
    is published, the read-only copy carries a copy of it (Phase 2), and the
    new repository cannot switch to it (Phase 3).
+7. **First-party packages depend on each other's sources in this repository,
+   but a published package ships with its first-party dependencies inlined.**
+   It names no other package on the registry. The goal is containment:
+   compromising one published package must not compromise everything that
+   depends on it. See "Publishing with first-party dependencies inlined"
+   below. This also answers VER31a open item O1 ("Does a first-party
+   published dependency satisfy F8, or must it be vendored?") for every lane:
+   inline it.
 
 ## What moves and what stays
 
@@ -82,7 +90,7 @@ These came from the repository owner and are not open:
 | Item | Why |
 |---|---|
 | `doc-shard-cli` and its library | Repository-wide infrastructure: 34 of the 42 documents in `DOC_SHARD_PLANS` are outside the curriculum, and CLAUDE.md rule 12 tells every contributor to use it. Becomes its own package (Phase 1a). |
-| `paint-instructions`, `paint-vm`, `paint-vm-svg`, `pixel-container`, `test-bootstrap` | General packages the curriculum depends on. Published to npm from here only after the Phase 1b validation campaign and the release gate. |
+| `paint-instructions`, `paint-vm`, `paint-vm-svg`, `pixel-container`, `test-bootstrap` | General packages the curriculum depends on. `paint-vm-svg` (with the other three inlined) and `test-bootstrap` are published from here, only after the Phase 1b validation campaign and the release gate. |
 | `_fonts/NotoSansTamil-Static.ttf`, `_fonts/NotoSansJP-Subset.ttf` and their OFL licence | Test inputs for `rust/font-subset`, `rust/pdf` and `rust/glyph-parser`. Move to a neutral fixtures path (Phase 1c). |
 | Releases of the books already published here (92) | Releases are immutable history. The new repository links to them. |
 | Git history | No history rewrite here. See Risks. |
@@ -121,8 +129,9 @@ and the blog post `code/sites/blog/data/2026-12-08-rce-in-our-own-books-workflow
 | 1a. `doc-shard` package here | Phase 0 merged | 1c, 2 |
 | 1b. Validation campaign, then publication | 1a merged | 2 (for as long as it takes) |
 | 1c. Shared test fonts | Phase 0 merged | 1a, 2 |
+| 1d. VER31 / VER31a amendment and `release_gate.py` support for inlining | Phase 0 merged | 1a, 1b, 1c, 2 |
 | 2. Read-only copy | the owner has created the repository | 1a, 1b, 1c |
-| 3. Cutover | **every** package in 1b is published, and Phase 2's evidence holds | |
+| 3. Cutover | 1d is merged, **every** package in 1b is published, and Phase 2's evidence holds | |
 | 4. Delete here | Phase 3 done | |
 
 Phase 2 can start early and run for a long time. Phase 3 is the only step that
@@ -193,12 +202,30 @@ today:
   in this step can be published, however good the evidence is. Phase 3
   waits for it.
 - **F8 requires empty npm `dependencies`.** `paint-instructions` (1),
-  `paint-vm` (1) and `paint-vm-svg` (2) depend on their first-party siblings,
-  so they fail F8 as written. That needs an owner decision (open question 5)
-  before they can be published: amend F8 to admit first-party dependencies
-  that themselves passed the gate at a pinned version, or restructure the
-  packages. `doc-shard` imports only Node built-ins, so F8 does not affect
-  it.
+  `paint-vm` (1) and `paint-vm-svg` (2) depend on their first-party siblings.
+  Under decision 7 that stays true in the tree, and the **artifact** ships
+  with those siblings inlined and an empty `dependencies`. The gate does not
+  support this yet. "Publishing with first-party dependencies inlined"
+  below says what must change. `doc-shard` imports only Node built-ins, so
+  this does not affect it.
+
+**What gets published.** Under decision 7 a package's first-party
+dependencies ship inside it, so only packages that someone consumes directly
+need a release:
+
+- `doc-shard`.
+- `paint-vm-svg`, with `pixel-container`, `paint-instructions` and `paint-vm`
+  inlined. It re-exports the `paint-instructions` builders
+  (`paintScene`, `paintRect`, `paintLine`, `paintPath`, `paintText` and the
+  `PaintInstruction` type) from its inlined copy. Those, plus
+  `renderToSvgString`, are everything `human-language-data` imports from the
+  paint chain today (`src/figure.ts`), so the new repository depends on one
+  paint package, not four.
+- `test-bootstrap`, which is a development dependency only.
+
+`pixel-container`, `paint-instructions` and `paint-vm` are still validated to
+the full bar below, because their code ships inside `paint-vm-svg`. They are
+just not released on their own unless someone needs them directly.
 
 **Beyond the floor, for `doc-shard`.** It parses contributor-written Markdown
 and turns headings into file names, so it is an untrusted-input surface that
@@ -278,6 +305,76 @@ not change. Only the path lines change.
 
 Evidence: the three Rust crates' tests pass with the curriculum's `_fonts/`
 directory absent from the checkout.
+
+## Publishing with first-party dependencies inlined
+
+This applies to every first-party package this repository publishes, not only
+to this migration. It needs a VER31 / VER31a amendment and a change to
+`code/scripts/release_gate.py` (Phase 1b cannot publish the paint chain
+without them). Land those as their own spec and PR. This section states the
+requirements they must meet.
+
+**In the tree.** A package may name a first-party sibling as a `file:`
+dependency (or the lane's equivalent: a Cargo path dependency, and so on),
+exactly as today. F8 on the tree changes from "no runtime dependencies" to
+"no third-party runtime dependencies, and every first-party one is a source
+dependency inside this repository, listed in
+`code/assumptions/first-party-names.json`".
+
+**In the artifact.** The pack step copies the built output of each package in
+the first-party dependency closure, built from the **same tagged commit**,
+into the artifact (for example under `inlined/<name>/`). It rewrites the
+imports that point at those packages into relative paths. F8b is unchanged:
+the shipped manifest's `dependencies`, `peerDependencies`,
+`optionalDependencies` and `bundleDependencies` are empty. The registry
+therefore never resolves a sibling by name.
+
+**What the gate must add**, failing closed like the rest of VER31:
+
+- *Inlining is reproducible.* The gate re-runs the inlining from the tagged
+  tree and requires the inlined bytes to equal the artifact's, as F10 does
+  for the assurance report. A hand-edited or stale inlined file is a refusal.
+- *Inlining is recorded.* The artifact carries `inlined.json`: for each
+  inlined package, its name, repository path, the tagged commit, and the
+  SHA-256 of every inlined file. The gate checks it against what it rebuilt.
+- *No residual reference.* After the rewrite, no shipped file imports or
+  requires a first-party package by its registry name. A leftover bare
+  import would make npm fetch the sibling at install time and reopen the
+  path this design closes. This is a scan of the artifact, with a negative
+  control that plants such an import.
+- *Each inlined package meets the floor itself.* Its tests, coverage, lint,
+  fuzz and property suites (F1-F3, F5) pass at the tagged commit, and it has
+  the Phase 1b validation evidence. Inlining a package that could not be
+  released on its own is a refusal.
+- *Review covers what ships.* F4 already requires the security review to
+  cover every file in the built artifact, so inlined code is reviewed as part
+  of the package that ships it. No change is needed, but the falsification
+  tests must include an inlined file missing from the review scope.
+- *Disclosure names the closure.* VER31a section 2.4 already requires the
+  disclosure to name the first-party dependency closure and each member's
+  tier. With inlining, it also says the members are inlined, at which commit.
+
+**What this buys.** A published package fetches nothing else from the
+registry. A later malicious or broken release of `paint-instructions` cannot
+reach anyone who installed `paint-vm-svg`, because `paint-vm-svg` does not ask
+the registry for it. A fix to an inlined sibling reaches consumers only through
+a new release of each package that inlines it, and each of those passes its
+own gate. Consequences:
+
+- The same code ships more than once. Two packages that inline
+  `paint-instructions` each carry their own copy.
+- A consumer that installs two such packages gets two separate module
+  instances. Inlined code must therefore not rely on identity across package
+  boundaries: no `instanceof` on another package's classes, no shared
+  module-level singletons or registries, and no `unique symbol` or
+  `WeakMap` keys passed between packages. The paint chain passes plain data
+  today (`paint-instructions` documents that it routes "without instanceof
+  checks"). A test must keep it that way: render a scene built with one
+  inlined copy through another package's copy.
+- A security fix in a widely inlined package means re-releasing every package
+  that inlines it. The gate's `inlined.json` makes the list computable. A
+  script that lists the dependents of a given package and commit belongs with
+  the gate change.
 
 ## Phase 2: create the new repository as a read-only copy
 
@@ -366,11 +463,14 @@ Short and coordinated, ideally on one day.
 2. **Final sync** and fidelity check.
 3. **Switch to published packages.** Precondition: every package in
    Phase 1b is published through the gate. If any is not, cutover waits. In
-   the new repository, delete the copied sibling packages and change `file:`
-   links to the exact npm versions from Phase 1b, pinned in the lockfile with
-   integrity hashes. Its CI must pass on the published versions, and every
-   book must build, before the next step. Remove `SYNC.md`, the read-only check and the sync workflow. The
-   new repository now accepts changes. Add its own branch protection and
+   the new repository, delete the copied sibling packages and depend on the
+   exact npm versions from Phase 1b (`doc-shard`, `paint-vm-svg`, and
+   `test-bootstrap` as a development dependency), pinned in the lockfile
+   with integrity hashes. `human-language-data` imports the paint builders
+   from `paint-vm-svg`'s re-exports. Its CI must pass on the published
+   versions, and every book must build, before the next step. Then remove
+   `SYNC.md`, the read-only check and the sync workflow. The new repository
+   now accepts changes. Add its own branch protection and
    required check (its `Human Languages Books gate`).
 4. **Make it the publisher.** Turn on Releases and the site-root Pages
    publish in the new repository. Turn off the `publish` job of
@@ -476,7 +576,6 @@ Evidence:
    there later if it is not revived.
 4. Should `tsconfig.base.json` be copied into the new repository
    (recommended) or published?
-5. F8 and first-party dependencies. Should F8 admit `@coding-adventures/*`
-   runtime dependencies that themselves passed the gate at a pinned version?
-   Otherwise the paint chain has to be restructured before it can be
-   published. This is a VER31 amendment and needs the owner's signature.
+5. ~~F8 and first-party dependencies.~~ Decided: inline at publish time
+   (decision 7). What is still open is only how: the VER31 / VER31a amendment
+   and the `release_gate.py` change, as their own spec and PR.
