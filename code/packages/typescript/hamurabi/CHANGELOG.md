@@ -5,6 +5,12 @@ All notable changes to the `@coding-adventures/hamurabi` package will be documen
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- The `cases.json` corpus is now read at module top level in the tests. On Node 22 a throwing `node:test` `describe` callback counts `fail 0` and exits 0, so a missing or broken fixture could silently drop tests (#22723).
+
 ## [0.1.0] - 2026-11-15
 
 ### Added
