@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { CapabilityError, CancellationError, StageError } from "@coding-adventures/forme-errors";
 import type { Manifest } from "@coding-adventures/forme-manifest";
 import { PluginHostError, RpcRemoteError } from "../src/index.js";

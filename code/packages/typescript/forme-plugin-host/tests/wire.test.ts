@@ -1,5 +1,5 @@
 import { PassThrough, Readable, Writable } from "node:stream";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   FrameDecoder,
   PluginHostError,
@@ -127,8 +127,8 @@ function peerHarness(onRequest: (method: string, params: unknown) => Promise<unk
     const decoder = new FrameDecoder({ maxFrameBytes: 1024, maxHeaderBytes: 128 });
     writes.push(...decoder.push(chunk));
   });
-  const fatal = vi.fn();
-  const notification = vi.fn();
+  const fatal: Error[] = [];
+  const notification: unknown[] = [];
   const peer = new RpcPeer({
     input,
     output,
@@ -136,8 +136,8 @@ function peerHarness(onRequest: (method: string, params: unknown) => Promise<unk
     maxHeaderBytes: 128,
     requestTimeoutMs: 30,
     onRequest,
-    onNotification: notification,
-    onFatal: fatal,
+    onNotification: (method, params) => { notification.push([method, params]); },
+    onFatal: error => { fatal.push(error); },
   });
   peer.start();
   peer.start();
@@ -160,16 +160,16 @@ describe("bidirectional JSON-RPC peer", () => {
     await expect(second.response).rejects.toBeInstanceOf(RpcRemoteError);
     h.output.write(encodeFrame({ jsonrpc: "2.0", method: "note", params: { a: 1 } }));
     await tick();
-    expect(h.notification).toHaveBeenCalledWith("note", { a: 1 });
+    expect(h.notification).toEqual([["note", { a: 1 }]]);
     h.output.end();
   });
 
   it("serves plugin requests and serializes faults", async () => {
-    const onRequest = vi.fn(async (method: string) => {
+    const onRequest = async (method: string) => {
       if (method === "fault") throw new RpcFault(-32001, "DENIED", { capability: "x" });
       if (method === "explode") throw new Error("secret");
       return "ok";
-    });
+    };
     const h = peerHarness(onRequest);
     h.output.write(encodeFrame({ jsonrpc: "2.0", id: -1, method: "good", params: {} }));
     h.output.write(encodeFrame({ jsonrpc: "2.0", id: -2, method: "fault", params: {} }));
@@ -193,7 +193,7 @@ describe("bidirectional JSON-RPC peer", () => {
     const h = peerHarness();
     h.output.write(encodeFrame(message));
     await tick();
-    expect(h.fatal).toHaveBeenCalled();
+    expect(h.fatal.length).toBeGreaterThan(0);
     expect(() => h.peer.beginRequest("later", {})).toThrow();
     h.output.end();
   });
@@ -332,7 +332,7 @@ describe("bidirectional JSON-RPC peer", () => {
   });
 
   it("normalizes non-Error reader failures", async () => {
-    const fatal = vi.fn();
+    const fatal: Error[] = [];
     const output = Readable.from((async function* () {
       throw "reader failed";
     })());
@@ -344,10 +344,11 @@ describe("bidirectional JSON-RPC peer", () => {
       requestTimeoutMs: 30,
       onRequest: async () => null,
       onNotification: () => {},
-      onFatal: fatal,
+      onFatal: error => { fatal.push(error); },
     });
     peer.start();
     await tick();
-    expect(fatal.mock.calls[0]?.[0]).toEqual(new Error("reader failed"));
+    expect(fatal[0]).toBeInstanceOf(Error);
+    expect(fatal[0]?.message).toBe("reader failed");
   });
 });

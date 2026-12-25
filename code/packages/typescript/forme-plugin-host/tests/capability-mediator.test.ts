@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   frozenClock,
   inMemoryCache,
@@ -67,10 +67,14 @@ describe("capability mediation", () => {
       .resolves.toMatchObject({ size: 4 });
     await expect(mediateCapabilityRequest("ctx.storage.list", { path: "a" }, ctx, grants))
       .resolves.toEqual([{ path: "a", type: "file" }]);
-    const openStream = vi.fn(() => ({ kind: "stream-handle", streamId: 17 }));
+    const opened: unknown[] = [];
+    const openStream = (source: AsyncIterable<unknown>) => {
+      opened.push(source);
+      return { kind: "stream-handle" as const, streamId: 17 };
+    };
     await expect(mediateCapabilityRequest("ctx.storage.watch", { path: "a" }, ctx, grants, openStream))
       .resolves.toEqual({ kind: "stream-handle", streamId: 17 });
-    expect(openStream).toHaveBeenCalledOnce();
+    expect(opened).toHaveLength(1);
     await expect(mediateCapabilityRequest("ctx.storage.watch", { path: "a" }, ctx, grants))
       .rejects.toMatchObject({ rpcCode: -32603 });
     await expect(mediateCapabilityRequest("ctx.storage.remove", { path: "a" }, ctx, grants))
@@ -136,19 +140,27 @@ describe("capability mediation", () => {
   it("bounds mediated storage and filesystem byte transfers", async () => {
     const exactBytes = new Uint8Array(1024 * 1024);
     const exact = makeContext();
-    const exactStorageRead = vi.fn(async () => exactBytes);
-    const exactFilesystemRead = vi.fn(async () => exactBytes);
+    const storageReads: unknown[] = [];
+    const filesystemReads: unknown[] = [];
+    const exactStorageRead = async (path: string, maxBytes: number) => {
+      storageReads.push([path, maxBytes]);
+      return exactBytes;
+    };
+    const exactFilesystemRead = async (path: string, maxBytes: number) => {
+      filesystemReads.push([path, maxBytes]);
+      return exactBytes;
+    };
     exact.storage.stat = async () => ({ size: exactBytes.byteLength, mtimeMs: 0, type: "file" });
     exact.storage.readBounded = exactStorageRead;
     exact.filesystem.readAbsoluteBounded = exactFilesystemRead;
     await expect(mediateCapabilityRequest(
       "ctx.storage.read", { path: "exact" }, exact, ["storage:read"],
     )).resolves.toMatchObject({ bytes: Buffer.from(exactBytes).toString("base64") });
-    expect(exactStorageRead).toHaveBeenCalledWith("exact", 1024 * 1024);
+    expect(storageReads).toEqual([["exact", 1024 * 1024]]);
     await expect(mediateCapabilityRequest(
       "ctx.filesystem.readAbsolute", { path: "/exact" }, exact, ["filesystem:user"],
     )).resolves.toMatchObject({ bytes: Buffer.from(exactBytes).toString("base64") });
-    expect(exactFilesystemRead).toHaveBeenCalledWith("/exact", 1024 * 1024);
+    expect(filesystemReads).toEqual([["/exact", 1024 * 1024]]);
 
     const tooLarge = new Uint8Array(1024 * 1024 + 1);
     const ctx = makeContext();
@@ -203,7 +215,7 @@ describe("capability mediation", () => {
     )).rejects.toMatchObject({ rpcCode: -32001 });
 
     const huge = makeContext();
-    huge.network.fetch = vi.fn(async () => new Response(new Uint8Array(1024 * 1024 + 1)));
+    huge.network.fetch = async () => new Response(new Uint8Array(1024 * 1024 + 1));
     await expect(mediateCapabilityRequest(
       "ctx.network.fetch", { url: "https://example.com" }, huge, ["network:example.com"],
     )).rejects.toMatchObject({ rpcCode: -32003 });
@@ -220,13 +232,17 @@ describe("capability mediation", () => {
 
   it("authorizes every redirect target and enforces a redirect bound", async () => {
     const redirect = (location: string) => {
-      const cancel = vi.fn();
-      const body = new ReadableStream<Uint8Array>({ cancel });
-      return { cancel, response: new Response(body, { status: 302, headers: { location } }) };
+      const cancels: unknown[] = [];
+      const body = new ReadableStream<Uint8Array>({ cancel: reason => { cancels.push(reason); } });
+      return { cancels, response: new Response(body, { status: 302, headers: { location } }) };
     };
     const denied = makeContext();
     const deniedRedirect = redirect("https://evil.test/next");
-    const deniedFetch = vi.fn(async () => deniedRedirect.response);
+    const deniedCalls: string[] = [];
+    const deniedFetch = async (url: string) => {
+      deniedCalls.push(url);
+      return deniedRedirect.response;
+    };
     denied.network.fetch = deniedFetch;
     await expect(mediateCapabilityRequest(
       "ctx.network.fetch",
@@ -234,14 +250,16 @@ describe("capability mediation", () => {
       denied,
       ["network:example.com"],
     )).rejects.toMatchObject({ rpcCode: -32001 });
-    expect(deniedFetch).toHaveBeenCalledOnce();
-    expect(deniedRedirect.cancel).toHaveBeenCalledOnce();
+    expect(deniedCalls).toHaveLength(1);
+    expect(deniedRedirect.cancels).toHaveLength(1);
 
     const allowed = makeContext();
     const allowedRedirect = redirect("/done");
-    const allowedFetch = vi.fn(async (url: string) => url.endsWith("/start")
-      ? allowedRedirect.response
-      : new Response("done", { status: 200 }));
+    const allowedCalls: string[] = [];
+    const allowedFetch = async (url: string) => {
+      allowedCalls.push(url);
+      return url.endsWith("/start") ? allowedRedirect.response : new Response("done", { status: 200 });
+    };
     allowed.network.fetch = allowedFetch;
     await expect(mediateCapabilityRequest(
       "ctx.network.fetch",
@@ -249,16 +267,16 @@ describe("capability mediation", () => {
       allowed,
       ["network:example.com"],
     )).resolves.toMatchObject({ status: 200, bytes: Buffer.from("done").toString("base64") });
-    expect(allowedFetch).toHaveBeenCalledTimes(2);
-    expect(allowedRedirect.cancel).toHaveBeenCalledOnce();
+    expect(allowedCalls).toHaveLength(2);
+    expect(allowedRedirect.cancels).toHaveLength(1);
 
     const loop = makeContext();
-    const loopCancels: Array<ReturnType<typeof vi.fn>> = [];
-    loop.network.fetch = vi.fn(async () => {
+    const loopCancels: unknown[][] = [];
+    loop.network.fetch = async () => {
       const next = redirect("/again");
-      loopCancels.push(next.cancel);
+      loopCancels.push(next.cancels);
       return next.response;
-    });
+    };
     await expect(mediateCapabilityRequest(
       "ctx.network.fetch",
       { url: "https://api.example.com/start" },
@@ -266,27 +284,27 @@ describe("capability mediation", () => {
       ["network:example.com"],
     )).rejects.toMatchObject({ rpcCode: -32003 });
     expect(loopCancels).toHaveLength(11);
-    expect(loopCancels.every(cancel => cancel.mock.calls.length === 1)).toBe(true);
+    expect(loopCancels.every(cancels => cancels.length === 1)).toBe(true);
 
     const replay = makeContext();
     const replayRedirect = redirect("/done");
-    replay.network.fetch = vi.fn(async () => replayRedirect.response);
+    replay.network.fetch = async () => replayRedirect.response;
     await expect(mediateCapabilityRequest(
       "ctx.network.fetch",
       { url: "https://api.example.com/start", init: { method: "POST" } },
       replay,
       ["network:example.com"],
     )).rejects.toMatchObject({ rpcCode: -32001 });
-    expect(replayRedirect.cancel).toHaveBeenCalledOnce();
+    expect(replayRedirect.cancels).toHaveLength(1);
 
     const finalUrl = makeContext();
-    finalUrl.network.fetch = vi.fn(async () => ({
+    finalUrl.network.fetch = async () => ({
       url: "https://evil.test/final",
       status: 200,
       statusText: "OK",
       headers: new Headers(),
       body: null,
-    } as Response));
+    } as Response);
     await expect(mediateCapabilityRequest(
       "ctx.network.fetch",
       { url: "https://api.example.com/start" },
@@ -297,13 +315,17 @@ describe("capability mediation", () => {
 
   it("passes bounded request bodies and aborts response readers", async () => {
     const bodyContext = makeContext();
-    const fetch = vi.fn(async () => new Response("ok"));
+    const inits: Array<RequestInit | undefined> = [];
+    const fetch = async (_url: unknown, init?: RequestInit) => {
+      inits.push(init);
+      return new Response("ok");
+    };
     bodyContext.network.fetch = fetch;
     await mediateCapabilityRequest("ctx.network.fetch", {
       url: "https://example.com",
       init: { body: Buffer.from("body").toString("base64") },
     }, bodyContext, ["network:example.com"]);
-    expect(fetch.mock.calls[0]?.[1]?.body).toEqual(Buffer.from("body"));
+    expect(inits[0]?.body).toEqual(Buffer.from("body"));
 
     const cancelledBase = makeContext();
     const source = new ReadableStream<Uint8Array>({
@@ -319,7 +341,7 @@ describe("capability mediation", () => {
         throwIfCancelled() {}, onCancel() {},
       },
     };
-    cancelled.network.fetch = vi.fn(async () => new Response(source));
+    cancelled.network.fetch = async () => new Response(source);
     await expect(mediateCapabilityRequest(
       "ctx.network.fetch", { url: "https://example.com" }, cancelled, ["network:example.com"],
     )).rejects.toThrow(/cancelled/i);
@@ -337,5 +359,35 @@ describe("capability mediation", () => {
     await expect(mediateCapabilityRequest(
       "ctx.storage.list", { path: "a" }, ctx, ["storage:read"],
     )).rejects.toMatchObject({ rpcCode: -32003 });
+  });
+
+  it("propagates injected backend faults instead of inventing results", async () => {
+    const grants = ["storage:read", "storage:write", "env:A", "filesystem:user", "network:example.com"];
+    const boom = async (): Promise<never> => { throw new Error("backend unavailable"); };
+    const ctx: StageContext = makeContext();
+    ctx.storage.stat = boom;
+    ctx.storage.write = boom;
+    ctx.env.get = boom;
+    ctx.filesystem.readAbsoluteBounded = boom;
+    ctx.network.fetch = boom;
+    for (const [method, params] of [
+      ["ctx.storage.read", { path: "a" }],
+      ["ctx.storage.write", { path: "a", bytes: "" }],
+      ["ctx.env.get", { name: "A" }],
+      ["ctx.filesystem.readAbsolute", { path: "/a" }],
+      ["ctx.network.fetch", { url: "https://example.com" }],
+    ] as const) {
+      await expect(mediateCapabilityRequest(method, params, ctx, grants as never))
+        .rejects.toThrow(/backend unavailable/);
+    }
+
+    const truncated = makeContext();
+    truncated.network.fetch = async () => new Response(new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(new Uint8Array([1])); },
+      pull(controller) { controller.error(new Error("connection reset")); },
+    }));
+    await expect(mediateCapabilityRequest(
+      "ctx.network.fetch", { url: "https://example.com" }, truncated, ["network:example.com"],
+    )).rejects.toThrow(/connection reset/);
   });
 });

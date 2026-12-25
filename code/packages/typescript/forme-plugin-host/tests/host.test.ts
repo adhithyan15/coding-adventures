@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PassThrough, Writable } from "node:stream";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   createCancellationTokenSource,
   deniedEnvApi,
@@ -405,9 +405,9 @@ describe("plugin host cross-process contract", () => {
     for await (const value of empty) emptyValues.push(value);
     expect(emptyValues).toEqual([]);
     const malformed = stage.run({ badStreamMeta: true } as never, {}, context()) as AsyncIterable<unknown>;
-    await expect(async () => {
+    await expect((async () => {
       for await (const _value of malformed) { /* no-op */ }
-    }).rejects.toThrow(/metadata/);
+    })()).rejects.toThrow(/metadata/);
     await stage.dispose?.(initContext());
     await host.dispose();
   });
