@@ -55,7 +55,7 @@ fn rows_by_row(out: &mut String, h: &Value) {
         let _ = writeln!(out, "- {key}: {}", with_ci(&ratios[key], "median"));
     }
     let _ = writeln!(out, "\n### Not judged\n");
-    for key in ["unjudged_scan", "unjudged_sparse_vm"] {
+    for key in ["unjudged_scan", "unjudged_sparse_vm", "unjudged_idle"] {
         let _ = writeln!(out, "- {key}: {}", with_ci(&ratios[key], "median"));
     }
     let _ = writeln!(
@@ -113,9 +113,11 @@ fn h1(out: &mut String, h: &Value) {
             "`is_match` and `find` are timed on a sparse miss text, which holds \
              no digits, capitals or punctuation, and `is_match_dense` and \
              `find_dense` on a dense one of near misses. Each row (one pattern, \
-             one operation) is classified on its own: `vm` if the PikeVM has no \
-             prefilter or steps at least half of the text's bytes with its VM, \
-             `scan` if the prefilter is exact for the pattern or it steps fewer. \
+             one operation) is classified on its own: `scan` if the PikeVM's \
+             prefilter is exact for the pattern, else `vm` if it steps at least \
+             half of the text's bytes with its VM. Below that, a row with a \
+             prefilter is `scan` and one without is `idle` (an anchored pattern, \
+             given up at once). \
              A `single-run` dense text measures sustained stepping, not \
              restarts. Only `vm` rows of the dense and hit texts are judged. \
              Intervals resample whole patterns.\n"
@@ -247,6 +249,7 @@ fn h1(out: &mut String, h: &Value) {
         "measured_in_headline_stratum",
         "rows_judged",
         "rows_dropped_as_scan",
+        "rows_dropped_as_idle",
     ] {
         if !c[key].is_null() {
             let _ = writeln!(out, "- {key}: {}", text(&c[key]));

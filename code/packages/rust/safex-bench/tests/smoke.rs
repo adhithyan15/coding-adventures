@@ -655,8 +655,10 @@ fn a_search_without_a_deadline_is_counted() {
 #[test]
 fn a_row_is_classified_by_the_prefilter_and_the_vm_bytes() {
     use Prefiltering::{Absent, Exact, Inexact};
-    // Without a prefilter the count is not consulted, nor when it is exact.
-    assert_eq!(pikevm_work(Absent, 0, 4096), "vm");
+    // An exact prefilter is a scan whatever the bytes. Without a prefilter,
+    // too little VM work is not a scan.
+    assert_eq!(pikevm_work(Absent, 2047, 4096), "idle");
+    assert_eq!(pikevm_work(Absent, 2048, 4096), "vm");
     assert_eq!(pikevm_work(Exact, 4096, 4096), "scan");
     assert_eq!(pikevm_work(Inexact, 0, 4096), "scan");
     assert_eq!(pikevm_work(Inexact, 2047, 4096), "scan");
@@ -823,6 +825,10 @@ fn the_headline_excludes_unjudged_rows() {
             corpus: true,
             rows: vec![row("find_all", 3.0, "vm", true)],
         },
+        PatternRows {
+            corpus: true,
+            rows: vec![row("find_all", 500.0, "idle", false)],
+        },
     ];
     let m = ratio_medians(&patterns);
     assert_eq!(m["all_searches"]["median"], 2.0);
@@ -832,6 +838,7 @@ fn the_headline_excludes_unjudged_rows() {
     assert_eq!(m["all_searches_corpus"]["median"], 3.0);
     assert_eq!(m["unjudged_scan"]["median"], 100.0);
     assert_eq!(m["unjudged_sparse_vm"]["median"], 900.0);
+    assert_eq!(m["unjudged_idle"]["median"], 500.0);
     assert_eq!(m["within_bar"], false);
     assert!(m["all_searches"]["covers"].is_string());
     assert!(m["is_match_dense"].is_null());
@@ -858,11 +865,11 @@ fn wrongly_judged(patterns: &Value) -> Vec<String> {
     let mut wrong = Vec::new();
     for p in patterns.as_array().unwrap() {
         for (operation, r) in p["rows"].as_object().unwrap() {
-            let scans = p["pikevm_prefilter"] == true
-                && (p["stratum_reason"] == "prefilter-exact"
-                    || 2 * r["pikevm_vm_bytes"].as_u64().unwrap() < r["bytes"].as_u64().unwrap());
+            // A scan, or idle.
+            let no_vm_work = p["stratum_reason"] == "prefilter-exact"
+                || 2 * r["pikevm_vm_bytes"].as_u64().unwrap() < r["bytes"].as_u64().unwrap();
             let sparse = operation == "is_match" || operation == "find";
-            if r["judged"] == true && (scans || sparse) {
+            if r["judged"] == true && (no_vm_work || sparse) {
                 wrong.push(format!("{} {operation}", p["name"]));
             }
         }
@@ -880,18 +887,26 @@ fn a_run_judges_only_vm_rows() {
         },
         haystack_bytes: WORKLOAD_CHECK_BYTES,
         iteration_sizes: vec![8],
-        corpus_patterns: 2,
+        corpus_patterns: 3,
     };
-    // One whose prefilter finds nothing in the hit text, and one without any.
-    let corpus = ["zebra[0-9]".to_owned(), "[a-z]+ing".to_owned()];
+    // One whose prefilter finds nothing in the hit text, one without any, and
+    // one anchored.
+    let corpus = [
+        "zebra[0-9]".to_owned(),
+        "[a-z]+ing".to_owned(),
+        "^abc$".to_owned(),
+    ];
     let result = h1::run(&mut Fake::new(1), &config, &corpus);
     assert_eq!(result["schema"], SCHEMA);
     assert_eq!(result["failures"], json!([]));
-    assert_eq!(result["corpus"]["measured"], 2);
+    assert_eq!(result["corpus"]["measured"], 3);
     assert_eq!(result["corpus"]["rows_judged"], 1);
     assert_eq!(result["corpus"]["rows_dropped_as_scan"], 1);
+    assert_eq!(result["corpus"]["rows_dropped_as_idle"], 1);
     let medians = &result["safex_time_over_pikevm"];
     assert_eq!(medians["all_searches_corpus"]["rows"], 1);
+    // All three of the anchored pattern's rows.
+    assert_eq!(medians["unjudged_idle"]["rows"], 3);
 
     let patterns = result["patterns"].as_array().unwrap();
     let of = |name: &str| patterns.iter().find(|p| p["name"] == name).unwrap();
@@ -936,6 +951,68 @@ fn a_run_judges_only_vm_rows() {
             [format!("\"{name}\" {operation}")]
         );
     }
+}
+
+/// An anchored pattern has no prefilter and next to no VM work: idle on every
+/// text, so never judged. An unanchored one without a prefilter is VM work.
+#[test]
+fn an_anchored_pattern_is_idle() {
+    let anchored = Pike::new("^abc$").unwrap();
+    let unanchored = Pike::new("[a-z]+ing").unwrap();
+    let mut texts = vec![
+        miss_text(WORKLOAD_CHECK_BYTES),
+        hit_text(WORKLOAD_CHECK_BYTES),
+    ];
+    for &(name, _) in WORKLOADS {
+        texts.push(dense_miss_text(name, WORKLOAD_CHECK_BYTES).unwrap());
+    }
+    for text in &texts {
+        let work = |pike: &Pike| pikevm_work(pike.classify(), pike.vm_bytes(text), text.len());
+        assert_eq!(work(&anchored), "idle");
+        assert_eq!(work(&unanchored), "vm");
+    }
+    // The negative control: judging such a row is caught.
+    let text = &texts[1];
+    let judged = json!([{
+        "name": "anchored",
+        "stratum_reason": "no-prefilter",
+        "rows": { "find_all": {
+            "judged": true,
+            "pikevm_vm_bytes": anchored.vm_bytes(text),
+            "bytes": text.len(),
+        }},
+    }]);
+    assert_eq!(wrongly_judged(&judged), ["\"anchored\" find_all"]);
+}
+
+/// Each workload's class on its sparse, dense and hit texts. None of them is
+/// idle.
+#[test]
+fn the_class_of_every_workload_is_pinned() {
+    let sparse = miss_text(WORKLOAD_CHECK_BYTES);
+    let hit = hit_text(WORKLOAD_CHECK_BYTES);
+    let actual: Vec<(&str, [&str; 3])> = WORKLOADS
+        .iter()
+        .map(|&(name, pattern)| {
+            let pike = Pike::new(pattern).unwrap();
+            let dense = dense_miss_text(name, WORKLOAD_CHECK_BYTES).unwrap();
+            let of = |text: &str| pikevm_work(pike.classify(), pike.vm_bytes(text), text.len());
+            (name, [of(&sparse), of(&dense), of(&hit)])
+        })
+        .collect();
+    let expected = [
+        ("literal", ["scan", "scan", "scan"]),
+        ("keywords", ["scan", "scan", "scan"]),
+        ("date", ["vm", "vm", "vm"]),
+        ("ipv4", ["vm", "vm", "vm"]),
+        ("email-like", ["vm", "vm", "vm"]),
+        ("hex-colour", ["scan", "vm", "scan"]),
+        ("log-captures", ["scan", "vm", "scan"]),
+        ("suffix", ["vm", "vm", "vm"]),
+        ("quoted", ["scan", "vm", "scan"]),
+        ("digits", ["scan", "scan", "scan"]),
+    ];
+    assert_eq!(actual, expected);
 }
 
 /// A result file from before `schema` is rendered as what it measured.

@@ -91,10 +91,15 @@ shows a ratio of about `1/f`, so `f` is what decides
 
 | The PikeVM's prefilter | VM bytes | `pikevm_work` |
 |---|---|---|
-| none | not consulted | `vm` |
 | exact for the pattern (`literal`, `keywords`, `digits`) | not consulted | `scan` |
-| inexact | under half the text | `scan` |
-| inexact | half or more | `vm` |
+| any other | half the text or more | `vm` |
+| inexact | under half | `scan` |
+| none | under half | `idle` |
+
+`idle` is the anchored case. `^abc$` has no prefilter in use and the PikeVM
+gives up within a few bytes, so there is neither a VM nor a scan to compare
+with. Such rows are not judged, but have their own median, `unjudged_idle`, so
+that a SafeX which walks the whole text there is still seen.
 
 Counting the places the prefilter reports would not do, and fails both ways.
 `r\d` has one at every `r` of English-like text, and each is over a byte later:
@@ -106,10 +111,6 @@ The bytes are found by walking the PikeVM's own NFA as a set of states
 does. It is exact on a text with no match and off by a few bytes per match
 otherwise. It is never inside a timed call.
 
-One gap: a pattern anchored at the start of the text has no prefilter in use,
-so its rows are `vm` although the PikeVM gives up within a few bytes.
-`pikevm_vm_bytes` shows it. Corpus validators are often anchored.
-
 A prefilter is **exact** if every place it reports is a match. That is worked
 out from the pattern, not listed by name: no look-around, and a match at the
 start of each literal the prefilter looks for.
@@ -117,8 +118,9 @@ start of each literal the prefilter looks for.
 `judged` is true for `vm` rows on the headline texts. The verdict is on the
 median over all judged rows (`all_searches`); the workload-only and corpus-only
 medians are published beside it, and `corpus.rows_judged` and
-`corpus.rows_dropped_as_scan` say what the corpus added. The other rows are in
-`unjudged_scan` and `unjudged_sparse_vm`. Each median says how many rows and
+`corpus.rows_dropped_as_scan` and `rows_dropped_as_idle` say what the corpus
+added. The other rows are in `unjudged_scan`, `unjudged_sparse_vm` and
+`unjudged_idle`. Each median says how many rows and
 patterns it covers. Its interval resamples whole patterns, because a pattern's
 rows move together.
 

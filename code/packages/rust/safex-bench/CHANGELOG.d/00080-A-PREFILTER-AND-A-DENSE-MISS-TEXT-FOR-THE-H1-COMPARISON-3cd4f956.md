@@ -54,16 +54,18 @@
 #### Rows are judged one by one
 
 - Each row (one pattern, one operation) records `pikevm_candidates`,
-  `pikevm_vm_bytes`, `pikevm_work` (`scan` or `vm`) and `judged`. It is a scan
-  if the prefilter is exact, or if the PikeVM steps under half of the text's
-  bytes with its VM (`h1.vm_fraction_threshold`); only `vm` rows on the dense
-  and hit texts are judged. A pattern with no prefilter in use is always `vm`,
-  including an anchored one whose VM stops almost at once.
+  `pikevm_vm_bytes`, `pikevm_work` (`vm`, `scan` or `idle`) and `judged`. An
+  exact prefilter is a `scan`. Otherwise a row is `vm` if the PikeVM steps at
+  least half of the text's bytes with its VM (`h1.vm_fraction_threshold`), and
+  if not, `scan` with a prefilter and `idle` without one, as for an anchored
+  pattern. Only `vm` rows on the dense and hit texts are judged; idle rows have
+  their own median, `unjudged_idle`.
 - A count of the prefilter's candidates is not enough: many candidates that
   each die a byte later are a scan, and a few that each run long are VM work.
 - The verdict stays on the pooled judged median. Workload-only and corpus-only
   medians are published beside it, and `corpus.rows_judged` and
-  `rows_dropped_as_scan` replace the per-stratum pattern counts.
+  `rows_dropped_as_scan` and `rows_dropped_as_idle` replace the per-stratum
+  pattern counts.
 - The `scan` median is replaced by `unjudged_scan` and `unjudged_sparse_vm`.
   Each median says how many rows and patterns it covers.
 - Intervals of ratio medians resample whole patterns (a cluster bootstrap).

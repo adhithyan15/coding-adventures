@@ -92,24 +92,30 @@ pub fn dense_kind(workload: &str) -> &'static str {
 }
 
 /// What the PikeVM mostly does on a text of `bytes` bytes of which it steps
-/// `vm_bytes` with its VM ([`Pike::vm_bytes`]): `"scan"` or `"vm"`.
+/// `vm_bytes` with its VM ([`Pike::vm_bytes`]): `"vm"`, `"scan"` or `"idle"`.
+/// Only `vm` rows can be judged.
 ///
 /// | prefilter | VM bytes           | work   |
 /// |-----------|--------------------|--------|
-/// | none      | (not consulted)    | `vm`   |
 /// | exact     | (not consulted)    | `scan` |
+/// | any other | half or more       | `vm`   |
 /// | inexact   | under half of them | `scan` |
-/// | inexact   | half or more       | `vm`   |
+/// | none      | under half of them | `idle` |
+///
+/// `idle` is the anchored pattern: `^abc$` has no prefilter in use, and the
+/// PikeVM gives up within a few bytes. There is neither a VM nor a scan to
+/// compare with.
 ///
 /// The number of places the prefilter reports would not do. `r\d` has one at
-/// every `r` of English-like text, but each is over a byte later: a scan. A place every
-/// 40 bytes that starts a 30-byte run is three quarters VM.
+/// every `r` of English-like text, but each is over a byte later: a scan. A
+/// place every 40 bytes that starts a 30-byte run is three quarters VM.
 pub fn pikevm_work(prefiltering: Prefiltering, vm_bytes: usize, bytes: usize) -> &'static str {
+    let busy = vm_bytes as f64 >= VM_FRACTION_THRESHOLD * bytes as f64;
     match prefiltering {
-        Prefiltering::Absent => "vm",
         Prefiltering::Exact => "scan",
-        Prefiltering::Inexact if vm_bytes as f64 >= VM_FRACTION_THRESHOLD * bytes as f64 => "vm",
+        _ if busy => "vm",
         Prefiltering::Inexact => "scan",
+        Prefiltering::Absent => "idle",
     }
 }
 
@@ -195,6 +201,16 @@ pub fn ratio_medians(patterns: &[PatternRows]) -> Value {
             patterns,
             "sparse-text rows where the PikeVM runs its VM, unjudged",
             &|_, r| !r.judged && r.pikevm_work == "vm",
+        ),
+    );
+    // Kept apart so that what SafeX costs where the PikeVM stops at once,
+    // as on anchored patterns, is seen.
+    out.insert(
+        "unjudged_idle".to_owned(),
+        median_of(
+            patterns,
+            "unjudged rows where the PikeVM gives up early",
+            &|_, r| !r.judged && r.pikevm_work == "idle",
         ),
     );
     out.insert("bar".to_owned(), json!(1.5));
@@ -587,7 +603,7 @@ pub fn run(clock: &mut dyn Clock, config: &Config, corpus: &[String]) -> Value {
     }
     let (mut tried, mut not_expressible, mut taken) = (0, 0, 0);
     let mut taken_with_prefilter = 0;
-    let (mut rows_judged, mut rows_dropped) = (0, 0);
+    let (mut rows_judged, mut rows_scan, mut rows_idle) = (0, 0, 0);
     let mut corpus_failures = Vec::new();
     for index in order {
         if taken == config.corpus_patterns {
@@ -615,10 +631,13 @@ pub fn run(clock: &mut dyn Clock, config: &Config, corpus: &[String]) -> Value {
                 }
                 // Of the rows on a headline text: `find_all` alone.
                 rows_judged += rows.iter().filter(|r| r.judged).count();
-                rows_dropped += rows
-                    .iter()
-                    .filter(|r| r.operation == "find_all" && !r.judged)
-                    .count();
+                let dropped = |work: &str| {
+                    rows.iter()
+                        .filter(|r| r.operation == "find_all" && r.pikevm_work == work)
+                        .count()
+                };
+                rows_scan += dropped("scan");
+                rows_idle += dropped("idle");
                 judging.push(PatternRows { corpus: true, rows });
             }
             // A disagreement or a failed call: counted, with no pattern text.
@@ -642,7 +661,8 @@ pub fn run(clock: &mut dyn Clock, config: &Config, corpus: &[String]) -> Value {
             "measured": taken,
             "measured_with_prefilter": taken_with_prefilter,
             "rows_judged": rows_judged,
-            "rows_dropped_as_scan": rows_dropped,
+            "rows_dropped_as_scan": rows_scan,
+            "rows_dropped_as_idle": rows_idle,
             "failures": corpus_failures,
         },
         "headline_texts": HEADLINE_TEXTS,
