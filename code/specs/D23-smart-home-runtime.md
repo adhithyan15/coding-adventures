@@ -412,11 +412,36 @@ changed state." Smart home networks are lossy and eventually consistent.
 It must also separate "request accepted for dispatch" from "nothing can
 dispatch this". A caller that owns an integration records optimistic state,
 returns `accepted`, and then performs the device I/O. A caller with no
-integration connected must return `not_dispatched`, record the result for audit
-(counted as a failure), and leave the state cache unchanged. The Chief of Staff
-`smart_home.command` tool is such a caller today: no integration is composed
-behind it, so it never reports `accepted` and `get_state` never returns a
-commanded value on its account.
+integration for a command must return `not_dispatched`, record the result for
+audit (counted as a failure), and leave the state cache unchanged.
+
+Which of the two applies is decided per command by an injected
+`CommandDispatcher` (`can_dispatch(command)`). Answering yes is a promise to
+deliver the command. When nothing is injected the answer is no. The paths that
+do not perform their own device I/O all follow this rule:
+
+| Path | Where the dispatcher is injected | Undispatchable outcome |
+|---|---|---|
+| `smart_home.command` tool | none: no integration is composed behind it | result `not_dispatched` |
+| Local HTTP service routes | `SmartHomePlatformHttpRuntime::with_command_dispatcher` | result `not_dispatched` |
+| Automation engine | `SmartHomeAutomationRuntime::with_command_dispatcher` | audit outcome `failed` |
+| Desired-state reconciliation and supervision tick | `reconcile_desired_states_with`, `run_supervision_tick_with`; the forms without `_with` dispatch nothing | result `not_dispatched`, recorded once |
+
+Integration code that performs its own I/O keeps calling the runtime's accepting
+command entry points and is unaffected.
+
+**Automations.** A run containing any undispatched command is audited as
+`failed` with a fixed message beginning `not dispatched:`. It deliberately does
+not add a persisted outcome variant, so an older binary can still restore the
+snapshot. The trigger occurrence is consumed, so it is not retried on each
+evaluation. Commands in the same run that were dispatched stay dispatched.
+
+**Desired state.** An unmet target stays unmet, so every reconciliation still
+returns it. Its drift event and `not_dispatched` result are published only when
+first found, and again only if the desired value or owning bridge changes, the
+target is cleared and set again, it is met and later drifts, or a dispatcher
+accepts it. This record is part of the durable runtime snapshot, so a restart
+does not publish it again, and the event and audit logs do not grow per tick.
 
 ### Integration Supervisor
 
@@ -477,7 +502,7 @@ input
 
 output
 |-- command_id
-|-- status             accepted | rejected | timed_out | failed
+|-- status             accepted | rejected | timed_out | failed | not_dispatched
 |-- bridge_id
 |-- correlation_id
 |-- message?
