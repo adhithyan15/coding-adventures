@@ -273,8 +273,10 @@ merge, with the migrated blobs checked against that commit.
 `code/packages/typescript/fuzz` is the separate implementation that §8 excludes.
 This section states what it guarantees. It takes its report shape from §8.2 and
 its mutator and reporting rules from VER06 §9.2 and §9.3. It takes the numeric
-option ranges of §8.1 (§9.0) but **not** its seed or corpus validation or its
-byte budgets, and `test-bootstrap` is not changed by it.
+option ranges of §8.1 (§9.0). Its seed and corpus checks and its crash-record
+caps (§9.2, §9.3) are its own: unlike §8.1 it has no corpus seed-count limit and
+no bound on the active corpus of admitted mutants, and it truncates oversized
+crash details where §8.1 refuses them. `test-bootstrap` is not changed by it.
 
 ### 9.0 Numeric options
 
