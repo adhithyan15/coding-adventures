@@ -439,7 +439,9 @@ class RealAnalyzer(Repository):
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.binary = policy.build_analyzer(REPO, policy.cargo_command(REPO))
+        target = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(target.cleanup)
+        cls.binary = policy.build_analyzer(REPO, policy.cargo_command(REPO), target.name)
 
     def test_clean_crate_passes_and_a_socket_fails(self) -> None:
         self.assertEqual(self.gate(self.binary)[0], 0)

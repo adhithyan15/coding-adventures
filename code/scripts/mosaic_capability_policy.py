@@ -484,13 +484,15 @@ def cargo_command(root: Path) -> list[str]:
     return [cargo]
 
 
-def build_analyzer(root: Path, cargo: list[str]) -> Path:
+def build_analyzer(root: Path, cargo: list[str], target_dir: str | None) -> Path:
     """Build the analyzer from this checkout and return the binary cargo made."""
 
     argv = cargo + [
         "build", "--locked", "--release", "--message-format=json-render-diagnostics",
         "--manifest-path", str(root / ANALYZER_MANIFEST), "-p", ANALYZER_PACKAGE,
     ]
+    if target_dir is not None:
+        argv += ["--target-dir", target_dir]
     code, out = run_bounded(argv, root, BUILD_TIMEOUT_SECONDS, limit=4 * MAX_OUTPUT_BYTES)
     if code != 0:
         raise PolicyError(f"building the analyzer failed (exit {code}):\n{out[-3000:]}")
@@ -541,8 +543,8 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 # A private target directory unless the caller chose one, so the
                 # gate leaves nothing behind in the checkout.
-                os.environ.setdefault("CARGO_TARGET_DIR", target)
-                binary = build_analyzer(root, cargo_command(root))
+                private = None if "CARGO_TARGET_DIR" in os.environ else target
+                binary = build_analyzer(root, cargo_command(root), private)
             errors, measured = evaluate(
                 manifests,
                 baseline,
