@@ -46,7 +46,9 @@ fn pick(bytes: usize, rng: &mut Rng, pieces: &[&str]) -> String {
 /// Text in which the named workload has **no** match, but in which a search
 /// keeps having to start matching. `None` for a name that is not a workload.
 ///
-/// [`miss_text`] holds nothing a match could begin with. An engine that can
+/// For most workloads [`miss_text`] holds nothing a match could begin with
+/// (`email-like` and `suffix`, which may begin with any letter, are the
+/// exceptions). An engine that can
 /// scan ahead to a possible start (the PikeVM with its prefilter, SafeX with a
 /// start-character skip) then runs only that scan, and timing it compares two
 /// scanners. Here the text is full of **near misses**: stretches that begin

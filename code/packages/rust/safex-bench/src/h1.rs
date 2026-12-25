@@ -1,7 +1,8 @@
 //! H1, speed. Compile time, then search throughput, then iteration.
 //!
 //! `is_match` and `find` are timed on two texts with no match: a **sparse**
-//! one, which an engine can scan past without ever starting its machine, and a
+//! one, which for most patterns an engine can scan past without ever starting
+//! its machine, and a
 //! **dense** one of near misses, which makes it start again and again. The
 //! judged ratio uses the dense rows and `find_all`; the sparse rows are
 //! reported apart, as a comparison of scanners. So is every row of a pattern
@@ -92,7 +93,7 @@ impl Ratios {
 
 /// The texts one pattern is timed on.
 struct Texts<'a> {
-    /// No match, and nothing a match could begin with.
+    /// No match: the sparse [`miss_text`].
     miss: &'a str,
     /// No match, but near misses throughout. Only the workloads have one.
     dense: Option<&'a str>,

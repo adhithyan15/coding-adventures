@@ -56,11 +56,14 @@ The `regex_pikevm` compile time now includes building the prefilter.
 
 `is_match` and `find` need a text with no match, and H1 times them on two.
 
-- **Sparse** (`is_match`, `find`): nothing a match could begin with. The
-  PikeVM's prefilter runs one SIMD literal scan, finds no candidate and stops,
-  so its VM never runs. SafeX's start-character skip, where it applies, is a
-  scan too. A ratio here compares scanners, not regex engines. It is reported
-  as the `scan` stratum and not judged.
+- **Sparse** (`is_match`, `find`): no digits, capitals or punctuation, so for
+  most workloads nothing a match could begin with. A PikeVM with a prefilter
+  runs one SIMD literal scan, finds no candidate and stops, so its VM never
+  runs. SafeX's start-character skip, where it applies, is a scan too. A ratio
+  there compares scanners, not regex engines. The exceptions are `email-like`
+  and `suffix`: a match of either may begin with any letter, and neither has a
+  prefilter, so the PikeVM's VM does run on this text. All sparse rows are
+  reported in the `scan` stratum and none is judged.
 - **Dense** (`is_match_dense`, `find_dense`): near misses throughout, such as a
   colour one hex digit short or a log line with no number, so that an engine
   has to start matching again and again. These rows and `find_all` make the

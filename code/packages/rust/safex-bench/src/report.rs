@@ -71,11 +71,13 @@ fn h1(out: &mut String, h: &Value) {
         let _ = writeln!(
             out,
             "`is_match` and `find` are timed on a sparse miss text, which holds \
-             nothing a match could begin with, and `is_match_dense` and \
+             no digits, capitals or punctuation, and `is_match_dense` and \
              `find_dense` on a dense one of near misses. On the sparse text a \
              PikeVM with a prefilter runs only a literal scan, and SafeX's \
              start-character skip, where it has one, is a scan too, so those \
-             rows compare scanners. The bar is judged on the dense rows and \
+             rows compare scanners. (`email-like` and `suffix` may begin with \
+             any letter and have no prefilter, so their VM does run there.) The \
+             sparse rows are not judged. The bar is judged on the dense rows and \
              `find_all` of the headline stratum. A pattern whose prefilter \
              finds only real matches makes the PikeVM only scan on any text \
              with no match, so all its rows are in the scan stratum.\n"
