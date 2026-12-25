@@ -1,0 +1,34 @@
+# Changelog
+
+## [Unreleased]
+
+- The `npm-cli` pin is 11.13.0, the version CI installs over the one Node
+  22.23.5 bundles (10.9.9, the first pin, which failed every pilot test on
+  Linux CI). On Windows CI now also installs it beside `node.exe`.
+- The build tool now admits this unit as the Go package `go/kiln-plugins/npm`,
+  with `go.mod` dependency edges, so the BUILD no longer runs Kiln's pilot
+  tests itself: a change here selects `go/programs/kiln`, whose BUILD runs
+  them.
+- First version (KILN22 slice 1): the `npm-ci`, `ts-build` and `ts-node-test` rules and the test gate.
+- Compiler configurations must list exactly the declared sources
+  (`compile-list-mismatch`); a `dep:` action takes its dependency's list.
+- Every `tsconfig*.json` the declarations name is checked for patterns, also
+  one that no action compiles with.
+- Security review of slice 1: shipped code is only what is under `src/` and is
+  measured; configurations, manifests and lockfiles are read with exact keys;
+  compiler options are an allow list; the install takes only the locked
+  registry; sibling numbering in reports is linear.
+- Second review: a source's own source map could mark code that never ran as
+  covered. Test compiles now need `sourceMap: true`, and no source or test may
+  contain `sourceMappingURL` or `sourceURL`. Every import form is held to
+  builtins and declared packages; lockfile addresses must be the entry's own.
+- Third review: sources, tests and compiler configurations follow one text rule
+  (`source-text-encoding`), since line separators, lone carriage returns and
+  UTF-16 made the tools read different files. A package imports itself only by
+  its exact name, its manifest has no `exports` or `imports`, and escaped
+  letters in sources are refused.
+- Fourth review: an uncalled function on one line passed, so every function
+  must be called (`function-coverage`). The 95/95 gate counts lines, branches
+  and functions as Node reports them, so it catches missing tests but not code
+  deliberately hidden on a line inside a called function; a range-based judge
+  using raw V8 coverage is tracked as follow-up work.
