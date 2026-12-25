@@ -55,6 +55,7 @@
 //! Any other `(arch, os)` is a hard `compile_error!` rather than a silent unsafe
 //! fallback — an unsound "free everything" default is worse than not compiling.
 
+use gc_core::profile::GcCycleStats;
 use gc_core::{FlatHeap, GcError};
 use crate::with_heap;
 
@@ -461,11 +462,7 @@ pub unsafe extern "C" fn __gc_collect() -> i64 {
         // as precise root slots beside the stack region. With none registered this is
         // exactly `collect_region(sp, base - sp)`.
         let stack = [(sp as *const u8, base - sp)];
-        with_heap(|h| {
-            let collected = crate::global_roots::slots(h)
-                .and_then(|globals| h.collect_mixed(&globals, &stack));
-            crate::outcome(collected)
-        })
+        collect_from_stack(&stack, |h, slots, regions| h.collect_mixed(slots, regions))
     } else {
         0
     };
@@ -499,11 +496,7 @@ pub unsafe extern "C" fn __gc_collect_minor() -> i64 {
         // Globals are roots of a minor cycle too (#18765): a global store has no write
         // barrier, so a young object only a global names is found only this way.
         let stack = [(sp as *const u8, base - sp)];
-        with_heap(|h| {
-            let collected = crate::global_roots::slots(h)
-                .and_then(|globals| h.collect_minor_mixed(&globals, &stack));
-            crate::outcome(collected)
-        })
+        collect_from_stack(&stack, |h, slots, regions| h.collect_minor_mixed(slots, regions))
     } else {
         0
     };
@@ -649,10 +642,8 @@ pub(crate) unsafe extern "C" fn collect_precise_from(fp: usize) -> i64 {
     // failed base detection (base == 0) or an absurd span means we cannot enumerate
     // all roots — collecting then could free a live object, so we leak this cycle.
     let freed = if base != 0 && sp < base && base - sp <= MAX_STACK_SCAN {
-        with_heap(|h| {
-            let collected = precise_roots(h, fp, sp, base, &regs)
-                .and_then(|(slots, regions)| h.collect_mixed(&slots, &regions));
-            crate::outcome(collected)
+        collect_from_precise_roots(fp, sp, base, &regs, |h, slots, regions| {
+            h.collect_mixed(slots, regions)
         })
     } else {
         0
@@ -721,10 +712,8 @@ pub(crate) unsafe extern "C" fn collect_minor_precise_from(fp: usize) -> i64 {
 
     // Same trustworthy-range gate as every other precise entry (bias-to-leak).
     let freed = if base != 0 && sp < base && base - sp <= MAX_STACK_SCAN {
-        with_heap(|h| {
-            let collected = precise_roots(h, fp, sp, base, &regs)
-                .and_then(|(slots, regions)| h.collect_minor_mixed(&slots, &regions));
-            crate::outcome(collected)
+        collect_from_precise_roots(fp, sp, base, &regs, |h, slots, regions| {
+            h.collect_minor_mixed(slots, regions)
         })
     } else {
         0
@@ -779,14 +768,7 @@ pub(crate) unsafe extern "C" fn collect_incremental_start_from(fp: usize) -> i64
 
     let mut status = 0;
     if base != 0 && sp < base && base - sp <= MAX_STACK_SCAN {
-        status = with_heap(|h| {
-            let started = precise_roots(h, fp, sp, base, &regs)
-                .and_then(|(slots, regions)| h.incremental_start(&slots, &regions));
-            match started {
-                Ok(()) => 0,
-                Err(error) => -error.code(),
-            }
-        });
+        status = start_from_precise_roots(fp, sp, base, &regs);
     }
 
     core::hint::black_box(&regs);
@@ -854,19 +836,7 @@ pub(crate) unsafe extern "C" fn collect_incremental_finish_from(fp: usize) -> i6
     let base = stack_base();
 
     let freed = if base != 0 && sp < base && base - sp <= MAX_STACK_SCAN {
-        with_heap(|h| {
-            let finished = precise_roots(h, fp, sp, base, &regs).and_then(|(slots, regions)| {
-                h.incremental_rescan_roots(&slots, &regions);
-                h.incremental_finish()
-            });
-            if finished.is_err() {
-                // Out of memory: keep every object (the same bias to leaking as an
-                // untrustworthy stack) rather than leave a cycle open that would
-                // stop paced collection for good.
-                h.incremental_abandon();
-            }
-            crate::outcome(finished)
-        })
+        finish_from_precise_roots(fp, sp, base, &regs)
     } else {
         with_heap(|h| h.incremental_abandon());
         0
@@ -928,10 +898,8 @@ pub(crate) unsafe extern "C" fn collect_compacting_from(fp: usize) -> i64 {
     // __gc_collect_precise): a failed base detection or absurd span means we cannot
     // enumerate all roots, so we leak this cycle rather than move/free a live object.
     let freed = if base != 0 && sp < base && base - sp <= MAX_STACK_SCAN {
-        with_heap(|h| {
-            let collected = precise_roots(h, fp, sp, base, &regs)
-                .and_then(|(slots, regions)| h.collect_compacting(&slots, &regions));
-            crate::outcome(collected)
+        collect_from_precise_roots(fp, sp, base, &regs, |h, slots, regions| {
+            h.collect_compacting(slots, regions)
         })
     } else {
         0
@@ -1002,10 +970,8 @@ pub(crate) unsafe extern "C" fn collect_minor_compacting_from(fp: usize) -> i64 
 
     // Same trustworthy-range gate as every other precise entry (bias-to-leak).
     let freed = if base != 0 && sp < base && base - sp <= MAX_STACK_SCAN {
-        with_heap(|h| {
-            let collected = precise_roots(h, fp, sp, base, &regs)
-                .and_then(|(slots, regions)| h.collect_minor_compacting(&slots, &regions));
-            crate::outcome(collected)
+        collect_from_precise_roots(fp, sp, base, &regs, |h, slots, regions| {
+            h.collect_minor_compacting(slots, regions)
         })
     } else {
         0
@@ -1013,6 +979,106 @@ pub(crate) unsafe extern "C" fn collect_minor_compacting_from(fp: usize) -> i64 
 
     core::hint::black_box(&regs);
     freed
+}
+
+// ── Why the work below is in `#[inline(never)]` functions ──────────────────
+//
+// Every entry point above captures `sp` in its own frame and scans from there
+// up. Whatever lives in *that* frame is read conservatively, including slots
+// the compiler has reserved but not yet written, which still hold whatever an
+// earlier, deeper call left behind: stale pointers that pin dead objects.
+// Gathering roots and running the collector therefore happens one frame
+// further down, below `sp`, so the entry frame stays down to the register
+// spill buffer and a few scalars.
+
+/// The collector operation an entry point wants run on the roots it gathered.
+type CollectFn = unsafe fn(
+    &mut FlatHeap,
+    &[usize],
+    &[(*const u8, usize)],
+) -> Result<GcCycleStats, GcError>;
+
+/// Collect from a conservative `stack` span plus the registered globals.
+///
+/// # Safety
+///
+/// Every byte of `stack` must be readable.
+#[inline(never)]
+unsafe fn collect_from_stack(stack: &[(*const u8, usize)], collect: CollectFn) -> i64 {
+    with_heap(|h| {
+        let collected =
+            crate::global_roots::slots(h).and_then(|globals| collect(h, &globals, stack));
+        crate::outcome(collected)
+    })
+}
+
+/// Gather precise roots from the frame at `fp` and collect from them.
+///
+/// # Safety
+///
+/// The same contract as [`crate::precise_walk::build_precise_roots`].
+#[inline(never)]
+unsafe fn collect_from_precise_roots(
+    fp: usize,
+    sp: usize,
+    base: usize,
+    regs: &[usize; SPILL_SLOTS],
+    collect: CollectFn,
+) -> i64 {
+    with_heap(|h| {
+        let collected = precise_roots(h, fp, sp, base, regs)
+            .and_then(|(slots, regions)| collect(h, &slots, &regions));
+        crate::outcome(collected)
+    })
+}
+
+/// Start an incremental cycle from precise roots; `0`, or a negated error code.
+///
+/// # Safety
+///
+/// The same contract as [`crate::precise_walk::build_precise_roots`].
+#[inline(never)]
+unsafe fn start_from_precise_roots(
+    fp: usize,
+    sp: usize,
+    base: usize,
+    regs: &[usize; SPILL_SLOTS],
+) -> i64 {
+    with_heap(|h| {
+        let started = precise_roots(h, fp, sp, base, regs)
+            .and_then(|(slots, regions)| h.incremental_start(&slots, &regions));
+        match started {
+            Ok(()) => 0,
+            Err(error) => -error.code(),
+        }
+    })
+}
+
+/// Re-scan precise roots and finish the incremental cycle.
+///
+/// # Safety
+///
+/// The same contract as [`crate::precise_walk::build_precise_roots`].
+#[inline(never)]
+unsafe fn finish_from_precise_roots(
+    fp: usize,
+    sp: usize,
+    base: usize,
+    regs: &[usize; SPILL_SLOTS],
+) -> i64 {
+    with_heap(|h| {
+        let finished = precise_roots(h, fp, sp, base, regs).and_then(|(slots, regions)| {
+            h.incremental_rescan_roots(&slots, &regions);
+            h.incremental_finish()
+        });
+        if finished.is_err() {
+            // Out of memory: keep every object (the same bias to leaking as an
+            // untrustworthy stack) rather than leave a cycle open that would
+            // stop paced collection for good.
+            h.incremental_abandon();
+        }
+        crate::outcome(finished)
+    })
 }
 
 /// The roots of one precise collection: what the frame walk finds from `fp`,
