@@ -1,5 +1,4 @@
 import { describe, expect, it } from "@coding-adventures/test-bootstrap";
-import { parseFragment } from "parse5";
 import {
   collectElementIdCounts,
   prepareInteractivity,
@@ -70,35 +69,24 @@ describe("element ID collection", () => {
     expect([...collectElementIdCounts(html)]).toEqual([["deep", 1]]);
   });
 
-  it("matches unmodified parse5 across malformed and foreign-content scope changes", () => {
-    const cases = [
-      "</p><div id=after-malformed-p></div>",
-      "<p id=outer><button><p id=inner></button></p>",
-      "<template><p id=detached></template><main id=active>",
-      "<svg><title><p id=html-integration></p></title><g id=svg></g></svg>",
-      "<math><mtext><p id=math-integration></p></mtext><mi id=math></mi></math>",
-      '<p id=outer><math><annotation-xml encoding="text/html"></p><svg id=k></math><td id=g></annotation-xml></math><span id=tail>',
-      "<table><p id=fostered><tr><td id=cell></table>",
+  it("keeps tree construction across malformed and foreign-content scope changes", () => {
+    // Each row is [markup, the element IDs found, in document order]. These are
+    // the answers parse5 7.3.0 gave, so a parser upgrade cannot change them
+    // silently.
+    const cases: ReadonlyArray<readonly [string, ReadonlyArray<readonly [string, number]>]> = [
+      ["</p><div id=after-malformed-p></div>", [["after-malformed-p", 1]]],
+      ["<p id=outer><button><p id=inner></button></p>", [["outer", 1], ["inner", 1]]],
+      ["<template><p id=detached></template><main id=active>", [["active", 1]]],
+      ["<svg><title><p id=html-integration></p></title><g id=svg></g></svg>", [["html-integration", 1], ["svg", 1]]],
+      ["<math><mtext><p id=math-integration></p></mtext><mi id=math></mi></math>", [["math-integration", 1], ["math", 1]]],
+      ['<p id=outer><math><annotation-xml encoding="text/html"></p><svg id=k></math><td id=g></annotation-xml></math><span id=tail>', [["outer", 1], ["k", 1], ["tail", 1]]],
+      ["<table><p id=fostered><tr><td id=cell></table>", [["fostered", 1], ["cell", 1]]],
     ];
-    for (const html of cases) {
-      expect([...collectElementIdCounts(html)]).toEqual([...referenceElementIdCounts(html)]);
+    for (const [html, expected] of cases) {
+      expect([...collectElementIdCounts(html)]).toEqual(expected);
     }
   });
 });
-
-function referenceElementIdCounts(html: string): ReadonlyMap<string, number> {
-  const counts = new Map<string, number>();
-  const stack: Array<ReturnType<typeof parseFragment> | ReturnType<typeof parseFragment>["childNodes"][number]> = [parseFragment(html)];
-  while (stack.length !== 0) {
-    const node = stack.pop()!;
-    const id = "attrs" in node ? node.attrs.find(attribute => attribute.name === "id")?.value : undefined;
-    if (id !== undefined) counts.set(id, (counts.get(id) ?? 0) + 1);
-    if ("childNodes" in node) {
-      for (let index = node.childNodes.length - 1; index >= 0; index--) stack.push(node.childNodes[index]);
-    }
-  }
-  return counts;
-}
 
 describe("interactivity composition config", () => {
   const emptyDocument = {
