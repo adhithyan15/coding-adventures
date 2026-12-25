@@ -66,7 +66,39 @@
 //! `__twig_gc_collect`) live in the `gc-core-capi` crate and a follow-up PR
 //! respectively.
 
-use crate::policy::{AdaptivePolicy, GcAlgorithm, GcPolicy, PolicyDecision};
+// ## Running out of memory during a collection
+//
+// The collector needs working memory of its own, and every growth of it is
+// fallible: it reports a [`GcError`] instead of aborting the process. The rule
+// that makes that safe is **reserve first, mutate second**. Each entry point
+// asks for the worst case it could need *before* it frees, moves or rewrites
+// anything, so there is one failure point per phase and it sits in front of
+// all the work:
+//
+// | structure            | worst case, and why it is enough                      |
+// |----------------------|-------------------------------------------------------|
+// | mark worklist        | one per live block: the mark bit admits each once     |
+// | precise / pin stacks | one per live block: a header bit admits each once     |
+// | remembered set       | one per block, only if a young object can survive     |
+// | promotion list       | one per young block                                   |
+// | forwarding table     | exactly the number of movable objects                 |
+// | to-space arena       | exactly the bytes of the movable objects              |
+// | arena list           | one                                                   |
+//
+// Two paths cannot report an error, and neither needs to:
+//
+// - [`FlatHeap::alloc`] during an incremental mark queues the newborn. It
+//   reserves first and fails to null, like any other allocation failure.
+// - [`FlatHeap::write_barrier`] records an old object. If the set cannot grow
+//   it raises `remembered_overflowed`; from then on a minor cycle treats *every*
+//   old object as remembered (a walk of the block list, which needs no memory)
+//   until a full collection rebuilds the set. Slower, never wrong.
+//
+// Every push therefore goes into space that already exists; `push_reserved`
+// checks that in debug builds, so the whole test suite verifies the bounds.
+
+use crate::error::{GcError, GcPhase};
+use crate::policy::{AdaptivePolicy, GcAlgorithm};
 use crate::profile::{GcCycleStats, GcProfile};
 use std::alloc::{alloc, alloc_zeroed, dealloc, Layout};
 use std::collections::{HashMap, HashSet};
@@ -136,8 +168,13 @@ struct FlatHeader {
     arena_backed: bool,
     /// Opaque allocation class supplied by the embedding runtime.
     class: u8,
+    /// Set while a mobility classification has reached this block by **precise**
+    /// edges. A per-classification transient, like [`Self::pinned`]. Keeping the
+    /// "already queued" answer in the header is what bounds the classifier's
+    /// worklist at one entry per block, so it can be reserved in advance.
+    precise: bool,
     /// Explicit tail padding to reach exactly 32 bytes.
-    _pad: [u8; 7],
+    _pad: [u8; 6],
 }
 
 /// Metadata for a live, exact-base allocation lookup.
@@ -289,13 +326,23 @@ pub struct FlatHeap {
     /// the (future) incremental write barrier's shading, and a debug guard against starting a
     /// second incremental cycle or a full `collect*` mid-phase.
     mark_in_progress: bool,
-    /// The **root snapshot** for the current incremental cycle: an incremental mark is rooted
-    /// **once**, at `incremental_start`, so later steps never re-read a mutated stack (the
-    /// soundness pivot — anything made reachable *after* start is caught by the write barrier,
-    /// PR-2, not by re-scanning). Precise slot addresses (`mark_roots`) and conservative spans
-    /// (`mark_regions`), exactly the pair [`Self::collect_mixed`] consumes. Cleared at finish.
-    mark_roots: Vec<usize>,
-    mark_regions: Vec<(*const u8, usize)>,
+    /// Number of blocks the current incremental cycle has to account for: the
+    /// live blocks when it started plus everything born since. The worklist's
+    /// capacity is kept at least this large, so neither a marking step nor the
+    /// write barrier can ever need to grow it.
+    cycle_blocks: usize,
+    /// True once an object was born while a stepped sweep was running. Such an
+    /// object stays young whatever the tenuring age, so the finishing step must
+    /// leave room in the remembered set for pointers to it.
+    born_during_sweep: bool,
+    /// True when [`Self::remembered`] is **not** a complete list of old→young
+    /// edges (it could not grow, or an abandoned sweep left it unusable). While
+    /// set, a minor cycle treats every old block as remembered. Cleared by the
+    /// next successful rebuild (any full collection).
+    remembered_overflowed: bool,
+    /// Fault-injection seam: how many more collector reservations may succeed.
+    /// `None`, the default, never refuses. See [`Self::set_reservation_budget`].
+    reservation_budget: Option<usize>,
     /// Persistent state of an **in-progress incremental sweep** (AOT00-T4 §4): the sweep
     /// cursor + running tallies, carried across [`Self::incremental_sweep_step`] calls so the
     /// sweep pause is bounded exactly like the mark. `None` unless a stepped sweep is under
@@ -379,16 +426,60 @@ struct SweepState {
     freed: usize,
     survived: usize,
     live: usize,
+    /// Payload bytes of the blocks freed so far, so that an abandoned sweep can
+    /// still leave `live_bytes` right.
+    freed_bytes: usize,
     /// Heap object count / live bytes captured at sweep start, for the cycle's `GcCycleStats`.
     before: usize,
     prev_live: usize,
 }
 
 /// The outcome of visiting one block in a full sweep (see [`FlatHeap::sweep_free_or_keep`]):
-/// a live block is **kept** (carrying its live payload bytes) or a dead block is **freed**.
+/// a live block is **kept** (carrying its live payload bytes, and whether this sweep tenured
+/// it) or a dead block is **freed** (carrying the payload bytes it held).
 enum SweepVisit {
-    Kept(usize),
-    Freed,
+    Kept { size: usize, promoted: bool },
+    Freed { size: usize },
+}
+
+/// A reference edge found while classifying mobility (see
+/// [`FlatHeap::classify_precise_word`]).
+#[derive(Clone, Copy)]
+enum Edge {
+    /// A real (base or tagged-base) pointer held in a precise slot: the target
+    /// may move, because the slot can be rewritten.
+    Precise(*mut FlatHeader),
+    /// An interior pointer: it cannot be rewritten, so the target must stay.
+    Pin(*mut FlatHeader),
+}
+
+/// Push into space that was reserved earlier. The debug assertion is the check
+/// that the reservation bounds in this file's header are really bounds.
+fn push_reserved<T>(list: &mut Vec<T>, item: T) {
+    debug_assert!(list.len() < list.capacity(), "collector push without a prior reservation");
+    list.push(item);
+}
+
+/// Queue `h` for the precise wave unless it is already in it.
+///
+/// # Safety
+/// `h` is a live block.
+unsafe fn follow_precise(h: *mut FlatHeader, work: &mut Vec<*mut FlatHeader>) {
+    if !(*h).precise {
+        (*h).precise = true;
+        push_reserved(work, h);
+    }
+}
+
+/// Pin `h` and queue it for the pinning wave unless it is already pinned.
+///
+/// # Safety
+/// `h` is a live block.
+unsafe fn follow_pin(h: *mut FlatHeader, stack: &mut Vec<*mut FlatHeader>) {
+    if !(*h).pinned {
+        (*h).pinned = true;
+        push_reserved(stack, h);
+    }
 }
 
 /// Default [`FlatHeap::tenure_age`]: **1** — a survivor tenures on its first
@@ -534,8 +625,10 @@ impl FlatHeap {
             arenas: Vec::new(),
             mark_worklist: Vec::new(),
             mark_in_progress: false,
-            mark_roots: Vec::new(),
-            mark_regions: Vec::new(),
+            cycle_blocks: 0,
+            born_during_sweep: false,
+            remembered_overflowed: false,
+            reservation_budget: None,
             sweep_state: None,
             minor_streak: 0,
             max_minor_streak: DEFAULT_MAX_MINOR_STREAK,
@@ -593,12 +686,129 @@ impl FlatHeap {
         self.auto_minor
     }
 
+    /// **Fault-injection seam.** Let the next `budget` collector reservations
+    /// succeed and refuse every one after that, as an exhausted allocator would;
+    /// `None` (the default) removes the limit.
+    ///
+    /// This is a value on one heap, not a global and not an environment
+    /// variable, so a test can fail exactly the Nth growth of its own heap:
+    /// `Some(0)` fails the first, `Some(1)` the second, and so on. It covers the
+    /// collector's working memory only, never object allocation.
+    pub fn set_reservation_budget(&mut self, budget: Option<usize>) {
+        self.reservation_budget = budget;
+    }
+
+    /// Whether the remembered set is currently incomplete, so that minor cycles
+    /// are scanning every old object (introspection; see the module notes on
+    /// running out of memory).
+    pub fn remembered_overflowed(&self) -> bool {
+        self.remembered_overflowed
+    }
+
+    /// Spend one unit of the reservation budget. `false` means "refuse".
+    fn admit_reservation(&mut self) -> bool {
+        match self.reservation_budget.as_mut() {
+            None => true,
+            Some(0) => false,
+            Some(left) => {
+                *left -= 1;
+                true
+            }
+        }
+    }
+
+    /// Make room for `additional` more items in `list`, or report which
+    /// reservation failed. Asking for nothing always succeeds.
+    fn reserve_in<T>(
+        &mut self,
+        list: &mut Vec<T>,
+        additional: usize,
+        error: GcError,
+    ) -> Result<(), GcError> {
+        if additional == 0 {
+            return Ok(());
+        }
+        if !self.admit_reservation() || list.try_reserve(additional).is_err() {
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    /// A fresh list with room for `capacity` block pointers.
+    fn block_list(
+        &mut self,
+        capacity: usize,
+        error: GcError,
+    ) -> Result<Vec<*mut FlatHeader>, GcError> {
+        let mut list = Vec::new();
+        self.reserve_in(&mut list, capacity, error)?;
+        Ok(list)
+    }
+
+    /// Room in the remembered set for `total` entries altogether.
+    fn reserve_remembered(&mut self, total: usize, phase: GcPhase) -> Result<(), GcError> {
+        let additional = total.saturating_sub(self.remembered.len());
+        if additional == 0 {
+            return Ok(());
+        }
+        if !self.admit_reservation() || self.remembered.try_reserve(additional).is_err() {
+            return Err(GcError::RememberedSet { phase, entries: additional });
+        }
+        Ok(())
+    }
+
+    /// Make room for `additional` roots in a caller's list, through the same
+    /// seam as the collector's own reservations.
+    ///
+    /// Root gathering happens outside the heap (an interpreter's registers, a
+    /// native stack walk), but it is part of every collection, so it has to fail
+    /// the same way.
+    pub fn reserve_roots<T>(&mut self, list: &mut Vec<T>, additional: usize) -> Result<(), GcError> {
+        let error = GcError::Roots { phase: GcPhase::RootGathering, entries: additional };
+        self.reserve_in(list, additional, error)
+    }
+
+    /// How many remembered entries a sweep that starts now could create. With
+    /// immediate tenuring every survivor of a stop-the-world sweep is old, so no
+    /// old→young edge can exist afterwards and nothing needs reserving.
+    fn remembered_bound(&self, blocks: usize) -> usize {
+        if self.tenure_age <= 1 {
+            0
+        } else {
+            blocks
+        }
+    }
+
+    /// Call `f` with the header of every old block a minor cycle must treat as a
+    /// source of old→young edges: the remembered set, or, when that set is
+    /// incomplete, every old block. Needs no memory either way.
+    fn for_each_remembered(&self, mut f: impl FnMut(*mut FlatHeader)) {
+        if self.remembered_overflowed {
+            let mut h = self.all;
+            // SAFETY: list walk over blocks we own / null terminator.
+            unsafe {
+                while !h.is_null() {
+                    if (*h).generation == GEN_OLD {
+                        f(h);
+                    }
+                    h = (*h).next;
+                }
+            }
+        } else {
+            // Each entry is a live old object, so its header is just before it.
+            for &parent in &self.remembered {
+                f((parent - HEADER_SIZE) as *mut FlatHeader);
+            }
+        }
+    }
+
     /// Allocate `n` zeroed bytes and return a **real pointer** to the payload.
     ///
     /// `kind` is the object's [`crate::kind::HeapKind`] id (`0` = opaque); it is
     /// stored for later precise tracing and otherwise inert here.  Returns a null
     /// pointer if `n == 0`, on `header + n` overflow, or on allocator failure —
-    /// the same fail-to-null contract the C ABI expects.
+    /// the same fail-to-null contract the C ABI expects. During an incremental
+    /// mark that includes failing to make room to queue the newborn.
     ///
     /// The returned pointer is 16-byte aligned (payload alignment invariant).
     pub fn alloc(&mut self, n: usize, kind: u16) -> *mut u8 {
@@ -622,6 +832,22 @@ impl FlatHeap {
             Ok(l) => l,
             Err(_) => return ptr::null_mut(),
         };
+        // Reserve the newborn's grey-queue slot *before* it exists, so a refusal
+        // leaves no trace (see the module notes).
+        if self.mark_in_progress && self.sweep_state.is_none() {
+            let additional = (self.cycle_blocks + 1).saturating_sub(self.mark_worklist.len());
+            let mut work = std::mem::take(&mut self.mark_worklist);
+            let room = if work.capacity() - work.len() >= additional {
+                Ok(())
+            } else {
+                let error = GcError::Worklist { phase: GcPhase::IncrementalStart, entries: additional };
+                self.reserve_in(&mut work, additional, error)
+            };
+            self.mark_worklist = work;
+            if room.is_err() {
+                return ptr::null_mut();
+            }
+        }
         // SAFETY: `layout` has non-zero size (total >= HEADER_SIZE > 0) and a
         // valid power-of-two alignment.  `alloc_zeroed` zero-initialises the
         // whole block, so the payload starts as all-zero (matching `calloc`).
@@ -661,8 +887,13 @@ impl FlatHeap {
         // slices, never inside an allocation). The cost is one scan per object born
         // mid-mark. During a stepped sweep the mark is over and the newborn stays black
         // (it is threaded ahead of the sweep cursor, so the sweep never visits it).
-        if self.mark_in_progress && self.sweep_state.is_none() {
-            self.mark_worklist.push(block);
+        if self.mark_in_progress {
+            if self.sweep_state.is_none() {
+                self.cycle_blocks += 1;
+                push_reserved(&mut self.mark_worklist, block);
+            } else {
+                self.born_during_sweep = true;
+            }
         }
         self.live_bytes += n;
         self.profile.record_allocation(n);
@@ -985,10 +1216,8 @@ impl FlatHeap {
     /// trade-off: a moving collection has its own pause cost, so recovering
     /// space is not owed priority over a more urgent latency signal.
     pub fn should_compact(&self) -> bool {
-        matches!(
-            AdaptivePolicy::default().evaluate(&self.profile),
-            PolicyDecision::SuggestSwitch(GcAlgorithm::Compacting, _)
-        )
+        AdaptivePolicy::default().recommended_algorithm(&self.profile)
+            == Some(GcAlgorithm::Compacting)
     }
 
     /// Whether the *next* paced collection should be a **minor** (young-generation-only)
@@ -1015,13 +1244,16 @@ impl FlatHeap {
     ///    `max_minor_streak` paced cycles, exactly bounding how stale old-generation garbage
     ///    can get. Pure policy, like its sibling: names no roots, runs no collection.
     pub fn should_collect_minor(&self) -> bool {
-        if !self.auto_minor || self.minor_streak >= self.max_minor_streak {
+        // An incomplete remembered set makes a minor cycle scan the whole old
+        // generation, so prefer the full collection that rebuilds it.
+        if !self.auto_minor
+            || self.remembered_overflowed
+            || self.minor_streak >= self.max_minor_streak
+        {
             return false;
         }
-        matches!(
-            AdaptivePolicy::default().evaluate(&self.profile),
-            PolicyDecision::SuggestSwitch(GcAlgorithm::Generational, _)
-        )
+        AdaptivePolicy::default().recommended_algorithm(&self.profile)
+            == Some(GcAlgorithm::Generational)
     }
 
     /// Whether a paced **minor** collection that's already been decided (i.e. a caller has
@@ -1130,15 +1362,21 @@ impl FlatHeap {
     /// the live set (so both a raw `alloc` pointer and a NaN-box-tagged heap
     /// reference are followed).  A false positive retains a dead object for one
     /// extra cycle; it never frees a live one.
-    pub fn collect(&mut self, roots: &[usize]) -> GcCycleStats {
+    ///
+    /// # Errors
+    ///
+    /// [`GcError`] if the collector could not get its working memory. Nothing
+    /// has been freed or changed, and collecting again later is safe.
+    pub fn collect(&mut self, roots: &[usize]) -> Result<GcCycleStats, GcError> {
         assert!(!self.mark_in_progress, "{}", INCREMENTAL_MIXING_MSG);
-        self.minor_streak = 0; // full collect: bound on consecutive minors is satisfied (AOT00-T8)
         let before = self.object_count();
         let prev_live = self.live_bytes;
+        // ── Reserve ───────────────────────────────────────────────────────────
+        let mut work = self.reserve_full(before)?;
+        self.minor_streak = 0; // full collect: bound on consecutive minors is satisfied (AOT00-T8)
 
         // ── Mark ──────────────────────────────────────────────────────────────
         // Iterative worklist (no recursion → no stack blow-up on deep lists).
-        let mut work: Vec<*mut FlatHeader> = Vec::new();
         for &r in roots {
             self.mark_word(r, &mut work, false);
         }
@@ -1147,7 +1385,7 @@ impl FlatHeap {
         }
 
         // ── Sweep ─────────────────────────────────────────────────────────────
-        let (freed, survived, live, _promoted) = self.sweep(false);
+        let (freed, survived, live) = self.sweep(false, None);
         self.live_bytes = live;
         self.adapt_threshold(prev_live);
         // A full collect may have freed old objects, so a remembered-set entry
@@ -1167,7 +1405,17 @@ impl FlatHeap {
         };
         self.profile.record_cycle(&stats);
         self.collection_count += 1;
-        stats
+        Ok(stats)
+    }
+
+    /// The reservation step every full stop-the-world collection starts with:
+    /// room in the worklist for each of the `blocks` live blocks, and in the
+    /// remembered set for whatever the rebuild at the end could insert.
+    fn reserve_full(&mut self, blocks: usize) -> Result<Vec<*mut FlatHeader>, GcError> {
+        let phase = GcPhase::FullCollection;
+        let work = self.block_list(blocks, GcError::Worklist { phase, entries: blocks })?;
+        self.reserve_remembered(self.remembered_bound(blocks), phase)?;
+        Ok(work)
     }
 
     /// Collect using a **raw memory region** as the conservative root set.
@@ -1192,25 +1440,34 @@ impl FlatHeap {
     /// live block) retains a dead object for one cycle — never frees a live one.
     /// That imprecision is the defining, intended property of a conservative scan.
     ///
+    ///
+    /// # Errors
+    ///
+    /// [`GcError`] if the collector could not get its working memory. Nothing
+    /// has been freed or changed, and collecting again later is safe.
     /// # Safety
     ///
     /// `[base, base + len)` must be readable for the duration of the call (`base`
     /// may be null iff `len == 0`). No alignment of `base`/`len` is required —
     /// scanning starts at `base` and a sub-8-byte tail is ignored.
-    pub unsafe fn collect_region(&mut self, base: *const u8, len: usize) -> GcCycleStats {
+    pub unsafe fn collect_region(
+        &mut self,
+        base: *const u8,
+        len: usize,
+    ) -> Result<GcCycleStats, GcError> {
         assert!(!self.mark_in_progress, "{}", INCREMENTAL_MIXING_MSG);
-        self.minor_streak = 0; // full collect: bound on consecutive minors is satisfied (AOT00-T8)
         let before = self.object_count();
         let prev_live = self.live_bytes;
+        let mut work = self.reserve_full(before)?;
+        self.minor_streak = 0; // full collect: bound on consecutive minors is satisfied (AOT00-T8)
 
-        let mut work: Vec<*mut FlatHeader> = Vec::new();
         // SAFETY: caller guarantees `[base, base+len)` is readable.
         self.mark_region(base, len, &mut work, false);
         while let Some(h) = work.pop() {
             self.scan_payload(h, &mut work, false);
         }
 
-        let (freed, survived, live, _promoted) = self.sweep(false);
+        let (freed, survived, live) = self.sweep(false, None);
         self.live_bytes = live;
         self.adapt_threshold(prev_live);
         // Full collect: prune only the dead entries from the remembered set (see
@@ -1227,7 +1484,7 @@ impl FlatHeap {
         };
         self.profile.record_cycle(&stats);
         self.collection_count += 1;
-        stats
+        Ok(stats)
     }
 
     /// **Generational write barrier.** Call this whenever the mutator stores a
@@ -1260,8 +1517,14 @@ impl FlatHeap {
             let header = (parent - HEADER_SIZE) as *const FlatHeader;
             if !header.is_null() {
                 let parent_gen = unsafe { (*header).generation };
-                if parent_gen == GEN_OLD {
-                    self.remembered.insert(parent);
+                if parent_gen == GEN_OLD && !self.remembered.contains(&parent) {
+                    // The store has already happened, so there is nothing to
+                    // refuse: if the set cannot grow, mark it incomplete.
+                    if self.admit_reservation() && self.remembered.try_reserve(1).is_ok() {
+                        self.remembered.insert(parent);
+                    } else {
+                        self.remembered_overflowed = true;
+                    }
                 }
             }
         }
@@ -1276,7 +1539,10 @@ impl FlatHeap {
         //     (low 3 bits), so both the raw and tag-stripped forms are shaded — the same
         //     candidate discipline as `mark_word`/`push_candidates`. Outside a mark this whole
         //     block is a single predictable-branch no-op (generational path unchanged).
-        if self.mark_in_progress {
+        //     Once a stepped sweep has begun the mark is over: everything the
+        //     mutator can name is already black, and re-marking a swept survivor
+        //     would leave a stale mark bit for the next cycle to misread.
+        if self.mark_in_progress && self.sweep_state.is_none() {
             // Compute the header pointers first (a `Copy` `*mut`), *then* shade — so the
             // `&self` `find_header` borrow ends before the `&mut self` `shade_grey`.
             let h0 = self.find_header(child);
@@ -1301,7 +1567,7 @@ impl FlatHeap {
     unsafe fn shade_grey(&mut self, h: *mut FlatHeader) {
         if !h.is_null() && !(*h).marked {
             (*h).marked = true;
-            self.mark_worklist.push(h);
+            push_reserved(&mut self.mark_worklist, h);
         }
     }
 
@@ -1320,16 +1586,37 @@ impl FlatHeap {
     /// path to a young object is through that old parent would let the young
     /// object be wrongly freed. The GC upholds its half; the mutator/codegen must
     /// uphold the barrier.
-    pub fn collect_minor(&mut self, roots: &[usize]) -> GcCycleStats {
+    ///
+    /// # Errors
+    ///
+    /// [`GcError`] if the collector could not get its working memory. Nothing
+    /// has been freed or changed, and collecting again later is safe.
+    pub fn collect_minor(&mut self, roots: &[usize]) -> Result<GcCycleStats, GcError> {
         assert!(!self.mark_in_progress, "{}", INCREMENTAL_MIXING_MSG);
         let before = self.object_count();
         let prev_live = self.live_bytes;
-        let mut work: Vec<*mut FlatHeader> = Vec::new();
+        let (mut work, promoted) = self.reserve_minor(before)?;
         // Roots — mark only the young objects they reach (old are live).
         for &r in roots {
             self.mark_word(r, &mut work, true);
         }
-        self.minor_finish(before, prev_live, work)
+        Ok(self.minor_finish(before, prev_live, work, promoted))
+    }
+
+    /// The reservation step of a non-moving minor cycle: the worklist, the list
+    /// of objects this cycle tenures, and room to remember them.
+    #[allow(clippy::type_complexity)]
+    fn reserve_minor(
+        &mut self,
+        blocks: usize,
+    ) -> Result<(Vec<*mut FlatHeader>, Vec<*mut FlatHeader>), GcError> {
+        let phase = GcPhase::MinorCollection;
+        let young = self.object_count_by_generation().0;
+        let work = self.block_list(blocks, GcError::Worklist { phase, entries: blocks })?;
+        let promoted = self.block_list(young, GcError::PromotionList { phase, entries: young })?;
+        let extra = self.remembered_bound(young);
+        self.reserve_remembered(self.remembered.len() + extra, phase)?;
+        Ok((work, promoted))
     }
 
     /// A **minor** collection rooted at a **raw memory region** — the stack-scan
@@ -1341,14 +1628,23 @@ impl FlatHeap {
     ///
     /// `[base, base + len)` must be readable (or `base` null with `len == 0`),
     /// exactly as for [`Self::collect_region`].
-    pub unsafe fn collect_minor_region(&mut self, base: *const u8, len: usize) -> GcCycleStats {
+    ///
+    /// # Errors
+    ///
+    /// [`GcError`] if the collector could not get its working memory. Nothing
+    /// has been freed or changed, and collecting again later is safe.
+    pub unsafe fn collect_minor_region(
+        &mut self,
+        base: *const u8,
+        len: usize,
+    ) -> Result<GcCycleStats, GcError> {
         assert!(!self.mark_in_progress, "{}", INCREMENTAL_MIXING_MSG);
         let before = self.object_count();
         let prev_live = self.live_bytes;
-        let mut work: Vec<*mut FlatHeader> = Vec::new();
+        let (mut work, promoted) = self.reserve_minor(before)?;
         // SAFETY: caller guarantees `[base, base+len)` is readable.
         self.mark_region(base, len, &mut work, true);
-        self.minor_finish(before, prev_live, work)
+        Ok(self.minor_finish(before, prev_live, work, promoted))
     }
 
     /// A **minor** collection rooted from **both** exact root slots *and* raw
@@ -1370,15 +1666,20 @@ impl FlatHeap {
     /// Every address in `root_slots` must be readable (each names a live stack /
     /// register-spill slot; read `unaligned`), and every `(base, len)` region must be
     /// readable — the same contract as [`Self::collect_mixed`].
+    ///
+    /// # Errors
+    ///
+    /// [`GcError`] if the collector could not get its working memory. Nothing
+    /// has been freed or changed, and collecting again later is safe.
     pub unsafe fn collect_minor_mixed(
         &mut self,
         root_slots: &[usize],
         regions: &[(*const u8, usize)],
-    ) -> GcCycleStats {
+    ) -> Result<GcCycleStats, GcError> {
         assert!(!self.mark_in_progress, "{}", INCREMENTAL_MIXING_MSG);
         let before = self.object_count();
         let prev_live = self.live_bytes;
-        let mut work: Vec<*mut FlatHeader> = Vec::new();
+        let (mut work, promoted) = self.reserve_minor(before)?;
         // Exact slots first (precise frames): read the one word at each address.
         for &slot in root_slots {
             // SAFETY: caller guarantees each `slot` address is readable; the word
@@ -1391,7 +1692,7 @@ impl FlatHeap {
             // SAFETY: caller guarantees `[base, base+len)` is readable.
             self.mark_region(base, len, &mut work, true);
         }
-        self.minor_finish(before, prev_live, work)
+        Ok(self.minor_finish(before, prev_live, work, promoted))
     }
 
     /// Shared tail of a minor cycle: scan the remembered old→young parents, drain
@@ -1408,23 +1709,17 @@ impl FlatHeap {
         before: usize,
         prev_live: usize,
         mut work: Vec<*mut FlatHeader>,
+        mut promoted: Vec<*mut FlatHeader>,
     ) -> GcCycleStats {
         // Remembered old parents — scan each for the young children it holds.
-        // Snapshot the addresses first so the immutable scan can't alias the set.
-        // Each entry is a live old object (a full collect clears the set; a minor
-        // never frees old), so its header is at `addr - HEADER_SIZE`.
-        let remembered: Vec<usize> = self.remembered.iter().copied().collect();
-        for parent in remembered {
-            let h = (parent - HEADER_SIZE) as *mut FlatHeader;
-            self.scan_payload(h, &mut work, true);
-        }
+        self.for_each_remembered(|h| self.scan_payload(h, &mut work, true));
         // Drain: `work` holds only young objects; scan them for more young refs.
         while let Some(h) = work.pop() {
             self.scan_payload(h, &mut work, true);
         }
 
         // Sweep the young generation only; age/promote survivors.
-        let (freed, survived, live, promoted) = self.sweep(true);
+        let (freed, survived, live) = self.sweep(true, Some(&mut promoted));
         self.live_bytes = live;
         // Re-tune pacing exactly as a full collect does (AOT00-T8): without this, a
         // heap sitting over threshold after a minor cycle would stay `should_collect()
@@ -1505,17 +1800,25 @@ impl FlatHeap {
     /// is `read_unaligned`, so no alignment is required. Passing an address that
     /// is not a valid, readable slot is undefined behaviour — the same contract
     /// [`Self::collect_region`] places on its `[base, base + len)` span.
-    pub unsafe fn collect_precise(&mut self, root_slots: &[usize]) -> GcCycleStats {
+    ///
+    /// # Errors
+    ///
+    /// [`GcError`] if the collector could not get its working memory. Nothing
+    /// has been freed or changed, and collecting again later is safe.
+    pub unsafe fn collect_precise(
+        &mut self,
+        root_slots: &[usize],
+    ) -> Result<GcCycleStats, GcError> {
         assert!(!self.mark_in_progress, "{}", INCREMENTAL_MIXING_MSG);
-        self.minor_streak = 0; // full collect: bound on consecutive minors is satisfied (AOT00-T8)
         let before = self.object_count();
         let prev_live = self.live_bytes;
+        let mut work = self.reserve_full(before)?;
+        self.minor_streak = 0; // full collect: bound on consecutive minors is satisfied (AOT00-T8)
 
         // ── Mark ──────────────────────────────────────────────────────────────
         // Read exactly the named slots — no whole-region scan. Each slot's word is
         // a candidate root, run through the same raw-plus-tag-stripped lookup as
         // every other root so NaN-boxed references resolve identically.
-        let mut work: Vec<*mut FlatHeader> = Vec::new();
         for &slot in root_slots {
             // SAFETY: caller guarantees each `slot` address is readable; the word
             // there is a candidate root. `read_unaligned` tolerates sub-alignment.
@@ -1527,7 +1830,7 @@ impl FlatHeap {
         }
 
         // ── Sweep ─────────────────────────────────────────────────────────────
-        let (freed, survived, live, _promoted) = self.sweep(false);
+        let (freed, survived, live) = self.sweep(false, None);
         self.live_bytes = live;
         self.adapt_threshold(prev_live);
         // Full collect: prune only the dead entries from the remembered set (see
@@ -1544,7 +1847,7 @@ impl FlatHeap {
         };
         self.profile.record_cycle(&stats);
         self.collection_count += 1;
-        stats
+        Ok(stats)
     }
 
     /// Collect from **both** exact root slots *and* raw conservative regions in a
@@ -1581,18 +1884,23 @@ impl FlatHeap {
     /// `len == 0`; no alignment required). This is exactly the union of the
     /// [`Self::collect_precise`] and [`Self::collect_region`] contracts — the walker
     /// derived both from real frames it unwound.
+    ///
+    /// # Errors
+    ///
+    /// [`GcError`] if the collector could not get its working memory. Nothing
+    /// has been freed or changed, and collecting again later is safe.
     pub unsafe fn collect_mixed(
         &mut self,
         root_slots: &[usize],
         regions: &[(*const u8, usize)],
-    ) -> GcCycleStats {
+    ) -> Result<GcCycleStats, GcError> {
         assert!(!self.mark_in_progress, "{}", INCREMENTAL_MIXING_MSG);
-        self.minor_streak = 0; // full collect: bound on consecutive minors is satisfied (AOT00-T8)
         let before = self.object_count();
         let prev_live = self.live_bytes;
+        let mut work = self.reserve_full(before)?;
+        self.minor_streak = 0; // full collect: bound on consecutive minors is satisfied (AOT00-T8)
 
         // ── Mark ──────────────────────────────────────────────────────────────
-        let mut work: Vec<*mut FlatHeader> = Vec::new();
         // Exact slots first (precise frames): read the one word at each address.
         for &slot in root_slots {
             // SAFETY: caller guarantees each `slot` address is readable; the word
@@ -1610,7 +1918,7 @@ impl FlatHeap {
         }
 
         // ── Sweep ─────────────────────────────────────────────────────────────
-        let (freed, survived, live, _promoted) = self.sweep(false);
+        let (freed, survived, live) = self.sweep(false, None);
         self.live_bytes = live;
         self.adapt_threshold(prev_live);
         // Full collect: prune only the dead entries from the remembered set (see
@@ -1627,7 +1935,7 @@ impl FlatHeap {
         };
         self.profile.record_cycle(&stats);
         self.collection_count += 1;
-        stats
+        Ok(stats)
     }
 
     // ── Incremental (bounded-pause) collector — tri-colour marking (AOT00-T4) ──
@@ -1653,12 +1961,27 @@ impl FlatHeap {
     /// # Safety
     /// Each `root_slots` address and each `regions` span must be readable (same contract as
     /// [`Self::collect_mixed`]). Must not be called while a mark is already in progress.
+    ///
+    /// # Errors
+    ///
+    /// [`GcError`] if the collector could not get its working memory. Nothing
+    /// has been freed or changed, and collecting again later is safe.
     pub unsafe fn incremental_start(
         &mut self,
         root_slots: &[usize],
         regions: &[(*const u8, usize)],
-    ) {
+    ) -> Result<(), GcError> {
         assert!(!self.mark_in_progress, "incremental cycle already in progress");
+        // Reserve the worklist for the whole cycle before colouring anything.
+        let blocks = self.object_count();
+        let phase = GcPhase::IncrementalStart;
+        let mut work = std::mem::take(&mut self.mark_worklist);
+        work.clear();
+        let room = self.reserve_in(&mut work, blocks, GcError::Worklist { phase, entries: blocks });
+        if let Err(error) = room {
+            self.mark_worklist = work;
+            return Err(error);
+        }
         // Everything white: clear the mark bit on every live block.
         // SAFETY: list walk over blocks we own / null terminator.
         let mut h = self.all;
@@ -1669,14 +1992,13 @@ impl FlatHeap {
             (*h).marked = false;
             h = (*h).next;
         }
-        // Snapshot the roots for the entire phase; entering the phase makes `alloc` born-black.
-        self.mark_roots = root_slots.to_vec();
-        self.mark_regions = regions.to_vec();
+        // The roots are marked from once, here; entering the phase makes `alloc` born-grey.
         self.mark_in_progress = true;
+        self.cycle_blocks = blocks;
+        self.born_during_sweep = false;
 
         // Grey the roots: mark each root-reachable block and push it onto the worklist
         // (`mark_word`/`mark_region` set `marked` and enqueue only previously-white blocks).
-        let mut work: Vec<*mut FlatHeader> = Vec::new();
         for &slot in root_slots {
             let word = ptr::read_unaligned(slot as *const usize);
             self.mark_word(word, &mut work, false);
@@ -1685,6 +2007,7 @@ impl FlatHeap {
             self.mark_region(base, len, &mut work, false);
         }
         self.mark_worklist = work;
+        Ok(())
     }
 
     /// **Advance** marking by up to `budget` objects (AOT00-T4 §4) — the sole bounded-pause
@@ -1750,8 +2073,8 @@ impl FlatHeap {
     /// same meaning as for [`Self::incremental_start`]); it greys every white object they
     /// reach and drains the worklist completely (this is the one unbounded step of the cycle,
     /// proportional to what the mutator moved into roots, not to the heap). Objects allocated
-    /// during the phase are already black. The replacement root snapshot is kept for
-    /// introspection only.
+    /// during the phase are already black. It cannot run out of memory: the worklist
+    /// was sized for every block when the cycle started and grew with each birth.
     ///
     /// Must run **before any sweeping**: a stepped sweep that has started may already have
     /// freed a block the rescan would reach. Panics if one has.
@@ -1781,8 +2104,6 @@ impl FlatHeap {
             self.scan_payload(h, &mut work, false);
         }
         self.mark_worklist = work;
-        self.mark_roots = root_slots.to_vec();
-        self.mark_regions = regions.to_vec();
     }
 
     /// **Abandon** an in-progress incremental cycle without freeing anything: end the phase,
@@ -1795,7 +2116,14 @@ impl FlatHeap {
             return;
         }
         // A started stepped sweep has already freed only white (unreachable-at-the-time)
-        // blocks and re-threaded the list; the remaining blocks are simply kept.
+        // blocks and re-threaded the list; the remaining blocks are simply kept. It
+        // may have freed old blocks the remembered set still names, and rebuilding
+        // the set needs memory we may not have, so drop it and mark it incomplete.
+        if let Some(st) = self.sweep_state.take() {
+            self.remembered.clear();
+            self.remembered_overflowed = true;
+            self.live_bytes = self.live_bytes.saturating_sub(st.freed_bytes);
+        }
         let mut h = self.all;
         loop {
             if h.is_null() {
@@ -1808,10 +2136,7 @@ impl FlatHeap {
             }
         }
         self.mark_in_progress = false;
-        self.mark_roots.clear();
-        self.mark_regions.clear();
         self.mark_worklist.clear();
-        self.sweep_state = None;
     }
 
     /// Scan the grey worklist to empty: every grey object (a step's leftovers, or an object
@@ -1867,6 +2192,7 @@ impl FlatHeap {
                 freed: 0,
                 survived: 0,
                 live: 0,
+                freed_bytes: 0,
                 before,
                 prev_live,
             });
@@ -1875,9 +2201,6 @@ impl FlatHeap {
         // `self`) and the raw-pointer cursor writes don't collide with the field borrow.
         let mut st = self.sweep_state.take().expect("just initialised");
         let tenure = self.tenure_age;
-        // Promotions are subsumed by the finish-time `rebuild_remembered`, so a throwaway
-        // scratch suffices (matching how `collect_mixed` discards `sweep`'s `promoted`).
-        let mut promoted_scratch: Vec<*mut FlatHeader> = Vec::new();
         // Re-derive the live cursor *freshly* under this call's `&mut self` from the persisted
         // resume block — never carry a `self`-derived pointer across the call boundary.
         let resume_after = st.resume_after;
@@ -1895,16 +2218,18 @@ impl FlatHeap {
             // Read the successor *before* `sweep_free_or_keep`, whose `Freed` arm deallocates
             // `h` — touching `(*h).next` afterward would be a use-after-free.
             let next = (*h).next;
-            match Self::sweep_free_or_keep(h, tenure, &mut promoted_scratch) {
-                SweepVisit::Kept(sz) => {
+            // Promotions are recomputed by the finish-time `rebuild_remembered`.
+            match Self::sweep_free_or_keep(h, tenure) {
+                SweepVisit::Kept { size, .. } => {
                     st.survived += 1;
-                    st.live += sz;
+                    st.live += size;
                     st.resume_after = h;
                     cursor = &mut (*h).next;
                 }
-                SweepVisit::Freed => {
+                SweepVisit::Freed { size } => {
                     *cursor = next;
                     st.freed += 1;
+                    st.freed_bytes += size;
                 }
             }
             visited += 1;
@@ -1930,8 +2255,19 @@ impl FlatHeap {
     ///
     /// # Safety
     /// Called only after [`Self::incremental_start`] with marking complete.
-    pub unsafe fn incremental_finish(&mut self) -> GcCycleStats {
+    ///
+    /// # Errors
+    ///
+    /// [`GcError`] if there is no room for the remembered set. Nothing has been
+    /// swept and the cycle is still in progress: call again, or
+    /// [`Self::incremental_abandon`] it.
+    pub unsafe fn incremental_finish(&mut self) -> Result<GcCycleStats, GcError> {
         debug_assert!(self.mark_in_progress, "incremental_finish outside a mark phase");
+        // The one allocation a finish needs, made before it sweeps anything. On
+        // failure the cycle is still in progress: finish again, or abandon it.
+        let blocks = self.object_count();
+        let bound = if self.born_during_sweep { blocks } else { self.remembered_bound(blocks) };
+        self.reserve_remembered(bound, GcPhase::IncrementalFinish)?;
         // Objects born since the last step are grey (queued by `alloc`): drain them, and
         // anything they reach, before sweeping. Once a stepped sweep has started nothing
         // is queued, so the worklist is already empty there.
@@ -1946,8 +2282,6 @@ impl FlatHeap {
             // always leaves the all-list fully swept, whatever the caller's last `sweep_step`
             // budget was (or if they never reached the end).
             let tenure = self.tenure_age;
-            // Promotions are recomputed by `rebuild_remembered` below, so a throwaway suffices.
-            let mut promoted_scratch: Vec<*mut FlatHeader> = Vec::new();
             // Re-derive the cursor freshly under this `&mut self` from the persisted resume block.
             let resume_after = st.resume_after;
             let mut cursor: *mut *mut FlatHeader = if resume_after.is_null() {
@@ -1963,14 +2297,14 @@ impl FlatHeap {
                 // As in `incremental_sweep_step`: capture the successor before the helper's
                 // `Freed` arm frees `h`.
                 let next = (*h).next;
-                match Self::sweep_free_or_keep(h, tenure, &mut promoted_scratch) {
-                    SweepVisit::Kept(sz) => {
+                match Self::sweep_free_or_keep(h, tenure) {
+                    SweepVisit::Kept { size, .. } => {
                         st.survived += 1;
-                        st.live += sz;
+                        st.live += size;
                         st.resume_after = h;
                         cursor = &mut (*h).next;
                     }
-                    SweepVisit::Freed => {
+                    SweepVisit::Freed { .. } => {
                         *cursor = next;
                         st.freed += 1;
                     }
@@ -1982,7 +2316,7 @@ impl FlatHeap {
             // No stepped sweep — do the whole sweep now (identical to a full `collect_mixed`).
             let before = self.object_count();
             let prev_live = self.live_bytes;
-            let (freed, survived, live, _promoted) = self.sweep(false);
+            let (freed, survived, live) = self.sweep(false, None);
             self.live_bytes = live;
             (freed, survived, before, prev_live)
         };
@@ -1990,10 +2324,18 @@ impl FlatHeap {
         self.adapt_threshold(prev_live);
         self.rebuild_remembered();
 
-        // End the phase; drop the root snapshot, the (already-empty) worklist, and sweep state.
+        // Objects born during a stepped sweep are ahead of its cursor and still carry
+        // their birth mark. Clear every mark so no later cycle mistakes one for
+        // "already traced" and skips its children.
+        let mut h = self.all;
+        while !h.is_null() {
+            (*h).marked = false;
+            h = (*h).next;
+        }
+
+        // End the phase; drop the (already-empty) worklist and sweep state.
         self.mark_in_progress = false;
-        self.mark_roots.clear();
-        self.mark_regions.clear();
+        self.born_during_sweep = false;
         self.mark_worklist.clear();
         self.sweep_state = None;
 
@@ -2006,7 +2348,7 @@ impl FlatHeap {
         };
         self.profile.record_cycle(&stats);
         self.collection_count += 1;
-        stats
+        Ok(stats)
     }
 
     /// Whether an incremental mark phase is currently in progress (test/introspection).
@@ -2080,7 +2422,7 @@ impl FlatHeap {
             }
             if !(*h).marked {
                 (*h).marked = true;
-                work.push(h);
+                push_reserved(work, h);
             }
         }
     }
@@ -2206,18 +2548,18 @@ impl FlatHeap {
     // may relocate and which must stay put. Getting the pin/move decision right is
     // the use-after-free surface, so it is landed and tested on its own first.
 
-    /// Append the live block(s) the candidate `word` points into (raw **and** its
-    /// low-3-tag-stripped form, matching [`Self::mark_word`]) to `out`.
-    fn push_candidates(&self, word: usize, out: &mut Vec<*mut FlatHeader>) {
+    /// Call `f` with the live block(s) the candidate `word` points into (raw **and**
+    /// its low-3-tag-stripped form, matching [`Self::mark_word`]).
+    fn push_candidates(&self, word: usize, f: &mut impl FnMut(*mut FlatHeader)) {
         let h = self.find_header(word);
         if !h.is_null() {
-            out.push(h);
+            f(h);
         }
         let stripped = word & !0x7usize;
         if stripped != word && stripped != 0 {
             let h2 = self.find_header(stripped);
             if !h2.is_null() {
-                out.push(h2);
+                f(h2);
             }
         }
     }
@@ -2247,12 +2589,7 @@ impl FlatHeap {
     /// rewrite it is never exercised. A word that resolves to nothing (a non-pointer
     /// look-alike) is ignored, matching `push_candidates`'s existing behavior for
     /// that case.
-    fn classify_precise_word(
-        &self,
-        word: usize,
-        out: &mut Vec<*mut FlatHeader>,
-        pin_out: &mut Vec<*mut FlatHeader>,
-    ) {
+    fn classify_precise_word(&self, word: usize, sink: &mut impl FnMut(Edge)) {
         if word == 0 {
             return;
         }
@@ -2270,23 +2607,23 @@ impl FlatHeap {
 
         let h_raw = self.find_header(word);
         if !h_raw.is_null() && h_raw as usize + HEADER_SIZE == word {
-            out.push(h_raw);
+            sink(Edge::Precise(h_raw));
             return;
         }
 
         let h_tagged = if tag != 0 { self.find_header(stripped) } else { ptr::null_mut() };
         if !h_tagged.is_null() && h_tagged as usize + HEADER_SIZE == stripped {
-            out.push(h_tagged);
+            sink(Edge::Precise(h_tagged));
             return;
         }
 
         // Neither the raw word nor its tag-stripped form is a genuine base pointer.
         // Anything either still resolved to (via interior overlap) must be pinned.
         if !h_raw.is_null() {
-            pin_out.push(h_raw);
+            sink(Edge::Pin(h_raw));
         }
         if !h_tagged.is_null() {
-            pin_out.push(h_tagged);
+            sink(Edge::Pin(h_tagged));
         }
     }
 
@@ -2318,9 +2655,9 @@ impl FlatHeap {
         kind != 0 && self.field_maps.get((kind - 1) as usize).is_some()
     }
 
-    /// Append `h`'s **precise** children — the blocks its *registered-kind reference
-    /// fields* point at — into `out`, or into `pin_out` instead for a child reached
-    /// only through a declared ref field holding an **interior** pointer (see
+    /// Report `h`'s **precise** children — the blocks its *registered-kind reference
+    /// fields* point at — to `sink` as [`Edge::Precise`], or as [`Edge::Pin`] for a child
+    /// reached only through a declared ref field holding an **interior** pointer (see
     /// [`Self::classify_precise_word`], which this delegates to for the base/interior
     /// split — that predicate, not `push_candidates`'s permissive match, is what a
     /// precise source must use). An object [`Self::is_precisely_traced`] finds `false`
@@ -2330,32 +2667,31 @@ impl FlatHeap {
     ///
     /// # Safety
     /// `h` is a live block owned by this heap.
-    unsafe fn precise_children(
-        &self,
-        h: *mut FlatHeader,
-        out: &mut Vec<*mut FlatHeader>,
-        pin_out: &mut Vec<*mut FlatHeader>,
-    ) {
+    unsafe fn precise_children(&self, h: *mut FlatHeader, sink: &mut impl FnMut(Edge)) {
         // A `kind == 0` / unregistered object contributes no *precise* children (its out-edges
         // are conservative and handled by the pinning wave), so ignore the returned flag.
         self.for_each_ref_slot(h, |slot| {
             let word = ptr::read_unaligned(slot);
-            self.classify_precise_word(word, out, pin_out);
+            self.classify_precise_word(word, sink);
         });
     }
 
-    /// Append every block any aligned word of `h`'s payload points at — the
+    /// Report every block any aligned word of `h`'s payload points at — the
     /// **conservative** children (every word is a maybe-pointer).
     ///
     /// # Safety
     /// `h` is a live block owned by this heap.
-    unsafe fn conservative_children(&self, h: *mut FlatHeader, out: &mut Vec<*mut FlatHeader>) {
+    unsafe fn conservative_children(
+        &self,
+        h: *mut FlatHeader,
+        f: &mut impl FnMut(*mut FlatHeader),
+    ) {
         let base = h.add(1) as *const u8;
         let size = (*h).size;
         let mut off = 0usize;
         while off + 8 <= size {
             let word = ptr::read_unaligned(base.add(off) as *const usize);
-            self.push_candidates(word, out);
+            self.push_candidates(word, f);
             off += 8;
         }
     }
@@ -2386,61 +2722,117 @@ impl FlatHeap {
     /// # Safety
     /// Each `root_slots` address and each `regions` span must be readable (same
     /// contract as [`Self::collect_mixed`]).
+    ///
+    /// # Errors
+    ///
+    /// [`GcError`] if the collector could not get its working memory. Nothing
+    /// has been freed or changed, and collecting again later is safe.
     pub unsafe fn classify_mobility(
         &mut self,
         root_slots: &[usize],
         regions: &[(*const u8, usize)],
-    ) -> HashSet<usize> {
-        // Pin bits are a per-classification transient: clear them first.
-        {
-            let mut h = self.all;
-            loop {
-                if h.is_null() {
-                    break;
-                }
-                (*h).pinned = false;
-                h = (*h).next;
-            }
+    ) -> Result<HashSet<usize>, GcError> {
+        let phase = GcPhase::MobilityClassification;
+        let (mut work, mut pins) = self.reserve_waves(phase)?;
+        self.classify_waves(root_slots, regions, false, &mut work, &mut pins);
+        self.movable_set(false, phase)
+    }
+
+    /// The two worklists a classification needs, each with room for every block.
+    #[allow(clippy::type_complexity)]
+    fn reserve_waves(
+        &mut self,
+        phase: GcPhase,
+    ) -> Result<(Vec<*mut FlatHeader>, Vec<*mut FlatHeader>), GcError> {
+        let blocks = self.object_count();
+        let error = GcError::Worklist { phase, entries: blocks };
+        Ok((self.block_list(blocks, error)?, self.block_list(blocks, error)?))
+    }
+
+    /// Run the precise wave, then the pinning wave, leaving the answer in each
+    /// header's `precise` and `pinned` bits. Cannot fail: `work` and `pins` were
+    /// reserved for every block and each block enters each at most once.
+    ///
+    /// `minor` adds the remembered-set seeds (see [`Self::classify_mobility_minor`]).
+    ///
+    /// # Safety
+    /// Same contract as [`Self::classify_mobility`].
+    unsafe fn classify_waves(
+        &self,
+        root_slots: &[usize],
+        regions: &[(*const u8, usize)],
+        minor: bool,
+        work: &mut Vec<*mut FlatHeader>,
+        pins: &mut Vec<*mut FlatHeader>,
+    ) {
+        // Both bits are per-classification transients: clear them first.
+        let mut h = self.all;
+        while !h.is_null() {
+            (*h).pinned = false;
+            (*h).precise = false;
+            h = (*h).next;
         }
 
-        // ── Precise wave ───────────────────────────────────────────────────────
-        // From each precise slot's word, follow ONLY registered-kind reference
-        // edges. A kind==0 object reached is precise-reachable but its (conservative)
-        // out-edges are left for the pinning wave. `cwork` (the pinning wave's own
-        // worklist) is declared here, ahead of its own section below, so a
-        // `root_slots` entry OR a declared ref field that turns out to hold an
+        // ── Precise wave seeds ───────────────────────────────────────────────────
+        // A `root_slots` entry OR a declared ref field that turns out to hold an
         // INTERIOR pointer (see `classify_precise_word`'s doc — a security-review
-        // finding) can be routed there directly rather than wrongly joining `precise`.
-        let mut precise: HashSet<usize> = HashSet::new();
-        let mut work: Vec<*mut FlatHeader> = Vec::new();
-        let mut tmp: Vec<*mut FlatHeader> = Vec::new();
-        let mut cwork: Vec<*mut FlatHeader> = Vec::new();
+        // finding) is pinned there and then rather than wrongly joining the precise
+        // wave.
         for &slot in root_slots {
             let word = ptr::read_unaligned(slot as *const usize);
-            self.classify_precise_word(word, &mut tmp, &mut cwork);
+            self.classify_precise_word(word, &mut |edge| match edge {
+                Edge::Precise(c) => follow_precise(c, work),
+                Edge::Pin(c) => follow_pin(c, pins),
+            });
         }
-        for h in tmp.drain(..) {
-            if precise.insert(h as usize) {
-                work.push(h);
-            }
-        }
-        while let Some(h) = work.pop() {
-            self.precise_children(h, &mut tmp, &mut cwork);
-            for c in tmp.drain(..) {
-                if precise.insert(c as usize) {
-                    work.push(c);
-                }
+
+        // ── Pinning wave seeds: every conservative-region candidate ──────────────
+        for &(base, len) in regions {
+            let mut off = 0usize;
+            while off + 8 <= len {
+                let word = ptr::read_unaligned(base.add(off) as *const usize);
+                self.push_candidates(word, &mut |c| follow_pin(c, pins));
+                off += 8;
             }
         }
 
-        // ── Pinning (conservative) wave ────────────────────────────────────────
-        // Seeds: `cwork` above (root/precise interior-pointer hits), every
-        // conservative-region candidate, plus every precise-reachable object that is
-        // NOT actually precisely traced (`!is_precisely_traced` — kind==0, or an
-        // unregistered kind id; see that method's doc for why this must not be a bare
-        // `kind == 0` test). Its conservative out-edges make its children unmovable,
-        // and it is itself unmovable. Then trace conservatively — every reached
-        // object is pinned, and every candidate it holds pins its target.
+        // AOT00-T9 §3: remembered-parent seeding, split by parent kind exactly as
+        // `Self::scan_payload` splits for liveness marking (`minor_finish`'s own
+        // remembered-parent loop calls `scan_payload`, which does this same dispatch
+        // internally; here the two branches are pulled apart because each must feed a
+        // *different* wave).
+        if minor {
+            self.for_each_remembered(|parent| {
+                if self.is_precisely_traced(parent) {
+                    self.precise_children(parent, &mut |edge| match edge {
+                        Edge::Precise(c) => follow_precise(c, work),
+                        Edge::Pin(c) => follow_pin(c, pins),
+                    });
+                } else {
+                    self.conservative_children(parent, &mut |c| follow_pin(c, pins));
+                }
+            });
+        }
+
+        // ── Precise wave: drain ──────────────────────────────────────────────────
+        // Follow ONLY registered-kind reference edges. A kind==0 object reached is
+        // precise-reachable, but its (conservative) out-edges are left for the
+        // pinning wave: **not actually precisely traced** (`!is_precisely_traced`
+        // — kind==0, or an unregistered kind id; see that method's doc for why this
+        // must not be a bare `kind == 0` test) makes it, and its children, unmovable.
+        while let Some(h) = work.pop() {
+            if !self.is_precisely_traced(h) {
+                follow_pin(h, pins);
+            }
+            self.precise_children(h, &mut |edge| match edge {
+                Edge::Precise(c) => follow_precise(c, work),
+                Edge::Pin(c) => follow_pin(c, pins),
+            });
+        }
+
+        // ── Pinning wave: drain ──────────────────────────────────────────────────
+        // Trace conservatively — every reached object is pinned, and every
+        // candidate it holds pins its target.
         //
         // Security-review finding (fixed here): `conservative_children` only visits
         // **8-aligned** words, but `for_each_ref_slot`'s declared ref fields (what
@@ -2456,48 +2848,71 @@ impl FlatHeap {
         // every kind whose declared offsets are already 8-aligned (the only kind of
         // layout any in-tree registrant produces today), since `precise_children`'s
         // slots are then already a subset of what `conservative_children` visits.
-        for &(base, len) in regions {
-            let mut off = 0usize;
-            while off + 8 <= len {
-                let word = ptr::read_unaligned(base.add(off) as *const usize);
-                self.push_candidates(word, &mut cwork);
-                off += 8;
-            }
+        while let Some(h) = pins.pop() {
+            self.conservative_children(h, &mut |c| follow_pin(c, pins));
+            // The base/interior split doesn't matter here — `h` is already pinned,
+            // so every child it names must be pinned too.
+            self.precise_children(h, &mut |edge| match edge {
+                Edge::Precise(c) | Edge::Pin(c) => follow_pin(c, pins),
+            });
         }
-        for &ph in &precise {
-            let h = ph as *mut FlatHeader;
-            if !self.is_precisely_traced(h) {
-                cwork.push(h);
-            }
-        }
-        let mut tmp2: Vec<*mut FlatHeader> = Vec::new();
-        while let Some(h) = cwork.pop() {
-            if (*h).pinned {
-                continue;
-            }
-            (*h).pinned = true;
-            self.conservative_children(h, &mut tmp);
-            // dominate sub-8-aligned ref fields too; base/interior split doesn't
-            // matter here — `h` is already pinned, so every child it names (via a
-            // genuine reference or an interior pointer alike) must be pinned too.
-            self.precise_children(h, &mut tmp, &mut tmp2);
-            for c in tmp.drain(..) {
-                cwork.push(c);
-            }
-            for c in tmp2.drain(..) {
-                cwork.push(c);
-            }
-        }
+    }
 
-        // ── Result: movable = precise-reachable, not pinned, precisely-traced ────
+    /// Whether the classification just run says `h` may move.
+    ///
+    /// # Safety
+    /// `h` is a live block and [`Self::classify_waves`] has just run.
+    unsafe fn is_movable(&self, h: *mut FlatHeader, young_only: bool) -> bool {
+        (*h).precise
+            && !(*h).pinned
+            && self.is_precisely_traced(h)
+            && (!young_only || (*h).generation == GEN_YOUNG)
+    }
+
+    /// Count the movable blocks and the arena bytes they need.
+    ///
+    /// Saturating throughout (every summand fits — each object already occupies live
+    /// memory — but saturating makes the no-wrap invariant explicit and fails safe: a
+    /// saturated total just makes the arena reservation fail).
+    ///
+    /// # Safety
+    /// [`Self::classify_waves`] has just run.
+    unsafe fn measure_movable(&self, young_only: bool) -> (usize, usize) {
+        let (mut count, mut bytes) = (0usize, 0usize);
+        let mut h = self.all;
+        while !h.is_null() {
+            if self.is_movable(h, young_only) {
+                let obj = HEADER_SIZE.saturating_add((*h).size);
+                count += 1;
+                bytes = bytes.saturating_add(obj.saturating_add(ALIGN - 1) & !(ALIGN - 1));
+            }
+            h = (*h).next;
+        }
+        (count, bytes)
+    }
+
+    /// The movable objects' payload addresses, as the public classifiers return them.
+    ///
+    /// # Safety
+    /// [`Self::classify_waves`] has just run.
+    unsafe fn movable_set(
+        &mut self,
+        young_only: bool,
+        phase: GcPhase,
+    ) -> Result<HashSet<usize>, GcError> {
+        let (count, _) = self.measure_movable(young_only);
         let mut movable: HashSet<usize> = HashSet::new();
-        for &ph in &precise {
-            let h = ph as *mut FlatHeader;
-            if !(*h).pinned && self.is_precisely_traced(h) {
+        if count > 0 && (!self.admit_reservation() || movable.try_reserve(count).is_err()) {
+            return Err(GcError::MovableSet { phase, entries: count });
+        }
+        let mut h = self.all;
+        while !h.is_null() {
+            if self.is_movable(h, young_only) {
                 movable.insert(h as usize + HEADER_SIZE); // payload address
             }
+            h = (*h).next;
         }
-        movable
+        Ok(movable)
     }
 
     /// **AOT00-T9 PR-2** — the young-generation-scoped mobility classification a moving
@@ -2591,166 +3006,12 @@ impl FlatHeap {
         &mut self,
         root_slots: &[usize],
         regions: &[(*const u8, usize)],
-    ) -> HashSet<usize> {
-        self.classify_mobility_minor_sets(root_slots, regions).1
-    }
-
-    /// Internal implementation shared by [`Self::classify_mobility_minor`] (which
-    /// returns only `movable`, its documented contract) and
-    /// [`Self::evacuate_and_fixup_minor`] (AOT00-T9 PR-3, which additionally needs the
-    /// **`precise`** set — every precise-reachable object's *header* address, movable
-    /// or not).
-    ///
-    /// **Why PR-3's fixup needs `precise`, not just `movable` (a security-review
-    /// finding on PR-3, not part of `classify_mobility_minor`'s own original PR-2
-    /// contract):** `classify_mobility`'s full-scope invariant — every in-edge to a
-    /// movable object originates from a root or from *another movable object* — holds
-    /// because the pinning wave unions `precise_children` into its own drain: if a
-    /// precise parent is pinned, every precise child it names is transitively pushed
-    /// into the pinning wave too, so a pinned parent can never point at a movable
-    /// child. `classify_mobility_minor`'s extra `generation == GEN_YOUNG` filter breaks
-    /// this for the minor-scoped case: an **old**, precisely-traced, *unpinned* parent
-    /// (structurally identical to a full-scope "movable" object in every way except
-    /// its generation) is excluded from `movable` by the filter alone, not by being
-    /// pinned — so its precise children are never forced into the pinning wave, and it
-    /// can legitimately hold an untouched precise edge to a young `movable` object. Such
-    /// a parent may or may not be in the remembered set (only a parent the write
-    /// barrier actually recorded is — one reached only via `root_slots`, never via a
-    /// barriered store, is not), so a fixup pass over `self.remembered` alone misses it
-    /// — [`Self::evacuate_and_fixup_minor`]'s fixup step therefore walks `precise` and
-    /// `self.remembered` **together** (a second security-review round: `precise` alone
-    /// is not a superset of `self.remembered` either — a remembered parent used only as
-    /// a *seed*, never independently reached by a root/region/precise-chain, is
-    /// consulted by this classification but never inserted into `precise`).
-    ///
-    /// **This narrows, but does not eliminate, the fixup's dependency on write-barrier
-    /// fidelity** (corrected after an initial overclaim was caught by review): a parent
-    /// that is reached *only* through the very store that should have been barriered —
-    /// not independently root/region/precise-reachable, and never recorded in
-    /// `self.remembered` because the barrier was skipped — is covered by **neither**
-    /// `precise` nor `self.remembered`. A non-moving minor tolerates this exact missed
-    /// barrier as long as the child is independently reachable (it is simply marked and
-    /// kept live); a *moving* minor does not, since nothing rewrites that parent's
-    /// stale field once the child relocates. See
-    /// `code/specs/AOT00-T9-moving-minor-collector.md` §7 for the corrected barrier
-    /// obligation this implies for a moving minor cycle versus a non-moving one.
-    ///
-    /// # Safety
-    /// Same contract as [`Self::classify_mobility_minor`].
-    unsafe fn classify_mobility_minor_sets(
-        &mut self,
-        root_slots: &[usize],
-        regions: &[(*const u8, usize)],
-    ) -> (HashSet<usize>, HashSet<usize>) {
+    ) -> Result<HashSet<usize>, GcError> {
         assert!(!self.mark_in_progress, "{}", INCREMENTAL_MIXING_MSG);
-
-        // Pin bits are a per-classification transient: clear them first.
-        {
-            let mut h = self.all;
-            loop {
-                if h.is_null() {
-                    break;
-                }
-                (*h).pinned = false;
-                h = (*h).next;
-            }
-        }
-
-        // ── Precise wave seeds ───────────────────────────────────────────────────
-        // `cwork` (the pinning wave's own worklist) is declared here, ahead of its
-        // own section below — same reorder as `classify_mobility`, needed so a
-        // `root_slots` entry that turns out to hold an INTERIOR pointer (see
-        // `classify_precise_word`'s doc — a security-review finding) can be routed
-        // there directly rather than wrongly joining `precise`.
-        let mut precise: HashSet<usize> = HashSet::new();
-        let mut work: Vec<*mut FlatHeader> = Vec::new();
-        let mut tmp: Vec<*mut FlatHeader> = Vec::new();
-        let mut cwork: Vec<*mut FlatHeader> = Vec::new();
-        for &slot in root_slots {
-            let word = ptr::read_unaligned(slot as *const usize);
-            self.classify_precise_word(word, &mut tmp, &mut cwork);
-        }
-
-        // ── Pinning (conservative) wave seeds ────────────────────────────────────
-        // Seeded here (before the precise wave drains) purely so the remembered-set
-        // loop below can extend both waves' seed sets in one pass; draining is still
-        // deferred until after the precise wave fully resolves, exactly as
-        // `classify_mobility`'s own ordering — this is a code-sharing reorder, not a
-        // semantic one.
-        for &(base, len) in regions {
-            let mut off = 0usize;
-            while off + 8 <= len {
-                let word = ptr::read_unaligned(base.add(off) as *const usize);
-                self.push_candidates(word, &mut cwork);
-                off += 8;
-            }
-        }
-
-        // AOT00-T9 §3: remembered-parent seeding, split by parent kind exactly as
-        // `Self::scan_payload` splits for liveness marking (`minor_finish`'s own
-        // remembered-parent loop calls `scan_payload`, which does this same dispatch
-        // internally; here the two branches are pulled apart because each must feed a
-        // *different* wave).
-        let remembered: Vec<usize> = self.remembered.iter().copied().collect();
-        for parent in remembered {
-            let h = (parent - HEADER_SIZE) as *mut FlatHeader;
-            if self.is_precisely_traced(h) {
-                self.precise_children(h, &mut tmp, &mut cwork);
-            } else {
-                self.conservative_children(h, &mut cwork);
-            }
-        }
-
-        // ── Precise wave: drain ──────────────────────────────────────────────────
-        for h in tmp.drain(..) {
-            if precise.insert(h as usize) {
-                work.push(h);
-            }
-        }
-        while let Some(h) = work.pop() {
-            self.precise_children(h, &mut tmp, &mut cwork);
-            for c in tmp.drain(..) {
-                if precise.insert(c as usize) {
-                    work.push(c);
-                }
-            }
-        }
-
-        // ── Pinning wave: drain ───────────────────────────────────────────────────
-        for &ph in &precise {
-            let h = ph as *mut FlatHeader;
-            if !self.is_precisely_traced(h) {
-                cwork.push(h);
-            }
-        }
-        let mut tmp2: Vec<*mut FlatHeader> = Vec::new();
-        while let Some(h) = cwork.pop() {
-            if (*h).pinned {
-                continue;
-            }
-            (*h).pinned = true;
-            self.conservative_children(h, &mut tmp);
-            // dominate sub-8-aligned ref fields too; base/interior split doesn't
-            // matter here — `h` is already pinned, so every child it names (via a
-            // genuine reference or an interior pointer alike) must be pinned too.
-            self.precise_children(h, &mut tmp, &mut tmp2);
-            for c in tmp.drain(..) {
-                cwork.push(c);
-            }
-            for c in tmp2.drain(..) {
-                cwork.push(c);
-            }
-        }
-
-        // ── Result: movable = precise-reachable, not pinned, precisely-traced, YOUNG ──
-        let mut movable: HashSet<usize> = HashSet::new();
-        for &ph in &precise {
-            let h = ph as *mut FlatHeader;
-            if !(*h).pinned && self.is_precisely_traced(h) && (*h).generation == GEN_YOUNG {
-                movable.insert(h as usize + HEADER_SIZE); // payload address
-            }
-        }
-        (precise, movable)
+        let phase = GcPhase::MobilityClassification;
+        let (mut work, mut pins) = self.reserve_waves(phase)?;
+        self.classify_waves(root_slots, regions, true, &mut work, &mut pins);
+        self.movable_set(true, phase)
     }
 
     /// **PR-3a scaffold** for the compacting collector: classify mobility, then copy every
@@ -2776,38 +3037,74 @@ impl FlatHeap {
         &mut self,
         root_slots: &[usize],
         regions: &[(*const u8, usize)],
-    ) -> (Arena, HashMap<usize, usize>) {
-        let movable = self.classify_mobility(root_slots, regions);
+    ) -> Result<(Arena, HashMap<usize, usize>), GcError> {
+        self.plan(root_slots, regions, false)
+    }
 
-        // Size the arena to the exact evacuation total: Σ align16(HEADER_SIZE + size).
-        // Saturating throughout (every summand fits — each object already occupies live
-        // memory — but saturating makes the no-wrap invariant explicit and fails safe: a
-        // saturated `total` just makes `Arena::with_capacity` fail below, panicking rather
-        // than under-sizing. The real bounds guard is `bump`'s capacity check regardless.
-        let mut total = 0usize;
-        for &payload in &movable {
-            let h = (payload - HEADER_SIZE) as *mut FlatHeader;
-            let obj = HEADER_SIZE.saturating_add((*h).size);
-            let obj16 = obj.saturating_add(ALIGN - 1) & !(ALIGN - 1);
-            total = total.saturating_add(obj16);
-        }
+    /// Classify, **reserve everything the rest of the moving cycle needs**, then copy.
+    ///
+    /// This is the single failure point of a compacting collection: the classifier's
+    /// worklists, the forwarding table, the arena, the heap's arena list and the
+    /// remembered set are all secured here, before one pointer is rewritten. The
+    /// classification only writes its own transient header bits, so returning an
+    /// error from anywhere in here leaves the heap observably untouched.
+    ///
+    /// `minor` restricts movement to the young generation.
+    ///
+    /// # Safety
+    /// Same contract as [`Self::plan_compaction`].
+    unsafe fn plan(
+        &mut self,
+        root_slots: &[usize],
+        regions: &[(*const u8, usize)],
+        minor: bool,
+    ) -> Result<(Arena, HashMap<usize, usize>), GcError> {
+        let phase = if minor { GcPhase::MinorCompaction } else { GcPhase::Compaction };
+        let (mut work, mut pins) = self.reserve_waves(phase)?;
+        self.classify_waves(root_slots, regions, minor, &mut work, &mut pins);
 
-        let mut arena = Arena::with_capacity(total).expect("arena allocation");
+        let (count, bytes) = self.measure_movable(minor);
         let mut forward: HashMap<usize, usize> = HashMap::new();
-        for &payload in &movable {
-            let h = (payload - HEADER_SIZE) as *mut FlatHeader;
-            let obj = HEADER_SIZE + (*h).size;
-            let dst = arena.bump(obj).expect("arena sized to the evacuation total");
-            // Copy header + payload verbatim. Source (a malloc'd from-space block) and
-            // destination (the fresh arena) never overlap.
-            ptr::copy_nonoverlapping(h as *const u8, dst, obj);
-            // The copy lives in the arena — mark its provenance so no `dealloc` site ever
-            // frees it individually (its storage belongs to the whole arena).
-            (*(dst as *mut FlatHeader)).arena_backed = true;
-            let new_payload = dst as usize + HEADER_SIZE;
-            forward.insert(payload, new_payload);
+        if count > 0 && (!self.admit_reservation() || forward.try_reserve(count).is_err()) {
+            return Err(GcError::ForwardingTable { phase, entries: count });
         }
-        (arena, forward)
+        if count > 0 {
+            let mut arenas = std::mem::take(&mut self.arenas);
+            let room =
+                self.reserve_in(&mut arenas, 1, GcError::ArenaList { phase, entries: 1 });
+            self.arenas = arenas;
+            room?;
+        }
+        if minor {
+            let young = self.object_count_by_generation().0;
+            let extra = self.remembered_bound(young);
+            self.reserve_remembered(self.remembered.len() + extra, phase)?;
+        } else {
+            let blocks = self.object_count();
+            self.reserve_remembered(self.remembered_bound(blocks), phase)?;
+        }
+        let error = GcError::Arena { phase, bytes };
+        if bytes > 0 && !self.admit_reservation() {
+            return Err(error);
+        }
+        let mut arena = Arena::with_capacity(bytes).ok_or(error)?;
+
+        let mut h = self.all;
+        while !h.is_null() {
+            if self.is_movable(h, minor) {
+                let obj = HEADER_SIZE + (*h).size;
+                let dst = arena.bump(obj).expect("arena sized to the evacuation total");
+                // Copy header + payload verbatim. Source (a malloc'd from-space block)
+                // and destination (the fresh arena) never overlap.
+                ptr::copy_nonoverlapping(h as *const u8, dst, obj);
+                // The copy lives in the arena — mark its provenance so no `dealloc`
+                // site ever frees it individually (its storage belongs to the arena).
+                (*(dst as *mut FlatHeader)).arena_backed = true;
+                forward.insert(h as usize + HEADER_SIZE, dst as usize + HEADER_SIZE);
+            }
+            h = (*h).next;
+        }
+        Ok((arena, forward))
     }
 
     /// If `word` is a pointer at a **moved** object's *base* (old payload address) —
@@ -2921,8 +3218,8 @@ impl FlatHeap {
         &mut self,
         root_slots: &[usize],
         regions: &[(*const u8, usize)],
-    ) -> (Arena, HashMap<usize, usize>) {
-        let (arena, forward) = self.plan_compaction(root_slots, regions);
+    ) -> Result<(Arena, HashMap<usize, usize>), GcError> {
+        let (arena, forward) = self.plan_compaction(root_slots, regions)?;
 
         // (a) Roots: write the forwarded address back into each precise slot.
         for &slot in root_slots {
@@ -2939,51 +3236,7 @@ impl FlatHeap {
             self.fixup_ref_fields((new_payload - HEADER_SIZE) as *mut FlatHeader, &forward);
         }
 
-        (arena, forward)
-    }
-
-    /// **AOT00-T9 PR-3 — young-scoped [`Self::plan_compaction`].** Identical mechanics
-    /// (arena-size, copy, forwarding map), driven by
-    /// [`Self::classify_mobility_minor_sets`]'s `movable` set instead of
-    /// [`Self::classify_mobility`]'s. Also returns the `precise` set (header addresses),
-    /// which [`Self::evacuate_and_fixup_minor`] needs for its fixup step — see that
-    /// function's doc for why. Dry-run only, same as its full-scope sibling: copies
-    /// movable young objects into a fresh arena and returns the forwarding map; fixes up
-    /// nothing, frees nothing, leaves the heap observably unchanged if the caller drops
-    /// the arena.
-    ///
-    /// # Safety
-    /// Each `root_slots` address and each `regions` span must be readable (same contract
-    /// as [`Self::classify_mobility_minor`]/[`Self::collect_mixed`]). Must not be called
-    /// while an incremental mark is in progress — inherited from
-    /// [`Self::classify_mobility_minor_sets`]'s own `mark_in_progress` guard.
-    unsafe fn plan_compaction_minor(
-        &mut self,
-        root_slots: &[usize],
-        regions: &[(*const u8, usize)],
-    ) -> (Arena, HashMap<usize, usize>, HashSet<usize>) {
-        let (precise, movable) = self.classify_mobility_minor_sets(root_slots, regions);
-
-        let mut total = 0usize;
-        for &payload in &movable {
-            let h = (payload - HEADER_SIZE) as *mut FlatHeader;
-            let obj = HEADER_SIZE.saturating_add((*h).size);
-            let obj16 = obj.saturating_add(ALIGN - 1) & !(ALIGN - 1);
-            total = total.saturating_add(obj16);
-        }
-
-        let mut arena = Arena::with_capacity(total).expect("arena allocation");
-        let mut forward: HashMap<usize, usize> = HashMap::new();
-        for &payload in &movable {
-            let h = (payload - HEADER_SIZE) as *mut FlatHeader;
-            let obj = HEADER_SIZE + (*h).size;
-            let dst = arena.bump(obj).expect("arena sized to the evacuation total");
-            ptr::copy_nonoverlapping(h as *const u8, dst, obj);
-            (*(dst as *mut FlatHeader)).arena_backed = true;
-            let new_payload = dst as usize + HEADER_SIZE;
-            forward.insert(payload, new_payload);
-        }
-        (arena, forward, precise)
+        Ok((arena, forward))
     }
 
     /// **AOT00-T9 PR-3 — young-scoped [`Self::evacuate_and_fixup`].** Evacuates and fixes
@@ -3068,8 +3321,9 @@ impl FlatHeap {
         &mut self,
         root_slots: &[usize],
         regions: &[(*const u8, usize)],
-    ) -> (Arena, HashMap<usize, usize>) {
-        let (arena, forward, precise) = self.plan_compaction_minor(root_slots, regions);
+    ) -> Result<(Arena, HashMap<usize, usize>), GcError> {
+        assert!(!self.mark_in_progress, "{}", INCREMENTAL_MIXING_MSG);
+        let (arena, forward) = self.plan(root_slots, regions, true)?;
 
         // (a) Roots: write the forwarded address back into each precise slot.
         for &slot in root_slots {
@@ -3099,12 +3353,13 @@ impl FlatHeap {
         // Iterating both is safe even where they overlap: `fixup_ref_fields` is
         // idempotent per header (a second pass rewrites an already-forwarded field to
         // the same target).
-        for &ph in &precise {
-            let payload = ph + HEADER_SIZE;
-            if forward.contains_key(&payload) {
-                continue; // already fixed up as a moved object's own copy in (b)
+        let mut h = self.all;
+        while !h.is_null() {
+            // Skip moved originals: their arena copies were fixed up in (b).
+            if (*h).precise && !forward.contains_key(&(h as usize + HEADER_SIZE)) {
+                self.fixup_ref_fields(h, &forward);
             }
-            self.fixup_ref_fields(ph as *mut FlatHeader, &forward);
+            h = (*h).next;
         }
         // No `forward.contains_key` skip needed here (unlike the `precise` loop above):
         // every `self.remembered` entry is old (`write_barrier`, `rebuild_remembered`,
@@ -3112,13 +3367,9 @@ impl FlatHeap {
         // every `forward` key is young (`classify_mobility_minor_sets`'s own
         // `generation == GEN_YOUNG` filter), so the two sets are always disjoint by
         // construction — a remembered parent is never itself a moved object.
-        let remembered: Vec<usize> = self.remembered.iter().copied().collect();
-        for parent in remembered {
-            let h = (parent - HEADER_SIZE) as *mut FlatHeader;
-            self.fixup_ref_fields(h, &forward);
-        }
+        self.for_each_remembered(|h| self.fixup_ref_fields(h, &forward));
 
-        (arena, forward)
+        Ok((arena, forward))
     }
 
     /// **AOT00-T3 PR-3c-2 — the full moving cycle (`collect_compacting`).** Runs one
@@ -3179,28 +3430,31 @@ impl FlatHeap {
     /// # Safety
     /// Each `root_slots` address and each `regions` span must be readable (same contract as
     /// [`Self::collect_mixed`]).
+    ///
+    /// # Errors
+    ///
+    /// [`GcError`] if the collector could not get its working memory. Nothing
+    /// has been freed or changed, and collecting again later is safe.
     pub unsafe fn collect_compacting(
         &mut self,
         root_slots: &[usize],
         regions: &[(*const u8, usize)],
-    ) -> GcCycleStats {
+    ) -> Result<GcCycleStats, GcError> {
         assert!(!self.mark_in_progress, "{}", INCREMENTAL_MIXING_MSG);
-        self.minor_streak = 0; // full collect: bound on consecutive minors is satisfied (AOT00-T8)
         let before = self.object_count();
         let prev_live = self.live_bytes;
 
         // Steps 1–3: classify, evacuate movable survivors into a fresh arena, and rewrite
         // every pointer that named a moved object (roots + moved copies' ref fields).
-        let (arena, forward) = self.evacuate_and_fixup(root_slots, regions);
+        let (arena, forward) = self.evacuate_and_fixup(root_slots, regions)?;
+        self.minor_streak = 0; // full collect: bound on consecutive minors is satisfied (AOT00-T8)
 
-        // The moved objects' new headers (arena copies) and their total live bytes.
-        // Captured before the sweep so the from-space walk below is undisturbed.
-        let mut moved_new: Vec<*mut FlatHeader> = Vec::with_capacity(forward.len());
+        // The moved objects' total live bytes, read from their new headers before the
+        // sweep so the from-space walk below is undisturbed.
+        let moved = forward.len();
         let mut moved_bytes = 0usize;
         for &new_payload in forward.values() {
-            let nh = (new_payload - HEADER_SIZE) as *mut FlatHeader;
-            moved_bytes += (*nh).size;
-            moved_new.push(nh);
+            moved_bytes += (*((new_payload - HEADER_SIZE) as *mut FlatHeader)).size;
         }
 
         // Step 4.1: mark survivors-in-place. `pinned` is the keep predicate (see doc);
@@ -3219,17 +3473,18 @@ impl FlatHeap {
 
         // Step 4.2: sweep from-space. Frees unpinned blocks (dead + moved originals), keeps
         // and ages the pinned survivors, re-threads `self.all` over them, clears marks.
-        let (swept, survived_in_place, live_in_place, _promoted) = self.sweep(false);
+        let (swept, survived_in_place, live_in_place) = self.sweep(false, None);
         // A moved object's from-space original is swept too, but it did not *die* — its
         // contents live on in the arena. Report only the genuinely-dead (unreachable) count,
         // so `freed + survived == before` holds exactly as for a non-moving collect. Every
         // moved object contributes exactly one swept original, so this subtraction is exact.
-        let freed = swept.saturating_sub(moved_new.len());
+        let freed = swept.saturating_sub(moved);
 
         // Step 4.3: integrate the arena copies. Re-thread them (their `next` bytes are
         // stale) into one chain, age/tenure each like an in-place survivor, and prepend to
         // the (pinned-survivor) all-list.
-        for &nh in &moved_new {
+        for &new_payload in forward.values() {
+            let nh = (new_payload - HEADER_SIZE) as *mut FlatHeader;
             if (*nh).generation == GEN_YOUNG {
                 (*nh).age = (*nh).age.saturating_add(1);
                 if (*nh).age >= self.tenure_age {
@@ -3237,19 +3492,17 @@ impl FlatHeap {
                 }
             }
             (*nh).marked = false; // a fresh survivor carries no mark into the next cycle
-        }
-        for i in 0..moved_new.len() {
-            let nh = moved_new[i];
-            (*nh).next = if i + 1 < moved_new.len() { moved_new[i + 1] } else { self.all };
-        }
-        if let Some(&head) = moved_new.first() {
-            self.all = head;
+            (*nh).next = self.all;
+            self.all = nh;
         }
 
         // Retain the arena so the moved objects' storage outlives the collection. Freed
         // exactly once, when the arena drops (its blocks are `arena_backed`, so `sweep` /
         // `Drop` never `dealloc` them individually).
-        self.arenas.push(arena);
+        // (Room for it was reserved by `plan`; with nothing moved the arena is empty.)
+        if arena.cap > 0 {
+            push_reserved(&mut self.arenas, arena);
+        }
 
         self.live_bytes = live_in_place + moved_bytes;
         self.adapt_threshold(prev_live);
@@ -3257,7 +3510,7 @@ impl FlatHeap {
         // addresses and re-derives the promotion barrier, as a full collect does.
         self.rebuild_remembered();
 
-        let survived = survived_in_place + moved_new.len();
+        let survived = survived_in_place + moved;
         let stats = GcCycleStats {
             freed,
             survived,
@@ -3267,7 +3520,7 @@ impl FlatHeap {
         };
         self.profile.record_cycle(&stats);
         self.collection_count += 1;
-        stats
+        Ok(stats)
     }
 
     /// **AOT00-T9 PR-4 — the full moving *minor* cycle.** Young-scoped sibling of
@@ -3369,11 +3622,16 @@ impl FlatHeap {
     /// child relocates. Before wiring this behind automatic triggering (this spec's own
     /// optional follow-up PR-5), revisit the `AOT00-T8` `auto_minor` attestation gate's
     /// guidance against this strengthened requirement.
+    ///
+    /// # Errors
+    ///
+    /// [`GcError`] if the collector could not get its working memory. Nothing
+    /// has been freed or changed, and collecting again later is safe.
     pub unsafe fn collect_minor_compacting(
         &mut self,
         root_slots: &[usize],
         regions: &[(*const u8, usize)],
-    ) -> GcCycleStats {
+    ) -> Result<GcCycleStats, GcError> {
         assert!(!self.mark_in_progress, "{}", INCREMENTAL_MIXING_MSG);
         let before = self.object_count();
         let prev_live = self.live_bytes;
@@ -3382,16 +3640,18 @@ impl FlatHeap {
         // function's doc for why that also serves as the liveness signal below),
         // evacuate movable young survivors into a fresh arena, and rewrite every
         // pointer that named a moved object.
-        let (arena, forward) = self.evacuate_and_fixup_minor(root_slots, regions);
+        // The promotion list is reserved first, ahead of anything that rewrites.
+        let young = self.object_count_by_generation().0;
+        let error = GcError::PromotionList { phase: GcPhase::MinorCompaction, entries: young };
+        let mut promoted = self.block_list(young, error)?;
+        let (arena, forward) = self.evacuate_and_fixup_minor(root_slots, regions)?;
 
-        // The moved young objects' new headers (arena copies) and their total live
-        // bytes. Captured before the sweep so the from-space walk below is undisturbed.
-        let mut moved_new: Vec<*mut FlatHeader> = Vec::with_capacity(forward.len());
+        // The moved young objects' total live bytes, read before the sweep so the
+        // from-space walk below is undisturbed.
+        let moved = forward.len();
         let mut moved_bytes = 0usize;
         for &new_payload in forward.values() {
-            let nh = (new_payload - HEADER_SIZE) as *mut FlatHeader;
-            moved_bytes += (*nh).size;
-            moved_new.push(nh);
+            moved_bytes += (*((new_payload - HEADER_SIZE) as *mut FlatHeader)).size;
         }
 
         // Step 4.1: mark YOUNG survivors-in-place. `pinned` (set by
@@ -3415,11 +3675,11 @@ impl FlatHeap {
         // Step 4.2: sweep the young generation only. Frees unmarked young blocks (dead
         // + moved originals), keeps + ages pinned young survivors, re-threads
         // `self.all` over them (old objects untouched throughout), clears young marks.
-        let (swept, survived_in_place, live_in_place, promoted) = self.sweep(true);
+        let (swept, survived_in_place, live_in_place) = self.sweep(true, Some(&mut promoted));
         // A moved object's from-space original is swept too, but it did not *die* —
         // its contents live on in the arena. Report only the genuinely-dead
         // (unreachable) count, matching `collect_compacting`'s own convention.
-        let freed = swept.saturating_sub(moved_new.len());
+        let freed = swept.saturating_sub(moved);
 
         // Step 4.3: integrate the arena copies — mirrors `collect_compacting`'s own
         // step 4.3, with one addition `collect_compacting` doesn't need: a MOVED
@@ -3436,23 +3696,18 @@ impl FlatHeap {
         // confirmed via a 3-cycle reproducer with `tenure_age >= 2`: without this,
         // the tenured arena copy's still-young child is silently swept out from under
         // a live reference).
-        let mut promoted = promoted;
-        for &nh in &moved_new {
+        for &new_payload in forward.values() {
+            let nh = (new_payload - HEADER_SIZE) as *mut FlatHeader;
             if (*nh).generation == GEN_YOUNG {
                 (*nh).age = (*nh).age.saturating_add(1);
                 if (*nh).age >= self.tenure_age {
                     (*nh).generation = GEN_OLD;
-                    promoted.push(nh);
+                    push_reserved(&mut promoted, nh);
                 }
             }
             (*nh).marked = false; // a fresh survivor carries no mark into the next cycle
-        }
-        for i in 0..moved_new.len() {
-            let nh = moved_new[i];
-            (*nh).next = if i + 1 < moved_new.len() { moved_new[i + 1] } else { self.all };
-        }
-        if let Some(&head) = moved_new.first() {
-            self.all = head;
+            (*nh).next = self.all;
+            self.all = nh;
         }
 
         // Retain the arena so the moved objects' storage outlives the collection --
@@ -3464,7 +3719,7 @@ impl FlatHeap {
         // skipping now, cheaply, ahead of the real per-cycle arena reclamation work
         // this still needs before auto-triggering, tracked separately).
         if arena.cap > 0 {
-            self.arenas.push(arena);
+            push_reserved(&mut self.arenas, arena);
         }
 
         self.live_bytes = live_in_place + moved_bytes;
@@ -3477,7 +3732,7 @@ impl FlatHeap {
         // (never-moved) parent addresses, so no entry is ever stale here.
         self.record_promoted_old_to_young(&promoted);
 
-        let survived = survived_in_place + moved_new.len();
+        let survived = survived_in_place + moved;
         let stats = GcCycleStats {
             freed,
             survived,
@@ -3490,7 +3745,7 @@ impl FlatHeap {
         // A minor cycle never scans/frees the old generation — see
         // `should_collect_minor`'s doc for why this is bounded (AOT00-T8).
         self.minor_streak = self.minor_streak.saturating_add(1);
-        stats
+        Ok(stats)
     }
 
     /// Return the header of the live block whose payload contains `addr`, or null.
@@ -3536,9 +3791,10 @@ impl FlatHeap {
     }
 
     /// Free unmarked blocks and age/tenure survivors; returns
-    /// `(freed, survived, live_bytes, promoted)` where `promoted` is the headers of
-    /// objects tenured to [`GEN_OLD`] *this* sweep (for the caller to check for
-    /// old→young pointers and add to the remembered set — the promotion barrier).
+    /// `(freed, survived, live_bytes)`. If `promoted` is given, the headers of
+    /// objects tenured to [`GEN_OLD`] *this* sweep are appended to it (for the caller
+    /// to check for old→young pointers and add to the remembered set — the promotion
+    /// barrier); it must already have room for every young block.
     ///
     /// When `young_only` (a **minor** cycle), **old** objects are left entirely
     /// alone — never freed, mark bit untouched — because a minor GC does not scan
@@ -3546,11 +3802,14 @@ impl FlatHeap {
     /// unmarked) or aged (if marked). A full cycle (`!young_only`) considers every
     /// block. A young survivor's age is bumped and it is tenured once it reaches
     /// [`Self::tenure_age`].
-    fn sweep(&mut self, young_only: bool) -> (usize, usize, usize, Vec<*mut FlatHeader>) {
+    fn sweep(
+        &mut self,
+        young_only: bool,
+        mut promoted: Option<&mut Vec<*mut FlatHeader>>,
+    ) -> (usize, usize, usize) {
         let mut freed = 0usize;
         let mut survived = 0usize;
         let mut live = 0usize;
-        let mut promoted: Vec<*mut FlatHeader> = Vec::new();
         // `cursor` points at the link that currently references the block under
         // inspection (`&mut self.all` first, then `&mut (*prev).next`), so we can
         // unlink in place without a previous-node special case.
@@ -3574,13 +3833,16 @@ impl FlatHeap {
                 // Capture the successor *before* `sweep_free_or_keep`, whose `Freed` arm
                 // deallocates `h` — reading `(*h).next` after that is a use-after-free.
                 let next = (*h).next;
-                match Self::sweep_free_or_keep(h, self.tenure_age, &mut promoted) {
-                    SweepVisit::Kept(sz) => {
+                match Self::sweep_free_or_keep(h, self.tenure_age) {
+                    SweepVisit::Kept { size, promoted: tenured } => {
                         survived += 1;
-                        live += sz;
+                        live += size;
+                        if let (true, Some(list)) = (tenured, promoted.as_deref_mut()) {
+                            push_reserved(list, h);
+                        }
                         cursor = &mut (*h).next;
                     }
-                    SweepVisit::Freed => {
+                    SweepVisit::Freed { .. } => {
                         // Unlink the dead block; the successor moves under the same cursor.
                         *cursor = next;
                         freed += 1;
@@ -3588,12 +3850,12 @@ impl FlatHeap {
                 }
             }
         }
-        (freed, survived, live, promoted)
+        (freed, survived, live)
     }
 
     /// Decide the fate of one block during a **full** sweep and enact it: a **marked** (live)
     /// block has its mark cleared, is aged, and tenured to [`GEN_OLD`] once its
-    /// [`FlatHeader::age`] reaches [`Self::tenure_age`] (recording it in `promoted` for the
+    /// [`FlatHeader::age`] reaches [`Self::tenure_age`] (reporting that, for the
     /// promotion barrier); an **unmarked** (dead) block is **freed** here — unless it is
     /// [`FlatHeader::arena_backed`] (a slice of an arena, freed en masse when the arena drops,
     /// never individually — that would be UB). Returns [`SweepVisit::Kept`] (with the live
@@ -3604,13 +3866,10 @@ impl FlatHeap {
     /// # Safety
     /// `h` is a live block owned by this heap; on `Freed` it is deallocated, so the caller must
     /// not touch `h` afterward (it reads `(*h).next` *before* calling to relink).
-    unsafe fn sweep_free_or_keep(
-        h: *mut FlatHeader,
-        tenure_age: u8,
-        promoted: &mut Vec<*mut FlatHeader>,
-    ) -> SweepVisit {
+    unsafe fn sweep_free_or_keep(h: *mut FlatHeader, tenure_age: u8) -> SweepVisit {
         if (*h).marked {
             (*h).marked = false;
+            let mut promoted = false;
             // Tenure the survivor, but only once it has *aged* enough. A young object that
             // lives through a collection has its `age` bumped (saturating); when `age` reaches
             // `tenure_age` it is promoted to the old generation so a future minor GC can skip
@@ -3621,15 +3880,16 @@ impl FlatHeap {
                 (*h).age = (*h).age.saturating_add(1);
                 if (*h).age >= tenure_age {
                     (*h).generation = GEN_OLD;
-                    // Record newly-promoted objects so the caller can add any that hold an
+                    // Report newly-promoted objects so the caller can add any that hold an
                     // old→young pointer to the remembered set (the promotion barrier). A store
                     // made into this object *while it was young* fired no write barrier, so
                     // under aging that edge would otherwise be invisible to the next minor GC.
-                    promoted.push(h);
+                    promoted = true;
                 }
             }
-            SweepVisit::Kept((*h).size)
+            SweepVisit::Kept { size: (*h).size, promoted }
         } else {
+            let size = (*h).size;
             // Provenance: an **arena-backed** block is a slice of a big arena allocation — it
             // must NOT be `dealloc`'d individually (UB); its storage is reclaimed when the
             // whole arena drops. Only a normal per-object `alloc`'d block is freed here.
@@ -3637,7 +3897,7 @@ impl FlatHeap {
                 let layout = Layout::from_size_align_unchecked(HEADER_SIZE + (*h).size, ALIGN);
                 dealloc(h as *mut u8, layout);
             }
-            SweepVisit::Freed
+            SweepVisit::Freed { size }
         }
     }
 
@@ -3705,11 +3965,22 @@ impl FlatHeap {
                     break;
                 }
                 if (*h).generation == GEN_OLD && self.points_to_live_young(h) {
-                    self.remembered.insert(h as usize + HEADER_SIZE);
+                    self.insert_reserved(h);
                 }
                 h = (*h).next;
             }
         }
+        // Every old→young edge has just been rederived from the heap itself.
+        self.remembered_overflowed = false;
+    }
+
+    /// Insert into room reserved earlier in this collection (see the module notes).
+    fn insert_reserved(&mut self, h: *mut FlatHeader) {
+        debug_assert!(
+            self.remembered.len() < self.remembered.capacity(),
+            "remembered-set insert without a prior reservation"
+        );
+        self.remembered.insert(h as usize + HEADER_SIZE);
     }
 
     /// The **promotion barrier** for a *minor* collect: after a minor sweep, add any
@@ -3726,7 +3997,7 @@ impl FlatHeap {
         unsafe {
             for &h in promoted {
                 if self.points_to_live_young(h) {
-                    self.remembered.insert(h as usize + HEADER_SIZE);
+                    self.insert_reserved(h);
                 }
             }
         }
@@ -3888,16 +4159,27 @@ impl StackMapTable {
 /// `frame_base + offset` is actually readable is the walker's responsibility (it
 /// derived `frame_base` from a real frame), enforced at the `collect_precise`
 /// safety boundary.
-pub fn frame_root_slots(frame_base: usize, rec: &StackMapRecord, out: &mut Vec<usize>) {
-    out.reserve(rec.slots.len());
+pub fn frame_root_slots(
+    frame_base: usize,
+    rec: &StackMapRecord,
+    out: &mut Vec<usize>,
+) -> Result<(), GcError> {
+    let entries = rec.slots.len();
+    out.try_reserve(entries)
+        .map_err(|_| GcError::Roots { phase: GcPhase::RootGathering, entries })?;
     for &off in &rec.slots {
         // Signed-offset add via wrapping in the isize domain: a slot below FP has a
         // negative offset. Matches how a walker computes `[fp + off]`.
         let addr = (frame_base as isize).wrapping_add(off as isize) as usize;
         out.push(addr);
     }
+    Ok(())
 }
 
 #[cfg(test)]
 #[path = "flat_heap_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "flat_heap_oom_tests.rs"]
+mod oom_tests;

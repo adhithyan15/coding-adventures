@@ -59,7 +59,7 @@ fn collect_frees_unrooted_keeps_rooted() {
     assert_eq!(heap.object_count(), 2);
     assert_eq!(heap.live_bytes(), 32);
 
-    let stats = heap.collect(&[keep]);
+    let stats = heap.collect(&[keep]).unwrap();
     assert_eq!(stats.freed, 1);
     assert_eq!(stats.survived, 1);
     assert_eq!(heap.object_count(), 1);
@@ -85,7 +85,7 @@ fn collect_traces_interior_pointers_transitively() {
     let _garbage = heap.alloc(16, 0); // unreachable
     assert_eq!(heap.object_count(), 4);
 
-    let stats = heap.collect(&[a]); // root only the head
+    let stats = heap.collect(&[a]).unwrap(); // root only the head
     assert_eq!(stats.survived, 3, "a→b→c must all survive");
     assert_eq!(stats.freed, 1, "only the unreachable block is freed");
     assert!(!heap.find_header(a).is_null());
@@ -99,7 +99,7 @@ fn collect_follows_tagged_reference() {
     let mut heap = FlatHeap::new();
     let obj = heap.alloc(16, 0) as usize;
     let tagged = obj | 0x7; // NaN-box HEAP tag in the low 3 bits
-    let stats = heap.collect(&[tagged]);
+    let stats = heap.collect(&[tagged]).unwrap();
     assert_eq!(stats.freed, 0, "tagged pointer must keep its object alive");
     assert_eq!(stats.survived, 1);
 }
@@ -110,7 +110,7 @@ fn collect_no_roots_frees_all() {
     let mut heap = FlatHeap::new();
     heap.alloc(16, 0);
     heap.alloc(32, 0);
-    let stats = heap.collect(&[]);
+    let stats = heap.collect(&[]).unwrap();
     assert_eq!(stats.freed, 2);
     assert_eq!(heap.object_count(), 0);
     assert_eq!(heap.live_bytes(), 0);
@@ -121,9 +121,9 @@ fn collect_no_roots_frees_all() {
 fn repeated_collections_count_up() {
     let mut heap = FlatHeap::new();
     let keep = heap.alloc(16, 0) as usize;
-    heap.collect(&[keep]);
-    heap.collect(&[keep]);
-    heap.collect(&[keep]);
+    heap.collect(&[keep]).unwrap();
+    heap.collect(&[keep]).unwrap();
+    heap.collect(&[keep]).unwrap();
     assert_eq!(heap.collection_count(), 3);
     assert_eq!(heap.object_count(), 1);
     assert_eq!(heap.profile().total_collections, 3);
@@ -144,7 +144,7 @@ fn collect_region_roots_from_a_memory_region() {
     // live pointer, exactly as a real stack region interleaves data and refs.
     let region: [usize; 4] = [0xdead_beef, keep, 0, 42];
     let stats = unsafe {
-        heap.collect_region(region.as_ptr() as *const u8, std::mem::size_of_val(&region))
+        heap.collect_region(region.as_ptr() as *const u8, std::mem::size_of_val(&region)).unwrap()
     };
 
     assert_eq!(stats.survived, 1, "the region-rooted object must survive");
@@ -164,7 +164,7 @@ fn collect_region_follows_tagged_reference_in_region() {
     let obj = heap.alloc(16, 0) as usize;
     let region: [usize; 2] = [obj | 0x7, 0]; // tagged in the low 3 bits
     let stats = unsafe {
-        heap.collect_region(region.as_ptr() as *const u8, std::mem::size_of_val(&region))
+        heap.collect_region(region.as_ptr() as *const u8, std::mem::size_of_val(&region)).unwrap()
     };
     assert_eq!(stats.freed, 0);
     assert_eq!(stats.survived, 1);
@@ -177,7 +177,7 @@ fn collect_region_empty_frees_all() {
     let mut heap = FlatHeap::new();
     heap.alloc(16, 0);
     heap.alloc(32, 0);
-    let stats = unsafe { heap.collect_region(std::ptr::null(), 0) };
+    let stats = unsafe { heap.collect_region(std::ptr::null(), 0).unwrap() };
     assert_eq!(stats.freed, 2);
     assert_eq!(heap.object_count(), 0);
 }
@@ -197,7 +197,7 @@ fn collect_region_traces_interior_transitively() {
     let _garbage = heap.alloc(16, 0);
     let region: [usize; 1] = [a];
     let stats = unsafe {
-        heap.collect_region(region.as_ptr() as *const u8, std::mem::size_of_val(&region))
+        heap.collect_region(region.as_ptr() as *const u8, std::mem::size_of_val(&region)).unwrap()
     };
     assert_eq!(stats.survived, 3);
     assert_eq!(stats.freed, 1);
@@ -260,8 +260,8 @@ fn should_collect_defers_during_an_incremental_mark_and_resumes_after() {
 #[should_panic(expected = "stop-the-world collect during an incremental mark phase")]
 fn collect_compacting_panics_if_called_mid_incremental_mark() {
     let mut heap = FlatHeap::new();
-    unsafe { heap.incremental_start(&[], &[]) };
-    let _ = unsafe { heap.collect_compacting(&[], &[]) };
+    unsafe { heap.incremental_start(&[], &[]).unwrap() };
+    let _ = unsafe { heap.collect_compacting(&[], &[]).unwrap() };
 }
 
 #[test]
@@ -461,11 +461,11 @@ fn set_max_minor_streak_clamps_to_one() {
 #[test]
 fn minor_streak_increments_on_minor_and_resets_on_full_collect() {
     let mut heap = FlatHeap::new();
-    let _ = heap.collect_minor(&[]);
-    let _ = heap.collect_minor(&[]);
+    let _ = heap.collect_minor(&[]).unwrap();
+    let _ = heap.collect_minor(&[]).unwrap();
     assert_eq!(heap.minor_streak, 2);
 
-    let _ = heap.collect(&[]);
+    let _ = heap.collect(&[]).unwrap();
     assert_eq!(heap.minor_streak, 0, "a full collect resets the streak");
 }
 
@@ -478,7 +478,7 @@ fn minor_streak_increments_on_minor_and_resets_on_full_collect() {
 fn collect_minor_mixed_traces_slots_and_regions_young_only() {
     let mut heap = FlatHeap::new();
     let old_garbage = heap.alloc(16, 0) as usize;
-    let _ = heap.collect(&[old_garbage]); // promote to old; unrooted from here on
+    let _ = heap.collect(&[old_garbage]).unwrap(); // promote to old; unrooted from here on
 
     let a = heap.alloc(16, 0) as usize; // rooted via a slot
     let b = heap.alloc(16, 0) as usize; // rooted via a region
@@ -487,11 +487,11 @@ fn collect_minor_mixed_traces_slots_and_regions_young_only() {
     let frame_a: [usize; 1] = [a];
     let rec = StackMapRecord::new(0, vec![0]);
     let mut slots = Vec::new();
-    frame_root_slots(frame_a.as_ptr() as usize, &rec, &mut slots);
+    frame_root_slots(frame_a.as_ptr() as usize, &rec, &mut slots).unwrap();
     let frame_b: [usize; 1] = [b];
     let region = (frame_b.as_ptr() as *const u8, std::mem::size_of_val(&frame_b));
 
-    let stats = unsafe { heap.collect_minor_mixed(&slots, &[region]) };
+    let stats = unsafe { heap.collect_minor_mixed(&slots, &[region]).unwrap() };
     assert_eq!(stats.freed, 1, "only the unrooted young object is freed");
     assert!(!heap.find_header(a).is_null(), "slot-rooted young survivor kept");
     assert!(!heap.find_header(b).is_null(), "region-rooted young survivor kept");
@@ -550,7 +550,7 @@ fn collect_retunes_threshold_end_to_end() {
     let mut heap = FlatHeap::new();
     heap.collect_threshold = 4 * INITIAL_THRESHOLD;
     heap.alloc(64, 0); // unrooted → freed by the collect below
-    let _ = heap.collect(&[]); // 0 survive ≤ prev/2 → halve
+    let _ = heap.collect(&[]).unwrap(); // 0 survive ≤ prev/2 → halve
     assert_eq!(heap.collect_threshold(), 2 * INITIAL_THRESHOLD);
 }
 
@@ -662,7 +662,7 @@ fn payload_size_at_base_refuses_null_garbage_and_freed_addresses() {
     assert_eq!(heap.payload_size_at_base(usize::MAX), None, "top of the address space");
 
     // `collect` takes root *values* (not slot addresses), so only `keep` is rooted.
-    heap.collect(&[keep]);
+    heap.collect(&[keep]).unwrap();
     assert_eq!(heap.payload_size_at_base(keep), Some(16), "the rooted block survives");
     // `gone` is unrooted, so the collection freed it. Its old address is
     // never dereferenced here: the lookup only compares it against the
@@ -680,7 +680,7 @@ fn payload_size_at_base_follows_the_object_across_compaction() {
     let before = root;
     let slots = [&root as *const usize as usize];
     unsafe {
-        heap.collect_compacting(&slots, &[]);
+        heap.collect_compacting(&slots, &[]).unwrap();
     }
     assert_ne!(root, before, "sanity: a rooted, precise-kind object is actually moved");
     assert_eq!(heap.payload_size_at_base(root), Some(16), "the relocated address is a base");
@@ -703,7 +703,7 @@ fn payload_size_survives_compaction_at_the_new_address() {
 
     let slots = [&root as *const usize as usize];
     unsafe {
-        heap.collect_compacting(&slots, &[]);
+        heap.collect_compacting(&slots, &[]).unwrap();
     }
 
     let relocated = root; // the root slot was rewritten in place to the new address
@@ -726,7 +726,7 @@ fn precise_tracing_reclaims_phantom_in_nonref_field() {
         *((container + 8) as *mut usize) = target; // field@8 (non-ref) = look-alike ptr
     }
     // Root only the container.
-    let stats = heap.collect(&[container]);
+    let stats = heap.collect(&[container]).unwrap();
     // Precise tracing follows offset 0 only → `target` is unreachable → freed.
     assert!(
         heap.find_header(target).is_null(),
@@ -751,7 +751,7 @@ fn conservative_retains_phantom_baseline() {
         *(container as *mut usize) = 0;
         *((container + 8) as *mut usize) = target; // phantom in payload
     }
-    let stats = heap.collect(&[container]);
+    let stats = heap.collect(&[container]).unwrap();
     assert!(
         !heap.find_header(target).is_null(),
         "conservative tracing retains the look-alike pointer's pointee"
@@ -773,7 +773,7 @@ fn precise_tracing_follows_real_ref_field() {
         *(container as *mut usize) = target; // field@0 (ref) = target
         *((container + 8) as *mut usize) = 0;
     }
-    let stats = heap.collect(&[container]);
+    let stats = heap.collect(&[container]).unwrap();
     assert!(
         !heap.find_header(target).is_null(),
         "a real ref field must keep its pointee alive"
@@ -792,7 +792,7 @@ fn unregistered_kind_falls_back_to_conservative() {
     unsafe {
         *((container + 8) as *mut usize) = target;
     }
-    let _ = heap.collect(&[container]);
+    let _ = heap.collect(&[container]).unwrap();
     assert!(
         !heap.find_header(target).is_null(),
         "unregistered kind traces conservatively (safe fallback)"
@@ -813,7 +813,7 @@ fn precise_out_of_range_offset_is_skipped() {
         *(container as *mut usize) = target; // in-bounds but NOT a mapped field
     }
     // No mapped offset is in range → nothing traced from container → target freed.
-    let stats = heap.collect(&[container]);
+    let stats = heap.collect(&[container]).unwrap();
     assert!(heap.find_header(target).is_null());
     assert_eq!(stats.freed, 1);
 }
@@ -830,7 +830,7 @@ fn precise_huge_offset_does_not_overflow_the_guard() {
         *(container as *mut usize) = 0;
     }
     // Must not read out of bounds; container is rooted so it survives cleanly.
-    let _ = heap.collect(&[container]);
+    let _ = heap.collect(&[container]).unwrap();
     assert!(!heap.find_header(container).is_null());
 }
 
@@ -864,14 +864,14 @@ fn ref_array_traces_elements_precisely() {
     // Root only the array. With every slot a declared reference, all four pointees are
     // reachable — so nothing is freed. (Contrast: `phantom` is only reachable *through* the
     // array, proving the tail is scanned.)
-    let stats = heap.collect(&[arr]);
+    let stats = heap.collect(&[arr]).unwrap();
     assert_eq!(stats.freed, 0, "all four elements reachable via the array's tail");
     for p in [a, b, c, phantom] {
         assert!(!heap.find_header(p).is_null(), "element retained via the ref tail");
     }
     // Now drop one element (null slot 1) and collect again: B becomes unreachable.
     unsafe { *((arr + 8) as *mut usize) = 0 };
-    let stats2 = heap.collect(&[arr]);
+    let stats2 = heap.collect(&[arr]).unwrap();
     assert_eq!(stats2.freed, 1, "the dropped element is now reclaimed");
     assert!(heap.find_header(b).is_null(), "B freed after its only ref (the slot) was cleared");
 }
@@ -911,7 +911,7 @@ fn array_registered_under_no_ref_kind_loses_elements_only_reachable_through_it()
     }
     // Root only the array (exactly as a Twig program that dropped every other
     // reference to A/B/C/phantom, keeping only the array, would leave reachable).
-    let stats = heap.collect(&[arr]);
+    let stats = heap.collect(&[arr]).unwrap();
     // The no-ref kind traces NONE of the array's payload, so every element is
     // invisible to the collector despite being referenced from the array's own
     // memory — all four get reclaimed even though the array itself survives.
@@ -951,7 +951,7 @@ fn ref_array_relocates_under_compaction_vs_pinned_conservative_twin() {
     }
     let root = arr;
     let slots = [&root as *const usize as usize];
-    let stats = unsafe { heap.collect_compacting(&slots, &[]) };
+    let stats = unsafe { heap.collect_compacting(&slots, &[]).unwrap() };
     assert_eq!(stats.survived, 3, "the array + both elements survive");
     assert_eq!(stats.freed, 0);
     let narr = root; // root slot rewritten to the array's new address
@@ -977,7 +977,7 @@ fn ref_array_relocates_under_compaction_vs_pinned_conservative_twin() {
     }
     let troot = tarr;
     let tslots = [&troot as *const usize as usize];
-    let tstats = unsafe { twin.collect_compacting(&tslots, &[]) };
+    let tstats = unsafe { twin.collect_compacting(&tslots, &[]).unwrap() };
     assert_eq!(tstats.survived, 3, "twin survivors match");
     assert_eq!(troot, tarr, "conservative array is PINNED — no relocation");
     drop(heap);
@@ -1025,7 +1025,7 @@ fn tagged_kind_never_rewrites_a_non_reference_field_that_coincidentally_matches_
         &child_root as *const usize as usize,
         &x_root as *const usize as usize,
     ];
-    let stats = unsafe { heap.collect_compacting(&slots, &[]) };
+    let stats = unsafe { heap.collect_compacting(&slots, &[]).unwrap() };
     assert_eq!(stats.survived, 3, "p, child, and x all survive");
     assert_eq!(stats.freed, 0);
 
@@ -1088,7 +1088,7 @@ fn boxed_mode_twin_shows_the_defect_tagged_mode_closes() {
         &child_root as *const usize as usize,
         &x_root as *const usize as usize,
     ];
-    let stats = unsafe { heap.collect_compacting(&slots, &[]) };
+    let stats = unsafe { heap.collect_compacting(&slots, &[]).unwrap() };
     assert_eq!(stats.survived, 3);
 
     let new_x = x_root;
@@ -1122,7 +1122,7 @@ fn ref_array_fixed_header_and_tail_compose() {
         *((obj + 8) as *mut usize) = phantom; // the `len` word — a look-alike int, NOT a ref
         *((obj + 16) as *mut usize) = e0; // tail element (ref)
     }
-    let stats = heap.collect(&[obj]);
+    let stats = heap.collect(&[obj]).unwrap();
     assert!(!heap.find_header(hdr).is_null(), "fixed header ref retained");
     assert!(!heap.find_header(e0).is_null(), "tail element retained");
     assert!(heap.find_header(phantom).is_null(), "the non-ref len word did not pin its look-alike");
@@ -1137,7 +1137,7 @@ fn ref_array_tail_records_old_to_young_edge() {
     let arr_kind = heap.register_ref_array_kind(&[], 0);
     let arr = heap.alloc(16, arr_kind) as usize;
     // Age the array to old: survive a full collection rooted at itself.
-    let _ = heap.collect(&[arr]);
+    let _ = heap.collect(&[arr]).unwrap();
     assert_eq!(heap.object_count_by_generation(), (0, 1), "array tenured to old");
     // Now store a fresh YOUNG element into the array's tail and fire the write barrier.
     let young = heap.alloc(16, 0) as usize;
@@ -1147,7 +1147,7 @@ fn ref_array_tail_records_old_to_young_edge() {
     }
     assert_eq!(heap.remembered_len(), 1, "old array with a young tail element is remembered");
     // A minor GC rooted only at the array keeps the young element (found via the tail).
-    let stats = heap.collect_minor(&[arr]);
+    let stats = heap.collect_minor(&[arr]).unwrap();
     assert_eq!(stats.freed, 0, "the young tail element survives the minor GC");
     assert!(!heap.find_header(young).is_null());
 }
@@ -1163,7 +1163,7 @@ fn ref_array_bound_edges_are_safe() {
     let target = heap.alloc(16, 0) as usize;
     let empty = heap.alloc(16, empty_kind) as usize;
     unsafe { *(empty as *mut usize) = target }; // a word BEFORE the tail → not a reference
-    let stats = heap.collect(&[empty]);
+    let stats = heap.collect(&[empty]).unwrap();
     assert!(heap.find_header(target).is_null(), "word before an empty tail is not a ref");
     assert!(!heap.find_header(empty).is_null());
     assert_eq!(stats.freed, 1);
@@ -1179,7 +1179,7 @@ fn ref_array_bound_edges_are_safe() {
         *(o1 as *mut usize) = 0;
         *((o1 + 8) as *mut usize) = 0;
     }
-    let _ = heap2.collect(&[o1, o2]);
+    let _ = heap2.collect(&[o1, o2]).unwrap();
     assert!(!heap2.find_header(o1).is_null());
     assert!(!heap2.find_header(o2).is_null());
 }
@@ -1261,7 +1261,7 @@ fn stress_graph_mark_sweep_matches_oracle() {
     let g = unsafe { build_stress_graph(&mut heap) };
     assert_eq!(heap.object_count(), 11, "8 reachable + 3 garbage allocated");
 
-    let stats = heap.collect(&[g.root]);
+    let stats = heap.collect(&[g.root]).unwrap();
 
     assert_eq!(stats.freed, 3, "phantom + unreachable record + unreachable array reclaimed");
     assert_eq!(heap.object_count(), 8, "exactly the reachable set survives");
@@ -1291,7 +1291,7 @@ fn stress_graph_compaction_relocates_whole_graph() {
     // Root through a slot so compaction can rewrite it in place.
     let root_holder = g.root;
     let slots = [&root_holder as *const usize as usize];
-    let stats = unsafe { heap.collect_compacting(&slots, &[]) };
+    let stats = unsafe { heap.collect_compacting(&slots, &[]).unwrap() };
 
     assert_eq!(stats.freed, 3, "the 3 garbage objects reclaimed");
     assert_eq!(stats.survived, 8, "the 8 reachable objects survive (moved)");
@@ -1366,7 +1366,7 @@ fn scale_deep_chain_marks_without_stack_overflow() {
     }
     assert_eq!(heap.object_count(), 2 * N, "chain + garbage allocated");
 
-    let stats = heap.collect(&[head]);
+    let stats = heap.collect(&[head]).unwrap();
     assert_eq!(stats.freed, N, "all garbage reclaimed");
     assert_eq!(heap.object_count(), N, "the whole deep chain survives");
 
@@ -1409,7 +1409,7 @@ fn scale_wide_ref_array_relocates() {
 
     let root_holder = arr;
     let slots = [&root_holder as *const usize as usize];
-    let stats = unsafe { heap.collect_compacting(&slots, &[]) };
+    let stats = unsafe { heap.collect_compacting(&slots, &[]).unwrap() };
     assert_eq!(stats.freed, 0, "everything reachable");
     assert_eq!(stats.survived, M + 1, "array + all elements survive (moved)");
 
@@ -1450,7 +1450,7 @@ fn survivors_are_promoted_to_old() {
     assert_eq!(heap.object_count_by_generation(), (2, 0));
 
     // Collect rooting only `keep`: the garbage is freed, `keep` is promoted.
-    let stats = heap.collect(&[keep]);
+    let stats = heap.collect(&[keep]).unwrap();
     assert_eq!(stats.freed, 1);
     assert_eq!(
         heap.object_count_by_generation(),
@@ -1468,10 +1468,10 @@ fn survivors_are_promoted_to_old() {
 fn old_objects_stay_old() {
     let mut heap = FlatHeap::new();
     let keep = heap.alloc(16, 0) as usize;
-    let _ = heap.collect(&[keep]); // promote → old
+    let _ = heap.collect(&[keep]).unwrap(); // promote → old
     assert_eq!(heap.object_count_by_generation(), (0, 1));
     // Second collect, still rooting it: remains a single old object.
-    let _ = heap.collect(&[keep]);
+    let _ = heap.collect(&[keep]).unwrap();
     assert_eq!(heap.object_count_by_generation(), (0, 1));
 }
 
@@ -1499,16 +1499,16 @@ fn raised_threshold_ages_before_tenuring() {
 
     let keep = heap.alloc(16, 0) as usize;
     // Survives collection 1 → age 1 (< 3): still young.
-    let _ = heap.collect(&[keep]);
+    let _ = heap.collect(&[keep]).unwrap();
     assert_eq!(heap.object_count_by_generation(), (1, 0), "young after 1 survival");
     // Survives collection 2 → age 2 (< 3): still young.
-    let _ = heap.collect(&[keep]);
+    let _ = heap.collect(&[keep]).unwrap();
     assert_eq!(heap.object_count_by_generation(), (1, 0), "young after 2 survivals");
     // Survives collection 3 → age 3 (≥ 3): tenured to old.
-    let _ = heap.collect(&[keep]);
+    let _ = heap.collect(&[keep]).unwrap();
     assert_eq!(heap.object_count_by_generation(), (0, 1), "tenured on the 3rd survival");
     // Stays old thereafter (old objects never age or demote).
-    let _ = heap.collect(&[keep]);
+    let _ = heap.collect(&[keep]).unwrap();
     assert_eq!(heap.object_count_by_generation(), (0, 1), "remains old");
 }
 
@@ -1521,9 +1521,9 @@ fn minor_gc_ages_young_survivor() {
     heap.set_tenure_age(2);
     let keep = heap.alloc(16, 0) as usize;
 
-    heap.collect_minor(&[keep]); // age 1 (< 2): young
+    heap.collect_minor(&[keep]).unwrap(); // age 1 (< 2): young
     assert_eq!(heap.object_count_by_generation(), (1, 0), "young after 1 minor");
-    heap.collect_minor(&[keep]); // age 2 (≥ 2): tenured
+    heap.collect_minor(&[keep]).unwrap(); // age 2 (≥ 2): tenured
     assert_eq!(heap.object_count_by_generation(), (0, 1), "tenured after 2 minors");
 }
 
@@ -1540,7 +1540,7 @@ fn aged_promotion_records_old_to_young_edge_for_minor_gc() {
 
     // `parent` survives one collection → age 1, still young.
     let parent = heap.alloc(16, 0) as usize;
-    let _ = heap.collect(&[parent]);
+    let _ = heap.collect(&[parent]).unwrap();
     assert_eq!(heap.object_count_by_generation(), (1, 0), "parent young, age 1");
 
     // Allocate `child`, store it into `parent` (parent still YOUNG → the write
@@ -1552,13 +1552,13 @@ fn aged_promotion_records_old_to_young_edge_for_minor_gc() {
 
     // Second full collect: `parent` ages 1→2 → tenured to OLD; `child` (age 1)
     // stays YOUNG. The promotion barrier must now remember `parent`.
-    let _ = heap.collect(&[parent]);
+    let _ = heap.collect(&[parent]).unwrap();
     assert_eq!(heap.object_count_by_generation(), (1, 1), "parent old, child young");
     assert_eq!(heap.remembered_len(), 1, "promotion recorded the old→young source");
 
     // A minor GC rooting only `parent` must KEEP `child` (reached via the
     // remembered old parent), not free it.
-    heap.collect_minor(&[parent]);
+    heap.collect_minor(&[parent]).unwrap();
     assert!(!heap.find_header(child).is_null(), "live child must survive the minor GC");
     assert!(!heap.find_header(parent).is_null(), "parent survives too");
 }
@@ -1572,7 +1572,7 @@ fn set_tenure_age_clamps_zero_to_one() {
     heap.set_tenure_age(0);
     assert_eq!(heap.tenure_age(), 1, "0 clamped to 1");
     let keep = heap.alloc(16, 0) as usize;
-    let _ = heap.collect(&[keep]);
+    let _ = heap.collect(&[keep]).unwrap();
     assert_eq!(heap.object_count_by_generation(), (0, 1), "behaves as immediate tenuring");
 }
 
@@ -1584,7 +1584,7 @@ fn minor_gc_reclaims_young_garbage_and_promotes_survivor() {
     let mut heap = FlatHeap::new();
     let keep = heap.alloc(16, 0) as usize;
     heap.alloc(16, 0); // young garbage
-    let stats = heap.collect_minor(&[keep]);
+    let stats = heap.collect_minor(&[keep]).unwrap();
     assert_eq!(stats.freed, 1, "young garbage reclaimed");
     assert!(!heap.find_header(keep).is_null());
     assert_eq!(
@@ -1600,16 +1600,16 @@ fn minor_gc_reclaims_young_garbage_and_promotes_survivor() {
 fn minor_gc_never_frees_old_objects() {
     let mut heap = FlatHeap::new();
     let obj = heap.alloc(16, 0) as usize;
-    let _ = heap.collect(&[obj]); // tenure to old
+    let _ = heap.collect(&[obj]).unwrap(); // tenure to old
     assert_eq!(heap.object_count_by_generation(), (0, 1));
 
     // `obj` is now unreachable, but a MINOR GC must not touch the old gen.
-    let minor = heap.collect_minor(&[]);
+    let minor = heap.collect_minor(&[]).unwrap();
     assert_eq!(minor.freed, 0, "minor GC leaves old garbage alone");
     assert!(!heap.find_header(obj).is_null());
 
     // A full collect reclaims it.
-    let full = heap.collect(&[]);
+    let full = heap.collect(&[]).unwrap();
     assert_eq!(full.freed, 1);
     assert!(heap.find_header(obj).is_null());
 }
@@ -1622,7 +1622,7 @@ fn minor_gc_retains_young_reachable_only_via_remembered_old_parent() {
     let mut heap = FlatHeap::new();
     // Make `parent` old.
     let parent = heap.alloc(16, 0) as usize;
-    let _ = heap.collect(&[parent]);
+    let _ = heap.collect(&[parent]).unwrap();
     assert_eq!(heap.object_count_by_generation(), (0, 1));
 
     // Store a fresh young child into parent's field 0, WITH the barrier.
@@ -1634,7 +1634,7 @@ fn minor_gc_retains_young_reachable_only_via_remembered_old_parent() {
     assert_eq!(heap.remembered_len(), 1, "old parent remembered");
 
     // Minor GC with no external roots: child is reachable only via old parent.
-    let stats = heap.collect_minor(&[]);
+    let stats = heap.collect_minor(&[]).unwrap();
     assert!(
         !heap.find_header(child).is_null(),
         "the remembered set keeps the old→young pointee alive"
@@ -1652,14 +1652,14 @@ fn minor_gc_retains_young_reachable_only_via_remembered_old_parent() {
 fn minor_gc_without_barrier_frees_young_only_reachable_from_old() {
     let mut heap = FlatHeap::new();
     let parent = heap.alloc(16, 0) as usize;
-    let _ = heap.collect(&[parent]); // parent → old
+    let _ = heap.collect(&[parent]).unwrap(); // parent → old
     let child = heap.alloc(16, 0) as usize;
     unsafe {
         *(parent as *mut usize) = child; // store WITHOUT calling write_barrier
     }
     assert_eq!(heap.remembered_len(), 0);
 
-    let stats = heap.collect_minor(&[]);
+    let stats = heap.collect_minor(&[]).unwrap();
     assert!(
         heap.find_header(child).is_null(),
         "no remembered entry → the minor scan never visits parent → child freed"
@@ -1680,7 +1680,7 @@ fn write_barrier_records_only_old_parents() {
 
     // Promote a parent to old, then a store records it.
     let op = heap.alloc(16, 0) as usize;
-    let _ = heap.collect(&[op, yp, c]); // promote all; clears remembered
+    let _ = heap.collect(&[op, yp, c]).unwrap(); // promote all; clears remembered
     unsafe { heap.write_barrier(op, c) };
     assert_eq!(heap.remembered_len(), 1, "old parent is remembered");
 }
@@ -1691,14 +1691,14 @@ fn write_barrier_records_only_old_parents() {
 fn full_collect_clears_remembered_set() {
     let mut heap = FlatHeap::new();
     let p = heap.alloc(16, 0) as usize;
-    let _ = heap.collect(&[p]); // p → old
+    let _ = heap.collect(&[p]).unwrap(); // p → old
     let c = heap.alloc(16, 0) as usize;
     unsafe {
         *(p as *mut usize) = c;
         heap.write_barrier(p, c);
     }
     assert_eq!(heap.remembered_len(), 1);
-    let _ = heap.collect(&[p, c]); // full collect
+    let _ = heap.collect(&[p, c]).unwrap(); // full collect
     assert_eq!(
         heap.remembered_len(),
         0,
@@ -1746,7 +1746,7 @@ fn frame_root_slots_computes_signed_addresses() {
     let base: usize = 0x1_0000;
     let rec = StackMapRecord::new(0, vec![0, 8, -16]);
     let mut out = vec![0xdead_usize]; // pre-existing entry is preserved
-    frame_root_slots(base, &rec, &mut out);
+    frame_root_slots(base, &rec, &mut out).unwrap();
     assert_eq!(out, vec![0xdead, 0x1_0000, 0x1_0008, 0x1_0000 - 16]);
 }
 
@@ -1769,10 +1769,10 @@ fn collect_precise_keeps_named_frees_unnamed_in_same_frame() {
     let rec = StackMapRecord::new(0, vec![0]);
     let frame_base = frame.as_ptr() as usize;
     let mut roots = Vec::new();
-    frame_root_slots(frame_base, &rec, &mut roots);
+    frame_root_slots(frame_base, &rec, &mut roots).unwrap();
     assert_eq!(roots, vec![frame_base]); // just the &frame[0] address
 
-    let stats = unsafe { heap.collect_precise(&roots) };
+    let stats = unsafe { heap.collect_precise(&roots).unwrap() };
     assert_eq!(stats.freed, 1, "the unnamed-slot object is reclaimed");
     assert_eq!(stats.survived, 1);
     assert!(!heap.find_header(a).is_null(), "named object survives");
@@ -1794,7 +1794,7 @@ fn collect_region_conservatively_retains_what_precise_frees() {
 
     let base = frame.as_ptr() as *const u8;
     let len = std::mem::size_of_val(&frame);
-    let stats = unsafe { heap.collect_region(base, len) };
+    let stats = unsafe { heap.collect_region(base, len).unwrap() };
     assert_eq!(
         stats.freed, 0,
         "conservative scan keeps both (b is a false root)"
@@ -1821,9 +1821,9 @@ fn collect_precise_traces_interiors_transitively() {
     let frame: [usize; 1] = [parent];
     let rec = StackMapRecord::new(0, vec![0]);
     let mut roots = Vec::new();
-    frame_root_slots(frame.as_ptr() as usize, &rec, &mut roots);
+    frame_root_slots(frame.as_ptr() as usize, &rec, &mut roots).unwrap();
 
-    let stats = unsafe { heap.collect_precise(&roots) };
+    let stats = unsafe { heap.collect_precise(&roots).unwrap() };
     assert_eq!(stats.freed, 1, "only the unreachable object is freed");
     assert_eq!(
         stats.survived, 2,
@@ -1851,7 +1851,7 @@ fn collect_mixed_precise_frame_and_conservative_frame_in_one_cycle() {
     let mapped: [usize; 2] = [a, b];
     let rec = StackMapRecord::new(0, vec![0]);
     let mut slots = Vec::new();
-    frame_root_slots(mapped.as_ptr() as usize, &rec, &mut slots);
+    frame_root_slots(mapped.as_ptr() as usize, &rec, &mut slots).unwrap();
 
     // Unmapped frame: a raw span holding c (and a non-pointer word). No stack
     // map, so it is scanned conservatively as one region.
@@ -1861,7 +1861,7 @@ fn collect_mixed_precise_frame_and_conservative_frame_in_one_cycle() {
         std::mem::size_of_val(&unmapped),
     );
 
-    let stats = unsafe { heap.collect_mixed(&slots, &[region]) };
+    let stats = unsafe { heap.collect_mixed(&slots, &[region]).unwrap() };
     assert_eq!(stats.freed, 2, "b (unnamed) and d (unreferenced) are reclaimed");
     assert_eq!(stats.survived, 2, "a (named) and c (span) survive");
     assert!(!heap.find_header(a).is_null(), "a survives (precise root)");
@@ -1884,9 +1884,9 @@ fn collect_mixed_slots_only_equals_collect_precise() {
     let frame: [usize; 2] = [a, b];
     let rec = StackMapRecord::new(0, vec![0]); // names only slot 0 (a)
     let mut slots = Vec::new();
-    frame_root_slots(frame.as_ptr() as usize, &rec, &mut slots);
+    frame_root_slots(frame.as_ptr() as usize, &rec, &mut slots).unwrap();
 
-    let stats = unsafe { heap.collect_mixed(&slots, &[]) };
+    let stats = unsafe { heap.collect_mixed(&slots, &[]).unwrap() };
     assert_eq!(stats.freed, 1, "the unnamed-slot object is reclaimed");
     assert!(!heap.find_header(a).is_null());
     assert!(heap.find_header(b).is_null());
@@ -1903,7 +1903,7 @@ fn collect_mixed_regions_only_equals_collect_region() {
     let frame: [usize; 2] = [a, b]; // both physically in the span
     let region = (frame.as_ptr() as *const u8, std::mem::size_of_val(&frame));
 
-    let stats = unsafe { heap.collect_mixed(&[], &[region]) };
+    let stats = unsafe { heap.collect_mixed(&[], &[region]).unwrap() };
     assert_eq!(stats.freed, 0, "conservative span retains both");
     assert_eq!(stats.survived, 2);
     assert!(!heap.find_header(a).is_null());
@@ -1918,7 +1918,7 @@ fn collect_mixed_empty_frees_all() {
     let mut heap = FlatHeap::new();
     let _a = heap.alloc(16, 0);
     let _b = heap.alloc(16, 0);
-    let stats = unsafe { heap.collect_mixed(&[], &[]) };
+    let stats = unsafe { heap.collect_mixed(&[], &[]).unwrap() };
     assert_eq!(stats.freed, 2);
     assert_eq!(stats.survived, 0);
     assert_eq!(heap.live_bytes(), 0);
@@ -1937,7 +1937,7 @@ fn collect_mixed_multiple_regions_all_root() {
     let pframe: [usize; 1] = [p];
     let rec = StackMapRecord::new(0, vec![0]);
     let mut slots = Vec::new();
-    frame_root_slots(pframe.as_ptr() as usize, &rec, &mut slots);
+    frame_root_slots(pframe.as_ptr() as usize, &rec, &mut slots).unwrap();
 
     let span1: [usize; 1] = [r1];
     let span2: [usize; 1] = [r2];
@@ -1946,7 +1946,7 @@ fn collect_mixed_multiple_regions_all_root() {
         (span2.as_ptr() as *const u8, std::mem::size_of_val(&span2)),
     ];
 
-    let stats = unsafe { heap.collect_mixed(&slots, &regions) };
+    let stats = unsafe { heap.collect_mixed(&slots, &regions).unwrap() };
     assert_eq!(stats.freed, 1, "only the unrooted object dies");
     assert_eq!(stats.survived, 3);
     assert!(!heap.find_header(p).is_null());
@@ -1968,7 +1968,7 @@ fn collect_mixed_tolerates_degenerate_regions() {
     let frame: [usize; 1] = [live];
     let rec = StackMapRecord::new(0, vec![0]);
     let mut slots = Vec::new();
-    frame_root_slots(frame.as_ptr() as usize, &rec, &mut slots);
+    frame_root_slots(frame.as_ptr() as usize, &rec, &mut slots).unwrap();
 
     // A null/empty region and a 4-byte region — both scan nothing.
     let tiny: [u8; 4] = [1, 2, 3, 4];
@@ -1977,7 +1977,7 @@ fn collect_mixed_tolerates_degenerate_regions() {
         (tiny.as_ptr(), tiny.len()), // len < 8 → mark_region reads nothing
     ];
 
-    let stats = unsafe { heap.collect_mixed(&slots, &regions) };
+    let stats = unsafe { heap.collect_mixed(&slots, &regions).unwrap() };
     assert_eq!(stats.freed, 1, "degenerate regions add no roots; dead object dies");
     assert!(!heap.find_header(live).is_null(), "the slot-rooted object survives");
     assert_eq!(frame[0], live);
@@ -2002,9 +2002,9 @@ fn collect_precise_honors_registered_kind_field_map() {
     let frame: [usize; 1] = [obj];
     let rec = StackMapRecord::new(0, vec![0]);
     let mut roots = Vec::new();
-    frame_root_slots(frame.as_ptr() as usize, &rec, &mut roots);
+    frame_root_slots(frame.as_ptr() as usize, &rec, &mut roots).unwrap();
 
-    let stats = unsafe { heap.collect_precise(&roots) };
+    let stats = unsafe { heap.collect_precise(&roots).unwrap() };
     assert!(!heap.find_header(obj).is_null(), "rooted object survives");
     assert!(
         !heap.find_header(target).is_null(),
@@ -2025,7 +2025,7 @@ fn collect_precise_empty_roots_frees_all() {
     let _a = heap.alloc(16, 0);
     let _b = heap.alloc(24, 0);
     assert_eq!(heap.object_count(), 2);
-    let stats = unsafe { heap.collect_precise(&[]) };
+    let stats = unsafe { heap.collect_precise(&[]).unwrap() };
     assert_eq!(stats.freed, 2);
     assert_eq!(stats.survived, 0);
     assert_eq!(heap.live_bytes(), 0);
@@ -2048,14 +2048,14 @@ fn collect_precise_across_multiple_frames() {
         frame0.as_ptr() as usize,
         &StackMapRecord::new(0, vec![0]),
         &mut roots,
-    );
+    ).unwrap();
     frame_root_slots(
         frame1.as_ptr() as usize,
         &StackMapRecord::new(0, vec![8]),
         &mut roots,
-    );
+    ).unwrap();
 
-    let stats = unsafe { heap.collect_precise(&roots) };
+    let stats = unsafe { heap.collect_precise(&roots).unwrap() };
     assert_eq!(stats.survived, 2, "x and y across two frames");
     assert_eq!(stats.freed, 1);
     assert!(!heap.find_header(x).is_null());
@@ -2075,7 +2075,7 @@ fn mobility_precise_only_registered_kind_is_movable() {
     // A precise root slot: the *address* of a word holding `a`.
     let slot_word = a;
     let slots = [&slot_word as *const usize as usize];
-    let movable = unsafe { heap.classify_mobility(&slots, &[]) };
+    let movable = unsafe { heap.classify_mobility(&slots, &[]).unwrap() };
 
     assert!(movable.contains(&a), "precise-reachable registered-kind object is movable");
 }
@@ -2096,9 +2096,9 @@ fn mobility_conservative_in_edge_pins_even_when_precise() {
     let region = [(&cons_word as *const usize as *const u8, 8usize)];
 
     // Control: precise-only → movable.
-    assert!(unsafe { heap.classify_mobility(&slots, &[]) }.contains(&a));
+    assert!(unsafe { heap.classify_mobility(&slots, &[]).unwrap() }.contains(&a));
     // With the conservative region → pinned (removed from the movable set).
-    let movable = unsafe { heap.classify_mobility(&slots, &region) };
+    let movable = unsafe { heap.classify_mobility(&slots, &region).unwrap() };
     assert!(
         !movable.contains(&a),
         "a conservative in-edge pins a precisely-reachable object",
@@ -2114,7 +2114,7 @@ fn mobility_kind_zero_object_is_never_movable() {
     let slot_word = a;
     let slots = [&slot_word as *const usize as usize];
 
-    let movable = unsafe { heap.classify_mobility(&slots, &[]) };
+    let movable = unsafe { heap.classify_mobility(&slots, &[]).unwrap() };
     assert!(!movable.contains(&a), "kind==0 object is never movable");
 }
 
@@ -2143,7 +2143,7 @@ fn mobility_transitive_precise_chain_vs_conservative_parent() {
         &root_p as *const usize as usize,
         &root_q as *const usize as usize,
     ];
-    let movable = unsafe { heap.classify_mobility(&slots, &[]) };
+    let movable = unsafe { heap.classify_mobility(&slots, &[]).unwrap() };
 
     assert!(movable.contains(&p), "precise parent movable");
     assert!(movable.contains(&c), "precise child (transitive) movable");
@@ -2177,7 +2177,7 @@ fn mobility_transitive_conservative_chain_pins_registered_leaf() {
     let region_word = q1;
     let region = [(&region_word as *const usize as *const u8, 8usize)];
 
-    let movable = unsafe { heap.classify_mobility(&slots, &region) };
+    let movable = unsafe { heap.classify_mobility(&slots, &region).unwrap() };
     assert!(
         !movable.contains(&r),
         "registered leaf reached via a 2-hop kind==0 conservative chain is pinned",
@@ -2197,9 +2197,9 @@ fn mobility_pin_bits_are_transient_across_classifications() {
     let region = [(&word as *const usize as *const u8, 8usize)];
 
     // Pin it, then classify again without the region — it must be movable again.
-    assert!(!unsafe { heap.classify_mobility(&slots, &region) }.contains(&a));
+    assert!(!unsafe { heap.classify_mobility(&slots, &region).unwrap() }.contains(&a));
     assert!(
-        unsafe { heap.classify_mobility(&slots, &[]) }.contains(&a),
+        unsafe { heap.classify_mobility(&slots, &[]).unwrap() }.contains(&a),
         "pin bit is a per-classification transient, cleared each call",
     );
 }
@@ -2250,7 +2250,7 @@ fn mobility_unregistered_kind_id_is_never_movable() {
     let slot_word = a;
     let slots = [&slot_word as *const usize as usize];
 
-    let movable = unsafe { heap.classify_mobility(&slots, &[]) };
+    let movable = unsafe { heap.classify_mobility(&slots, &[]).unwrap() };
     assert!(!movable.contains(&a), "an unregistered nonzero kind id is never movable");
 }
 
@@ -2269,7 +2269,7 @@ fn mobility_child_of_unregistered_kind_parent_is_pinned_not_invisible() {
 
     let slot_word = parent;
     let slots = [&slot_word as *const usize as usize];
-    let movable = unsafe { heap.classify_mobility(&slots, &[]) };
+    let movable = unsafe { heap.classify_mobility(&slots, &[]).unwrap() };
 
     assert!(!movable.contains(&parent), "the unregistered-kind parent is never movable");
     assert!(!movable.contains(&child), "its child must not be movable either");
@@ -2302,7 +2302,7 @@ fn collect_compacting_unregistered_kind_parent_does_not_dangle_its_child() {
 
     let root = parent;
     let slots = [&root as *const usize as usize];
-    let stats = unsafe { heap.collect_compacting(&slots, &[]) };
+    let stats = unsafe { heap.collect_compacting(&slots, &[]).unwrap() };
 
     assert_eq!(stats.freed, 0, "nothing is garbage — parent and child are both reachable");
     assert_eq!(stats.survived, 2, "both survive, in place (neither is movable)");
@@ -2345,7 +2345,7 @@ fn mobility_pinned_parent_with_misaligned_ref_field_pins_its_child() {
     let slots = [&precise_word as *const usize as usize];
     let region = [(&cons_word as *const usize as *const u8, 8usize)];
 
-    let movable = unsafe { heap.classify_mobility(&slots, &region) };
+    let movable = unsafe { heap.classify_mobility(&slots, &region).unwrap() };
     assert!(!movable.contains(&parent), "the pinned parent is never movable");
     assert!(
         !movable.contains(&child),
@@ -2380,7 +2380,7 @@ fn collect_compacting_pinned_parent_with_misaligned_ref_field_does_not_dangle_it
     let cons_word = parent;
     let slots = [&precise_word as *const usize as usize];
     let region = [(&cons_word as *const usize as *const u8, 8usize)];
-    let stats = unsafe { heap.collect_compacting(&slots, &region) };
+    let stats = unsafe { heap.collect_compacting(&slots, &region).unwrap() };
 
     assert_eq!(stats.freed, 0, "nothing is garbage — parent and child are both reachable");
     assert_eq!(stats.survived, 2, "both survive, in place (the pinned parent forces both to stay)");
@@ -2417,7 +2417,7 @@ fn collect_compacting_conservatively_reached_parent_with_misaligned_ref_field_do
     // The parent is reached ONLY conservatively — no root_slots at all.
     let cons_word = parent;
     let region = [(&cons_word as *const usize as *const u8, 8usize)];
-    let stats = unsafe { heap.collect_compacting(&[], &region) };
+    let stats = unsafe { heap.collect_compacting(&[], &region).unwrap() };
 
     assert_eq!(stats.freed, 0, "neither the parent nor its live child is garbage");
     assert_eq!(stats.survived, 2, "both survive, in place");
@@ -2443,10 +2443,10 @@ fn classify_mobility_minor_matches_classify_mobility_for_pure_young_case() {
     let slot_word = a;
     let slots = [&slot_word as *const usize as usize];
 
-    let movable = unsafe { heap.classify_mobility_minor(&slots, &[]) };
+    let movable = unsafe { heap.classify_mobility_minor(&slots, &[]).unwrap() };
     assert!(movable.contains(&a), "precise-reachable young registered-kind object is movable");
     assert!(
-        unsafe { heap.classify_mobility(&slots, &[]) }.contains(&a),
+        unsafe { heap.classify_mobility(&slots, &[]).unwrap() }.contains(&a),
         "sanity: the full-scope classifier agrees for a case its own seed set covers"
     );
 }
@@ -2467,7 +2467,7 @@ fn classify_mobility_minor_pinned_remembered_parent_with_misaligned_ref_field_pi
     let mut heap = FlatHeap::new();
     let k = heap.register_kind(&[4]); // declared ref field at a non-8-aligned offset
     let parent = heap.alloc(16, k) as usize;
-    let _ = heap.collect(&[parent]); // parent -> old
+    let _ = heap.collect(&[parent]).unwrap(); // parent -> old
     let kc = heap.register_kind(&[0]);
     let child = heap.alloc(16, kc) as usize; // young
     unsafe {
@@ -2480,7 +2480,7 @@ fn classify_mobility_minor_pinned_remembered_parent_with_misaligned_ref_field_pi
     let cons_word = parent;
     let region = [(&cons_word as *const usize as *const u8, 8usize)];
 
-    let movable = unsafe { heap.classify_mobility_minor(&[], &region) };
+    let movable = unsafe { heap.classify_mobility_minor(&[], &region).unwrap() };
     assert!(
         !movable.contains(&child),
         "a child reachable only via a pinned remembered parent's misaligned field must not be movable"
@@ -2503,7 +2503,7 @@ fn classify_mobility_minor_young_reachable_only_via_remembered_precise_parent_is
     let mut heap = FlatHeap::new();
     let k = heap.register_kind(&[0]); // one ref field at offset 0
     let parent = heap.alloc(16, k) as usize;
-    let _ = heap.collect(&[parent]); // parent -> old
+    let _ = heap.collect(&[parent]).unwrap(); // parent -> old
     let child = heap.alloc(16, k) as usize; // young
     unsafe {
         *(parent as *mut usize) = child;
@@ -2511,7 +2511,7 @@ fn classify_mobility_minor_young_reachable_only_via_remembered_precise_parent_is
     }
 
     // No root anywhere names `child`.
-    let movable = unsafe { heap.classify_mobility_minor(&[], &[]) };
+    let movable = unsafe { heap.classify_mobility_minor(&[], &[]).unwrap() };
     assert!(
         movable.contains(&child),
         "a young object reachable only via a kind-tracked remembered parent is movable"
@@ -2529,7 +2529,7 @@ fn classify_mobility_minor_young_reachable_only_via_remembered_precise_parent_is
 fn classify_mobility_minor_young_reachable_only_via_remembered_conservative_parent_is_pinned() {
     let mut heap = FlatHeap::new();
     let parent = heap.alloc(16, 0) as usize; // kind 0 / opaque
-    let _ = heap.collect(&[parent]); // parent -> old
+    let _ = heap.collect(&[parent]).unwrap(); // parent -> old
     let k = heap.register_kind(&[0]); // child WOULD be movable if reached precisely
     let child = heap.alloc(16, k) as usize; // young
     unsafe {
@@ -2537,7 +2537,7 @@ fn classify_mobility_minor_young_reachable_only_via_remembered_conservative_pare
         heap.write_barrier(parent, child);
     }
 
-    let movable = unsafe { heap.classify_mobility_minor(&[], &[]) };
+    let movable = unsafe { heap.classify_mobility_minor(&[], &[]).unwrap() };
     assert!(
         !movable.contains(&child),
         "young object reachable only via a kind-0 remembered parent must not be movable"
@@ -2564,7 +2564,7 @@ fn classify_mobility_minor_young_reachable_only_via_remembered_conservative_pare
 fn classify_mobility_minor_young_reachable_only_via_remembered_unregistered_kind_parent_is_pinned() {
     let mut heap = FlatHeap::new();
     let parent = heap.alloc(16, 999) as usize; // unregistered nonzero kind
-    let _ = heap.collect(&[parent]); // parent -> old
+    let _ = heap.collect(&[parent]).unwrap(); // parent -> old
     let k = heap.register_kind(&[0]);
     let child = heap.alloc(16, k) as usize; // young
     unsafe {
@@ -2572,7 +2572,7 @@ fn classify_mobility_minor_young_reachable_only_via_remembered_unregistered_kind
         heap.write_barrier(parent, child);
     }
 
-    let movable = unsafe { heap.classify_mobility_minor(&[], &[]) };
+    let movable = unsafe { heap.classify_mobility_minor(&[], &[]).unwrap() };
     assert!(
         !movable.contains(&child),
         "young object reachable only via an unregistered-kind remembered parent must not be movable"
@@ -2599,11 +2599,11 @@ fn classify_mobility_minor_panics_if_called_mid_incremental_mark() {
     let mut heap = FlatHeap::new();
     let k = heap.register_kind(&[0]);
     let _ = heap.alloc(16, k);
-    unsafe { heap.incremental_start(&[], &[]) };
+    unsafe { heap.incremental_start(&[], &[]).unwrap() };
     assert!(heap.incremental_in_progress());
 
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
-        heap.classify_mobility_minor(&[], &[])
+        heap.classify_mobility_minor(&[], &[]).unwrap()
     }));
     assert!(
         result.is_err(),
@@ -2621,15 +2621,15 @@ fn classify_mobility_minor_excludes_old_objects_even_if_precisely_reachable() {
     let mut heap = FlatHeap::new();
     let k = heap.register_kind(&[0]);
     let old_obj = heap.alloc(16, k) as usize;
-    let _ = heap.collect(&[old_obj]); // -> old
+    let _ = heap.collect(&[old_obj]).unwrap(); // -> old
     let slot_word = old_obj;
     let slots = [&slot_word as *const usize as usize];
 
     assert!(
-        unsafe { heap.classify_mobility(&slots, &[]) }.contains(&old_obj),
+        unsafe { heap.classify_mobility(&slots, &[]).unwrap() }.contains(&old_obj),
         "sanity: the full-scope classifier WOULD move this old object"
     );
-    let movable = unsafe { heap.classify_mobility_minor(&slots, &[]) };
+    let movable = unsafe { heap.classify_mobility_minor(&slots, &[]).unwrap() };
     assert!(
         !movable.contains(&old_obj),
         "a minor-scoped pass must never classify an old object as movable"
@@ -2648,13 +2648,13 @@ fn classify_mobility_minor_traverses_through_a_directly_rooted_old_parent_to_rea
     let mut heap = FlatHeap::new();
     let k = heap.register_kind(&[0]);
     let parent = heap.alloc(16, k) as usize;
-    let _ = heap.collect(&[parent]); // -> old
+    let _ = heap.collect(&[parent]).unwrap(); // -> old
     let child = heap.alloc(16, k) as usize; // young
     unsafe { *(parent as *mut usize) = child }; // no write_barrier: root reaches parent directly
 
     let slot_word = parent;
     let slots = [&slot_word as *const usize as usize]; // root names the OLD parent directly
-    let movable = unsafe { heap.classify_mobility_minor(&slots, &[]) };
+    let movable = unsafe { heap.classify_mobility_minor(&slots, &[]).unwrap() };
     assert!(!movable.contains(&parent), "the old parent itself is never movable");
     assert!(movable.contains(&child), "its young child, reached by tracing through it, is movable");
 }
@@ -2672,8 +2672,8 @@ fn classify_mobility_minor_conservative_in_edge_pins_even_when_precise() {
     let slots = [&precise_word as *const usize as usize];
     let region = [(&cons_word as *const usize as *const u8, 8usize)];
 
-    assert!(unsafe { heap.classify_mobility_minor(&slots, &[]) }.contains(&a));
-    let movable = unsafe { heap.classify_mobility_minor(&slots, &region) };
+    assert!(unsafe { heap.classify_mobility_minor(&slots, &[]).unwrap() }.contains(&a));
+    let movable = unsafe { heap.classify_mobility_minor(&slots, &region).unwrap() };
     assert!(!movable.contains(&a), "a conservative in-edge pins a precisely-reachable young object");
 }
 
@@ -2692,7 +2692,7 @@ fn evacuate_and_fixup_minor_moves_root_reachable_young_object_and_fixes_up_the_r
     let mut slot_word = a;
     let slots = [&mut slot_word as *mut usize as usize];
 
-    let (_arena, forward) = unsafe { heap.evacuate_and_fixup_minor(&slots, &[]) };
+    let (_arena, forward) = unsafe { heap.evacuate_and_fixup_minor(&slots, &[]).unwrap() };
     assert_eq!(forward.len(), 1, "exactly the one young object moved");
     let new_addr = forward[&a];
     assert_eq!(slot_word, new_addr, "the root slot was fixed up to the arena address");
@@ -2712,7 +2712,7 @@ fn evacuate_and_fixup_minor_rewrites_a_remembered_parents_field_to_the_moved_chi
     let mut heap = FlatHeap::new();
     let k = heap.register_kind(&[0]); // one ref field at offset 0
     let parent = heap.alloc(16, k) as usize;
-    let _ = heap.collect(&[parent]); // parent -> old
+    let _ = heap.collect(&[parent]).unwrap(); // parent -> old
     let child = heap.alloc(16, k) as usize; // young
     unsafe {
         *(child as *mut usize) = 0; // child is a leaf
@@ -2721,7 +2721,7 @@ fn evacuate_and_fixup_minor_rewrites_a_remembered_parents_field_to_the_moved_chi
     }
 
     // No root anywhere names `child` -- it is reachable ONLY via the remembered parent.
-    let (_arena, forward) = unsafe { heap.evacuate_and_fixup_minor(&[], &[]) };
+    let (_arena, forward) = unsafe { heap.evacuate_and_fixup_minor(&[], &[]).unwrap() };
     assert_eq!(forward.len(), 1, "exactly the child moved (the old parent is never movable)");
     let new_child = forward[&child];
     assert_ne!(new_child, child, "the child actually relocated");
@@ -2745,7 +2745,7 @@ fn evacuate_and_fixup_minor_rewrites_a_remembered_parents_misaligned_field() {
     let mut heap = FlatHeap::new();
     let k = heap.register_kind(&[4]); // ref field at a non-8-aligned offset
     let parent = heap.alloc(16, k) as usize;
-    let _ = heap.collect(&[parent]); // parent -> old
+    let _ = heap.collect(&[parent]).unwrap(); // parent -> old
     let kc = heap.register_kind(&[0]);
     let child = heap.alloc(16, kc) as usize; // young
     unsafe {
@@ -2754,7 +2754,7 @@ fn evacuate_and_fixup_minor_rewrites_a_remembered_parents_misaligned_field() {
         heap.write_barrier(parent, child);
     }
 
-    let (_arena, forward) = unsafe { heap.evacuate_and_fixup_minor(&[], &[]) };
+    let (_arena, forward) = unsafe { heap.evacuate_and_fixup_minor(&[], &[]).unwrap() };
     let new_child = forward[&child];
     let field_after = unsafe { ptr::read_unaligned((parent + 4) as *const usize) };
     assert_eq!(
@@ -2774,7 +2774,7 @@ fn evacuate_and_fixup_minor_without_remembered_parent_fixup_would_leave_a_stale_
     let mut heap = FlatHeap::new();
     let k = heap.register_kind(&[0]);
     let parent = heap.alloc(16, k) as usize;
-    let _ = heap.collect(&[parent]);
+    let _ = heap.collect(&[parent]).unwrap();
     let child = heap.alloc(16, k) as usize;
     unsafe {
         *(child as *mut usize) = 0;
@@ -2785,7 +2785,7 @@ fn evacuate_and_fixup_minor_without_remembered_parent_fixup_would_leave_a_stale_
     // Reproduce (a)+(b) only -- exactly step (c)'s absence -- via the pieces
     // `evacuate_and_fixup_minor` composes, to prove the gap step (c) closes is real
     // rather than asserting against a hypothetical.
-    let (_arena, forward, _precise) = unsafe { heap.plan_compaction_minor(&[], &[]) };
+    let (_arena, forward) = unsafe { heap.plan(&[], &[], true) }.unwrap();
     for &new_payload in forward.values() {
         unsafe { heap.fixup_ref_fields((new_payload - HEADER_SIZE) as *mut FlatHeader, &forward) };
     }
@@ -2812,7 +2812,7 @@ fn evacuate_and_fixup_minor_rewrites_a_directly_rooted_old_parents_field_with_no
     let mut heap = FlatHeap::new();
     let k = heap.register_kind(&[0]);
     let parent = heap.alloc(16, k) as usize;
-    let _ = heap.collect(&[parent]); // -> old
+    let _ = heap.collect(&[parent]).unwrap(); // -> old
     let child = heap.alloc(16, k) as usize; // young
     unsafe {
         *(child as *mut usize) = 0;
@@ -2821,7 +2821,7 @@ fn evacuate_and_fixup_minor_rewrites_a_directly_rooted_old_parents_field_with_no
 
     let slot_word = parent;
     let slots = [&slot_word as *const usize as usize]; // root names the OLD parent directly
-    let (_arena, forward) = unsafe { heap.evacuate_and_fixup_minor(&slots, &[]) };
+    let (_arena, forward) = unsafe { heap.evacuate_and_fixup_minor(&slots, &[]).unwrap() };
     assert_eq!(forward.len(), 1, "only the child moved; the old parent is never movable");
     let new_child = forward[&child];
 
@@ -2842,7 +2842,7 @@ fn evacuate_and_fixup_minor_leaves_a_remembered_parents_field_to_a_pinned_child_
     let mut heap = FlatHeap::new();
     let k = heap.register_kind(&[0]);
     let parent = heap.alloc(16, k) as usize;
-    let _ = heap.collect(&[parent]); // -> old
+    let _ = heap.collect(&[parent]).unwrap(); // -> old
     let child = heap.alloc(16, k) as usize; // young
     unsafe {
         *(child as *mut usize) = 0;
@@ -2855,7 +2855,7 @@ fn evacuate_and_fixup_minor_leaves_a_remembered_parents_field_to_a_pinned_child_
     let cons_word = child;
     let region = [(&cons_word as *const usize as *const u8, 8usize)];
 
-    let (_arena, forward) = unsafe { heap.evacuate_and_fixup_minor(&[], &region) };
+    let (_arena, forward) = unsafe { heap.evacuate_and_fixup_minor(&[], &region).unwrap() };
     assert!(!forward.contains_key(&child), "the pinned child is never movable");
     let field_after = unsafe { *(parent as *const usize) };
     assert_eq!(
@@ -2875,7 +2875,7 @@ fn evacuate_and_fixup_minor_leaves_a_remembered_parents_field_to_a_pinned_child_
 fn evacuate_and_fixup_minor_does_not_touch_an_opaque_remembered_parents_raw_word() {
     let mut heap = FlatHeap::new();
     let parent = heap.alloc(16, 0) as usize; // kind 0 / opaque
-    let _ = heap.collect(&[parent]); // -> old
+    let _ = heap.collect(&[parent]).unwrap(); // -> old
     let k = heap.register_kind(&[0]);
     let child = heap.alloc(16, k) as usize; // young, would be movable if reached precisely
     unsafe {
@@ -2884,7 +2884,7 @@ fn evacuate_and_fixup_minor_does_not_touch_an_opaque_remembered_parents_raw_word
         heap.write_barrier(parent, child);
     }
 
-    let (_arena, forward) = unsafe { heap.evacuate_and_fixup_minor(&[], &[]) };
+    let (_arena, forward) = unsafe { heap.evacuate_and_fixup_minor(&[], &[]).unwrap() };
     assert!(
         !forward.contains_key(&child),
         "child reachable only via an opaque remembered parent's raw word is pinned, never movable"
@@ -2908,7 +2908,7 @@ fn evacuate_and_fixup_minor_is_idempotent_for_a_parent_in_both_precise_and_remem
     let mut heap = FlatHeap::new();
     let k = heap.register_kind(&[0]);
     let parent = heap.alloc(16, k) as usize;
-    let _ = heap.collect(&[parent]); // -> old
+    let _ = heap.collect(&[parent]).unwrap(); // -> old
     let child = heap.alloc(16, k) as usize; // young
     unsafe {
         *(child as *mut usize) = 0;
@@ -2919,7 +2919,7 @@ fn evacuate_and_fixup_minor_is_idempotent_for_a_parent_in_both_precise_and_remem
     // parent is directly rooted too -- in BOTH `precise` and `self.remembered`.
     let slot_word = parent;
     let slots = [&slot_word as *const usize as usize];
-    let (_arena, forward) = unsafe { heap.evacuate_and_fixup_minor(&slots, &[]) };
+    let (_arena, forward) = unsafe { heap.evacuate_and_fixup_minor(&slots, &[]).unwrap() };
     let new_child = forward[&child];
 
     let field_after = unsafe { *(parent as *const usize) };
@@ -2944,7 +2944,7 @@ fn evacuate_and_fixup_minor_rewrites_a_transitively_reached_old_grandparents_fie
     let k = heap.register_kind(&[0]);
     let o1 = heap.alloc(16, k) as usize;
     let o2 = heap.alloc(16, k) as usize;
-    let _ = heap.collect(&[o1, o2]); // both -> old
+    let _ = heap.collect(&[o1, o2]).unwrap(); // both -> old
     let child = heap.alloc(16, k) as usize; // young
     unsafe {
         *(child as *mut usize) = 0;
@@ -2954,7 +2954,7 @@ fn evacuate_and_fixup_minor_rewrites_a_transitively_reached_old_grandparents_fie
 
     let slot_word = o1;
     let slots = [&slot_word as *const usize as usize]; // root names O1 directly
-    let (_arena, forward) = unsafe { heap.evacuate_and_fixup_minor(&slots, &[]) };
+    let (_arena, forward) = unsafe { heap.evacuate_and_fixup_minor(&slots, &[]).unwrap() };
     assert_eq!(forward.len(), 1, "only the child moved; both old objects stay in place");
     let new_child = forward[&child];
 
@@ -2975,7 +2975,7 @@ fn evacuate_and_fixup_minor_reattaches_the_tag_on_a_remembered_parents_tagged_fi
     let mut heap = FlatHeap::new();
     let k = heap.register_kind(&[0]);
     let parent = heap.alloc(16, k) as usize;
-    let _ = heap.collect(&[parent]); // -> old
+    let _ = heap.collect(&[parent]).unwrap(); // -> old
     let child = heap.alloc(16, k) as usize; // young
     const TAG: usize = 0x3;
     unsafe {
@@ -2984,7 +2984,7 @@ fn evacuate_and_fixup_minor_reattaches_the_tag_on_a_remembered_parents_tagged_fi
         heap.write_barrier(parent, child);
     }
 
-    let (_arena, forward) = unsafe { heap.evacuate_and_fixup_minor(&[], &[]) };
+    let (_arena, forward) = unsafe { heap.evacuate_and_fixup_minor(&[], &[]).unwrap() };
     let new_child = forward[&child];
 
     let field_after = unsafe { *(parent as *const usize) };
@@ -3008,7 +3008,7 @@ fn compaction_copies_movable_object_byte_identical() {
 
     let word = a;
     let slots = [&word as *const usize as usize];
-    let (arena, forward) = unsafe { heap.plan_compaction(&slots, &[]) };
+    let (arena, forward) = unsafe { heap.plan_compaction(&slots, &[]).unwrap() };
 
     let na = *forward.get(&a).expect("movable object is forwarded");
     assert_ne!(na, a, "copied to a fresh address");
@@ -3045,7 +3045,7 @@ fn compaction_skips_pinned_and_empty_when_all_pinned() {
 
     let word = a;
     let region = [(&word as *const usize as *const u8, 8usize)];
-    let (arena, forward) = unsafe { heap.plan_compaction(&[], &region) };
+    let (arena, forward) = unsafe { heap.plan_compaction(&[], &region).unwrap() };
 
     assert!(!forward.contains_key(&a), "a pinned object is not evacuated");
     assert!(forward.is_empty(), "nothing movable → empty forwarding map");
@@ -3066,8 +3066,8 @@ fn compaction_forwarding_map_matches_movable_set() {
     let root = p;
     let slots = [&root as *const usize as usize];
 
-    let movable = unsafe { heap.classify_mobility(&slots, &[]) };
-    let (arena, forward) = unsafe { heap.plan_compaction(&slots, &[]) };
+    let movable = unsafe { heap.classify_mobility(&slots, &[]).unwrap() };
+    let (arena, forward) = unsafe { heap.plan_compaction(&slots, &[]).unwrap() };
 
     let keys: HashSet<usize> = forward.keys().copied().collect();
     assert_eq!(keys, movable, "exactly the movable objects are forwarded");
@@ -3093,7 +3093,7 @@ fn evacuate_moves_precise_chain_and_rewrites_root_and_interior() {
 
     let root = a; // a precise root slot holding A's address
     let slots = [&root as *const usize as usize];
-    let (arena, forward) = unsafe { heap.evacuate_and_fixup(&slots, &[]) };
+    let (arena, forward) = unsafe { heap.evacuate_and_fixup(&slots, &[]).unwrap() };
 
     let na = *forward.get(&a).expect("A moved");
     let nb = *forward.get(&b).expect("B moved (reached precisely via A)");
@@ -3118,7 +3118,7 @@ fn evacuate_conservative_in_edge_object_pins_and_root_unchanged() {
     let cons = a;
     let slots = [&precise as *const usize as usize];
     let region = [(&cons as *const usize as *const u8, 8usize)];
-    let (arena, forward) = unsafe { heap.evacuate_and_fixup(&slots, &region) };
+    let (arena, forward) = unsafe { heap.evacuate_and_fixup(&slots, &region).unwrap() };
 
     assert!(!forward.contains_key(&a), "a conservative in-edge pins the object");
     assert_eq!(precise, a, "a pinned object's precise root slot is left unchanged");
@@ -3139,7 +3139,7 @@ fn evacuate_fixes_tagged_interior_pointer_preserving_tag() {
 
     let root = a;
     let slots = [&root as *const usize as usize];
-    let (arena, forward) = unsafe { heap.evacuate_and_fixup(&slots, &[]) };
+    let (arena, forward) = unsafe { heap.evacuate_and_fixup(&slots, &[]).unwrap() };
 
     let nb = *forward.get(&b).expect("tagged child still reached + moved");
     let na = *forward.get(&a).expect("A moved");
@@ -3190,7 +3190,7 @@ fn classify_mobility_pins_a_child_reached_only_via_an_interior_pointer_in_a_ref_
 
     let slot_word = parent;
     let slots = [&slot_word as *const usize as usize];
-    let movable = unsafe { heap.classify_mobility(&slots, &[]) };
+    let movable = unsafe { heap.classify_mobility(&slots, &[]).unwrap() };
     assert!(!movable.contains(&child), "a child reached only via an interior pointer must not be movable");
     let child_header = heap.find_header(child);
     assert!(!child_header.is_null(), "the child must still be found, not silently dropped");
@@ -3227,7 +3227,7 @@ fn collect_compacting_interior_pointer_in_ref_field_does_not_dangle() {
 
     let mut root = parent; // no conservative pin on parent -- it may relocate
     let slots = [&mut root as *mut usize as usize];
-    let stats = unsafe { heap.collect_compacting(&slots, &[]) };
+    let stats = unsafe { heap.collect_compacting(&slots, &[]).unwrap() };
 
     assert_eq!(stats.freed, 0, "nothing is garbage -- parent and child are both reachable");
     assert_eq!(stats.survived, 2, "both survive (parent possibly relocated, child pinned in place)");
@@ -3259,7 +3259,7 @@ fn classify_mobility_pins_an_object_reached_only_via_an_interior_root_pointer() 
 
     let slot_word = a + 8; // INTERIOR pointer, not a's base
     let slots = [&slot_word as *const usize as usize];
-    let movable = unsafe { heap.classify_mobility(&slots, &[]) };
+    let movable = unsafe { heap.classify_mobility(&slots, &[]).unwrap() };
     assert!(!movable.contains(&a), "an object reached only via an interior root pointer must not be movable");
     let a_header = heap.find_header(a);
     assert!(!a_header.is_null(), "the object must still be found, not silently dropped");
@@ -3285,7 +3285,7 @@ fn collect_compacting_interior_root_pointer_does_not_dangle() {
 
     let mut root = a + 8; // INTERIOR pointer at the object's own field1 offset
     let slots = [&mut root as *mut usize as usize];
-    let stats = unsafe { heap.collect_compacting(&slots, &[]) };
+    let stats = unsafe { heap.collect_compacting(&slots, &[]).unwrap() };
 
     assert_eq!(stats.freed, 0, "the object is reachable (conservatively, via the interior root)");
     assert_eq!(stats.survived, 1, "it survives in place -- pinned, never movable");
@@ -3341,7 +3341,7 @@ fn classify_mobility_pins_an_object_reached_only_via_a_one_past_the_end_root_poi
 
     let slot_word = a + 16; // one-past-the-end, not a's base
     let slots = [&slot_word as *const usize as usize];
-    let movable = unsafe { heap.classify_mobility(&slots, &[]) };
+    let movable = unsafe { heap.classify_mobility(&slots, &[]).unwrap() };
     assert!(!movable.contains(&a), "an object reached only via a one-past-the-end root pointer must not be movable");
     let a_header = heap.find_header(a);
     assert!(!a_header.is_null(), "the object must still be found, not silently dropped");
@@ -3370,7 +3370,7 @@ fn collect_compacting_one_past_the_end_conservative_pointer_does_not_free_reacha
     // itself is nowhere in scanned memory.
     let mut region_word = a + 16;
     let region = [(&mut region_word as *mut usize as *const u8, std::mem::size_of::<usize>())];
-    let stats = unsafe { heap.collect_compacting(&[], &region) };
+    let stats = unsafe { heap.collect_compacting(&[], &region).unwrap() };
 
     assert_eq!(stats.freed, 0, "the object is reachable -- conservatively, via the one-past-the-end pointer");
     assert_eq!(stats.survived, 1, "it survives in place -- pinned, never movable");
@@ -3399,7 +3399,7 @@ fn collect_compacting_one_past_the_end_root_pointer_does_not_dangle() {
 
     let mut root = a + 16; // one-past-the-end ROOT pointer, precise source
     let slots = [&mut root as *mut usize as usize];
-    let stats = unsafe { heap.collect_compacting(&slots, &[]) };
+    let stats = unsafe { heap.collect_compacting(&slots, &[]).unwrap() };
 
     assert_eq!(stats.freed, 0, "the object is reachable via the one-past-the-end root pointer");
     assert_eq!(stats.survived, 1, "it survives in place -- pinned by classify_precise_word, never movable");
@@ -3426,7 +3426,7 @@ unsafe fn integrate_one_arena_copy(heap: &mut FlatHeap) -> *mut FlatHeader {
     let a = heap.alloc(16, k) as usize;
     let root = a;
     let slots = [&root as *const usize as usize];
-    let (arena, forward) = heap.plan_compaction(&slots, &[]);
+    let (arena, forward) = heap.plan_compaction(&slots, &[]).unwrap();
     let na = *forward.get(&a).expect("A moved");
     let new_h = (na - HEADER_SIZE) as *mut FlatHeader;
     assert!((*new_h).arena_backed, "arena copy is marked arena-backed");
@@ -3457,7 +3457,7 @@ fn arena_backed_block_not_freed_by_sweep() {
     unsafe { integrate_one_arena_copy(&mut heap) };
     // Collect rooting nothing: both blocks are unreachable. The malloc original is
     // dealloc'd; the arena copy is only unlinked (arena-backed → not freed here).
-    let _ = heap.collect(&[]);
+    let _ = heap.collect(&[]).unwrap();
     // Teardown then frees the retained arena. No double-free / no arena-slice dealloc.
     drop(heap);
 }
@@ -3491,7 +3491,7 @@ fn collect_compacting_moves_chain_reclaims_garbage_and_preserves_values() {
 
     let root = a;
     let slots = [&root as *const usize as usize];
-    let stats = unsafe { heap.collect_compacting(&slots, &[]) };
+    let stats = unsafe { heap.collect_compacting(&slots, &[]).unwrap() };
 
     assert_eq!(stats.freed, 1, "the unreachable c was reclaimed");
     assert_eq!(stats.survived, 2, "a and b survived (moved)");
@@ -3510,7 +3510,7 @@ fn collect_compacting_moves_chain_reclaims_garbage_and_preserves_values() {
     );
 
     // Second cycle: re-move the arena-backed copies (root still holds na).
-    let stats2 = unsafe { heap.collect_compacting(&slots, &[]) };
+    let stats2 = unsafe { heap.collect_compacting(&slots, &[]).unwrap() };
     assert_eq!(stats2.survived, 2, "both survive the second compaction");
     assert_eq!(heap.object_count(), 2);
     let na2 = root;
@@ -3542,8 +3542,8 @@ fn collect_compacting_all_pinned_matches_collect_mixed() {
 
     let region_m = [(&pm as *const usize as *const u8, 8usize)];
     let region_c = [(&pc as *const usize as *const u8, 8usize)];
-    let sm = unsafe { hm.collect_mixed(&[], &region_m) };
-    let sc = unsafe { hc.collect_compacting(&[], &region_c) };
+    let sm = unsafe { hm.collect_mixed(&[], &region_m).unwrap() };
+    let sc = unsafe { hc.collect_compacting(&[], &region_c).unwrap() };
 
     assert_eq!(sc.freed, sm.freed, "same objects freed as collect_mixed");
     assert_eq!(sc.survived, sm.survived, "same survivor count");
@@ -3575,7 +3575,7 @@ fn collect_compacting_reuse_and_recollect_no_uaf() {
     let r2 = objs[2];
     let slots = [&r0 as *const usize as usize, &r2 as *const usize as usize];
 
-    let stats = unsafe { heap.collect_compacting(&slots, &[]) };
+    let stats = unsafe { heap.collect_compacting(&slots, &[]).unwrap() };
     assert_eq!(stats.freed, 1, "only the unreachable #4 is freed");
     assert_eq!(heap.object_count(), 4, "0,1,2,3 survive (moved)");
 
@@ -3587,7 +3587,7 @@ fn collect_compacting_reuse_and_recollect_no_uaf() {
         *((c2 + 8) as *mut usize) = 222;
     }
     // Second collection keeps everything; then verify the writes survived.
-    let stats2 = unsafe { heap.collect_compacting(&slots, &[]) };
+    let stats2 = unsafe { heap.collect_compacting(&slots, &[]).unwrap() };
     assert_eq!(stats2.freed, 0, "nothing new to free");
     assert_eq!(heap.object_count(), 4);
     unsafe {
@@ -3608,7 +3608,7 @@ fn collect_compacting_empty_roots_frees_all() {
     let k = heap.register_kind(&[0]);
     heap.alloc(16, k);
     heap.alloc(16, k);
-    let stats = unsafe { heap.collect_compacting(&[], &[]) };
+    let stats = unsafe { heap.collect_compacting(&[], &[]).unwrap() };
     assert_eq!(stats.freed, 2, "both unreachable objects freed");
     assert_eq!(heap.object_count(), 0, "heap emptied");
     assert_eq!(heap.live_bytes(), 0);
@@ -3643,19 +3643,19 @@ fn incremental_step_by_step_equals_stop_the_world() {
 
     // Stop-the-world reference.
     let root_s = as_;
-    let s_stats = unsafe { hs.collect_mixed(&[&root_s as *const usize as usize], &[]) };
+    let s_stats = unsafe { hs.collect_mixed(&[&root_s as *const usize as usize], &[]).unwrap() };
 
     // Incremental: root a, then mark ONE object per step until done, then finish.
     let root_i = ai;
     let slots = [&root_i as *const usize as usize];
-    unsafe { hi.incremental_start(&slots, &[]) };
+    unsafe { hi.incremental_start(&slots, &[]).unwrap() };
     assert!(hi.incremental_in_progress());
     let mut steps = 0;
     while !unsafe { hi.incremental_step(1) } {
         steps += 1;
         assert!(steps < 100, "must converge");
     }
-    let i_stats = unsafe { hi.incremental_finish() };
+    let i_stats = unsafe { hi.incremental_finish().unwrap() };
 
     assert!(!hi.incremental_in_progress(), "phase ended at finish");
     assert_eq!(i_stats.freed, s_stats.freed, "same objects freed as stop-the-world");
@@ -3686,7 +3686,7 @@ fn incremental_step_scans_at_most_budget() {
 
     let root = r;
     let slots = [&root as *const usize as usize];
-    unsafe { heap.incremental_start(&slots, &[]) };
+    unsafe { heap.incremental_start(&slots, &[]).unwrap() };
     assert_eq!(heap.incremental_grey_count(), 1, "only the root is grey at start");
 
     // One step scans exactly the root → greys its 3 children, not yet done.
@@ -3699,7 +3699,7 @@ fn incremental_step_scans_at_most_budget() {
     assert!(done2, "the three leaves are scanned to completion");
     assert_eq!(heap.incremental_grey_count(), 0);
 
-    let stats = unsafe { heap.incremental_finish() };
+    let stats = unsafe { heap.incremental_finish().unwrap() };
     assert_eq!(stats.freed, 0, "everything reachable — nothing freed");
     assert_eq!(heap.object_count(), 4);
 }
@@ -3727,7 +3727,7 @@ fn incremental_newborn_fields_are_traced() {
     let other = heap.alloc(16, pair) as usize;
     unsafe { *(r as *mut usize) = w }; // 1. R.f = W
     let root_r = r;
-    unsafe { heap.incremental_start(&[&root_r as *const usize as usize], &[]) };
+    unsafe { heap.incremental_start(&[&root_r as *const usize as usize], &[]).unwrap() };
 
     // 2. N = pair_new(W, nil): a fresh block, fields written directly.
     let n = heap.alloc(16, pair) as usize;
@@ -3747,7 +3747,7 @@ fn incremental_newborn_fields_are_traced() {
             &[],
         )
     };
-    let stats = unsafe { heap.incremental_finish() };
+    let stats = unsafe { heap.incremental_finish().unwrap() };
     // 6. nothing is garbage: R, W (via N.car), other, N.
     assert_eq!(stats.freed, 0, "W is still reachable through N.car");
     assert_eq!(heap.kind_of(w), pair, "W is a live block");
@@ -3763,12 +3763,12 @@ fn incremental_finish_traces_newborns_born_after_the_last_step() {
     let w = heap.alloc(16, pair) as usize;
     unsafe { *(r as *mut usize) = w };
     let root_r = r;
-    unsafe { heap.incremental_start(&[&root_r as *const usize as usize], &[]) };
+    unsafe { heap.incremental_start(&[&root_r as *const usize as usize], &[]).unwrap() };
     while !unsafe { heap.incremental_step(8) } {} // R and W black
     let n = heap.alloc(16, pair) as usize; // born after marking finished
     let x = heap.alloc(16, pair) as usize;
     unsafe { *(n as *mut usize) = x };
-    let stats = unsafe { heap.incremental_finish() };
+    let stats = unsafe { heap.incremental_finish().unwrap() };
     assert_eq!(stats.freed, 0, "both newborns survive the cycle they were born in");
     assert_eq!(heap.object_count(), 4);
 }
@@ -3788,7 +3788,7 @@ fn incremental_sweep_step_scans_objects_born_after_the_last_step() {
     let w = heap.alloc(16, pair) as usize;
     unsafe { *(r as *mut usize) = w }; // R.f = W
     let root_r = r;
-    unsafe { heap.incremental_start(&[&root_r as *const usize as usize], &[]) };
+    unsafe { heap.incremental_start(&[&root_r as *const usize as usize], &[]).unwrap() };
     // The mutator takes W out of R into a local (a root store: no barrier).
     let held = w;
     unsafe { *(r as *mut usize) = 0 };
@@ -3797,7 +3797,7 @@ fn incremental_sweep_step_scans_objects_born_after_the_last_step() {
     let n = heap.alloc(16, pair) as usize;
     unsafe { *(n as *mut usize) = held };
     while !unsafe { heap.incremental_sweep_step(1) } {}
-    let stats = unsafe { heap.incremental_finish() };
+    let stats = unsafe { heap.incremental_finish().unwrap() };
     assert_eq!(heap.kind_of(held), pair, "W survives: the newborn N.car names it");
     assert_eq!(stats.freed, 0, "R, W and N are all kept");
     assert_eq!(heap.kind_of(n), pair);
@@ -3811,19 +3811,19 @@ fn incremental_new_object_during_mark_is_retained() {
 
     let root = a;
     let slots = [&root as *const usize as usize];
-    unsafe { heap.incremental_start(&slots, &[]) };
+    unsafe { heap.incremental_start(&slots, &[]).unwrap() };
     // Allocate mid-mark — born black. Deliberately rooted NOWHERE.
     let _newborn = heap.alloc(16, k);
     assert_eq!(heap.object_count(), 2);
     while !unsafe { heap.incremental_step(8) } {}
-    let stats = unsafe { heap.incremental_finish() };
+    let stats = unsafe { heap.incremental_finish().unwrap() };
 
     assert_eq!(stats.freed, 0, "the mid-mark newborn is retained (born black), not swept");
     assert_eq!(heap.object_count(), 2, "rooted `a` + the newborn both survive");
     // The next cycle (newborn now white + unrooted) reclaims it — proving it was only
     // spared because it was born during the mark, not because it is reachable.
     let root2 = a;
-    let next = unsafe { heap.collect_mixed(&[&root2 as *const usize as usize], &[]) };
+    let next = unsafe { heap.collect_mixed(&[&root2 as *const usize as usize], &[]).unwrap() };
     assert_eq!(next.freed, 1, "newborn reclaimed on the following cycle");
     assert_eq!(heap.object_count(), 1);
 }
@@ -3850,7 +3850,7 @@ unsafe fn swept_heap(live: usize, garbage: usize) -> (FlatHeap, usize) {
     }
     // Mark to completion so the sweep can run.
     let slots = [&root as *const usize as usize];
-    heap.incremental_start(&slots, &[]);
+    heap.incremental_start(&slots, &[]).unwrap();
     while !heap.incremental_step(4) {}
     (heap, root)
 }
@@ -3871,10 +3871,10 @@ fn incremental_stepped_sweep_equals_monolithic_sweep() {
         steps += 1;
         assert!(steps < 100, "must converge");
     }
-    let s_stats = unsafe { hs.incremental_finish() };
+    let s_stats = unsafe { hs.incremental_finish().unwrap() };
 
     // Monolithic: finish with no prior sweep step does the whole sweep at once.
-    let m_stats = unsafe { hm.incremental_finish() };
+    let m_stats = unsafe { hm.incremental_finish().unwrap() };
 
     assert_eq!(s_stats.freed, m_stats.freed, "same garbage reclaimed");
     assert_eq!(s_stats.freed, 5, "all five garbage objects freed");
@@ -3906,7 +3906,7 @@ fn incremental_sweep_step_is_bounded() {
     // Exactly one block visited per step ⇒ steps == total blocks (8).
     assert_eq!(steps, 8, "one block visited per budget-1 step across all eight blocks");
 
-    let stats = unsafe { heap.incremental_finish() };
+    let stats = unsafe { heap.incremental_finish().unwrap() };
     assert_eq!(stats.freed, 6, "the six garbage objects reclaimed");
     assert_eq!(heap.object_count(), 2, "the two live objects survive");
 }
@@ -3924,7 +3924,7 @@ fn incremental_finish_drains_partial_sweep() {
     assert!(heap.incremental_sweeping(), "a partial sweep is outstanding");
 
     // Finish drains the rest.
-    let stats = unsafe { heap.incremental_finish() };
+    let stats = unsafe { heap.incremental_finish().unwrap() };
     assert_eq!(stats.freed, 6, "all garbage reclaimed even though only half was stepped");
     assert_eq!(heap.object_count(), 2, "the live chain survives");
     assert!(!heap.incremental_sweeping(), "sweep fully drained at finish");
@@ -3945,7 +3945,7 @@ fn incremental_newborn_during_sweep_survives() {
     let _newborn = heap.alloc(16, k);
     // Drive the sweep to completion and finish.
     while !unsafe { heap.incremental_sweep_step(2) } {}
-    let stats = unsafe { heap.incremental_finish() };
+    let stats = unsafe { heap.incremental_finish().unwrap() };
 
     assert_eq!(stats.freed, 3, "only the three original garbage objects are reclaimed");
     assert_eq!(heap.object_count(), 2, "rooted survivor + the mid-sweep newborn both live");
@@ -3953,7 +3953,7 @@ fn incremental_newborn_during_sweep_survives() {
     // Next cycle: the newborn is now white and unrooted ⇒ reclaimed, proving it was spared
     // only because it was born black during the sweep.
     let root2 = root;
-    let next = unsafe { heap.collect_mixed(&[&root2 as *const usize as usize], &[]) };
+    let next = unsafe { heap.collect_mixed(&[&root2 as *const usize as usize], &[]).unwrap() };
     assert_eq!(next.freed, 1, "the newborn is reclaimed on the following cycle");
     assert_eq!(heap.object_count(), 1, "just the rooted survivor remains");
 }
@@ -3978,7 +3978,7 @@ unsafe fn incremental_barrier_setup() -> (FlatHeap, usize, usize) {
     let root_q = q;
     let root_p = p;
     let slots = [&root_q as *const usize as usize, &root_p as *const usize as usize];
-    heap.incremental_start(&slots, &[]);
+    heap.incremental_start(&slots, &[]).unwrap();
     // One step scans P (a leaf) → P BLACK; Q stays grey, C stays white.
     let done = heap.incremental_step(1);
     assert!(!done, "Q still unscanned after one step");
@@ -3997,7 +3997,7 @@ fn incremental_write_barrier_keeps_mutator_installed_child() {
     // Fire the barrier for the store `P.field0 = C` — shades C grey.
     unsafe { heap.write_barrier(p, c) };
     while !unsafe { heap.incremental_step(8) } {}
-    let stats = unsafe { heap.incremental_finish() };
+    let stats = unsafe { heap.incremental_finish().unwrap() };
     assert_eq!(stats.freed, 0, "the barrier-shaded child C survives");
     assert_eq!(heap.object_count(), 3, "P, Q, C all live");
     // C is reachable through P and its value is intact.
@@ -4013,7 +4013,7 @@ fn incremental_without_barrier_strands_and_frees_the_child() {
     let (mut heap, _p, _c) = unsafe { incremental_barrier_setup() };
     // NO write_barrier call — the store went straight to memory.
     while !unsafe { heap.incremental_step(8) } {}
-    let stats = unsafe { heap.incremental_finish() };
+    let stats = unsafe { heap.incremental_finish().unwrap() };
     assert_eq!(stats.freed, 1, "without the barrier, the stranded white C is swept");
     assert_eq!(heap.object_count(), 2, "only P and Q survive — C was lost");
 }
@@ -4036,7 +4036,7 @@ fn incremental_rescan_keeps_an_object_moved_into_a_root() {
                 heap.incremental_rescan_roots(&[&global as *const usize as usize], &[])
             };
         }
-        let stats = unsafe { heap.incremental_finish() };
+        let stats = unsafe { heap.incremental_finish().unwrap() };
         if rescan {
             assert_eq!(stats.freed, 0, "the rescanned root keeps C");
             assert_eq!(heap.kind_of(global), heap.kind_of(p), "C is still a live block");
@@ -4056,7 +4056,7 @@ fn incremental_abandon_frees_nothing() {
     assert!(!heap.incremental_in_progress());
     assert_eq!(heap.object_count(), before, "nothing freed");
     heap.incremental_abandon(); // no-op outside a phase
-    let stats = unsafe { heap.collect_mixed(&[], &[]) };
+    let stats = unsafe { heap.collect_mixed(&[], &[]).unwrap() };
     assert_eq!(stats.freed, before, "a later full collection still works");
 }
 
@@ -4075,7 +4075,7 @@ fn incremental_write_barrier_is_noop_outside_a_mark() {
     // A subsequent full collect rooting only P reclaims the unreferenced C, exactly as
     // before this rung (the barrier didn't spuriously retain anything).
     let root = p;
-    let stats = unsafe { heap.collect_mixed(&[&root as *const usize as usize], &[]) };
+    let stats = unsafe { heap.collect_mixed(&[&root as *const usize as usize], &[]).unwrap() };
     assert_eq!(stats.freed, 1, "C reclaimed — the barrier had no incremental effect");
 }
 
@@ -4104,7 +4104,7 @@ fn collect_minor_compacting_moves_young_reclaims_garbage_preserves_old() {
     // Tenure BOTH together in one full collect, rooting both -- a full collect
     // frees anything not in its own root list, so tenuring them in separate
     // calls would free the earlier one out from under this test.
-    let _ = heap.collect(&[untouched_old, parent]); // both -> old
+    let _ = heap.collect(&[untouched_old, parent]).unwrap(); // both -> old
     // (no further root or reference to `untouched_old` from here on)
 
     let child = heap.alloc(16, k) as usize; // young
@@ -4120,7 +4120,7 @@ fn collect_minor_compacting_moves_young_reclaims_garbage_preserves_old() {
 
     // No root anywhere names `child` directly -- it is reachable ONLY via the
     // remembered parent's field.
-    let stats = unsafe { heap.collect_minor_compacting(&[], &[]) };
+    let stats = unsafe { heap.collect_minor_compacting(&[], &[]).unwrap() };
 
     // The dead garbage was reclaimed.
     assert_eq!(stats.freed, 1, "the unrooted young garbage object was reclaimed");
@@ -4165,7 +4165,7 @@ fn collect_minor_compacting_relies_on_the_remembered_parent_fixup_being_correct(
     let mut heap = FlatHeap::new();
     let k = heap.register_kind(&[0]);
     let parent = heap.alloc(16, k) as usize;
-    let _ = heap.collect(&[parent]);
+    let _ = heap.collect(&[parent]).unwrap();
     let child = heap.alloc(16, k) as usize;
     unsafe {
         *(child as *mut usize) = 0;
@@ -4173,7 +4173,7 @@ fn collect_minor_compacting_relies_on_the_remembered_parent_fixup_being_correct(
         heap.write_barrier(parent, child);
     }
 
-    let stats = unsafe { heap.collect_minor_compacting(&[], &[]) };
+    let stats = unsafe { heap.collect_minor_compacting(&[], &[]).unwrap() };
     assert_eq!(stats.freed, 0, "nothing is garbage");
     let field_after = unsafe { *(parent as *const usize) };
     assert_ne!(field_after, 0, "field not corrupted");
@@ -4202,8 +4202,8 @@ fn collect_minor_compacting_all_pinned_matches_collect_minor_mixed() {
 
     let region_m = [(&pm as *const usize as *const u8, 8usize)];
     let region_c = [(&pc as *const usize as *const u8, 8usize)];
-    let sm = unsafe { hm.collect_minor_mixed(&[], &region_m) };
-    let sc = unsafe { hc.collect_minor_compacting(&[], &region_c) };
+    let sm = unsafe { hm.collect_minor_mixed(&[], &region_m).unwrap() };
+    let sc = unsafe { hc.collect_minor_compacting(&[], &region_c).unwrap() };
 
     assert_eq!(sc.freed, sm.freed, "same objects freed as collect_minor_mixed");
     assert_eq!(sc.survived, sm.survived, "same survivor count");
@@ -4225,7 +4225,7 @@ fn collect_minor_compacting_ages_and_can_tenure_a_moved_survivor() {
 
     let mut root = a; // mutable: collect_minor_compacting fixes up the slot in place if `a` moves
     let slots = [&mut root as *mut usize as usize];
-    let _ = unsafe { heap.collect_minor_compacting(&slots, &[]) };
+    let _ = unsafe { heap.collect_minor_compacting(&slots, &[]).unwrap() };
 
     // Read through the (possibly-updated) root slot, not the stale `a` variable
     // -- if `a` relocated, its from-space original is freed.
@@ -4266,7 +4266,7 @@ fn collect_minor_compacting_records_promotion_barrier_for_a_moved_and_tenured_su
     unsafe { *(a as *mut usize) = 0 };
     let mut root = a;
     let slots = [&mut root as *mut usize as usize];
-    let _ = unsafe { heap.collect_minor_compacting(&slots, &[]) };
+    let _ = unsafe { heap.collect_minor_compacting(&slots, &[]).unwrap() };
     let a1 = root;
     let a1_header = heap.find_header(a1);
     assert!(!a1_header.is_null());
@@ -4286,7 +4286,7 @@ fn collect_minor_compacting_records_promotion_barrier_for_a_moved_and_tenured_su
 
     // Cycle 2: `a1` is still root-reachable and movable -- relocates again, and
     // this survival (age 1->2 >= tenure_age) tenures it.
-    let _ = unsafe { heap.collect_minor_compacting(&slots, &[]) };
+    let _ = unsafe { heap.collect_minor_compacting(&slots, &[]).unwrap() };
     let a2 = root;
     let a2_header = heap.find_header(a2);
     assert!(!a2_header.is_null());
@@ -4306,7 +4306,7 @@ fn collect_minor_compacting_records_promotion_barrier_for_a_moved_and_tenured_su
     unsafe { *(unrelated as *mut usize) = 0 };
     let mut root3 = unrelated;
     let slots3 = [&mut root3 as *mut usize as usize];
-    let stats3 = unsafe { heap.collect_minor_compacting(&slots3, &[]) };
+    let stats3 = unsafe { heap.collect_minor_compacting(&slots3, &[]).unwrap() };
 
     assert_eq!(stats3.freed, 0, "c must NOT be freed -- still live via a2's remembered field");
     let c_field = unsafe { *(a2 as *const usize) };
@@ -4337,7 +4337,7 @@ fn collect_minor_compacting_increments_minor_streak() {
     // mode).
     let mut slot_word = a;
     let slots = [&mut slot_word as *mut usize as usize];
-    let _ = unsafe { heap.collect_minor_compacting(&slots, &[]) };
+    let _ = unsafe { heap.collect_minor_compacting(&slots, &[]).unwrap() };
     assert_eq!(heap.minor_streak, 1, "a moving-minor cycle counts toward the streak cap too");
 }
 
@@ -4351,7 +4351,7 @@ fn collect_minor_compacting_remembered_set_survives_a_second_cycle_after_relocat
     let mut heap = FlatHeap::new();
     let k = heap.register_kind(&[0]);
     let parent = heap.alloc(16, k) as usize;
-    let _ = heap.collect(&[parent]);
+    let _ = heap.collect(&[parent]).unwrap();
     let child1 = heap.alloc(16, k) as usize;
     unsafe {
         *(child1 as *mut usize) = 0;
@@ -4360,7 +4360,7 @@ fn collect_minor_compacting_remembered_set_survives_a_second_cycle_after_relocat
     }
 
     // First cycle: child1 relocates (reachable only via the remembered parent).
-    let stats1 = unsafe { heap.collect_minor_compacting(&[], &[]) };
+    let stats1 = unsafe { heap.collect_minor_compacting(&[], &[]).unwrap() };
     assert_eq!(stats1.freed, 0);
     let field_after_1 = unsafe { *(parent as *const usize) };
     assert_ne!(field_after_1, child1, "child1 relocated");
@@ -4375,7 +4375,7 @@ fn collect_minor_compacting_remembered_set_survives_a_second_cycle_after_relocat
         *(parent as *mut usize) = child2;
         heap.write_barrier(parent, child2);
     }
-    let stats2 = unsafe { heap.collect_minor_compacting(&[], &[]) };
+    let stats2 = unsafe { heap.collect_minor_compacting(&[], &[]).unwrap() };
     assert_eq!(stats2.freed, 0, "nothing new is garbage");
     let field_after_2 = unsafe { *(parent as *const usize) };
     assert_ne!(field_after_2, child2, "child2 also relocates on the second cycle");
@@ -4407,7 +4407,7 @@ fn collect_minor_compacting_pins_child_reached_only_via_interior_pointer() {
     // `collect_minor_compacting_increments_minor_streak`).
     let mut slot_word = parent;
     let slots = [&mut slot_word as *mut usize as usize];
-    let stats = unsafe { heap.collect_minor_compacting(&slots, &[]) };
+    let stats = unsafe { heap.collect_minor_compacting(&slots, &[]).unwrap() };
 
     assert_eq!(stats.freed, 0, "the interior-pointer-reached child must not be freed");
     assert_eq!(
