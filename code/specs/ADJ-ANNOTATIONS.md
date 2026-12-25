@@ -364,3 +364,5 @@ Where the implementation differs from, or settles, the text above:
   `adj-stdlib-provenance` store, so renaming `trust` to `annotations` gave the
   execution witnesses that record it, and the bundles linking them, new hashes.
   Any later change to an annotation in a witnessed library does the same.
+- The program bound is also charged each time a withheld (abstained) formula
+  result is recorded, because every dependent binding or query carries a copy.

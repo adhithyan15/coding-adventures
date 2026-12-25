@@ -106,7 +106,7 @@ def derive_dose_caps(cli: Path, active_risks) -> tuple[set[str], list[dict]]:
                 cite = next((c for c in ans.get("citations", []) if c.get("source")), {})
                 caps.append({"drug": drug, "risk": risk, "source": cite.get("source", ""),
                              "locator": cite.get("locator"),
-                             "trust": cite.get("annotations", {}).get("trust", "unattributed")})
+                             "trust": cite["annotations"]["trust"] if cite else "unattributed"})
     caps.sort(key=lambda c: (c["drug"], c["risk"]))
     return derived_risks, caps
 

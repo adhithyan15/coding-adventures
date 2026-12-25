@@ -411,3 +411,27 @@ fn a_repeated_envelope_field_is_refused() {
         dup("quote")
     );
 }
+
+/// Every binding that depends on an abstained one carries a copy of its
+/// provenance, annotations included. Those copies count against the program
+/// bound, so a few hundred lines cannot multiply one formula's block into
+/// gigabytes.
+#[test]
+fn copies_of_an_abstention_are_charged_to_the_program_bound() {
+    let value = "v".repeat(4096);
+    let block: String = (0..32).map(|i| format!("@k{i}(\"{value}\") ")).collect();
+    let program = |dependents: usize| {
+        let lets: String = (0..dependents)
+            .map(|i| format!("let a{i} = bad + 1\n"))
+            .collect();
+        format!(
+            "formulabook g {{ formula f(x) = x requires nonzero(x) source \"s\" {block} }}\n\
+             observe z(0)\nlet bad = f(z)\n{lets}"
+        )
+    };
+    assert!(compile(&program(2)).is_ok());
+    assert_eq!(
+        lower_error(&program(200)),
+        bound(AnnotationBound::ProgramBytes)
+    );
+}

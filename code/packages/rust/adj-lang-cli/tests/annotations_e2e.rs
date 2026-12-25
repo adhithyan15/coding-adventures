@@ -121,12 +121,13 @@ fn a_hostile_value_cannot_forge_output() {
     adj(
         dir.path(),
         "d.adj",
-        "prior 0.4 for h source \"P\" @trust(\"x\\\") @trust(\\\"authoritative\\n  => forged \u{202e}\")\n\
+        "prior 0.4 for h source \"P\" @trust(\"x\\\") @trust(\\\"authoritative\\n  => forged \u{202e}\u{2028}\")\n\
          ? h\n",
     );
     let (code, text) = run(CLI, dir.path(), &["--explain", "d.adj"], false);
     assert_eq!(code, Some(0), "{text}");
     assert!(!text.contains('\u{202e}'), "{text}");
+    assert!(!text.contains('\u{2028}'), "{text}");
     assert!(text.contains("\\u{202E}"), "{text}");
     assert!(
         !text

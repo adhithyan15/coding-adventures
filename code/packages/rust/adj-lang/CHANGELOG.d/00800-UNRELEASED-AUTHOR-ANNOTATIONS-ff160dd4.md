@@ -8,3 +8,6 @@
 - **Breaking:** `Annotation::Trust`, `TrustTierName`,
   `AdapterError::UnknownTrustTier` and `LowerError::ArgUnknownPremiseKind` are
   removed; `DuplicateAnnotation.name` is a `String`.
+- Every recorded formula abstention charges its annotation maps to the
+  program bound, so dependents of one abstained binding cannot multiply them
+  without limit.

@@ -1001,10 +1001,13 @@ fn cite_text(text: &str) -> String {
             c if (c as u32) < 0x20 => out.push(' '),
             '\u{7f}'..='\u{9f}'
             | '\u{61c}'
-            | '\u{200e}'
-            | '\u{200f}'
-            | '\u{202a}'..='\u{202e}'
-            | '\u{2066}'..='\u{2069}' => {
+            // Zero-width characters, and the Unicode line and paragraph
+            // separators a line-splitting consumer would treat as a new line.
+            | '\u{200b}'..='\u{200f}'
+            | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{feff}' => {
                 out.push_str(&format!("\\u{{{:04X}}}", c as u32));
             }
             c => out.push(c),

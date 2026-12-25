@@ -1217,6 +1217,7 @@ pub(crate) fn lower_with_binding_origins(
                             guards: abstention.guards.clone(),
                             body: FormulaBodyTrace::WithheldPreconditionFailed,
                         });
+                        annotation_budget.charge_abstention(&abstention)?;
                         formula_abstentions.push(abstention);
                         continue;
                     }
@@ -1240,6 +1241,7 @@ pub(crate) fn lower_with_binding_origins(
                                 body: FormulaBodyTrace::WithheldPreconditionFailed,
                             });
                             unavailable_bindings.insert(fd.name.clone(), abstention.clone());
+                            annotation_budget.charge_abstention(&abstention)?;
                             formula_abstentions.push(abstention);
                             continue;
                         }
@@ -1271,6 +1273,7 @@ pub(crate) fn lower_with_binding_origins(
                                 body: FormulaBodyTrace::WithheldPreconditionFailed,
                             });
                             unavailable_bindings.insert(fd.name.clone(), abstention.clone());
+                            annotation_budget.charge_abstention(&abstention)?;
                             formula_abstentions.push(abstention);
                             continue;
                         }
@@ -1499,6 +1502,7 @@ pub(crate) fn lower_with_binding_origins(
                 if let Some(mut abstention) = unavailable_expression(expr, &unavailable_bindings) {
                     abstention.name = name.clone();
                     unavailable_bindings.insert(name.clone(), abstention.clone());
+                    annotation_budget.charge_abstention(&abstention)?;
                     formula_abstentions.push(abstention);
                     continue;
                 }
@@ -1509,6 +1513,7 @@ pub(crate) fn lower_with_binding_origins(
                             let mut abstention = *abstention;
                             abstention.name = name.clone();
                             unavailable_bindings.insert(name.clone(), abstention.clone());
+                            annotation_budget.charge_abstention(&abstention)?;
                             formula_abstentions.push(abstention);
                             continue;
                         }
@@ -1882,6 +1887,7 @@ pub(crate) fn lower_with_binding_origins(
                     _ => "__branch_lhs".to_string(),
                 };
                 unavailable_bindings.insert(abstention.name.clone(), abstention.clone());
+                annotation_budget.charge_abstention(&abstention)?;
                 formula_abstentions.push(abstention);
                 continue;
             }
@@ -1931,6 +1937,7 @@ pub(crate) fn lower_with_binding_origins(
                     _ => "__branch_rhs".to_string(),
                 };
                 unavailable_bindings.insert(abstention.name.clone(), abstention.clone());
+                annotation_budget.charge_abstention(&abstention)?;
                 formula_abstentions.push(abstention);
                 continue;
             }
@@ -2585,6 +2592,24 @@ impl AnnotationBudget {
             });
         }
         self.used.set(total);
+        Ok(())
+    }
+
+    /// Charge every annotation map an abstention carries, each time one is
+    /// recorded.
+    ///
+    /// An abstention is copied whole onto every later binding or query that
+    /// depends on it (`let a1 = bad + 1`, thousands of times over), so the
+    /// copies cost memory and output even though no formula was applied again.
+    /// Charging here keeps those copies inside the same program bound.
+    fn charge_abstention(&self, abstention: &FormulaAbstention) -> Result<(), LowerError> {
+        self.charge(&abstention.provenance)?;
+        for guard in &abstention.guards {
+            self.charge(&guard.provenance)?;
+        }
+        for application in &abstention.formula_sequence {
+            self.charge(&application.provenance)?;
+        }
         Ok(())
     }
 }
