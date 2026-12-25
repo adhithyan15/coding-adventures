@@ -313,10 +313,13 @@ pub fn citations(receipt: &str, kind: ReceiptKind) -> Result<Vec<(String, String
         for &key in keys {
             let id = after(key)?;
             if !id.starts_with(ID_PREFIX) {
+                // Receipt text again: cut it as the key is cut above, so one long token cannot
+                // flood the terminal, then escape it.
+                let shown: String = id.chars().take(40).collect();
                 return Err(format!(
                     "line {}: {key} {} is not an hnlf-sha256 identity",
                     n + 1,
-                    id.escape_debug()
+                    shown.escape_debug()
                 ));
             }
             out.push((id.to_string(), module.to_string()));
