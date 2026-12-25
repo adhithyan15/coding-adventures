@@ -158,6 +158,24 @@
       "action": "read",
       "target": "SystemRoot, SystemDrive, windir, ComSpec, PATHEXT, PATH; for a fetch also the proxy variables and the names a pack lists",
       "justification": "Only these reach a pilot command."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "*",
+      "justification": "`kiln pilot validate` and `kiln pilot gate` read the tracked files of the two checkouts named by --head and --base, and the files a BUILD line left under --head."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "the --summary, --report and --engine-output paths",
+      "justification": "The pilot gate appends the job summary and the engine_changed output, and writes its report."
+    },
+    {
+      "category": "proc",
+      "action": "exec",
+      "target": "sh, or cmd on Windows",
+      "justification": "The pilot gate runs the package's own BUILD lines, to compare them with Kiln's result (KILN22 section 9)."
     }
   ],
   "justification": "Kiln's key encoder is pure computation; the CLI reads a vector file and prints results; the Source and Host adapters run git, read the CI environment and walk the source tree. KILN09 explicitly selects the named trusted Linux/amd64 native fixture adapter for SDK, private filesystem, process and clock effects; its narrow byte runner ports are a manual bridge with no manifest-to-interface generation or hermetic-read attestation, and independent analysis remains a separate review obligation."

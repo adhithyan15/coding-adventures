@@ -283,8 +283,42 @@ that differs from the bytes that were staged (`judged-bytes-differ`).
   records whether the files came from git or from a plain folder, which is used
   only when there is no `.git` at all.
 
+### The pilot gate (`kiln pilot validate`, `kiln pilot gate`)
+
+```text
+kiln pilot gate --head DIR --base DIR --base-commit SHA \
+    [--bootstrap] [--summary FILE] [--report FILE]
+```
+
+This is the gate script of the `kiln-pilot` job (KILN22 section 9.1). The job
+checks out the commit under test in `head/` and its first parent in `base/`,
+**builds Kiln from `base/`**, and runs that program on both. A change to Kiln,
+to the plugin or to the test library therefore does not judge itself.
+
+1. The program checks the commit stamped into it: it must be `--base-commit`,
+   which must be the first parent of head's commit and the commit of `base/`.
+2. `validate` applies the marker rules of section 8.2: the union of both
+   trees' `code/kiln/owners/`, one state step per change, the job wired into
+   "CI gate" with no `if:`, no test file left unrun, no test name dropped
+   without `removed_tests`.
+3. Each marked package's actions run, with `test-bootstrap`, `pbt`, `fuzz` and
+   the base compiler settings served from `base/`.
+4. Only then do the `BUILD` lines run, and their result is compared: overall,
+   test names, line and branch coverage, compiled files. A difference is a
+   finding, listed in the job summary, and blocks a move past `shadow`.
+
+`code/kiln/owners/<language>/<name>.json` marks a package:
+
+```json
+{"schema":"kiln-owner/1","package":"typescript/lz77","state":"shadow",
+ "required_actions":["install","install:test-bootstrap","dep:test-bootstrap","build","unit"],
+ "removed_actions":[]}
+```
+
 | piece | job |
 |---|---|
+| `internal/pilotgate` | the gate's core: markers, validation, comparison, summary. No host access |
+| `pilotgatecmd.go` | its only wiring: both checkouts, git, temporary trees, processes |
 | `internal/pilot` | the core: replay, plan, stage, run, judge. No host access; a test enforces the imports |
 | `internal/pilothost` | temporary trees and processes (hand-written bridge; to be generated from Warrant capability contracts) |
 | `pilotcmd.go` | the only wiring |
@@ -296,8 +330,9 @@ is Node 22.23.5 with npm 11.13.0, not the npm that release bundles; with mise's
 Node, run `npm install --global npm@11.13.0` once. On Windows the copy beside
 `node.exe` is the one used, so add `--prefix` with Node's directory.
 
-Not done yet: tracing on Linux, records and skipping, the sabotage run, judging
-with the base branch's build. Code under test runs with this process's
+Not done yet: tracing on Linux, records and skipping, the sabotage run, and the
+guard defined on the base branch (section 5.5), without which the workflow that
+calls the base-built judge is still read from the change. Code under test runs with this process's
 authority.
 
 ## Regenerating the vectors
