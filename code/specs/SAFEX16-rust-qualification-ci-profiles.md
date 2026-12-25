@@ -60,8 +60,13 @@ on every run:
    SHA-256 in `preflight.json`. A listed input that is missing fails preflight.
 2. Preflight requires each observed blob ID to equal the blob that the recorded
    source commit's tree holds for that path (`git ls-tree`), as a regular file.
-   An input that is untracked, a symlink, or edited after checkout fails. The
-   recorded commit therefore really does name the bytes that were qualified.
+   An input that is untracked or edited after checkout fails. So does one that
+   is a symlink, or is reached through a symlinked directory, even when the
+   target holds identical bytes: both preflight and verification require each
+   input to resolve to its own path under the checkout root. Git objects are
+   read with `--no-replace-objects`, so a local replace ref cannot change the
+   recorded tree or the comparison. The recorded commit therefore really does
+   name the bytes that were qualified.
 3. Verification recomputes the same record after Cargo has run and requires it
    to equal the one preflight wrote, field by field. An input, or the source
    commit, that changed during the run fails. `summary.json` carries the
@@ -85,11 +90,26 @@ SAFEX05 model authority is the job of ordinary pull-request review, as for any
 other file. The fixed test-name inventories and domain counts below still fail
 a change that alters what is tested.
 
+In particular the workspace `Cargo.toml` is no longer pinned. A committed
+`[patch.crates-io]` or `[profile]` change there is accepted by preflight. The
+fixed `--config` overrides counter only the profile settings they name. Nor is
+the lockfile's content reviewed by the profile: `--locked` accepts any lock
+that satisfies the manifests, including one that resolves to different
+dependency versions or sources. Pull-request review is what covers those.
+
 **What stays pinned.** The two Cargo config files keep exact reviewed SHA-256
 values. Cargo config can name a compiler wrapper, a linker, a target runner or
 extra compiler flags, so it decides *what runs* rather than *what is
 qualified*, and `--locked` does not constrain it. These files are small and
-rarely change. The Rust and Cargo version pin is likewise unchanged.
+rarely change. The reviewed values, which `EXPECTED_CONFIG_SHA256` in the
+helper must equal, are:
+
+| Cargo config | Content SHA-256 |
+| --- | --- |
+| `.cargo/config.toml` | `81dad96badab5e1bfa86cf4961fd8236f03c5d0659621e6d3d4d7a0b62743e5a` |
+| `code/packages/rust/.cargo/config.toml` | `335950d0f4365ccbedb8ed0b6ebd9f6166f127bf5bec2bf09196d163deba4684` |
+
+The Rust and Cargo version pin is likewise unchanged.
 
 ## Profile identity and selection
 
@@ -218,8 +238,8 @@ repository root, then from `$CARGO_HOME`. From `code/packages/rust`, record the
 presence and content digest of each `.cargo/config` and
 `.cargo/config.toml` at the repository root and at `code/`, `code/packages/`,
 and `code/packages/rust/`. Current candidate/main state has only the root and
-workspace-level `config.toml` files; their Git blobs and SHA-256 values are
-listed above. `code/.cargo/**`, `code/packages/.cargo/**`, all four
+workspace-level `config.toml` files; their reviewed SHA-256 values are listed
+under [Input identity](#input-identity). `code/.cargo/**`, `code/packages/.cargo/**`, all four
 no-extension `config` files, and both `$CARGO_HOME` config forms are absent.
 For every present file, record presence, Git blob when tracked, and SHA-256;
 for every absent path, record explicit absence. Any changed digest, unexpected
