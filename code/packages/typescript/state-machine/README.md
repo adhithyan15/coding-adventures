@@ -61,14 +61,18 @@ which are missing.
 |---|---|---|
 | one name, including a merged set name | 4,096 bytes of UTF-8 | `NAME_LIMIT_EXCEEDED` |
 | all names of one definition | 4,194,304 bytes | `DEFINITION_LIMIT_EXCEEDED` |
+| states of a DFA, NFA or PDA | 4,096 | `STATE_LIMIT_EXCEEDED` |
+| symbols in one alphabet (input or stack) | 256 | `SYMBOL_LIMIT_EXCEEDED` |
 | PDA stack depth | 65,536 | `STACK_LIMIT_EXCEEDED` (`StackLimitError`) |
 | PDA end-of-input moves | 65,536 | `EPSILON_LIMIT_EXCEEDED` (`EpsilonLimitError`) |
 | states built by `toDfa` | 4,096 | `STATE_LIMIT_EXCEEDED` |
-| NFA rules examined by `toDfa` | 16,777,216 | `WORK_LIMIT_EXCEEDED` |
+| work of `toDfa`: 1 per rule looked at, 1 per target | 16,777,216 | `WORK_LIMIT_EXCEEDED` |
+| work of `minimize`: states x symbols per round | 16,777,216 | `WORK_LIMIT_EXCEEDED` |
 | table cells / rendered bytes | 65,536 / 4 MiB | `TABLE_LIMIT_EXCEEDED` |
 
-`nfa.toDfa({ maxStates, maxWork })` can lower the conversion budgets, never
-raise them.
+`nfa.toDfa({ maxStates, maxWork })` and
+`minimize(dfa, { maxStates, maxSymbols, maxWork })` can lower these, never
+raise them. `validate()` lists at most 100 names or pairs in a warning.
 
 - A name (state, symbol, stack symbol, mode, trigger, action) must be a
   non-empty, well-formed string without NUL.
@@ -79,12 +83,14 @@ raise them.
   bytes.
 - `minimize` keeps a complete DFA complete. From a partial one it also drops
   trap states, leaving missing rules. It is Moore's partition refinement,
-  O(states^2 * symbols) at worst, not Hopcroft's algorithm.
+  O(states^2 * symbols) at worst, not Hopcroft's algorithm, so a machine that
+  needs many rounds (a long chain) can use up the work budget.
 - PDA rules may only name declared states and symbols. If the end-of-input
   moves loop or are too many, there is no verdict for the run.
-- `toDot` quotes and escapes every name; `toAscii` shows control characters as
-  `\x` escapes.
-- The sets a machine hands out are read-only copies.
+- `toDot` quotes and escapes every name, control characters included.
+  `toAscii` and `validate` also escape bidi marks, line separators, the column
+  bar and the backslash.
+- Each get of a set returns a new read-only copy.
 
 ## Errors
 
@@ -104,7 +110,9 @@ try {
 
 In a DFA trace, `actionName` is the action function's name, or `null` if it has
 none. A PDA trace entry's `stackAfter` is built from the shared stack each time
-it is read.
+it is read, at a cost proportional to the depth. It is not enumerable, so
+`JSON.stringify`, spreading and `structuredClone` leave it out; reading it for
+every entry of a long trace costs the square of the length.
 
 ## Source files
 

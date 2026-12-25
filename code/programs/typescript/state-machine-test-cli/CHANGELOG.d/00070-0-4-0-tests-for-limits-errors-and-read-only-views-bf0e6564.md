@@ -6,3 +6,6 @@
 - The PDA move-limit test reaches 65,537 moves with an extra hop, because a
   stack 65,537 deep is now refused first. Two NUL tests no longer use `""` as a
   state name, which is now refused.
+- Added tests for the state and symbol limits, the `minimize` work budget, the
+  bounded and escaped `validate` warnings, linear trace printing and editing a
+  read-only copy.
