@@ -39,11 +39,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 
-use irc_net_reactor::{IrcConfig, IrcReactorServer};
+use irc_net_reactor::{IrcConfig, IrcReactorServer, MAX_MOTD_LINES};
 use node_bridge::{
-    array_get, array_len, bool_to_js, create_function, get_cb_info, i32_from_js, is_array,
+    bool_to_js, create_function, f64_from_js, get_cb_info, integer_in_range, is_array,
     napi_callback_info, napi_env, napi_value, object_new, set_named_property, str_from_js,
-    str_to_js, throw_error, undefined, unwrap_data_mut, usize_to_js, wrap_data,
+    str_to_js, strict_vec_str_from_js, throw_error, undefined, unwrap_data_mut, usize_to_js,
+    wrap_data,
 };
 
 /// The Rust state wrapped inside the JS server object.
@@ -82,35 +83,37 @@ unsafe extern "C" fn js_new_server(env: napi_env, info: napi_callback_info) -> n
         return undefined(env);
     }
 
+    // Numbers are read as doubles and checked: int32 conversion would turn NaN
+    // into port 0 and wrap 2**32 + 1 to 1 (CWE-20, CWE-190).
     let host = str_from_js(env, args[0]).unwrap_or_else(|| "127.0.0.1".to_string());
-    let port = match i32_from_js(env, args[1]) {
-        Some(p) if (0..=65535).contains(&p) => p as u16,
-        _ => {
-            throw_error(env, "port must be between 0 and 65535");
+    let port = match f64_from_js(env, args[1]).and_then(|p| integer_in_range(p, 0, 65535)) {
+        Some(p) => p as u16,
+        None => {
+            throw_error(env, "port must be an integer between 0 and 65535");
             return undefined(env);
         }
     };
     let server_name = str_from_js(env, args[2]).unwrap_or_else(|| "irc.local".to_string());
 
-    // motd: a JS array of strings.
+    // motd: a JS array of strings.  The length is checked before any
+    // allocation (CWE-770); CR, LF, NUL and line length are checked by the
+    // engine's `bind` (CWE-93).
     let motd = if is_array(env, args[3]) {
-        let len = array_len(env, args[3]);
-        let mut lines = Vec::with_capacity(len as usize);
-        for i in 0..len {
-            if let Some(line) = str_from_js(env, array_get(env, args[3], i)) {
-                lines.push(line);
-            }
+        match strict_vec_str_from_js(env, args[3], MAX_MOTD_LINES as u32) {
+            Some(lines) => lines,
+            None => return undefined(env),
         }
-        lines
     } else {
         Vec::new()
     };
 
     let oper_password = str_from_js(env, args[4]).unwrap_or_default();
-    let max_connections = match i32_from_js(env, args[5]) {
-        Some(m) if m >= 1 => m as usize,
-        _ => {
-            throw_error(env, "maxConnections must be >= 1");
+    let max_connections = match f64_from_js(env, args[5])
+        .and_then(|m| integer_in_range(m, 1, i32::MAX as u32))
+    {
+        Some(m) => m as usize,
+        None => {
+            throw_error(env, "maxConnections must be an integer >= 1");
             return undefined(env);
         }
     };

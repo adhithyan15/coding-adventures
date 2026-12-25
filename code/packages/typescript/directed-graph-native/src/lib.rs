@@ -94,8 +94,10 @@ fn hash_set_to_js(env: napi_env, set: &HashSet<String>) -> napi_value {
 // The `affectedNodes` method takes a JS array of changed node names and
 // needs to pass them as a HashSet to the Rust graph.
 
-fn hash_set_from_js(env: napi_env, val: napi_value) -> HashSet<String> {
-    vec_str_from_js(env, val).into_iter().collect()
+//
+// `None` means node-bridge threw (not an array, or too long): return at once.
+fn hash_set_from_js(env: napi_env, val: napi_value) -> Option<HashSet<String>> {
+    vec_str_from_js(env, val).map(|names| names.into_iter().collect())
 }
 
 // ---------------------------------------------------------------------------
@@ -346,7 +348,9 @@ unsafe extern "C" fn graph_affected_nodes(
     info: napi_callback_info,
 ) -> napi_value {
     let (this, args) = get_cb_info(env, info, 1);
-    let changed = hash_set_from_js(env, args[0]);
+    let Some(changed) = hash_set_from_js(env, args[0]) else {
+        return undefined(env);
+    };
     let graph = unwrap_ref!(env, this, Graph);
     hash_set_to_js(env, &graph.affected_nodes(&changed))
 }

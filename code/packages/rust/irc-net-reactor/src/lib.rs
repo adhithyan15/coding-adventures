@@ -79,6 +79,9 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use irc_framing::Framer;
 use irc_proto::{parse, serialize, ParseError};
 use irc_server::{validate_settings, ConnId, IRCServer, Response};
+
+// The language bindings cap the MOTD array before converting it.
+pub use irc_server::MAX_MOTD_LINES;
 use tcp_runtime::{
     ConnectionId, PlatformError, ShardedStopHandle, ShardedTcpRuntime, TcpConnectionInfo,
     TcpHandlerResult, TcpMailbox, TcpRuntime, TcpRuntimeOptions,
