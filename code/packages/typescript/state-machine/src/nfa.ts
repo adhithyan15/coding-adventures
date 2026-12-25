@@ -70,6 +70,44 @@ import { splitTransitionKey, transitionKey } from "./types.js";
 export const EPSILON = "";
 
 /**
+ * The most states subset construction may build (`max_states` in the Warrant
+ * contract). Without a ceiling an NFA of n states can ask for 2^n.
+ */
+export const MAX_DFA_STATES = 4096;
+
+/**
+ * The most NFA rules subset construction may examine (`max_work`): the cost of
+ * a conversion can be large even when the number of states is not.
+ */
+export const MAX_CONVERSION_WORK = 16_777_216;
+
+/**
+ * Budgets for {@link NFA.toDfa}. Each may be lowered, never raised: a value
+ * above its ceiling, below 1 or not a whole number is INVALID_LIMIT.
+ */
+export interface ToDfaOptions {
+  /** Defaults to {@link MAX_DFA_STATES}. */
+  readonly maxStates?: number;
+  /** Defaults to {@link MAX_CONVERSION_WORK}. */
+  readonly maxWork?: number;
+}
+
+/** A caller's budget, or the ceiling; anything outside 1..ceiling is refused. */
+function budget(value: number | undefined, ceiling: number): number {
+  if (value === undefined) {
+    return ceiling;
+  }
+  if (!Number.isInteger(value) || value < 1 || value > ceiling) {
+    throw new StateMachineError(
+      SmError.INVALID_LIMIT,
+      `A limit must be a whole number from 1 to ${ceiling}`,
+      value,
+    );
+  }
+  return value;
+}
+
+/**
  * Non-deterministic Finite Automaton with epsilon transitions.
  *
  * An NFA can be in multiple states simultaneously. Processing an input
@@ -106,6 +144,10 @@ export class NFA {
   private readonly _transitions: Map<string, ReadonlySet<string>>;
   private readonly _initial: string;
   private readonly _accepting: ReadonlySet<string>;
+
+  // The same rules, without the epsilon ones, by state and then by symbol, so
+  // that subset construction only ever looks at rules that exist.
+  private readonly _symbolRules: Map<string, Map<string, ReadonlySet<string>>>;
 
   // --- Internal graph representation ---
   //
@@ -220,6 +262,20 @@ export class NFA {
     this._initial = initial;
     this._accepting = new Set(accepting);
 
+    this._symbolRules = new Map();
+    for (const [key, targets] of this._transitions) {
+      const [source, event] = splitTransitionKey(key);
+      if (event === EPSILON) {
+        continue;
+      }
+      let rules = this._symbolRules.get(source);
+      if (rules === undefined) {
+        rules = new Map();
+        this._symbolRules.set(source, rules);
+      }
+      rules.set(event, targets);
+    }
+
     // --- Build internal graph representation ---
     //
     // Each state becomes a node. Each transition (source, event) -> targets
@@ -304,6 +360,14 @@ export class NFA {
    * ```
    */
   epsilonClosure(states: ReadonlySet<string>): Set<string> {
+    return this.closure(states, () => {});
+  }
+
+  /** {@link epsilonClosure}, telling `spend` how many rules it looks at. */
+  private closure(
+    states: ReadonlySet<string>,
+    spend: (rules: number) => void,
+  ): Set<string> {
     const closure = new Set(states);
     const worklist = [...states];
 
@@ -313,6 +377,7 @@ export class NFA {
       const targets =
         this._transitions.get(transitionKey(state, EPSILON)) ??
         new Set<string>();
+      spend(targets.size);
       for (const target of targets) {
         if (!closure.has(target)) {
           closure.add(target);
@@ -463,77 +528,110 @@ export class NFA {
    * DFA state names are generated from sorted NFA state names:
    *     Set(["q0", "q1"]) -> "{q0,q1}"
    *
+   * === It has to be bounded ===
+   *
+   * An NFA with n states can need 2^n DFA states. "The k-th symbol from the
+   * end is an a" takes k + 1 NFA states and 2^k DFA states, so 18 states ask
+   * for 131,072. The conversion therefore stops with an error at
+   * MAX_DFA_STATES states, or after examining MAX_CONVERSION_WORK rules, and
+   * the result's names obey the same size limits as any definition. Each
+   * budget is checked before the thing it pays for is stored.
+   *
+   * @param options - Lower budgets, if wanted.
    * @returns A DFA that recognizes exactly the same language as this NFA.
+   * @throws StateMachineError STATE_LIMIT_EXCEEDED, WORK_LIMIT_EXCEEDED,
+   *   NAME_LIMIT_EXCEEDED, DEFINITION_LIMIT_EXCEEDED or INVALID_LIMIT.
    */
-  toDfa(): DFA {
-    // Step 1: initial DFA state = epsilon-closure of NFA initial state
-    const startClosure = this.epsilonClosure(new Set([this._initial]));
-    const dfaStart = stateSetName(startClosure);
-
-    // Track DFA states and transitions as we discover them
-    const dfaStates = new Set<string>([dfaStart]);
-    const dfaTransitions = new Map<string, string>();
-    const dfaAccepting = new Set<string>();
-
-    // Map from DFA state name -> Set of NFA states
-    const stateMap = new Map<string, ReadonlySet<string>>([
-      [dfaStart, startClosure],
-    ]);
-
-    // Check if start state is accepting
-    for (const s of startClosure) {
-      if (this._accepting.has(s)) {
-        dfaAccepting.add(dfaStart);
-        break;
+  toDfa(options: ToDfaOptions = {}): DFA {
+    const maxStates = budget(options.maxStates, MAX_DFA_STATES);
+    const maxWork = budget(options.maxWork, MAX_CONVERSION_WORK);
+    let work = 0;
+    const spend = (rules: number): void => {
+      work += rules;
+      if (work > maxWork) {
+        throw new StateMachineError(
+          SmError.WORK_LIMIT_EXCEEDED,
+          "Subset construction would examine too many rules",
+        );
       }
+    };
+    // The sizes of the DFA's names, counted as the DFA constructor will.
+    const names = new NameBudget();
+    for (const event of this._alphabet) {
+      names.count(event);
     }
 
-    // Step 2-3: BFS over DFA states
-    const worklist: string[] = [dfaStart];
+    // Track DFA states and transitions as we discover them
+    const dfaStates = new Set<string>();
+    const dfaTransitions = new Map<string, string>();
+    const dfaAccepting = new Set<string>();
+    const worklist: Array<[string, ReadonlySet<string>]> = [];
 
+    // Record a set of NFA states as a DFA state, if it is a new one.
+    const discover = (name: string, members: ReadonlySet<string>): void => {
+      if (dfaStates.has(name)) {
+        return;
+      }
+      if (dfaStates.size === maxStates) {
+        throw new StateMachineError(
+          SmError.STATE_LIMIT_EXCEEDED,
+          `Subset construction needs more than ${maxStates} states`,
+        );
+      }
+      names.count(name);
+      dfaStates.add(name);
+      worklist.push([name, members]);
+      for (const s of members) {
+        if (this._accepting.has(s)) {
+          names.count(name);
+          dfaAccepting.add(name);
+          break;
+        }
+      }
+    };
+
+    // Step 1: initial DFA state = epsilon-closure of NFA initial state
+    const startClosure = this.closure(new Set([this._initial]), spend);
+    const dfaStart = stateSetName(startClosure);
+    names.count(dfaStart);
+    discover(dfaStart, startClosure);
+
+    // Step 2-3: search over DFA states
     while (worklist.length > 0) {
-      const currentName = worklist.pop()!;
-      const currentNfaStates = stateMap.get(currentName)!;
+      const [currentName, currentNfaStates] = worklist.pop()!;
 
-      for (const event of [...this._alphabet].sort(compareUtf8)) {
-        // Collect all NFA states reachable via this event
-        const nextNfa = new Set<string>();
-        for (const nfaState of currentNfaStates) {
-          const targets =
-            this._transitions.get(transitionKey(nfaState, event)) ??
-            new Set<string>();
+      // Gather, for each symbol, the targets of the current states' rules
+      const moves = new Map<string, Set<string>>();
+      for (const nfaState of currentNfaStates) {
+        for (const [event, targets] of this._symbolRules.get(nfaState) ?? []) {
+          spend(targets.size);
+          let next = moves.get(event);
+          if (next === undefined) {
+            next = new Set();
+            moves.set(event, next);
+          }
           for (const t of targets) {
-            nextNfa.add(t);
+            next.add(t);
           }
         }
+      }
 
-        // Epsilon closure of the result
-        const nextClosure = this.epsilonClosure(nextNfa);
-
-        if (nextClosure.size === 0) {
-          // Dead state — no transition (DFA will be incomplete)
+      // A symbol with no target gets no transition (the DFA is incomplete)
+      for (const event of [...moves.keys()].sort(compareUtf8)) {
+        const targets = moves.get(event)!;
+        if (targets.size === 0) {
           continue;
         }
-
+        // Epsilon closure of the result
+        const nextClosure = this.closure(targets, spend);
         const nextName = stateSetName(nextClosure);
+        discover(nextName, nextClosure);
 
         // Record this DFA transition
+        names.count(currentName);
+        names.count(event);
+        names.count(nextName);
         dfaTransitions.set(transitionKey(currentName, event), nextName);
-
-        // If this is a new DFA state, add it to the worklist
-        if (!dfaStates.has(nextName)) {
-          dfaStates.add(nextName);
-          stateMap.set(nextName, nextClosure);
-          worklist.push(nextName);
-
-          // Check if accepting
-          for (const s of nextClosure) {
-            if (this._accepting.has(s)) {
-              dfaAccepting.add(nextName);
-              break;
-            }
-          }
-        }
       }
     }
 
