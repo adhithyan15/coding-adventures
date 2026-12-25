@@ -143,7 +143,7 @@ describe("fuzzTarget campaign", () => {
 
   it("keeps the shortest input seen for a repeated mutant crash", () => {
     const seed = bytes(1, 2, 3, 4, 5, 6, 7, 8);
-    const { inputs, report } = record([seed], { maxIterations: 200 }, (_input, cov, call) => {
+    const { inputs, report } = record([seed], { maxIterations: 200, maxMinimizeCalls: 0 }, (_input, cov, call) => {
       cov.recordEdge(1);
       return call === 1 ? PASS : crash("Always");
     });
@@ -155,7 +155,7 @@ describe("fuzzTarget campaign", () => {
   });
 
   it("reports crashing initial seeds with one signature once", () => {
-    const { report } = record([bytes(9, 9, 9), bytes(9), bytes(9, 9)], { maxIterations: 5 }, () => crash("Init"));
+    const { report } = record([bytes(9, 9, 9), bytes(9), bytes(9, 9)], { maxIterations: 5, maxMinimizeCalls: 0 }, () => crash("Init"));
     assert.equal(report.iterations, 0);
     assert.equal(report.crashes.length, 1);
     assert.equal(report.crashes[0].hits, 3);
@@ -259,7 +259,7 @@ describe("crash records are bounded (VER06b §9.2)", () => {
     const distinct = MAX_RECORDED_CRASHES + 5;
     let call = 0;
     const seeds = Array.from({ length: distinct + 1 }, () => bytes(1));
-    const report = fuzzTarget(seeds, { maxIterations: 0 }, () => {
+    const report = fuzzTarget(seeds, { maxIterations: 0, maxMinimizeCalls: 0 }, () => {
       const n = call++;
       return crash(`K${n === distinct ? 0 : n}`);
     });
@@ -329,6 +329,7 @@ describe("fuzzTarget checks its numeric options first (VER06b §9.0)", () => {
     ["maxIterations", 100_000],
     ["maxInputLen", 1_048_576],
     ["baseEnergy", 65_536],
+    ["maxMinimizeCalls", 100_000],
   ] as const;
   for (const [name, max] of ranges) {
     for (const value of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, max + 1, "5"]) {
@@ -559,7 +560,7 @@ describe("saved crash inputs are bounded (VER06b §9.2)", () => {
     let call = 0;
     return fuzzTarget(
       seeds.map((s) => s.seed),
-      { maxIterations: 0 },
+      { maxIterations: 0, maxMinimizeCalls: 0 },
       () => {
         const [size, kind] = plan[call];
         seeds[call++].grow(size);
@@ -637,5 +638,147 @@ describe("the TAP sanitiser does not rely on patchable built-ins (VER06b §9.3)"
       formatTapFailure(1, every, "", every),
       `not ok 1 - ${every.replace(/[^A-Za-z0-9._/-]/g, "_")} [:${every.replace(/[^0-9a-f]/g, "_")}]`,
     );
+  });
+});
+
+describe("fuzzTarget minimises within its own budget (VER06b §9.4)", () => {
+  const NONE = { calls: 0, pass: 0, crash: 0, timeout: 0, oom: 0 };
+  /** Crashes while the input holds a byte 7. */
+  const needsSeven = (input: Uint8Array): FuzzOutcome => (input.includes(7) ? crash("Seven") : PASS);
+
+  it("reduces the stored input and accounts for every call", () => {
+    let calls = 0;
+    const report = fuzzTarget([bytes(1, 2, 3, 7, 4, 5, 6, 8)], { maxIterations: 0 }, (input) => {
+      calls++;
+      return needsSeven(input);
+    });
+    const [record] = report.crashes;
+    assert.deepEqual(record.minimalInput, bytes(7));
+    assert.equal(record.hits, 1);
+    const { minimization } = report;
+    assert.equal(minimization.calls, calls - report.triage.calls);
+    assert.equal(minimization.calls, minimization.pass + minimization.crash);
+    assert.ok(minimization.crash > 0 && minimization.pass > 0);
+    assert.equal(report.iterations, 0);
+    assert.equal(report.totalEdges, 0);
+  });
+
+  it("keeps a zeroed input of the same length", () => {
+    const report = fuzzTarget([bytes(9)], { maxIterations: 0 }, () => crash("Z"));
+    assert.deepEqual(report.crashes[0].minimalInput, bytes(0));
+  });
+
+  for (const limit of [0, 1, 3]) {
+    it(`makes at most ${limit} calls in all, across records`, () => {
+      let calls = 0;
+      const report = fuzzTarget(
+        [bytes(...Array<number>(64).fill(1)), bytes(...Array<number>(64).fill(2))],
+        { maxIterations: 0, maxMinimizeCalls: limit },
+        (input) => {
+          calls++;
+          // The empty input passes, so reducing record one takes many calls.
+          if (input.length === 0) return PASS;
+          return crash(input[input.length - 1] === 2 ? "Two" : "One");
+        },
+      );
+      assert.equal(report.minimization.calls, limit);
+      assert.equal(calls, 2 + limit);
+      // The second record never got a turn.
+      assert.equal(report.crashes[1].minimalInput.length, 64);
+    });
+  }
+
+  it("uses 1000 calls by default", () => {
+    // Zeroing 4096 bytes one by one costs more than the budget: every byte
+    // matters, so no deletion or zeroing is accepted.
+    const seed = new Uint8Array(4096).fill(1);
+    const report = fuzzTarget([seed], { maxIterations: 0 }, (input) =>
+      input.length === 4096 && !input.includes(0) ? crash("All") : PASS,
+    );
+    assert.deepEqual(report.minimization, { ...NONE, calls: 1000, pass: 1000 });
+    assert.deepEqual(report.crashes[0].minimalInput, seed);
+  });
+
+  it("records a different crash it meets, without a hit, and reduces it too", () => {
+    // Four bytes crash "Long"; anything shorter but not empty crashes "Short".
+    const report = fuzzTarget([bytes(1, 2, 3, 4)], { maxIterations: 0 }, (input) =>
+      input.length === 4 ? crash("Long") : input.length > 0 ? crash("Short") : PASS,
+    );
+    assert.deepEqual(
+      report.crashes.map((c) => [c.kind, c.hits, [...c.minimalInput]]),
+      [
+        ["Long", 1, [0, 0, 0, 0]],
+        ["Short", 0, [0]],
+      ],
+    );
+    assert.equal(report.triage.crash, 1);
+  });
+
+  it("hands the target its own copy of each candidate", () => {
+    const report = fuzzTarget([bytes(5, 5)], { maxIterations: 0 }, (input) => {
+      const empty = input.length === 0;
+      input.fill(255);
+      return empty ? PASS : crash("Scribble");
+    });
+    assert.deepEqual(report.crashes[0].minimalInput, bytes(0));
+  });
+
+  it("bounds the details of what it sees, so a deep crash still matches", () => {
+    const frames = Array<string>(MAX_CRASH_FRAMES * 3).fill("g".repeat(MAX_CRASH_TEXT_UNITS * 2));
+    const report = fuzzTarget([bytes(1, 2, 3, 4)], { maxIterations: 0 }, (input) =>
+      input.length === 0 ? PASS : { status: "crash", kind: "Deep", frames },
+    );
+    assert.equal(report.crashes.length, 1);
+    assert.deepEqual(report.crashes[0].minimalInput, bytes(0));
+  });
+
+  it("counts timeouts and refuses an unknown status", () => {
+    let call = 0;
+    const report = fuzzTarget([bytes(1, 2)], { maxIterations: 0 }, () =>
+      ++call === 1 ? crash("T") : { status: "timeout" },
+    );
+    assert.equal(report.minimization.timeout, report.minimization.calls);
+    assert.ok(report.minimization.calls > 0);
+
+    let next = 0;
+    assert.throws(
+      () =>
+        fuzzTarget([bytes(1, 2)], { maxIterations: 0 }, () =>
+          ++next === 1 ? crash("U") : ({ status: "odd" } as unknown as FuzzOutcome),
+        ),
+      { name: "TypeError", message: "target returned an unknown fuzz outcome" },
+    );
+  });
+
+  it("skips a record whose input was omitted", () => {
+    const Buffer = ArrayBuffer as unknown as new (size: number, o: { maxByteLength: number }) => ArrayBuffer;
+    const buffer = new Buffer(1, { maxByteLength: MAX_CRASH_INPUT_BYTES + 1 });
+    const report = fuzzTarget([new Uint8Array(buffer)], { maxIterations: 0 }, () => {
+      (buffer as unknown as { resize: (n: number) => void }).resize(MAX_CRASH_INPUT_BYTES + 1);
+      return crash("Big");
+    });
+    assert.equal(report.crashes[0].inputOmitted, true);
+    assert.deepEqual(report.minimization, NONE);
+  });
+
+  it("frees total input budget when it shortens a record", () => {
+    // 32 records of 1 MiB fill the budget.  Reducing the first must make room
+    // for the input the minimiser finds under a new signature.
+    const Buffer = ArrayBuffer as unknown as new (size: number, o: { maxByteLength: number }) => ArrayBuffer;
+    const fit = MAX_CRASH_INPUT_TOTAL_BYTES / MAX_CRASH_INPUT_BYTES;
+    const buffers = Array.from({ length: fit + 1 }, () => new Buffer(1, { maxByteLength: MAX_CRASH_INPUT_BYTES }));
+    let call = 0;
+    const report = fuzzTarget(
+      buffers.map((b) => new Uint8Array(b)),
+      { maxIterations: 0, maxMinimizeCalls: 2 },
+      (input) => {
+        const n = call++;
+        if (n > fit) return crash("K0");
+        (buffers[n] as unknown as { resize: (n: number) => void }).resize(MAX_CRASH_INPUT_BYTES);
+        return crash(`K${n}`);
+      },
+    );
+    assert.equal(report.crashes[fit].inputOmitted, true);
+    assert.ok(report.crashes[0].minimalInput.length < MAX_CRASH_INPUT_BYTES);
   });
 });

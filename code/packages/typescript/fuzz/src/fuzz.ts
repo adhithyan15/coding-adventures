@@ -658,6 +658,8 @@ export interface FuzzOptions {
   seed?: bigint | number;
   maxInputLen?: number;
   baseEnergy?: number;
+  /** Target calls the crash minimiser may make in all (VER06b §9.4). */
+  maxMinimizeCalls?: number;
 }
 
 /**
@@ -714,6 +716,8 @@ export interface FuzzReport {
   triage: FuzzPhaseStats;
   /** Outcomes of the mutants. */
   mutation: FuzzPhaseStats;
+  /** Outcomes of the calls made while reducing crashing inputs. */
+  minimization: FuzzPhaseStats;
   /** The caller's corpus was empty, so one zero byte stood in for it. */
   usedFallbackSeed: boolean;
   /**
@@ -777,12 +781,17 @@ function countOutcome(stats: FuzzPhaseStats, status: FuzzOutcome["status"]): voi
  *
  * 1. Tries block deletion of chunks (halving chunk sizes).
  * 2. Tries byte zeroing on individual non-essential bytes.
+ *
+ * `testFn` is called at most `maxCalls` times.  The loops test the limit before
+ * building a candidate, so a spent budget costs no further copying.
  */
 export function minimizeCrashingInput(
   input: Uint8Array,
   targetSig: string,
-  testFn: (candidate: Uint8Array) => FuzzOutcome
+  testFn: (candidate: Uint8Array) => FuzzOutcome,
+  maxCalls: number = Number.POSITIVE_INFINITY
 ): Uint8Array {
+  let calls = 0;
   let current: Uint8Array = new Uint8Array(input);
   if (current.length === 0) {
     return current;
@@ -790,14 +799,15 @@ export function minimizeCrashingInput(
 
   // Pass 1: recursive block deletion with halving chunk sizes
   let chunkSize = Math.floor(current.length / 2);
-  while (chunkSize > 0) {
+  while (chunkSize > 0 && calls < maxCalls) {
     let offset = 0;
-    while (offset < current.length) {
+    while (offset < current.length && calls < maxCalls) {
       const actualLen = Math.min(chunkSize, current.length - offset);
       const candidate: Uint8Array = new Uint8Array(current.length - actualLen);
       candidate.set(current.subarray(0, offset), 0);
       candidate.set(current.subarray(offset + actualLen), offset);
 
+      calls++;
       const outcome = testFn(candidate);
       if (outcome.status === "crash") {
         if (crashSignature(outcome.kind, outcome.frames) === targetSig) {
@@ -811,12 +821,13 @@ export function minimizeCrashingInput(
   }
 
   // Pass 2: byte zeroing / normalization
-  for (let i = 0; i < current.length; i++) {
+  for (let i = 0; i < current.length && calls < maxCalls; i++) {
     if (current[i] === 0) {
       continue;
     }
     const originalByte = current[i];
     current[i] = 0;
+    calls++;
     const outcome = testFn(current);
     let matched = false;
     if (outcome.status === "crash") {
@@ -853,11 +864,13 @@ export function fuzzTarget(
   const seed = opts.seed ?? 42;
   const maxInputLen = opts.maxInputLen ?? 4096;
   const baseEnergy = opts.baseEnergy ?? 10;
+  const maxMinimizeCalls = opts.maxMinimizeCalls ?? 1000;
   // Before any target call (VER06b §9.0).  A NaN energy would otherwise leave
   // the loop below spinning without ever making a mutation call.
   requireInteger("maxIterations", maxIterations, 100_000);
   requireInteger("maxInputLen", maxInputLen, 1_048_576);
   requireInteger("baseEnergy", baseEnergy, 65_536);
+  requireInteger("maxMinimizeCalls", maxMinimizeCalls, 100_000);
 
   const rng = new SplitMix64(seed);
   const cumulativeCoverage = new CoverageBitmap();
@@ -885,8 +898,10 @@ export function fuzzTarget(
   };
 
   // One record per signature (VER06 §5.2), whether the crash came from an
-  // initial seed or a mutant.  The shortest input seen is the one kept.
-  const recordCrash = (rawKind: string, rawFrames: string[], input: Uint8Array): void => {
+  // initial seed, a mutant or the minimiser.  The shortest input seen is the one
+  // kept.  `hit` is false for the minimiser's calls, which are not campaign
+  // executions (VER06b §9.4).
+  const recordCrash = (rawKind: string, rawFrames: string[], input: Uint8Array, hit = true): void => {
     // Bounded private copies: a target may reuse its frames array.
     const { kind, frames } = boundCrash(rawKind, rawFrames);
     const signature = crashSignature(kind, frames);
@@ -899,7 +914,7 @@ export function fuzzTarget(
       record = { signature, kind, frames, minimalInput: new Uint8Array(0), inputOmitted: true, hits: 0 };
       crashes.set(signature, record);
     }
-    record.hits++;
+    if (hit) record.hits++;
     offerInput(record, input);
   };
 
@@ -993,6 +1008,36 @@ export function fuzzTarget(
     }
   }
 
+  // 3. Minimisation (VER06 §5.3, VER06b §9.4)
+  // Last, so that it draws nothing from the campaign's random stream.  A Map
+  // also visits entries added while it is being walked, so a new signature
+  // found here gets its turn if budget remains.
+  const minimization: FuzzPhaseStats = { calls: 0, pass: 0, crash: 0, timeout: 0, oom: 0 };
+
+  /** One call on a private copy of a candidate, counted and recorded. */
+  const probe = (candidate: Uint8Array): FuzzOutcome => {
+    const outcome = target(new Uint8Array(candidate), new CoverageBitmap());
+    // Read everything once, so the ledger, the record and the minimiser agree.
+    const status = outcome.status;
+    countOutcome(minimization, status);
+    if (status !== "crash") return { status };
+    const { kind, frames } = outcome as Extract<FuzzOutcome, { status: "crash" }>;
+    const bounded = boundCrash(kind, frames);
+    recordCrash(bounded.kind, bounded.frames, candidate, false);
+    return { status, ...bounded };
+  };
+
+  for (const record of crashes.values()) {
+    const budget = maxMinimizeCalls - minimization.calls;
+    if (budget === 0) break;
+    if (record.inputOmitted) continue;
+    const reduced = minimizeCrashingInput(record.minimalInput, record.signature, probe, budget);
+    // Never longer than what it replaces, so both byte caps still hold.  It is
+    // stored directly because zeroed bytes do not change the length.
+    savedInputBytes += reduced.length - record.minimalInput.length;
+    record.minimalInput = reduced;
+  }
+
   return {
     iterations: mutation.calls,
     admittedSeeds: corpus.length,
@@ -1000,6 +1045,7 @@ export function fuzzTarget(
     crashes: [...crashes.values()],
     triage,
     mutation,
+    minimization,
     usedFallbackSeed,
     clean:
       !usedFallbackSeed &&

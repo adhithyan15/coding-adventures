@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (#22723)
+- `fuzzTarget` minimises retained crashes (VER06 §5.3) within a new
+  `maxMinimizeCalls` budget (default 1000; 0 turns it off) and reports the
+  calls in `FuzzReport.minimization`. A campaign that finds a crash now calls
+  the target more often than before.
+- `minimizeCrashingInput` takes an optional `maxCalls`.
+
 ### Build
 - `BUILD`, `BUILD_windows` and `npm test` pass `--test-timeout=120000`, so a
   hung test fails the run instead of hanging CI (#22723).
