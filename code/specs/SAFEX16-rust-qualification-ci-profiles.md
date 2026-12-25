@@ -1104,9 +1104,10 @@ of the lockfile after merging the #22131 change, the #22638 change, which
 adds the `particles2d-pool` workspace member, the #22635 change, which adds
 further workspace members, the #22652 change, which adds the
 `ui2d-hud-layout` workspace member, the #21966 change, which adds
-dependencies to `adjudication-audit-trail`, and the #22676 and #22640 changes,
-which add the `dialogue-quest-vm` and `hnl-bricks-io` workspace members):
+dependencies to `adjudication-audit-trail`, the #22676 and #22640 changes,
+which add the `dialogue-quest-vm` and `hnl-bricks-io` workspace members, and the
+#22356 change, which adds one `moslayout-compiler` dependency line):
 
 | Input | Git blob | SHA-256 |
 | --- | --- | --- |
-| `code/packages/rust/Cargo.lock` | `79319b7041c776afa2d5092376ef4eafd11b6ab3` | `8d94df48d22696af7a09f67159eaa97a3338a8a43c57c75ebbf8289b9fb41fa7` |
+| `code/packages/rust/Cargo.lock` | `d130deb75d601aca89ac2d8dc39e04ebc55783ed` | `f763943d431a1a96b1afd3c1c09f2a5a5e452f30291326186197a88deabe4666` |
