@@ -6,15 +6,15 @@
     {
       "category": "fs",
       "action": "read",
-      "target": "*",
-      "justification": "Reads dep manifests (mosaic-package.toml) and .mil sources from caller-named search roots; canonicalize calls are metadata reads on the same roots."
+      "target": "mosaic-package.toml, src/*.mil and src/*.mll inside a package directory under a caller-named search root or the caller-named user package root",
+      "justification": "Reads package manifests and component sources. Each is read only if it resolves inside its own package directory, is a regular file, is at most 256 KiB (manifest) or 1 MiB (source), and fits the caller's total read limit (#22352, #22496). A link out of the package, or to nothing, is refused unread. canonicalize and metadata calls on the same paths are metadata reads."
     },
     {
       "category": "fs",
       "action": "list",
-      "target": "*",
-      "justification": "Discovers candidate packages by listing caller-named search roots."
+      "target": "caller-named search roots, one level deep",
+      "justification": "Discovers candidate packages by listing the immediate entries of each caller-named search root. Nothing below a root's entries is listed."
     }
   ],
-  "justification": "Package resolver library: read-only filesystem discovery over caller-named roots. No writes, creates, deletes, network, process, environment, clock, randomness, thread, FFI, stdin, or stdout access. Test fixture writes are not declared."
+  "justification": "Package resolver library: read-only filesystem discovery over caller-named roots. No writes, creates, deletes, network, process, environment, clock, randomness, thread, FFI, stdin, or stdout access. Test fixture writes are not declared. The library still calls std::fs directly rather than through an injected capability; moving its reads behind a narrow PackageFs interface (CLAUDE.md rule 17) is a recorded follow-up, and until then these targets are enforced by the resolver's own checks, not by the interface."
 }

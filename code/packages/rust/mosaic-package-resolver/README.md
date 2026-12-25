@@ -77,10 +77,11 @@ assert!(resolver.resolve("Definitely-Not-A-Real-Tag").is_none());
 | Error                          | When it fires                                        |
 |--------------------------------|------------------------------------------------------|
 | `DependencyNotFound`           | a name in `[dependencies]` was not in any search path |
-| `BadDependencyManifest`        | dependency's `mosaic-package.toml` failed to parse   |
+| `BadDependencyManifest`        | a `mosaic-package.toml` (`<user>` for the consumer's own) failed to parse, or was refused unread: over 256 KiB, not a regular file, a link out of its package or to nothing |
 | `VersionMismatch`              | dependency's `[package].version` fails the declared requirement |
 | `DuplicateExport`              | two dependencies export the same component name     |
 | `Io`                           | filesystem read error                                |
+| `ReadLimitExceeded`            | the manifests read so far would pass `build_with_read_limit`'s total (16 MiB for `build`) |
 | `BudgetExceeded`               | the composed tree would exceed its `ResolveBudget` (see below) |
 
 Unknown-tag-at-resolve-time is **not** an error — `resolve()` returns
@@ -341,6 +342,22 @@ once per resolver (not once per mount), and a manifest over
 `MAX_MANIFEST_BYTES` (256 KiB), a component source over `MAX_SOURCE_BYTES`
 (1 MiB), or anything that is not a regular file is refused unread.
 
+Every file is read from inside its own package (#22496). A package is a
+directory someone else wrote, and any file in it can be a link. The
+resolver resolves each link, and reads the file only if it lands inside
+the package's directory; a link out of the package, or to nothing, is
+refused unread, and the error does not name where it pointed. This holds
+for `build()` as for the resolve path: before #22496, `build()` read a
+dependency's manifest wherever its link led, and a parse error quoted the
+file's first line. The file is checked by path, opened, and checked again
+as the open handle (on Unix, that it is the same file), so a file swapped
+for a device or a bigger file between the two is refused.
+
+What this does not stop: a directory *above* the file swapped for a link
+between the check and the open. Closing that needs the reads behind an
+injected filesystem interface that opens relative to a held directory
+handle (CLAUDE.md rule 17), recorded as a follow-up.
+
 ```rust
 use mosaic_package_resolver::{LayoutPackageResolver, ResolveBudget};
 
@@ -372,7 +389,9 @@ fan-out shapes on a 1 MB thread, and the expression-nesting cap with
 brackets and prefix operators.
 
 `tests/file_limits.rs` checks the file bounds at their exact boundaries
-and a FIFO source. Mutants of every check are killed (see the CHANGELOG).
+and a FIFO source. `tests/contained_reads.rs` checks each link, FIFO and
+limit refusal in `build()` and on the resolve path, each beside a control
+that still works. Mutants of every check are killed (see the CHANGELOG).
 A component nested inside itself through children is still refused as a
 cycle, though it is finite (#22348).
 
