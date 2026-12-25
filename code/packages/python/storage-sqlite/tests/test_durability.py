@@ -315,6 +315,19 @@ def test_interrupted_database_creation_can_be_opened_again(tmp_path: Path) -> No
             assert _rows(again.snapshot(DB), tmp_path) == []
 
 
+@parametrize("kind", ["enospc", "eio", "dead"])
+def test_disk_fault_during_creation_can_be_opened_again(kind: str) -> None:
+    dry = FaultyDisk()
+    SqliteFileBackend(DB, fs=dry).close()
+    for at in range(dry.ops):
+        disk = FaultyDisk(fault=kind, at=at)
+        with raises(OSError):
+            SqliteFileBackend(DB, fs=disk)
+        disk.heal()
+        SqliteFileBackend(DB, fs=disk).close()
+        assert disk.snapshot(DB) == dry.snapshot(DB), f"{kind}@{at}"
+
+
 def test_failed_drop_index_does_not_take_effect_later() -> None:
     disk = FaultyDisk()
     backend = _seeded_backend(disk)
@@ -327,3 +340,112 @@ def test_failed_drop_index_does_not_take_effect_later() -> None:
     backend.commit(handle)
     assert [index.name for index in backend.list_indexes("t")] == ["i"]
     backend.close()
+
+
+# ------------------------------------------------------------------
+# A damaged journal is refused or harmless, never silently applied.
+# ------------------------------------------------------------------
+
+
+def _hot(main_writes_done: int) -> dict[str, bytes]:
+    """Files left by a crash during the given write to the database."""
+    disk = FaultyDisk(
+        {DB: _before_image()}, fault="crash", at=_nth_main_write(main_writes_done)
+    )
+    pager = _open(disk)
+    _stage(pager)
+    with raises(Crash):
+        pager.commit()
+    after_crash = disk.restart()
+    return {path: after_crash.snapshot(path) for path in (DB, JOURNAL)}
+
+
+def _refused_or_restored(files: dict[str, bytes], label: str) -> bool:
+    """Recover from *files*; return True if recovery was refused."""
+    disk = FaultyDisk(files)
+    try:
+        with _open(disk):
+            pass
+    except JournalError:
+        assert disk.snapshot(DB) == files[DB], f"{label}: refused, yet wrote"
+        assert disk.snapshot(JOURNAL) == files[JOURNAL], f"{label}: journal lost"
+        return True
+    assert disk.snapshot(DB) == _before_image(), f"{label}: silently corrupted"
+    return False
+
+
+@parametrize("main_writes_done", [0, 3])
+def test_every_single_bit_flip_in_a_hot_journal(main_writes_done: int) -> None:
+    files = _hot(main_writes_done)
+    journal = files[JOURNAL]
+    assert len(journal) > 3 * PS, "nothing to corrupt"
+    refused = 0
+    for bit in range(len(journal) * 8):
+        damaged = bytearray(journal)
+        damaged[bit // 8] ^= 1 << (bit % 8)
+        refused += _refused_or_restored(
+            {DB: files[DB], JOURNAL: bytes(damaged)}, f"bit {bit}"
+        )
+    assert refused > 0
+
+
+def test_truncated_hot_journal_is_refused() -> None:
+    files = _hot(3)
+    journal = files[JOURNAL]
+    # Shorter than a header is indistinguishable from a commit that never
+    # began (SQLite treats it the same way), so start at a whole header.
+    for length in range(28, len(journal), 13):
+        assert _refused_or_restored(
+            {DB: files[DB], JOURNAL: journal[:length]}, f"cut at {length}"
+        )
+
+
+def test_record_from_an_earlier_journal_is_refused() -> None:
+    """Stale disk blocks resurfacing inside a journal must not replay."""
+    earlier = _hot(3)[JOURNAL]
+    disk = FaultyDisk({DB: _before_image()}, fault="crash", at=_nth_main_write(3))
+    disk.random_counter = 1000
+    pager = _open(disk)
+    _stage(pager)
+    with raises(Crash):
+        pager.commit()
+    files = disk.restart()
+    journal = files.snapshot(JOURNAL)
+    record = 4 + PS + 4
+    spliced = journal[:28] + earlier[28 : 28 + record] + journal[28 + record :]
+    assert spliced != journal
+    assert _refused_or_restored(
+        {DB: files.snapshot(DB), JOURNAL: spliced}, "splice"
+    )
+
+
+def test_torn_finalisation_of_the_journal_header_is_recoverable() -> None:
+    """Power fails while the record count is being written: nothing was lost."""
+    finalising_sync = [
+        i for i, op in enumerate(_commit_ops()) if op == ("sync", JOURNAL)
+    ][-1]
+    crashed = FaultyDisk({DB: _before_image()}, fault="crash", at=finalising_sync)
+    pager = _open(crashed)
+    _stage(pager)
+    with raises(Crash):
+        pager.commit()
+    finalised = {p: crashed.restart().snapshot(p) for p in (DB, JOURNAL)}
+    assert finalised[DB] == _before_image()
+    journal = bytearray(finalised[JOURNAL])
+    journal[12:16] = b"\x00\x00\xff\xff"  # half sentinel, half real count
+    disk = FaultyDisk({DB: finalised[DB], JOURNAL: bytes(journal)})
+    assert _reopened(disk) == _before_image()
+
+
+def test_zeroed_journal_header_is_ignored() -> None:
+    """SQLite's rule: a journal whose header is all zeroes is not hot."""
+    disk = FaultyDisk({DB: _before_image(), JOURNAL: bytes(4096)})
+    assert _reopened(disk) == _before_image()
+
+
+def test_old_unchecksummed_journal_is_refused() -> None:
+    old = b"RJRNL\x00\x01\x00" + (512).to_bytes(4, "big") + bytes(3)
+    old += b"\x01" + (8).to_bytes(4, "big")
+    disk = FaultyDisk({DB: _before_image(), JOURNAL: old + bytes(4 + PS)})
+    with raises(JournalError, match="magic"):
+        _open(disk)

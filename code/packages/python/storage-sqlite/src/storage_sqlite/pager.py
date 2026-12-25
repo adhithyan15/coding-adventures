@@ -56,6 +56,13 @@ by a failed commit retries the restore first.)
 file is present, it is replayed (if finalised) or deleted (if not) so
 the main file is consistent before any caller sees it.
 
+**A damaged journal is never applied.** The header and every record carry a
+CRC-32, and the whole journal is verified before the first byte is written to
+the database.  A journal that fails is kept and :meth:`open` raises
+:class:`~storage_sqlite.errors.JournalError`: the database may be half
+applied, so reading it would be worse than refusing.  See
+:meth:`Pager._verify_journal`.
+
 **v1 limitations** (deferred per ``code/specs/storage-sqlite.md``):
 
 - Large transactions hold every dirty page in memory until commit. Real
@@ -71,9 +78,9 @@ the main file is consistent before any caller sees it.
 from __future__ import annotations
 
 import contextlib
-import io
 import os
 import struct
+import zlib
 from collections import OrderedDict
 from types import TracebackType
 
@@ -92,25 +99,75 @@ _VALID_PAGE_SIZES: frozenset[int] = frozenset(
 
 _DEFAULT_CACHE_PAGES: int = 32
 
-# Our rollback journal format. See module docstring for the protocol.
+# Our rollback journal format (version 2). See module docstring for the protocol.
 #
-#   [20-byte header]
-#     0..8   magic      b"RJRNL\\0\\1\\0"   (8 bytes, arbitrary — not SQLite's)
-#     8..12  page_size  u32 BE
-#     12..16 record_cnt u32 BE  (sentinel 0xFFFFFFFF while mid-flight;
-#                                 real count after finalisation)
-#     16..20 initial_size_pages u32 BE  (file size at txn start — used
-#                                        to truncate the main file back
-#                                        on replay)
+#   [28-byte header]
+#     0..8    magic      b"RJRNL\\0\\2\\0"   (8 bytes, arbitrary — not SQLite's)
+#     8..12   page_size  u32 BE
+#     12..16  record_cnt u32 BE  (sentinel 0xFFFFFFFF while mid-flight;
+#                                  real count after finalisation)
+#     16..20  initial_size_pages u32 BE  (file size at txn start — used
+#                                         to truncate the main file back
+#                                         on replay)
+#     20..24  nonce      4 random bytes, new for every journal
+#     24..28  header_crc u32 BE  CRC-32 of bytes 0..24
 #   [each record]
-#     0..4   page_no    u32 BE
-#     4..4 + PAGE_SIZE  original page contents
-_JOURNAL_MAGIC: bytes = b"RJRNL\x00\x01\x00"
-_JOURNAL_HEADER_FMT: str = ">8sIII"
-_JOURNAL_HEADER_SIZE: int = 20
+#     0..4        page_no    u32 BE
+#     4..4+PS     original page contents
+#     4+PS..8+PS  crc        u32 BE  CRC-32 of nonce + page_no + contents
+#
+# CRC-32 catches every single-bit error.  Mixing in the nonce means a record
+# left over from an earlier journal (stale blocks resurfacing after a power
+# cut) does not verify.  SQLite's own journal checksum samples only every
+# 200th byte, so it could not make the first promise; that, and no
+# compatibility with sqlite3's journal, is the trade taken here.
+_JOURNAL_MAGIC: bytes = b"RJRNL\x00\x02\x00"
+_JOURNAL_PREAMBLE_FMT: str = ">8sIII4s"
+_JOURNAL_PREAMBLE_SIZE: int = 24
+_JOURNAL_HEADER_SIZE: int = 28
 _JOURNAL_SENTINEL: int = 0xFFFFFFFF
-_RECORD_PREFIX_FMT: str = ">I"
-_RECORD_PREFIX_SIZE: int = 4
+_NONCE_SIZE: int = 4
+
+
+def _u32(value: int) -> bytes:
+    return struct.pack(">I", value)
+
+
+def _journal_header(
+    page_size: int, record_count: int, initial_size: int, nonce: bytes
+) -> bytes:
+    preamble = struct.pack(
+        _JOURNAL_PREAMBLE_FMT,
+        _JOURNAL_MAGIC,
+        page_size,
+        record_count,
+        initial_size,
+        nonce,
+    )
+    return preamble + _u32(zlib.crc32(preamble))
+
+
+def _journal_record(nonce: bytes, page_no: int, payload: bytes) -> bytes:
+    body = _u32(page_no) + payload
+    return body + _u32(zlib.crc32(nonce + body))
+
+
+def _parse_records(
+    data: bytes, page_size: int, nonce: bytes
+) -> list[tuple[int, bytes]]:
+    """Every record after the header, or :class:`JournalError` if any is bad."""
+    size = 4 + page_size + 4
+    records = []
+    for offset in range(_JOURNAL_HEADER_SIZE, len(data), size):
+        record = data[offset : offset + size]
+        if len(record) < size:
+            raise JournalError("journal record truncated")
+        (page_no,) = struct.unpack_from(">I", record)
+        payload = record[4:-4]
+        if record != _journal_record(nonce, page_no, payload):
+            raise JournalError(f"journal record checksum mismatch (page {page_no})")
+        records.append((page_no, payload))
+    return records
 
 
 class Pager:
@@ -537,38 +594,24 @@ class Pager:
         # finalised header — recovery for such a journal is a no-op but
         # the presence of *any* journal file on disk during the apply
         # phase is what makes the commit atomic.
+        nonce = self._fs.random_bytes(_NONCE_SIZE)
         j = self._fs.open(self._journal_path, create=True)
         try:
             j.truncate(0)
-            write_all(
-                j,
-                0,
-                struct.pack(
-                    _JOURNAL_HEADER_FMT,
-                    _JOURNAL_MAGIC,
-                    self._page_size,
-                    _JOURNAL_SENTINEL,
-                    self._initial_size_pages,
-                ),
-            )
+            def header(record_count: int) -> bytes:
+                return _journal_header(
+                    self._page_size, record_count, self._initial_size_pages, nonce
+                )
+
+            write_all(j, 0, header(_JOURNAL_SENTINEL))
             offset = _JOURNAL_HEADER_SIZE
             for page_no in sorted(self._originals):
-                record = struct.pack(_RECORD_PREFIX_FMT, page_no) + self._originals[page_no]
+                record = _journal_record(nonce, page_no, self._originals[page_no])
                 write_all(j, offset, record)
                 offset += len(record)
             j.sync()
             # Finalise: rewrite header with the real record count.
-            write_all(
-                j,
-                0,
-                struct.pack(
-                    _JOURNAL_HEADER_FMT,
-                    _JOURNAL_MAGIC,
-                    self._page_size,
-                    len(self._originals),
-                    self._initial_size_pages,
-                ),
-            )
+            write_all(j, 0, header(len(self._originals)))
             j.sync()
         finally:
             j.close()
@@ -603,34 +646,16 @@ class Pager:
         try:
             journal = self._fs.open(self._journal_path)
             try:
-                j = io.BytesIO(read_exact(journal, 0, journal.size()))
+                data = read_exact(journal, 0, journal.size())
             finally:
                 journal.close()
-            header = j.read(_JOURNAL_HEADER_SIZE)
-            if len(header) < _JOURNAL_HEADER_SIZE:
-                return  # Partial header → commit never began → discard.
-            magic, page_size, record_count, initial_size = struct.unpack(
-                _JOURNAL_HEADER_FMT, header
-            )
-            if magic != _JOURNAL_MAGIC:
-                raise JournalError(f"bad journal magic: {magic!r}")
-            if page_size != self._page_size:
-                raise JournalError(
-                    f"journal page size {page_size} != main {self._page_size}"
-                )
-            if record_count == _JOURNAL_SENTINEL:
-                # The commit aborted mid-flight — main is still pre-txn, so
-                # there is nothing to replay.
+            plan = self._verify_journal(data)
+            if plan is None:
                 return
+            # Nothing is written until the whole journal has been verified.
+            records, initial_size, page_size = plan
             assert self._f is not None
-            for _ in range(record_count):
-                prefix = j.read(_RECORD_PREFIX_SIZE)
-                if len(prefix) < _RECORD_PREFIX_SIZE:
-                    raise JournalError("journal record prefix truncated")
-                (page_no,) = struct.unpack(_RECORD_PREFIX_FMT, prefix)
-                payload = j.read(page_size)
-                if len(payload) < page_size:
-                    raise JournalError("journal record payload truncated")
+            for page_no, payload in records:
                 write_all(self._f, (page_no - 1) * page_size, payload)
             # Truncate main back to the pre-txn size so any pages allocated
             # during the failed txn disappear.
@@ -640,6 +665,83 @@ class Pager:
             raise
         except OSError as e:
             raise JournalError(f"journal recovery failed: {e}") from e
+
+    def _verify_journal(
+        self, data: bytes
+    ) -> tuple[list[tuple[int, bytes]], int, int] | None:
+        """Decide what a journal's bytes entitle us to do.
+
+        Returns ``(records, initial_size_pages, page_size)`` to replay, or
+        ``None`` if the journal is provably harmless to discard.  Anything
+        else raises :class:`JournalError`, leaving both files as they are.
+
+        ==================================  ===============================
+        journal                             verdict
+        ==================================  ===============================
+        shorter than a header               discard (commit never began)
+        header all zeroes                   discard (SQLite's "not hot")
+        wrong magic                         refuse
+        bad header checksum, database       discard (a torn header write;
+        already equals every record         there is nothing to undo)
+        bad header checksum otherwise       refuse
+        count is the sentinel               discard (never finalised)
+        finalised, every check passes       replay
+        finalised, any check fails          refuse
+        ==================================  ===============================
+        """
+        header = data[:_JOURNAL_HEADER_SIZE]
+        if len(header) < _JOURNAL_HEADER_SIZE or not any(header):
+            return None
+        magic, page_size, record_count, initial_size, nonce = struct.unpack_from(
+            _JOURNAL_PREAMBLE_FMT, header
+        )
+        if magic != _JOURNAL_MAGIC:
+            raise JournalError(f"bad journal magic: {magic!r}")
+        if header[_JOURNAL_PREAMBLE_SIZE:] != _u32(
+            zlib.crc32(header[:_JOURNAL_PREAMBLE_SIZE])
+        ):
+            if self._database_matches(data, page_size, initial_size, nonce):
+                return None
+            raise JournalError("journal header checksum mismatch")
+        if page_size not in _VALID_PAGE_SIZES:
+            raise JournalError(f"journal page size {page_size} is invalid")
+        assert self._f is not None
+        has_header = read_exact(self._f, 0, 16) == b"SQLite format 3\x00"
+        # A database that was being created has no page size of its own yet.
+        if (has_header or initial_size) and page_size != self._page_size:
+            raise JournalError(
+                f"journal page size {page_size} != main {self._page_size}"
+            )
+        if record_count == _JOURNAL_SENTINEL:
+            # The commit aborted mid-flight — main is still pre-txn, so there
+            # is nothing to replay.
+            return None
+        if len(data) != _JOURNAL_HEADER_SIZE + record_count * (page_size + 8):
+            raise JournalError("journal is truncated or has trailing bytes")
+        records = _parse_records(data, page_size, nonce)
+        pages = [page_no for page_no, _ in records]
+        if len(set(pages)) != len(pages) or not all(
+            1 <= page_no <= initial_size for page_no in pages
+        ):
+            raise JournalError("journal names a page twice or out of range")
+        return records, initial_size, page_size
+
+    def _database_matches(
+        self, data: bytes, page_size: int, initial_size: int, nonce: bytes
+    ) -> bool:
+        """Whether the database is already exactly what the journal would restore."""
+        assert self._f is not None
+        if page_size != self._page_size or self._f.size() != initial_size * page_size:
+            return False
+        try:
+            records = _parse_records(data, page_size, nonce)
+        except JournalError:
+            return False
+        return all(
+            1 <= page_no <= initial_size
+            and read_exact(self._f, (page_no - 1) * page_size, page_size) == payload
+            for page_no, payload in records
+        )
 
     def _drop_journal(self) -> None:
         with contextlib.suppress(FileNotFoundError):

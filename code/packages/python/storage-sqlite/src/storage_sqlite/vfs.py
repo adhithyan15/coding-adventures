@@ -26,6 +26,7 @@ Contract
 
 from __future__ import annotations
 
+import errno
 import os
 from typing import Protocol
 
@@ -81,6 +82,10 @@ class FileSystem(Protocol):
         """Make the directory entry for *path* (created or removed) durable."""
         ...
 
+    def random_bytes(self, length: int) -> bytes:
+        """Unpredictable bytes, used to tell one journal from another."""
+        ...
+
 
 class OsFile:
     """:class:`DBFile` over an unbuffered host file.
@@ -117,13 +122,16 @@ class OsFile:
 class OsFileSystem:
     """The production :class:`FileSystem`: the host's own disk."""
 
+    def random_bytes(self, length: int) -> bytes:
+        return os.urandom(length)
+
     def exists(self, path: str) -> bool:
         return os.path.exists(path)
 
     def open(self, path: str, *, create: bool = False) -> OsFile:
         if create:
             # O_CREAT without O_TRUNC: never destroy what is already there.
-            os.close(os.open(path, os.O_RDWR | os.O_CREAT, 0o644))
+            os.close(os.open(path, os.O_RDWR | os.O_CREAT, 0o666))
         return OsFile(path, "r+b")
 
     def remove(self, path: str) -> None:
@@ -134,9 +142,17 @@ class OsFileSystem:
         # namespace itself.
         if os.name == "nt":
             return
-        fd = os.open(os.path.dirname(os.path.abspath(path)), os.O_RDONLY)
+        try:
+            fd = os.open(os.path.dirname(os.path.abspath(path)), os.O_RDONLY)
+        except PermissionError:
+            return  # a write-only directory cannot be opened to sync it
         try:
             os.fsync(fd)
+        except OSError as e:
+            # Some file systems do not offer directory fsync at all; SQLite
+            # ignores that too.  A real I/O error still propagates.
+            if e.errno not in (errno.EINVAL, errno.ENOTSUP):
+                raise
         finally:
             os.close(fd)
 

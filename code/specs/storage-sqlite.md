@@ -115,6 +115,39 @@ small in-memory cache; coordinate writes with the rollback journal.
   copied to the journal. On crash, recovery replays the journal back into
   the main file.
 
+#### Durability rules
+
+After any single fault during a commit the database is entirely the old or
+entirely the new state, and a commit that returned is kept.
+
+- **All host access goes through `FileSystem`** (`vfs.py`), injected into
+  `Pager` and `SqliteFileBackend`; the default is the host disk.
+- **Order:** write journal, sync, finalise header, sync, sync directory,
+  write database, sync, delete journal, sync directory.
+- **A failed commit** restores the database from the journal before raising.
+  If that fails too, the pager refuses all work and keeps the journal.
+- **Recovery** runs before the database length is validated.
+- **The journal is private (version 2), not SQLite's**: `sqlite3` will not
+  replay it, so open a database with this package first after a crash.
+
+```
+header   magic "RJRNL\0\2\0" (8) | page_size u32 | record_count u32 |
+         initial_size_pages u32 | nonce (4) | CRC-32 of the above u32
+record   page_no u32 | original page | CRC-32 of nonce+page_no+page u32
+```
+
+The whole journal is verified before anything is written. It is discarded
+when provably unneeded (shorter than a header, zeroed header, never
+finalised, or a torn header while the database already equals every record)
+and otherwise refused with `JournalError` if any check fails. Version 1
+journals carry no checksums and are refused.
+
+Assumed, not defended: a completed `sync` is honest, one process uses the
+database at a time, and the database pages themselves carry no checksums.
+
+**Scope:** fixes here apply to Python only; the other language ports of
+mini-sqlite and storage-sqlite are frozen.
+
 ### Layer 2 — Database header (`header.py`)
 
 **Responsibility**: read and write the 100-byte header at the start of page 1.

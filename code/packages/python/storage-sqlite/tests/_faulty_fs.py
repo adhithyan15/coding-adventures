@@ -79,6 +79,7 @@ class FaultyDisk:
         self.crashed = False
         self.dead = False
         self.triggered = False
+        self.random_counter = 0  # deterministic stand-in for randomness
 
     # -- fault machinery ------------------------------------------------
 
@@ -143,6 +144,10 @@ class FaultyDisk:
     def sync_dir(self, path: str) -> None:
         self._fail(self._step("sync_dir", path))
         self.names = []
+
+    def random_bytes(self, length: int) -> bytes:
+        self.random_counter += 1
+        return self.random_counter.to_bytes(length, "big")
 
     # -- inspection -----------------------------------------------------
 
