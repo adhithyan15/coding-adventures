@@ -1,5 +1,10 @@
 # Changelog — `nib-iir-compiler`
 
+## Unreleased - Nib port I/O built-ins (#22963)
+
+- NIB00 N18: the port built-ins lower to the IIR's existing `io_in dest, [port]` and `io_out [port, value]` (RAM output port `c` is IIR port `16 + c`). One instruction per source call, where it occurs.
+- Tests: `tests/ports.rs` (IIR shape, order, no hoisting out of loops, loop programs on `vm-core`, print-only backends refuse).
+
 ## Unreleased
 
 - **`true` and `false` lower in expression position (NIB00 N1, S8, #21479).**

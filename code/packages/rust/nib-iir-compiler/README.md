@@ -76,3 +76,9 @@ add + a `min(sum, MAX)` clamp branch (`15u4 +? 1 = 15`, `200u8 +? 100 = 255`).
 All run on every standard backend. One-nibble `bcd` static storage also runs
 through the Intel 4004 backend's complete 320-nibble main/status RAM map and is
 executed on the in-tree 4004 simulator.
+
+## Port I/O (NIB00 N18)
+
+The port built-ins become `io_in dest, [port]` and `io_out [port, value]`; RAM
+output port `c` is IIR port `16 + c`. They are effects: one instruction per
+source call. Only `vm-core` and the Intel 4004 backend execute them.

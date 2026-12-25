@@ -44,7 +44,7 @@ use interpreter_ir::function::IIRFunction;
 use interpreter_ir::instr::{IIRInstr, Operand};
 use interpreter_ir::module::IIRModule;
 use interpreter_ir::source_loc::SourceLoc;
-use nib_type_checker::{check, NibType, TypedAst};
+use nib_type_checker::{check, port_selector, NibType, PortBuiltin, TypedAst};
 use parser::grammar_parser::{ASTNodeOrToken, GrammarASTNode};
 
 /// Extract a [`SourceLoc`] from a `GrammarASTNode`, falling back to
@@ -962,6 +962,13 @@ impl Compiler {
         let fn_name = first_name(node)
             .ok_or_else(|| CompileError::Unsupported("call_expr missing function name".into()))?;
 
+        // Case 0p (NIB00 N18): the port built-ins.  Handled before the
+        // arguments are compiled, because the first argument is a port number,
+        // not a value: it becomes an immediate, not a register.
+        if let Some(port) = PortBuiltin::from_name(&fn_name) {
+            return self.lower_port_builtin(port, node, types, env, out);
+        }
+
         // Compile each argument expression in order.  The grammar shape
         // is `call_expr = NAME LPAREN [arg_list] RPAREN` where
         // `arg_list = expr { COMMA expr }`.  So `call_expr.children`
@@ -1041,6 +1048,87 @@ impl Compiler {
             IIRInstr::new("call", Some(dest.clone()), srcs, &result_ty),
         );
         Ok(dest)
+    }
+
+    /// Lower one NIB00 N18 port built-in to the IIR's two I/O operations.
+    ///
+    /// ```text
+    /// port_read(p)          io_in   r <- [p]        : u4
+    /// port_write(p, v)      io_out  [p, v]          : u4
+    /// ram_port_write(p, v)  io_out  [16 + p, v]     : u4
+    /// ```
+    ///
+    /// `p` is an immediate.  IIR ports 0 to 15 are the MCS-4 ROM ports and 16
+    /// to 19 the RAM output ports, so one I/O operation covers both without a
+    /// new opcode.  Each source-level call emits exactly one instruction, at
+    /// the point where it occurs: nothing is folded, shared or hoisted, which
+    /// is what makes port operations effects.
+    fn lower_port_builtin(
+        &mut self,
+        port: PortBuiltin,
+        node: &GrammarASTNode,
+        types: &HashMap<usize, NibType>,
+        env: &mut HashMap<String, String>,
+        out: &mut Vec<IIRInstr>,
+    ) -> Result<String, CompileError> {
+        let args: Vec<&GrammarASTNode> = child_nodes(node)
+            .into_iter()
+            .filter(|c| c.rule_name == "arg_list")
+            .flat_map(child_nodes)
+            .filter(|c| is_expr_rule(&c.rule_name))
+            .collect();
+        // The type checker has already refused a wrong arity or selector;
+        // these errors are reachable only with an unchecked tree.
+        if args.len() != port.arity() {
+            return Err(CompileError::Unsupported(format!(
+                "{}() takes exactly {} arguments, got {}",
+                port.name(),
+                port.arity(),
+                args.len(),
+            )));
+        }
+        let number = port_selector(args[0])
+            .filter(|&n| n <= u64::from(port.max_selector()))
+            .ok_or_else(|| {
+                CompileError::Unsupported(format!(
+                    "{}(): the port must be an in-range integer literal",
+                    port.name()
+                ))
+            })?;
+        let number = i64::try_from(number).unwrap_or(0);
+        match port {
+            PortBuiltin::Read => {
+                let dest = self.fresh_var();
+                self.emit_to(
+                    out,
+                    IIRInstr::new(
+                        "io_in",
+                        Some(dest.clone()),
+                        vec![Operand::Int(number)],
+                        "u4",
+                    ),
+                );
+                Ok(dest)
+            }
+            PortBuiltin::Write | PortBuiltin::RamWrite => {
+                let value = self.compile_expr(args[1], types, env, out)?;
+                let number = match port {
+                    PortBuiltin::RamWrite => RAM_PORT_BASE + number,
+                    _ => number,
+                };
+                self.emit_to(
+                    out,
+                    IIRInstr::new(
+                        "io_out",
+                        None,
+                        vec![Operand::Int(number), Operand::Var(value)],
+                        "u4",
+                    ),
+                );
+                // A void call has no value; the name is never read.
+                Ok(self.fresh_var())
+            }
+        }
     }
 
     /// Lower one NIB00 N17 conversion built-in applied to the value in `arg`.
@@ -2108,6 +2196,10 @@ fn parse_literal(node: &GrammarASTNode) -> Option<i64> {
     }
     None
 }
+
+/// The IIR port number of RAM output port 0 (NIB00 N18): ports 0 to 15 are
+/// the ROM ports, 16 to 19 the RAM output ports.
+const RAM_PORT_BASE: i64 = 16;
 
 /// The four NIB00 N17 conversion built-ins (decision 14a).  The names are
 /// case-sensitive and cannot be declared by a program (the type checker
