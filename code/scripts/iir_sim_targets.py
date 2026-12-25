@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+"""Check the table of machine-code targets and their simulators (LANG109 NJ22).
+
+The rule being enforced is "no simulator, no codegen": generated machine code is
+run on the repository's own simulators, and a target that cannot be run is
+written down as a gap.  The table is ``code/specs/iir-sim-targets.json``.  This
+script fails when
+
+* a row names a crate or test that does not exist;
+* a listed test does not look like it runs that back end on that simulator;
+* a ``*-backend`` crate that emits machine code has no row;
+* the gap list grew, or a closed gap is still on the baseline.
+
+It reads source text; it does not compile.  ``iir-sim-verify.sh`` then runs the
+listed tests, which is what shows the code really executes.
+
+Standard library only.  Run it directly::
+
+    python3 code/scripts/iir_sim_targets.py
+    python3 code/scripts/iir_sim_targets.py --list-tests   # "<package> <test>"
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+TABLE = "code/specs/iir-sim-targets.json"
+CRATES = "code/packages/rust"
+ROW_KEYS = {
+    "id",
+    "backend",
+    "simulator",
+    "execution_test",
+    "independent_check",
+    "independent_check_evidence",
+    "status",
+    "reason",
+}
+# A back end with more than one ABI needs a row for each; "the crate has a row"
+# would otherwise let one be dropped unnoticed.
+REQUIRED_ABI_ROWS = {
+    "x86_64-backend": {"x86_64-sysv", "x86_64-ms"},
+    "aarch64-backend": {"aarch64-linux", "aarch64-macos"},
+}
+INDEPENDENT_CHECKS = {"none", "cpu-lockstep", "real-cpu"}
+STATUSES = {"verified", "gap"}
+
+# A call that moves a simulator (or a back end's own simulator runner) forward.
+RUNS = re.compile(r"\b(?:run|run_\w+|step|execute|execute_\w+)\s*\(")
+
+
+def _manifest_section(text: str, wanted: str) -> str:
+    """The lines of one ``[section]`` of a Cargo manifest."""
+    lines, inside = [], False
+    for line in text.splitlines():
+        if line.startswith("["):
+            inside = line.strip() == f"[{wanted}]"
+        elif inside and not line.lstrip().startswith("#"):
+            lines.append(line)
+    return "\n".join(lines)
+
+
+def _dependencies(manifest: str, *sections: str) -> set[str]:
+    names: set[str] = set()
+    for section in sections:
+        body = _manifest_section(manifest, section)
+        names.update(re.findall(r"^([A-Za-z0-9_-]+)\s*[=.]", body, re.MULTILINE))
+    return names
+
+
+def _names(manifest: str) -> tuple[str, str]:
+    """``(package name, library identifier used in Rust source)``."""
+
+    def name_in(section: str) -> str | None:
+        found = re.search(
+            r'^name\s*=\s*"([^"]+)"', _manifest_section(manifest, section), re.MULTILINE
+        )
+        return found.group(1) if found else None
+
+    package = name_in("package") or ""
+    return package, name_in("lib") or package.replace("-", "_")
+
+
+def _code_only(source: str) -> str:
+    """Rust source without comments, so that a mention in prose does not count."""
+    source = re.sub(r"/\*.*?\*/", "", source, flags=re.DOTALL)
+    return re.sub(r"//[^\n]*", "", source)
+
+
+def machine_backends(root: Path) -> set[str]:
+    """Back-end crates that emit machine code.
+
+    A crate counts when its directory ends in ``-backend`` and it depends on
+    ``jit-core`` (it implements the CIR back-end interface) or on an
+    instruction ``*-encoder``.
+    """
+    found = set()
+    for manifest_path in (root / CRATES).glob("*-backend/Cargo.toml"):
+        deps = _dependencies(manifest_path.read_text("utf-8"), "dependencies")
+        if "jit-core" in deps or any(d.endswith("-encoder") for d in deps):
+            found.add(manifest_path.parent.name)
+    return found
+
+
+def _crate_manifest(root: Path, crate: str) -> str | None:
+    path = root / CRATES / crate / "Cargo.toml"
+    return path.read_text("utf-8") if path.is_file() else None
+
+
+def _check_test(root: Path, row: dict) -> list[str]:
+    """Does the row's execution test run this back end on this simulator?"""
+    label, test = row["id"], row["execution_test"]
+    path = root / test
+    parts = Path(test).parts
+    if (
+        len(parts) != 6
+        or "/".join(parts[:3]) != CRATES
+        or parts[4] != "tests"
+        or ".." in parts
+        or not test.endswith(".rs")
+    ):
+        return [f"{label}: execution_test must be {CRATES}/<crate>/tests/<name>.rs"]
+    if not path.is_file():
+        return [f"{label}: execution_test {test} does not exist"]
+
+    owner = parts[3]
+    owner_manifest = _crate_manifest(root, owner)
+    if owner_manifest is None:
+        return [f"{label}: {test} is not inside a crate"]
+    declared = _dependencies(owner_manifest, "dependencies", "dev-dependencies")
+
+    problems = []
+    code = _code_only(path.read_text("utf-8"))
+    if "#[test]" not in code:
+        problems.append(f"{label}: {test} has no #[test]")
+    if not RUNS.search(code):
+        problems.append(f"{label}: {test} never runs or steps anything")
+    for crate in (row["backend"], row["simulator"]):
+        manifest = _crate_manifest(root, crate)
+        if manifest is None:
+            continue  # reported by the caller
+        package, ident = _names(manifest)
+        if not re.search(rf"\b{re.escape(ident)}\b", code):
+            problems.append(f"{label}: {test} does not use {ident}")
+        if crate != owner and package not in declared:
+            problems.append(f"{label}: {owner} does not depend on {package}")
+    return problems
+
+
+def check(root: Path, table: dict) -> list[str]:
+    """Every problem with the table; an empty list means it passes."""
+    if table.get("schema_version") != 1:
+        return ["schema_version must be 1"]
+    rows, baseline = table.get("targets"), table.get("gap_baseline")
+    if not isinstance(rows, list) or not rows or not isinstance(baseline, list):
+        return ["targets must be a non-empty list and gap_baseline a list"]
+
+    problems: list[str] = []
+    seen: set[str] = set()
+    for row in rows:
+        if not isinstance(row, dict) or set(row) != ROW_KEYS:
+            problems.append(f"row {row!r}: keys must be exactly {sorted(ROW_KEYS)}")
+            continue
+        label = row["id"]
+        if label in seen:
+            problems.append(f"{label}: duplicate id")
+        seen.add(label)
+        for key in ("backend", "simulator"):
+            if _crate_manifest(root, row[key]) is None:
+                problems.append(f"{label}: {key} crate {row[key]!r} does not exist")
+        if row["status"] not in STATUSES:
+            problems.append(f"{label}: status must be one of {sorted(STATUSES)}")
+        if not row["reason"]:
+            problems.append(f"{label}: reason is required")
+        if row["independent_check"] not in INDEPENDENT_CHECKS:
+            problems.append(f"{label}: unknown independent_check")
+        evidence = row["independent_check_evidence"]
+        if (row["independent_check"] == "none") != (evidence is None):
+            problems.append(
+                f"{label}: evidence is required exactly when there is a check"
+            )
+        elif evidence is not None and not (root / evidence).is_file():
+            problems.append(f"{label}: evidence {evidence} does not exist")
+        if row["execution_test"] is not None:
+            problems.extend(_check_test(root, row))
+        elif row["status"] == "verified":
+            problems.append(f"{label}: verified without an execution_test")
+
+    missing = machine_backends(root) - {
+        row.get("backend") for row in rows if isinstance(row, dict)
+    }
+    for backend in sorted(missing):
+        problems.append(f"{backend}: emits machine code but has no row")
+
+    for backend, wanted in sorted(REQUIRED_ABI_ROWS.items()):
+        if backend in machine_backends(root):
+            for label in sorted(wanted - seen):
+                problems.append(f"{label}: {backend} needs a row for this ABI")
+
+    gaps = {
+        r.get("id") for r in rows if isinstance(r, dict) and r.get("status") == "gap"
+    }
+    for label in sorted(gaps - set(baseline)):
+        problems.append(f"{label}: new gap; the gap list may only shrink")
+    for label in sorted(set(baseline) - gaps):
+        problems.append(f"{label}: no longer a gap; remove it from gap_baseline")
+    return problems
+
+
+def test_targets(root: Path, table: dict) -> list[tuple[str, str]]:
+    """``(cargo package, integration test name)`` for every listed test."""
+    found = set()
+    for row in table["targets"]:
+        if row["execution_test"] is not None:
+            path = Path(row["execution_test"])
+            manifest = _crate_manifest(root, path.parts[3]) or ""
+            found.add((_names(manifest)[0], path.stem))
+    return sorted(found)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--root", type=Path, default=Path(__file__).resolve().parents[2]
+    )
+    parser.add_argument("--list-tests", action="store_true")
+    args = parser.parse_args(argv)
+
+    table = json.loads((args.root / TABLE).read_text("utf-8"))
+    problems = check(args.root, table)
+    for problem in problems:
+        print(f"iir-sim-targets: {problem}", file=sys.stderr)
+    if problems:
+        return 1
+    if args.list_tests:
+        for package, test in test_targets(args.root, table):
+            print(package, test)
+    else:
+        gaps = sum(r["status"] == "gap" for r in table["targets"])
+        print(f"iir-sim-targets: {len(table['targets'])} targets, {gaps} gaps: ok")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
