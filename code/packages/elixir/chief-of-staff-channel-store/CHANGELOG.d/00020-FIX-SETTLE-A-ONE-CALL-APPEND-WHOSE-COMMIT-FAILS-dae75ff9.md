@@ -1,0 +1,1 @@
+- Fix a one-call append whose commit fails leaving its reservation pending, which refused every later publish with `pending_append` (issue 22547). `append!` now follows D18P "One-call append": it abandons only its own reservation when the message slot is empty, finishes a stored message, and otherwise reports the sequence, commit failure and settlement failure on `ProfileError`.
