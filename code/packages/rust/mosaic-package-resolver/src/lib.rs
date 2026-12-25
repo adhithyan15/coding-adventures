@@ -3095,6 +3095,14 @@ fn read_contained(path: &Path, max: u64, root: &Path) -> Result<String, Unread> 
 /// leads out of `root`, or to nothing, or that cannot be resolved at all,
 /// is [`Unread::Escaped`], whichever it is: telling them apart would let
 /// a package probe which paths exist outside it (CWE-203).
+///
+/// One probe is left (#22496 review, LOW): `canonicalize` resolves `..`
+/// on the real filesystem, so a link to `/probe/dir/../../<this package's
+/// root>/real.toml` resolves inside, and is read, only if `/probe/dir`
+/// exists. That tells a package whether a directory exists, not what any
+/// file holds. Closing it needs resolution that walks the path one name
+/// at a time from the root and never looks outside it, which is the same
+/// work as the injected filesystem interface (#22496 follow-up).
 fn resolve_inside(path: &Path, root: &Path) -> Result<PathBuf, Unread> {
     match std::fs::canonicalize(path) {
         Ok(canonical) if canonical.starts_with(root) => Ok(canonical),

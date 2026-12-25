@@ -56,7 +56,13 @@ Not closed: a directory *above* a file swapped for a link between the
 check and the open. That needs the reads behind an injected filesystem
 interface opening relative to a held directory handle (CLAUDE.md rule
 17), a recorded follow-up. Off Unix there is no stable file identity in
-std, so only the opened file's type and size are rechecked.
+std, so only the opened file's type and size are rechecked. The second
+review found one existence probe left (LOW, CWE-203): `canonicalize`
+resolves `..` on the real filesystem, so a link that leaves the package
+and comes back through `/probe/dir/..` resolves only if `/probe/dir`
+exists. It reveals whether a directory exists, not file contents. A hard
+link to an outside file also passes. Both are recorded with the
+directory-swap residual: they close with root-relative resolution.
 
 The security review of the first version reproduced two races it left
 open, both on the file itself rather than a directory above it: a file

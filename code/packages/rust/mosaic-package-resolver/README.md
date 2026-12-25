@@ -368,6 +368,12 @@ between the check and the open. Closing that needs the reads behind an
 injected filesystem interface that opens relative to a held directory
 handle (CLAUDE.md rule 17), recorded as a follow-up. Off Unix, std has no
 file identity, so only the open handle's type and size are rechecked.
+One existence probe is also left: a link that leaves the package and
+comes back (`/probe/dir/../../<package root>/file`) resolves, and is read,
+only if `/probe/dir` exists, so a package can learn whether a directory
+exists, though not what any file holds. A hard link inside the package
+to a file outside passes every check (it *is* a file inside). Both close
+with the same root-relative resolution as the directory swap.
 The package directory itself may be a link: "inside the package" means
 inside wherever it resolves, which can only expose the fixed names
 `mosaic-package.toml`, `src/<Name>.mil` and `src/<Name>.mll`.
