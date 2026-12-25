@@ -557,6 +557,10 @@ pub const PANIC_KIND: &str = "panic";
 pub struct FuzzLimits<'a> {
     /// Step and time budget for every execution.
     pub budget: Limits<'a>,
+    /// Bytes one execution may request from the heap before it is reported as
+    /// an OOM. Detected at ticks and on return, never prevented. Needs the
+    /// counting allocator installed in the binary.
+    pub max_alloc_bytes: Option<u64>,
     /// Crash inputs must not be echoed: stop at the first captured panic
     /// without minimizing it, and redact inputs from `Debug` output.
     pub private_inputs: bool,
@@ -568,6 +572,7 @@ impl Default for FuzzLimits<'_> {
     fn default() -> Self {
         FuzzLimits {
             budget: Limits::default(),
+            max_alloc_bytes: None,
             private_inputs: false,
             max_hang_shrink_probes: 4096,
         }
@@ -587,6 +592,13 @@ impl<'a> FuzzLimits<'a> {
         self
     }
 
+    /// Report an execution that requests more than `bytes` from the heap.
+    /// The test binary must run `install_counting_allocator!()`.
+    pub fn max_alloc_bytes(mut self, bytes: u64) -> Self {
+        self.max_alloc_bytes = Some(bytes);
+        self
+    }
+
     /// Mark the campaign's inputs as private (see [`FuzzLimits::private_inputs`]).
     pub fn private(mut self) -> Self {
         self.private_inputs = true;
@@ -599,6 +611,25 @@ impl<'a> FuzzLimits<'a> {
         self
     }
 }
+
+/// A campaign that was not started because it could not have been honest.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LimitError {
+    /// An allocation ceiling was asked for, but the counting allocator is not
+    /// the global allocator, so every execution would read as zero bytes.
+    AllocatorNotInstalled,
+}
+
+impl std::fmt::Display for LimitError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(
+            "max_alloc_bytes needs install_counting_allocator!() in this binary; \
+             without it the ceiling could never be checked",
+        )
+    }
+}
+
+impl std::error::Error for LimitError {}
 
 /// Deduplicated crash record.
 ///
@@ -920,7 +951,8 @@ where
     // No probes for hang witnesses: a target that returns `Timeout` or `Oom`
     // by hand is called exactly as often as it always was.
     let limits = FuzzLimits::default().hang_shrink_probes(0);
-    fuzz_target_with(initial_corpus, opts, &limits, |input, coverage, _| {
+    // Infallible: with no allocation ceiling there is nothing to refuse.
+    run_campaign(initial_corpus, opts, &limits, |input, coverage, _| {
         target(input, coverage)
     })
 }
@@ -928,7 +960,8 @@ where
 /// [`fuzz_target`] with per-execution limits (VER06 §10).
 ///
 /// The target receives an [`ExecBudget`] and calls [`ExecBudget::tick`] in its
-/// loops.
+/// loops. Returns [`LimitError`] without running anything if a limit that was
+/// asked for could not be checked.
 ///
 /// ```
 /// use coding_adventures_test_bootstrap::fuzz::*;
@@ -939,10 +972,26 @@ where
 ///         budget.tick();
 ///     }
 ///     FuzzOutcome::Pass
-/// });
+/// })?;
 /// assert!(report.is_clean());
+/// # Ok::<(), LimitError>(())
 /// ```
 pub fn fuzz_target_with<F>(
+    initial_corpus: &[Vec<u8>],
+    opts: &FuzzOptions,
+    limits: &FuzzLimits<'_>,
+    target: F,
+) -> Result<FuzzReport, LimitError>
+where
+    F: FnMut(&[u8], &mut CoverageBitmap, &ExecBudget<'_>) -> FuzzOutcome,
+{
+    if limits.max_alloc_bytes.is_some() && !crate::counting_alloc::is_installed() {
+        return Err(LimitError::AllocatorNotInstalled);
+    }
+    Ok(run_campaign(initial_corpus, opts, limits, target))
+}
+
+fn run_campaign<F>(
     initial_corpus: &[Vec<u8>],
     opts: &FuzzOptions,
     limits: &FuzzLimits<'_>,
@@ -954,9 +1003,12 @@ where
     // Every call of the target, triage, mutation and minimization alike, goes
     // through this one guarded door.
     let mut execute = |input: &[u8], coverage: &mut CoverageBitmap| -> Execution {
-        let guarded = run_guarded(limits.budget, |budget| target(input, coverage, budget));
+        let guarded = run_guarded(limits.budget, limits.max_alloc_bytes, |budget| {
+            target(input, coverage, budget)
+        });
         let (outcome, message) = match guarded {
             Guarded::Completed(outcome) => (outcome, None),
+            Guarded::Tripped(Trip::Alloc) => (FuzzOutcome::Oom, None),
             Guarded::Tripped(Trip::Steps | Trip::Time) => (FuzzOutcome::Timeout, None),
             Guarded::Panicked(message) => {
                 let normalized = normalize_panic_message(&message);

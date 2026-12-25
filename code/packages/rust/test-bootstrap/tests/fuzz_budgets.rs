@@ -40,7 +40,8 @@ fn a_looping_target_is_a_minimized_timeout() {
     let limits = FuzzLimits::default().max_steps(100);
     let report = fuzz_target_with(&[vec![1, 9, 0xEE]], &options(20), &limits, |i, _, b| {
         hangs_on(i, 0xEE, b)
-    });
+    })
+    .expect("limits");
     assert!(report.timeouts >= 1);
     assert_eq!(report.timeout_witness.unwrap().minimal_input, vec![0xEE]);
     assert!(report.crashes.is_empty());
@@ -64,7 +65,8 @@ fn property_every_hanging_target_yields_a_witness_that_still_hangs() {
             let limits = FuzzLimits::default().max_steps(10);
             let report = fuzz_target_with(&[seed], &options(5), &limits, |i, _, b| {
                 hangs_on(i, *magic, b)
-            });
+            })
+            .expect("limits");
             report.timeouts >= 1
                 && report.crashes.is_empty()
                 && report
@@ -82,7 +84,8 @@ fn a_target_within_its_budget_is_clean() {
     let report = fuzz_target_with(&[vec![1; 8]], &options(100), &limits, |input, _, b| {
         input.iter().for_each(|_| b.tick());
         FuzzOutcome::Pass
-    });
+    })
+    .expect("limits");
     assert!(report.is_clean(), "{report:?}");
     assert!(report.timeout_witness.is_none() && report.oom_witness.is_none());
 }
@@ -94,7 +97,8 @@ fn step_timeouts_replay_exactly() {
         let report = fuzz_target_with(&[vec![1]], &options(300), &limits, |input, _, b| {
             input.iter().for_each(|_| b.tick());
             FuzzOutcome::Pass
-        });
+        })
+        .expect("limits");
         (
             report.timeouts,
             report.iterations,
@@ -117,7 +121,8 @@ fn an_injected_clock_times_out_without_any_real_time() {
             budget.tick();
         }
         FuzzOutcome::Pass
-    });
+    })
+    .expect("limits");
     assert_eq!(report.timeouts, 1);
 }
 
@@ -134,7 +139,8 @@ fn fault_budget_exhaustion_during_shrinking_keeps_the_crash() {
             }
         }
         panic!("full-length only");
-    });
+    })
+    .expect("limits");
     assert_eq!(report.crashes.len(), 1);
     assert_eq!(report.crashes[0].minimal_input.len(), 4);
     assert_eq!(report.timeouts, 0);
@@ -150,7 +156,8 @@ fn fault_a_target_that_swallows_the_trip_still_times_out() {
             let _ = catch_unwind(AssertUnwindSafe(|| budget.tick()));
         }
         FuzzOutcome::Pass
-    });
+    })
+    .expect("limits");
     assert_eq!(report.timeouts, 1);
     assert!(!report.is_clean());
 }
@@ -166,7 +173,8 @@ fn hang_minimization_is_bounded_and_off_for_the_plain_entry_point() {
             b.tick();
         }
         FuzzOutcome::Pass
-    });
+    })
+    .expect("limits");
     assert_eq!(calls.get(), 1 + 3);
     assert_eq!(report.timeouts, 1);
 
@@ -187,7 +195,8 @@ fn a_private_hang_witness_is_not_printed_and_a_shorter_one_replaces_it() {
         &options(0),
         &limits,
         |_, _, _| FuzzOutcome::Oom,
-    );
+    )
+    .expect("limits");
     assert_eq!(report.ooms, 2);
     let witness = report.oom_witness.clone().unwrap();
     assert_eq!(witness.minimal_input, vec![173]);

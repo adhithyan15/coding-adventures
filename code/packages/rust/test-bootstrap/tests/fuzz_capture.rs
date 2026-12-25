@@ -134,7 +134,8 @@ fn debug_never_shows_the_message_and_private_mode_hides_the_input() {
             calls.set(calls.get() + 1);
             target(input, coverage)
         },
-    );
+    )
+    .expect("limits");
     // Stopped at the first panic: one execution, so one line from the hook.
     assert_eq!(calls.get(), 1);
     assert_eq!(private.iterations, 0);
@@ -158,7 +159,8 @@ fn private_mode_stops_mutating_at_the_first_panic() {
             }
             FuzzOutcome::Pass
         },
-    );
+    )
+    .expect("limits");
     assert_eq!(panics.get(), 1);
     assert!(report.iterations < 10_000);
     assert!(!report.is_clean());
