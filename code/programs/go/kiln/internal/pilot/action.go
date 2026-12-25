@@ -2,6 +2,8 @@ package pilot
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"path"
 	"sort"
@@ -396,7 +398,18 @@ func runAction(ctx context.Context, c Config, p planned, t tools, a kp.Action, d
 		}
 	}
 	env := environment(c, t, dir.Tmp(), a)
-	for _, argv := range a.Argv {
+	built := map[string][]byte{} // a.BuiltFiles, as they were before the last step
+	for step, argv := range a.Argv {
+		stepEnv := env
+		if step == len(a.Argv)-1 {
+			if built, err = capture(a, dir, cwd); err != nil {
+				return run, err
+			}
+			stepEnv = append([]string(nil), env...)
+			for _, e := range a.LastEnv {
+				stepEnv = append(stepEnv, e.Name+"="+strings.ReplaceAll(e.Value, "{tmp}", dir.Tmp()))
+			}
+		}
 		full, err := expand(t, argv)
 		if err != nil {
 			return run, err
@@ -404,7 +417,7 @@ func runAction(ctx context.Context, c Config, p planned, t tools, a kp.Action, d
 		for i := range full {
 			full[i] = strings.ReplaceAll(full[i], "{tmp}", dir.Tmp())
 		}
-		out, err := c.Runner.Run(ctx, Command{Action: a.Name, Argv: full, Dir: dir.Path(cwd), Env: env,
+		out, err := c.Runner.Run(ctx, Command{Action: a.Name, Argv: full, Dir: dir.Path(cwd), Env: stepEnv,
 			Network: a.Network, ToolRoots: t.roots})
 		if err != nil {
 			return run, err
@@ -426,6 +439,15 @@ func runAction(ctx context.Context, c Config, p planned, t tools, a kp.Action, d
 			return run, err
 		}
 	}
+	if a.RangeDir != "" {
+		if result.Ranges, err = dir.ReadTmpDir(a.RangeDir); err != nil {
+			// What the tests left there cannot be read: the judge sees none,
+			// and fails.
+			result.Ranges = nil
+			_ = c.Report.Problem("action " + a.Name + ": raw coverage: " + err.Error())
+		}
+	}
+	result.Built, result.WorkDir = built, dir.Path(cwd)
 	view := p.view
 	if run.verdict, err = p.pack.Judge(a, result, view, view); err != nil {
 		return run, err
@@ -438,6 +460,20 @@ func runAction(ctx context.Context, c Config, p planned, t tools, a kp.Action, d
 			if run.after[o].Kind != RegularFile {
 				run.verdict.Fail("declared-output-missing", o)
 			}
+		}
+	}
+	// What was captured before the last step must still be what is there.
+	for _, name := range a.BuiltFiles {
+		data, ok := built[name]
+		if !ok {
+			continue
+		}
+		full, err := within(cwd, name)
+		if err != nil {
+			return run, err
+		}
+		if e := run.after[full]; e.Kind != RegularFile || e.Sum != digest(data) {
+			run.verdict.Fail("built-file-changed", name)
 		}
 	}
 	// The bytes judged must be the bytes that ran.
@@ -465,4 +501,35 @@ func runAction(ctx context.Context, c Config, p planned, t tools, a kp.Action, d
 		}
 	}
 	return run, nil
+}
+
+// capture reads the action's built files.  One that is not there is left out,
+// for the pack's judge to miss.
+func capture(a kp.Action, dir Dir, cwd string) (map[string][]byte, error) {
+	out := map[string][]byte{}
+	if len(a.BuiltFiles) == 0 {
+		return out, nil
+	}
+	present, err := dir.Entries()
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range a.BuiltFiles {
+		full, err := within(cwd, name)
+		if err != nil {
+			return nil, err
+		}
+		if present[full].Kind != RegularFile {
+			continue
+		}
+		if out[name], err = dir.Read(full); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+func digest(data []byte) string {
+	h := sha256.Sum256(data)
+	return hex.EncodeToString(h[:])
 }

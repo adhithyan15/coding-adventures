@@ -32,7 +32,8 @@
 //
 // Expand decides what runs.  Judge decides whether it proved anything, from
 // the exit status, the runner's report (tap.go), its coverage records
-// (lcov.go) and the sources themselves (sources.go).
+// (lcov.go), its raw block ranges mapped back to the sources (rangejudge.go)
+// and the sources themselves (sources.go).
 //
 // # Not yet here: the sabotage run
 //
@@ -706,6 +707,17 @@ func test(a *kp.Action, d kp.Declared, dir string, read kp.Reader, c compilation
 		run = append(run, js)
 	}
 	a.Argv = [][]string{{"node", compiler, "-p", config}, run}
+	// For the range judge (rangejudge.go): the runtime keeps its raw block
+	// coverage, and the compiled files and maps are captured before any test
+	// code runs.
+	a.LastEnv = []kp.Env{{Name: rangeVariable, Value: "{tmp}/" + rangeDir}}
+	a.RangeDir = rangeDir
+	for _, f := range sortedKeys(c.roles) {
+		if c.roles[f] == "source" && isSource(f) && f != barrel {
+			js, sourceMap := builtPaths(out, f)
+			a.BuiltFiles = append(a.BuiltFiles, js, sourceMap)
+		}
+	}
 	a.Tests = d.Tests
 	return nil
 }
