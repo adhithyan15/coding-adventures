@@ -13,6 +13,7 @@ Standalone, zero-runtime-dependency TypeScript Level 2 property-based testing en
 - **Deterministic Replay**: SplitMix64 PRNG with isolated sub-seed derivation ensuring reproducible counterexamples.
 - **Closed Failure Vocabulary**: Strict classification (`property-counterexample`, `property-exhausted`, `property-timeout`, `property-panic`).
 - **Privacy-Preserving Reporting**: In CI mode, counterexamples become a hash digest and the text of thrown errors is dropped, so inputs do not reach public logs.
+- **Injected CI mode**: the library reads no environment variable. Only `isCi: false` shows counterexamples; if the option is absent they are redacted. Decide at your boundary, for example `{ isCi: Boolean(process.env.CI) }`.
 
 ## Installation
 
@@ -38,7 +39,7 @@ assertProperty(
 
 ## Coverage
 
-`BUILD` requires every file in `src/` to reach 95% of lines and 95% of branches
+`BUILD` and `npm test` require every file in `src/` to reach 95% of lines and 95% of branches
 on its own, not only in total. `tests/coverage_gate_core.mjs` judges the lcov
 report as a pure function, with its negative controls in
 `tests/coverage-gate.test.ts`. `tests/coverage_gate.mjs` is the only part that
