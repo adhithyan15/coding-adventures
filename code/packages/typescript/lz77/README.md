@@ -102,9 +102,14 @@ Do not take `windowSize` or `minMatch` from an untrusted caller either: encoding
 can cost `windowSize × length × minMatch` comparisons. (When `maxMatch` is below
 `minMatch` no match could be used, so nothing is searched.)
 
-Byte arguments must be real `Uint8Array`s (a `Buffer` is one); look-alikes and
-detached buffers are `INVALID_PARAMETER`. A token list and its tokens are read
+Byte arguments must be real `Uint8Array`s (a `Buffer` is one); look-alikes,
+detached buffers and views left out of bounds by shrinking a resizable
+`ArrayBuffer` are `INVALID_PARAMETER`. A token list and its tokens are read
 once, so a getter cannot show one value to the check and another to the copy.
+`decode` also copies the seed before it reads the first token, so a getter
+cannot take the seed away or change it half way. If a getter, iterator or
+`Proxy` of yours throws, you get your own error back, not an `Lz77Error`. A
+message starting `lz77 internal error` is a bug in this library: report it.
 
 These limits are tested, not proved. CWE-190, CWE-400, CWE-409 and CWE-704 stay
 open until TypeScript proof tooling exists (issue #22588).

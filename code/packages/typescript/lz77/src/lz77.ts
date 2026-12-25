@@ -48,6 +48,8 @@
  * - Nothing is allocated from a number that has not been checked.
  * - A caller's object is read once. A JavaScript property can be a getter that
  *   answers differently each time, so what is checked must be what is used.
+ * - Reading a caller's object can run the caller's code, so what is needed
+ *   from their buffers is copied before that code gets a chance to run.
  * - Every operation that can grow has a budget.
  *
  * The rules are CMP00's "Errors" and "Hostile input" sections.
@@ -178,6 +180,21 @@ const bufferOf = intrinsic("buffer");
 const byteOffsetOf = intrinsic("byteOffset");
 const lengthOf = intrinsic("length");
 
+// A view can outlive its bytes: its buffer can be detached (transferred away),
+// or, if it is resizable, shrunk until the view reaches past its end.  The
+// getters above do not complain about either.  They answer 0, so such a view
+// would pass for a valid empty one.  Any %TypedArray% method does complain,
+// and `values` is the cheapest: it makes an iterator object, reads no element
+// and runs none of the caller's code.
+//
+//   view over an 8-byte resizable buffer   length   values()
+//   (2, 4), buffer still 8                      4   ok
+//   (2, 4), buffer shrunk to 2                  0   TypeError  <- out of bounds
+//   (2, length-tracking), shrunk to 2           0   ok         <- truly empty
+const requireInBounds = Object.getOwnPropertyDescriptor(typedArray, "values")!.value as (
+  this: unknown,
+) => unknown;
+
 /**
  * Returns the caller's bytes as a plain Uint8Array over the same memory (no
  * copy), or refuses them.  Everything after this reads the plain view, so the
@@ -187,15 +204,16 @@ function bytesOf(value: unknown): Uint8Array {
   // For anything that is not a real typed array the tag is undefined.
   if (kindOf.call(value) !== "Uint8Array") throw new Lz77Error("INVALID_PARAMETER");
   try {
-    return new Uint8Array(
-      bufferOf.call(value) as ArrayBuffer,
-      byteOffsetOf.call(value) as number,
-      lengthOf.call(value) as number,
-    );
+    requireInBounds.call(value);
   } catch {
-    // The buffer has been detached (transferred away).
+    // Detached, or out of bounds.
     throw new Lz77Error("INVALID_PARAMETER");
   }
+  return new Uint8Array(
+    bufferOf.call(value) as ArrayBuffer,
+    byteOffsetOf.call(value) as number,
+    lengthOf.call(value) as number,
+  );
 }
 
 /** Refuses an argument that should be a token list and is not. */
@@ -434,6 +452,33 @@ function pack(offset: number, length: number, nextChar: number): number {
   return offset * 0x10000 + length * 0x100 + nextChar;
 }
 
+// The decoder's copy of the stream: those numbers, 4 bytes each, in a typed
+// array that doubles when it is full.  A plain number[] takes at least 8 bytes
+// per entry, and more while it grows.
+//
+// How big can it get?  Every token adds at least one byte of output, and the
+// size check stops the first pass at the first token over the budget.  So it
+// holds at most maxOutputBytes + 1 numbers, and its capacity is under twice
+// what it holds (or the starting 64).
+class Snapshot {
+  private words = new Uint32Array(64);
+  private count = 0;
+
+  push(word: number): void {
+    if (this.count === this.words.length) {
+      const bigger = new Uint32Array(this.words.length * 2);
+      bigger.set(this.words);
+      this.words = bigger;
+    }
+    this.words[this.count++] = word;
+  }
+
+  /** The numbers pushed so far, in order (a view, not a copy). */
+  filled(): Uint32Array {
+    return this.words.subarray(0, this.count);
+  }
+}
+
 /**
  * First pass: judges each token against the output as it will be at that
  * point, appends it to `snapshot`, and yields its length.
@@ -453,7 +498,7 @@ function pack(offset: number, length: number, nextChar: number): number {
 function* checkedLengths(
   tokens: Token[],
   seedLength: number,
-  snapshot: number[],
+  snapshot: Snapshot,
 ): Generator<number> {
   let produced = seedLength;
   for (const value of tokens) {
@@ -477,14 +522,16 @@ function* checkedLengths(
  * {@link decodeWithAllocator} has already checked and sized everything, so the
  * two refusals here cannot happen through it. They are kept because a typed
  * array ignores a write past its end: without them a sizing bug would return
- * wrong bytes in silence.
+ * wrong bytes in silence. Reaching one is a defect in lz77, not bad input, so
+ * both throw a plain `Error` (see `internalError`) and never an
+ * {@link Lz77Error}.
  *
  * A test seam: exported from this module and not from the package index.
  */
 export function fillOutput(
   output: Uint8Array,
   seed: Uint8Array,
-  snapshot: readonly number[],
+  snapshot: Iterable<number>,
   countStep: CountStep = uncounted,
 ): void {
   output.set(seed);
@@ -493,7 +540,7 @@ export function fillOutput(
     const offset = Math.floor(packed / 0x10000);
     const length = Math.floor(packed / 0x100) % 0x100;
     // Checked before the copy starts, so a bad length costs no time.
-    if (cursor + length + 1 > output.length) throw new Lz77Error("OUTPUT_LIMIT_EXCEEDED");
+    if (cursor + length + 1 > output.length) throw internalError();
     countStep();
     const start = cursor - offset;
     // Copy byte by byte: when offset < length the copy reads bytes that this
@@ -515,11 +562,14 @@ const allocateBytes: Allocator = (size) => new Uint8Array(size);
 
 // A typed array ignores a write past its end without a word, so a buffer of the
 // wrong size would give back truncated output that looks fine.  This is a
-// defect in lz77 or its allocator, not bad input, so it is not an Lz77Error.
+// defect in lz77 or its allocator, not bad input, so it is not an Lz77Error:
+// a caller that handles bad input by its code must not swallow it.
+function internalError(): Error {
+  return new Error("lz77 internal error: the output was not filled exactly");
+}
+
 function requireExactly(actual: number, expected: number): void {
-  if (actual !== expected) {
-    throw new Error("lz77 internal error: the output was not filled exactly");
-  }
+  if (actual !== expected) throw internalError();
 }
 
 /**
@@ -531,6 +581,11 @@ function requireExactly(actual: number, expected: number): void {
  * refused input allocates no output at all, and accepted input allocates it
  * once. The private copy is one number per token, and each token adds at least
  * a byte of output, so `maxOutputBytes` bounds it.
+ *
+ * The seed is copied too, before the first token is read. Reading a token can
+ * run the caller's code, and that code could detach or shrink the seed's
+ * buffer after its length had been counted. The copy is made only once the
+ * seed is known to fit the budget, so it is at most `maxOutputBytes` long.
  *
  * @param allocate - Called once, after every check has passed.
  * @param tokens - The token stream.
@@ -546,8 +601,11 @@ export function decodeWithAllocator(
   countStep: CountStep = uncounted,
 ): Uint8Array {
   requireList(tokens);
-  const seed = bytesOf(initialBuffer);
-  const snapshot: number[] = [];
+  const view = bytesOf(initialBuffer);
+  requireBudget(maxOutputBytes);
+  if (view.length > maxOutputBytes) throw new Lz77Error("OUTPUT_LIMIT_EXCEEDED");
+  const seed = new Uint8Array(view); // the library's own bytes
+  const snapshot = new Snapshot();
   const size = decodedSize(
     checkedLengths(tokens, seed.length, snapshot),
     seed.length,
@@ -556,7 +614,7 @@ export function decodeWithAllocator(
 
   const output = allocate(size);
   requireExactly(output.length, size);
-  fillOutput(output, seed, snapshot, countStep);
+  fillOutput(output, seed, snapshot.filled(), countStep);
 
   return output;
 }
@@ -605,7 +663,9 @@ export function decode(
  * offset makes sense is for {@link decode} to judge.
  *
  * The list's length is read once. The header and the number of tokens written
- * both come from that one reading, and each token is read once.
+ * both come from that one reading, and each token is read once. A real array's
+ * length is always a count, but a `Proxy` over one can answer anything, so it
+ * is checked before it is compared or used.
  *
  * @param tokens - Token list to serialise.
  * @param maxTokens - Largest list accepted, checked before anything is
@@ -618,7 +678,8 @@ export function decode(
 export function serialiseTokens(tokens: Token[], maxTokens = DEFAULT_MAX_TOKENS): Uint8Array {
   requireList(tokens);
   requireBudget(maxTokens);
-  const count = tokens.length;
+  const count: unknown = tokens.length;
+  if (!isCount(count)) throw new Lz77Error("INVALID_PARAMETER");
   if (count > maxTokens) throw new Lz77Error("TOKEN_LIMIT_EXCEEDED");
   const buf = new ArrayBuffer(4 + count * 4);
   const view = new DataView(buf);
