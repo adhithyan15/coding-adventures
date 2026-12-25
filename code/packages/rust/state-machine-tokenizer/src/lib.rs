@@ -189,6 +189,9 @@ pub struct Diagnostic {
     pub state: String,
 }
 
+/// How many of the most recent transitions [`Tokenizer::with_tracing`] keeps.
+pub const DEFAULT_TRACE_CAPACITY: usize = 65_536;
+
 /// Trace entry for one tokenizer loop iteration.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TokenizerTraceEntry {
@@ -304,7 +307,12 @@ pub struct Tokenizer {
     last_start_tag: Option<String>,
     tokens: VecDeque<PositionedToken>,
     diagnostics: Vec<Diagnostic>,
+    /// `None` (the default) means no tracing. `Some(n)` keeps the last `n`
+    /// entries; see [`Tokenizer::record_trace`].
+    trace_capacity: Option<usize>,
     trace: Vec<TokenizerTraceEntry>,
+    /// Entries already removed from the front of `trace`.
+    trace_drained: usize,
     position: SourcePosition,
     max_steps_per_input: usize,
     normalize_carriage_returns: bool,
@@ -314,9 +322,14 @@ pub struct Tokenizer {
 
 impl Tokenizer {
     /// Create a tokenizer from a statically linked effectful state machine.
+    ///
+    /// Tracing is off: nothing is recorded per code point, by the tokenizer or
+    /// by the wrapped machine. Ask for it with [`Self::with_tracing`].
     pub fn new(machine: EffectfulStateMachine) -> Self {
         Self {
-            machine,
+            // The engine keeps its own per-step trace, which this runtime never
+            // reads, so it is switched off for every tokenizer.
+            machine: machine.without_trace(),
             text_buffer: String::new(),
             temporary_buffer: String::new(),
             current_token: None,
@@ -326,13 +339,38 @@ impl Tokenizer {
             last_start_tag: None,
             tokens: VecDeque::new(),
             diagnostics: Vec::new(),
+            trace_capacity: None,
             trace: Vec::new(),
+            trace_drained: 0,
             position: SourcePosition::default(),
             max_steps_per_input: 64,
             normalize_carriage_returns: false,
             skip_line_feed_after_carriage_return: false,
             finished: false,
         }
+    }
+
+    /// Record transitions, keeping the last [`DEFAULT_TRACE_CAPACITY`] of them.
+    ///
+    /// ```text
+    /// Tokenizer::new(machine)                  no trace
+    /// Tokenizer::new(machine).with_tracing()   the last 65,536 transitions
+    /// ```
+    pub fn with_tracing(self) -> Self {
+        self.with_trace_capacity(DEFAULT_TRACE_CAPACITY)
+    }
+
+    /// Record transitions, keeping the last `capacity` of them (at least one).
+    ///
+    /// The bound is what makes tracing safe to enable on untrusted input: the
+    /// runtime holds at most `2 * capacity` entries, however long the stream is.
+    /// [`Self::discarded_trace_entries`] says how many older ones are gone.
+    /// Any trace recorded so far is cleared.
+    pub fn with_trace_capacity(mut self, capacity: usize) -> Self {
+        self.trace_capacity = Some(capacity.max(1));
+        self.trace.clear();
+        self.trace_drained = 0;
+        self
     }
 
     /// Set the per-input step limit used to catch non-consuming transition loops.
@@ -530,14 +568,7 @@ impl Tokenizer {
                 .process(EffectfulInput::end())
                 .map_err(TokenizerError::Machine)?;
             self.apply_actions(&step.effects, None, before, &from)?;
-            self.trace.push(TokenizerTraceEntry {
-                position: before,
-                from,
-                input: None,
-                to: self.machine.current_state().to_string(),
-                actions: step.effects,
-                consume: step.consume,
-            });
+            self.record_trace(before, from, None, step.effects, step.consume);
             if self.machine.is_final() {
                 self.finished = true;
                 return Ok(());
@@ -586,9 +617,61 @@ impl Tokenizer {
         &self.diagnostics
     }
 
-    /// Tokenizer transition trace.
+    /// The most recent transitions, oldest first.
+    ///
+    /// Empty unless the tokenizer was built with [`Self::with_tracing`] or
+    /// [`Self::with_trace_capacity`].
     pub fn trace(&self) -> &[TokenizerTraceEntry] {
-        &self.trace
+        &self.trace[self.trace_overflow()..]
+    }
+
+    /// How many transitions fell out of the trace window since construction or
+    /// the last [`Self::reset`]. Zero means [`Self::trace`] is complete. Always
+    /// zero when tracing is off.
+    pub fn discarded_trace_entries(&self) -> usize {
+        self.trace_drained.saturating_add(self.trace_overflow())
+    }
+
+    /// Entries held in `trace` that are older than the window.
+    fn trace_overflow(&self) -> usize {
+        self.trace_capacity
+            .map_or(0, |capacity| self.trace.len().saturating_sub(capacity))
+    }
+
+    /// Append one trace entry, if tracing was asked for.
+    ///
+    /// The window is a slice at the end of a `Vec`, so `trace()` can return a
+    /// plain slice. Rather than shifting on every push, the `Vec` is allowed to
+    /// reach twice the capacity and then drops its older half, which keeps the
+    /// cost per entry constant on average:
+    ///
+    /// ```text
+    /// capacity 3:  [a b c d e] + f  ->  [a b c d e f]  ->  [d e f]
+    /// ```
+    fn record_trace(
+        &mut self,
+        position: SourcePosition,
+        from: String,
+        input: Option<char>,
+        actions: Vec<String>,
+        consume: bool,
+    ) {
+        let Some(capacity) = self.trace_capacity else {
+            return;
+        };
+        self.trace.push(TokenizerTraceEntry {
+            position,
+            from,
+            input,
+            to: self.machine.current_state().to_string(),
+            actions,
+            consume,
+        });
+        if self.trace.len() >= capacity.saturating_mul(2) {
+            let excess = self.trace.len() - capacity;
+            self.trace.drain(..excess);
+            self.trace_drained = self.trace_drained.saturating_add(excess);
+        }
     }
 
     /// Reset the tokenizer to its initial state.
@@ -603,6 +686,7 @@ impl Tokenizer {
         self.tokens.clear();
         self.diagnostics.clear();
         self.trace.clear();
+        self.trace_drained = 0;
         self.position = SourcePosition::default();
         self.skip_line_feed_after_carriage_return = false;
         self.finished = false;
@@ -649,14 +733,7 @@ impl Tokenizer {
                 .process(EffectfulInput::event(&event))
                 .map_err(TokenizerError::Machine)?;
             self.apply_actions(&step.effects, Some(ch), before, &from)?;
-            self.trace.push(TokenizerTraceEntry {
-                position: before,
-                from,
-                input: Some(ch),
-                to: self.machine.current_state().to_string(),
-                actions: step.effects,
-                consume: step.consume,
-            });
+            self.record_trace(before, from, Some(ch), step.effects, step.consume);
 
             if step.consume {
                 self.advance(ch);

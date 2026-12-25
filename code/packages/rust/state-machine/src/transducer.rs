@@ -153,6 +153,8 @@ pub struct EffectfulStateMachine {
     final_states: HashSet<String>,
     current: String,
     trace: Vec<EffectfulStep>,
+    /// Whether [`Self::process`] keeps a copy of each step in `trace`.
+    record_trace: bool,
 }
 
 impl EffectfulStateMachine {
@@ -211,6 +213,7 @@ impl EffectfulStateMachine {
             initial,
             final_states,
             trace: Vec::new(),
+            record_trace: true,
         })
     }
 
@@ -413,7 +416,21 @@ impl EffectfulStateMachine {
         self.final_states.contains(&self.current)
     }
 
-    /// Execution trace.
+    /// Stop keeping an execution trace, and drop any entries already held.
+    ///
+    /// A machine records every step by default, so its memory grows with the
+    /// number of inputs. A wrapper that feeds it unbounded or hostile input and
+    /// never reads [`Self::trace`] (a lexer, one event per code point) should
+    /// build it with this, or it retains memory per input forever (CWE-770).
+    /// Each step is still *returned* by [`Self::process`]; only the copy kept
+    /// by the machine is skipped.
+    pub fn without_trace(mut self) -> Self {
+        self.record_trace = false;
+        self.trace = Vec::new();
+        self
+    }
+
+    /// Execution trace. Empty on a machine built with [`Self::without_trace`].
     pub fn trace(&self) -> &[EffectfulStep] {
         &self.trace
     }
@@ -458,7 +475,9 @@ impl EffectfulStateMachine {
             consume: transition.consume,
         };
         self.current = transition.target;
-        self.trace.push(step.clone());
+        if self.record_trace {
+            self.trace.push(step.clone());
+        }
         Ok(step)
     }
 

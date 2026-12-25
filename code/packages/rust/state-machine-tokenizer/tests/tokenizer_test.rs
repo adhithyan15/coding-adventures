@@ -2137,7 +2137,8 @@ fn tokenizer_supports_switch_to_with_reconsume() {
             set(&["done"]),
         )
         .unwrap(),
-    );
+    )
+    .with_tracing();
 
     tokenizer.push("x").unwrap();
 

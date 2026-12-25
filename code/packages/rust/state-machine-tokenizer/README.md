@@ -154,6 +154,34 @@ with `Tokenizer::with_normalized_carriage_returns`. That maps CRLF pairs and
 bare carriage returns to a single LF before transition matching while keeping
 raw byte/scalar offsets moving across skipped LF bytes.
 
+## Tracing
+
+Tracing is off by default. `Tokenizer::new` records nothing per code point, in
+this crate or in the wrapped engine, so memory does not grow with the number of
+transitions. Ask for a trace when you build the tokenizer:
+
+```rust,ignore
+let mut tokenizer = Tokenizer::new(machine).with_tracing();
+tokenizer.push("<p>")?;
+for entry in tokenizer.trace() {
+    // entry.from --entry.input--> entry.to, running entry.actions
+}
+```
+
+The trace is a window over the most recent transitions, so it is safe to enable
+on untrusted input (CWE-770):
+
+| Constructor | `trace()` holds |
+|---|---|
+| `new(machine)` | nothing |
+| `.with_tracing()` | the last `DEFAULT_TRACE_CAPACITY` (65,536) entries |
+| `.with_trace_capacity(n)` | the last `n` entries (`0` counts as `1`) |
+
+`discarded_trace_entries()` says how many older entries fell out of the window;
+zero means the trace is complete. Internally up to `2n` entries are held. This
+bounds the trace only: queued tokens and diagnostics still grow with the input
+until you drain or reset them.
+
 ## Development
 
 ```bash

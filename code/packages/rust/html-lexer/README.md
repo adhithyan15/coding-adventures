@@ -478,6 +478,21 @@ let tokens = lex_html_fragment("Tom &amp; Jerry</title>", &context).unwrap();
 assert_eq!(tokens[0], Token::Text("Tom & Jerry".into()));
 ```
 
+## Tracing
+
+`HtmlLexer` does not trace by default. To see which state consumed each code
+point, opt in on the constructed lexer:
+
+```rust
+use coding_adventures_html_lexer::create_html_lexer;
+
+let mut lexer = create_html_lexer().unwrap().with_tracing();
+lexer.push("<p>").unwrap();
+assert_eq!(lexer.trace()[0].from, "data");
+```
+
+The window is bounded; see `state-machine-tokenizer`'s README.
+
 ## Development
 
 ```bash

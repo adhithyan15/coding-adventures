@@ -1935,7 +1935,7 @@ fn default_html_lexer_replaces_null_characters_in_comments() {
 
 #[test]
 fn default_html_lexer_supports_chunked_input_and_unicode_any_matcher() {
-    let mut lexer = create_html_lexer().unwrap();
+    let mut lexer = create_html_lexer().unwrap().with_tracing();
 
     lexer.push("Hello ").unwrap();
     lexer.push("<B>").unwrap();
