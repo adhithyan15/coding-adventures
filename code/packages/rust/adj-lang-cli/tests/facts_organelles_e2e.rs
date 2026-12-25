@@ -56,7 +56,8 @@ fn biology_organelles_recall_binds_function_with_citation() {
     );
     // The answer carries the Wikipedia citation as its proof.
     assert!(
-        out.contains("en.wikipedia.org/wiki/Organelle") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+        out.contains("en.wikipedia.org/wiki/Organelle")
+            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the source citation: {out}"
     );
     // "smartphone" is not a cell organelle — honest abstention, never a

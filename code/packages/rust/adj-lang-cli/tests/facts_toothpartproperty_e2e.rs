@@ -55,7 +55,8 @@ fn tooth_part_property_recalls_forward_with_citation() {
         "dentin is harder than bone: {out}"
     );
     assert!(
-        out.contains("medlineplus.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
+        out.contains("medlineplus.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the MedlinePlus citation: {out}"
     );
 }

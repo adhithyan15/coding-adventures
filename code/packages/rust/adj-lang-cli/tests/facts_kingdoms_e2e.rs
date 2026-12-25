@@ -72,7 +72,8 @@ fn biology_kingdoms_recall_binds_example_with_citation() {
     // The answer carries the Science Notes citation as its proof, at the
     // `consensus` trust tier for a secondary teaching source.
     assert!(
-        out.contains("sciencenotes.org") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+        out.contains("sciencenotes.org")
+            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the source citation: {out}"
     );
     // A virus is not placed in any of these kingdoms — honest abstention, never

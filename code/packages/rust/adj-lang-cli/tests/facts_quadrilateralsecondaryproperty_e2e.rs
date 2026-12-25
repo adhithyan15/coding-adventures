@@ -61,7 +61,8 @@ fn quadrilateral_secondary_property_recalls_both_with_citation() {
         "parallelogram's secondary property is opposite_angles_equal: {out}"
     );
     assert!(
-        out.contains("mathworld.wolfram.com") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
+        out.contains("mathworld.wolfram.com")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the MathWorld citation: {out}"
     );
 }

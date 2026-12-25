@@ -61,7 +61,8 @@ fn physics_newton_laws_recall_binds_name_with_citation() {
     );
     // The answer carries the NASA locator + trust tier as its proof.
     assert!(
-        out.contains("grc.nasa.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
+        out.contains("grc.nasa.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // There is no fourth law of motion — honest abstention, never a fabricated law.

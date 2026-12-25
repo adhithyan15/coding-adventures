@@ -55,7 +55,8 @@ fn mammal_origin_recalls_kangaroo_as_marsupial_with_citation() {
         "kangaroo should recall as marsupial: {out}"
     );
     assert!(
-        out.contains("australian.museum") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
+        out.contains("australian.museum")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the Australian Museum citation: {out}"
     );
 }

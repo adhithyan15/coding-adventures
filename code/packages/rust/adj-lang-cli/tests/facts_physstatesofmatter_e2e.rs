@@ -57,7 +57,8 @@ fn physics_phase_change_recall_binds_name_with_citation_and_abstains() {
     );
     // The answer carries the LibreTexts citation as its proof.
     assert!(
-        out.contains("chem.libretexts.org") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+        out.contains("chem.libretexts.org")
+            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the source citation: {out}"
     );
     // solid_to_plasma is not one of the six phase changes — honest abstention.

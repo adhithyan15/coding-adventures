@@ -71,7 +71,8 @@ fn astronomy_celestial_objects_recall_binds_property_with_citation() {
     // The answer carries the NASA citation as its proof, at the `authoritative`
     // trust tier for a primary U.S. government source.
     assert!(
-        out.contains("starchild.gsfc.nasa.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
+        out.contains("starchild.gsfc.nasa.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // A cloud is not one of the basic celestial-object types — honest

@@ -159,7 +159,8 @@ fn solves_for_mass_from_kinetic_energy_with_the_same_citation() {
         "mass_from_kinetic_energy(9, 3) = 2: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("hyperphysics.gsu.edu"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("hyperphysics.gsu.edu"),
         "carries the same HyperPhysics citation as the forward kinetic_energy formula: {s}"
     );
 }

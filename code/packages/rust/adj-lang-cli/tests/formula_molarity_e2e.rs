@@ -66,7 +66,8 @@ fn imports_molarity_library_and_computes_definition_with_citation() {
     );
     // … AND the LibreTexts citation + trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("chem.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("chem.libretexts.org"),
         "applied definition carries its cited provenance: {s}"
     );
 }
@@ -98,7 +99,8 @@ fn computes_moles_as_molarity_times_volume_with_citation() {
         "moles(3, 2) = 6: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("chem.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("chem.libretexts.org"),
         "moles carries its LibreTexts citation: {s}"
     );
 }
@@ -130,7 +132,8 @@ fn computes_volume_as_moles_over_molarity_with_citation() {
         "volume(6, 3) = 2: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("chem.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("chem.libretexts.org"),
         "volume carries its LibreTexts citation: {s}"
     );
 }

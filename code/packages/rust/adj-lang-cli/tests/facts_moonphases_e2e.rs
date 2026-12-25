@@ -48,7 +48,8 @@ fn astronomy_moon_phases_recall_binds_cycle_position_with_citation() {
     assert!(out.contains("\"Pos\":\"5\""), "full_moon → 5: {out}");
     // The answer carries NASA's citation as its proof, at authoritative trust.
     assert!(
-        out.contains("science.nasa.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
+        out.contains("science.nasa.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NASA source citation: {out}"
     );
     // An eclipse is not a lunar phase — honest abstention, never a fabricated order.

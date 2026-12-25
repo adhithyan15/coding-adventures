@@ -56,7 +56,8 @@ fn landform_extent_recalls_plateau_with_citation() {
         "plateau is described as covering great extent: {out}"
     );
     assert!(
-        out.contains("apps.usgs.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
+        out.contains("apps.usgs.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the USGS citation: {out}"
     );
 }

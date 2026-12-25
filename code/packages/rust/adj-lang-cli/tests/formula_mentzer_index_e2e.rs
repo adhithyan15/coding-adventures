@@ -67,7 +67,8 @@ fn imports_mentzer_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied relation carries its cited provenance: {s}"
     );
 }
@@ -98,7 +99,8 @@ fn computes_mcv_from_index_and_count_with_citation() {
         "mean_corpuscular_volume(20, 4) = 80: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "mean_corpuscular_volume carries its cited provenance: {s}"
     );
 }
@@ -130,7 +132,8 @@ fn computes_count_from_mcv_and_index_with_citation() {
         "red_cell_count(80, 20) = 4: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "red_cell_count carries its cited provenance: {s}"
     );
 }

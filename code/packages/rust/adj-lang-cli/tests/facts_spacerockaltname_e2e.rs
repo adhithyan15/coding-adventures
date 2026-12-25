@@ -55,7 +55,8 @@ fn space_rock_alt_name_recalls_meteor_with_citation() {
         "meteor should recall its cited alternate name: {out}"
     );
     assert!(
-        out.contains("science.nasa.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
+        out.contains("science.nasa.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NASA citation: {out}"
     );
 }

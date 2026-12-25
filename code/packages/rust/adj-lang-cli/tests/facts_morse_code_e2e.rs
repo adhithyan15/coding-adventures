@@ -55,7 +55,8 @@ fn language_morse_code_recall_binds_pattern_forward_and_reverse() {
     assert!(out.contains("\"L\":\"t\""), "pattern dash → t: {out}");
     // The answer carries the ITU / Wikipedia citation as its proof, at consensus trust.
     assert!(
-        out.contains("en.wikipedia.org/wiki/Morse_code") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+        out.contains("en.wikipedia.org/wiki/Morse_code")
+            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the Morse-code citation: {out}"
     );
     // `5` is a digit (Morse numerals are a separate set), not one of the 26 letter

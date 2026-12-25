@@ -141,7 +141,8 @@ fn time_unit_composition_recalls_with_citation() {
     );
     assert_eq!(
         out.matches("\"trust\":\"").count(),
-        out.matches("\"annotations\":{\"trust\":\"authoritative\"}").count(),
+        out.matches("\"annotations\":{\"trust\":\"authoritative\"}")
+            .count(),
         "every trust tier THIS QUERY emits is the shipped one: {out}"
     );
 

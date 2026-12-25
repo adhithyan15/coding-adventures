@@ -72,7 +72,8 @@ fn imports_homa_ir_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied formula carries its cited provenance: {s}"
     );
 }
@@ -103,7 +104,8 @@ fn computes_fasting_insulin_from_homa_ir_with_citation() {
         "fasting_insulin(2, 5) = 9: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "fasting_insulin carries its cited provenance: {s}"
     );
 }
@@ -135,7 +137,8 @@ fn computes_fasting_glucose_from_homa_ir_with_citation() {
         "fasting_glucose(2, 9) = 5: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "fasting_glucose carries its cited provenance: {s}"
     );
 }

@@ -48,7 +48,8 @@ fn geometry_shapes_recall_binds_side_count_with_citation() {
     assert!(out.contains("\"Sides\":\"3\""), "triangle → 3: {out}");
     // The answer carries the MathWorld citation as its proof.
     assert!(
-        out.contains("mathworld.wolfram.com") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
+        out.contains("mathworld.wolfram.com")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // A circle is not a polygon — honest abstention, never a fabricated count.

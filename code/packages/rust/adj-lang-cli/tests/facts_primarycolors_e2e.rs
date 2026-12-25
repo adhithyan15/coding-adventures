@@ -56,7 +56,8 @@ fn art_primary_colors_recall_binds_membership_with_citation() {
     );
     // The answer carries the Tate locator + trust tier as its proof.
     assert!(
-        out.contains("tate.org.uk") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
+        out.contains("tate.org.uk")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // Green is a SECONDARY color — honest abstention, never a fabricated "yes".

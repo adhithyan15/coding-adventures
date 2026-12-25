@@ -59,7 +59,8 @@ fn physics_light_colors_recall_binds_combined_color_with_citation() {
     );
     // The answer carries the HyperPhysics locator + trust tier as its proof.
     assert!(
-        out.contains("hyperphysics.gsu.edu") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
+        out.contains("hyperphysics.gsu.edu")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // Yellow is a SECONDARY color of light — honest abstention, never a fabricated answer.

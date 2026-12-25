@@ -55,7 +55,8 @@ fn vitamin_deficiency_symptom_recalls_vitamin_d_bone_symptom_with_citation() {
         "vitamin_d deficiency should recall the cited bone symptom: {out}"
     );
     assert!(
-        out.contains("ods.od.nih.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
+        out.contains("ods.od.nih.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NIH ODS citation: {out}"
     );
 }

@@ -68,7 +68,8 @@ fn imports_pf_ratio_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied relation carries its cited provenance: {s}"
     );
 }
@@ -99,7 +100,8 @@ fn computes_pao2_from_ratio_and_fio2_with_citation() {
         "arterial_oxygen_partial_pressure(400, 0.5) = 200: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "arterial_oxygen_partial_pressure carries its cited provenance: {s}"
     );
 }
@@ -131,7 +133,8 @@ fn computes_fio2_from_pao2_and_ratio_with_citation() {
         "fraction_of_inspired_oxygen(200, 400) = 0.5: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "fraction_of_inspired_oxygen carries its cited provenance: {s}"
     );
 }

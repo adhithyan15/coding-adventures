@@ -52,7 +52,8 @@ fn chemistry_elements_recall_binds_atomic_number_with_citation() {
     assert!(out.contains("\"E\":\"carbon\""), "6 → carbon (reverse recall): {out}");
     // The answer carries the PubChem citation as its proof.
     assert!(
-        out.contains("pubchem.ncbi.nlm.nih.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
+        out.contains("pubchem.ncbi.nlm.nih.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // "kryptonite" is not a chemical element — honest abstention, never a

@@ -69,7 +69,8 @@ fn imports_stroke_volume_library_and_computes_stroke_volume_with_citation() {
     // … AND the StatPearls/NCBI Bookshelf citation and trust tier, so the answer is
     // auditable.
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied relation carries its cited provenance: {s}"
     );
 }
@@ -101,7 +102,8 @@ fn computes_end_diastolic_volume_from_stroke_volume_and_end_systolic_with_citati
         "end_diastolic_volume(70, 50) = 120: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "end_diastolic_volume carries its StatPearls citation: {s}"
     );
 }
@@ -133,7 +135,8 @@ fn computes_end_systolic_volume_from_end_diastolic_and_stroke_volume_with_citati
         "end_systolic_volume(120, 70) = 50: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "end_systolic_volume carries its StatPearls citation: {s}"
     );
 }

@@ -48,7 +48,8 @@ fn biology_animal_classes_recall_binds_class_with_citation() {
     assert!(out.contains("\"Class\":\"reptile\""), "snake → reptile: {out}");
     // The answer carries the Australian Museum citation (locator + trust) as its proof.
     assert!(
-        out.contains("australian.museum") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
+        out.contains("australian.museum")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // A rock is not an animal — honest abstention, never a fabricated class.

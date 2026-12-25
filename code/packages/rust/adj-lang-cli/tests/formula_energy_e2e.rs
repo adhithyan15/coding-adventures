@@ -98,7 +98,8 @@ fn computes_kinetic_energy_as_half_mass_velocity_squared_with_citation() {
         "kinetic_energy(2, 3) = 9: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("hyperphysics.gsu.edu/hbase/ke.html"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("hyperphysics.gsu.edu/hbase/ke.html"),
         "kinetic energy carries its HyperPhysics citation: {s}"
     );
 }

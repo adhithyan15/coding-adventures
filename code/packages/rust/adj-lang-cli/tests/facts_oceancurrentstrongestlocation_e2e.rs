@@ -68,7 +68,8 @@ fn ocean_current_strongest_location_recalls_forward_with_citation() {
         "tidal currents are strongest near the shore and in bays and estuaries: {out}"
     );
     assert!(
-        out.contains("oceanservice.noaa.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
+        out.contains("oceanservice.noaa.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NOAA citation: {out}"
     );
 }

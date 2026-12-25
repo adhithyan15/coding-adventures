@@ -72,7 +72,8 @@ fn imports_combined_gas_law_library_and_computes_final_pressure_with_citation() 
     );
     // … AND the LibreTexts citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("chem.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("chem.libretexts.org"),
         "applied relation carries its cited provenance: {s}"
     );
 }
@@ -106,7 +107,8 @@ fn computes_final_volume_with_citation() {
         "final_volume(2,3,6,4,12) = 3: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("chem.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("chem.libretexts.org"),
         "final_volume carries its LibreTexts citation: {s}"
     );
 }
@@ -141,7 +143,8 @@ fn computes_final_temperature_with_citation() {
         "final_temperature(4,3,2,3,6) = 12: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("chem.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("chem.libretexts.org"),
         "final_temperature carries its LibreTexts citation: {s}"
     );
 }
@@ -175,7 +178,8 @@ fn computes_initial_pressure_with_citation() {
         "initial_pressure(4,3,6,12,3) = 2: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("chem.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("chem.libretexts.org"),
         "initial_pressure carries its LibreTexts citation: {s}"
     );
 }
@@ -209,7 +213,8 @@ fn computes_initial_volume_with_citation() {
         "initial_volume(4,3,6,12,2) = 3: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("chem.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("chem.libretexts.org"),
         "initial_volume carries its LibreTexts citation: {s}"
     );
 }
@@ -244,7 +249,8 @@ fn computes_initial_temperature_with_citation() {
         "initial_temperature(2,3,4,3,12) = 6: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("chem.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("chem.libretexts.org"),
         "initial_temperature carries its LibreTexts citation: {s}"
     );
 }

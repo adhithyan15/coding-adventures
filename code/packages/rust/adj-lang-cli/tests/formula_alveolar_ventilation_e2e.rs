@@ -70,7 +70,8 @@ fn imports_alveolar_ventilation_library_and_computes_it_with_citation() {
     );
     // … AND the StatPearls/NCBI Bookshelf citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied equation carries its cited provenance: {s}"
     );
 }
@@ -102,7 +103,8 @@ fn computes_respiratory_rate_from_va_vt_vd_with_citation() {
         "respiratory_rate(4200, 500, 150) = 12: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "respiratory_rate carries its StatPearls citation: {s}"
     );
 }
@@ -134,7 +136,8 @@ fn computes_tidal_volume_from_va_rr_vd_with_citation() {
         "tidal_volume(4200, 12, 150) = 500: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "tidal_volume carries its StatPearls citation: {s}"
     );
 }
@@ -167,7 +170,8 @@ fn computes_dead_space_from_vt_va_rr_with_citation() {
         "dead_space(500, 4200, 12) = 150: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "dead_space carries its StatPearls citation: {s}"
     );
 }

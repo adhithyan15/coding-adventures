@@ -56,7 +56,8 @@ fn precipitation_freeze_threshold_recalls_freezing_rain_with_citation() {
         "freezing_rain should recall 32: {out}"
     );
     assert!(
-        out.contains("weather.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
+        out.contains("weather.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NWS citation: {out}"
     );
 }

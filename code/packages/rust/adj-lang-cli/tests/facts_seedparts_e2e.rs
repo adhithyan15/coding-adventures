@@ -77,7 +77,8 @@ fn biology_seed_parts_recall_binds_role_with_citation() {
     // `authoritative` trust tier for a primary U.S. government seed-biology
     // publication.
     assert!(
-        out.contains("fs.usda.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
+        out.contains("fs.usda.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // The petal is a flower part, not a part of the seed — honest abstention,

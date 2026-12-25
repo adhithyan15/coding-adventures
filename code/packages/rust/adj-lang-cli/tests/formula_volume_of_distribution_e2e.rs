@@ -69,7 +69,8 @@ fn imports_volume_of_distribution_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied relation carries its cited provenance: {s}"
     );
 }
@@ -100,7 +101,8 @@ fn computes_amount_from_vd_and_concentration_with_citation() {
         "amount_of_drug_in_body(40, 5) = 200: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "amount_of_drug_in_body carries its cited provenance: {s}"
     );
 }
@@ -132,7 +134,8 @@ fn computes_concentration_from_amount_and_vd_with_citation() {
         "plasma_concentration(200, 40) = 5: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "plasma_concentration carries its cited provenance: {s}"
     );
 }

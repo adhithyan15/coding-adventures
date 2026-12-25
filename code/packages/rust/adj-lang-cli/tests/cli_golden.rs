@@ -29,7 +29,10 @@ fn single_hypothesis_emits_cited_proof_dag() {
     assert!(s.contains("\"kind\":\"contribution\""), "{s}");
     assert!(s.contains("\"evidence\":\"symptom(pressure)\""), "{s}");
     assert!(s.contains("\"source\":\"Panju 1998\""), "{s}");
-    assert!(s.contains("\"annotations\":{\"trust\":\"authoritative\"}"), "{s}");
+    assert!(
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
+        "{s}"
+    );
     // posterior ≈ 0.2174
     assert!(
         s.contains("\"posterior\":0.217"),

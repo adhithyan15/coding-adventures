@@ -72,7 +72,8 @@ fn biology_tissue_types_recall_binds_example_with_citation() {
     // The answer carries the NCI SEER Training Modules citation as its proof, at
     // the `authoritative` trust tier for a primary U.S. government source.
     assert!(
-        out.contains("training.seer.cancer.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
+        out.contains("training.seer.cancer.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // The epidermis is a structure, not one of the four basic tissue types —

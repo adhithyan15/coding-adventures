@@ -59,7 +59,8 @@ fn music_solfege_recall_binds_degree_forward_and_reverse() {
     assert!(out.contains("\"S\":\"mi\""), "degree 3 → mi: {out}");
     // The answer carries the Wikipedia Solfège citation as its proof, at consensus trust.
     assert!(
-        out.contains("wikipedia.org/wiki/Solf") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+        out.contains("wikipedia.org/wiki/Solf")
+            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the encyclopedia citation: {out}"
     );
     // `di` is a chromatic (raised-do) syllable, not one of the 7 diatonic rows —

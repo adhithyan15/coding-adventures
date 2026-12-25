@@ -50,7 +50,8 @@ fn synonym_recall_binds_the_synonym_directly() {
         "a synonym of happy is cheerful: {out}"
     );
     assert!(
-        out.contains("en.wiktionary.org") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+        out.contains("en.wiktionary.org")
+            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the Wiktionary citation: {out}"
     );
 }

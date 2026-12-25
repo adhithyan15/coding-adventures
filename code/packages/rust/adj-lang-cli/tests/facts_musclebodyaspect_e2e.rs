@@ -56,7 +56,8 @@ fn muscle_body_aspect_recalls_forward_with_citation() {
         "the sartorius is on the anterior aspect: {out}"
     );
     assert!(
-        out.contains("en.wikipedia.org") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+        out.contains("en.wikipedia.org")
+            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the Wikipedia citation: {out}"
     );
 }

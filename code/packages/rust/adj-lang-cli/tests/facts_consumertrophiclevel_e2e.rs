@@ -61,7 +61,8 @@ fn consumer_trophic_level_recall_binds_what_each_level_eats() {
         "a tertiary consumer eats other carnivores: {out}"
     );
     assert!(
-        out.contains("nationalgeographic.org") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+        out.contains("nationalgeographic.org")
+            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the National Geographic Education citation at consensus trust: {out}"
     );
 }

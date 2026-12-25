@@ -52,7 +52,8 @@ fn geography_continents_recall_binds_rank_forward_and_reverse() {
     );
     // The answer carries the National Geographic citation as its proof.
     assert!(
-        out.contains("education.nationalgeographic.org") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+        out.contains("education.nationalgeographic.org")
+            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the National Geographic citation: {out}"
     );
     // Greenland is the world's largest island, not a continent — honest abstention.

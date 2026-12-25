@@ -83,7 +83,8 @@ fn voting_requirement_exception_recalls_the_carve_out_a_summary_would_drop() {
         "carries the carve-out sentence verbatim: {out}"
     );
     assert!(
-        out.contains("usa.gov/who-can-vote") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
+        out.contains("usa.gov/who-can-vote")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the USA.gov citation: {out}"
     );
 }

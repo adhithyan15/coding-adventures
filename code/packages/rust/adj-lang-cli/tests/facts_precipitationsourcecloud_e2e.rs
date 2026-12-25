@@ -56,7 +56,8 @@ fn precipitation_source_cloud_recalls_hail_cloud_with_citation() {
         "hail should recall cumulonimbus: {out}"
     );
     assert!(
-        out.contains("weather.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
+        out.contains("weather.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NWS citation: {out}"
     );
 }

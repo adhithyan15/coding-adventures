@@ -70,7 +70,8 @@ fn imports_urine_anion_gap_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied formula carries its cited provenance: {s}"
     );
 }
@@ -102,7 +103,8 @@ fn computes_urine_sodium_from_gap_with_citation() {
         "urine_sodium(10, 30, 60) = 40: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "urine_sodium carries its cited provenance: {s}"
     );
 }
@@ -134,7 +136,8 @@ fn computes_urine_potassium_from_gap_with_citation() {
         "urine_potassium(10, 40, 60) = 30: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "urine_potassium carries its cited provenance: {s}"
     );
 }
@@ -167,7 +170,8 @@ fn computes_urine_chloride_from_gap_with_citation() {
         "urine_chloride(40, 30, 10) = 60: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "urine_chloride carries its cited provenance: {s}"
     );
 }

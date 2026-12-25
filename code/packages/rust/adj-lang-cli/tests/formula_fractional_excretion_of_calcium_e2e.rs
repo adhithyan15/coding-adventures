@@ -73,7 +73,8 @@ fn imports_feca_library_and_computes_it_with_citation() {
         "FeCa(1, 1, 8, 8) = 0.015625: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied formula carries its cited provenance: {s}"
     );
 }
@@ -106,7 +107,8 @@ fn computes_serum_calcium_from_feca_with_citation() {
         "serum_calcium(0.015625, 1, 1, 8) = 8: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "serum_calcium carries its cited provenance: {s}"
     );
 }
@@ -139,7 +141,8 @@ fn computes_urinary_calcium_from_feca_with_citation() {
         "urinary_calcium(0.015625, 1, 8, 8) = 1: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "urinary_calcium carries its cited provenance: {s}"
     );
 }

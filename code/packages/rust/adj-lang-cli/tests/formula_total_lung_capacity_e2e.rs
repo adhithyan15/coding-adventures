@@ -68,7 +68,8 @@ fn imports_tlc_library_and_computes_total_lung_capacity_with_citation() {
     );
     // … AND the StatPearls/NCBI Bookshelf citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied relation carries its cited provenance: {s}"
     );
 }
@@ -100,7 +101,8 @@ fn computes_vital_capacity_from_tlc_and_rv_with_citation() {
         "vital_capacity(6, 2) = 4: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "vital_capacity carries its StatPearls citation: {s}"
     );
 }
@@ -132,7 +134,8 @@ fn computes_residual_volume_from_tlc_and_vc_with_citation() {
         "residual_volume(6, 4) = 2: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "residual_volume carries its StatPearls citation: {s}"
     );
 }

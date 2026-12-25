@@ -73,7 +73,8 @@ fn physics_sound_properties_recall_binds_physical_with_citation() {
     );
     // The answer carries the LibreTexts locator + trust tier as its proof.
     assert!(
-        out.contains("phys.libretexts.org") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+        out.contains("phys.libretexts.org")
+            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the source citation: {out}"
     );
     // `rhythm` is never mapped by the source — honest abstention.

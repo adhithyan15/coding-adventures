@@ -70,7 +70,8 @@ fn geometry_angle_types_recall_binds_condition_with_citation() {
     // The answer carries the Mathematics LibreTexts citation as its proof, at
     // the `consensus` trust tier for an open educational teaching text.
     assert!(
-        out.contains("math.libretexts.org") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+        out.contains("math.libretexts.org")
+            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the source citation: {out}"
     );
     // A circle is not one of the five angle types — honest abstention, never a

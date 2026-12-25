@@ -147,7 +147,10 @@ fn a_row_can_override_trust_without_affecting_its_siblings() {
     write(&dir, "case.adj", &src);
     let (ok, out, _e) = run(&dir.join("case.adj"));
     assert!(ok);
-    assert!(out.contains("\"annotations\":{\"trust\":\"consensus\"}"), "row override missing: {out}");
+    assert!(
+        out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+        "row override missing: {out}"
+    );
     assert!(
         out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "sibling row must keep the inherited tier: {out}"
@@ -181,5 +184,8 @@ table bands {
         out.contains("One sentence defending the whole table."),
         "a row with no block must inherit the envelope: {out}"
     );
-    assert!(out.contains("\"annotations\":{\"trust\":\"consensus\"}"), "tier inherited: {out}");
+    assert!(
+        out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+        "tier inherited: {out}"
+    );
 }

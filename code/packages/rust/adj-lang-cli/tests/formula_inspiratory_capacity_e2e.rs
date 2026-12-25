@@ -70,7 +70,8 @@ fn imports_ic_library_and_computes_total_lung_capacity_with_citation() {
     );
     // … AND the StatPearls/NCBI Bookshelf citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied relation carries its cited provenance: {s}"
     );
 }
@@ -102,7 +103,8 @@ fn computes_inspiratory_capacity_from_tlc_and_frc_with_citation() {
         "inspiratory_capacity(6, 2) = 4: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "inspiratory_capacity carries its StatPearls citation: {s}"
     );
 }
@@ -134,7 +136,8 @@ fn computes_functional_residual_capacity_from_tlc_and_ic_with_citation() {
         "functional_residual_capacity(6, 4) = 2: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "functional_residual_capacity carries its StatPearls citation: {s}"
     );
 }

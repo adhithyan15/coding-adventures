@@ -68,7 +68,8 @@ fn imports_aa_gradient_library_and_computes_gradient_with_citation() {
     );
     // … AND the StatPearls/NCBI Bookshelf citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied relation carries its cited provenance: {s}"
     );
 }
@@ -100,7 +101,8 @@ fn computes_alveolar_po2_from_gradient_and_arterial_po2_with_citation() {
         "alveolar_partial_pressure_o2(10, 90) = 100: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "alveolar_partial_pressure_o2 carries its StatPearls citation: {s}"
     );
 }
@@ -132,7 +134,8 @@ fn computes_arterial_po2_from_alveolar_po2_and_gradient_with_citation() {
         "arterial_partial_pressure_o2(100, 10) = 90: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "arterial_partial_pressure_o2 carries its StatPearls citation: {s}"
     );
 }

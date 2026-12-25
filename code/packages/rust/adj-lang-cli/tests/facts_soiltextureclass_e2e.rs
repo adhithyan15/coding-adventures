@@ -51,7 +51,8 @@ fn soil_texture_class_recall_binds_the_description_directly() {
         "clay means less_than_two_thousandths_of_a_millimeter_in_diameter: {out}"
     );
     assert!(
-        out.contains("en.wikipedia.org") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+        out.contains("en.wikipedia.org")
+            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the Wikipedia citation: {out}"
     );
 }

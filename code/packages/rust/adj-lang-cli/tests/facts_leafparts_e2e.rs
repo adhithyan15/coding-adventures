@@ -75,7 +75,8 @@ fn biology_leaf_parts_recall_binds_role_with_citation() {
     // The answer carries the CSU Extension citation as its proof, at the
     // `authoritative` trust tier for a .edu-primary botany/extension source.
     assert!(
-        out.contains("cmg.extension.colostate.edu") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
+        out.contains("cmg.extension.colostate.edu")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // The root is a plant part, not a part of the leaf — honest abstention,

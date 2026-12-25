@@ -52,7 +52,8 @@ fn coins_recall_binds_cent_value_with_citation() {
     assert!(out.contains("\"Coin\":\"nickel\""), "5 cents → nickel: {out}");
     // The answer carries the U.S. Mint citation as its proof.
     assert!(
-        out.contains("kids.usmint.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
+        out.contains("kids.usmint.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the U.S. Mint citation: {out}"
     );
     // A doubloon is not a US coin — honest abstention, never a fabricated value.

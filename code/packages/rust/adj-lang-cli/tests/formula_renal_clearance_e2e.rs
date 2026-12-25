@@ -69,7 +69,8 @@ fn imports_renal_clearance_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied relation carries its cited provenance: {s}"
     );
 }
@@ -101,7 +102,8 @@ fn computes_urine_concentration_from_clearance_with_citation() {
         "urine_concentration(60, 2, 3) = 90: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "urine_concentration carries its cited provenance: {s}"
     );
 }
@@ -134,7 +136,8 @@ fn computes_plasma_concentration_from_clearance_with_citation() {
         "plasma_concentration(90, 2, 60) = 3: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "plasma_concentration carries its cited provenance: {s}"
     );
 }

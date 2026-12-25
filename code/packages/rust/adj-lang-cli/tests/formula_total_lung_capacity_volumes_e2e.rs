@@ -72,7 +72,8 @@ fn imports_tlc_volumes_library_and_computes_total_with_citation() {
     );
     // … AND the StatPearls/NCBI Bookshelf citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied relation carries its cited provenance: {s}"
     );
 }
@@ -105,7 +106,8 @@ fn computes_residual_volume_from_total_and_others_with_citation() {
         "residual_volume(14, 3, 4, 5) = 2: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "residual_volume carries its StatPearls citation: {s}"
     );
 }
@@ -138,7 +140,8 @@ fn computes_expiratory_reserve_volume_from_total_and_others_with_citation() {
         "expiratory_reserve_volume(14, 2, 4, 5) = 3: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "expiratory_reserve_volume carries its StatPearls citation: {s}"
     );
 }
@@ -171,7 +174,8 @@ fn computes_inspiratory_reserve_volume_from_total_and_others_with_citation() {
         "inspiratory_reserve_volume(14, 2, 3, 5) = 4: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "inspiratory_reserve_volume carries its StatPearls citation: {s}"
     );
 }
@@ -204,7 +208,8 @@ fn computes_tidal_volume_from_total_and_others_with_citation() {
         "tidal_volume(14, 2, 3, 4) = 5: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "tidal_volume carries its StatPearls citation: {s}"
     );
 }

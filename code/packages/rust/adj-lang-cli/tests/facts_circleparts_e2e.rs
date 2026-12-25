@@ -76,7 +76,8 @@ fn geometry_circle_parts_recall_binds_description_with_citation() {
     // The answer carries the MathWorld citation as its proof, at the
     // `authoritative` trust tier for a primary mathematics reference.
     assert!(
-        out.contains("mathworld.wolfram.com") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
+        out.contains("mathworld.wolfram.com")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // A vertex is a corner of a polygon, not a part of a circle — honest

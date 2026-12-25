@@ -68,7 +68,8 @@ fn imports_cardiac_output_library_and_computes_definition_with_citation() {
     );
     // … AND the OpenStax/LibreTexts citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("med.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("med.libretexts.org"),
         "applied definition carries its cited provenance: {s}"
     );
 }
@@ -100,7 +101,8 @@ fn computes_heart_rate_as_cardiac_output_over_stroke_volume_with_citation() {
         "heart_rate(5250, 70) = 75: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("med.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("med.libretexts.org"),
         "heart_rate carries its LibreTexts citation: {s}"
     );
 }
@@ -132,7 +134,8 @@ fn computes_stroke_volume_as_cardiac_output_over_heart_rate_with_citation() {
         "stroke_volume(5250, 75) = 70: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("med.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("med.libretexts.org"),
         "stroke_volume carries its LibreTexts citation: {s}"
     );
 }

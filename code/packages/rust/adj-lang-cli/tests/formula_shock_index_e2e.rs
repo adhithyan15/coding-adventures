@@ -67,7 +67,8 @@ fn imports_shock_index_library_and_computes_it_with_citation() {
     );
     // … AND the review-article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied relation carries its cited provenance: {s}"
     );
 }
@@ -98,7 +99,8 @@ fn computes_heart_rate_from_shock_index_and_sbp_with_citation() {
         "heart_rate(2, 70) = 140: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "heart_rate carries its cited provenance: {s}"
     );
 }
@@ -130,7 +132,8 @@ fn computes_sbp_from_heart_rate_and_shock_index_with_citation() {
         "systolic_blood_pressure(140, 2) = 70: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "systolic_blood_pressure carries its cited provenance: {s}"
     );
 }

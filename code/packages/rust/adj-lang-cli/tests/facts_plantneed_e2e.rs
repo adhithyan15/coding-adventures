@@ -50,7 +50,8 @@ fn plant_need_recall_binds_the_role_directly() {
         "sunlight's role is to excite chlorophyll electrons: {out}"
     );
     assert!(
-        out.contains("askdruniverse.wsu.edu") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+        out.contains("askdruniverse.wsu.edu")
+            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the Ask Dr. Universe citation: {out}"
     );
 }

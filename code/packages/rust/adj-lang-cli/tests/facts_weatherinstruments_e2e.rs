@@ -54,7 +54,8 @@ fn weather_instrument_recall_binds_the_quantity_directly() {
         "a barometer measures atmospheric pressure: {out}"
     );
     assert!(
-        out.contains("oceanservice.noaa.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
+        out.contains("oceanservice.noaa.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NOAA citation: {out}"
     );
 }

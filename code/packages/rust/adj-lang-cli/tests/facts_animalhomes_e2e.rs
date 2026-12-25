@@ -50,7 +50,8 @@ fn biology_animal_homes_recall_binds_home_with_citation() {
     // The answer carries the Wikipedia citation as its proof, at the honest
     // `consensus` trust tier for a collaboratively edited encyclopedia.
     assert!(
-        out.contains("en.wikipedia.org") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+        out.contains("en.wikipedia.org")
+            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the source citation: {out}"
     );
     // A rock is not an animal — honest abstention, never a fabricated home.

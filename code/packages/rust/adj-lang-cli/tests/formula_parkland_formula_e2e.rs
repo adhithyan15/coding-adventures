@@ -69,7 +69,8 @@ fn imports_parkland_library_and_computes_fluid_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied formula carries its cited provenance: {s}"
     );
 }
@@ -100,7 +101,8 @@ fn computes_weight_from_parkland_fluid_with_citation() {
         "weight(9600, 30) = 80: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "weight carries its cited provenance: {s}"
     );
 }
@@ -132,7 +134,8 @@ fn computes_tbsa_from_parkland_fluid_with_citation() {
         "tbsa(9600, 80) = 30: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "tbsa carries its cited provenance: {s}"
     );
 }

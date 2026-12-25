@@ -69,7 +69,8 @@ fn imports_ff_library_and_computes_filtration_fraction_with_citation() {
     );
     // … AND the StatPearls/NCBI Bookshelf citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied relation carries its cited provenance: {s}"
     );
 }
@@ -101,7 +102,8 @@ fn computes_gfr_from_ff_and_rpf_with_citation() {
         "glomerular_filtration_rate(0.2, 600) = 120: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "glomerular_filtration_rate carries its StatPearls citation: {s}"
     );
 }
@@ -133,7 +135,8 @@ fn computes_rpf_from_gfr_and_ff_with_citation() {
         "renal_plasma_flow(120, 0.2) = 600: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "renal_plasma_flow carries its StatPearls citation: {s}"
     );
 }

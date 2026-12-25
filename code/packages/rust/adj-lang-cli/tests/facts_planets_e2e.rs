@@ -48,7 +48,8 @@ fn astronomy_planets_recall_binds_order_forward_and_reverse() {
     assert!(out.contains("\"Planet\":\"mercury\""), "order 1 → mercury: {out}");
     // The answer carries the NASA citation as its proof.
     assert!(
-        out.contains("science.nasa.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
+        out.contains("science.nasa.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the NASA citation: {out}"
     );
     // Pluto (a dwarf planet) is not a row — honest abstention, no fabricated order.

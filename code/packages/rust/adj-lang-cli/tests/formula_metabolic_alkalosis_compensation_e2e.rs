@@ -74,7 +74,8 @@ fn imports_metabolic_alkalosis_compensation_library_and_computes_it_with_citatio
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied formula carries its cited provenance: {s}"
     );
 }
@@ -104,7 +105,8 @@ fn computes_serum_bicarbonate_from_expected_paco2_with_citation() {
         "serum_bicarbonate(52) = 44: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "serum_bicarbonate carries its cited provenance: {s}"
     );
 }

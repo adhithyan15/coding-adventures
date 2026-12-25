@@ -73,7 +73,8 @@ fn imports_fena_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied formula carries its cited provenance: {s}"
     );
 }
@@ -106,7 +107,8 @@ fn computes_urinary_sodium_from_fena_with_citation() {
         "urinary_sodium(0.8, 4, 125, 80) = 20: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "urinary_sodium carries its cited provenance: {s}"
     );
 }
@@ -139,7 +141,8 @@ fn computes_serum_creatinine_from_fena_with_citation() {
         "serum_creatinine(0.8, 20, 125, 80) = 4: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "serum_creatinine carries its cited provenance: {s}"
     );
 }
@@ -172,7 +175,8 @@ fn computes_serum_sodium_from_fena_with_citation() {
         "serum_sodium(0.8, 20, 4, 80) = 125: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "serum_sodium carries its cited provenance: {s}"
     );
 }
@@ -206,7 +210,8 @@ fn computes_urinary_creatinine_from_fena_with_citation() {
         "urinary_creatinine(0.8, 20, 4, 125) = 80: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "urinary_creatinine carries its cited provenance: {s}"
     );
 }

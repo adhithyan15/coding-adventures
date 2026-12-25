@@ -68,7 +68,8 @@ fn imports_pulse_pressure_library_and_computes_definition_with_citation() {
     );
     // … AND the OpenStax/LibreTexts citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("med.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("med.libretexts.org"),
         "applied definition carries its cited provenance: {s}"
     );
 }
@@ -100,7 +101,8 @@ fn computes_systolic_as_pulse_pressure_plus_diastolic_with_citation() {
         "systolic_pressure(40, 80) = 120: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("med.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("med.libretexts.org"),
         "systolic_pressure carries its LibreTexts citation: {s}"
     );
 }
@@ -132,7 +134,8 @@ fn computes_diastolic_as_systolic_minus_pulse_pressure_with_citation() {
         "diastolic_pressure(120, 40) = 80: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("med.libretexts.org"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("med.libretexts.org"),
         "diastolic_pressure carries its LibreTexts citation: {s}"
     );
 }

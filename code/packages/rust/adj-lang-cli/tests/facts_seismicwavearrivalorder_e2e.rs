@@ -52,7 +52,8 @@ fn seismic_wave_arrival_order_recall_binds_the_description_directly() {
         "p_wave means are_the_first_waves_to_arrive_after_an_earthquake: {out}"
     );
     assert!(
-        out.contains("news.caloes.ca.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
+        out.contains("news.caloes.ca.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the Cal OES citation: {out}"
     );
 }

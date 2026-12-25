@@ -71,7 +71,8 @@ fn biology_plant_tropisms_recall_binds_stimulus_with_citation() {
     // The answer carries the Wikipedia "Tropism" citation as its proof, at the
     // `consensus` trust tier for a teaching-quality encyclopedia summary.
     assert!(
-        out.contains("en.wikipedia.org/wiki/Tropism") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+        out.contains("en.wikipedia.org/wiki/Tropism")
+            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the source citation: {out}"
     );
     // `sound` is not one of these tropisms — honest abstention, never a

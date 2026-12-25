@@ -56,7 +56,8 @@ fn optic_focal_point_location_recalls_convex_lens_with_citation() {
         "convex lens should recall its cited focal-point location: {out}"
     );
     assert!(
-        out.contains("phys.libretexts.org") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+        out.contains("phys.libretexts.org")
+            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the OpenStax/LibreTexts citation: {out}"
     );
 }

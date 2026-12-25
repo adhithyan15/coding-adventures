@@ -76,7 +76,8 @@ fn physics_wave_types_recall_binds_family_with_citation() {
     // electromagnetic band at all. Kept because the tier still matters; the
     // per-row pins below are what bind a row to the sentence that names it.
     assert!(
-        out.contains("science.nasa.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
+        out.contains("science.nasa.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries a citation on the cited page, at the authoritative tier: {out}"
     );
     // A seismic wave is never sorted into a family by the source — honest abstention.

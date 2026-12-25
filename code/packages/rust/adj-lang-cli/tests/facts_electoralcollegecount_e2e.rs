@@ -92,7 +92,8 @@ fn electoral_college_count_binds_the_winning_threshold_with_its_sentence() {
         "carries the threshold sentence: {out}"
     );
     assert!(
-        out.contains("usa.gov/electoral-college") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
+        out.contains("usa.gov/electoral-college")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the USA.gov citation: {out}"
     );
 }

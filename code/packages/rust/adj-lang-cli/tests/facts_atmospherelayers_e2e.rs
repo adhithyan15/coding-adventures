@@ -84,7 +84,8 @@ fn earth_science_atmosphere_layer_recall_binds_feature_with_citation() {
     // The answer carries the NASA (science.nasa.gov) citation as its proof, at
     // the authoritative trust tier of a primary U.S. government source.
     assert!(
-        out.contains("science.nasa.gov") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
+        out.contains("science.nasa.gov")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the source citation: {out}"
     );
     // The `mantle` is a layer of the solid Earth, not the atmosphere — it is not

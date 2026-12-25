@@ -91,7 +91,8 @@ fn other_vowel_team_sound_recall_binds_the_sound_with_citation() {
         "au makes the aw_sound: {out}"
     );
     assert!(
-        out.contains("ufli.education.ufl.edu") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
+        out.contains("ufli.education.ufl.edu")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the UFLI citation at authoritative trust: {out}"
     );
 }

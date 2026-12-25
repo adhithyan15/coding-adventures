@@ -135,7 +135,8 @@ fn metrology_time_units_recall_binds_seconds_with_citation() {
     );
     assert_eq!(
         out.matches("\"trust\":\"").count(),
-        out.matches("\"annotations\":{\"trust\":\"authoritative\"}").count(),
+        out.matches("\"annotations\":{\"trust\":\"authoritative\"}")
+            .count(),
         "every trust tier THIS QUERY emits is the shipped one: {out}"
     );
 

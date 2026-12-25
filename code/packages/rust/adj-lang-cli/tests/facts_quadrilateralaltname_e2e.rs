@@ -56,7 +56,8 @@ fn quadrilateral_alt_name_recalls_with_citation() {
         "rhombus's alt name is equilateral_parallelogram: {out}"
     );
     assert!(
-        out.contains("mathworld.wolfram.com") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
+        out.contains("mathworld.wolfram.com")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the MathWorld citation: {out}"
     );
 }

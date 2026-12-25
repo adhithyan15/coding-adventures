@@ -64,7 +64,8 @@ fn fable_moral_recall_binds_the_moral_directly() {
         "the tortoise and the hare's moral is about slow and steady: {out}"
     );
     assert!(
-        out.contains("gutenberg.org") && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
+        out.contains("gutenberg.org")
+            && out.contains("\"annotations\":{\"trust\":\"authoritative\"}"),
         "carries the Project Gutenberg citation: {out}"
     );
 }

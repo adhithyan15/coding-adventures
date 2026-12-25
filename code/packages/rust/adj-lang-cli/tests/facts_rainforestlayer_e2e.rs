@@ -56,7 +56,8 @@ fn rainforest_layer_recall_binds_the_description_directly() {
     // uniform table-wide tier that per-row provenance exists to replace, and
     // updating it is the point of the change, not a concession to it.
     assert!(
-        out.contains("nationalgeographic.org") && out.contains("\"annotations\":{\"trust\":\"inferred\"}"),
+        out.contains("nationalgeographic.org")
+            && out.contains("\"annotations\":{\"trust\":\"inferred\"}"),
         "carries the National Geographic citation, at the reasoned tier: {out}"
     );
 }

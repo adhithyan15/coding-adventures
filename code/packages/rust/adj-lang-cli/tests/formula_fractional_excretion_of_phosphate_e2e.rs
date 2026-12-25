@@ -71,7 +71,8 @@ fn imports_fep_library_and_computes_it_with_citation() {
     );
     // … AND the article citation and trust tier, so the answer is auditable.
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "applied formula carries its cited provenance: {s}"
     );
 }
@@ -105,7 +106,8 @@ fn computes_urine_phosphate_from_fep_with_citation() {
         "urine_phosphate(15, 4, 50, 1) = 30: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "urine_phosphate carries its cited provenance: {s}"
     );
 }
@@ -139,7 +141,8 @@ fn computes_serum_phosphate_from_fep_with_citation() {
         "serum_phosphate(15, 30, 50, 1) = 4: {s}"
     );
     assert!(
-        s.contains("\"annotations\":{\"trust\":\"authoritative\"}") && s.contains("ncbi.nlm.nih.gov"),
+        s.contains("\"annotations\":{\"trust\":\"authoritative\"}")
+            && s.contains("ncbi.nlm.nih.gov"),
         "serum_phosphate carries its cited provenance: {s}"
     );
 }

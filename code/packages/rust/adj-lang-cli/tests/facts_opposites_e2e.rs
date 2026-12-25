@@ -49,7 +49,8 @@ fn language_opposites_recall_binds_antonym_with_citation() {
     assert!(out.contains("\"Word\":\"sad\""), "happy → sad: {out}");
     // The answer carries the Wiktionary citation as its proof, at consensus trust.
     assert!(
-        out.contains("en.wiktionary.org/wiki/hot") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+        out.contains("en.wiktionary.org/wiki/hot")
+            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the dictionary citation: {out}"
     );
     // No opposite is shipped for `purple` — honest abstention, never invented.

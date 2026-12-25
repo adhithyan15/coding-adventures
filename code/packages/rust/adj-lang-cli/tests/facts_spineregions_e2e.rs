@@ -63,7 +63,8 @@ fn anatomy_spine_regions_recall_binds_count_with_citation() {
     );
     // The answer carries the NCBI locator + trust tier as its proof.
     assert!(
-        out.contains("ncbi.nlm.nih.gov") && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+        out.contains("ncbi.nlm.nih.gov")
+            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
         "carries the source citation: {out}"
     );
     // The skull is not a region of the vertebral column — honest abstention,
