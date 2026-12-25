@@ -281,3 +281,26 @@ argument can add a TAP line. Well-formed arguments are unchanged:
 | 8 | §6.3 crashing input goes to private storage | `CrashRecord.minimal_input` holds raw bytes in memory; nothing is written anywhere. Callers must not print it; TAP goes only through `format_tap_failure` | Open: no artifact store exists |
 | 9 | §6.2 five failure ids | `fuzz-leak` and `fuzz-panic` are registered but the engine cannot produce them (`FuzzOutcome` has four variants) | Open: recorded |
 | 10 | §7 coverage source | The engine takes a caller-supplied bitmap; there is no instrumentation, so every "coverage-guided" claim is only as good as the target's own edge reporting (`black-box-uninstrumented` when it records none) | Recorded |
+
+### 9.5 Guarded execution (#22830)
+
+`fuzz_target` is unchanged: a panic propagates to the caller. A second entry
+point, `fuzz_target_guarded`, implements the parts of §5.1 the first left to
+the target:
+
+1. A panic is a `Crash` with kind `panic`, deduplicated and minimized. Its one
+   frame is a hash of the message with digit runs, quoted text and bracketed
+   lists collapsed.
+2. An optional per-input step budget, counted by a `StepCounter` the target
+   ticks, yields `Timeout`. An optional per-input allocation budget (bytes
+   requested on the calling thread) yields `Oom`, and is refused, not skipped,
+   when no counting allocator is installed. Precedence: a budget tripped during
+   a tick, then crash, then allocation measured on return, then the target's
+   own outcome.
+3. An optional campaign wall-clock budget reads a caller-injected `Clock`
+   between executions and reports `stopped_by_time`.
+
+`CrashRecord`'s `Debug` form now redacts `minimal_input` (§6.1). Still open:
+the standard panic hook writes the target's panic message to stderr, a loop
+that never ticks is not stopped, and no private artifact store exists (§9.4
+item 8).
