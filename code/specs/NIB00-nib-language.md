@@ -1364,8 +1364,8 @@ A refusal is a compile-time error that names the target and the reason. It is ne
 a silent substitute, such as printing the value.
 
 The current `intel4004` code generator compiles **straight-line programs only**: no
-`for`, `if`, comparison or call (a limit that predates ports and is tracked by
-#21446). A port program that uses one of those is refused by the code generator.
+`for`, `if`, comparison or call, and of the arithmetic operators only `u4`
+addition (a limit that predates ports and is tracked by #21446). A port program that uses one of those is refused by the code generator.
 For a port program the generated `main` ends in a jump to itself, so the chip halts
 and the effects happen once; only `main` is emitted.
 
@@ -1690,6 +1690,7 @@ frontend decides, so every backend inherits the behaviour.
 | S20 | Examples | The old examples 1 to 3 were rejected by the real type checker (bcd operands to a `u4` result; `u8` result of `(x & 0xF0) >> 4` assigned to `u4`; `u8 + bcd`), and example 3's comment said 45 for `0..9` (the sum is 36). Examples 4 and 5 failed on several backends because of S5. Corrected in this revision. | #21483 |
 | S21 | Tests | `lang_matrix` asserts exit codes only (`& 0xFF`), uses almost only constant results, and has no negative test for any refusal. The JIT column falls back to the interpreter for many shapes. | #21482 |
 | S22 | N17 (14a, 14b) | The production frontend (`nib-type-checker`, `nib-iir-compiler`, and the Route A `nib-ir-compiler`) now implements the four built-ins and E28. Remaining: `hi` is refused by Route A (the 4004 compiler IR has no shift); the JIT column does not run these rows as compiled code (#21482); `digit` of a bcd value produced by `+`/`+?` inherits the bcd arithmetic defect (#21473). | #21520 |
+| S23 | N18 port built-ins | Implemented by the reference interpreter, the frontend, `vm-core` and the `intel4004` column. Remaining: the 4004 code generator is straight-line only, so the looping demos (blink forever, a counter written with `for`) compile only for the VM; no settable input pins, so a button cannot be simulated (#22964); the production checker accepts a parenthesised void call statement such as `(g());`, which N10 refuses as E23 (this predates N18 and applies to user functions too). | #22963, #21446, #22964 |
 
 The audit of 2026-12-14 predates the rules added in revision 0.2.1 (the literal
 typing algorithm and id precedence of N1, the scope rules of N7 for a `for` variable
