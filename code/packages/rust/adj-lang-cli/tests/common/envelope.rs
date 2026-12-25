@@ -331,7 +331,10 @@ table t {
     #[test]
     fn the_annotation_spelling_is_part_of_the_envelope() {
         let adj = "table t {\n    columns a\n    row (x) {\n    @trust(inferred)\n    }\n    source \"E\"\n    @trust(secondary)\n}\n";
-        assert_eq!(table_envelope(adj), "    source \"E\"\n    @trust(secondary)");
+        assert_eq!(
+            table_envelope(adj),
+            "    source \"E\"\n    @trust(secondary)"
+        );
     }
 
     #[test]
