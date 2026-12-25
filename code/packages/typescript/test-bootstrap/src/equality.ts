@@ -209,6 +209,15 @@ function walk(
   return valuesEqual(toValue(a), toValue(e));
 }
 
+/** `String(v)`, which throws for some objects (a hostile or borrowed `toString`). */
+function safeString(v: unknown): string {
+  try {
+    return String(v);
+  } catch {
+    return "[unprintable]";
+  }
+}
+
 /** Short, never-throwing rendering of any value for assertion messages. */
 export function formatValue(v: unknown): string {
   if (isAsymmetric(v)) return v.describe();
@@ -228,9 +237,9 @@ export function formatValue(v: unknown): string {
           seen.add(x);
         }
         return x;
-      }) ?? String(v);
+      }) ?? safeString(v);
   } catch {
-    text = String(v);
+    text = safeString(v);
   }
   return text.length > 300 ? `${text.slice(0, 297)}...` : text;
 }

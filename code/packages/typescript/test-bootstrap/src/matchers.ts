@@ -1,6 +1,7 @@
 import { valuesEqual, toValue } from "./deep_equal.js";
 import { asymmetric, equalsDeep, formatValue, isAsymmetric, type AsymmetricMatcher } from "./equality.js";
 import { callOrderOk, isMockFunction, type Mock } from "./mock.js";
+import { strictEquals } from "./strict_equal.js";
 import { assertionMustFail, NEVER_PASS_MESSAGE } from "./sabotage.js";
 
 export class AssertionError extends Error {
@@ -92,8 +93,14 @@ export class Expectation<T = unknown> {
     });
   }
 
+  /** Like `toEqual`, but type, prototype, holes and `undefined` all count (strict_equal.ts). */
   toStrictEqual(expected: unknown): void {
-    this.toEqual(expected);
+    this.assert({
+      pass: strictEquals(this.actual, expected),
+      message: `expected ${formatValue(this.actual)} to strictly equal ${formatValue(expected)}`,
+      actual: this.actual,
+      expected,
+    });
   }
 
   toBeTruthy(): void {
