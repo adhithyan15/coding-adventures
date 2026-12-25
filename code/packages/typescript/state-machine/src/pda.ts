@@ -49,6 +49,8 @@ import { SmError, StateMachineError } from "./errors.js";
 import { NameBudget } from "./names.js";
 
 import { SealedSet } from "./sealed-set.js";
+import { push, toArray } from "./stack.js";
+import type { Stack, StackNode } from "./stack.js";
 
 /**
  * A single transition rule for a pushdown automaton.
@@ -90,6 +92,26 @@ export interface PDATransition {
 export const MAX_EPSILON_STEPS = 65_536;
 
 /**
+ * The most symbols the stack may hold (`max_stack_depth` in the contract).
+ */
+export const MAX_STACK_DEPTH = 65_536;
+
+/**
+ * A rule would grow the stack past {@link MAX_STACK_DEPTH}. The contract calls
+ * this STACK_LIMIT_EXCEEDED. The rule is not applied at all.
+ */
+export class StackLimitError extends StateMachineError {
+  override name = "StackLimitError";
+
+  constructor() {
+    super(
+      SmError.STACK_LIMIT_EXCEEDED,
+      `STACK_LIMIT_EXCEEDED: the stack may hold at most ${MAX_STACK_DEPTH} symbols`,
+    );
+  }
+}
+
+/**
  * The end-of-input moves of a run do not finish.
  *
  * The contract calls this EPSILON_LIMIT_EXCEEDED. It is an error and never a
@@ -116,7 +138,13 @@ export interface PDATraceEntry {
   readonly stackRead: string;
   readonly target: string;
   readonly stackPush: readonly string[];
-  /** Full stack contents after the transition (bottom to top). */
+  /**
+   * Full stack contents after the transition (bottom to top).
+   *
+   * Not stored: each read builds a new frozen array from the shared stack
+   * (stack.ts), so a long trace costs memory in proportion to its length, not
+   * to its length times the stack depth. Keep the result if you need it twice.
+   */
   readonly stackAfter: readonly string[];
 }
 
@@ -168,7 +196,7 @@ export class PushdownAutomaton {
 
   /** Mutable execution state. */
   private _current: string;
-  private _stack: string[];
+  private _stack: Stack;
   private _trace: PDATraceEntry[];
 
   /**
@@ -246,7 +274,7 @@ export class PushdownAutomaton {
       event: t.event,
       stackRead: t.stackRead,
       target: t.target,
-      stackPush: [...t.stackPush],
+      stackPush: Object.freeze([...t.stackPush]),
     }));
     //
     // A rule that names something undeclared would take the machine out of its
@@ -301,7 +329,7 @@ export class PushdownAutomaton {
 
     // Mutable execution state
     this._current = initial;
-    this._stack = [initialStackSymbol];
+    this._stack = push(null, initialStackSymbol);
     this._trace = [];
   }
 
@@ -334,12 +362,12 @@ export class PushdownAutomaton {
 
   /** Current stack contents (bottom to top) as a readonly array. */
   get stack(): readonly string[] {
-    return [...this._stack];
+    return toArray(this._stack);
   }
 
   /** The top of the stack, or null if empty. */
   get stackTop(): string | null {
-    return this._stack.length > 0 ? this._stack[this._stack.length - 1] : null;
+    return this._stack === null ? null : this._stack.symbol;
   }
 
   /** The execution trace. Returns a copy. */
@@ -361,12 +389,20 @@ export class PushdownAutomaton {
    * Returns undefined if no transition exists.
    */
   private findTransition(event: string | null): PDATransition | undefined {
-    if (this._stack.length === 0) {
+    return this.ruleFor(this._current, event, this._stack);
+  }
+
+  /** The rule for a state, an event and a stack, if there is one. */
+  private ruleFor(
+    state: string,
+    event: string | null,
+    stack: Stack,
+  ): PDATransition | undefined {
+    if (stack === null) {
       return undefined;
     }
-    const top = this._stack[this._stack.length - 1];
     return this._transitionIndex.get(
-      pdaTransitionKey(this._current, event, top),
+      pdaTransitionKey(state, event, stack.symbol),
     );
   }
 
@@ -374,23 +410,12 @@ export class PushdownAutomaton {
    * Apply a transition: change state and modify the stack.
    */
   private applyTransition(transition: PDATransition): void {
-    // Pop the stack top (it was "read" by the transition)
-    this._stack.pop();
-
-    // Push new symbols (in order: first element goes deepest)
-    for (const symbol of transition.stackPush) {
-      this._stack.push(symbol);
-    }
+    // Work out the new stack first: if it is refused, nothing has changed.
+    // A rule is only ever found for a stack that has a top.
+    this._stack = afterRule(this._stack!, transition);
 
     // Record the trace
-    this._trace.push({
-      source: transition.source,
-      event: transition.event,
-      stackRead: transition.stackRead,
-      target: transition.target,
-      stackPush: [...transition.stackPush],
-      stackAfter: [...this._stack],
-    });
+    this._trace.push(traceEntry(transition, this._stack));
 
     // Change state
     this._current = transition.target;
@@ -423,45 +448,41 @@ export class PushdownAutomaton {
    * this machine.
    *
    * @param state - The state to start from.
-   * @param stack - A scratch stack; it is left as the moves leave it.
+   * @param stack - The stack to start from. Stacks never change, so this needs
+   *   no copy.
    * @returns The final state and the rules fired, in order.
    * @throws EpsilonLimitError if the moves never finish or exceed the budget.
+   * @throws StackLimitError if the moves grow the stack past its limit.
    */
   private planEpsilon(
     state: string,
-    stack: string[],
+    stack: Stack,
   ): { state: string; rules: PDATransition[] } {
     const rules: PDATransition[] = [];
     // Pairs that could still prove a loop, with heights that never decrease.
     const open: Array<{ height: number; pair: string }> = [];
     const openPairs = new Set<string>();
 
-    while (stack.length > 0) {
-      const top = stack[stack.length - 1];
-      const rule = this._transitionIndex.get(
-        pdaTransitionKey(state, null, top),
-      );
+    while (stack !== null) {
+      const rule = this.ruleFor(state, null, stack);
       if (rule === undefined) {
         break;
       }
       // The stack dropped below these visits, so they prove nothing now.
-      while (open.length > 0 && open[open.length - 1].height > stack.length) {
+      while (open.length > 0 && open[open.length - 1].height > stack.height) {
         openPairs.delete(open.pop()!.pair);
       }
-      const pair = JSON.stringify([state, top]);
+      const pair = JSON.stringify([state, stack.symbol]);
       if (openPairs.has(pair)) {
         throw new EpsilonLimitError("the end-of-input moves form a loop");
       }
       if (rules.length === MAX_EPSILON_STEPS) {
         throw new EpsilonLimitError("too many end-of-input moves");
       }
-      open.push({ height: stack.length, pair });
+      open.push({ height: stack.height, pair });
       openPairs.add(pair);
 
-      stack.pop();
-      for (const symbol of rule.stackPush) {
-        stack.push(symbol);
-      }
+      stack = afterRule(stack, rule);
       state = rule.target;
       rules.push(rule);
     }
@@ -478,6 +499,7 @@ export class PushdownAutomaton {
    * @param event - An input symbol.
    * @returns The new current state.
    * @throws Error if no transition matches.
+   * @throws StackLimitError if the rule would make the stack too deep.
    */
   process(event: string): string {
     assertInputSymbols([event]);
@@ -508,6 +530,7 @@ export class PushdownAutomaton {
    * @returns The trace entries generated during processing.
    * @throws Error if a symbol has no rule.
    * @throws EpsilonLimitError if the end-of-input moves do not finish.
+   * @throws StackLimitError if the stack would get too deep.
    */
   processSequence(events: string[]): PDATraceEntry[] {
     // Check every symbol before any is applied.
@@ -518,7 +541,7 @@ export class PushdownAutomaton {
       this.process(event);
     }
     // Epsilon transitions at end of input
-    for (const rule of this.planEpsilon(this._current, [...this._stack]).rules) {
+    for (const rule of this.planEpsilon(this._current, this._stack).rules) {
       this.applyTransition(rule);
     }
     return this._trace.slice(traceStart);
@@ -538,27 +561,18 @@ export class PushdownAutomaton {
    *   same rule as processSequence: there is no verdict for such a run.
    */
   accepts(events: string[]): boolean {
-    // Simulate on copies of the mutable state
+    // Simulate on local variables; this machine is not touched.
     let state = this._initial;
-    const stack = [this._initialStackSymbol];
+    let stack: Stack = push(null, this._initialStackSymbol);
     const symbols = [...events];
     assertInputSymbols(symbols);
 
     for (const event of symbols) {
-      if (stack.length === 0) {
-        return false;
-      }
-      const top = stack[stack.length - 1];
-      const t = this._transitionIndex.get(
-        pdaTransitionKey(state, event, top),
-      );
+      const t = this.ruleFor(state, event, stack);
       if (t === undefined) {
         return false;
       }
-      stack.pop();
-      for (const symbol of t.stackPush) {
-        stack.push(symbol);
-      }
+      stack = afterRule(stack!, t);
       state = t.target;
     }
 
@@ -573,9 +587,40 @@ export class PushdownAutomaton {
    */
   reset(): void {
     this._current = this._initial;
-    this._stack = [this._initialStackSymbol];
+    this._stack = push(null, this._initialStackSymbol);
     this._trace = [];
   }
+}
+
+/**
+ * The stack after a rule: the top is popped, then `stackPush` is pushed in
+ * order (the first element goes deepest). The depth is judged before anything
+ * is pushed.
+ */
+function afterRule(stack: StackNode, rule: PDATransition): Stack {
+  if (stack.height - 1 + rule.stackPush.length > MAX_STACK_DEPTH) {
+    throw new StackLimitError();
+  }
+  let result = stack.below;
+  for (const symbol of rule.stackPush) {
+    result = push(result, symbol);
+  }
+  return result;
+}
+
+/** The trace record of one step. See {@link PDATraceEntry.stackAfter}. */
+function traceEntry(rule: PDATransition, after: Stack): PDATraceEntry {
+  return Object.freeze({
+    source: rule.source,
+    event: rule.event,
+    stackRead: rule.stackRead,
+    target: rule.target,
+    // The machine's own frozen copy of the rule's list, shared by every entry.
+    stackPush: rule.stackPush,
+    get stackAfter(): readonly string[] {
+      return Object.freeze(toArray(after));
+    },
+  });
 }
 
 /**

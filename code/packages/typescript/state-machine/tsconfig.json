@@ -10,6 +10,7 @@
     "src/nfa.ts",
     "src/pda.ts",
     "src/sealed-set.ts",
+    "src/stack.ts",
     "src/types.ts"
   ]
 }

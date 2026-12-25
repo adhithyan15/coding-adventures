@@ -9,7 +9,7 @@ import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 // The hook is plain JavaScript; a computed specifier keeps tsc from asking for
 // declarations.
 const HOOK = "../hooks/coverage-guard.mjs" as string;
-const NAMES = ["index", "dfa", "errors", "minimize", "modal", "names", "nfa", "pda", "sealed-set", "types"];
+const NAMES = ["index", "dfa", "errors", "minimize", "modal", "names", "nfa", "pda", "sealed-set", "stack", "types"];
 
 type Figures = { coveredLinePercent: number; coveredBranchPercent: number };
 

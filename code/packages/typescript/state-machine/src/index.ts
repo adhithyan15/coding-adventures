@@ -42,7 +42,9 @@ export type { PDATraceEntry, PDATransition } from "./pda.js";
 export {
   EpsilonLimitError,
   MAX_EPSILON_STEPS,
+  MAX_STACK_DEPTH,
   PushdownAutomaton,
+  StackLimitError,
 } from "./pda.js";
 export type { Action, Event, State, TransitionRecord } from "./types.js";
 export { transitionKey } from "./types.js";
