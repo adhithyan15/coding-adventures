@@ -96,7 +96,7 @@ The workspace and profile-input identities at current main are:
 
 | Input | Current-main Git blob or content SHA-256 |
 | --- | --- |
-| `code/packages/rust/Cargo.toml` | Git blob `ff2b8da3243bc3b5719d81480bee6d8e57e7d41c`; SHA-256 `79f73908e9de98c0502bb92a273a7353af27802ce25fd1be48e8180f974d4aa3` |
+| `code/packages/rust/Cargo.toml` | Git blob `994f525ae8475226e35a816f9cf8670ce11b61db`; SHA-256 `6b0b346f9cd3536c621e663bd653d4f1198a3f470903bbbb41046e4e3dd6436a` |
 | `code/packages/rust/Cargo.lock` | Git blob `ea224db2a9d4fa84dd7d392cd2566a5a0ba91213`; SHA-256 `c97e5960140035e28581568c158eb73606320324ab9532da7b40fb37b325ffce` |
 | `code/packages/rust/regex-engine/Cargo.toml` | Git blob `aa9dc2ed2cfe82dc328a887b81ab402db00c3500` |
 | `mise.toml` | Git blob `b73baf2f475dbe21cc2b9ccd2d31929be4aaad5e` |
