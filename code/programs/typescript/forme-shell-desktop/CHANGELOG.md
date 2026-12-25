@@ -8,6 +8,9 @@
   GHSA-p4f5-76q4-ffq7 (critical: remote code execution through a dev server
   exposed to the network). `rolldown` moves 1.2.12 to 1.2.18 with it.
   Development dependency only; `package.json` is unchanged.
+- Refreshed the lockfile's record of the linked `forme-render-static` package to
+  `parse5` `^8.1.1` (was the stale `^7.3.0`), with npm 11.13.0. No installed
+  dependency changes.
 
 ### Changed
 
