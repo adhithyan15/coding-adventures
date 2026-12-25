@@ -393,6 +393,44 @@ position. Work therefore stays within the `P × K × (N + 1)` model of SAFEX20
 stated there). Window work is charged to the match-step meter like any other
 VM work.
 
+**Start skip (modelled; tested by differential runs).** In an unanchored
+search, when no thread is alive and no match is recorded, the VM may pass over
+the positions where no match can begin, without executing them. It does so
+only for a program whose start closure (the instructions reached from
+instruction 0 without consuming) holds nothing but `Jmp`, `Split`, `Save`,
+`Char`, `Class` and `Switch`. A program whose start closure holds `Match`,
+`Assert`, `Look`, `Scan` or `EqualText` is never skipped, and neither is any
+extent but `search`.
+
+A position is passed over only if its character is one that no waiting
+instruction of the start closure accepts. The VM tests a superset of those
+characters (the first bytes of their UTF-8 forms), so it may stop at a position
+that turns out not to begin a match; it never passes one that does.
+
+**Each position passed over is charged exactly what executing it would have
+cost:** `q` match steps and one decode step, where `q` is the summed weight of
+the start closure's instructions. `q` is at most `P`. The skip never charges
+past a limit: it passes over at most
+`min((step limit - steps) / q, decode limit - decode steps)` characters and
+reads no more bytes than that before it is charged; the VM then goes on one
+position at a time, so a budget error is raised by the same charge as without
+the skip. A call's answer, its `Usage` (steps, decode steps, peak threads,
+workspace and memo bytes) and any error are the same with and without the
+skip. The `P × K × (N + 1)` model is unchanged: skipped positions are counted
+in `N`.
+
+The skip is not taken at a step where some thread read the character and went
+on, while the memo of dead states may hold a mark at or after the position (a
+dead state is dropped without charge, so the cost there is not `q`), when the
+start closure's threads would exceed `max_live_threads`, while a trace is
+recorded, or when a budget cannot pay for one position. A checked pattern can
+also be told not to skip (`without_start_skip`), and says whether it may
+(`has_start_skip`).
+
+This is not the literal-prefix prefilter of other engines. A prefix skip passes
+positions where a thread would have advanced, whose cost is not a constant, so
+it cannot be charged exactly.
+
 **Iteration (modelled).** Under `leftmost-longest`, `find all`, `split` and
 `replace` may read past a match in search of a longer one, and repeating that
 for every match is quadratic in `N`. The VM therefore remembers failures
@@ -1122,6 +1160,12 @@ memo's soundness under it is `tested`
 (`remembering_dead_states_changes_no_result_under_leftmost_first`,
 `negative_controls_broken_memos_are_caught`), not proved.
 
+For the start skip (§5.2):
+
+| Claim | Tests | Status |
+|---|---|---|
+| The skip keeps answers, `Usage` and errors | Differential runs, skip on and off, over generated patterns and texts and every budget up to the usage (sampled on long texts); six broken variants as negative controls | `tested` (`skip_tests.rs`, `skip_scan.rs`); exactness is modelled |
+
 ### 12.1 Work a match call does that no step pays for
 
 Setting a call up costs `O(P)`: the workspace lists, one scan bit set for each
@@ -1130,6 +1174,9 @@ one-letter text takes about 80 microseconds in a release build, whatever it
 charges, so many short calls (as input generation makes) run far slower per
 step than one long call. It is bounded by the program's budgets. It is left as
 it is: pooling the workspace across calls would change the API.
+
+Compiling a pattern for an unanchored search walks the start closure once to
+build the skip set. It is bounded by the program and is not charged separately.
 
 ### 12.2 The CWE matrix for the VM (VER00)
 
