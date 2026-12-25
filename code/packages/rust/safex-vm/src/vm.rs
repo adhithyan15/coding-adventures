@@ -586,6 +586,13 @@ impl<'a> Vm<'a> {
         let max_bytes = usize::try_from(budget).unwrap_or(usize::MAX);
         let window = bytes.get(..to).unwrap_or(bytes);
         let (landing, passed) = skip_scan::scan(window, at, max_bytes, &skip.lead);
+        #[cfg(test)]
+        let (landing, passed) = match mode {
+            SkipMode::Scanner(fault) => {
+                skip_scan::scan_with(window, at, max_bytes, &skip.lead, fault)
+            }
+            _ => (landing, passed),
+        };
         if passed == 0 {
             return stay;
         }

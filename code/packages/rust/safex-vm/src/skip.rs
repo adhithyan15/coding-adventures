@@ -50,6 +50,8 @@
 
 use crate::ir::Extent;
 use crate::program::{Inst, Program};
+#[cfg(test)]
+use crate::skip_scan::Fault;
 use crate::skip_scan::LeadSet;
 
 /// Whether a search skips. Production uses [`SkipMode::Off`] and
@@ -79,6 +81,9 @@ pub(crate) enum SkipMode {
     /// Broken on purpose: skips although a thread went on.
     #[cfg(test)]
     IgnoresAdvance,
+    /// Broken on purpose: the byte scan is wrong.
+    #[cfg(test)]
+    Scanner(Fault),
 }
 
 /// What a program needs to skip.
@@ -194,6 +199,11 @@ impl StartSkip {
         #[cfg(test)]
         if mode == SkipMode::MissingLead {
             lead_set.forget_highest();
+        }
+        lead_set.classify();
+        #[cfg(test)]
+        if mode == SkipMode::Scanner(Fault::DropsRun) {
+            lead_set.drop_a_range();
         }
         // The VM divides by it.
         (per_position > 0).then_some(Self {

@@ -19,7 +19,7 @@ use crate::checked::{Call, Probed};
 use crate::ir::{AmbiguityPolicy, LineFamily, MatchPolicy, NodeKind, PositionKind};
 use crate::program::{Assertion, Inst, Program, ISA_VERSION};
 use crate::skip::{SkipMode, StartSkip};
-use crate::skip_scan::LeadSet;
+use crate::skip_scan::{Fault, LeadSet};
 use crate::trie::Sharing;
 use crate::{
     CheckedPattern, Extent, Ir, Limits, MatchError, MatchResource, NodeId, Operation, Pattern,
@@ -543,6 +543,30 @@ fn skipping_where_the_memo_prunes_is_caught() {
 fn skipping_past_a_live_thread_is_caught() {
     let ab = search(|ir| ir.literal("ab"));
     caught(SkipMode::IgnoresAdvance, &ab, "ab");
+}
+
+/// The scanner's own faults that would change what a search does, on texts
+/// long enough to reach its chunks.
+#[test]
+fn a_broken_byte_scan_changes_a_search() {
+    let digits_or_x = search(|ir| ir.set(&[('0', '9'), ('x', 'x')]));
+    let b = search(|ir| ir.literal("b"));
+    let late = format!("{}x", "a".repeat(40));
+    for (fault, pattern, text) in [
+        (Fault::DropsRun, &digits_or_x, late.as_str()),
+        (Fault::CountsBytes, &b, "ééb"),
+    ] {
+        assert_eq!(
+            differs(pattern, SkipMode::Exact, text, true).difference,
+            None
+        );
+        assert!(
+            differs(pattern, SkipMode::Scanner(fault), text, true)
+                .difference
+                .is_some(),
+            "{fault:?} not caught on {text:?}"
+        );
+    }
 }
 
 // --- What disables the skip --------------------------------------------------

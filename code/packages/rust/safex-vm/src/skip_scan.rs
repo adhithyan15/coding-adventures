@@ -22,18 +22,84 @@
 //! lead byte does. So a set of lead bytes can be searched for byte by byte, a
 //! hit is always the start of a character, and counting the bytes that are not
 //! continuation bytes counts the characters.
+//!
+//! ## Many bytes at once, without `unsafe`
+//!
+//! A loop that stops at the first member looks at one byte at a time. A loop
+//! over a fixed 32-byte chunk that only **asks whether any byte could be a
+//! member**, with no exit inside, is one the compiler can turn into vector
+//! instructions by itself:
+//!
+//! ```text
+//! chunk of 32 bytes  ->  any |= (byte == n)   for each  ->  one bool
+//!                                                no: next chunk
+//!                                                yes: find the exact byte
+//! ```
+//!
+//! What "could be a member" asks depends on the set's [`Shape`], worked out
+//! once when the pattern is compiled: up to three bytes are compared one by
+//! one; a larger set is covered by at most four **ranges**, which may also
+//! take in bytes that are not members. That is why a flagged chunk is checked
+//! against the exact set: a question that says yes too often costs time, and
+//! only one that says no wrongly could lose a match.
 
 /// A set of UTF-8 lead bytes.
 ///
 /// Besides the 256 bits it keeps how many bytes are in it and, while they are
 /// few, which: a vectorised search compares many bytes of text with a handful
 /// of values at once, and can choose that path without walking the bits.
+/// [`Self::classify`] works out its [`Shape`] once, when it is complete.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct LeadSet {
     bits: [u64; 4],
     count: u16,
     first: [u8; LeadSet::FEW],
+    shape: Shape,
 }
+
+/// How [`scan`] asks a chunk whether it could hold a member.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Shape {
+    /// Byte by byte against the bit set: always right, never fast. The empty
+    /// set, and a set not yet classified.
+    #[default]
+    Table,
+    /// Exactly these bytes.
+    One(u8),
+    Two(u8, u8),
+    Three(u8, u8, u8),
+    /// A **superset** of the set as four ranges `(low, high - low)`, some of
+    /// them repeats.
+    Ranges([(u8, u8); 4]),
+}
+
+/// A deliberately wrong scan, so that the tests can be shown to catch it.
+/// Production only ever uses [`Fault::Sound`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Fault {
+    Sound,
+    /// A landing one byte late.
+    #[cfg(test)]
+    LateLanding,
+    /// Bytes counted as characters.
+    #[cfg(test)]
+    CountsBytes,
+    /// The bytes after the last whole chunk are not looked at.
+    #[cfg(test)]
+    SkipsTail,
+    /// A flagged chunk is answered with its first byte, unchecked.
+    #[cfg(test)]
+    ChunkStart,
+    /// A range is dropped instead of merged ([`LeadSet::drop_a_range`]).
+    #[cfg(test)]
+    DropsRun,
+}
+
+/// Bytes asked about at once.
+const CHUNK: usize = 32;
+/// Bytes looked at one by one first, so that a member close by (the common case
+/// in dense text) costs no setting up.
+const HEAD: usize = 9;
 
 /// Is `byte` the second, third or fourth byte of a character?
 fn is_continuation(byte: u8) -> bool {
@@ -55,6 +121,58 @@ impl LeadSet {
         }
         self.bits[usize::from(byte >> 6)] |= 1 << (byte & 63);
         self.count += 1;
+        // Stale: classify again.
+        self.shape = Shape::Table;
+    }
+
+    /// Work out the set's [`Shape`]. Call once, after the last [`Self::insert`];
+    /// a set that is not classified is still searched correctly, byte by byte.
+    pub(crate) fn classify(&mut self) {
+        self.shape = match self.few() {
+            Some(&[]) => Shape::Table,
+            Some(&[a]) => Shape::One(a),
+            Some(&[a, b]) => Shape::Two(a, b),
+            Some(&[a, b, c]) => Shape::Three(a, b, c),
+            _ => self.ranges(),
+        };
+    }
+
+    /// The set's runs of consecutive bytes, the closest two merged until at
+    /// most four are left.
+    fn ranges(&self) -> Shape {
+        let mut runs: Vec<(u8, u8)> = Vec::new();
+        for byte in (0..=u8::MAX).filter(|&b| self.contains(b)) {
+            match runs.last_mut() {
+                // `run.1 < byte`, so the sum cannot overflow.
+                Some(run) if run.1 + 1 == byte => run.1 = byte,
+                _ => runs.push((byte, byte)),
+            }
+        }
+        while runs.len() > 4 {
+            let closest = (0..runs.len() - 1)
+                .min_by_key(|&i| runs[i + 1].0 - runs[i].1)
+                .unwrap_or(0);
+            runs[closest].1 = runs[closest + 1].1;
+            runs.remove(closest + 1);
+        }
+        let first = runs.first().copied().unwrap_or_default();
+        let range = |i: usize| {
+            let (low, high) = runs.get(i).copied().unwrap_or(first);
+            (low, high - low)
+        };
+        Shape::Ranges([range(0), range(1), range(2), range(3)])
+    }
+
+    /// Broken on purpose, for a negative control: forget the last range.
+    #[cfg(test)]
+    pub(crate) fn drop_a_range(&mut self) {
+        if let Shape::Ranges(mut ranges) = self.shape {
+            let first = ranges[0];
+            if let Some(last) = ranges.iter_mut().rev().find(|r| **r != first) {
+                *last = first;
+            }
+            self.shape = Shape::Ranges(ranges);
+        }
     }
 
     /// Is `byte` in the set?
@@ -64,14 +182,12 @@ impl LeadSet {
     }
 
     /// How many distinct bytes the set holds.
-    #[allow(dead_code)] // for a vectorised search, and the tests
     pub(crate) fn len(&self) -> usize {
         usize::from(self.count)
     }
 
     /// The bytes of the set, in the order they were added, if there are at
     /// most [`Self::FEW`].
-    #[allow(dead_code)] // for a vectorised search, and the tests
     pub(crate) fn few(&self) -> Option<&[u8]> {
         self.first.get(..self.len())
     }
@@ -105,24 +221,113 @@ impl LeadSet {
 /// max_bytes = 4    -> (3, 3)    byte 4 is inside é, so é is not passed
 /// ```
 pub(crate) fn scan(hay: &[u8], from: usize, max_bytes: usize, set: &LeadSet) -> (usize, u64) {
-    let end = from.saturating_add(max_bytes).min(hay.len());
-    let mut scalars = 0_u64;
-    for (i, &byte) in hay.get(from..end).unwrap_or(&[]).iter().enumerate() {
-        if set.contains(byte) {
-            return (from + i, scalars);
+    scan_with(hay, from, max_bytes, set, Fault::Sound)
+}
+
+/// [`scan`], with the fault of a negative control.
+pub(crate) fn scan_with(
+    hay: &[u8],
+    from: usize,
+    max_bytes: usize,
+    set: &LeadSet,
+    fault: Fault,
+) -> (usize, u64) {
+    let end = from.saturating_add(max_bytes).min(hay.len()).max(from);
+    let window = hay.get(from..end).unwrap_or(&[]);
+    let found = find(window, set, fault);
+    #[cfg(test)]
+    let found = if fault == Fault::LateLanding {
+        found.map(|i| (i + 1).min(window.len()))
+    } else {
+        found
+    };
+    let to = match found {
+        Some(i) => from + i,
+        // No member below the cap: back to a character boundary, so that a
+        // character the cap cuts is neither passed nor counted.
+        None => {
+            let mut to = end;
+            while to > from && hay.get(to).is_some_and(|&b| is_continuation(b)) {
+                to -= 1;
+            }
+            to
         }
-        scalars += u64::from(!is_continuation(byte));
+    };
+    let passed = hay.get(from..to).unwrap_or(&[]);
+    #[cfg(test)]
+    if fault == Fault::CountsBytes {
+        return (to, passed.len() as u64);
     }
-    let mut to = end.max(from);
-    let inside = |at: usize| hay.get(at).is_some_and(|&b| is_continuation(b));
-    if inside(to) {
-        while to > from && inside(to) {
-            to -= 1;
+    (to, count(passed))
+}
+
+/// The characters that begin in `bytes`: every byte that does not continue one.
+/// It is counted on its own, after the search, so the count is exact however
+/// the search looked.
+pub(crate) fn count(bytes: &[u8]) -> u64 {
+    if bytes.is_ascii() {
+        bytes.len() as u64
+    } else {
+        bytes.iter().filter(|&&b| !is_continuation(b)).count() as u64
+    }
+}
+
+/// The first byte of `bytes` that is in `set`.
+pub(crate) fn find(bytes: &[u8], set: &LeadSet, fault: Fault) -> Option<usize> {
+    #[cfg(not(test))]
+    let _ = fault;
+    let head = bytes.len().min(HEAD);
+    let (near, rest) = bytes.split_at(head);
+    if let Some(i) = exact(near, set) {
+        return Some(i);
+    }
+    let found = match set.shape {
+        Shape::Table => exact(rest, set),
+        Shape::One(a) => chunks(rest, set, fault, |x| x == a),
+        Shape::Two(a, b) => chunks(rest, set, fault, |x| (x == a) | (x == b)),
+        Shape::Three(a, b, c) => chunks(rest, set, fault, |x| (x == a) | (x == b) | (x == c)),
+        // `x - low <= width`, wrapping, is `low <= x <= low + width`.
+        Shape::Ranges([(a, i), (b, j), (c, k), (d, l)]) => chunks(rest, set, fault, |x| {
+            (x.wrapping_sub(a) <= i)
+                | (x.wrapping_sub(b) <= j)
+                | (x.wrapping_sub(c) <= k)
+                | (x.wrapping_sub(d) <= l)
+        }),
+    };
+    found.map(|i| head + i)
+}
+
+/// The exact test, one byte at a time.
+fn exact(bytes: &[u8], set: &LeadSet) -> Option<usize> {
+    bytes.iter().position(|&b| set.contains(b))
+}
+
+/// Search `bytes` a chunk at a time: `may` must be true of every member of
+/// `set`, and may be true of others.
+fn chunks(bytes: &[u8], set: &LeadSet, fault: Fault, may: impl Fn(u8) -> bool) -> Option<usize> {
+    #[cfg(not(test))]
+    let _ = fault;
+    let mut base = 0;
+    let mut whole = bytes.chunks_exact(CHUNK);
+    for chunk in &mut whole {
+        // No early exit, on purpose: that is what lets the compiler ask about
+        // many bytes at once.
+        if chunk.iter().fold(false, |any, &b| any | may(b)) {
+            #[cfg(test)]
+            if fault == Fault::ChunkStart {
+                return Some(base);
+            }
+            if let Some(i) = exact(chunk, set) {
+                return Some(base + i);
+            }
         }
-        // Its lead byte was counted above, but the character was not passed.
-        scalars = scalars.saturating_sub(1);
+        base += CHUNK;
     }
-    (to, scalars)
+    #[cfg(test)]
+    if fault == Fault::SkipsTail {
+        return None;
+    }
+    exact(whole.remainder(), set).map(|i| base + i)
 }
 
 #[cfg(test)]
@@ -145,12 +350,35 @@ mod tests {
         (text.len(), scalars)
     }
 
+    /// The first version of [`scan`], one byte at a time, kept as a second
+    /// reference that works on bytes.
+    fn scan_scalar(hay: &[u8], from: usize, max_bytes: usize, set: &LeadSet) -> (usize, u64) {
+        let end = from.saturating_add(max_bytes).min(hay.len());
+        let mut scalars = 0_u64;
+        for (i, &byte) in hay.get(from..end).unwrap_or(&[]).iter().enumerate() {
+            if set.contains(byte) {
+                return (from + i, scalars);
+            }
+            scalars += u64::from(!is_continuation(byte));
+        }
+        let mut to = end.max(from);
+        let inside = |at: usize| hay.get(at).is_some_and(|&b| is_continuation(b));
+        if inside(to) {
+            while to > from && inside(to) {
+                to -= 1;
+            }
+            scalars = scalars.saturating_sub(1);
+        }
+        (to, scalars)
+    }
+
     fn set_of(chars: &str) -> LeadSet {
         let mut set = LeadSet::default();
         for c in chars.chars() {
             let mut buffer = [0; 4];
             set.insert(c.encode_utf8(&mut buffer).as_bytes()[0]);
         }
+        set.classify();
         set
     }
 
@@ -162,6 +390,7 @@ mod tests {
             "{text:?} from {from} max {max_bytes} set {set:?}"
         );
         assert!(text.is_char_boundary(got.0));
+        assert_eq!(got, scan_scalar(text.as_bytes(), from, max_bytes, set));
         got
     }
 
@@ -259,5 +488,167 @@ mod tests {
         assert_eq!((set.len(), set.few()), (4, None));
         set.forget_highest();
         assert!(!set.contains(0xF0) && set.contains(0xC3));
+    }
+
+    /// One set of every shape; the last two need merging, or are empty.
+    fn shaped() -> Vec<LeadSet> {
+        [
+            "x",
+            "xy",
+            "xyé",
+            "0123456789",
+            "0123456789x",
+            "acegikmoqsuwy€😀é",
+            "",
+        ]
+        .map(set_of)
+        .to_vec()
+    }
+
+    #[test]
+    fn every_shape_is_made() {
+        let shapes: Vec<Shape> = shaped().iter().map(|s| s.shape).collect();
+        assert!(matches!(
+            shapes[..],
+            [
+                Shape::One(_),
+                Shape::Two(..),
+                Shape::Three(..),
+                Shape::Ranges(_),
+                Shape::Ranges(_),
+                Shape::Ranges(_),
+                Shape::Table
+            ]
+        ));
+    }
+
+    fn superset(set: &LeadSet) {
+        if let Shape::Ranges(ranges) = set.shape {
+            for byte in (0..=u8::MAX).filter(|&b| set.contains(b)) {
+                assert!(
+                    ranges.iter().any(|&(low, w)| byte.wrapping_sub(low) <= w),
+                    "{byte:#x} in {set:?}"
+                );
+            }
+        }
+    }
+
+    /// Seeded choices, with no dependency.
+    struct Random(u64);
+
+    impl Random {
+        fn below(&mut self, n: u64) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0 % n
+        }
+    }
+
+    /// Inputs long enough for the chunk loops: (text, from, max_bytes, set).
+    /// Candidates at every position across the head, three chunks and the tail,
+    /// from every alignment; caps inside multi-byte characters; and random
+    /// texts and sets.
+    fn long_inputs(mut visit: impl FnMut(&str, usize, usize, &LeadSet)) {
+        for set in shaped() {
+            let member = ['x', 'y', '7', 'a', 'é', '€']
+                .into_iter()
+                .find(|c| set.contains(c.to_string().as_bytes()[0]));
+            for length in 0..=110 {
+                let filler = "-".repeat(length);
+                visit(&filler, 0, usize::MAX, &set);
+                let Some(member) = member else {
+                    continue;
+                };
+                for at in 0..=length {
+                    let text = format!("{}{member}{}", &filler[..at], &filler[at..]);
+                    visit(&text, 0, usize::MAX, &set);
+                    visit(&text, at.min(length % 41), usize::MAX, &set);
+                    visit(&text, 0, at, &set);
+                    visit(&text, 0, at + 1, &set);
+                }
+            }
+            for wide in ["é", "€", "😀"] {
+                let text = wide.repeat(60);
+                for max_bytes in 0..=text.len() {
+                    visit(&text, 0, max_bytes, &set);
+                    visit(&text, wide.len(), max_bytes, &set);
+                }
+            }
+        }
+        const LETTERS: [char; 8] = ['a', 'b', 'x', '7', ' ', 'é', '€', '😀'];
+        let mut random = Random(0x5AFE_2100_0052);
+        for _ in 0..10_000 {
+            let mut set = LeadSet::default();
+            for _ in 0..random.below(12) {
+                // Lead bytes of the letters, and any ASCII byte.
+                let byte = match random.below(3) {
+                    0 => random.below(128) as u8,
+                    _ => {
+                        let c = LETTERS[random.below(8) as usize];
+                        c.to_string().as_bytes()[0]
+                    }
+                };
+                set.insert(byte);
+            }
+            set.classify();
+            superset(&set);
+            // Mostly filler, so that runs are long.
+            let text: String = (0..random.below(300))
+                .map(|_| match random.below(40) {
+                    0 => LETTERS[random.below(8) as usize],
+                    1..=8 => 'é',
+                    _ => '.',
+                })
+                .collect();
+            let mut from = random.below(text.len() as u64 + 1) as usize;
+            while !text.is_char_boundary(from) {
+                from -= 1;
+            }
+            let max_bytes = if random.below(2) == 0 {
+                usize::MAX
+            } else {
+                random.below(320) as usize
+            };
+            visit(&text, from, max_bytes, &set);
+        }
+    }
+
+    #[test]
+    fn agrees_with_the_reference_across_chunks() {
+        for set in shaped() {
+            superset(&set);
+        }
+        long_inputs(|text, from, max_bytes, set| {
+            check(text, from, max_bytes, set);
+        });
+    }
+
+    /// Is `fault` told apart from the reference on any long input?
+    fn told_apart(fault: Fault) -> bool {
+        let mut apart = false;
+        long_inputs(|text, from, max_bytes, set| {
+            let mut set = *set;
+            if fault == Fault::DropsRun {
+                set.drop_a_range();
+            }
+            apart |= scan_with(text.as_bytes(), from, max_bytes, &set, fault)
+                != reference(text, from, max_bytes, &set);
+        });
+        apart
+    }
+
+    #[test]
+    fn broken_scans_are_caught() {
+        assert!(!told_apart(Fault::Sound));
+        for fault in [
+            Fault::LateLanding,
+            Fault::CountsBytes,
+            Fault::SkipsTail,
+            Fault::ChunkStart,
+            Fault::DropsRun,
+        ] {
+            assert!(told_apart(fault), "{fault:?} is not caught");
+        }
     }
 }
