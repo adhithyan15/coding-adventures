@@ -19,6 +19,8 @@
  * @module types
  */
 
+import { SmError, StateMachineError } from "./errors.js";
+
 // === Type Aliases ===
 //
 // States and events are just strings. We use type aliases for clarity
@@ -87,7 +89,9 @@ export type Action = (source: string, event: string, target: string) => void;
  * - source: the state before the transition
  * - event: the input that triggered it (null for epsilon transitions)
  * - target: the state after the transition
- * - actionName: the name of the action that fired, if any
+ * - actionName: the name of the action that fired. null if no action fired,
+ *   or if the action has no name (an inline arrow function, say). The
+ *   function's source code is never recorded.
  *
  * @example
  * ```typescript
@@ -105,7 +109,7 @@ export interface TransitionRecord {
   readonly event: Event | null;
   /** The state after the transition. */
   readonly target: State;
-  /** The name of the action that fired, if any. */
+  /** The name of the action that fired; null if none, or if it is unnamed. */
   readonly actionName: string | null;
 }
 
@@ -143,10 +147,18 @@ export interface TransitionRecord {
 export function assertNoNul(kind: string, names: Iterable<string>): void {
   for (const name of names) {
     if (typeof name !== "string") {
-      throw new Error(`${kind} names must be strings`);
+      throw new StateMachineError(
+        SmError.INVALID_NAME,
+        `${kind} names must be strings`,
+        name,
+      );
     }
     if (name.includes("\0")) {
-      throw new Error(`${kind} names must not contain NUL`);
+      throw new StateMachineError(
+        SmError.INVALID_NAME,
+        `${kind} names must not contain NUL`,
+        name,
+      );
     }
   }
 }
@@ -180,7 +192,11 @@ export function transitionKey(state: string, event: string): string {
 export function splitTransitionKey(key: string): [string, string] {
   const parts = key.split("\0");
   if (parts.length !== 2) {
-    throw new Error("Malformed transition key: use transitionKey(state, event)");
+    throw new StateMachineError(
+      SmError.INVALID_NAME,
+      "Malformed transition key: use transitionKey(state, event)",
+      key,
+    );
   }
   return [parts[0], parts[1]];
 }

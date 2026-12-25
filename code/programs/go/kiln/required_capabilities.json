@@ -122,6 +122,36 @@
       "action": "read",
       "target": "*",
       "justification": "Only go_contract_probe_native measures monotonic time for the fixed discovery/compile/link/run timeouts. Pure compiler_contract and byte runner orchestration read no clock."
+    },
+    {
+      "category": "proc",
+      "action": "exec",
+      "target": "the programs a compiled-in pack declares as tools",
+      "justification": "`kiln pilot run` starts them through internal/pilothost with argument vectors, no shell and an environment built from nothing. The programs run code from the package under test; nothing here sandboxes it. Hand-written bridge; to be generated from Warrant capability contracts."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "fresh directories under one private OS temp directory",
+      "justification": "The pilot stages each action's declared inputs there, through os.Root, without overwriting."
+    },
+    {
+      "category": "fs",
+      "action": "delete",
+      "target": "the pilot's own private temp directory",
+      "justification": "It is removed when the run ends."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "the --report path of kiln pilot run",
+      "justification": "The JSON report."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "SystemRoot, SystemDrive, windir, ComSpec, PATHEXT, PATH; for a fetch also the proxy variables and the names a pack lists",
+      "justification": "Only these reach a pilot command."
     }
   ],
   "justification": "Kiln's key encoder is pure computation; the CLI reads a vector file and prints results; the Source and Host adapters run git, read the CI environment and walk the source tree. KILN09 explicitly selects the named trusted Linux/amd64 native fixture adapter for SDK, private filesystem, process and clock effects; its narrow byte runner ports are a manual bridge with no manifest-to-interface generation or hermetic-read attestation, and independent analysis remains a separate review obligation."

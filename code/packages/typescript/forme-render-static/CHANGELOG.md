@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Security:** require `parse5` `^8.1.1` (was `^7.3.0`), clearing
+  GHSA-wp8c-jm64-5g84 (high: denial of service). parse5 is a runtime
+  dependency here.
+- Removed the private paragraph-scope cache around parse5's open-element stack.
+  parse5 8.1.1 rewrote that stack (no `insertAfter`, sparse slots) and indexes
+  it itself, so the ID check is now a plain `parseFragment` and stays linear on
+  deeply nested documents. HTML5 tree construction follows parse5 8, which
+  differs from 7.3.0 in some malformed `<select>` markup.
+
 - Render code blocks with `focusableCodeBlocks` so scrollable `<pre>` regions are focusable and named (PF02).
 
 - Migrated test suite from Vitest to `@coding-adventures/test-bootstrap` and native Node `--test --experimental-transform-types --experimental-test-coverage`.

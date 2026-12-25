@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Security:** require `parse5` `^8.1.1` (was `^7.3.0`), clearing
+  GHSA-wp8c-jm64-5g84 (high: denial of service). parse5 is a runtime
+  dependency here; the renderer code is unchanged.
+
 - Migrate test suite from `vitest` / `@vitest/coverage-v8` to `@coding-adventures/test-bootstrap` and native `node --test --experimental-transform-types --experimental-test-coverage` with `tests/resolve-ts.mjs`, and add `BUILD_windows` / `# build-tool: deps=typescript/test-bootstrap`.
 
 - Accepts exact canonical fenced fields through existing bounded snapshots. Info/name must agree, nonempty payload must end with LF, and terminal text uses the existing escape/control filtering. Metadata is never executed or printed.
