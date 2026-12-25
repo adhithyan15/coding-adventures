@@ -68,6 +68,11 @@ all nine complete sessions and their CAS objects. `frozen-runtime.zip` contains
 the exact Python sources and terminology used for their recorded code pins.
 `ARTIFACTS.json` lists hashes/lengths for the evidence files.
 
+**Replaying the saved sessions needs the frozen runtime.** The committed
+`mycin_session/app.py`, `therapy.py` and `required_capabilities.json` differ
+from `frozen-runtime.zip`, so the current code does not match the saved code
+pins.
+
 On Linux, extract into a **fresh private directory**. The native binaries are
 not redistributed; use the recorded local build with these SHA-256 identities:
 
@@ -101,6 +106,9 @@ training speed have not been measured here.
 The consultation implementation was committed in `296bf99fb0` and synchronized
 with main in `687eb063ed`; exact file identities are saved in each session and
 the frozen runtime. The spec was committed first in `b4870be458`.
+These three commits are on the branch `feat/mycin-byte-grounded-consultation`
+(pull request #22124), which is kept; they are not reachable from `main` after
+the squash merges that split that pull request.
 `corpus-manifest.json`, `training-report.json`, `training.log`, reader manifests
 and the evaluation retain the actual dataset/parent/checkpoint identities.
 The complete corpus is in the separate downloadable training/replay kit;

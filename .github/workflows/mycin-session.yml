@@ -39,6 +39,10 @@ jobs:
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # Later steps run cargo build scripts and repository Python; keep
+          # the token out of the checkout's git config.
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12.16'
@@ -61,6 +65,7 @@ jobs:
         working-directory: code/specs/data/medical-shorthand
         run: |
           # -S prevents optional numerical site packages from entering this check.
-          # Complete numerical/native-reader commands remain in LOCAL_QUALIFICATION.md.
+          # Numerical checks (mycin_session.test_native, source_synth.test_training)
+          # need NumPy/JAX and are run locally; see the package READMEs.
           # This fixture suite does not claim a neural extraction or gradient test.
-          python -S -m unittest test_medical_adj.CoreTests test_medical_adj.NativeTests test_medical_adj.ModelAdapterTests mycin_session.test_domain mycin_session.test_engine source_synth.test_source -v
+          python -S -m unittest test_medical_adj.CoreTests test_medical_adj.NativeTests test_medical_adj.ModelAdapterTests mycin_session.test_domain mycin_session.test_engine source_synth.test_source source_synth.test_refine -v

@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 import core
-from . import domain, knowledge, therapy
+from . import app, domain, knowledge, therapy
 from .build_catalog import build
 
 CATALOG = json.loads(Path(__file__).with_name("catalog.json").read_bytes())
@@ -91,6 +91,39 @@ class ProjectionTests(unittest.TestCase):
         self.assertEqual(domain.effect({})["evidence"], 0)
 
 
+class MemoryStore:
+    """Injected content-addressed store; no filesystem."""
+    def __init__(self):
+        self.objects = {}
+
+    def put(self, raw):
+        key = core.digest(raw)
+        self.objects[key] = raw
+        return key
+
+    def get(self, key):
+        return self.objects[key]
+
+
+class TypedReplyTests(unittest.TestCase):
+    def reply(self, text, field, allowed):
+        store = MemoryStore()
+        question = {"id": "q", "field": field, "allowed_values": allowed}
+        meta = app.recorded_event(store, "0" * 64, CATALOG, text, question=question)
+        return meta, domain.project(app.restore_events(store, [meta], CATALOG), CATALOG)
+
+    def test_declared_value_named_unknown_is_an_answer(self):
+        meta, p = self.reply(b"unknown", "infection_source", ["urinary", "unknown"])
+        self.assertEqual((meta["kind"], meta["status"]), ("typed_answer", None))
+        self.assertEqual(p["accepted"]["infection_source"]["value"], "unknown")
+
+    def test_unknown_outside_the_domain_stays_a_status(self):
+        meta, p = self.reply(b"unknown", "neutropenia", ["present", "absent"])
+        self.assertEqual((meta["kind"], meta["status"]), ("typed_status", "unknown"))
+        self.assertEqual(p["statuses"], {"neutropenia": "unknown"})
+        self.assertNotIn("neutropenia", p["accepted"])
+
+
 class KnowledgeTests(unittest.TestCase):
     def test_capture_and_import_containment(self):
         source = {"lib/meningitis.adj": b'import "vocab.adj"\n? disease\n',
@@ -152,6 +185,12 @@ class TherapyTests(unittest.TestCase):
         self.assertNotIn(b"symbol y_combo", defeated)
         self.assertIn(b"ceiling(14)", therapy.dose_program(self.form["drugs"]["a"], ["renal"]))
         self.assertIsNone(therapy.dose_program(self.form["drugs"]["b"], []))
+
+    def test_null_dose_is_no_dose_model(self):
+        form = copy.deepcopy(self.form)
+        form["drugs"]["b"]["dose"] = None
+        therapy.validate_formulary(form)
+        therapy.profile_check(self.profile, form)
 
     def test_invalid_context_and_blockers(self):
         for change in ({"risks": ["unmodeled"]}, {"exclusions": ["unmodeled"]}, {"age_band": "unknown"},

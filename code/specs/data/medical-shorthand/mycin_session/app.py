@@ -81,14 +81,16 @@ def recorded_event(store, reader, catalog, source, *, question=None, replace=Fal
         raise core.Invalid("unsupported reader mode")
     meta = {"source": store.put(source), "question": question, "replace_fields": [field] if replace else [],
             "status": None, "field": field, "reader": reader, "reader_mode": reader_mode}
-    if question and text in {"unknown", "unavailable"}:
+    # A declared domain value wins over the status words: infection_source has a
+    # real value "unknown", which must be recordable so the question is settled.
+    if question and text in question["allowed_values"]:
+        meta.update({"kind": "typed_answer", "model_calls": 0})
+        raw = domain.typed_completion(source, field, text, catalog)
+    elif question and text in {"unknown", "unavailable"}:
         meta.update({"kind": "typed_status", "model_calls": 0, "status": text,
                      "status_span": core.anchor(source, text, 0)})
         raw = {"items": [], "discards": [{"quote": text, "occurrence": 0,
                                          "reason": "Explicit typed status in saved question context; not a clinical finding"}]}
-    elif question and text in question["allowed_values"]:
-        meta.update({"kind": "typed_answer", "model_calls": 0})
-        raw = domain.typed_completion(source, field, text, catalog)
     else:
         from pointer.model_assets import load_reader
         from pointer.experiment import extract
