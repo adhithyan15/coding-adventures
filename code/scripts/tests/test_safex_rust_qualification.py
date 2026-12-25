@@ -7,6 +7,7 @@ import importlib.util
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -25,7 +26,7 @@ sys.modules[PROFILE_SPEC.name] = profile
 PROFILE_SPEC.loader.exec_module(profile)
 
 
-def test_events(names: set[str], ignored: set[str] | None = None) -> str:
+def libtest_event_lines(names: set[str], ignored: set[str] | None = None) -> str:
     ignored = ignored or set()
     return "\n".join(
         f"test {name}{' - should panic' if name.endswith('reference_work_counter_rejects_overflow') else ''} ... "
@@ -50,7 +51,7 @@ def target_log(
     }[target]
     return (
         f"{running}\nrunning {len(names)} tests\n"
-        f"{test_events(names, ignored_names)}\n"
+        f"{libtest_event_lines(names, ignored_names)}\n"
         f"test result: ok. {passed} passed; 0 failed; {ignored} ignored; 0 measured; "
         f"{filtered} filtered out; finished in 0.01s\n"
     )
@@ -110,7 +111,7 @@ def valid_program_log() -> str:
     lines = [
         "     Running unittests src/lib.rs (target/debug/deps/regex_engine-test)",
         f"running {len(profile.PROGRAM_TESTS)} tests",
-        test_events(profile.PROGRAM_TESTS),
+        libtest_event_lines(profile.PROGRAM_TESTS),
         "bounded VM work boundaries: nullable-cycle FullMatch measured steps for aab/aaa=[27, 31]; exact limits completed and one-under limits returned MatchLimitExceeded.",
         "bounded VM live-state boundary: a|a on a peak-per-list=2; exact limit completed and one-under returned MatchStateLimitExceeded.",
         "bounded VM workspace boundary: literal a instructions=4, logical bytes=168; exact limit completed and one-byte-under returned WorkingMemoryLimitExceeded.",
@@ -171,6 +172,160 @@ def write_valid_run(root: Path, env: dict[str, str]) -> Path:
     return artifact_dir
 
 
+def git(root: Path, *args: str) -> None:
+    """Run Git in a throwaway repository with a fixed, unsigned identity."""
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=test",
+            "-c",
+            "user.email=test@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            *args,
+        ],
+        cwd=root,
+        check=True,
+        capture_output=True,
+    )
+
+
+def commit_all(root: Path) -> None:
+    git(root, "add", "--all", "--force")
+    git(root, "commit", "--quiet", "--message", "fixture")
+
+
+def make_checkout(root: Path) -> Path:
+    """Commit a copy of just the profile inputs, so tests may edit them freely."""
+    for relative in profile.PROFILE_INPUTS:
+        target = root / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(REPO / relative, target)
+    git(root, "init", "--quiet")
+    commit_all(root)
+    return root
+
+
+def append(path: Path, text: str) -> None:
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(text)
+
+
+def input_errors(errors: list[str]) -> list[str]:
+    """Keep input-identity errors, ignoring e.g. a different local toolchain."""
+    return [error for error in errors if "profile input" in error]
+
+
+class InputIdentityTests(unittest.TestCase):
+    """SAFEX16 "Input identity": computed per run, never pinned in the helper."""
+
+    LOCK = "code/packages/rust/Cargo.lock"
+    FIXTURE = "code/specs/fixtures/safex-v0/source_tokens.json"
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        base = Path(temporary.name)
+        self.root = make_checkout(base / "checkout")
+        self.env = profile_environment(base / "runner")
+
+    def test_committed_lockfile_change_needs_no_edit_to_the_helper(self) -> None:
+        before = profile.initial_summary(self.root, self.env)
+        append(self.root / self.LOCK, "\n# a dependency edge added elsewhere\n")
+        commit_all(self.root)
+        after = profile.initial_summary(self.root, self.env)
+        self.assertEqual(input_errors(after["errors"]), [])
+        self.assertEqual(after["errors"], before["errors"])
+        self.assertNotEqual(after["inputs"][self.LOCK], before["inputs"][self.LOCK])
+        self.assertEqual(
+            after["inputs"][self.LOCK],
+            profile.file_identity(self.root, self.LOCK),
+        )
+
+    def test_uncommitted_edit_is_refused(self) -> None:
+        append(self.root / self.FIXTURE, "\n")
+        summary = profile.initial_summary(self.root, self.env)
+        self.assertEqual(
+            input_errors(summary["errors"]),
+            [f"profile input differs from the source commit: {self.FIXTURE}"],
+        )
+
+    def test_untracked_input_is_refused(self) -> None:
+        git(self.root, "rm", "--quiet", "--cached", self.FIXTURE)
+        git(self.root, "commit", "--quiet", "--message", "untrack")
+        summary = profile.initial_summary(self.root, self.env)
+        self.assertIn(
+            f"profile input is not a file in the source commit: {self.FIXTURE}",
+            summary["errors"],
+        )
+
+    def test_missing_listed_input_is_refused(self) -> None:
+        (self.root / self.FIXTURE).unlink()
+        summary = profile.initial_summary(self.root, self.env)
+        self.assertIn(
+            f"preflight: required profile input is missing: {self.FIXTURE}",
+            summary["errors"],
+        )
+
+    def test_change_during_the_run_fails_verification(self) -> None:
+        for committed in (False, True):
+            with self.subTest(committed=committed):
+                artifact_dir = write_valid_run(self.root, self.env)
+                append(self.root / self.LOCK, "\n# changed mid-run\n")
+                if committed:
+                    commit_all(self.root)
+                _, errors = profile.validate_preflight_document(
+                    artifact_dir / "preflight.json", self.root, self.env
+                )
+                self.assertIn(
+                    f"preflight.inputs.{self.LOCK}.sha256 does not match "
+                    "current expected value",
+                    errors,
+                )
+
+    def test_locked_refuses_a_lockfile_that_does_not_match_the_manifests(
+        self,
+    ) -> None:
+        """Lockfile integrity is delegated to Cargo, so check the delegation."""
+        for command_id in profile.COMMANDS:
+            self.assertIn("--locked", profile.profile_argv(command_id))
+
+        workspace = self.root.parent / "cargo-workspace"
+        for name in ("app", "dependency"):
+            (workspace / name / "src").mkdir(parents=True)
+            (workspace / name / "src/lib.rs").write_text("", encoding="utf-8")
+            (workspace / name / "Cargo.toml").write_text(
+                f'[package]\nname = "{name}"\nversion = "0.1.0"\nedition = "2021"\n',
+                encoding="utf-8",
+            )
+        (workspace / "Cargo.toml").write_text(
+            '[workspace]\nmembers = ["app", "dependency"]\nresolver = "2"\n',
+            encoding="utf-8",
+        )
+
+        def cargo(*args: str) -> subprocess.CompletedProcess[str]:
+            return subprocess.run(
+                ["cargo", *args, "--offline"],
+                cwd=workspace,
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
+            )
+
+        self.assertEqual(cargo("generate-lockfile").returncode, 0)
+        locked = ("metadata", "--locked", "--format-version", "1")
+        self.assertEqual(cargo(*locked).returncode, 0)
+        append(
+            workspace / "app/Cargo.toml",
+            '[dependencies]\ndependency = { path = "../dependency" }\n',
+        )
+        refused = cargo(*locked)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("--locked", refused.stderr)
+
+
 class SafeXProfileTests(unittest.TestCase):
     def test_receipt_inputs_and_complete_test_inventories_are_closed(self) -> None:
         receipt_inputs = {
@@ -194,7 +349,6 @@ class SafeXProfileTests(unittest.TestCase):
             "code/specs/SAFEX09-source-bound-helper-receipts.md",
             profile.PROFILE_INPUTS,
         )
-        self.assertEqual(len(profile.EXPECTED_INPUT_IDENTITIES), 14)
         helper_tests = {
             "safex_receipt::tests::bounded_json_rejects_duplicate_keys_and_limits",
             "safex_receipt::tests::row_identity_and_outcome_digests_are_separate_domains",
