@@ -75,6 +75,7 @@
 #   GIT_CONFIG_GLOBAL=/dev/null
 #                              skip ~/.gitconfig
 #   GIT_PAGER=cat              never start a pager
+#   LC_ALL=C                   untranslated messages, byte-order sorting
 #   GIT_CEILING_DIRECTORIES=<parent of the resolved repository root>
 #                              git never walks above the root looking for a
 #                              repository; a parent holding ":" or ";" is
@@ -186,6 +187,9 @@ module BuildTool
       "GIT_CONFIG_NOSYSTEM" => "1",
       "GIT_CONFIG_GLOBAL" => NULL_DEVICE,
       "GIT_PAGER" => "cat",
+      # Untranslated messages and byte-order sorting, so what a caller reads
+      # back does not depend on the operator's language (as the Go adapter).
+      "LC_ALL" => "C",
       "GIT_NO_LAZY_FETCH" => "1",
       "GIT_ALLOW_PROTOCOL" => "",
       "GIT_TERMINAL_PROMPT" => "0",
