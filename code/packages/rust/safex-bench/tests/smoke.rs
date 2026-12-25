@@ -13,7 +13,7 @@ use safex_bench::h1::{
 };
 use safex_bench::h2::{self, Backtracker, Bounds, Ecosystem, Outcome};
 use safex_bench::h4;
-use safex_bench::inputs::{dense_miss_text, hit_text, miss_text};
+use safex_bench::inputs::{dense_miss_text, hit_text, miss_text, Rng};
 use safex_bench::report;
 use safex_bench::stats::{
     bootstrap_median, cluster_bootstrap_median, growth_exponent, interval_rank, summarise, wilson,
@@ -653,24 +653,146 @@ fn a_search_without_a_deadline_is_counted() {
 
 /// Each line of the table in [`pikevm_work`]'s documentation.
 #[test]
-fn a_row_is_classified_by_the_prefilter_and_the_text() {
+fn a_row_is_classified_by_the_prefilter_and_the_vm_bytes() {
     use Prefiltering::{Absent, Exact, Inexact};
-    assert_eq!(pikevm_work(Absent, 0, 4096, false), "vm");
-    assert_eq!(pikevm_work(Exact, 4000, 4096, false), "scan");
-    assert_eq!(pikevm_work(Inexact, 0, 4096, false), "scan");
-    assert_eq!(pikevm_work(Inexact, 127, 4096, false), "scan");
-    assert_eq!(pikevm_work(Inexact, 128, 4096, false), "vm");
-    // One start is enough only on a single-run text, and none is not.
-    assert_eq!(pikevm_work(Inexact, 1, 4096, true), "vm");
-    assert_eq!(pikevm_work(Inexact, 0, 4096, true), "scan");
-    assert_eq!(pikevm_work(Exact, 1, 4096, true), "scan");
+    // Without a prefilter the count is not consulted, nor when it is exact.
+    assert_eq!(pikevm_work(Absent, 0, 4096), "vm");
+    assert_eq!(pikevm_work(Exact, 4096, 4096), "scan");
+    assert_eq!(pikevm_work(Inexact, 0, 4096), "scan");
+    assert_eq!(pikevm_work(Inexact, 2047, 4096), "scan");
+    assert_eq!(pikevm_work(Inexact, 2048, 4096), "vm");
+    assert_eq!(dense_kind("quoted"), "single-run");
+    assert_eq!(dense_kind("date"), "restarts");
     // A corpus-like pattern: inexact, and nothing in the hit text.
     let pike = Pike::new("zebra[0-9]").unwrap();
     let hit = hit_text(WORKLOAD_CHECK_BYTES);
     assert_eq!(pike.classify(), Inexact);
-    assert_eq!(pike.candidates(&hit), 0);
-    assert_eq!(dense_kind("quoted"), "single-run");
-    assert_eq!(dense_kind("date"), "restarts");
+    assert_eq!((pike.candidates(&hit), pike.vm_bytes(&hit)), (0, 0));
+}
+
+/// The count on texts small enough to follow by hand.
+#[test]
+fn vm_bytes_counts_the_bytes_stepped_with_a_thread() {
+    // The prefilter is the one byte `#`: `\d` is every Unicode digit, too
+    // many to expand. (`#[0-9]` would be ten exact two-byte literals.)
+    let pike = Pike::new(r"#\d").unwrap();
+    assert_eq!(pike.classify(), Prefiltering::Inexact);
+    // The `#`, and the byte on which its thread dies.
+    assert_eq!(pike.vm_bytes("xx#xxxx"), 2);
+    // A match counts as live in full.
+    assert_eq!(pike.vm_bytes("xx#1xxx"), 2);
+    assert_eq!(pike.vm_bytes("xxxxxxx"), 0);
+    // Without a prefilter every byte is stepped.
+    assert_eq!(Pike::new("[a-z]+[0-9]").unwrap().vm_bytes("!!!!"), 4);
+    // Anchored at the start: nothing is stepped once that thread is gone.
+    assert_eq!(Pike::new("^abc").unwrap().vm_bytes("abxxxxxx"), 3);
+}
+
+/// Control 1: many candidates, little VM work. A count of candidates would
+/// have judged this scan.
+#[test]
+fn many_short_lived_candidates_are_a_scan() {
+    // An `r`, then a digit: the hit text is full of `r`s, none before a
+    // digit.
+    let pike = Pike::new(r"r\d").unwrap();
+    assert_eq!(pike.classify(), Prefiltering::Inexact);
+    let hit = hit_text(WORKLOAD_CHECK_BYTES);
+    assert!(pike.candidates(&hit) > hit.len() / 32);
+    let live = pike.vm_bytes(&hit);
+    assert!(2 * live < hit.len(), "{live}");
+    assert_eq!(pikevm_work(pike.classify(), live, hit.len()), "scan");
+}
+
+/// Control 2: one candidate, and the VM runs to the end. No rule names
+/// `quoted`.
+#[test]
+fn one_long_run_is_vm_work() {
+    let (_, pattern) = WORKLOADS.iter().find(|w| w.0 == "quoted").unwrap();
+    let pike = Pike::new(pattern).unwrap();
+    let text = dense_miss_text("quoted", WORKLOAD_CHECK_BYTES).unwrap();
+    assert_eq!(pike.candidates(&text), 1);
+    let live = pike.vm_bytes(&text);
+    assert_eq!(pikevm_work(pike.classify(), live, text.len()), "vm");
+}
+
+/// Each workload's VM bytes on its sparse, dense and hit texts, of 4096.
+#[test]
+fn the_vm_bytes_of_every_workload_are_pinned() {
+    let sparse = miss_text(WORKLOAD_CHECK_BYTES);
+    let hit = hit_text(WORKLOAD_CHECK_BYTES);
+    let actual: Vec<(&str, [usize; 3])> = WORKLOADS
+        .iter()
+        .map(|&(name, pattern)| {
+            let pike = Pike::new(pattern).unwrap();
+            let dense = dense_miss_text(name, WORKLOAD_CHECK_BYTES).unwrap();
+            let of = |text: &str| pike.vm_bytes(text);
+            (name, [of(&sparse), of(&dense), of(&hit)])
+        })
+        .collect();
+    let expected = [
+        ("literal", [0, 0, 42]),
+        ("keywords", [0, 0, 340]),
+        ("date", [4096, 4096, 4096]),
+        ("ipv4", [4096, 4096, 4096]),
+        ("email-like", [4096, 4096, 4096]),
+        ("hex-colour", [0, 4096, 273]),
+        ("log-captures", [0, 3776, 684]),
+        ("suffix", [4096, 4096, 4096]),
+        ("quoted", [0, 4096, 601]),
+        ("digits", [0, 0, 1136]),
+    ];
+    assert_eq!(actual, expected);
+}
+
+/// The simulation against the real PikeVM on made-up texts with no match: it
+/// reaches no match either, and it steps no byte exactly when the prefilter
+/// reports nowhere to start.
+#[test]
+fn the_simulation_agrees_with_the_pikevm_where_there_is_no_match() {
+    const PIECES: &[&str] = &[
+        "needle", "need", "zebra", "e", "#", "#abc12", "ERROR", "WARN ", ": ", "\"", "1", "x", " ",
+        "\n", "é", "Sherloc", "-",
+    ];
+    let mut patterns: Vec<&str> = WORKLOADS.iter().map(|w| w.1).collect();
+    patterns.extend([
+        r"#\d",
+        r#""\d"#,
+        "needle[0-9]",
+        r"\bneedle\b",
+        "(?m)^needle$",
+    ]);
+    let mut rng = Rng::new(0x5AFE_7E57);
+    let (mut started, mut idle) = (0, 0);
+    for pattern in patterns {
+        let mut pike = Pike::new(pattern).unwrap();
+        if !pike.has_prefilter() {
+            continue;
+        }
+        let mut tested = 0;
+        for _ in 0..400 {
+            let text: String = (0..rng.below(12))
+                .map(|_| PIECES[rng.below(PIECES.len())])
+                .collect();
+            if !pike.find_all(&text).unwrap().is_empty() {
+                continue;
+            }
+            tested += 1;
+            let run = pike.simulate(&text, &[]);
+            assert!(!run.reached_match, "{pattern} on {text:?}");
+            let none = pike.candidates(&text) == 0;
+            assert_eq!(run.live_bytes == 0, none, "{pattern} on {text:?}");
+            if none {
+                idle += 1;
+            } else {
+                started += 1;
+            }
+        }
+        assert!(tested > 20, "{pattern}: {tested}");
+    }
+    assert!(started > 100 && idle > 100, "{started} {idle}");
+    // The control: where there is a match the simulation can see it.
+    let pike = Pike::new("needle[0-9]").unwrap();
+    assert!(pike.simulate("needle1", &[]).reached_match);
 }
 
 fn row(operation: &'static str, ratio: f64, work: &'static str, judged: bool) -> Row {
@@ -738,9 +860,7 @@ fn wrongly_judged(patterns: &Value) -> Vec<String> {
         for (operation, r) in p["rows"].as_object().unwrap() {
             let scans = p["pikevm_prefilter"] == true
                 && (p["stratum_reason"] == "prefilter-exact"
-                    || (r["pikevm_candidates"].as_u64().unwrap()
-                        < r["bytes"].as_u64().unwrap() / 32
-                        && !(p["dense_kind"] == "single-run" && operation.ends_with("_dense"))));
+                    || 2 * r["pikevm_vm_bytes"].as_u64().unwrap() < r["bytes"].as_u64().unwrap());
             let sparse = operation == "is_match" || operation == "find";
             if r["judged"] == true && (scans || sparse) {
                 wrong.push(format!("{} {operation}", p["name"]));
@@ -764,7 +884,7 @@ fn a_run_judges_only_vm_rows() {
     };
     // One whose prefilter finds nothing in the hit text, and one without any.
     let corpus = ["zebra[0-9]".to_owned(), "[a-z]+ing".to_owned()];
-    let mut result = h1::run(&mut Fake::new(1), &config, &corpus);
+    let result = h1::run(&mut Fake::new(1), &config, &corpus);
     assert_eq!(result["schema"], SCHEMA);
     assert_eq!(result["failures"], json!([]));
     assert_eq!(result["corpus"]["measured"], 2);
@@ -793,18 +913,29 @@ fn a_run_judges_only_vm_rows() {
 
     let text = report::markdown(&json!({ "mode": "full", "machine": {}, "h1": result }));
     assert!(text.contains("### Not judged"));
-    assert!(
-        text.contains("| quoted | prefilter-inexact | single-run | find_dense | vm | 1 | true |")
-    );
+    assert!(text.contains(
+        "| quoted | prefilter-inexact | single-run | find_dense | vm | 1 | 4096 | true |"
+    ));
+    assert_eq!(result["vm_fraction_threshold"], 0.5);
 
-    // The negative control: judge a row where a prefilter reports nothing.
-    let row = &mut result["patterns"][0]["rows"]["is_match_dense"];
-    assert_eq!(row["pikevm_candidates"], 0);
-    row["judged"] = json!(true);
-    assert_eq!(
-        wrongly_judged(&result["patterns"]),
-        ["\"literal\" is_match_dense"]
-    );
+    // The negative controls, one for each way a row must not be judged: an
+    // exact prefilter, an inexact one with the VM mostly idle, and a sparse
+    // text.
+    for (name, operation) in [
+        ("literal", "is_match_dense"),
+        ("hex-colour", "find_all"),
+        ("date", "is_match"),
+    ] {
+        let mut tampered = result["patterns"].clone();
+        let patterns = tampered.as_array_mut().unwrap();
+        let p = patterns.iter_mut().find(|p| p["name"] == name).unwrap();
+        assert_eq!(p["rows"][operation]["judged"], false, "{name}");
+        p["rows"][operation]["judged"] = json!(true);
+        assert_eq!(
+            wrongly_judged(&tampered),
+            [format!("\"{name}\" {operation}")]
+        );
+    }
 }
 
 /// A result file from before `schema` is rendered as what it measured.

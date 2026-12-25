@@ -60,8 +60,8 @@ fn rows_by_row(out: &mut String, h: &Value) {
     }
     let _ = writeln!(
         out,
-        "\n| pattern | prefilter | dense text | operation | PikeVM work | candidates | judged |\
-         \n|---|---|---|---|---|---|---|"
+        "\n| pattern | prefilter | dense text | operation | PikeVM work | candidates | VM bytes | judged |\
+         \n|---|---|---|---|---|---|---|---|"
     );
     for p in list(&h["patterns"]) {
         let Some(rows) = p["rows"].as_object() else {
@@ -70,12 +70,13 @@ fn rows_by_row(out: &mut String, h: &Value) {
         for (operation, row) in rows {
             let _ = writeln!(
                 out,
-                "| {} | {} | {} | {operation} | {} | {} | {} |",
+                "| {} | {} | {} | {operation} | {} | {} | {} | {} |",
                 text(&p["name"]),
                 text(&p["stratum_reason"]),
                 text(&p["dense_kind"]),
                 text(&row["pikevm_work"]),
                 text(&row["pikevm_candidates"]),
+                text(&row["pikevm_vm_bytes"]),
                 text(&row["judged"])
             );
         }
@@ -112,10 +113,10 @@ fn h1(out: &mut String, h: &Value) {
             "`is_match` and `find` are timed on a sparse miss text, which holds \
              no digits, capitals or punctuation, and `is_match_dense` and \
              `find_dense` on a dense one of near misses. Each row (one pattern, \
-             one operation) is classified on its own: `scan` if the PikeVM's \
-             prefilter is exact for the pattern or reports fewer than one place \
-             in 32 bytes of that text, else `vm`. A `single-run` dense text is \
-             `vm` from its one start: it measures sustained stepping, not \
+             one operation) is classified on its own: `vm` if the PikeVM has no \
+             prefilter or steps at least half of the text's bytes with its VM, \
+             `scan` if the prefilter is exact for the pattern or it steps fewer. \
+             A `single-run` dense text measures sustained stepping, not \
              restarts. Only `vm` rows of the dense and hit texts are judged. \
              Intervals resample whole patterns.\n"
         );

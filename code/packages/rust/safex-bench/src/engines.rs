@@ -3,8 +3,9 @@
 
 use regex_automata::hybrid::regex as hybrid;
 use regex_automata::nfa::thompson::pikevm::PikeVM;
-use regex_automata::nfa::thompson::NFA;
+use regex_automata::nfa::thompson::{State, NFA};
 use regex_automata::util::prefilter::Prefilter;
+use regex_automata::util::primitives::StateID;
 use regex_automata::util::syntax;
 use regex_automata::{Anchored, Input, MatchKind};
 use regex_syntax::hir::{literal::Extractor, Hir};
@@ -158,6 +159,15 @@ pub struct Pike {
     hir: Hir,
 }
 
+/// What [`Pike::simulate`] saw.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VmRun {
+    /// Bytes stepped with a non-empty thread set, matched bytes included.
+    pub live_bytes: usize,
+    /// Whether a thread reached a match state outside the matches given.
+    pub reached_match: bool,
+}
+
 /// What a PikeVM's prefilter does for one pattern.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Prefiltering {
@@ -227,6 +237,130 @@ impl Pike {
             from = span.start + 1;
         }
         found
+    }
+
+    /// How many bytes of `text` the PikeVM steps with its VM, rather than
+    /// skipping them in the prefilter's scan. This searches, so it is for
+    /// the results only and is never inside a timed call.
+    pub fn vm_bytes(&self, text: &str) -> usize {
+        let mut cache = self.vm.create_cache();
+        let matches: Vec<Span> = self
+            .vm
+            .find_iter(&mut cache, text)
+            .map(|m| (m.start(), m.end()))
+            .collect();
+        self.simulate(text, &matches).live_bytes
+    }
+
+    /// Walks the timed PikeVM's own NFA over `text` as a plain set of states,
+    /// with no priorities and no captures. `matches` is what `find_all` gives:
+    /// each is counted as live in full and jumped over.
+    ///
+    /// The prefilter is called when the set is empty, which is when the
+    /// PikeVM calls it (`nfa/thompson/pikevm.rs` of `regex-automata` 0.4.18),
+    /// so on a text with no match the count is exact. With matches it is off
+    /// by a few bytes around each, because threads are dropped at a match
+    /// without regard to their priority.
+    ///
+    /// ```text
+    /// #\d on "xx#xxxx":   x x [# x] x x x
+    ///                            |  |
+    ///                            |  the thread from `#` dies on `x`
+    ///                            prefilter jumps here          live_bytes = 2
+    /// ```
+    ///
+    /// Corpus patterns are untrusted, so the epsilon closure keeps its own
+    /// stack and does not recurse.
+    pub fn simulate(&self, text: &str, matches: &[Span]) -> VmRun {
+        let nfa = self.vm.get_nfa();
+        let anchored = nfa.is_always_start_anchored();
+        let prefilter = if self.has_prefilter() {
+            self.vm.get_config().get_prefilter()
+        } else {
+            None
+        };
+        let hay = text.as_bytes();
+        // An empty match covers no byte and would not move `at`.
+        let mut matches = matches.iter().filter(|m| m.1 > m.0).peekable();
+        let mut run = VmRun {
+            live_bytes: 0,
+            reached_match: false,
+        };
+        // `seen[s]` is one more than the position state `s` was last added at.
+        let mut seen = vec![0_usize; nfa.states().len()];
+        // The states the last byte led to; empty means no thread is left.
+        let mut pending: Vec<StateID> = Vec::new();
+        let mut stack: Vec<StateID> = Vec::new();
+        let mut threads: Vec<StateID> = Vec::new();
+        let mut at = 0;
+        while at <= hay.len() {
+            while matches.next_if(|m| m.0 < at).is_some() {}
+            if let Some(&(start, end)) = matches.next_if(|m| m.0 == at) {
+                run.live_bytes += end - start;
+                at = end;
+                pending.clear();
+                continue;
+            }
+            if pending.is_empty() {
+                if anchored && at > 0 {
+                    break;
+                }
+                if let Some(prefilter) = prefilter {
+                    let rest = regex_automata::Span::from(at..hay.len());
+                    let Some(found) = prefilter.find(hay, rest) else {
+                        break;
+                    };
+                    if found.start > at {
+                        // Look again: a match may start where we land.
+                        at = found.start;
+                        continue;
+                    }
+                }
+            }
+            stack.append(&mut pending);
+            if !anchored || at == 0 {
+                stack.push(nfa.start_anchored());
+            }
+            // A byte stepped with a thread set, as the PikeVM's is even when
+            // every thread then stops at a failed look-around.
+            if at < hay.len() && !stack.is_empty() {
+                run.live_bytes += 1;
+            }
+            // The epsilon closure: keep the states that read a byte.
+            threads.clear();
+            while let Some(id) = stack.pop() {
+                if std::mem::replace(&mut seen[id.as_usize()], at + 1) == at + 1 {
+                    continue;
+                }
+                match nfa.state(id) {
+                    State::ByteRange { .. } | State::Sparse(_) | State::Dense(_) => {
+                        threads.push(id);
+                    }
+                    State::Look { look, next } => {
+                        if nfa.look_matcher().matches(*look, hay, at) {
+                            stack.push(*next);
+                        }
+                    }
+                    State::Union { alternates } => stack.extend_from_slice(alternates),
+                    State::BinaryUnion { alt1, alt2 } => stack.extend([*alt1, *alt2]),
+                    State::Capture { next, .. } => stack.push(*next),
+                    State::Match { .. } => run.reached_match = true,
+                    State::Fail => {}
+                }
+            }
+            let Some(&byte) = hay.get(at) else { break };
+            for &id in &threads {
+                let next = match nfa.state(id) {
+                    State::ByteRange { trans } => trans.matches_byte(byte).then_some(trans.next),
+                    State::Sparse(sparse) => sparse.matches_byte(byte),
+                    State::Dense(dense) => dense.matches_byte(byte),
+                    _ => None,
+                };
+                pending.extend(next);
+            }
+            at += 1;
+        }
+        run
     }
 
     /// The test behind [`Prefiltering::Exact`].

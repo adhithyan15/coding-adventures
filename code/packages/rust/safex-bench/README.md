@@ -80,14 +80,35 @@ pattern), so they add only `find_all`.
 
 A **row** is one operation of one pattern. The bar is to compare VM with VM, so
 each row is classified on its own (`h1.schema` 2), and recorded under the
-pattern's `rows` with `pikevm_candidates`, `pikevm_work` and `judged`.
+pattern's `rows` with `pikevm_candidates`, `pikevm_vm_bytes`, `pikevm_work`
+and `judged`.
 
-| The PikeVM's prefilter | Places it reports in the row's text | `pikevm_work` |
+**VM bytes** are the bytes of the text the PikeVM steps with its VM, rather
+than skipping in the prefilter's scan; matched bytes count. If it runs the VM
+on a fraction `f` of a text, a SafeX with an equally fast machine and no skip
+shows a ratio of about `1/f`, so `f` is what decides
+(`h1.vm_fraction_threshold`, 0.5, the same for every text).
+
+| The PikeVM's prefilter | VM bytes | `pikevm_work` |
 |---|---|---|
-| none | | `vm` |
-| exact for the pattern (`literal`, `keywords`, `digits`) | any | `scan` |
-| inexact | fewer than one in 32 bytes | `scan` |
-| inexact | at least that | `vm` |
+| none | not consulted | `vm` |
+| exact for the pattern (`literal`, `keywords`, `digits`) | not consulted | `scan` |
+| inexact | under half the text | `scan` |
+| inexact | half or more | `vm` |
+
+Counting the places the prefilter reports would not do, and fails both ways.
+`r\d` has one at every `r` of English-like text, and each is over a byte later:
+many places, a scan. A place every 40 bytes that starts a 30-byte run is three
+quarters VM; `quoted`'s dense text is the extreme, one place and every byte.
+
+The bytes are found by walking the PikeVM's own NFA as a set of states
+(`Pike::simulate`), calling the prefilter when the set is empty, as the PikeVM
+does. It is exact on a text with no match and off by a few bytes per match
+otherwise. It is never inside a timed call.
+
+One gap: a pattern anchored at the start of the text has no prefilter in use,
+so its rows are `vm` although the PikeVM gives up within a few bytes.
+`pikevm_vm_bytes` shows it. Corpus validators are often anchored.
 
 A prefilter is **exact** if every place it reports is a match. That is worked
 out from the pattern, not listed by name: no look-around, and a match at the
@@ -101,11 +122,11 @@ medians are published beside it, and `corpus.rows_judged` and
 patterns it covers. Its interval resamples whole patterns, because a pattern's
 rows move together.
 
-Each workload's `dense_kind` says what its dense text does. `quoted` matches
-any two quotes, so its text has one, at the start, and both engines stay inside
-the unclosed string to the end: a `single-run`. It measures sustained stepping,
-not restarts, and it is judged although its prefilter reports only one place.
-`digits` has a `no-start` text; the others are `restarts`.
+Each workload's `dense_kind` labels what its dense text does; no row is
+classified by it. `quoted` matches any two quotes, so its text has one, at the
+start, and both engines stay inside the unclosed string to the end: a
+`single-run`. It measures sustained stepping, not restarts. `digits` has a
+`no-start` text; the others are `restarts`.
 
 ## Controls
 

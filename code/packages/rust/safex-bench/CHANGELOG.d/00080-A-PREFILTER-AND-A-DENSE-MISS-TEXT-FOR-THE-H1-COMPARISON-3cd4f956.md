@@ -54,10 +54,13 @@
 #### Rows are judged one by one
 
 - Each row (one pattern, one operation) records `pikevm_candidates`,
-  `pikevm_work` (`scan` or `vm`) and `judged`. It is a scan if the prefilter is
-  exact or reports fewer than one place in 32 bytes; only `vm` rows on the
-  dense and hit texts are judged. `quoted`'s `single-run` dense text is the one
-  exception: one start makes the VM step through all of it.
+  `pikevm_vm_bytes`, `pikevm_work` (`scan` or `vm`) and `judged`. It is a scan
+  if the prefilter is exact, or if the PikeVM steps under half of the text's
+  bytes with its VM (`h1.vm_fraction_threshold`); only `vm` rows on the dense
+  and hit texts are judged. A pattern with no prefilter in use is always `vm`,
+  including an anchored one whose VM stops almost at once.
+- A count of the prefilter's candidates is not enough: many candidates that
+  each die a byte later are a scan, and a few that each run long are VM work.
 - The verdict stays on the pooled judged median. Workload-only and corpus-only
   medians are published beside it, and `corpus.rows_judged` and
   `rows_dropped_as_scan` replace the per-stratum pattern counts.

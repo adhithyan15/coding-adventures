@@ -33,6 +33,12 @@ pub const BASELINE: &str = "regex-pikevm+prefilter";
 /// without the field judged whole patterns or texts.
 pub const SCHEMA: u64 = 2;
 
+/// The share of a text's bytes the PikeVM must spend in its VM for a row to
+/// compare machine with machine. If it runs the VM on a fraction `f`, a SafeX
+/// with an equally fast machine and no skip shows a ratio of about `1/f`, so
+/// it is `f` that is judged. Written into the results.
+pub const VM_FRACTION_THRESHOLD: f64 = 0.5;
+
 /// The texts the judged ratio is taken over, written into the results:
 /// `is_match` and `find` on the dense miss text, `find_all` on the hit text.
 /// Results without this field judged the sparse miss text instead.
@@ -75,6 +81,8 @@ pub fn stratum(pike: &Pike) -> (&'static str, &'static str) {
 /// the machines step from there to the end: sustained stepping, no restarts.
 /// `"no-start"`: a digit is a match, so the `digits` text has none.
 /// `"restarts"`: near misses, one after another.
+///
+/// It is a label only: no row is classified by it.
 pub fn dense_kind(workload: &str) -> &'static str {
     match workload {
         "quoted" => "single-run",
@@ -83,30 +91,25 @@ pub fn dense_kind(workload: &str) -> &'static str {
     }
 }
 
-/// What the PikeVM mostly does on a text of `bytes` bytes in which its
-/// prefilter reports `candidates` places: `"scan"` or `"vm"`.
+/// What the PikeVM mostly does on a text of `bytes` bytes of which it steps
+/// `vm_bytes` with its VM ([`Pike::vm_bytes`]): `"scan"` or `"vm"`.
 ///
-/// | prefilter | candidates            | work   |
-/// |-----------|-----------------------|--------|
-/// | none      | (not looked for)      | `vm`   |
-/// | exact     | any                   | `scan` |
-/// | inexact   | fewer than `bytes/32` | `scan` |
-/// | inexact   | `bytes/32` or more    | `vm`   |
+/// | prefilter | VM bytes           | work   |
+/// |-----------|--------------------|--------|
+/// | none      | (not consulted)    | `vm`   |
+/// | exact     | (not consulted)    | `scan` |
+/// | inexact   | under half of them | `scan` |
+/// | inexact   | half or more       | `vm`   |
 ///
-/// One exception: on a `single_run` text one candidate is enough, because the
-/// machine started there steps through all the rest ([`dense_kind`]).
-pub fn pikevm_work(
-    prefiltering: Prefiltering,
-    candidates: usize,
-    bytes: usize,
-    single_run: bool,
-) -> &'static str {
+/// The number of places the prefilter reports would not do. `r\d` has one at
+/// every `r` of English-like text, but each is over a byte later: a scan. A place every
+/// 40 bytes that starts a 30-byte run is three quarters VM.
+pub fn pikevm_work(prefiltering: Prefiltering, vm_bytes: usize, bytes: usize) -> &'static str {
     match prefiltering {
         Prefiltering::Absent => "vm",
         Prefiltering::Exact => "scan",
-        Prefiltering::Inexact if single_run && candidates > 0 => "vm",
-        Prefiltering::Inexact if candidates < bytes / 32 => "scan",
-        Prefiltering::Inexact => "vm",
+        Prefiltering::Inexact if vm_bytes as f64 >= VM_FRACTION_THRESHOLD * bytes as f64 => "vm",
+        Prefiltering::Inexact => "scan",
     }
 }
 
@@ -443,13 +446,14 @@ fn one(
     let mut rows = Vec::new();
     let mut row_values = serde_json::Map::new();
     for (index, (s, p)) in safex.iter().zip(pike).enumerate() {
-        let (text, single_run) = match (index, texts.dense) {
-            (0 | 1, _) => (texts.miss, false),
-            (3 | 4, Some(dense)) => (dense, kind == Some("single-run")),
-            _ => (texts.hit, false),
+        let text = match (index, texts.dense) {
+            (0 | 1, _) => texts.miss,
+            (3 | 4, Some(dense)) => dense,
+            _ => texts.hit,
         };
         let candidates = baseline.candidates(text);
-        let work = pikevm_work(prefiltering, candidates, text.len(), single_run);
+        let vm_bytes = baseline.vm_bytes(text);
+        let work = pikevm_work(prefiltering, vm_bytes, text.len());
         let row = Row {
             operation: OPERATIONS[index],
             ratio: s / p,
@@ -463,6 +467,7 @@ fn one(
                 "pikevm_work": work,
                 // `null`, not 0, where there is no prefilter to report any.
                 "pikevm_candidates": prefiltered.then_some(candidates),
+                "pikevm_vm_bytes": vm_bytes,
                 "bytes": text.len(),
                 "safex_over_pikevm": row.ratio,
             }),
@@ -624,6 +629,7 @@ pub fn run(clock: &mut dyn Clock, config: &Config, corpus: &[String]) -> Value {
     let over_pikevm = ratio_medians(&judging);
     json!({
         "schema": SCHEMA,
+        "vm_fraction_threshold": VM_FRACTION_THRESHOLD,
         "baseline": BASELINE,
         "haystack_bytes": config.haystack_bytes,
         "safex_budgets_raised_for_throughput": true,
