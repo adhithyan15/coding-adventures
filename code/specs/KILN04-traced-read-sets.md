@@ -750,8 +750,22 @@ first successful exec of a non-Kiln path is the step.**
   non-thread spawn, the init child; a second is `helper-spawn`. Before it,
   its calls are setup and are discarded, and it may clone into new
   namespaces. After it, only ignored-class calls (`wait4`, `waitid`,
-  `kill`, `exit*`) are allowed; anything else is `helper-activity`. A root
-  that never spawns is `helper-no-init`.
+  `kill`, `exit*`) and a thread creation (D51, below) are allowed; anything
+  else is `helper-activity`. A root that never spawns is `helper-no-init`.
+- **A runtime thread after the spawn (D51, #22697).** The helper is a Go
+  program, and the Go runtime starts an OS thread whenever its scheduler finds
+  none idle. It offers no way to forbid that, so a loaded machine can produce a
+  thread creation after the spawn however many threads were warmed. It did:
+  the root's `clone` of a thread right after the spawn refused `record step`
+  and the structure probes at random. So after the spawn a root-group `clone`
+  or `clone3` is accepted when it **succeeded**, its flags include
+  `CLONE_THREAD`, every flag is in the closed vocabulary, and none is
+  `CLONE_UNTRACED` or `CLONE_NEW*`. Nothing is lost: it starts no process,
+  touches no file and runs no program; `strace -f` follows the new thread
+  (which is why `CLONE_UNTRACED` stays refused); and the thread joins the root
+  group, so any other call it makes is judged by this same rule, and the
+  trace still needs its exit line. A second process, a `fork` or `vfork`, a
+  failed clone and a clone with forbidden or unknown flags are still refused.
 - **The init child's window.** It lasts until the init child's first
   successful exec of a path other than `HelperExe`. Inside it, events are
   discarded and calls the table would refuse or not know (`unshare`,
@@ -777,9 +791,10 @@ first successful exec of a non-Kiln path is the step.**
   - do its setup `chdir`s before any thread starts, or after
     `unshare(CLONE_FS)`: threads that share a cwd make a `chdir` that
     overlaps one of their cwd-dependent calls a `cwd-race` (D46);
-  - make **no traced call in the root group after the spawn**. Go runtime
-    thread creation is a `clone`, so the helper starts all the threads it
-    will need before it spawns the init child;
+  - make **no traced call in the root group after the spawn** other than the
+    Go runtime's own thread creation (D51). The helper still starts the
+    threads it expects to need before it spawns the init child, which keeps
+    the trace short, but the model no longer depends on that succeeding;
   - live at a `HelperExe` path **outside the repository tree**. The parser
     only compares paths; the caller verifies this.
 - **PID namespaces.** The init and everything under it run in a PID namespace
@@ -3105,8 +3120,10 @@ version of this section led to these. Each is a decision, not a sketch.
   falling back to `clone`) is the filter working: it is tolerated everywhere,
   its struct is not decoded, and it spawns nothing. `RecorderVersion` is 4 since
   this rule.
-- **No late runtime threads.** Both helpers call `debug.SetGCPercent(-1)`, so
-  no garbage-collector worker thread starts after the spawn.
+- **Late runtime threads.** Both helpers call `debug.SetGCPercent(-1)`, so no
+  garbage-collector worker thread starts after the spawn. The scheduler can
+  still start a thread there under load, which the parser accepts (D51, §4.5).
+  `RecorderVersion` is 23 since D51: the accept set grows.
 - **CI.** `ci.yml` has a required `kiln-sandbox` job (linux/amd64,
   a matrix over `ubuntu-24.04` and `ubuntu-26.04` (D27), in `ci-gate`) that lifts the AppArmor restriction on
   unprivileged user namespaces unconditionally, installs `strace` through
