@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Build
+- `BUILD`, `BUILD_windows` and `npm test` pass `--test-timeout=120000`, so a
+  hung test fails the run instead of hanging CI (#22723).
+
 ### Security (#22723)
 - The CI report no longer carries `repro-fnv`, an unkeyed FNV-1a digest from
   which a small counterexample could be recovered (VER05a §6.6). The message

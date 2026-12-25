@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Build
+- `BUILD`, `BUILD_windows` and `npm test` pass `--test-timeout=120000`, so a
+  hung test fails the run instead of hanging CI (#22723).
+
 ### Security (#22723)
 - Crash records are bounded: 64 frames, 256 code units per frame and `kind`,
   1 MiB of input per record and 32 MiB across records (`inputOmitted`).
