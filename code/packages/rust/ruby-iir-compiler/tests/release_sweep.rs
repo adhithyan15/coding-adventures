@@ -60,7 +60,7 @@ fn sweep_cell(case: &Case, release: &str, budgets: &FrontendBudgets) -> Cell {
     let module = compile_source_at(&case.source, Some(release), "sweep", budgets)
         .unwrap_or_else(|error| panic!("{release} {}: a claiming release refused a positive case: {error}", case.name));
     assert_eq!(module.release.as_deref(), Some(release));
-    sha256_hex(&serialise(&module))
+    sha256_hex(&serialise(&module).expect("module fits the wire format"))
 }
 
 /// The sweep's result: per claiming release (inventory order), its cells by

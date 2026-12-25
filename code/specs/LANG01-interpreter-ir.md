@@ -268,6 +268,13 @@ class IIRModule:
 `IIRModule` can be serialised to a compact binary format for AOT snapshot
 builds.  The format is a simple length-prefixed encoding:
 
+Both directions are fallible, with typed errors (LANG107 §2.13):
+`serialise` returns `Result<Vec<u8>, EncodeError>` (a string, list or
+`register_count` that does not fit a `u32` is refused), and `deserialise`
+returns `Result<IIRModule, DecodeError>` and never panics on any input.
+The layout below is the original 1.0 sketch; the current widths and versions
+are documented in `interpreter-ir/src/serialise.rs`.
+
 ```
 Header:
   4 bytes  magic number  0x49 0x49 0x52 0x00  ("IIR\0")

@@ -867,5 +867,5 @@ fn a_linked_ceiling_survives_the_wire_format() {
     let mut a = app_module_importing_add();
     a.str_max_bytes = Some(16);
     let merged = link(&[math_module(), a]).unwrap();
-    assert_eq!(deserialise(&serialise(&merged)).unwrap().str_max_bytes, Some(16));
+    assert_eq!(deserialise(&serialise(&merged).unwrap()).unwrap().str_max_bytes, Some(16));
 }

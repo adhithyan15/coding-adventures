@@ -33058,7 +33058,8 @@ fn twig_beam_remainder_zero_raises_exact_divzero_trap() {
             }),
             "LANG100 {name}: source must retain the intended remainder operation"
         );
-        let canonical_bytes = interpreter_ir::serialise::serialise(&canonical);
+        let canonical_bytes = interpreter_ir::serialise::serialise(&canonical)
+            .expect("LANG100 module fits the wire format");
         let case_dir = artifact_root.join(name);
         std::fs::create_dir(&case_dir).expect("create LANG100 case artifact directory");
         std::fs::write(case_dir.join("source.twig"), source.as_bytes()).expect("retain LANG100 source");
@@ -33129,7 +33130,8 @@ fn twig_beam_remainder_zero_raises_exact_divzero_trap() {
         module.entry_point = Some("main".into());
         module.add_or_replace(function);
         assert_eq!(module.validate(), Vec::<String>::new(), "LANG100 {name}: direct mixed-kind IIR validates");
-        let canonical_bytes = interpreter_ir::serialise::serialise(&module);
+        let canonical_bytes = interpreter_ir::serialise::serialise(&module)
+            .expect("LANG100 module fits the wire format");
         let case_dir = artifact_root.join(name);
         std::fs::create_dir(&case_dir).expect("create LANG100 noninteger case directory");
         std::fs::write(case_dir.join("canonical.iir"), &canonical_bytes)

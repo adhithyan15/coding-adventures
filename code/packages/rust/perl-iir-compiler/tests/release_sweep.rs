@@ -62,7 +62,7 @@ fn sweep_cell(case: &Case, release: &str, budgets: &FrontendBudgets) -> Cell {
         Ok(module) => {
             assert!(matches!(expected, Outcome::Prints(_)), "{release} {}: compiled, expected {expected:?}", case.name);
             assert_eq!(module.release.as_deref(), Some(release));
-            Cell::Iir(sha256_hex(&serialise(&module)))
+            Cell::Iir(sha256_hex(&serialise(&module).expect("module fits the wire format")))
         }
         // The grammar does not parse it: the case does not apply.
         Err(FrontendError::Lex { .. } | FrontendError::Parse { .. }) if matches!(expected, Outcome::Prints(_)) => {

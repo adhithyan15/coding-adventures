@@ -690,7 +690,7 @@ mod tests {
             (0..2_000).map(|_| IIRInstr::new("str_const", Some("s".into()), vec![Operand::Str("x".into())], "str")).collect(),
         ));
         for module in [bytes, long] {
-            let module = crate::serialise::deserialise(&crate::serialise::serialise(&module)).unwrap();
+            let module = crate::serialise::deserialise(&crate::serialise::serialise(&module).unwrap()).unwrap();
             let errors = module.str_literal_errors();
             let text: usize = errors.iter().map(String::len).sum();
             assert!(errors.len() <= MAX_LITERAL_ERRORS + 2, "{} errors", errors.len());

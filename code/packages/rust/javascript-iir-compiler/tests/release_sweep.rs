@@ -50,7 +50,7 @@ fn sweep_cell(case: &Case, release: &str) -> String {
             let module = compile_source_at(&case.source, Some(release), "sweep").unwrap_or_else(|error| {
                 panic!("{release} {}: a claiming release refused a positive case: {error}", case.name)
             });
-            sha256_hex(&serialise(&module))
+            sha256_hex(&serialise(&module).expect("module fits the wire format"))
         }
     }
 }

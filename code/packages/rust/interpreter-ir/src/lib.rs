@@ -80,11 +80,12 @@
 //! assert!(module.validate().is_empty());
 //!
 //! // Round-trip through binary serialisation.
-//! let bytes = serialise(&module);
+//! let bytes = serialise(&module).unwrap();
 //! let recovered = deserialise(&bytes).unwrap();
 //! assert_eq!(recovered.get_function("add").unwrap().params.len(), 2);
 //! ```
 
+pub mod error;
 pub mod exception_kind;
 pub mod function;
 pub mod instr;
@@ -97,6 +98,7 @@ pub mod slot_state;
 pub mod source_loc;
 
 // Re-export the most commonly used types at the crate root for ergonomic use.
+pub use error::{DecodeError, EncodeError, ErrorCode, Field, Location, Name, Section};
 pub use exception_kind::{kind_matches, CATCH_ANY, TRAP_KIND};
 pub use function::{FunctionTypeStatus, IIRFunction};
 pub use instr::{IIRInstr, Operand};

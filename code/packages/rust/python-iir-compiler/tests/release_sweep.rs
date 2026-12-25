@@ -75,7 +75,7 @@ fn sweep_cell(case: &Case, release: &str, budgets: &FrontendBudgets) -> Cell {
     match (case.outcome_on(release), compiled) {
         (Outcome::Runs { .. }, Ok(module)) => {
             assert_eq!(module.release.as_deref(), Some(release));
-            Cell::Iir(sha256_hex(&serialise(&module)))
+            Cell::Iir(sha256_hex(&serialise(&module).expect("module fits the wire format")))
         }
         (Outcome::Rejected(category), Err(error)) => {
             assert_eq!(error.category(), category, "{release} {}: {error}", case.name);

@@ -201,9 +201,16 @@ emit.
 ```rust
 use interpreter_ir::serialise::{serialise, deserialise};
 
-let bytes = serialise(&module);
-let module2 = deserialise(&bytes).unwrap();
+let bytes = serialise(&module)?;      // Result<Vec<u8>, EncodeError>
+let module2 = deserialise(&bytes)?;   // Result<IIRModule, DecodeError>
 ```
+
+Both directions fail with a closed enum and a stable code (`IIR-Dnnn` for
+reading, `IIR-Wnnn` for writing; see `error.rs` and LANG107 §2.13). Neither
+panics. `deserialise` is safe on untrusted bytes: every count is checked
+against the remaining input before memory is reserved, reservations are
+fallible, and flag bytes other than 0 and 1 are refused. It decodes but does
+not verify the module (#22829).
 
 Format: `b"IIR\0"` magic, then a major and a minor version byte, little-endian.
 The writer uses the oldest version that can hold the module: **1.1** (functions,
@@ -253,6 +260,7 @@ src/
 ├── op_registry.rs  — LANG83 standard operation registry + OpSupport
 ├── exception_kind.rs — exception kind names, trap-kind ids + kind_matches() (AOT00 T2, LANG83)
 ├── slot_state.rs   — SlotState (type-feedback)
+├── error.rs        — typed DecodeError / EncodeError with stable codes
 └── serialise.rs    — binary encode / decode
 ```
 

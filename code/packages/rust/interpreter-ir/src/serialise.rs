@@ -114,6 +114,30 @@
 //!     5 = Bytes  → u32 length + raw bytes (version 1.3 only; LANG83 PR5b)
 //! ```
 //!
+//! ## Hostile input (#22856, LANG107 §2.13 and §5)
+//!
+//! [`deserialise`] may be handed any bytes at all: a truncated download, a
+//! file with a flipped bit, or one written to attack the reader. For every
+//! input it returns a module or a typed [`DecodeError`]; it never panics. Three
+//! rules make that true:
+//!
+//! 1. **Look before reading.** Every read checks what is left first.
+//! 2. **Look before reserving.** A count is compared with the number of
+//!    entries that could possibly fit in the remaining bytes *before* any
+//!    memory is set aside for it, and every reservation is fallible
+//!    (`try_reserve`), so running out of memory is an error, not an abort.
+//! 3. **Only what the writer writes is read.** A flag byte of 2 is damage, not
+//!    a second way to say "yes".
+//!
+//! A module that decodes is well *formed*, not necessarily well *behaved*:
+//! labels, ops and callees are not checked here. That is the verifier's job,
+//! and wiring it in is #22829, which waits for #22812. Two lenient cases are
+//! tracked separately in #22837: a `register_count` above 65,536 is lowered to
+//! it, and versions 1.0 to 1.2 accept trailing bytes.
+//!
+//! [`serialise`] is the other direction: every length on the wire is a `u32`,
+//! and a module that does not fit is refused with a typed [`EncodeError`].
+//!
 //! **Note:** Runtime profiling fields (`observed_type`, `observation_count`,
 //! `observed_slot`, `deopt_anchor`) are NOT serialised — they are transient
 //! state that accumulates fresh on each run.
@@ -126,13 +150,15 @@
 //!
 //! let mut module = IIRModule::new("test", "basic");
 //! module.entry_point = None;
-//! let bytes = serialise(&module);
+//! let bytes = serialise(&module).unwrap();
 //! let recovered = deserialise(&bytes).unwrap();
 //! assert_eq!(recovered.name, "test");
 //! assert_eq!(recovered.language, "basic");
 //! assert_eq!(recovered.entry_point, None);
 //! ```
 
+pub use crate::error::{DecodeError, EncodeError};
+use crate::error::{Field, Location, Section};
 use crate::function::{FunctionTypeStatus, IIRFunction};
 use crate::instr::{IIRInstr, Operand};
 use crate::module::IIRModule;
@@ -191,25 +217,31 @@ fn write_f64_le(buf: &mut Vec<u8>, v: f64) {
     buf.extend_from_slice(&v.to_le_bytes());
 }
 
-fn write_str(buf: &mut Vec<u8>, s: &str) {
-    write_bytes(buf, s.as_bytes());
+/// Every length and count on the wire is a `u32`. These two helpers are the
+/// only places a `usize` becomes one, so nothing can be truncated silently.
+fn length_u32(len: usize, field: Field) -> Result<u32, EncodeError> {
+    u32::try_from(len).map_err(|_| EncodeError::StringTooLong { at: None, field, len, max: u32::MAX })
+}
+
+fn count_u32(count: usize, field: Field) -> Result<u32, EncodeError> {
+    u32::try_from(count).map_err(|_| EncodeError::CountTooLarge { at: None, field, count, max: u32::MAX })
+}
+
+fn write_count(buf: &mut Vec<u8>, count: usize, field: Field) -> Result<(), EncodeError> {
+    write_u32_le(buf, count_u32(count, field)?);
+    Ok(())
+}
+
+fn write_str(buf: &mut Vec<u8>, s: &str, field: Field) -> Result<(), EncodeError> {
+    write_bytes(buf, s.as_bytes(), field)
 }
 
 /// A `u32` length prefix and the bytes: the encoding of every `str` field, and
 /// of a raw-byte literal (kind 5).
-fn write_bytes(buf: &mut Vec<u8>, encoded: &[u8]) {
-    // Use a 4-byte (u32) length prefix so strings longer than 65 535 bytes
-    // cannot silently corrupt the stream (a u16 prefix would truncate).
-    //
-    // Security: use `try_into().expect()` rather than `as u32` to turn a
-    // silent truncation (stream corruption on strings > 4 GiB) into a loud,
-    // early panic.  IIR string fields are compiler-generated and should never
-    // approach this limit; if they somehow do, we want a clear failure rather
-    // than a quietly malformed binary.
-    let len: u32 = encoded.len().try_into()
-        .expect("IIR string field exceeds 4 GiB — cannot serialise");
-    write_u32_le(buf, len);
+fn write_bytes(buf: &mut Vec<u8>, encoded: &[u8], field: Field) -> Result<(), EncodeError> {
+    write_u32_le(buf, length_u32(encoded.len(), field)?);
     buf.extend_from_slice(encoded);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -217,7 +249,12 @@ fn write_bytes(buf: &mut Vec<u8>, encoded: &[u8]) {
 // ---------------------------------------------------------------------------
 
 /// Serialise an `IIRModule` to a compact binary representation.
-pub fn serialise(module: &IIRModule) -> Vec<u8> {
+///
+/// # Errors
+///
+/// [`EncodeError`] when a string, a list or a `register_count` does not fit
+/// the format's `u32` fields. No module a front end can reasonably build does.
+pub fn serialise(module: &IIRModule) -> Result<Vec<u8>, EncodeError> {
     let mut buf = Vec::new();
     buf.extend_from_slice(MAGIC);
     write_u8(&mut buf, VERSION_MAJOR);
@@ -238,14 +275,13 @@ pub fn serialise(module: &IIRModule) -> Vec<u8> {
         VERSION_MINOR
     };
     write_u8(&mut buf, minor);
-    write_u32_le(&mut buf, module.functions.len().try_into()
-        .expect("function count exceeds u32::MAX — cannot serialise"));
-    write_str(&mut buf, &module.name);
-    write_str(&mut buf, &module.language);
-    write_str(&mut buf, module.entry_point.as_deref().unwrap_or(""));
+    write_count(&mut buf, module.functions.len(), Field::Functions)?;
+    write_str(&mut buf, &module.name, Field::ModuleName)?;
+    write_str(&mut buf, &module.language, Field::Language)?;
+    write_str(&mut buf, module.entry_point.as_deref().unwrap_or(""), Field::EntryPoint)?;
 
     for fn_ in &module.functions {
-        serialise_function(&mut buf, fn_);
+        serialise_function(&mut buf, fn_).map_err(|e| e.locate(|| Location::function(&fn_.name)))?;
     }
 
     // ── LANG33: exports section ──────────────────────────────────────────────
@@ -253,18 +289,16 @@ pub fn serialise(module: &IIRModule) -> Vec<u8> {
     // Always written (count = 0 for modules with no exports) so the format is
     // symmetric with the imports section and simpler to parse.
     write_u8(&mut buf, TAG_EXPORTS);
-    write_u32_le(&mut buf, module.exports.len().try_into()
-        .expect("exports count exceeds u32::MAX — cannot serialise"));
+    write_count(&mut buf, module.exports.len(), Field::Exports)?;
     for export in &module.exports {
-        serialise_export(&mut buf, export);
+        serialise_export(&mut buf, export)?;
     }
 
     // ── LANG33: imports section ──────────────────────────────────────────────
     write_u8(&mut buf, TAG_IMPORTS);
-    write_u32_le(&mut buf, module.imports.len().try_into()
-        .expect("imports count exceeds u32::MAX — cannot serialise"));
+    write_count(&mut buf, module.imports.len(), Field::Imports)?;
     for import in &module.imports {
-        serialise_import(&mut buf, import);
+        serialise_import(&mut buf, import)?;
     }
 
     // ── LANG83 PR5a: string-ceiling section ─────────────────────────────────
@@ -288,69 +322,65 @@ pub fn serialise(module: &IIRModule) -> Vec<u8> {
         write_u32_le(&mut buf, max);
     }
 
-    buf
+    Ok(buf)
 }
 
-fn serialise_export(buf: &mut Vec<u8>, export: &IIRExport) {
-    write_str(buf, &export.function_name);
+fn serialise_export(buf: &mut Vec<u8>, export: &IIRExport) -> Result<(), EncodeError> {
+    write_str(buf, &export.function_name, Field::ExportName)?;
     // Empty string encodes `alias = None` (no alias).
-    write_str(buf, export.alias.as_deref().unwrap_or(""));
+    write_str(buf, export.alias.as_deref().unwrap_or(""), Field::ExportAlias)
 }
 
-fn serialise_import(buf: &mut Vec<u8>, import: &IIRImport) {
-    write_str(buf, &import.module_name);
-    write_str(buf, &import.function_name);
+fn serialise_import(buf: &mut Vec<u8>, import: &IIRImport) -> Result<(), EncodeError> {
+    write_str(buf, &import.module_name, Field::ImportModule)?;
+    write_str(buf, &import.function_name, Field::ImportName)?;
     // Empty string encodes `local_alias = None`.
-    write_str(buf, import.local_alias.as_deref().unwrap_or(""));
-    write_u32_le(buf, import.param_types.len().try_into()
-        .expect("param_types count exceeds u32::MAX — cannot serialise"));
+    write_str(buf, import.local_alias.as_deref().unwrap_or(""), Field::ImportAlias)?;
+    write_count(buf, import.param_types.len(), Field::ImportParameterTypes)?;
     for pt in &import.param_types {
-        write_str(buf, pt);
+        write_str(buf, pt, Field::ImportParameterType)?;
     }
-    write_str(buf, &import.return_type);
+    write_str(buf, &import.return_type, Field::ImportReturnType)
 }
 
-fn serialise_function(buf: &mut Vec<u8>, fn_: &IIRFunction) {
-    write_str(buf, &fn_.name);
-    write_str(buf, &fn_.return_type);
+fn serialise_function(buf: &mut Vec<u8>, fn_: &IIRFunction) -> Result<(), EncodeError> {
+    write_str(buf, &fn_.name, Field::FunctionName)?;
+    write_str(buf, &fn_.return_type, Field::ReturnType)?;
     // Use u32 (not u8) for all counts — u8 silently truncates above 255,
     // causing stream desync when the deserialiser reads too few/many records.
-    write_u32_le(buf, fn_.params.len().try_into()
-        .expect("param count exceeds u32::MAX — cannot serialise"));
+    write_count(buf, fn_.params.len(), Field::Parameters)?;
     for (param_name, param_type) in &fn_.params {
-        write_str(buf, param_name);
-        write_str(buf, param_type);
+        write_str(buf, param_name, Field::ParameterName)?;
+        write_str(buf, param_type, Field::ParameterType)?;
     }
-    write_u32_le(buf, fn_.instructions.len().try_into()
-        .expect("instruction count exceeds u32::MAX — cannot serialise"));
-    // register_count: use try_into for the same reason — large register files
-    // should fail loudly rather than silently truncate.
-    write_u32_le(buf, fn_.register_count.try_into()
-        .expect("register_count exceeds u32::MAX — cannot serialise"));
+    write_count(buf, fn_.instructions.len(), Field::Instructions)?;
+    // `register_count` is a `usize` in memory, so on a 64-bit host it can name
+    // a frame the format cannot: refused, never written modulo 2^32.
+    write_count(buf, fn_.register_count, Field::RegisterCount)?;
     write_u8(buf, type_status_to_byte(&fn_.type_status));
-    for instr in &fn_.instructions {
-        serialise_instr(buf, instr);
+    for (index, instr) in fn_.instructions.iter().enumerate() {
+        serialise_instr(buf, instr)
+            .map_err(|e| e.locate(|| Location::instruction(&fn_.name, index, Some(&instr.op))))?;
     }
+    Ok(())
 }
 
-fn serialise_instr(buf: &mut Vec<u8>, instr: &IIRInstr) {
-    write_str(buf, &instr.op);
+fn serialise_instr(buf: &mut Vec<u8>, instr: &IIRInstr) -> Result<(), EncodeError> {
+    write_str(buf, &instr.op, Field::Op)?;
     match &instr.dest {
         Some(dest) => {
             write_u8(buf, 1);
-            write_str(buf, dest);
+            write_str(buf, dest, Field::Destination)?;
         }
         None => write_u8(buf, 0),
     }
-    write_str(buf, &instr.type_hint);
-    // Use u32 for src_count with try_into to catch truncation on overflow.
-    write_u32_le(buf, instr.srcs.len().try_into()
-        .expect("src count exceeds u32::MAX — cannot serialise"));
+    write_str(buf, &instr.type_hint, Field::TypeHint)?;
+    write_count(buf, instr.srcs.len(), Field::Operands)?;
     for src in &instr.srcs {
         match src {
             Operand::Var(s) => {
                 write_u8(buf, 0);
-                write_str(buf, s);
+                write_str(buf, s, Field::VariableOperand)?;
             }
             Operand::Int(n) => {
                 write_u8(buf, 1);
@@ -368,17 +398,18 @@ fn serialise_instr(buf: &mut Vec<u8>, instr: &IIRInstr) {
             // Kind byte 4 — same length-prefixed string encoding as Var (kind 0).
             Operand::Str(s) => {
                 write_u8(buf, 4);
-                write_str(buf, s);
+                write_str(buf, s, Field::StringOperand)?;
             }
             // LANG83 PR5b: a raw-byte literal (kind 5, version 1.3). The same
             // u32 length prefix as a `str`, but the payload is raw bytes the
             // reader does not decode.
             Operand::Bytes(b) => {
                 write_u8(buf, KIND_BYTES);
-                write_bytes(buf, b);
+                write_bytes(buf, b, Field::BytesOperand)?;
             }
         }
     }
+    Ok(())
 }
 
 fn type_status_to_byte(status: &FunctionTypeStatus) -> u8 {
@@ -393,17 +424,15 @@ fn type_status_to_byte(status: &FunctionTypeStatus) -> u8 {
 // Deserialise
 // ---------------------------------------------------------------------------
 
-/// Error type for deserialisation failures.
-#[derive(Debug, PartialEq)]
-pub struct DeserialiseError(pub String);
-
-impl std::fmt::Display for DeserialiseError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "IIR deserialise error: {}", self.0)
-    }
-}
-
-impl std::error::Error for DeserialiseError {}
+/// The fewest bytes one entry of each list can take on the wire. A count is
+/// believed only if `count * minimum` fits in what remains.
+const MIN_FUNCTION_BYTES: usize = 21; // two strings, two counts, registers, status
+const MIN_PARAM_BYTES: usize = 8; // two strings
+const MIN_INSTR_BYTES: usize = 13; // op, destination flag, type hint, operand count
+const MIN_OPERAND_BYTES: usize = 2; // kind and a boolean
+const MIN_EXPORT_BYTES: usize = 8; // two strings
+const MIN_IMPORT_BYTES: usize = 20; // four strings and a parameter count
+const MIN_TYPE_BYTES: usize = 4; // one string
 
 // Reader helper — a simple cursor wrapper over a byte slice.
 struct Reader<'a> {
@@ -416,77 +445,156 @@ impl<'a> Reader<'a> {
         Reader { data, pos: 0 }
     }
 
-    fn read_exact(&mut self, n: usize) -> Result<&[u8], DeserialiseError> {
-        // Use checked_add to guard against wrapping on 32-bit targets.
-        // Without this, a hostile payload with n ≈ usize::MAX and self.pos > 0
-        // would wrap the addition to a small value, pass the bounds check, then
-        // panic with a "slice ends before start" error — a clean DoS vector.
-        let end = self.pos.checked_add(n).ok_or_else(|| {
-            DeserialiseError(format!(
-                "offset overflow at pos {} requesting {n} bytes",
-                self.pos
-            ))
-        })?;
-        if end > self.data.len() {
-            return Err(DeserialiseError(format!(
-                "unexpected end of data at offset {} (need {n} bytes, have {})",
-                self.pos,
-                self.data.len() - self.pos,
-            )));
+    fn remaining(&self) -> usize {
+        // `pos` never passes `data.len()`: only `read_exact` moves it.
+        self.data.len() - self.pos
+    }
+
+    fn read_exact(&mut self, n: usize) -> Result<&'a [u8], DecodeError> {
+        // Compare `n` with what is left instead of computing `pos + n`, which
+        // could wrap around on a 32-bit target when `n` is hostile.
+        if n > self.remaining() {
+            return Err(DecodeError::Truncated { at: None, offset: self.pos, need: n, have: self.remaining() });
         }
-        let chunk = &self.data[self.pos..end];
-        self.pos = end;
+        let data: &'a [u8] = self.data;
+        let chunk = &data[self.pos..self.pos + n];
+        self.pos += n;
         Ok(chunk)
     }
 
-    fn u8(&mut self) -> Result<u8, DeserialiseError> {
-        Ok(self.read_exact(1)?[0])
+    fn array<const N: usize>(&mut self) -> Result<[u8; N], DecodeError> {
+        let mut out = [0; N];
+        out.copy_from_slice(self.read_exact(N)?);
+        Ok(out)
     }
 
-    fn u32_le(&mut self) -> Result<u32, DeserialiseError> {
-        let b = self.read_exact(4)?;
-        Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    fn u8(&mut self) -> Result<u8, DecodeError> {
+        Ok(self.array::<1>()?[0])
     }
 
-    fn i64_le(&mut self) -> Result<i64, DeserialiseError> {
-        let b = self.read_exact(8)?;
-        Ok(i64::from_le_bytes(b.try_into().unwrap()))
+    fn u32_le(&mut self) -> Result<u32, DecodeError> {
+        Ok(u32::from_le_bytes(self.array()?))
     }
 
-    fn f64_le(&mut self) -> Result<f64, DeserialiseError> {
-        let b = self.read_exact(8)?;
-        Ok(f64::from_le_bytes(b.try_into().unwrap()))
+    fn i64_le(&mut self) -> Result<i64, DecodeError> {
+        Ok(i64::from_le_bytes(self.array()?))
     }
 
-    /// A `u32`-length-prefixed run of raw bytes (a kind-5 literal's payload).
-    fn bytes_(&mut self) -> Result<Vec<u8>, DeserialiseError> {
+    fn f64_le(&mut self) -> Result<f64, DecodeError> {
+        Ok(f64::from_le_bytes(self.array()?))
+    }
+
+    /// A byte that must be 0 (no) or 1 (yes).
+    fn flag(&mut self, field: Field) -> Result<bool, DecodeError> {
+        let offset = self.pos;
+        match self.u8()? {
+            0 => Ok(false),
+            1 => Ok(true),
+            got => Err(DecodeError::BadFlag { at: None, offset, field, got }),
+        }
+    }
+
+    /// A `u32`-length-prefixed run of bytes. The length is checked against the
+    /// input by `read_exact` before anything is copied.
+    fn slice(&mut self) -> Result<&'a [u8], DecodeError> {
         let len = self.u32_le()? as usize;
-        Ok(self.read_exact(len)?.to_vec())
+        self.read_exact(len)
     }
 
-    /// `true` once every byte has been read.
-    fn at_end(&self) -> bool {
-        self.pos >= self.data.len()
+    /// An owned copy of a run of bytes (a kind-5 literal's payload).
+    fn bytes_(&mut self) -> Result<Vec<u8>, DecodeError> {
+        let bytes = self.slice()?;
+        let mut out = Vec::new();
+        out.try_reserve_exact(bytes.len())
+            .map_err(|_| DecodeError::OutOfMemory { at: None, offset: self.pos, requested: bytes.len() })?;
+        out.extend_from_slice(bytes);
+        Ok(out)
     }
 
-    fn str_(&mut self) -> Result<String, DeserialiseError> {
-        // Read 4-byte u32 length prefix (matches the u32 written by write_str).
-        let len = self.u32_le()? as usize;
-        let bytes = self.read_exact(len)?;
-        String::from_utf8(bytes.to_vec())
-            .map_err(|e| DeserialiseError(format!("invalid UTF-8: {e}")))
+    fn str_(&mut self, field: Field) -> Result<String, DecodeError> {
+        let bytes = self.slice()?;
+        let offset = self.pos - bytes.len();
+        let text = std::str::from_utf8(bytes)
+            .map_err(|_| DecodeError::InvalidUtf8 { at: None, offset, field })?;
+        let mut out = String::new();
+        out.try_reserve_exact(text.len())
+            .map_err(|_| DecodeError::OutOfMemory { at: None, offset, requested: text.len() })?;
+        out.push_str(text);
+        Ok(out)
+    }
+
+    /// An empty string on the wire means "none".
+    fn optional_str(&mut self, field: Field) -> Result<Option<String>, DecodeError> {
+        let s = self.str_(field)?;
+        Ok(if s.is_empty() { None } else { Some(s) })
+    }
+
+    /// Accept `count` only if that many entries of at least `min_bytes` each
+    /// could still follow. Division, not multiplication, so nothing overflows.
+    fn check_count(&self, count: usize, min_bytes: usize, field: Field) -> Result<(), DecodeError> {
+        if count > self.remaining() / min_bytes {
+            return Err(DecodeError::CountExceedsInput {
+                at: None,
+                offset: self.pos,
+                field,
+                count,
+                remaining: self.remaining(),
+            });
+        }
+        Ok(())
+    }
+
+    /// Read `count` entries with `entry`. The count is checked first, the
+    /// initial reservation is capped, and every growth is fallible.
+    fn list<T>(
+        &mut self,
+        count: usize,
+        min_bytes: usize,
+        field: Field,
+        mut entry: impl FnMut(&mut Self, usize) -> Result<T, DecodeError>,
+    ) -> Result<Vec<T>, DecodeError> {
+        self.check_count(count, min_bytes, field)?;
+        let mut items: Vec<T> = Vec::new();
+        self.reserve(&mut items, count.min(MAX_SAFE_PREALLOC))?;
+        for index in 0..count {
+            let item = entry(self, index)?;
+            self.reserve(&mut items, 1)?;
+            items.push(item);
+        }
+        Ok(items)
+    }
+
+    fn reserve<T>(&self, items: &mut Vec<T>, more: usize) -> Result<(), DecodeError> {
+        items
+            .try_reserve(more)
+            .map_err(|_| DecodeError::OutOfMemory { at: None, offset: self.pos, requested: more })
+    }
+
+    /// The tag byte that opens a section.
+    fn section(&mut self, section: Section, tag: u8) -> Result<(), DecodeError> {
+        let offset = self.pos;
+        let got = self.u8()?;
+        if got != tag {
+            return Err(DecodeError::WrongSectionTag { offset, section, got });
+        }
+        Ok(())
     }
 }
 
 /// Deserialise bytes produced by [`serialise`] back to an `IIRModule`.
-pub fn deserialise(data: &[u8]) -> Result<IIRModule, DeserialiseError> {
+///
+/// Safe to call on untrusted bytes; see "Hostile input" in the module docs.
+/// The result is decoded, not verified (#22829).
+///
+/// # Errors
+///
+/// A [`DecodeError`] saying what is wrong with the stream and where.
+pub fn deserialise(data: &[u8]) -> Result<IIRModule, DecodeError> {
     let mut r = Reader::new(data);
 
-    let magic = r.read_exact(4)?;
-    if magic != MAGIC {
-        return Err(DeserialiseError(format!(
-            "invalid magic bytes: {magic:?} (expected {MAGIC:?})"
-        )));
+    let magic: [u8; 4] = r.array()?;
+    if &magic != MAGIC {
+        return Err(DecodeError::BadMagic { found: magic });
     }
 
     let major = r.u8()?;
@@ -496,27 +604,19 @@ pub fn deserialise(data: &[u8]) -> Result<IIRModule, DeserialiseError> {
     // (raw-byte literals, and a mandatory ceiling section with a presence byte; LANG83 PR5b).
     // Any other version is rejected.
     if major != VERSION_MAJOR || minor > VERSION_MINOR_BYTES {
-        return Err(DeserialiseError(format!(
-            "unsupported version {major}.{minor} (supported: 1.0, 1.1, 1.2, 1.3)"
-        )));
+        return Err(DecodeError::UnsupportedVersion { major, minor });
     }
     let has_lang33 = minor >= 1;
     let has_bytes = minor >= VERSION_MINOR_BYTES;
 
     let fn_count = r.u32_le()? as usize;
-    let name = r.str_()?;
-    let language = r.str_()?;
-    let ep_raw = r.str_()?;
-    let entry_point = if ep_raw.is_empty() { None } else { Some(ep_raw) };
+    let name = r.str_(Field::ModuleName)?;
+    let language = r.str_(Field::Language)?;
+    let entry_point = r.optional_str(Field::EntryPoint)?;
 
-    // Cap pre-allocation to MAX_SAFE_PREALLOC.  A crafted header with
-    // fn_count = u32::MAX would otherwise attempt a ~34 GB allocation before
-    // any bytes are validated.  Vec grows incrementally for legitimate modules
-    // that exceed this sentinel.
-    let mut functions = Vec::with_capacity(fn_count.min(MAX_SAFE_PREALLOC));
-    for _ in 0..fn_count {
-        functions.push(deserialise_function(&mut r, has_bytes)?);
-    }
+    let functions = r.list(fn_count, MIN_FUNCTION_BYTES, Field::Functions, |r, _| {
+        deserialise_function(r, has_bytes)
+    })?;
 
     // ── LANG33: read exports and imports (version 1.1+) ─────────────────────
     let (exports, imports) = if has_lang33 {
@@ -532,36 +632,16 @@ pub fn deserialise(data: &[u8]) -> Result<IIRModule, DeserialiseError> {
     // error, never a module silently back on the registry ceiling. 1.3 says
     // with a presence byte whether there is a ceiling, and nothing may
     // follow the section (PR5b; see the module docs for why it is mandatory).
-    let read_tag = |r: &mut Reader<'_>| -> Result<(), DeserialiseError> {
-        let tag = r.u8()?;
-        if tag != TAG_STR_CEILING {
-            return Err(DeserialiseError(format!(
-                "expected string-ceiling tag 0x{TAG_STR_CEILING:02x}, got 0x{tag:02x}"
-            )));
-        }
-        Ok(())
-    };
     let str_max_bytes = match minor {
         VERSION_MINOR_STR_CEILING => {
-            read_tag(&mut r)?;
+            r.section(Section::StringCeiling, TAG_STR_CEILING)?;
             Some(r.u32_le()?)
         }
         VERSION_MINOR_BYTES => {
-            read_tag(&mut r)?;
-            let max = match r.u8()? {
-                0 => None,
-                1 => Some(r.u32_le()?),
-                b => {
-                    return Err(DeserialiseError(format!(
-                        "string-ceiling presence byte must be 0 or 1, got {b}"
-                    )))
-                }
-            };
-            if !r.at_end() {
-                return Err(DeserialiseError(format!(
-                    "{} trailing byte(s) after the end of a version 1.3 module",
-                    r.data.len() - r.pos
-                )));
+            r.section(Section::StringCeiling, TAG_STR_CEILING)?;
+            let max = if r.flag(Field::StringCeilingPresence)? { Some(r.u32_le()?) } else { None };
+            if r.remaining() != 0 {
+                return Err(DecodeError::TrailingBytes { offset: r.pos, count: r.remaining() });
             }
             max
         }
@@ -584,35 +664,45 @@ pub fn deserialise(data: &[u8]) -> Result<IIRModule, DeserialiseError> {
 }
 
 /// `has_bytes`: the stream is version 1.3, so operand kind 5 is legal.
-fn deserialise_function(r: &mut Reader<'_>, has_bytes: bool) -> Result<IIRFunction, DeserialiseError> {
-    let name = r.str_()?;
-    let return_type = r.str_()?;
-    // Read u32 for param_count (matches serialiser which writes u32).
-    // A u8 count silently truncates functions with ≥ 256 params, causing
-    // stream desync.
-    let param_count = r.u32_le()? as usize;
-    let mut params = Vec::with_capacity(param_count.min(MAX_SAFE_PREALLOC));
-    for _ in 0..param_count {
-        let param_name = r.str_()?;
-        let param_type = r.str_()?;
-        params.push((param_name, param_type));
-    }
-    let instr_count = r.u32_le()? as usize;
-    // Read u32 for register_count (serialiser now writes u32).
-    // Cap it to MAX_SAFE_PREALLOC: an uncapped value from a crafted binary can
-    // reach u32::MAX, causing VMFrame::new to attempt a ~34 GB allocation via
-    // vec![Value::Null; register_count] before any further validation.
-    let register_count = (r.u32_le()? as usize).min(MAX_SAFE_PREALLOC);
-    let type_status = byte_to_type_status(r.u8()?)?;
+fn deserialise_function(r: &mut Reader<'_>, has_bytes: bool) -> Result<IIRFunction, DecodeError> {
+    let name = r.str_(Field::FunctionName)?;
+    // Everything after the name can be reported against the function.
+    deserialise_function_body(r, &name, has_bytes)
+        .map_err(|e| e.locate(|| Location::function(&name)))
+        .map(|body| IIRFunction { name, ..body })
+}
 
-    // Same pre-allocation cap as for fn_count — each IIRInstr is a fat struct.
-    let mut instructions = Vec::with_capacity(instr_count.min(MAX_SAFE_PREALLOC));
-    for _ in 0..instr_count {
-        instructions.push(deserialise_instr(r, has_bytes)?);
-    }
+/// The function record after its name (the caller fills `name` in).
+fn deserialise_function_body(
+    r: &mut Reader<'_>,
+    name: &str,
+    has_bytes: bool,
+) -> Result<IIRFunction, DecodeError> {
+    let return_type = r.str_(Field::ReturnType)?;
+    let param_count = r.u32_le()? as usize;
+    let params = r.list(param_count, MIN_PARAM_BYTES, Field::Parameters, |r, _| {
+        Ok((r.str_(Field::ParameterName)?, r.str_(Field::ParameterType)?))
+    })?;
+    let instr_count = r.u32_le()? as usize;
+    // Cap register_count: an uncapped value from a crafted binary can reach
+    // u32::MAX, causing VMFrame::new to attempt a ~34 GB allocation via
+    // vec![Value::Null; register_count]. Refusing instead of lowering is
+    // #22837.
+    let register_count = (r.u32_le()? as usize).min(MAX_SAFE_PREALLOC);
+    let status_offset = r.pos;
+    let status = r.u8()?;
+    let type_status = byte_to_type_status(status).ok_or(DecodeError::UnknownTypeStatus {
+        at: None,
+        offset: status_offset,
+        got: status,
+    })?;
+
+    let instructions = r.list(instr_count, MIN_INSTR_BYTES, Field::Instructions, |r, index| {
+        deserialise_instr(r, name, index, has_bytes)
+    })?;
 
     Ok(IIRFunction {
-        name,
+        name: String::new(),
         params,
         return_type,
         instructions,
@@ -626,90 +716,79 @@ fn deserialise_function(r: &mut Reader<'_>, has_bytes: bool) -> Result<IIRFuncti
     })
 }
 
-fn deserialise_exports(r: &mut Reader<'_>) -> Result<Vec<IIRExport>, DeserialiseError> {
-    let tag = r.u8()?;
-    if tag != TAG_EXPORTS {
-        return Err(DeserialiseError(format!(
-            "expected exports tag 0x{TAG_EXPORTS:02x}, got 0x{tag:02x}"
-        )));
-    }
+fn deserialise_exports(r: &mut Reader<'_>) -> Result<Vec<IIRExport>, DecodeError> {
+    r.section(Section::Exports, TAG_EXPORTS)?;
     let count = r.u32_le()? as usize;
-    let mut exports = Vec::with_capacity(count.min(MAX_SAFE_PREALLOC));
-    for _ in 0..count {
-        let function_name = r.str_()?;
-        let alias_raw = r.str_()?;
-        // Empty string encodes `alias = None`.
-        let alias = if alias_raw.is_empty() { None } else { Some(alias_raw) };
-        exports.push(IIRExport { function_name, alias });
-    }
-    Ok(exports)
+    r.list(count, MIN_EXPORT_BYTES, Field::Exports, |r, _| {
+        Ok(IIRExport {
+            function_name: r.str_(Field::ExportName)?,
+            alias: r.optional_str(Field::ExportAlias)?,
+        })
+    })
 }
 
-fn deserialise_imports(r: &mut Reader<'_>) -> Result<Vec<IIRImport>, DeserialiseError> {
-    let tag = r.u8()?;
-    if tag != TAG_IMPORTS {
-        return Err(DeserialiseError(format!(
-            "expected imports tag 0x{TAG_IMPORTS:02x}, got 0x{tag:02x}"
-        )));
-    }
+fn deserialise_imports(r: &mut Reader<'_>) -> Result<Vec<IIRImport>, DecodeError> {
+    r.section(Section::Imports, TAG_IMPORTS)?;
     let count = r.u32_le()? as usize;
-    let mut imports = Vec::with_capacity(count.min(MAX_SAFE_PREALLOC));
-    for _ in 0..count {
-        let module_name = r.str_()?;
-        let function_name = r.str_()?;
-        let local_alias_raw = r.str_()?;
-        let local_alias = if local_alias_raw.is_empty() { None } else { Some(local_alias_raw) };
+    r.list(count, MIN_IMPORT_BYTES, Field::Imports, |r, _| {
+        let module_name = r.str_(Field::ImportModule)?;
+        let function_name = r.str_(Field::ImportName)?;
+        let local_alias = r.optional_str(Field::ImportAlias)?;
         let param_count = r.u32_le()? as usize;
-        let mut param_types = Vec::with_capacity(param_count.min(MAX_SAFE_PREALLOC));
-        for _ in 0..param_count {
-            param_types.push(r.str_()?);
-        }
-        let return_type = r.str_()?;
-        imports.push(IIRImport { module_name, function_name, local_alias, param_types, return_type });
-    }
-    Ok(imports)
+        let param_types = r.list(param_count, MIN_TYPE_BYTES, Field::ImportParameterTypes, |r, _| {
+            r.str_(Field::ImportParameterType)
+        })?;
+        let return_type = r.str_(Field::ImportReturnType)?;
+        Ok(IIRImport { module_name, function_name, local_alias, param_types, return_type })
+    })
 }
 
-fn deserialise_instr(r: &mut Reader<'_>, has_bytes: bool) -> Result<IIRInstr, DeserialiseError> {
-    let op = r.str_()?;
-    let has_dest = r.u8()?;
-    let dest = if has_dest != 0 { Some(r.str_()?) } else { None };
-    let type_hint = r.str_()?;
-    // Read u32 for src_count (serialiser now writes u32).
-    // Apply the same MAX_SAFE_PREALLOC cap to bound pre-allocation.
+fn deserialise_instr(
+    r: &mut Reader<'_>,
+    function: &str,
+    index: usize,
+    has_bytes: bool,
+) -> Result<IIRInstr, DecodeError> {
+    let op = r
+        .str_(Field::Op)
+        .map_err(|e| e.locate(|| Location::instruction(function, index, None)))?;
+    deserialise_instr_body(r, has_bytes)
+        .map_err(|e| e.locate(|| Location::instruction(function, index, Some(&op))))
+        .map(|(dest, srcs, type_hint)| IIRInstr::new(op, dest, srcs, type_hint))
+}
+
+type InstrBody = (Option<String>, Vec<Operand>, String);
+
+fn deserialise_instr_body(r: &mut Reader<'_>, has_bytes: bool) -> Result<InstrBody, DecodeError> {
+    let dest = if r.flag(Field::HasDestination)? { Some(r.str_(Field::Destination)?) } else { None };
+    let type_hint = r.str_(Field::TypeHint)?;
     let src_count = r.u32_le()? as usize;
 
-    let mut srcs = Vec::with_capacity(src_count.min(MAX_SAFE_PREALLOC));
-    for _ in 0..src_count {
-        let kind = r.u8()?;
-        let operand = match kind {
-            0 => Operand::Var(r.str_()?),
+    let srcs = r.list(src_count, MIN_OPERAND_BYTES, Field::Operands, |r, _| {
+        let offset = r.pos;
+        Ok(match r.u8()? {
+            0 => Operand::Var(r.str_(Field::VariableOperand)?),
             1 => Operand::Int(r.i64_le()?),
             2 => Operand::Float(r.f64_le()?),
-            3 => Operand::Bool(r.u8()? != 0),
+            3 => Operand::Bool(r.flag(Field::BoolOperand)?),
             // LANG32: compile-time string literal (kind 4).
-            4 => Operand::Str(r.str_()?),
+            4 => Operand::Str(r.str_(Field::StringOperand)?),
             // LANG83 PR5b: a raw-byte literal (kind 5) — version 1.3 only, so
             // an older stream that has one is corrupt, not silently upgraded.
             KIND_BYTES if has_bytes => Operand::Bytes(r.bytes_()?),
-            k => {
-                return Err(DeserialiseError(format!(
-                    "unknown operand kind byte: {k}"
-                )));
-            }
-        };
-        srcs.push(operand);
-    }
+            got => return Err(DecodeError::UnknownOperandKind { at: None, offset, got }),
+        })
+    })?;
 
-    Ok(IIRInstr::new(op, dest, srcs, type_hint))
+    Ok((dest, srcs, type_hint))
 }
 
-fn byte_to_type_status(b: u8) -> Result<FunctionTypeStatus, DeserialiseError> {
+fn byte_to_type_status(b: u8) -> Option<FunctionTypeStatus> {
     match b {
-        0 => Ok(FunctionTypeStatus::Untyped),
-        1 => Ok(FunctionTypeStatus::PartiallyTyped),
-        2 => Ok(FunctionTypeStatus::FullyTyped),
-        n => Err(DeserialiseError(format!("unknown type_status byte: {n}"))),
+        0 => Some(FunctionTypeStatus::Untyped),
+        1 => Some(FunctionTypeStatus::PartiallyTyped),
+        2 => Some(FunctionTypeStatus::FullyTyped),
+        _ => None,
     }
 }
 
@@ -741,9 +820,9 @@ mod tests {
         // `IIRModule::release` is in-memory provenance only (LANG84 C4.1);
         // the 1.1 format is unchanged, so a round trip yields `None`.
         let mut m = make_module();
-        let without = serialise(&m);
+        let without = serialise(&m).unwrap();
         m.release = Some("5.38.0".into());
-        let with = serialise(&m);
+        let with = serialise(&m).unwrap();
         assert_eq!(with, without);
         assert_eq!(deserialise(&with).unwrap().release, None);
     }
@@ -757,7 +836,7 @@ mod tests {
         for max in [0, 16, crate::STR_MAX_BYTES, crate::STR_MAX_BYTES + 1, u32::MAX] {
             let mut m = make_module();
             m.str_max_bytes = Some(max);
-            let bytes = serialise(&m);
+            let bytes = serialise(&m).unwrap();
             assert_eq!((bytes[4], bytes[5]), (1, 2), "a ceiling is written as 1.2");
             // The section is the last thing written: tag 0x12, then the u32.
             let tail = &bytes[bytes.len() - 5..];
@@ -775,7 +854,7 @@ mod tests {
     #[test]
     fn no_ceiling_is_written_byte_for_byte_as_version_1_1() {
         let m = make_module();
-        let bytes = serialise(&m);
+        let bytes = serialise(&m).unwrap();
         assert_eq!((bytes[4], bytes[5]), (1, 1));
         // Ends with the two LANG33 sections, both empty: no ceiling section.
         assert_eq!(&bytes[bytes.len() - 10..], &[TAG_EXPORTS, 0, 0, 0, 0, TAG_IMPORTS, 0, 0, 0, 0]);
@@ -783,7 +862,7 @@ mod tests {
         // The ceiling adds exactly its section and the version byte.
         let mut with = m.clone();
         with.str_max_bytes = Some(16);
-        let with = serialise(&with);
+        let with = serialise(&with).unwrap();
         assert_eq!(with.len(), bytes.len() + 5);
         assert_eq!(&with[6..bytes.len()], &bytes[6..]);
     }
@@ -795,13 +874,13 @@ mod tests {
     fn a_version_1_2_stream_without_its_ceiling_is_an_error() {
         let mut m = make_module();
         m.str_max_bytes = Some(16);
-        let bytes = serialise(&m);
+        let bytes = serialise(&m).unwrap();
         let cut = &bytes[..bytes.len() - 5];
-        assert!(deserialise(cut).unwrap_err().0.contains("unexpected end of data"));
+        assert_eq!(deserialise(cut).unwrap_err().code().0, "IIR-D001");
         let mut wrong_tag = bytes.clone();
         let at = wrong_tag.len() - 5;
         wrong_tag[at] = 0x13;
-        assert!(deserialise(&wrong_tag).unwrap_err().0.contains("string-ceiling tag"));
+        assert_eq!(deserialise(&wrong_tag).unwrap_err().code().0, "IIR-D009");
         let short = &bytes[..bytes.len() - 2];
         assert!(deserialise(short).is_err());
         // A 1.1 header on the same bytes reads the module without a ceiling.
@@ -829,18 +908,18 @@ mod tests {
         for max in [None, Some(16), Some(u32::MAX)] {
             let mut m = module_with_raw_bytes();
             m.str_max_bytes = max;
-            let bytes = serialise(&m);
+            let bytes = serialise(&m).unwrap();
             assert_eq!((bytes[4], bytes[5]), (1, 3), "a raw-byte literal is written as 1.3");
             let back = deserialise(&bytes).unwrap();
             assert_eq!(back.str_max_bytes, max);
             let instr = &back.get_function("bytes").unwrap().instructions[0];
             assert_eq!(instr.srcs, vec![Operand::Bytes(vec![0x00, 0x0A, 0x80, 0xFF])]);
-            assert_eq!(serialise(&back), bytes, "a second round trip is byte-identical");
+            assert_eq!(serialise(&back).unwrap(), bytes, "a second round trip is byte-identical");
         }
         // The empty byte string is a literal too.
         let mut m = module_with_raw_bytes();
         m.get_function_mut("bytes").unwrap().instructions[0].srcs[0] = Operand::Bytes(vec![]);
-        let back = deserialise(&serialise(&m)).unwrap();
+        let back = deserialise(&serialise(&m).unwrap()).unwrap();
         assert_eq!(back.get_function("bytes").unwrap().instructions[0].srcs[0], Operand::Bytes(vec![]));
     }
 
@@ -852,9 +931,9 @@ mod tests {
         m.add_or_replace(IIRFunction::new("s", vec![], "void", vec![
             IIRInstr::new("str_const", Some("s".into()), vec![Operand::Str("é".into())], "str"),
         ]));
-        assert_eq!(serialise(&m)[5], 1);
+        assert_eq!(serialise(&m).unwrap()[5], 1);
         m.str_max_bytes = Some(16);
-        assert_eq!(serialise(&m)[5], 2);
+        assert_eq!(serialise(&m).unwrap()[5], 2);
     }
 
     /// PR5b security review (L1): no proper prefix of a 1.3 stream is a
@@ -868,7 +947,7 @@ mod tests {
         for max in [None, Some(5)] {
             let mut m = module_with_raw_bytes();
             m.str_max_bytes = max;
-            let bytes = serialise(&m);
+            let bytes = serialise(&m).unwrap();
             assert_eq!(deserialise(&bytes).unwrap().str_max_bytes, max);
             for cut in 0..bytes.len() {
                 assert!(deserialise(&bytes[..cut]).is_err(), "{max:?}: a stream cut to {cut} of {} bytes", bytes.len());
@@ -883,12 +962,12 @@ mod tests {
         for max in [None, Some(16)] {
             let mut m = module_with_raw_bytes();
             m.str_max_bytes = max;
-            let bytes = serialise(&m);
+            let bytes = serialise(&m).unwrap();
             for older in [0u8, 1, 2] {
                 let mut patched = bytes.clone();
                 patched[5] = older;
-                let err = deserialise(&patched).unwrap_err().0;
-                assert!(err.contains("unknown operand kind byte: 5"), "1.{older}: {err}");
+                let err = deserialise(&patched).unwrap_err();
+                assert!(matches!(err, DecodeError::UnknownOperandKind { got: 5, .. }), "1.{older}: {err}");
             }
             let mut trailing = bytes.clone();
             trailing.push(0);
@@ -896,16 +975,16 @@ mod tests {
         }
         // Where the ceiling section belongs, only its tag is accepted, and
         // its presence byte is 0 or 1.
-        let bytes = serialise(&module_with_raw_bytes());
+        let bytes = serialise(&module_with_raw_bytes()).unwrap();
         let mut wrong = bytes.clone();
         let at = wrong.len() - 2;
         wrong[at] = 0x13;
-        assert!(deserialise(&wrong).unwrap_err().0.contains("string-ceiling tag"));
+        assert_eq!(deserialise(&wrong).unwrap_err().code().0, "IIR-D009");
         let mut wrong = bytes.clone();
         *wrong.last_mut().unwrap() = 2;
-        assert!(deserialise(&wrong).unwrap_err().0.contains("presence byte"));
+        assert_eq!(deserialise(&wrong).unwrap_err().code().0, "IIR-D008");
         // A cut-short raw-byte payload is an error, not a shorter literal.
-        let bytes = serialise(&module_with_raw_bytes());
+        let bytes = serialise(&module_with_raw_bytes()).unwrap();
         let at = bytes.windows(4).position(|w| w == [0x00, 0x0A, 0x80, 0xFF]).unwrap();
         assert!(deserialise(&bytes[..at + 2]).is_err());
     }
@@ -913,7 +992,7 @@ mod tests {
     #[test]
     fn round_trip_module_name_and_language() {
         let module = make_module();
-        let bytes = serialise(&module);
+        let bytes = serialise(&module).unwrap();
         let recovered = deserialise(&bytes).unwrap();
         assert_eq!(recovered.name, "test.bas");
         assert_eq!(recovered.language, "basic");
@@ -923,7 +1002,7 @@ mod tests {
     fn round_trip_entry_point_some() {
         let mut module = make_module();
         module.entry_point = Some("main".into());
-        let bytes = serialise(&module);
+        let bytes = serialise(&module).unwrap();
         let recovered = deserialise(&bytes).unwrap();
         assert_eq!(recovered.entry_point, Some("main".to_string()));
     }
@@ -932,7 +1011,7 @@ mod tests {
     fn round_trip_entry_point_none() {
         let mut module = make_module();
         module.entry_point = None;
-        let bytes = serialise(&module);
+        let bytes = serialise(&module).unwrap();
         let recovered = deserialise(&bytes).unwrap();
         assert_eq!(recovered.entry_point, None);
     }
@@ -940,7 +1019,7 @@ mod tests {
     #[test]
     fn round_trip_function_structure() {
         let module = make_module();
-        let bytes = serialise(&module);
+        let bytes = serialise(&module).unwrap();
         let recovered = deserialise(&bytes).unwrap();
         let fn_ = recovered.get_function("add").unwrap();
         assert_eq!(fn_.params, vec![("a".into(), "u8".into()), ("b".into(), "u8".into())]);
@@ -960,7 +1039,7 @@ mod tests {
             vec![IIRInstr::new("const", Some("v".into()), vec![Operand::Int(-42)], "i32")],
         );
         module.add_or_replace(fn_);
-        let bytes = serialise(&module);
+        let bytes = serialise(&module).unwrap();
         let recovered = deserialise(&bytes).unwrap();
         let instr = &recovered.get_function("const_fn").unwrap().instructions[0];
         assert_eq!(instr.srcs[0], Operand::Int(-42));
@@ -979,7 +1058,7 @@ mod tests {
             vec![IIRInstr::new("const", Some("v".into()), vec![Operand::Float(3.14)], "f64")],
         );
         module.add_or_replace(fn_);
-        let bytes = serialise(&module);
+        let bytes = serialise(&module).unwrap();
         let recovered = deserialise(&bytes).unwrap();
         let instr = &recovered.get_function("f").unwrap().instructions[0];
         assert!(matches!(instr.srcs[0], Operand::Float(v) if (v - 3.14).abs() < 1e-10));
@@ -996,7 +1075,7 @@ mod tests {
             vec![IIRInstr::new("const", Some("v".into()), vec![Operand::Bool(true)], "bool")],
         );
         module.add_or_replace(fn_);
-        let bytes = serialise(&module);
+        let bytes = serialise(&module).unwrap();
         let recovered = deserialise(&bytes).unwrap();
         let instr = &recovered.get_function("f").unwrap().instructions[0];
         assert_eq!(instr.srcs[0], Operand::Bool(true));
@@ -1006,7 +1085,7 @@ mod tests {
     fn invalid_magic_returns_error() {
         let bad = b"BAD\0xxxx";
         let err = deserialise(bad).unwrap_err();
-        assert!(err.0.contains("magic"));
+        assert_eq!(err.code().0, "IIR-D003");
     }
 
     #[test]
@@ -1018,7 +1097,7 @@ mod tests {
         assert_eq!(fn_.instructions[0].observation_count, 1);
 
         // After serialise/deserialise, profiling state is gone.
-        let bytes = serialise(&module);
+        let bytes = serialise(&module).unwrap();
         let recovered = deserialise(&bytes).unwrap();
         assert_eq!(
             recovered.get_function("add").unwrap().instructions[0].observation_count,
@@ -1034,7 +1113,7 @@ mod tests {
         let mut module = make_module();
         module.entry_point = None;
         module.exports.push(IIRExport::new("add"));
-        let bytes = serialise(&module);
+        let bytes = serialise(&module).unwrap();
         let recovered = deserialise(&bytes).unwrap();
         assert_eq!(recovered.exports.len(), 1);
         assert_eq!(recovered.exports[0].function_name, "add");
@@ -1048,7 +1127,7 @@ mod tests {
         let mut module = make_module();
         module.entry_point = None;
         module.exports.push(IIRExport::new("add").with_alias("public_add"));
-        let bytes = serialise(&module);
+        let bytes = serialise(&module).unwrap();
         let recovered = deserialise(&bytes).unwrap();
         assert_eq!(recovered.exports.len(), 1);
         assert_eq!(recovered.exports[0].function_name, "add");
@@ -1068,7 +1147,7 @@ mod tests {
             ));
             module.exports.push(IIRExport::new(*name));
         }
-        let bytes = serialise(&module);
+        let bytes = serialise(&module).unwrap();
         let recovered = deserialise(&bytes).unwrap();
         assert_eq!(recovered.exports.len(), 3);
         let names: Vec<&str> = recovered.exports.iter().map(|e| e.public_name()).collect();
@@ -1081,7 +1160,7 @@ mod tests {
         let mut module = IIRModule::new("main", "twig");
         module.entry_point = None;
         module.imports.push(IIRImport::new("math", "sqrt", "f64"));
-        let bytes = serialise(&module);
+        let bytes = serialise(&module).unwrap();
         let recovered = deserialise(&bytes).unwrap();
         assert_eq!(recovered.imports.len(), 1);
         let imp = &recovered.imports[0];
@@ -1103,7 +1182,7 @@ mod tests {
                 .with_local_alias("math_add")
                 .with_params(vec!["i64".into(), "i64".into()]),
         );
-        let bytes = serialise(&module);
+        let bytes = serialise(&module).unwrap();
         let recovered = deserialise(&bytes).unwrap();
         let imp = &recovered.imports[0];
         assert_eq!(imp.local_alias, Some("math_add".to_string()));
@@ -1122,7 +1201,7 @@ mod tests {
         ));
         module.exports.push(IIRExport::new("main").with_alias("start"));
         module.imports.push(IIRImport::new("io", "print", "void").with_params(vec!["str".into()]));
-        let bytes = serialise(&module);
+        let bytes = serialise(&module).unwrap();
         let recovered = deserialise(&bytes).unwrap();
         assert_eq!(recovered.exports.len(), 1);
         assert_eq!(recovered.exports[0].public_name(), "start");
@@ -1137,7 +1216,7 @@ mod tests {
         module.entry_point = None;
         assert!(module.exports.is_empty());
         assert!(module.imports.is_empty());
-        let bytes = serialise(&module);
+        let bytes = serialise(&module).unwrap();
         let recovered = deserialise(&bytes).unwrap();
         assert!(recovered.exports.is_empty());
         assert!(recovered.imports.is_empty());
@@ -1160,7 +1239,7 @@ mod tests {
             )],
         );
         module.add_or_replace(fn_);
-        let bytes = serialise(&module);
+        let bytes = serialise(&module).unwrap();
         let recovered = deserialise(&bytes).unwrap();
         let srcs = &recovered.get_function("f").unwrap().instructions[0].srcs;
         assert_eq!(srcs[0], Operand::Str("counter".into()));
@@ -1173,7 +1252,7 @@ mod tests {
         // Ensure the deserialiser accepts it and returns empty exports/imports.
         let mut module = IIRModule::new("legacy", "basic");
         module.entry_point = None;
-        let mut bytes = serialise(&module);
+        let mut bytes = serialise(&module).unwrap();
         // Patch version_minor byte (index 5) from 1 to 0.
         bytes[5] = 0;
         // Strip the exports+imports suffix (the last 10 bytes written by v1.1):
@@ -1190,13 +1269,46 @@ mod tests {
     fn unsupported_version_returns_error() {
         let mut module = IIRModule::new("t", "x");
         module.entry_point = None;
-        let mut bytes = serialise(&module);
+        let mut bytes = serialise(&module).unwrap();
         // Patch version_minor to a future unknown version (9).
         bytes[5] = 9;
         let err = deserialise(&bytes).unwrap_err();
-        assert!(err.0.contains("unsupported version"));
+        assert_eq!(err, DecodeError::UnsupportedVersion { major: 1, minor: 9 });
         // 1.4 is not known either (1.3 is, since LANG83 PR5b).
         bytes[5] = 4;
-        assert!(deserialise(&bytes).unwrap_err().0.contains("supported: 1.0, 1.1, 1.2, 1.3"));
+        assert_eq!(deserialise(&bytes).unwrap_err().code().0, "IIR-D004");
+    }
+
+    /// The 4 GiB cases cannot be built in a test, so the two conversions every
+    /// length and count goes through are checked directly.
+    #[cfg(target_pointer_width = "64")]
+    #[test]
+    fn a_length_or_count_past_u32_is_an_error_not_a_truncation() {
+        for n in [u32::MAX as usize + 1, usize::MAX] {
+            let length = length_u32(n, Field::Op).unwrap_err();
+            assert_eq!(length, EncodeError::StringTooLong { at: None, field: Field::Op, len: n, max: u32::MAX });
+            let count = count_u32(n, Field::Instructions).unwrap_err();
+            assert_eq!(
+                count,
+                EncodeError::CountTooLarge { at: None, field: Field::Instructions, count: n, max: u32::MAX }
+            );
+        }
+        assert_eq!(count_u32(u32::MAX as usize, Field::Operands), Ok(u32::MAX));
+    }
+
+    /// A length of `usize::MAX` after some bytes have been read must not wrap
+    /// the bounds check around.
+    #[test]
+    fn a_usize_max_read_is_truncation() {
+        let mut r = Reader::new(b"abcdef");
+        r.read_exact(2).unwrap();
+        assert_eq!(
+            r.read_exact(usize::MAX),
+            Err(DecodeError::Truncated { at: None, offset: 2, need: usize::MAX, have: 4 })
+        );
+        assert!(matches!(
+            r.check_count(usize::MAX, 13, Field::Instructions),
+            Err(DecodeError::CountExceedsInput { .. })
+        ));
     }
 }
