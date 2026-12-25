@@ -10,7 +10,10 @@
  *     import * as _sir from "@coding-adventures/sir-runtime-core";
  *     _sir.truthy(x);     // SIR truthiness: only false / nil are falsy
  *     _sir.cons(a, b);    // cons pairs
- *     _sir.write("stdout", "once", false, v);  // SIR28 console output
+ *
+ *     // at the program's entry point, which owns the streams:
+ *     const io = _sir.createRuntime({ stdout: process.stdout, stderr: process.stderr });
+ *     io.write("stdout", "once", false, v);     // SIR28 console output
  *
  * It implements **SIR** semantics (not any one source language's), so a
  * Ruby frontend today and a JavaScript or Python frontend tomorrow all
@@ -38,13 +41,12 @@ export {
   globalSet,
   globalGet,
   globalGetStatic,
-  write,
-  setOutputStreams,
+  createRuntime,
   callBuiltin,
   builtinClosure,
   doubleSplatMerge,
 } from "./runtime.js";
-export type { OutputStreams, TextSink } from "./runtime.js";
+export type { OutputStreams, SirRuntime, TextSink } from "./runtime.js";
 
 // Inject core's richer `toDisplay` into the (dependency-free) pairs package so
 // a `Pair` renders as a Lisp list (`(1 2 3)`, `#t`/`nil`/symbols) rather than

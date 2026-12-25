@@ -2,13 +2,6 @@
   "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
   "version": 1,
   "package": "typescript/sir-runtime-core",
-  "capabilities": [
-    {
-      "category": "stdout",
-      "action": "write",
-      "target": "*",
-      "justification": "`write` (SIR28 __sys_write__) sends program output to standard output or standard error; the taxonomy files both under stdout.write. GENERATION GAP: the OutputStreams bridge in src/runtime.ts is hand-written, starts bound to process.stdout/process.stderr because emitted programs wire nothing, and can be replaced by setOutputStreams. To be generated from Warrant capability contracts."
-    }
-  ],
-  "justification": "In-process runtime helpers (truthiness, symbols, pairs, arithmetic, closures, an in-memory global store) plus program output through a narrow injectable stream interface. No filesystem, network, process-spawning or environment access."
+  "capabilities": [],
+  "justification": "In-process runtime helpers (truthiness, symbols, pairs, arithmetic, closures, an in-memory global store). Program output goes only to streams the caller hands to createRuntime; the library binds no host stream, filesystem, network, process or environment."
 }

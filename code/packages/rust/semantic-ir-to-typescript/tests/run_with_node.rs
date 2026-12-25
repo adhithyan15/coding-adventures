@@ -380,6 +380,7 @@ const SIR_CLOSURE_STUB: &str = r#"const __Sir = {
   Closure: class { constructor(fn) { this.fn = fn; } },
   apply: (c, args) => c.fn(...args),
   toDisplay: (v) => (v === null ? "nil" : String(v)),
+  createRuntime: () => ({ write: (...args) => __Sir.write(...args) }),
   write: (stream, terminator, unpackArrays, ...values) => {
     console.log(values.map((v) => __Sir.toDisplay(v)).join(" "));
     return null;
@@ -552,6 +553,7 @@ const SIR_STUB: &str = r#"const __Sir = {
   // frontend now says it is Ruby); the stub formats values itself.
   setDisplayConvention: () => null,
   toDisplay: (v) => (v === null ? "nil" : String(v)),
+  createRuntime: () => ({ write: (...args) => __Sir.write(...args) }),
   write: (stream, terminator, unpackArrays, ...values) => {
     console.log(values.map((v) => __Sir.toDisplay(v)).join(" "));
     return null;
@@ -927,6 +929,7 @@ const SIR_CLOSURE_P1_STUB: &str = r#"const __Sir = {
   apply: (c, args) => c.fn(...args),
   toDisplay: (v) => (v === null ? "nil" : String(v)),
   // SIR28 §7: `print`/`puts` are gone — every frontend emits `__sys_write__`.
+  createRuntime: () => ({ write: (...args) => __Sir.write(...args) }),
   write: (stream, terminator, unpackArrays, ...values) => {
     const out = stream === "stderr" ? process.stderr : process.stdout;
     if (terminator === "per_value") {
@@ -1038,6 +1041,7 @@ const SIR_PUTS_STUB: &str = r#"const __Sir = {
     }
     out.write(__Sir.toDisplay(v) + "\n");
   },
+  createRuntime: () => ({ write: (...args) => __Sir.write(...args) }),
   write: (stream, terminator, unpackArrays, ...values) => {
     const out = stream === "stderr" ? process.stderr : process.stdout;
     if (terminator === "per_value") {
@@ -1077,10 +1081,10 @@ fn end_to_end_ruby_puts_executes_ts() {
     let artifact = compile(&module).expect("compile to typescript");
 
     // Shape: `puts` now lowers to `__sys_write__` (SIR28 §2), which this
-    // backend maps to `__Sir.write(...)`.
+    // backend maps to `__sir_rt.write(...)`.
     assert!(
-        artifact.source.contains("__Sir.write(\"stdout\", \"per_value\", true, \"hi\")"),
-        "expected puts to map to __Sir.write; got:\n{}",
+        artifact.source.contains("__sir_rt.write(\"stdout\", \"per_value\", true, \"hi\")"),
+        "expected puts to map to __sir_rt.write; got:\n{}",
         artifact.source
     );
 
@@ -1144,6 +1148,7 @@ const SIR_T2_STUB: &str = r#"const __Sir = {
   toDisplay: (v) => (v === null ? "nil" : String(v)),
   // SIR28 §7: `print`/`puts` are gone — every frontend emits `__sys_write__`,
   // which lowers to `__Sir.write(...)` below.
+  createRuntime: () => ({ write: (...args) => __Sir.write(...args) }),
   write: (stream, terminator, unpackArrays, ...values) => {
     const out = stream === "stderr" ? process.stderr : process.stdout;
     if (terminator === "per_value") {
@@ -1549,6 +1554,7 @@ const SIR_CLOSURE_MIXIN_STUB: &str = r#"const __Sir = {
   Closure: class { constructor(fn) { this.fn = fn; } },
   apply: (c, args) => c.fn(...args),
   toDisplay: (v) => (v === null ? "nil" : String(v)),
+  createRuntime: () => ({ write: (...args) => __Sir.write(...args) }),
   write: (stream, terminator, unpackArrays, ...values) => {
     const out = stream === "stderr" ? process.stderr : process.stdout;
     if (terminator === "per_value") {
@@ -1713,6 +1719,7 @@ const SIR_LOOP_CONTROL_STUB: &str = r#"const __Sir = {
   // frontend now says it is Ruby); the stub formats values itself.
   setDisplayConvention: () => null,
   toDisplay: (v) => (v === null ? "nil" : String(v)),
+  createRuntime: () => ({ write: (...args) => __Sir.write(...args) }),
   write: (stream, terminator, unpackArrays, ...values) => {
     console.log(values.map((v) => __Sir.toDisplay(v)).join(" "));
     return null;

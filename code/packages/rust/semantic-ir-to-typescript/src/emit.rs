@@ -576,6 +576,9 @@ thread_local! {
     /// start of every `emit_module`.
     static EXCEPTIONS_IMPORTED: Cell<bool> = const { Cell::new(false) };
 
+    /// Set when a call site names `__sir_rt`, so the module declares it.
+    static PRINTS: Cell<bool> = const { Cell::new(false) };
+
     /// The SIR name of every function in the module being emitted.  A
     /// *variable* spelled like one of them is renamed by [`var_ident`] so
     /// it cannot shadow the function (#18485).  Filled at the start of
@@ -603,6 +606,7 @@ fn fresh_loop_id() -> usize {
 /// for prior validation; this function assumes the module is valid.
 pub fn emit_module(m: &Module) -> String {
     LOOP_COUNTER.with(|c| c.set(0));
+    PRINTS.with(|c| c.set(false));
     EXCEPTIONS_IMPORTED.with(|c| c.set(uses_exceptions(m)));
     STRICT_ARITY.with(|t| {
         let mut t = t.borrow_mut();
@@ -675,6 +679,8 @@ pub fn emit_module(m: &Module) -> String {
     if uses_array(m) {
         out.push_str(crate::runtime::RUNTIME_ARRAY);
     }
+    // Where the output runtime is declared, if anything below prints.
+    let io_position = out.len();
     // E2: thread user `class Child < Parent` ancestry into the exception
     // matcher at program init, *before* any function or main body runs, so a
     // `rescue StandardError` catches a raised user `MyErr < StandardError`.
@@ -706,6 +712,11 @@ pub fn emit_module(m: &Module) -> String {
         emit_function(&mut out, f);
     }
     emit_module_footer(&mut out, m);
+    // The emitted module is the application, so it is the one place that may
+    // name the process streams; the runtime library never does.
+    if PRINTS.with(Cell::get) {
+        out.insert_str(io_position, crate::runtime::RUNTIME_IO);
+    }
     out
 }
 
@@ -2201,7 +2212,14 @@ fn emit_var_ref(out: &mut String, name: &str, scope: Scope) {
             let _ = write!(out, "{}", scoped_ident(name, scope));
         }
         Scope::Builtin => {
-            let _ = write!(out, "__Sir.builtinClosure({})", quote_ts_string(name));
+            // Printing needs the streams, so only the runtime has it.
+            let owner = if name == "__sys_write__" {
+                PRINTS.with(|c| c.set(true));
+                "__sir_rt"
+            } else {
+                "__Sir"
+            };
+            let _ = write!(out, "{owner}.builtinClosure({})", quote_ts_string(name));
         }
         // SIR17 scopes — emitted via the OOP runtime, since the
         // Ruby→SIR frontend hoists methods to receiver-less top-level
@@ -2760,7 +2778,10 @@ fn emit_builtin_call(out: &mut String, name: &str, args: &[Expr], indent: usize)
         // plain pass-through (no special literal extraction, unlike the
         // C/Go/Rust backends) is correct: the runtime branches on the
         // stream/terminator strings at call time.
-        "__sys_write__" => "__Sir.write",
+        "__sys_write__" => {
+            PRINTS.with(|c| c.set(true));
+            "__sir_rt.write"
+        }
         "global_set" => "__Sir.globalSet",
         "global_get" => "__Sir.globalGet",
         // Unknown builtin: route through the dispatch table.  This

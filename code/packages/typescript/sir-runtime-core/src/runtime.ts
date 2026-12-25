@@ -104,19 +104,16 @@ export function globalGetStatic(name: string): Val {
 
 // --- Printing --------------------------------------------------------------
 //
-// `write` needs exactly one thing from the host: somewhere to put text. It asks
-// for that through the two narrow interfaces below instead of naming
-// `process.stdout` itself, so a test (or an embedder that wants to capture a
-// program's output) hands in its own sink rather than patching the process.
+// `write` needs exactly one thing from the host: somewhere to put text. This
+// library never names `process.stdout`; the program that runs it does, once, at
+// its entry point, and gets back a runtime bound to those streams:
 //
-//     write(...) --> outputStreams.stdout.write(text) --> process.stdout
-//                                       |
-//                                       +--> or any object with write(text)
+//     createRuntime({ stdout, stderr }) --> { write, callBuiltin, builtinClosure }
+//                      |
+//                      +--> process.stdout, a test's recorder, a pipe, ...
 //
-// Emitted programs call `write` without wiring anything up, so the binding to
-// the process streams stays as the starting value. It is a hand-written bridge
-// for the D21 `stdout.write` operation (the taxonomy files stderr under it too),
-// recorded as a generation gap in `required_capabilities.json`.
+// Each runtime holds its own streams. There is no shared setting to change, so
+// one caller cannot redirect another's output.
 
 /** Somewhere text can be appended. */
 export interface TextSink {
@@ -129,23 +126,14 @@ export interface OutputStreams {
   readonly stderr: TextSink;
 }
 
-// `process` is looked up when text is written, not when this module loads.
-const processStreams: OutputStreams = Object.freeze({
-  stdout: Object.freeze({ write: (text: string) => process.stdout.write(text) }),
-  stderr: Object.freeze({ write: (text: string) => process.stderr.write(text) }),
-});
-
-let outputStreams: OutputStreams = processStreams;
-
-/**
- * Send later `write` calls (including `callBuiltin("__sys_write__", ...)`) to
- * `streams`. Returns the streams that were in effect, so a caller can put them
- * back.
- */
-export function setOutputStreams(streams: OutputStreams): OutputStreams {
-  const previous = outputStreams;
-  outputStreams = streams;
-  return previous;
+/** The operations that need somewhere to print. */
+export interface SirRuntime {
+  /** `__sys_write__` (SIR28 §2.1), printing to this runtime's streams. */
+  write(stream: string, terminator: string, unpackArrays: boolean, ...values: Val[]): null;
+  /** {@link callBuiltin}, plus `__sys_write__`. */
+  callBuiltin(name: string, args: Val[]): Val;
+  /** {@link builtinClosure}, plus `__sys_write__`. */
+  builtinClosure(name: string): Closure;
 }
 
 /**
@@ -156,7 +144,7 @@ export function setOutputStreams(streams: OutputStreams): OutputStreams {
  * - **Array** → recurse over the *elements*, one per line, flattening
  *   nesting (`puts [1, [2, 3]]` → `1\n2\n3\n`). An **empty** array writes
  *   nothing here (the top-level `puts []` still emits one newline — see
- *   {@link write}).
+ *   {@link SirRuntime.write}).
  * - **anything else** → its display string then a newline.
  *
  * **Cycle safety.** An array is a shared, mutable reference, so a program can
@@ -215,13 +203,14 @@ function writeOne(
  * value, matching SIR28 §2.1's table and every other backend's
  * `__sys_write__` faithfully.
  */
-export function write(
+function writeTo(
+  streams: OutputStreams,
   stream: string,
   terminator: string,
   unpackArrays: boolean,
   ...values: Val[]
 ): null {
-  const out = stream === "stderr" ? outputStreams.stderr : outputStreams.stdout;
+  const out = stream === "stderr" ? streams.stderr : streams.stdout;
   if (terminator === "per_value") {
     if (values.length === 0) {
       out.write("\n");
@@ -284,33 +273,68 @@ const builtins: Record<string, (...args: Val[]) => Val> = Object.assign(Object.c
   "pair?": (v: Val) => isPair(v!),
   "number?": (v: Val) => isNumber(v!),
   "symbol?": (v: Val) => isSymbol(v!),
-  __sys_write__: (...args: Val[]) =>
-    write(args[0] as string, args[1] as string, args[2] as boolean, ...args.slice(3)),
 });
 
-/** Invoke a builtin by SIR name with a list of arguments. */
-export function callBuiltin(name: string, args: Val[]): Val {
-  const fn = builtins[name];
+function dispatch(
+  extra: Readonly<Record<string, (...args: Val[]) => Val>>,
+  name: string,
+  args: Val[],
+): Val {
+  // Both tables are looked up by own key only; see the note on `builtins`.
+  const fn = builtins[name] ?? (Object.hasOwn(extra, name) ? extra[name] : undefined);
   if (fn === undefined) {
     // The SIR backends translate most builtins to native code or a dedicated
     // per-concern runtime package, so this generic dispatch only fires for the
     // small set core registers. An unregistered name means the backend emitted
     // a `callBuiltin("<name>", …)` for a builtin it does not yet lower — a
     // backend coverage gap, not a user error — so name it and point there.
-    const known = Object.keys(builtins).sort().join(", ");
+    const known = [...Object.keys(builtins), ...Object.keys(extra)].sort().join(", ");
     throw new Error(
       `SIR builtin "${name}" is not implemented in sir-runtime-core's dispatch ` +
         `table (known: ${known}). The backend emitted a callBuiltin for a ` +
         `builtin it does not lower natively or via a per-concern runtime ` +
-        `package; this is a backend coverage gap.`,
+        `package; this is a backend coverage gap. ` +
+        `(__sys_write__ needs a runtime from createRuntime.)`,
     );
   }
   return fn(...args);
 }
 
+const NO_EXTRA_BUILTINS = Object.freeze({});
+
+/**
+ * Invoke a builtin by SIR name with a list of arguments. Printing needs
+ * streams, so `__sys_write__` is only on a {@link createRuntime} runtime.
+ */
+export function callBuiltin(name: string, args: Val[]): Val {
+  return dispatch(NO_EXTRA_BUILTINS, name, args);
+}
+
 /** Wrap a builtin as a first-class {@link Closure}. */
 export function builtinClosure(name: string): Closure {
   return new Closure((...args: Val[]) => callBuiltin(name, args));
+}
+
+/**
+ * A runtime that prints to `streams`. Call it where the program meets its host:
+ *
+ *     const runtime = createRuntime({ stdout: process.stdout, stderr: process.stderr });
+ */
+export function createRuntime(streams: OutputStreams): SirRuntime {
+  // Read once, so changing the caller's object later redirects nothing.
+  const own: OutputStreams = Object.freeze({ stdout: streams.stdout, stderr: streams.stderr });
+  const write: SirRuntime["write"] = (stream, terminator, unpackArrays, ...values) =>
+    writeTo(own, stream, terminator, unpackArrays, ...values);
+  const printing = Object.freeze({
+    __sys_write__: (...args: Val[]) =>
+      write(args[0] as string, args[1] as string, args[2] as boolean, ...args.slice(3)),
+  });
+  const call = (name: string, args: Val[]): Val => dispatch(printing, name, args);
+  return Object.freeze({
+    write,
+    callBuiltin: call,
+    builtinClosure: (name: string) => new Closure((...args: Val[]) => call(name, args)),
+  });
 }
 
 // --- Keyword-argument splat (call-position `**h`) ---------------------------

@@ -15,6 +15,11 @@
 pub const RUNTIME: &str = r##"import * as __Sir from "@coding-adventures/sir-runtime-core";
 "##;
 
+/// The output runtime, declared **only** when a module prints. Printing goes
+/// to streams the program hands in; the emitted module is the entry point, so
+/// it passes the process streams. `__sir` names are reserved for the emitter.
+pub const RUNTIME_IO: &str = "const __sir_rt = __Sir.createRuntime({ stdout: process.stdout, stderr: process.stderr });\n";
+
 /// The OOP-runtime import, emitted **only** when a module uses an
 /// object-orientation feature (classes/modules/instance vars/class
 /// vars/constants or reflective `is_a?`-style dispatch).  Pure

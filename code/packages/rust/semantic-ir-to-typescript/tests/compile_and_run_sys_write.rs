@@ -108,6 +108,7 @@ const SIR_SYS_WRITE_STUB: &str = r#"const __Sir = {
     }
     out.write(__Sir.toDisplay(v) + "\n");
   },
+  createRuntime: () => ({ write: (...args) => __Sir.write(...args) }),
   write: (stream, terminator, unpackArrays, ...values) => {
     const out = stream === "stderr" ? process.stderr : process.stdout;
     if (terminator === "per_value") {

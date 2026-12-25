@@ -16,7 +16,7 @@ namespace into every file:
 | `Sym` / `intern` | Interned identity objects; JS has no symbol *value* type with names. |
 | `Pair` / `cons` / `car` / `cdr` | Lisp cons cells; no native type. |
 | `eq`, `toDisplay` | Symbol-aware equality and Lisp/Ruby display (`nil`, `#t`/`#f`). |
-| `write` | [SIR28](../../../specs/SIR28-syscall-primitives.md) `__sys_write__`: the general console-output primitive every frontend lowers `print`/`puts`/`console.log`/etc. to — `write(stream, terminator, unpackArrays, ...values)`, stream `"stdout"`\|`"stderr"`, terminator `"none"`\|`"per_value"`\|`"once"`. |
+| `createRuntime({stdout, stderr}).write` | [SIR28](../../../specs/SIR28-syscall-primitives.md) `__sys_write__`: the general console-output primitive every frontend lowers `print`/`puts`/`console.log`/etc. to — `write(stream, terminator, unpackArrays, ...values)`, stream `"stdout"`\|`"stderr"`, terminator `"none"`\|`"per_value"`\|`"once"`. |
 | `add`/`sub`/`mul`/`div`, `lt`/`gt` | Variadic numeric folds + truncating-integer `/`. `add`/`mul` are **type-polymorphic** like Ruby (dispatched on the first operand's runtime tag): `"a"+"b"`→`"ab"`, `[1]+[2]`→`[1,2]` (fresh array), `"ab"*3`→`"ababab"`, `[0]*3`→`[0,0,0]`, `[1,2]*", "`→`"1, 2"`. `*` repeat guards against oversize allocation (`Error("argument too big")`). |
 | `truncDiv`/`trueDiv` | SIR21 T3b-2's two fully-correct new division ops (`div` above is `div_floor`'s dispatch target, unchanged — see the note below). `truncDiv` always rounds toward zero (matches C's integer `/`); `trueDiv` always coerces to float and divides, even on two Integer operands (`trueDiv(6, 3) === 2`, the plain JS number — this package has no boxed-float type to re-tag the result with). Both need no int/float distinction to be correct, unlike `div_floor`. |
 | `Closure`/`apply`/`makeClosure`, global store, builtin dispatch | Uniform closure handles + SIR `Globals`. |
@@ -41,10 +41,13 @@ function add(a, b) {
   return a + b;
 }
 
+// The program's entry point owns the streams; the library never touches them.
+const io = _sir.createRuntime({ stdout: process.stdout, stderr: process.stderr });
+
 const xs = [1, 2, 3];
 let i = 0;
 while (_sir.truthy(i < xs.length)) {
-  _sir.write("stdout", "once", false, xs[i]);
+  io.write("stdout", "once", false, xs[i]);
   i = i + 1;
 }
 ```
@@ -65,5 +68,4 @@ npm test
 
 The repository's `BUILD_windows` front door first materializes the exceptions
 and pairs runtimes so this package also works from a clean standalone checkout.
-The development dependencies include Node declarations for the runtime's
-`process.stdout` writes, so the documented strict type-check is self-contained.
+The development dependencies include Node declarations for the tests, so the documented strict type-check is self-contained.

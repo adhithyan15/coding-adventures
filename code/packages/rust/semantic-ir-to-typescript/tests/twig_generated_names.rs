@@ -73,6 +73,7 @@ const SIR_STUB: &str = r##"const __Sir = (() => {
     sub: (a, ...r) => (r.length === 0 ? -a : r.reduce((x, y) => x - y, a)),
     mul: (...a) => a.reduce((x, y) => x * y, 1),
     toDisplay,
+    createRuntime() { return { write: this.write }; },
     write(stream, terminator, unpackArrays, ...values) {
       process.stdout.write(values.map(toDisplay).join(""));
       return null;

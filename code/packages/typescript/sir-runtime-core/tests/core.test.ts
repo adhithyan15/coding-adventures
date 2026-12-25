@@ -180,68 +180,83 @@ describe("write (SIR28 §2.1: __sys_write__, the console-output primitive)", () 
   // to be several backend-hardcoded newline policies as explicit DATA
   // instead — see the CHANGELOG entry and SIR28-syscall-primitives.md §2.1's
   // table.
-  // Recording fakes for the two streams `write` can address. They are handed to
-  // the runtime through `setOutputStreams`, and the previous streams are put
-  // back even when `fn` throws.
-  function record(fn: () => void): { stdout: string; stderr: string } {
+  // Recording fakes for the two streams a runtime can address. Each call
+  // builds its own runtime, so there is nothing to restore afterwards.
+  function record(fn: (io: sir.SirRuntime) => void): { stdout: string; stderr: string } {
     const seen = { stdout: "", stderr: "" };
-    const previous = sir.setOutputStreams({
+    fn(sir.createRuntime({
       stdout: { write: (text) => (seen.stdout += text) },
       stderr: { write: (text) => (seen.stderr += text) },
-    });
-    try {
-      fn();
-    } finally {
-      sir.setOutputStreams(previous);
-    }
+    }));
     return seen;
   }
 
-  const capture = (fn: () => void): string => record(fn).stdout;
+  const capture = (fn: (io: sir.SirRuntime) => void): string => record(fn).stdout;
 
   it('"none" writes every value back-to-back with no newline (old `print`)', () => {
-    expect(capture(() => expect(sir.write("stdout", "none", false, "a", "b")).toBe(null))).toBe(
+    expect(capture((io) => expect(io.write("stdout", "none", false, "a", "b")).toBe(null))).toBe(
       "ab",
     );
   });
 
   it('"per_value" writes one newline per value (old `puts`)', () => {
-    expect(capture(() => sir.write("stdout", "per_value", false, 1, 2))).toBe("1\n2\n");
+    expect(capture((io) => io.write("stdout", "per_value", false, 1, 2))).toBe("1\n2\n");
   });
 
   it('"per_value" with zero values writes a single blank line', () => {
-    expect(capture(() => sir.write("stdout", "per_value", false))).toBe("\n");
+    expect(capture((io) => io.write("stdout", "per_value", false))).toBe("\n");
   });
 
   it('"per_value" with unpackArrays flattens a nested array, one leaf per line', () => {
-    expect(capture(() => sir.write("stdout", "per_value", true, [1, [2, 3], 4]))).toBe(
+    expect(capture((io) => io.write("stdout", "per_value", true, [1, [2, 3], 4]))).toBe(
       "1\n2\n3\n4\n",
     );
   });
 
   it('"per_value" without unpackArrays displays the array as one value (toDisplay\'s array fallback: `String(v)`, no brackets)', () => {
-    expect(capture(() => sir.write("stdout", "per_value", false, [1, 2]))).toBe("1,2\n");
+    expect(capture((io) => io.write("stdout", "per_value", false, [1, 2]))).toBe("1,2\n");
   });
 
   it('"once" space-joins every value with a single trailing newline (Python/JS console.log)', () => {
-    expect(capture(() => sir.write("stdout", "once", false, 1, 2))).toBe("1 2\n");
+    expect(capture((io) => io.write("stdout", "once", false, 1, 2))).toBe("1 2\n");
   });
 
   it('stream "stderr" writes to stderr, not stdout', () => {
-    const seen = record(() => sir.write("stderr", "once", false, "oops"));
+    const seen = record((io) => io.write("stderr", "once", false, "oops"));
     expect(seen.stderr).toBe("oops\n");
     expect(seen.stdout).toBe("");
   });
 
-  // The starting streams are the process ones. Writing the empty string
-  // exercises that binding without putting anything on the terminal.
-  it("writes to the process streams until told otherwise", () => {
-    const silent = { write: (_text: string) => true };
-    const starting = sir.setOutputStreams({ stdout: silent, stderr: silent });
-    sir.setOutputStreams(starting);
-    expect(sir.write("stdout", "none", false, "")).toBe(null);
-    expect(sir.write("stderr", "none", false, "")).toBe(null);
-    expect(sir.setOutputStreams(starting)).toBe(starting);
+  it("CWE-362: runtimes do not share output streams", () => {
+    const mine = record((io) => {
+      const theirs = record((other) => other.write("stdout", "none", false, "theirs"));
+      io.write("stdout", "none", false, "mine");
+      expect(theirs.stdout).toBe("theirs");
+    });
+    expect(mine.stdout).toBe("mine");
+  });
+
+  it("CWE-471: changing the streams object afterwards redirects nothing", () => {
+    let out = "";
+    const streams = { stdout: { write: (t: string) => (out += t) }, stderr: { write: () => true } };
+    const io = sir.createRuntime(streams);
+    streams.stdout = { write: () => "hijacked" };
+    io.write("stdout", "none", false, "a");
+    expect(out).toBe("a");
+    expect(Object.isFrozen(io)).toBe(true);
+  });
+
+  it("dispatches __sys_write__ only on a runtime", () => {
+    expect(() => sir.callBuiltin("__sys_write__", [])).toThrow("needs a runtime");
+    const args = ["stdout", "none", false, "x"];
+    expect(record((io) => io.callBuiltin("__sys_write__", args)).stdout).toBe("x");
+    expect(record((io) => sir.apply(io.builtinClosure("__sys_write__"), args)).stdout).toBe("x");
+    record((io) => {
+      expect(io.callBuiltin("+", [1, 2])).toBe(3);
+      for (const name of ["constructor", "__proto__", "toString"]) {
+        expect(() => io.callBuiltin(name, [])).toThrow("is not implemented");
+      }
+    });
   });
 
   // A sink can fail the way a real pipe does. The runtime has no business
@@ -260,54 +275,42 @@ describe("write (SIR28 §2.1: __sys_write__, the console-output primitive)", () 
     return { sink, taken };
   }
 
-  function using(streams: { stdout: { write(text: string): unknown }; stderr: { write(text: string): unknown } }, fn: () => void): void {
-    const previous = sir.setOutputStreams(streams);
-    try {
-      fn();
-    } finally {
-      sir.setOutputStreams(previous);
-    }
-  }
-
   it("lets a sink's error reach the caller, for every terminator", () => {
     for (const terminator of ["none", "once", "per_value"]) {
       const { sink, taken } = faulty(1);
-      using({ stdout: sink, stderr: sink }, () => {
-        expect(() => sir.write("stdout", terminator, false, "a")).toThrow("EPIPE");
-      });
+      const io = sir.createRuntime({ stdout: sink, stderr: sink });
+      expect(() => io.write("stdout", terminator, false, "a")).toThrow("EPIPE");
       expect(taken).toEqual([]);
     }
   });
 
   it("stops at the failing write, and writes again afterwards", () => {
     const { sink, taken } = faulty(2);
-    using({ stdout: sink, stderr: sink }, () => {
-      expect(() => sir.write("stdout", "per_value", true, [1, 2, 3])).toThrow("EPIPE");
-      sir.write("stdout", "per_value", true, [4]);
-    });
+    const io = sir.createRuntime({ stdout: sink, stderr: sink });
+    expect(() => io.write("stdout", "per_value", true, [1, 2, 3])).toThrow("EPIPE");
+    io.write("stdout", "per_value", true, [4]);
     expect(taken).toEqual(["1\n", "4\n"]);
   });
 
   it("keeps stderr usable when stdout is broken", () => {
     const broken = faulty(1);
     const fine = faulty(0);
-    using({ stdout: broken.sink, stderr: fine.sink }, () => {
-      expect(() => sir.callBuiltin("__sys_write__", ["stdout", "once", false, "x"])).toThrow("EPIPE");
-      sir.callBuiltin("__sys_write__", ["stderr", "once", false, "y"]);
-    });
+    const io = sir.createRuntime({ stdout: broken.sink, stderr: fine.sink });
+    expect(() => io.callBuiltin("__sys_write__", ["stdout", "once", false, "x"])).toThrow("EPIPE");
+    io.callBuiltin("__sys_write__", ["stderr", "once", false, "y"]);
     expect(fine.taken).toEqual(["y\n"]);
   });
 
   it('"per_value" with unpackArrays terminates on a self-referential array (CWE-674)', () => {
     const a: unknown[] = [];
     a.push(a);
-    expect(capture(() => sir.write("stdout", "per_value", true, a))).toBe("[...]\n");
+    expect(capture((io) => io.write("stdout", "per_value", true, a))).toBe("[...]\n");
   });
 
   it("routes through callBuiltin by name", () => {
     expect(
-      capture(() =>
-        expect(sir.callBuiltin("__sys_write__", ["stdout", "once", false, "hi"])).toBe(null),
+      capture((io) =>
+        expect(io.callBuiltin("__sys_write__", ["stdout", "once", false, "hi"])).toBe(null),
       ),
     ).toBe("hi\n");
   });

@@ -135,6 +135,7 @@ const SIR_EXC_STUB: &str = r#"const __SirExc = (() => {
 /// shortcut).
 const SIR_DIV_STUB: &str = r#"const __Sir = {
   toDisplay: (v) => (v === null ? "nil" : String(v)),
+  createRuntime: () => ({ write: (...args) => __Sir.write(...args) }),
   write: (stream, terminator, unpackArrays, ...values) => {
     const out = stream === "stderr" ? process.stderr : process.stdout;
     if (terminator === "once") {

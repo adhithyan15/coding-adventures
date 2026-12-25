@@ -142,7 +142,8 @@ const SIR_ARITH_STUB: &str = r##"const __Sir = (() => {
     // terminators aren't needed here, so this stub stays minimal.
     throw new Error(`SIR_ARITH_STUB.write: unsupported terminator "${terminator}"`);
   };
-  return { add, mul, shiftLeft, toDisplay, write };
+  const createRuntime = () => ({ write });
+  return { add, mul, shiftLeft, toDisplay, write, createRuntime };
 })();
 "##;
 

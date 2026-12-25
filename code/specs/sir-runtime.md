@@ -194,6 +194,15 @@ packages. The backend chooses, per node, native-or-import per the table above.
 InstanceVars, ClassVars, Constants, Exceptions, StringInterpolation` on top of the
 v0 eight). `TailCalls` and `Intrinsics` remain rejected.
 
+## Console output (TypeScript)
+
+`sir-runtime-core` binds no host stream and has no shared output setting. It
+exports `createRuntime({ stdout, stderr })`, whose `write`, `callBuiltin` and
+`builtinClosure` print to those streams. An emitted TypeScript module that
+prints creates one runtime, `__sir_rt`, at its top (the application boundary),
+passing `process.stdout` and `process.stderr`; modules that do not print name
+neither. This replaces the earlier module-level `write` / `setOutputStreams`.
+
 ## Verification
 
 - Backend unit + Ruby→backend source-shape tests (native constructs + the right
