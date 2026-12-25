@@ -130,7 +130,7 @@ fn debug_never_shows_the_message_and_private_mode_hides_the_input() {
         &[vec![173, 201], vec![173]],
         &options(100),
         &FuzzLimits::default().private(),
-        |input, coverage| {
+        |input, coverage, _| {
             calls.set(calls.get() + 1);
             target(input, coverage)
         },
@@ -151,7 +151,7 @@ fn private_mode_stops_mutating_at_the_first_panic() {
         &[vec![0]],
         &options(10_000),
         &FuzzLimits::default().private(),
-        |input, _| {
+        |input, _, _| {
             if input.len() > 1 {
                 panics.set(panics.get() + 1);
                 panic!("grew");

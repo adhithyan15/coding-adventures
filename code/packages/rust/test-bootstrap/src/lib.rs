@@ -33,12 +33,14 @@
 //! - [`run`] registers tests, shuffles them, runs them and prints TAP.
 //!
 //! [`fuzz`] and [`pbt`] run code they do not trust; [`capture`] holds how they
-//! turn its panics into findings.
+//! turn its panics into findings and [`budget`] how they stop it going on for
+//! ever.
 //!
 //! What it deliberately lacks (fixtures, hooks, parallelism, rich assertions)
 //! is listed in TF01 §7; all of it belongs to the layers built on this one.
 
 pub mod bench;
+pub mod budget;
 pub mod capture;
 pub mod counting_alloc;
 pub mod fuzz;
@@ -58,6 +60,7 @@ pub use bench::{
     bench, BenchmarkConfig, BenchmarkHarness, BenchmarkResult, Budget, BudgetVerdict, CostCounter,
     CounterSample,
 };
+pub use budget::{Deadline, ExecBudget, Limits, Trip};
 pub use run::{Ctx, Options, Outcome, Suite, Summary};
 pub use tfv::{Record, TfvError, Value};
 pub use verdict::Verdict;

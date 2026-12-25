@@ -8,9 +8,9 @@
 //! Conforms to specification `code/specs/VER06-coverage-guided-fuzz-engine.md`.
 
 use std::collections::HashSet;
-use std::panic::{catch_unwind, AssertUnwindSafe};
 
-use crate::capture::{normalize_panic_message, panic_message};
+use crate::budget::{run_guarded, Deadline, ExecBudget, Guarded, Limits, Trip};
+use crate::capture::normalize_panic_message;
 use crate::prng::{fnv1a64, SplitMix64};
 
 // --- Closed Failure Vocabulary (VER06 §5.1, §6) -----------------------------
@@ -552,18 +552,50 @@ pub const PANIC_KIND: &str = "panic";
 ///
 /// Built from `default()` with the methods below; it is `non_exhaustive` so
 /// that a new limit can never break a caller.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
-pub struct FuzzLimits {
+pub struct FuzzLimits<'a> {
+    /// Step and time budget for every execution.
+    pub budget: Limits<'a>,
     /// Crash inputs must not be echoed: stop at the first captured panic
     /// without minimizing it, and redact inputs from `Debug` output.
     pub private_inputs: bool,
+    /// Executions spent minimizing each timeout or OOM witness.
+    pub max_hang_shrink_probes: usize,
 }
 
-impl FuzzLimits {
+impl Default for FuzzLimits<'_> {
+    fn default() -> Self {
+        FuzzLimits {
+            budget: Limits::default(),
+            private_inputs: false,
+            max_hang_shrink_probes: 4096,
+        }
+    }
+}
+
+impl<'a> FuzzLimits<'a> {
+    /// Allow each execution `ticks` calls of [`ExecBudget::tick`].
+    pub fn max_steps(mut self, ticks: u64) -> Self {
+        self.budget = self.budget.max_steps(ticks);
+        self
+    }
+
+    /// Bound the time of each execution, measured by the caller's clock.
+    pub fn deadline(mut self, deadline: Deadline<'a>) -> Self {
+        self.budget = self.budget.deadline(deadline);
+        self
+    }
+
     /// Mark the campaign's inputs as private (see [`FuzzLimits::private_inputs`]).
     pub fn private(mut self) -> Self {
         self.private_inputs = true;
+        self
+    }
+
+    /// Spend at most `probes` executions minimizing each hang witness.
+    pub fn hang_shrink_probes(mut self, probes: usize) -> Self {
+        self.max_hang_shrink_probes = probes;
         self
     }
 }
@@ -608,6 +640,25 @@ impl std::fmt::Debug for CrashRecord {
     }
 }
 
+/// The input that made an execution time out or run out of memory.
+#[derive(Clone)]
+pub struct HangWitness {
+    pub minimal_input: Vec<u8>,
+    private: bool,
+}
+
+impl std::fmt::Debug for HangWitness {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut s = f.debug_struct("HangWitness");
+        if self.private {
+            s.field("minimal_input", &Redacted);
+        } else {
+            s.field("minimal_input", &self.minimal_input);
+        }
+        s.finish()
+    }
+}
+
 struct Redacted;
 
 impl std::fmt::Debug for Redacted {
@@ -631,6 +682,10 @@ pub struct FuzzReport {
     pub timeouts: usize,
     /// Executions (triage included) that returned [`FuzzOutcome::Oom`].
     pub ooms: usize,
+    /// Minimized input for the first timeout, if there was one.
+    pub timeout_witness: Option<HangWitness>,
+    /// Minimized input for the first OOM, if there was one.
+    pub oom_witness: Option<HangWitness>,
     /// Panics with a new signature seen after [`MAX_PANIC_RECORDS`].
     pub dropped_panics: usize,
 }
@@ -659,6 +714,20 @@ pub fn minimize_crashing_input<F>(input: &[u8], target_sig: &str, mut test_fn: F
 where
     F: FnMut(&[u8]) -> FuzzOutcome,
 {
+    minimize_while(input, |candidate| match test_fn(candidate) {
+        FuzzOutcome::Crash { kind, frames } => signature_of(&kind, &frames) == target_sig,
+        _ => false,
+    })
+}
+
+fn signature_of(kind: &str, frames: &[String]) -> String {
+    let refs: Vec<&str> = frames.iter().map(String::as_str).collect();
+    crash_signature(kind, &refs)
+}
+
+/// The minimizer itself: shrink `input` while `still_fails` holds. Crashes,
+/// timeouts and OOMs differ only in what "still fails" means.
+fn minimize_while(input: &[u8], mut still_fails: impl FnMut(&[u8]) -> bool) -> Vec<u8> {
     let mut current = input.to_vec();
     if current.is_empty() {
         return current;
@@ -675,13 +744,9 @@ where
             candidate.extend_from_slice(&current[..offset]);
             candidate.extend_from_slice(&current[offset + actual_len..]);
 
-            let outcome = test_fn(&candidate);
-            if let FuzzOutcome::Crash { kind, frames } = outcome {
-                let frame_refs: Vec<&str> = frames.iter().map(String::as_str).collect();
-                if crash_signature(&kind, &frame_refs) == target_sig {
-                    current = candidate;
-                    continue;
-                }
+            if still_fails(&candidate) {
+                current = candidate;
+                continue;
             }
             offset += chunk_size;
         }
@@ -695,25 +760,12 @@ where
         }
         let original_byte = current[i];
         current[i] = 0;
-        let outcome = test_fn(&current);
-        let mut matched = false;
-        if let FuzzOutcome::Crash { kind, frames } = outcome {
-            let frame_refs: Vec<&str> = frames.iter().map(String::as_str).collect();
-            if crash_signature(&kind, &frame_refs) == target_sig {
-                matched = true;
-            }
-        }
-        if !matched {
+        if !still_fails(&current) {
             current[i] = original_byte;
         }
     }
 
     current
-}
-
-fn signature_of(kind: &str, frames: &[String]) -> String {
-    let refs: Vec<&str> = frames.iter().map(String::as_str).collect();
-    crash_signature(kind, &refs)
 }
 
 /// What one guarded execution produced: an outcome, and for a captured panic
@@ -729,6 +781,8 @@ struct Findings {
     crashes: Vec<CrashRecord>,
     timeouts: usize,
     ooms: usize,
+    timeout_witness: Option<HangWitness>,
+    oom_witness: Option<HangWitness>,
     dropped_panics: usize,
     /// Set when a private campaign captured a panic.
     stop: bool,
@@ -737,8 +791,13 @@ struct Findings {
 impl Findings {
     /// Record a non-passing execution of `input`. `probe` re-runs the target
     /// on a candidate, for minimization.
-    fn record<P>(&mut self, execution: Execution, input: Vec<u8>, limits: &FuzzLimits, mut probe: P)
-    where
+    fn record<P>(
+        &mut self,
+        execution: Execution,
+        input: Vec<u8>,
+        limits: &FuzzLimits<'_>,
+        mut probe: P,
+    ) where
         P: FnMut(&[u8]) -> FuzzOutcome,
     {
         let private = limits.private_inputs;
@@ -784,9 +843,60 @@ impl Findings {
                     private,
                 });
             }
-            FuzzOutcome::Timeout => self.timeouts += 1,
-            FuzzOutcome::Oom => self.ooms += 1,
+            FuzzOutcome::Timeout => {
+                self.timeouts += 1;
+                Self::hang(
+                    &mut self.timeout_witness,
+                    input,
+                    limits,
+                    FuzzOutcome::Timeout,
+                    probe,
+                );
+            }
+            FuzzOutcome::Oom => {
+                self.ooms += 1;
+                Self::hang(
+                    &mut self.oom_witness,
+                    input,
+                    limits,
+                    FuzzOutcome::Oom,
+                    probe,
+                );
+            }
         }
+    }
+
+    /// Keep one witness per hang kind: the first one minimized, then any
+    /// shorter input seen later.
+    fn hang<P>(
+        slot: &mut Option<HangWitness>,
+        input: Vec<u8>,
+        limits: &FuzzLimits<'_>,
+        same: FuzzOutcome,
+        mut probe: P,
+    ) where
+        P: FnMut(&[u8]) -> FuzzOutcome,
+    {
+        if let Some(witness) = slot {
+            if input.len() < witness.minimal_input.len() {
+                witness.minimal_input = input;
+            }
+            return;
+        }
+        // Once the probe budget is spent every candidate is "not the same
+        // failure", so the minimizer runs out without calling the target.
+        let mut left = limits.max_hang_shrink_probes;
+        let minimal_input = minimize_while(&input, |candidate| {
+            if left == 0 {
+                return false;
+            }
+            left -= 1;
+            probe(candidate) == same
+        });
+        *slot = Some(HangWitness {
+            minimal_input,
+            private: limits.private_inputs,
+        });
     }
 }
 
@@ -801,48 +911,64 @@ pub struct CorpusSeed {
 /// Run a coverage-guided fuzz campaign over `initial_corpus` seeds (VER06 §7).
 ///
 /// A panic in `target` is captured and reported as a `Crash` (VER06 §10.1), so
-/// **read the report**: the test run no longer stops by itself.
-pub fn fuzz_target<F>(initial_corpus: &[Vec<u8>], opts: &FuzzOptions, target: F) -> FuzzReport
+/// **read the report**: the test run no longer stops by itself. For step or
+/// time budgets use [`fuzz_target_with`].
+pub fn fuzz_target<F>(initial_corpus: &[Vec<u8>], opts: &FuzzOptions, mut target: F) -> FuzzReport
 where
     F: FnMut(&[u8], &mut CoverageBitmap) -> FuzzOutcome,
 {
-    fuzz_target_with(initial_corpus, opts, &FuzzLimits::default(), target)
+    // No probes for hang witnesses: a target that returns `Timeout` or `Oom`
+    // by hand is called exactly as often as it always was.
+    let limits = FuzzLimits::default().hang_shrink_probes(0);
+    fuzz_target_with(initial_corpus, opts, &limits, |input, coverage, _| {
+        target(input, coverage)
+    })
 }
 
-/// [`fuzz_target`] with [`FuzzLimits`] (VER06 §10).
+/// [`fuzz_target`] with per-execution limits (VER06 §10).
+///
+/// The target receives an [`ExecBudget`] and calls [`ExecBudget::tick`] in its
+/// loops.
+///
+/// ```
+/// use coding_adventures_test_bootstrap::fuzz::*;
+///
+/// let limits = FuzzLimits::default().max_steps(10_000);
+/// let report = fuzz_target_with(&[b"ab".to_vec()], &FuzzOptions::default(), &limits, |input, _, budget| {
+///     for _byte in input {
+///         budget.tick();
+///     }
+///     FuzzOutcome::Pass
+/// });
+/// assert!(report.is_clean());
+/// ```
 pub fn fuzz_target_with<F>(
     initial_corpus: &[Vec<u8>],
     opts: &FuzzOptions,
-    limits: &FuzzLimits,
+    limits: &FuzzLimits<'_>,
     mut target: F,
 ) -> FuzzReport
 where
-    F: FnMut(&[u8], &mut CoverageBitmap) -> FuzzOutcome,
+    F: FnMut(&[u8], &mut CoverageBitmap, &ExecBudget<'_>) -> FuzzOutcome,
 {
     // Every call of the target, triage, mutation and minimization alike, goes
     // through this one guarded door.
     let mut execute = |input: &[u8], coverage: &mut CoverageBitmap| -> Execution {
-        // The target's state may be half-updated after a panic; that is the
-        // target's business, and it is why the witness is only ever trusted
-        // after the same signature reproduces.
-        match catch_unwind(AssertUnwindSafe(|| target(input, coverage))) {
-            Ok(outcome) => Execution {
-                outcome,
-                message: None,
-            },
-            Err(payload) => {
-                let message = panic_message(payload);
+        let guarded = run_guarded(limits.budget, |budget| target(input, coverage, budget));
+        let (outcome, message) = match guarded {
+            Guarded::Completed(outcome) => (outcome, None),
+            Guarded::Tripped(Trip::Steps | Trip::Time) => (FuzzOutcome::Timeout, None),
+            Guarded::Panicked(message) => {
                 let normalized = normalize_panic_message(&message);
                 let frame = format!("msg-{:08x}", fnv1a64(normalized.as_bytes()) as u32);
-                Execution {
-                    outcome: FuzzOutcome::Crash {
-                        kind: PANIC_KIND.to_string(),
-                        frames: vec![frame],
-                    },
-                    message: Some(message),
-                }
+                let outcome = FuzzOutcome::Crash {
+                    kind: PANIC_KIND.to_string(),
+                    frames: vec![frame],
+                };
+                (outcome, Some(message))
             }
-        }
+        };
+        Execution { outcome, message }
     };
 
     let mut rng = SplitMix64::new(opts.seed);
@@ -939,6 +1065,8 @@ where
         crashes: findings.crashes,
         timeouts: findings.timeouts,
         ooms: findings.ooms,
+        timeout_witness: findings.timeout_witness,
+        oom_witness: findings.oom_witness,
         dropped_panics: findings.dropped_panics,
     }
 }
