@@ -41,6 +41,27 @@ describe("CLI main", () => {
     }
   });
 
+  it("CWE-770: passes --max-points through to the run", async () => {
+    const stepped = "V1 in 0 DC 1\nR1 in 0 1k\n.dc V1 0 1 1\n";
+    const run = async (count: string) => {
+      const { io, seen } = host({ "a.cir": stepped });
+      return { status: await main(["run", "--json", "--max-points", count, "a.cir"], io), ...seen };
+    };
+    expect(await run("2")).toEqual({ status: 0, out: runNetlistJson(stepped), err: "" });
+    expect((await run("1")).err).toContain("exceeds the limit of 1");
+    for (const bad of ["1000001", "many", "", "1.5"]) {
+      const result = await run(bad);
+      expect(result.status).toBe(1);
+      expect(result.err).toContain("must be a whole number from 1 to 1000000");
+    }
+  });
+
+  it("CWE-20: --max-points belongs to run only", async () => {
+    const { io, seen } = host({ "a.cir": DECK });
+    expect(await main(["inspect", "--json", "--max-points", "2", "a.cir"], io)).toBe(2);
+    expect(seen).toEqual({ out: "", err: CLI_USAGE });
+  });
+
   it("reports a failure with the stable error code and exits 1", async () => {
     const { io, seen } = host({});
     expect(await main(["run", "--json", "gone.cir"], io)).toBe(1);

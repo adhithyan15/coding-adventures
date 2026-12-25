@@ -4,7 +4,12 @@
  * work it asks for is started.
  */
 import { describe, expect, it } from "@coding-adventures/test-bootstrap";
-import { parseNetlist, runNetlist, runNetlistJson } from "../src/index.js";
+import {
+  NetlistLimitError,
+  parseNetlist,
+  runNetlist,
+  runNetlistJson,
+} from "../src/index.js";
 
 const circuit = "* budget\nV1 in 0 DC 1 AC 1\nR1 in 0 1k\n";
 const deck = (...lines: string[]) => `${circuit}${lines.join("\n")}\n.end\n`;
@@ -123,5 +128,52 @@ describe("CWE-770: parsing does not allocate past the limits", () => {
     // 1,993,157, which a per-decade estimate would call 600,000.
     expect(parseNetlist(deck(".ac oct 100000 1 1k")).analyses).toHaveLength(1);
     expect(() => parseNetlist(deck(".ac oct 100000 1 1meg"))).toThrow(".ac point count exceeds");
+  });
+});
+
+describe("CWE-770: the total point budget is passed in by the caller", () => {
+  // 0 to 100000 in steps of 1 is 100,001 points.
+  const justOver = deck(".dc V1 0 100000 1");
+  const tiny = deck(".dc V1 0 1 1");
+
+  it("CWE-770: the default refuses 100,001 points", () => {
+    expect(() => runNetlist(justOver)).toThrow("exceeds the limit of 100000");
+    expect(() => runNetlist(justOver, {})).toThrow("exceeds the limit of 100000");
+    expect(() => runNetlistJson(justOver)).toThrow("exceeds the limit of 100000");
+  });
+
+  it("CWE-770: a raised limit accepts 100,001 points", () => {
+    const results = runNetlist(justOver, { totalAnalysisPoints: 100_001 });
+    expect(results[0]!.result).toHaveLength(100_001);
+  });
+
+  it("CWE-770: the limit reaches every step run and the JSON runner", () => {
+    const stepped = deck(".param p 1", ".step param p 1 2 1", ".dc V1 0 1 1");
+    for (const run of [runNetlist, runNetlistJson]) {
+      expect(() => run(tiny, { totalAnalysisPoints: 1 })).toThrow("exceeds the limit of 1");
+      expect(() => run(stepped, { totalAnalysisPoints: 3 })).toThrow("exceeds the limit of 3");
+      expect(run(stepped, { totalAnalysisPoints: 4 }).length > 0).toBe(true);
+    }
+  });
+
+  it("CWE-770: nothing above 1,000,000 can be asked for", () => {
+    for (const run of [runNetlist, runNetlistJson]) {
+      expect(() => run(tiny, { totalAnalysisPoints: 1_000_001 })).toThrow(
+        "from 1 to 1000000, got 1000001",
+      );
+      expect(() => run(tiny, { totalAnalysisPoints: 1_000_000 })).not.toThrow();
+    }
+  });
+
+  it("CWE-20: a limit that is not a positive whole number is a typed error", () => {
+    for (const value of [NaN, Infinity, -Infinity, 1.5, 0, -1, "200000", null]) {
+      let thrown: unknown;
+      try {
+        runNetlist(tiny, { totalAnalysisPoints: value as number });
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown instanceof NetlistLimitError).toBe(true);
+    }
   });
 });

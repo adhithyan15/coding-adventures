@@ -62,6 +62,23 @@ export class NetlistParseError extends Error {
   }
 }
 
+/** A limit passed by the caller was not an acceptable number. */
+export class NetlistLimitError extends NetlistParseError {
+  constructor(message: string) {
+    super(message);
+    this.name = "NetlistLimitError";
+  }
+}
+
+/** Budgets a caller may set when running a deck. */
+export interface NetlistLimits {
+  /**
+   * Analysis points over the whole deck: step runs x temperatures x points of
+   * every analysis. A whole number from 1 to 1,000,000; 100,000 by default.
+   */
+  readonly totalAnalysisPoints?: number;
+}
+
 export interface OpAnalysis {
   readonly kind: "op";
 }
@@ -602,7 +619,8 @@ const MAX_EXPANDED_CHARACTERS = 50_000_000;
  * two-element circuit 100,000 points peak near 650 MB that way, and a million
  * do not fit in 3 GB. A point also grows with the circuit, hence the product.
  */
-const MAX_DECK_POINTS = 100_000;
+const DEFAULT_DECK_POINTS = 100_000;
+const DECK_POINTS_CEILING = 1_000_000;
 const MAX_RESULT_VALUES = 5_000_000;
 const MAX_RUN_ELEMENTS = 10_000_000;
 
@@ -616,6 +634,23 @@ interface ParseBudget {
   elements: number;
   characters: number;
   noisePoints: number;
+}
+
+/**
+ * The deck's point budget. It comes only from the argument: nothing is read
+ * from the environment or from shared state.
+ */
+function deckPointLimit(limits: NetlistLimits): number {
+  const value = Object.hasOwn(limits, "totalAnalysisPoints")
+    ? limits.totalAnalysisPoints
+    : undefined;
+  if (value === undefined) return DEFAULT_DECK_POINTS;
+  if (!Number.isInteger(value) || value < 1 || value > DECK_POINTS_CEILING) {
+    throw new NetlistLimitError(
+      `totalAnalysisPoints must be a whole number from 1 to ${DECK_POINTS_CEILING}, got ${String(value)}`,
+    );
+  }
+  return value;
 }
 
 function requireAtMost(count: number, limit: number, what: string): void {
@@ -1102,7 +1137,9 @@ export function buildAnalysisPlan(parsed: ParsedNetlist): AnalysisPlanStep[] {
 export function runAnalysisPlan(
   parsed: ParsedNetlist,
   plan: readonly AnalysisPlanStep[] = buildAnalysisPlan(parsed),
+  limits: NetlistLimits = {},
 ): AnalysisExecutionResult[] {
+  const maxPoints = deckPointLimit(limits);
   if (parsed.stepCards.length > 0) {
     const combinations = stepValueCombinations(parsed.stepCards);
     const materialize = (stepValues: ReadonlyMap<string, number>) => (
@@ -1113,14 +1150,14 @@ export function runAnalysisPlan(
     const budget: DeckBudget = { points: 0, elements: 0, values: 0 };
     for (const stepValues of combinations) {
       const materialized = materialize(stepValues);
-      spendDeckBudget(budget, materialized, buildAnalysisPlan(materialized));
+      spendDeckBudget(budget, materialized, buildAnalysisPlan(materialized), maxPoints);
     }
     return combinations.flatMap((stepValues) => {
       const materialized = materialize(stepValues);
-      return runAnalysisPlan(materialized).map((result) => ({ ...result, stepValues }));
+      return runAnalysisPlan(materialized, undefined, limits).map((result) => ({ ...result, stepValues }));
     });
   }
-  spendDeckBudget({ points: 0, elements: 0, values: 0 }, parsed, plan);
+  spendDeckBudget({ points: 0, elements: 0, values: 0 }, parsed, plan, maxPoints);
   return parsed.analysisTemperaturesKelvin().flatMap((temperatureKelvin) => {
     const circuit = temperatureKelvin === undefined
       ? parsed.circuit
@@ -1147,6 +1184,7 @@ function spendDeckBudget(
   budget: DeckBudget,
   parsed: ParsedNetlist,
   plan: readonly AnalysisPlanStep[],
+  maxPoints: number,
 ): void {
   const temperatures = parsed.analysisTemperaturesKelvin().length;
   const elements = parsed.circuit.elements().length;
@@ -1154,7 +1192,7 @@ function spendDeckBudget(
   budget.points += temperatures * Math.max(1, points);
   budget.values += temperatures * points * elements;
   budget.elements += temperatures * elements;
-  requireAtMost(budget.points, MAX_DECK_POINTS, "total analysis point count of the deck");
+  requireAtMost(budget.points, maxPoints, "total analysis point count of the deck");
   requireAtMost(budget.elements, MAX_RUN_ELEMENTS, "total element count over all runs");
   requireAtMost(budget.values, MAX_RESULT_VALUES, "analysis points times elements");
 }
@@ -1169,15 +1207,15 @@ function stepValueCombinations(stepCards: readonly StepCard[]): Map<string, numb
   ), [new Map()]);
 }
 
-export function runNetlist(text: string): AnalysisExecutionResult[] {
-  return runAnalysisPlan(parseNetlist(text));
+export function runNetlist(text: string, limits: NetlistLimits = {}): AnalysisExecutionResult[] {
+  return runAnalysisPlan(parseNetlist(text), undefined, limits);
 }
 
 export const CLI_RESULT_SCHEMA_VERSION = 3;
 export const CLI_INSPECTION_SCHEMA_VERSION = 1;
 export const CLI_ERROR_CODE = "SPICE_CLI_ERROR";
 
-export function runNetlistJson(text: string): string {
+export function runNetlistJson(text: string, limits: NetlistLimits = {}): string {
   const parsed = parseNetlist(text);
   const plan = buildAnalysisPlan(parsed);
   // The engine reads the deck again, and also sees analysis lines inside
@@ -1192,7 +1230,7 @@ export function runNetlistJson(text: string): string {
   ) {
     throw new NetlistParseError("deck execution plan did not match the parser analysis plan");
   }
-  const parserResults = runAnalysisPlan(parsed);
+  const parserResults = runAnalysisPlan(parsed, plan, limits);
   const rawfiles: Record<string, unknown>[] = [];
   const wrdata: Record<string, unknown>[] = [];
   const stepRuns = parsed.stepCards.length === 0

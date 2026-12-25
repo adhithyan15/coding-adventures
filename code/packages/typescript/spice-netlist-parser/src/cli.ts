@@ -6,7 +6,9 @@ import { pathToFileURL } from "node:url";
 
 import { CLI_ERROR_CODE, inspectNetlistJson, runNetlistJson } from "./index.js";
 
-export const CLI_USAGE = "usage: spice-netlist-parser <inspect|run> --json <deck|- >\n";
+export const CLI_USAGE =
+  "usage: spice-netlist-parser <inspect|run> --json <deck|- >\n" +
+  "       spice-netlist-parser run --json --max-points <count> <deck|- >\n";
 
 /**
  * The four things the command needs from its host. `main` receives them, so a
@@ -24,14 +26,19 @@ export interface CliIo {
 }
 
 export async function main(argv: readonly string[], io: CliIo): Promise<number> {
-  if (argv.length !== 3 || !["inspect", "run"].includes(argv[0]!) || argv[1] !== "--json") {
+  const raised = argv.length === 5 && argv[0] === "run" && argv[2] === "--max-points";
+  if ((argv.length !== 3 && !raised) || !["inspect", "run"].includes(argv[0]!) || argv[1] !== "--json") {
     io.err(CLI_USAGE);
     return 2;
   }
 
+  const deck = argv[argv.length - 1]!;
+  // The library checks the number; text that is not one arrives as NaN.
+  const limits = raised ? { totalAnalysisPoints: Number(argv[3]) } : {};
+
   try {
-    const text = argv[2] === "-" ? await io.readStandardInput() : await io.readText(argv[2]!);
-    io.out(argv[0] === "inspect" ? inspectNetlistJson(text) : runNetlistJson(text));
+    const text = deck === "-" ? await io.readStandardInput() : await io.readText(deck);
+    io.out(argv[0] === "inspect" ? inspectNetlistJson(text) : runNetlistJson(text, limits));
     return 0;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

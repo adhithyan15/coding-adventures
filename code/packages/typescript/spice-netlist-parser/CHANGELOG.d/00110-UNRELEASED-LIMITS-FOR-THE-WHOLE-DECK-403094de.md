@@ -17,6 +17,12 @@
 - `.ac oct` and `.noise oct` points are estimated per octave.
 - `runNetlistJson` refuses analysis lines inside `.control` before solving them.
 
+### Added
+
+- `runNetlist`, `runNetlistJson` and `runAnalysisPlan` take an optional
+  `{ totalAnalysisPoints }` (1 to 1,000,000, default 100,000); a bad value is a
+  `NetlistLimitError`. The command line has `run --json --max-points <count>`.
+
 ### Changed
 
 - A deck that asks for more than 100,000 analysis points in total no longer
