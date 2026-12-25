@@ -94,10 +94,74 @@ later, and in someone else's change.
   add names without changing what existing code sees. They are allowed.
   Reopening a class you do not own to change or add behaviour globally is
   not.
+* **R7. A test runner may set up its own realm, once.** The one exception to
+  R1, approved by the owner on 2026-12-25 for
+  [BR05](BR05-react-testing-dom.md): a test runner may define the globals of
+  the realm it creates, once, before any tested module loads, from a single
+  named preload module in the runner's own package. Nothing else is excused:
+  see [The runner-realm exception](#the-runner-realm-exception).
 
 What is out of scope: toolchain instrumentation the test runner itself
 applies (coverage counters, the Node test runner's module loader), and
 code generators that emit a class's members into the class's own file.
+
+## The runner-realm exception
+
+**Why it exists.** React DOM decides at import time whether a DOM exists, and
+Testing Library binds `document.body` at import time. A DOM passed in later is
+silently wrong. The process that `node --test` starts for one test file is a
+realm the runner created, so the runner may furnish it before anything else
+runs, much as it chooses the program's entry point.
+
+**The only exempted file** is
+`code/packages/typescript/test-bootstrap/src/dom-preload.host.ts`
+([BR05 §7](BR05-react-testing-dom.md#7-the-runner-option-test-bootstrap---dom)),
+and only for one statement that defines a closed list of names with
+non-writable, non-configurable descriptors.
+
+**Still forbidden:**
+
+| Who or what | Example | Stopped by |
+|---|---|---|
+| Tests | `window.matchMedia = fake` | JS2, and `TypeError` at run time |
+| Libraries, including `dom-env` | `globalThis.document = doc` | JS2; `dom-env` returns descriptors and never installs them |
+| Any later redefinition, the preload's own included | a second `defineProperties` | the preload throws if a DOM exists; descriptors are non-configurable |
+| A second exempted file | another preload in another package | the pinned path |
+| Widening the one exempted file | a new global, a second statement | the pinned content hash |
+| Loading the preload as a module | `import "@coding-adventures/test-bootstrap/dom"` | JS4 (below) |
+
+### The script change (not made yet)
+
+`code/scripts/monkey_patch_policy.py` does not implement this today, and the
+preload does not exist. The slice that adds the preload (BR05 slice 8) makes
+these changes in the same PR, each with a negative-control test:
+
+1. Two constants: `REALM_PRELOAD_PATH` (the path above) and
+   `REALM_PRELOAD_SHA256`, the SHA-256 of that file's bytes. Any edit to the
+   preload then needs an edit to the gate, in view of the same review.
+2. A category `runner-realm` in `CATEGORIES`. An entry in it is valid only if
+   its key is exactly `<REALM_PRELOAD_PATH>::JS2` with count 1; that key is
+   valid only in this category; its cap is 0 or 1.
+3. For the pinned path, the scan fails unless the hash matches and the single
+   JS2 finding's line is exactly
+   `Object.defineProperties(globalThis, realmDescriptors);`. Any other finding
+   in the file is unlisted and fails as usual. An unresolved check is not a
+   pass.
+4. `--base-ref`: a new key is still rejected, **except** this exact entry, and
+   a cap may rise only for `runner-realm`, from 0 to 1. A base allowlist with
+   no `runner-realm` cap is read as cap 0; today's validator requires the
+   exact category set, so without this the base fails to parse.
+5. `seed` never assigns `runner-realm` to any other file.
+6. A detector JS4 for any static `import`, `require` or `import()` of
+   `test-bootstrap/dom` or `dom-preload.host`. It has no allowlist entries.
+   `node --import` on a command line is not a module import and is not
+   matched; nor is the CLI's `new URL(...)`.
+7. Tests: the exempted shape passes; each of these fails: the same statement
+   at another path, a changed byte in the preload, a second statement, a
+   second `runner-realm` entry, a cap of 2, a `runner-realm` entry for another
+   key under `--base-ref`, and a JS4 import.
+
+The limits of the lexical scanner still apply to every other file.
 
 ## Sanctioned replacements
 
@@ -107,6 +171,7 @@ code generators that emit a class's members into the class's own file.
 | `vi.mock("./fs")`, `jest.mock`, `mock.patch("pkg.mod.fn")`, `:meck.new`, `Test::MockModule`, `mockStatic` | Inject the collaborator through a parameter typed by a narrow interface; pass `fn()` spies or a hand-written fake |
 | `vi.useFakeTimers`, `Date.now = ...`, `time.time = ...` | Inject a `Clock`/`Scheduler`; the test advances its fake explicitly |
 | `globalThis.fetch = ...`, `window.x = ...` | Inject a `Fetch`/host interface; the DOM goes behind a wrapper interface |
+| Installing `jsdom` globals by hand for React tests | `test-bootstrap --dom` (R7) |
 | `os.environ[...] = ...`, `local $ENV{X}`, `t.Setenv` | Pass an environment map to the unit; the application boundary reads the real environment once |
 | `local $Pkg::FLAG = 1`, `module.FLAG = True`, `pkg.nowFn = fake` | Make it an option with a production default |
 | Reopening `String`, `Array`, `Hash`, `Kernel` in Ruby | A module function, a refinement, or a value object |

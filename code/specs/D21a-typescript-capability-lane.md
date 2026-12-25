@@ -935,7 +935,14 @@ browser".
 
 `ui-components` (and similar) renders through `react-dom`, which owns the DOM.
 Their DOM access is the framework's, not the package's own `document.*` calls,
-so the `ui` port does not apply to JSX. Plan: (a) hooks and logic move out into
+so the `ui` port does not apply to JSX.
+
+**Superseded 2026-12-25 for React tests, including Q5:** the owner keeps React
+and its interaction tests, which move to the repo-owned DOM of
+[BR05](BR05-react-testing-dom.md), not to `react-dom/server` or E6. Of the plan
+below, only (a) still applies as practice.
+
+Original plan: (a) hooks and logic move out into
 pure functions or reducers tested directly (already the common shape);
 (b) rendering is tested with React's server renderer (`react-dom/server`) or
 `react-test-renderer`-style output where assertions are structural; (c) the

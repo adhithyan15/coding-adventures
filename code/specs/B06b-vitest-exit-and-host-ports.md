@@ -353,6 +353,14 @@ How many end up in bucket 3 is not known until buckets 1 and 2 are tried; the
 spec commits to measuring it at the end of the DOM-consumer waves and
 reporting it to the owner (Decision 1).
 
+**Decided 2026-12-25: keep React, and move its tests to `dom-env`.** This
+replaces option 3 and Decision 1. Tests keep React and Testing Library and run
+on the repo-owned DOM of [BR05](BR05-react-testing-dom.md), pilot first.
+`@testing-library/*` therefore stays on the npm allowlist, so the final step of
+the ratchet and of wave 5 removes `jsdom` but not Testing Library; the ratchet
+script changes to match when that step is reached. Options 1 and 2 remain good
+practice. `jsdom` stays in a React package until its BR05 slice lands.
+
 `vite` remains where it builds or serves an app, as stated above.
 
 ## Wave plan
