@@ -4,8 +4,14 @@ import {
   prepareInteractivity,
 } from "../src/interactivity.js";
 import { parseFragment } from "parse5";
-import { boundedTreeAdapter } from "../src/bounded-tree-adapter.js";
-import { HtmlNodeBudgetExceededError } from "../src/index.js";
+import {
+  boundedTreeAdapter,
+  emptyParseSpend,
+  MAX_BODY_ATTRIBUTE_CODE_UNITS,
+  MAX_BODY_ATTRIBUTES,
+  type ParseSpend,
+} from "../src/bounded-tree-adapter.js";
+import { HtmlAttributeBudgetExceededError, HtmlNodeBudgetExceededError } from "../src/index.js";
 
 const ASSET_ID = "01952c0d-7e63-7000-8000-000000000090";
 const SCRIPT_SHA256 = "a".repeat(64);
@@ -87,19 +93,19 @@ describe("element ID collection", () => {
     }
     const elapsed = performance.now() - started;
     expect(caught instanceof HtmlNodeBudgetExceededError).toBe(true);
-    expect((caught as Error).message).toContain("1000000-node traversal budget");
-    // Stopping at 1,000,000 nodes takes under a second on its own, and up to
-    // about two with coverage on; the bound leaves room for loaded CI workers.
+    expect((caught as Error).message).toContain("250000-node traversal budget");
+    // Stopping at 250,000 nodes takes well under a second on its own, and more
+    // with coverage on; the bound leaves room for loaded CI workers.
     expect(elapsed < 5_000).toBe(true);
   });
 
   it("still parses a document just under the node budget", () => {
-    // The walk counts the fragment root too, so 999,999 elements is the most.
-    const atBudget = `${"<br>".repeat(999_998)}<br id=last>`;
+    // The walk counts the fragment root too, so 249,999 elements is the most.
+    const atBudget = `${"<br>".repeat(249_998)}<br id=last>`;
     expect([...collectElementIdCounts(atBudget)]).toEqual([["last", 1]]);
     let caught: unknown;
     try {
-      collectElementIdCounts("<br>".repeat(1_000_001));
+      collectElementIdCounts("<br>".repeat(250_001));
     } catch (error) {
       caught = error;
     }
@@ -108,7 +114,7 @@ describe("element ID collection", () => {
 
   it("charges elements, clones, text and comments, but not merged text", () => {
     // [markup, the exact number of nodes it creates]. A small budget keeps the
-    // boundary cheap; production passes 1,000,000.
+    // boundary cheap; production passes 250,000.
     const cases: ReadonlyArray<readonly [string, number]> = [
       ["<br><br><br>", 3],
       ["<br>x<br>y", 4],
@@ -137,14 +143,74 @@ describe("element ID collection", () => {
     expect(() => adapter.createTextNode("x")).toThrow();
   });
 
-  it("searches a rebuilt tag's attributes once, not once per clone", () => {
-    // 20,000 attributes on a <b> that is rebuilt 100,000 times: searching every
-    // clone's list would be 2,000,000,000 comparisons.
-    const attrs = Array.from({ length: 20_000 }, (_, i) => `a${i}`).join(" ");
-    const html = `<p><b ${attrs} id=k></p>${"<p>x</p>".repeat(100_000)}`;
+  // What `work` threw, if anything.
+  const thrownBy = (work: () => unknown): unknown => {
+    try {
+      work();
+    } catch (error) {
+      return error;
+    }
+    return undefined;
+  };
+  // `count` distinct attribute names: "a0 a1 a2 ...".
+  const manyAttributes = (count: number): string => Array.from({ length: count }, (_, i) => `a${i}`).join(" ");
+  // Each </b> makes the adoption agency clone <b>, with everything on it, into
+  // more of the <div>s.
+  const adoptionBomb = (attributes: string, divs: number): string =>
+    `<i><u><s><b ${attributes}>${"<div>".repeat(divs)}${"</b>".repeat(divs / 8)}`;
+
+  it("stops attribute-heavy adoption-agency clones while parsing", () => {
+    // 146 KB, inside the byte and node limits: before the attribute budget this
+    // took over 7 seconds, because every clone re-sorts all 20,000 attributes.
+    const bomb = adoptionBomb(manyAttributes(20_000), 3_200);
     const started = performance.now();
-    expect([...collectElementIdCounts(html)]).toEqual([["k", 100_001]]);
-    expect(performance.now() - started < 5_000).toBe(true);
+    const caught = thrownBy(() => collectElementIdCounts(bomb));
+    const elapsed = performance.now() - started;
+    expect(caught instanceof HtmlAttributeBudgetExceededError).toBe(true);
+    expect((caught as Error).message).toContain("1000000-attribute parsing budget");
+    expect(elapsed < 5_000).toBe(true);
+  });
+
+  it("charges the size of cloned attributes, not only their number", () => {
+    // One 700 KB value: a single attribute, but every clone copies it into the
+    // key parse5 builds, so 700 KB x thousands of clones.
+    const caught = thrownBy(() => collectElementIdCounts(adoptionBomb(`x="${"v".repeat(700_000)}"`, 8_000)));
+    expect(caught instanceof HtmlAttributeBudgetExceededError).toBe(true);
+    expect((caught as Error).message).toContain("16777216-code-unit attribute text");
+  });
+
+  it("stops attribute-heavy reconstructed formatting elements", () => {
+    // 20,000 attributes on a <b> that is rebuilt 100,000 times.
+    const html = `<p><b ${manyAttributes(20_000)}></p>${"<p>x</p>".repeat(100_000)}`;
+    expect(thrownBy(() => collectElementIdCounts(html)) instanceof HtmlAttributeBudgetExceededError).toBe(true);
+  });
+
+  it("still counts an id on every clone of a tag within the attribute budget", () => {
+    const html = `<p><b ${manyAttributes(99)} id=k></p>${"<p>x</p>".repeat(5_000)}`;
+    expect([...collectElementIdCounts(html)]).toEqual([["k", 5_001]]);
+  });
+
+  it("allows exactly the attribute budgets and nothing more", () => {
+    // [total already spent, whether `<br a=bb>` (1 attribute, 3 code units) fits]
+    const cases: ReadonlyArray<readonly [Partial<ParseSpend>, boolean]> = [
+      [{ attributes: MAX_BODY_ATTRIBUTES - 1 }, true],
+      [{ attributes: MAX_BODY_ATTRIBUTES }, false],
+      [{ attributeCodeUnits: MAX_BODY_ATTRIBUTE_CODE_UNITS - 3 }, true],
+      [{ attributeCodeUnits: MAX_BODY_ATTRIBUTE_CODE_UNITS - 2 }, false],
+    ];
+    for (const [already, fits] of cases) {
+      const spent = { ...emptyParseSpend(), ...already };
+      const caught = thrownBy(() => parseFragment("<br a=bb>", { treeAdapter: boundedTreeAdapter(1, spent) }));
+      expect(caught === undefined).toBe(fits);
+      expect(caught instanceof HtmlAttributeBudgetExceededError).toBe(!fits);
+    }
+  });
+
+  it("throws the node budget error at the walk's one-node-stricter boundary", () => {
+    // Exactly 250,000 parser nodes pass the adapter; the walk's count of the
+    // fragment root is the one too many.
+    const caught = thrownBy(() => collectElementIdCounts("<br>".repeat(250_000)));
+    expect(caught instanceof HtmlNodeBudgetExceededError).toBe(true);
   });
 
   it("keeps tree construction across malformed and foreign-content scope changes", () => {
