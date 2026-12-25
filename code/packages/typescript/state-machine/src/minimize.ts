@@ -36,8 +36,10 @@
  * 4. Each final group becomes one state in the minimized DFA.
  *
  * Each round costs O(states * symbols) and there are at most as many rounds
- * as states. (Hopcroft's algorithm does better, O(n log n); it is not what is
- * implemented here.)
+ * as states, so the whole run is O(states^2 * symbols) in the worst case: a
+ * long chain of states, each told apart one round after the next. Hopcroft's
+ * algorithm does better, O(symbols * states * log states); it is not what is
+ * implemented here.
  *
  * === Missing rules ===
  *
