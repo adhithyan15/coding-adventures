@@ -8,7 +8,7 @@ This library provides composable, traceable state machines covering the full spe
 
 - **DFA** (Deterministic Finite Automaton) — exactly one transition per (state, input) pair
 - **NFA** (Non-deterministic Finite Automaton) — multiple transitions, epsilon moves, subset construction to DFA
-- **DFA Minimization** — Hopcroft's algorithm for the smallest equivalent DFA
+- **DFA Minimization** — partition refinement for the smallest equivalent DFA (trim for partial DFAs)
 - **PDA** (Pushdown Automaton) — finite automaton + stack for context-free languages
 - **Modal State Machine** — multiple DFA sub-machines with mode switching
 
@@ -49,6 +49,19 @@ const nfa = new NFA(/* ... */);
 const dfa = nfa.toDfa();
 const minimal = minimize(dfa);
 ```
+
+## Limits and refusals
+
+- Names (states, symbols, stack symbols, modes) must not contain NUL, which
+  separates the two halves of a transition key.
+- A merged state is named `{a,b}`; backslash, comma and braces inside a member
+  are escaped with a backslash, so two sets never share a name. `minimize`
+  throws `NAME_COLLISION` if another state already has a merged name.
+- `minimize` keeps a complete DFA complete. From a partial one it also drops
+  trap states, leaving missing rules.
+- PDA rules may only name declared states and symbols. If the end-of-input
+  moves loop, or would exceed `MAX_EPSILON_STEPS` (65,536), `processSequence`
+  and `accepts` throw `EpsilonLimitError`; there is no verdict for such a run.
 
 ## Source files
 
