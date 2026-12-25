@@ -189,6 +189,8 @@ describe("CI mode is injected and fails closed (VER05a §6.1)", () => {
     return reads;
   }
 
+  const REDACTED = "property falsified after 1 iterations (shrunk in 0 steps)";
+
   it("shows the witness only when isCi is false", () => {
     assert.match(message({ isCi: false }), /minimal=100/);
   });
@@ -196,8 +198,7 @@ describe("CI mode is injected and fails closed (VER05a §6.1)", () => {
   for (const isCi of [true, undefined, null, 0, "false"]) {
     it(`redacts when isCi is ${JSON.stringify(isCi) ?? "absent"}`, () => {
       const text = message({ isCi } as PbtOptions);
-      assert.match(text, /repro-fnv: [0-9a-f]{16}/);
-      assert.doesNotMatch(text, /100/);
+      assert.equal(text, REDACTED);
     });
   }
 
@@ -206,8 +207,7 @@ describe("CI mode is injected and fails closed (VER05a §6.1)", () => {
     try {
       for (const options of [{}, Object.create({ isCi: false }) as PbtOptions]) {
         const text = message(options);
-        assert.match(text, /repro-fnv/);
-        assert.doesNotMatch(text, /100/);
+        assert.equal(text, REDACTED);
       }
     } finally {
       delete (Object.prototype as { isCi?: boolean }).isCi;
@@ -382,5 +382,93 @@ describe("shrinker branches", () => {
 
   it("simulateReplay refuses a property nothing falsifies", () => {
     assert.throws(() => simulateReplay(1n, () => true), /not falsified within 1000 draws/);
+  });
+});
+
+describe("every option is an own property (VER05a §6.5)", () => {
+  /** Run `body` with `Object.prototype[name]` set, and always take it back. */
+  function polluted(name: string, value: unknown, body: () => void): void {
+    Object.defineProperty(Object.prototype, name, { value, configurable: true });
+    try {
+      body();
+    } finally {
+      delete (Object.prototype as Record<string, unknown>)[name];
+    }
+  }
+
+  const calls = (options: PbtOptions): number => {
+    let count = 0;
+    checkProperty(1n, options, () => ++count, () => true);
+    return count;
+  };
+
+  it("ignores an inherited numTests", () => {
+    polluted("numTests", 3, () => {
+      assert.equal(calls({}), 100);
+      assert.equal(calls(Object.create({ numTests: 7 }) as PbtOptions), 100);
+      assert.equal(calls({ numTests: 5 }), 5);
+    });
+  });
+
+  it("does not let an inherited maxShrinkSteps widen the step count or reach the shrinker", () => {
+    polluted("maxShrinkSteps", 1_000_000, () => {
+      let given: number | undefined;
+      const verdict = checkProperty(1n, { numTests: 1 }, () => 100, () => false, (_value, _prop, maxSteps) => {
+        given = maxSteps;
+        return [10, 999_999];
+      });
+      assert.equal(given, 1000);
+      assert.match(failure(verdict, FID_COUNTEREXAMPLE), /shrunk in 1000 steps/);
+    });
+  });
+
+  it("ignores an inherited seed in assertProperty", () => {
+    polluted("seed", 7n, () => {
+      const seen: bigint[] = [];
+      assertProperty(Gen.u64(), (x) => {
+        seen.push(x);
+      }, {});
+      assert.equal(seen[0], new SplitMix64(42n).nextU64());
+    });
+  });
+
+  it("uses an own seed in assertProperty", () => {
+    const seen: bigint[] = [];
+    assertProperty(Gen.u64(), (x) => {
+      seen.push(x);
+    }, { seed: 7n, numTests: 1 });
+    assert.deepEqual(seen, [new SplitMix64(7n).nextU64()]);
+  });
+});
+
+describe("a throwing maxShrinkSteps getter (VER05a §6.4)", () => {
+  for (const isCi of [true, false]) {
+    it(`still returns a verdict and shrinks with 1000, isCi=${isCi}`, () => {
+      const options: PbtOptions = {
+        numTests: 1,
+        isCi,
+        get maxShrinkSteps(): number {
+          throw new Error("getter-secret");
+        },
+      };
+      let given: number | undefined;
+      const verdict = checkProperty(1n, options, () => 100, () => false, (_value, _prop, maxSteps) => {
+        given = maxSteps;
+        return [10, 4242];
+      });
+      assert.equal(given, 1000);
+      const text = failure(verdict, FID_COUNTEREXAMPLE);
+      assert.ok(text.includes(isCi ? "shrunk in 1000 steps" : "minimal=10 after 1000 shrink steps"));
+      assert.ok(!text.includes("getter-secret"));
+    });
+  }
+});
+
+describe("the CI report never serialises the input (VER05a §6.6)", () => {
+  it("does not call toJSON", () => {
+    let serialised = 0;
+    const value = { toJSON: () => ++serialised };
+    checkProperty(1n, { numTests: 1, isCi: true }, () => value, () => false);
+    assert.equal(serialised, 0);
   });
 });

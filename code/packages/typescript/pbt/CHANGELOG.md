@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security (#22723)
+- The CI report no longer carries `repro-fnv`, an unkeyed FNV-1a digest from
+  which a small counterexample could be recovered (VER05a §6.6). The message
+  now ends after the step count.
+- Every option is read only as an own property, so `Object.prototype` pollution
+  cannot set `numTests` or `seed` or widen `maxShrinkSteps` (VER05a §6.5).
+- A throwing `maxShrinkSteps` getter no longer makes `checkProperty` throw;
+  shrinking runs with 1000.
+- Documented the step-count channel and that `verdict.message` holds raw thrown
+  text with `isCi: false` (VER05a §6.7, §6.8).
+
 ### Changed
 - **CI mode is no longer read from the `CI` environment variable** (#22716).
   Pass `isCi` from your boundary. Only `isCi: false` discloses; an absent
