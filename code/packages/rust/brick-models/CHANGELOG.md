@@ -1,5 +1,10 @@
 # Changelog: `brick-models`
 
+## Unreleased (B4, #21580)
+
+- Models of `port-latch`, `input-sync` and `gpio`, each with its wrong variants and a third
+  behavioural oracle.
+
 ## 0.1.0
 
 - New crate (ING05 K3, #21571): the independent models of the brick kit.
