@@ -1214,6 +1214,8 @@ For the start skip (§5.2):
 | Claim | Tests | Status |
 |---|---|---|
 | The skip keeps answers, `Usage` and errors | Differential runs, skip on and off, over generated patterns and texts and every budget up to the usage (sampled on long texts); six broken variants as negative controls | `tested` (`skip_tests.rs`, `skip_scan.rs`); exactness is modelled |
+| The built-in byte scan passes no possible match and counts exactly | Against a walk over `char`s and against the byte-at-a-time loop, every set shape, across chunk edges and caps inside characters; five wrong scans as negative controls | `tested` (`skip_scan.rs`) |
+| An injected scanner cannot change a checked search | Scanners that land late, miscount, pass the cap or stop inside a character; the trusted route rejects all but the late one | `tested` (`skip_tests.rs`, `conformance`) |
 
 ### 12.1 Work a match call does that no step pays for
 

@@ -43,6 +43,7 @@ use crate::lower::{lower, lower_for_check};
 use crate::memo::Rule;
 use crate::program::Program;
 use crate::skip::{SkipMode, StartSkip};
+use crate::skip_scan::StartScan;
 use crate::trie::Sharing;
 use crate::validate::validate;
 use crate::vm::{workspace_bytes, Found, Meters, Usage, Vm, Window};
@@ -151,6 +152,9 @@ pub struct CheckedPattern {
     /// What an unanchored search may pass over ([`crate::skip`]), if anything.
     start_skip: Option<StartSkip>,
     skip: SkipMode,
+    /// An injected byte scan, and whether it is trusted; `None` for the
+    /// built-in one.
+    scanner: Option<(&'static dyn StartScan, bool)>,
 }
 
 impl CheckedPattern {
@@ -245,6 +249,7 @@ impl CheckedPattern {
             ambiguity,
             start_skip: StartSkip::of(&program),
             skip: SkipMode::Exact,
+            scanner: None,
             // Equality allows only the operations with one candidate start,
             // which `each line` otherwise has more than.
             // By what the pattern says, even if no comparison was written out.
@@ -270,6 +275,7 @@ impl CheckedPattern {
             ambiguity: self.ambiguity.clone(),
             start_skip: self.start_skip.clone(),
             skip: self.skip,
+            scanner: self.scanner,
         }
     }
 
@@ -411,6 +417,32 @@ impl CheckedPattern {
         self
     }
 
+    /// Use `scanner` for the start skip instead of the built-in one, and
+    /// **check all it answers**: no answer or [`Usage`] can change, whatever it
+    /// does. An answer that breaks the [`StartScan`] contract is dropped and
+    /// the rest of the call walks every position. The check reads the passed
+    /// bytes again, so this is no faster than the built-in scan: it is for
+    /// testing an implementation.
+    #[must_use]
+    pub fn with_start_scan(mut self, scanner: &'static dyn StartScan) -> Self {
+        self.scanner = Some((scanner, false));
+        self
+    }
+
+    /// Use `scanner` for the start skip and **rely on it never to land late**.
+    ///
+    /// The VM still checks that each answer is within the budget's cap and on
+    /// a character boundary, and counts the passed characters itself. It does
+    /// not check that no possible match was passed, so **a scanner that lands
+    /// late gives wrong answers**. Run
+    /// [`crate::conformance::check_start_scan`] on it first. This is the
+    /// application's decision to make: the library never chooses it.
+    #[must_use]
+    pub fn with_trusted_start_scan(mut self, scanner: &'static dyn StartScan) -> Self {
+        self.scanner = Some((scanner, true));
+        self
+    }
+
     /// `P`, the weighted program size used by [`crate::modelled_step_bound`].
     pub fn weighted_size(&self) -> u64 {
         self.program.weighted_size()
@@ -499,6 +531,9 @@ impl CheckedPattern {
         let unanchored = self.program.extent == Extent::Search;
         if let Some(skip) = self.start_skip.as_ref().filter(|_| unanchored) {
             vm.skip_starts(skip, self.skip);
+            if let Some((scanner, trusted)) = self.scanner {
+                vm.use_start_scan(scanner, trusted);
+            }
         }
         // Only an unanchored search is repeated over text it has read, and
         // every one of its windows ends at the end of the text.

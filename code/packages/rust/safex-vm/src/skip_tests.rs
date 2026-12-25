@@ -16,10 +16,11 @@
 //! | `IgnoresAdvance` | the threads still alive |
 
 use crate::checked::{Call, Probed};
+use crate::conformance::check_start_scan;
 use crate::ir::{AmbiguityPolicy, LineFamily, MatchPolicy, NodeKind, PositionKind};
 use crate::program::{Assertion, Inst, Program, ISA_VERSION};
 use crate::skip::{SkipMode, StartSkip};
-use crate::skip_scan::{Fault, LeadSet};
+use crate::skip_scan::{Fault, LeadSet, SafeScan, Scanned, StartScan};
 use crate::trie::Sharing;
 use crate::{
     CheckedPattern, Extent, Ir, Limits, MatchError, MatchResource, NodeId, Operation, Pattern,
@@ -858,4 +859,123 @@ fn literals_and_keyword_lists_skip_and_can_be_told_not_to() {
         ir.repeat(a, 0, None)
     });
     assert!(!nullable.has_start_skip());
+}
+
+// --- Injected scanners -------------------------------------------------------
+
+/// How a scanner lies.
+#[derive(Clone, Copy, Debug)]
+enum Lie {
+    /// Lands at the cap, past anything it should have stopped at, with the
+    /// right count for that place.
+    Late,
+    /// Counts one character too many.
+    Count,
+    /// Lands at the end of the text, whatever the cap.
+    PastTheCap,
+    /// Lands inside a character.
+    Inside,
+}
+
+#[derive(Debug)]
+struct Liar(Lie);
+
+static LATE: Liar = Liar(Lie::Late);
+static MISCOUNTS: Liar = Liar(Lie::Count);
+static PAST_THE_CAP: Liar = Liar(Lie::PastTheCap);
+static INSIDE: Liar = Liar(Lie::Inside);
+
+impl StartScan for Liar {
+    fn scan(&self, hay: &[u8], from: usize, max_bytes: usize, set: &LeadSet) -> Scanned {
+        let honest = SafeScan.scan(hay, from, max_bytes, set);
+        let nothing = LeadSet::default();
+        match self.0 {
+            Lie::Late => SafeScan.scan(hay, from, max_bytes, &nothing),
+            Lie::Count => Scanned {
+                scalars: honest.scalars + 1,
+                ..honest
+            },
+            Lie::PastTheCap => SafeScan.scan(hay, from, usize::MAX, &nothing),
+            Lie::Inside => hay[from..]
+                .iter()
+                .position(|&b| b & 0xC0 == 0x80)
+                .map_or(honest, |i| Scanned {
+                    landing: from + i,
+                    scalars: i as u64,
+                }),
+        }
+    }
+}
+
+#[test]
+fn an_honest_injected_scanner_passes_the_suite_and_skips() {
+    assert_eq!(check_start_scan(&SafeScan), Ok(()));
+    let b = search(|ir| ir.literal("b"));
+    for injected in [
+        b.with_limits(b.limits()).with_start_scan(&SafeScan),
+        b.with_limits(b.limits()).with_trusted_start_scan(&SafeScan),
+    ] {
+        let walking = b.with_skip(SkipMode::Off).probe(Call::Find, "aaaab");
+        let got = injected.probe(Call::Find, "aaaab");
+        assert_eq!((&got.answer, got.usage), (&walking.answer, walking.usage));
+        assert_eq!(got.skipped, 4);
+    }
+}
+
+#[test]
+fn the_suite_catches_every_lie() {
+    for liar in [&LATE, &MISCOUNTS, &PAST_THE_CAP, &INSIDE] {
+        assert!(check_start_scan(liar).is_err(), "{liar:?}");
+    }
+}
+
+/// The checked route: whatever the scanner answers, the result and the meters
+/// are those of walking, also under a budget, and nothing is skipped.
+#[test]
+fn a_lying_scanner_changes_no_checked_search() {
+    let b = search(|ir| ir.literal("b"));
+    let text = format!("aaé{}b", "a".repeat(40));
+    let short = Limits {
+        max_match_steps: 5,
+        ..Limits::default()
+    };
+    // Past the cap is only a lie under a budget shorter than the text.
+    for (liar, limits) in [
+        (&LATE, Limits::default()),
+        (&MISCOUNTS, Limits::default()),
+        (&MISCOUNTS, short),
+        (&PAST_THE_CAP, short),
+        (&INSIDE, Limits::default()),
+    ] {
+        let pattern = b.with_limits(limits);
+        let walking = pattern.with_skip(SkipMode::Off).probe(Call::Find, &text);
+        let got = pattern.with_start_scan(liar).probe(Call::Find, &text);
+        assert_eq!(
+            (&got.answer, got.usage, got.skipped),
+            (&walking.answer, walking.usage, 0),
+            "{liar:?}"
+        );
+    }
+}
+
+/// The trusted route checks everything but "never past": a late landing there
+/// loses the match, which is why it is named for trust. Every other lie is
+/// still rejected.
+#[test]
+fn the_trusted_route_rejects_every_lie_but_a_late_landing() {
+    let b = search(|ir| ir.literal("b"));
+    let text = format!("aaé{}b", "a".repeat(40));
+    let walking = b.with_skip(SkipMode::Off).probe(Call::Find, &text);
+    for liar in [&MISCOUNTS, &INSIDE] {
+        let got = b
+            .with_limits(b.limits())
+            .with_trusted_start_scan(liar)
+            .probe(Call::Find, &text);
+        assert_eq!((&got.answer, got.usage), (&walking.answer, walking.usage));
+    }
+    let late = b
+        .with_limits(b.limits())
+        .with_trusted_start_scan(&LATE)
+        .probe(Call::Find, &text);
+    assert_ne!(late.answer, walking.answer);
 }

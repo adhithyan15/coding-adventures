@@ -58,6 +58,20 @@ assert_eq!(usage.decode_steps, 14);
 It looks for the first character only, not a whole literal prefix: past a
 position where a thread goes on, the cost is no longer a constant.
 
+The scan itself is safe code, and can be replaced: implement `StartScan`, run
+it through the conformance suite, and hand it to a pattern.
+
+```rust
+use safex_vm::{conformance::check_start_scan, SafeScan};
+
+check_start_scan(&SafeScan).unwrap();
+```
+
+`with_start_scan` checks everything the scanner answers, so it cannot change a
+result, and is for testing. `with_trusted_start_scan` is for speed: the VM
+still keeps the budgets and counts for itself, but relies on the scanner never
+to land past a possible match. SAFEX21 §5.2 has the contract.
+
 ## Windows and word boundaries
 
 `ir.context(behind, negated, child)` tests the text beside the position without

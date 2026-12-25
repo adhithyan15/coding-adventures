@@ -78,7 +78,7 @@ use crate::limits::Limits;
 use crate::memo::{Memo, Rule};
 use crate::program::{is_word, Assertion, Inst, Program};
 use crate::skip::{SkipMode, StartSkip};
-use crate::skip_scan;
+use crate::skip_scan::{self, StartScan};
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
 use std::hash::BuildHasherDefault;
@@ -313,6 +313,8 @@ pub(crate) struct Vm<'a> {
     memo: Option<Memo>,
     /// Set for an unanchored search that may pass over positions.
     skip: Option<(&'a StartSkip, SkipMode)>,
+    /// An injected byte scan for the skip, and whether it is trusted.
+    scanner: Option<(&'static dyn StartScan, bool)>,
     /// One per `text up to` table.
     scanners: Vec<Scanner>,
     /// What `after` / `before` windows are run in.
@@ -446,6 +448,7 @@ impl<'a> Vm<'a> {
             cut: false,
             memo: None,
             skip: None,
+            scanner: None,
             scanners,
             looks: crate::look::Scratch::new(program)?,
             from: 0,
@@ -517,6 +520,12 @@ impl<'a> Vm<'a> {
         self.skip = (mode != SkipMode::Off).then_some((skip, mode));
     }
 
+    /// Scan with `scanner` where the skip would use the built-in scan; see
+    /// [`skip_scan::scan_injected`] for what is checked.
+    pub(crate) fn use_start_scan(&mut self, scanner: &'static dyn StartScan, trusted: bool) {
+        self.scanner = Some((scanner, trusted));
+    }
+
     /// Is the skip one of the variants a test broke on purpose? Those may
     /// break what [`Self::search`] asserts.
     fn broken_on_purpose(&self) -> bool {
@@ -585,7 +594,24 @@ impl<'a> Vm<'a> {
         };
         let max_bytes = usize::try_from(budget).unwrap_or(usize::MAX);
         let window = bytes.get(..to).unwrap_or(bytes);
-        let (landing, passed) = skip_scan::scan(window, at, max_bytes, &skip.lead);
+        let (landing, passed) = match self.scanner {
+            None => skip_scan::scan(window, at, max_bytes, &skip.lead),
+            Some((scanner, trusted)) => {
+                let lead = &skip.lead;
+                let answer =
+                    skip_scan::scan_injected(scanner, trusted, window, at, max_bytes, lead);
+                match answer {
+                    Some(found) => found,
+                    // It broke its contract. Walk for the rest of the call, so
+                    // that a broken one costs one wasted scan, not one at
+                    // every position.
+                    None => {
+                        self.skip = None;
+                        return stay;
+                    }
+                }
+            }
+        };
         #[cfg(test)]
         let (landing, passed) = match mode {
             SkipMode::Scanner(fault) => {

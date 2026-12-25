@@ -2,9 +2,9 @@
 //!
 //! This is the one loop of the start skip ([`crate::skip`]) that reads the
 //! text. It is kept on its own, behind [`scan`], so that it can be replaced
-//! by a faster version (one that looks at many bytes at once) without the VM
-//! noticing. What it must do is fixed by the tests below, which compare it
-//! with a plain walk over `char`s.
+//! by a faster version without the VM noticing: [`StartScan`] is the interface,
+//! [`SafeScan`] the safe code used when nothing else is injected. What a scan
+//! must do is written on the trait and checked by [`crate::conformance`].
 //!
 //! ## Lead bytes
 //!
@@ -43,14 +43,15 @@
 //! against the exact set: a question that says yes too often costs time, and
 //! only one that says no wrongly could lose a match.
 
-/// A set of UTF-8 lead bytes.
+/// A set of UTF-8 lead bytes: what a [`StartScan`] looks for. It never holds a
+/// continuation byte.
 ///
 /// Besides the 256 bits it keeps how many bytes are in it and, while they are
 /// few, which: a vectorised search compares many bytes of text with a handful
-/// of values at once, and can choose that path without walking the bits.
-/// [`Self::classify`] works out its [`Shape`] once, when it is complete.
+/// of values at once, and can choose that path without walking the bits. The
+/// shape the built-in scan uses is worked out once, when the set is complete.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct LeadSet {
+pub struct LeadSet {
     bits: [u64; 4],
     count: u16,
     first: [u8; LeadSet::FEW],
@@ -177,18 +178,34 @@ impl LeadSet {
 
     /// Is `byte` in the set?
     #[inline]
-    pub(crate) fn contains(&self, byte: u8) -> bool {
+    #[must_use]
+    pub fn contains(&self, byte: u8) -> bool {
         self.bits[usize::from(byte >> 6)] >> (byte & 63) & 1 == 1
     }
 
     /// How many distinct bytes the set holds.
-    pub(crate) fn len(&self) -> usize {
+    #[must_use]
+    pub fn len(&self) -> usize {
         usize::from(self.count)
     }
 
+    /// Does the set hold no byte?
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.count == 0
+    }
+
+    /// The set as 256 bits: byte `b` is bit `b & 63` of word `b >> 6`. A
+    /// vectorised scan can build its own tables from this.
+    #[must_use]
+    pub fn bits(&self) -> [u64; 4] {
+        self.bits
+    }
+
     /// The bytes of the set, in the order they were added, if there are at
-    /// most [`Self::FEW`].
-    pub(crate) fn few(&self) -> Option<&[u8]> {
+    /// most three.
+    #[must_use]
+    pub fn few(&self) -> Option<&[u8]> {
         self.first.get(..self.len())
     }
 
@@ -201,6 +218,80 @@ impl LeadSet {
             self.insert(byte);
         }
     }
+}
+
+/// Where a [`StartScan`] stopped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Scanned {
+    /// The offset to go on from.
+    pub landing: usize,
+    /// The characters between the offset the scan began at and `landing`.
+    pub scalars: u64,
+}
+
+/// Pass over the characters that cannot begin a match.
+///
+/// `hay` is UTF-8 and ends where the search does; `from` is a character
+/// boundary of it. A call passes from `from` towards the first character whose
+/// lead byte is in `set`, and no more than `max_bytes` bytes. It must answer
+/// with:
+///
+/// - a `landing` in `from..=hay.len()`, at most `from + max_bytes`, on a
+///   character boundary;
+/// - a `landing` **never past** the first such character. Stopping early is
+///   allowed (it only costs time); stopping late is not;
+/// - `scalars`, exactly the number of characters in `hay[from..landing]`.
+///
+/// The VM does not take all of this on trust: see
+/// [`crate::CheckedPattern::with_start_scan`] and
+/// [`crate::CheckedPattern::with_trusted_start_scan`] for what it checks, and
+/// [`crate::conformance::check_start_scan`] to test an implementation. A panic
+/// in an implementation is not caught.
+pub trait StartScan: std::fmt::Debug + Sync + std::panic::RefUnwindSafe {
+    /// Pass over the characters from `from`, as the trait describes.
+    fn scan(&self, hay: &[u8], from: usize, max_bytes: usize, set: &LeadSet) -> Scanned;
+}
+
+/// The scan used when nothing else is injected: safe code only.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SafeScan;
+
+impl StartScan for SafeScan {
+    fn scan(&self, hay: &[u8], from: usize, max_bytes: usize, set: &LeadSet) -> Scanned {
+        let (landing, scalars) = scan(hay, from, max_bytes, set);
+        Scanned { landing, scalars }
+    }
+}
+
+/// Ask an injected scanner, and believe only what can be checked. `None` if
+/// its answer breaks the contract.
+///
+/// Always checked: the landing lies within the cap and on a boundary, and the
+/// count, which is taken again here, agrees. So what is charged is what was
+/// passed, and never more than the budget pays for. Unless `trusted`, the
+/// passed bytes are also read for a member of `set`, so that a late landing
+/// cannot lose a match; that costs what scanning them does.
+pub(crate) fn scan_injected(
+    scanner: &dyn StartScan,
+    trusted: bool,
+    hay: &[u8],
+    from: usize,
+    max_bytes: usize,
+    set: &LeadSet,
+) -> Option<(usize, u64)> {
+    let Scanned { landing, scalars } = scanner.scan(hay, from, max_bytes, set);
+    if landing < from || landing - from > max_bytes {
+        return None;
+    }
+    if hay.get(landing).is_some_and(|&b| is_continuation(b)) {
+        return None;
+    }
+    // `None` past the end of `hay`.
+    let passed = hay.get(from..landing)?;
+    if !trusted && find(passed, set, Fault::Sound).is_some() {
+        return None;
+    }
+    (count(passed) == scalars).then_some((landing, scalars))
 }
 
 /// Pass over the characters of `hay`, from byte `from`, whose lead byte is not
