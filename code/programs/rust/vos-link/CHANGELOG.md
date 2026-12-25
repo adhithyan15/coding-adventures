@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **0.1.1, VER04y slice 8:** `tests/machine_lane_gate.rs` shows a `profile machine` document is refused with W0809 (lane `rust-parse`, sentence naming `machine`) as `run_lemma`'s existing load error, and that the D171b adapter snapshot refuses it too (`UnsupportedLane`). Test only; no source change.
 - **VER04w slice 2:** `warrant_type` renders `TypeExpr::Bits` (the match is exhaustive); a test shows a `profile hardware` document is refused with W0809 before it reaches the linker.
 - **Lock file:** the `Cargo.lock` gains `libc` 0.2.191 (the version the shared workspace lock pins), because `ca-assurance-report` now depends on `libc` on unix for its no-follow file open (#20808). Nothing else changes; `cargo test --locked` had refused to update the lock file on Windows.
 - **VOS-D189:** CC11 recognizes only a checked natural `(Out, Impl)` successor as eligible for `tuple1-field-flip-last`; it requires the exact fault and a contract-owned exhaustive claim with `attack=<same operation>`. The legacy successor census and `field-flip-last` rule remain unchanged for every other successor shape.

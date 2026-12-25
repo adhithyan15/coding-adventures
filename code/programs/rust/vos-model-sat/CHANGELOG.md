@@ -10,6 +10,7 @@ All notable changes to this package are documented here.
 
 ### Added
 
+- **0.2.1, VER04y slice 8:** `tests/machine_lane_gate.rs` shows a `profile machine` document is refused with W0809 (lane `rust-parse`, sentence naming `machine`) by `with_file`, `run_document` and `claims_of`. Test only; no source change.
 - **VER04w slice 2:** a test shows a `profile hardware` document is refused with W0809 (lane rust-parse) by the entry points this tool uses.
 
 ### Changed (VOS-040c, VOS31 section 10)

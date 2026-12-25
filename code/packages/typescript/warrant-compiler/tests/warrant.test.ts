@@ -95,6 +95,29 @@ describe("Warrant Lexer & Parser (VER04c / warrant-syntax-v1)", () => {
     }
   });
 
+  it("refuses the profile machine lane-refusal document by name (VER04y 2, slice 8)", () => {
+    // The shared `profile machine` document every lane test uses.  This lane knows
+    // no profile, so it refuses the header with its own wording, which differs from the
+    // Rust W0809 sentence (aligning the two is #21391, not this test): the exact
+    // message is pinned so a change of wording is a visible, reviewed change.
+    const source = fs.readFileSync(
+      path.resolve(
+        __dirname,
+        "../../../../specs/fixtures/warrant-profile-machine-v1/lane-refusal.warrant"
+      ),
+      "utf-8"
+    );
+    expect(source.includes("profile machine")).toBe(true);
+    // (This file's local `expect().toThrow()` takes no pattern, so `assert.throws` is used.)
+    assert.throws(
+      () => parseWarrant(source),
+      /^WarrantParserError: \[W0001\] UnsupportedProfile at line 5:25: a profile header is not supported by the v0 pure-profile compiler$/
+    );
+    // Control: this lane reads the v0 header only, so dropping the whole `v1 profile
+    // machine` tail leaves an ordinary document, and the refusal above is the profile's doing.
+    expect(parseWarrant(source.replace(" v1 profile machine", "")).name).toBe("lane_refusal");
+  });
+
   it("handles comments and indentation tokens correctly", () => {
     const src = `warrant test
   -- This is a canonical comment
