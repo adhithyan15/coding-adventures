@@ -1,8 +1,11 @@
 //! Checked functional AArch64 simulator for Spec 07v.
 
 pub mod encoding;
+mod native;
 
 use std::fmt;
+
+pub use native::{AArch64HostedRun, HostCalls, HostControl};
 
 /// Exact architectural memory size.
 pub const MEMORY_SIZE: usize = 65_536;
@@ -28,16 +31,49 @@ pub struct AArch64State {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AArch64Error {
     InvalidState(String),
-    InvalidRegister { index: usize },
-    MisalignedProgram { origin: u64 },
-    ProgramOutOfRange { origin: u64, length: usize },
-    MisalignedFetch { pc: u64 },
-    FetchOutsideProgram { pc: u64 },
-    MisalignedData { address: u64, width: usize },
-    DataOutOfRange { address: u64, width: usize },
-    UnknownInstruction { raw: u32, pc: u64 },
+    InvalidRegister {
+        index: usize,
+    },
+    MisalignedProgram {
+        origin: u64,
+    },
+    ProgramOutOfRange {
+        origin: u64,
+        length: usize,
+    },
+    MisalignedFetch {
+        pc: u64,
+    },
+    FetchOutsideProgram {
+        pc: u64,
+    },
+    MisalignedData {
+        address: u64,
+        width: usize,
+    },
+    DataOutOfRange {
+        address: u64,
+        width: usize,
+    },
+    UnknownInstruction {
+        raw: u32,
+        pc: u64,
+    },
+    /// `UDF #imm`, the architecture's permanently undefined instruction
+    /// (native profile).
+    PermanentlyUndefined {
+        imm: u16,
+        pc: u64,
+    },
+    /// A host stub refused the call ([`HostCalls::call`]).
+    HostCallFailed {
+        address: u64,
+        reason: String,
+    },
     Halted,
-    StepLimitExceeded { max_steps: usize },
+    StepLimitExceeded {
+        max_steps: usize,
+    },
 }
 
 impl fmt::Display for AArch64Error {
@@ -186,6 +222,77 @@ fn decode_bitmask(n: u32, immr: u32, imms: u32) -> Option<u64> {
     Some(result)
 }
 
+/// ADD/SUB (immediate), after the profile has recognised the word.
+/// Register 31 is SP, except as the destination of ADDS/SUBS, where it is XZR.
+fn add_sub_immediate(raw: u32, before: &AArch64State, next: &mut AArch64State) -> &'static str {
+    let sf = bits(raw, 31, 31);
+    let subtract = bits(raw, 30, 30) != 0;
+    let set_flags = bits(raw, 29, 29) != 0;
+    let immediate = u64::from(bits(raw, 21, 10)) << (12 * bits(raw, 22, 22));
+    let rn = bits(raw, 9, 5) as usize;
+    let rn = if rn == XZR {
+        before.sp & width_mask(sf)
+    } else {
+        read_gpr(before, rn, sf)
+    };
+    let result = if set_flags {
+        let (result, flags) = arithmetic_flags(rn, immediate, sf, subtract);
+        next.nzcv = flags;
+        result
+    } else if subtract {
+        rn.wrapping_sub(immediate) & width_mask(sf)
+    } else {
+        rn.wrapping_add(immediate) & width_mask(sf)
+    };
+    let rd = bits(raw, 4, 0) as usize;
+    if rd == XZR && !set_flags {
+        next.sp = result;
+    } else {
+        write_gpr(next, rd, result, sf);
+    }
+    match (subtract, set_flags) {
+        (false, false) => "add",
+        (false, true) => "adds",
+        (true, false) => "sub",
+        (true, true) => "subs",
+    }
+}
+
+/// Logical (immediate). The destination is `<Xd|SP>` for AND/ORR/EOR and
+/// `<Xd>` (so XZR) for ANDS; the source is an ordinary register.
+fn logical_immediate(
+    raw: u32,
+    before: &AArch64State,
+    next: &mut AArch64State,
+) -> Result<&'static str, AArch64Error> {
+    let pc = before.pc;
+    let sf = bits(raw, 31, 31);
+    let n = bits(raw, 22, 22);
+    if sf == 0 && n != 0 {
+        return Err(AArch64Error::UnknownInstruction { raw, pc });
+    }
+    let immediate = decode_bitmask(n, bits(raw, 21, 16), bits(raw, 15, 10))
+        .ok_or(AArch64Error::UnknownInstruction { raw, pc })?
+        & width_mask(sf);
+    let rn = read_gpr(before, bits(raw, 9, 5) as usize, sf);
+    let opcode = bits(raw, 30, 29);
+    let result = match opcode {
+        0 | 3 => rn & immediate,
+        1 => rn | immediate,
+        _ => rn ^ immediate,
+    };
+    if opcode == 3 {
+        next.nzcv = logical_flags(result, sf);
+    }
+    let rd = bits(raw, 4, 0) as usize;
+    if rd == XZR && opcode != 3 {
+        next.sp = result;
+    } else {
+        write_gpr(next, rd, result, sf);
+    }
+    Ok(["and", "orr", "eor", "ands"][opcode as usize])
+}
+
 /// One complete instruction-boundary transition.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AArch64StepTrace {
@@ -210,6 +317,8 @@ pub struct AArch64ExecutionResult {
 #[derive(Debug, Clone)]
 pub struct AArch64Simulator {
     state: AArch64State,
+    /// Which instruction profile and byte order; see the `native` module.
+    native: bool,
 }
 
 impl Default for AArch64Simulator {
@@ -232,11 +341,26 @@ impl AArch64Simulator {
                 loaded_origin: 0,
                 loaded_len: 0,
             },
+            native: false,
+        }
+    }
+
+    /// A machine for code a real AArch64 back end emits: little-endian, the
+    /// ARM ARM encodings, and fail closed. [`new`](Self::new) is the
+    /// big-endian Spec 07v teaching machine and is not the architecture.
+    #[must_use]
+    pub fn native() -> Self {
+        Self {
+            native: true,
+            ..Self::new()
         }
     }
 
     pub fn reset(&mut self) {
-        *self = Self::new();
+        *self = Self {
+            native: self.native,
+            ..Self::new()
+        };
     }
 
     #[must_use]
@@ -377,53 +501,14 @@ impl AArch64Simulator {
             return Err(AArch64Error::FetchOutsideProgram { pc });
         }
         let start = pc as usize;
-        Ok(u32::from_be_bytes(
-            self.state.memory[start..start + 4]
-                .try_into()
-                .expect("checked fetch"),
-        ))
-    }
-
-    fn data_read(state: &AArch64State, address: u64, width: usize) -> Result<u64, AArch64Error> {
-        if !address.is_multiple_of(width as u64) {
-            return Err(AArch64Error::MisalignedData { address, width });
-        }
-        let end = address
-            .checked_add(width as u64)
-            .ok_or(AArch64Error::DataOutOfRange { address, width })?;
-        if end > MEMORY_SIZE as u64 {
-            return Err(AArch64Error::DataOutOfRange { address, width });
-        }
-        let mut value = 0;
-        for byte in &state.memory[address as usize..end as usize] {
-            value = (value << 8) | u64::from(*byte);
-        }
-        Ok(value)
-    }
-
-    fn data_write(
-        state: &mut AArch64State,
-        address: u64,
-        width: usize,
-        mut value: u64,
-    ) -> Result<(), AArch64Error> {
-        if !address.is_multiple_of(width as u64) {
-            return Err(AArch64Error::MisalignedData { address, width });
-        }
-        let end = address
-            .checked_add(width as u64)
-            .ok_or(AArch64Error::DataOutOfRange { address, width })?;
-        if end > MEMORY_SIZE as u64 {
-            return Err(AArch64Error::DataOutOfRange { address, width });
-        }
-        for byte in state.memory[address as usize..end as usize]
-            .iter_mut()
-            .rev()
-        {
-            *byte = value as u8;
-            value >>= 8;
-        }
-        Ok(())
+        let word: [u8; 4] = self.state.memory[start..start + 4]
+            .try_into()
+            .expect("checked fetch");
+        Ok(if self.native {
+            u32::from_le_bytes(word)
+        } else {
+            u32::from_be_bytes(word)
+        })
     }
 
     /// Fetch, strictly decode, and atomically execute one instruction.
@@ -439,7 +524,14 @@ impl AArch64Simulator {
         let sf = bits(raw, 31, 31);
         let mnemonic;
 
-        if raw == 0 {
+        let special = if self.native {
+            native::execute(raw, &before, &mut next)?
+        } else {
+            None
+        };
+        if let Some(name) = special {
+            mnemonic = name;
+        } else if raw == 0 {
             next.pc = pc;
             next.halted = true;
             mnemonic = "halt";
@@ -506,26 +598,7 @@ impl AArch64Simulator {
                 _ => return Err(AArch64Error::UnknownInstruction { raw, pc }),
             }
         } else if bits(raw, 28, 23) == 0b100000 {
-            let subtract = bits(raw, 30, 30) != 0;
-            let set_flags = bits(raw, 29, 29) != 0;
-            let immediate = u64::from(bits(raw, 21, 10)) << (12 * bits(raw, 22, 22));
-            let rn = read_gpr(&before, bits(raw, 9, 5) as usize, sf);
-            let result = if set_flags {
-                let (result, flags) = arithmetic_flags(rn, immediate, sf, subtract);
-                next.nzcv = flags;
-                result
-            } else if subtract {
-                rn.wrapping_sub(immediate) & width_mask(sf)
-            } else {
-                rn.wrapping_add(immediate) & width_mask(sf)
-            };
-            write_gpr(&mut next, bits(raw, 4, 0) as usize, result, sf);
-            mnemonic = match (subtract, set_flags) {
-                (false, false) => "add",
-                (false, true) => "adds",
-                (true, false) => "sub",
-                (true, true) => "subs",
-            };
+            mnemonic = add_sub_immediate(raw, &before, &mut next);
         } else if bits(raw, 28, 23) == 0b100101 {
             let opcode = bits(raw, 30, 29);
             let halfword = bits(raw, 22, 21);
@@ -551,25 +624,7 @@ impl AArch64Simulator {
                 _ => "movk",
             };
         } else if bits(raw, 28, 23) == 0b010010 {
-            let n = bits(raw, 22, 22);
-            if sf == 0 && n != 0 {
-                return Err(AArch64Error::UnknownInstruction { raw, pc });
-            }
-            let immediate = decode_bitmask(n, bits(raw, 21, 16), bits(raw, 15, 10))
-                .ok_or(AArch64Error::UnknownInstruction { raw, pc })?
-                & width_mask(sf);
-            let rn = read_gpr(&before, bits(raw, 9, 5) as usize, sf);
-            let opcode = bits(raw, 30, 29);
-            let result = match opcode {
-                0 | 3 => rn & immediate,
-                1 => rn | immediate,
-                _ => rn ^ immediate,
-            };
-            if opcode == 3 {
-                next.nzcv = logical_flags(result, sf);
-            }
-            write_gpr(&mut next, bits(raw, 4, 0) as usize, result, sf);
-            mnemonic = ["and", "orr", "eor", "ands"][opcode as usize];
+            mnemonic = logical_immediate(raw, &before, &mut next)?;
         } else if bits(raw, 29, 27) == 0b111 && bits(raw, 26, 26) == 0 && bits(raw, 25, 24) == 0b01
         {
             let size = bits(raw, 31, 30);
@@ -577,26 +632,23 @@ impl AArch64Simulator {
             let width = 1_usize << size;
             let rn = bits(raw, 9, 5) as usize;
             let rt = bits(raw, 4, 0) as usize;
-            let base = if rn == XZR {
-                before.sp
-            } else {
-                read_gpr(&before, rn, 1)
-            };
+            let base = native::memory_base(&before, rn, self.native)?;
+            let big = !self.native;
             let address = base.wrapping_add(u64::from(bits(raw, 21, 10)) * width as u64);
             match (size, opcode) {
                 (_, 0) => {
                     let value = read_gpr(&before, rt, u32::from(size == 3));
-                    Self::data_write(&mut next, address, width, value)?;
+                    native::data_write(&mut next, address, width, value, big)?;
                     mnemonic = ["strb", "strh", "str32", "str"][size as usize];
                 }
                 (_, 1) => {
-                    let value = Self::data_read(&before, address, width)?;
+                    let value = native::data_read(&before, address, width, big)?;
                     write_gpr(&mut next, rt, value, u32::from(size == 3));
                     mnemonic = ["ldrb", "ldrh", "ldr32", "ldr"][size as usize];
                 }
                 (0..=2, 2) => {
                     let value = sign_extend(
-                        Self::data_read(&before, address, width)?,
+                        native::data_read(&before, address, width, big)?,
                         (width * 8) as u32,
                     ) as u64;
                     write_gpr(&mut next, rt, value, 1);
@@ -604,7 +656,7 @@ impl AArch64Simulator {
                 }
                 (0..=1, 3) => {
                     let value = sign_extend(
-                        Self::data_read(&before, address, width)?,
+                        native::data_read(&before, address, width, big)?,
                         (width * 8) as u32,
                     ) as u64;
                     write_gpr(&mut next, rt, value, 0);

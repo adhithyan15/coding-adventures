@@ -6,3 +6,8 @@ description = "Checked AArch64 ARMv8-A functional simulator"
 license = "MIT"
 
 [dependencies]
+
+[dev-dependencies]
+# Real words from the production encoder, so the tests do not share the
+# simulator's own idea of an encoding.
+aarch64-encoder = { path = "../aarch64-encoder" }

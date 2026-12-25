@@ -517,6 +517,32 @@ coverage (938/965). Structured encoders emit the spec's big-endian teaching
 transport; the existing production `aarch64-encoder` remains native
 little-endian and is intentionally separate.
 
+### Register 31
+
+In ADD/SUB (immediate) and AND/ORR/EOR (immediate), register 31 is SP. It is
+XZR as the destination of ADDS, SUBS and ANDS. (An earlier revision treated it
+as XZR everywhere.)
+
+## Native profile
+
+The words and byte order above are the *teaching profile*, and several of them
+are not the Arm architecture's: ADD/SUB immediate, logical immediate, SMULH
+and UMULH differ, and fetch and data are big-endian. `AArch64Simulator::native()`
+is a second profile for code a real back end emits:
+
+- little-endian instruction fetch and data;
+- the Arm ARM encodings of the forms above;
+- LDP/STP of 64-bit registers (signed offset, pre- and post-index), with the
+  CONSTRAINED UNPREDICTABLE forms refused;
+- ADR and ADRP;
+- `UDF`, including the all-zero word, is a typed fault; `SVC` is refused;
+- SP used as a memory base must be 16-byte aligned;
+- host calls: `run_hosted` calls an injected `HostCalls` when control reaches a
+  registered stub address, within a mandatory step limit.
+
+Anything else is a typed fault, never a skip. Floating point, page permissions
+and instruction-cache staleness are not modelled (LANG109 slices).
+
 ---
 
 ## Simplifications

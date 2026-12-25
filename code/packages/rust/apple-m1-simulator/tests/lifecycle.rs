@@ -109,3 +109,20 @@ fn extended_data_faults_leave_every_bit_unchanged() {
     );
     assert_eq!(cpu.get_state(), before);
 }
+
+/// Integer instructions here run on `aarch64-simulator`, so its register-31
+/// rule is this crate's too: in ADD/SUB (immediate) it is SP (ARM ARM).
+#[test]
+fn add_immediate_on_register_31_uses_sp() {
+    let mut cpu = apple_m1_simulator::AppleM1Simulator::new();
+    cpu.load_checked(&apple_m1_simulator::encoding::program(&[
+        apple_m1_simulator::encoding::add_sub_immediate(1, 1, 0, 32, 0, 31, 31),
+        apple_m1_simulator::encoding::add_sub_immediate(1, 0, 0, 8, 0, 31, 3),
+    ]))
+    .unwrap();
+    cpu.set_stack_pointer(0x1000);
+    cpu.step_checked().unwrap();
+    cpu.step_checked().unwrap();
+    assert_eq!(cpu.stack_pointer(), 0x1000 - 32);
+    assert_eq!(cpu.read_register(3), Ok(0x1000 - 24));
+}

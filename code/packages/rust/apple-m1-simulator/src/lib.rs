@@ -68,6 +68,13 @@ impl From<AArch64Error> for AppleM1Error {
                 Self::DataOutOfRange { address, width }
             }
             AArch64Error::UnknownInstruction { raw, pc } => Self::UnknownInstruction { raw, pc },
+            // Both come only from the integer simulator's native profile and
+            // its host hook, neither of which this crate uses.
+            AArch64Error::PermanentlyUndefined { imm, pc } => Self::UnknownInstruction {
+                raw: imm.into(),
+                pc,
+            },
+            AArch64Error::HostCallFailed { reason, .. } => Self::InvalidState(reason),
             AArch64Error::Halted => Self::Halted,
             AArch64Error::StepLimitExceeded { max_steps } => Self::StepLimitExceeded { max_steps },
         }
