@@ -44,6 +44,12 @@ otherwise.
   bound.
 - H4: a format is compared only if the built-in passes all its vectors.
 
+## Results
+
+`results/` holds committed aggregate outputs, one directory per measured
+commit. [`results/m8-a489b93/`](results/m8-a489b93/README.md) is the first full
+run. Never commit `candidates.jsonl`: it holds corpus patterns.
+
 ## Limits of what it shows
 
 - PCRE2's match limit applies to each start position, not to a whole search:
