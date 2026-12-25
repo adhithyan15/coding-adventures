@@ -36,6 +36,18 @@ assertProperty(
 );
 ```
 
+## Coverage
+
+`BUILD` requires every file in `src/` to reach 95% of lines and 95% of branches
+on its own, not only in total. `tests/coverage_gate_core.mjs` judges the lcov
+report as a pure function, with its negative controls in
+`tests/coverage-gate.test.ts`. `tests/coverage_gate.mjs` is the only part that
+reads files; it is a hand-written bridge, to be generated from Warrant
+capability contracts. `BUILD_windows` runs the same gate.
+
+One branch in `src/pbt.ts` cannot be reached: the divide-by-zero guard in the
+private `divEuclid`, which is only ever called with a divisor of 2.
+
 ## Specification Conformance
 
 Conforms to VER05 specification and passes all 25 canonical test vectors in `code/specs/fixtures/pbt-v1/cases.json`.
