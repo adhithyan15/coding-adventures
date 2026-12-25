@@ -330,7 +330,7 @@ function signalProcessTree(
   control?: Writable | null,
   supervisorControl?: NativeSandboxPolicy["supervisorControl"],
 ): void {
-  /* v8 ignore start -- exercised by the Windows native integration gate */
+  /* node:coverage disable */ // -- exercised by the Windows native integration gate
   if (process.platform === "win32" && supervisorControl === "windows-fd4" && control) {
     // The Windows supervisor owns the Job and ephemeral AppContainer profile.
     // Ask it to terminate the Job so cleanup is not bypassed by TerminateProcess.
@@ -347,7 +347,7 @@ function signalProcessTree(
     }
     return;
   }
-  /* v8 ignore stop */
+  /* node:coverage enable */
   if (process.platform !== "win32" && child.pid !== undefined) {
     // SIGKILL cannot be forwarded by a supervisor. Ask the trusted launcher to
     // kill and reap its owned child instead, including a child that escaped the
@@ -540,7 +540,7 @@ function minimalEnvironment(
     if (!systemRoot || !isAbsolute(systemRoot)) {
       throw new SandboxLaunchError("SANDBOX_UNAVAILABLE", "Windows SystemRoot is unavailable");
     }
-    /* v8 ignore start -- exercised by the Windows native integration gate */
+    /* node:coverage disable */ // -- exercised by the Windows native integration gate
     const localAppData = configuredLocalAppData ?? process.env.LOCALAPPDATA;
     if (!localAppData || !isAbsolute(localAppData)) {
       throw new SandboxLaunchError("SANDBOX_UNAVAILABLE", "Windows LOCALAPPDATA is unavailable");
@@ -548,7 +548,7 @@ function minimalEnvironment(
     environment.SystemRoot = systemRoot;
     environment.WINDIR = systemRoot;
     environment.LOCALAPPDATA = localAppData;
-    /* v8 ignore stop */
+    /* node:coverage enable */
   }
   return environment;
 }
@@ -558,11 +558,11 @@ function processExit(child: ChildProcess): Promise<PluginProcessExit> {
     child.once("error", reject);
     child.once("exit", (code, signal) => {
       // A launcher exit must not strand descendants in its fresh process group.
-      /* v8 ignore start -- exercised by the Linux and macOS native integration gates */
+      /* node:coverage disable */ // -- exercised by the Linux and macOS native integration gates
       if (process.platform !== "win32" && child.pid !== undefined) {
         try { process.kill(-child.pid, "SIGKILL"); } catch { /* The group is already empty. */ }
       }
-      /* v8 ignore stop */
+      /* node:coverage enable */
       resolveExit({ code, signal });
     });
   });

@@ -2640,13 +2640,6 @@
       "reference": "unfiled"
     },
     {
-      "key": "code/packages/typescript/forme-sandbox-core/tests/launcher.test.ts::JS2",
-      "count": 2,
-      "category": "tracked-follow-up",
-      "reason": "JS2 seed (CI-S16 phase 1): write to a global, built-in or host object; inject the host capability instead (R2, R4).",
-      "reference": "unfiled"
-    },
-    {
       "key": "code/packages/typescript/forme-sandbox-linux/tests/linux-integration.test.ts::JS2",
       "count": 2,
       "category": "tracked-follow-up",

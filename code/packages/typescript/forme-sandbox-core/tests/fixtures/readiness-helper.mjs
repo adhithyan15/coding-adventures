@@ -10,7 +10,21 @@ const values = Object.fromEntries(process.argv.slice(2).map(argument => {
   return equals === -1 ? [argument, ""] : [argument.slice(0, equals), argument.slice(equals + 1)];
 }));
 
-if (process.env.FORME_SANDBOX_AMBIENT_SENTINEL !== undefined) process.exit(90);
+// The supervisor may see only what the host chose to give it.  Checking the
+// whole environment needs no planted sentinel: the test runner's own PATH and
+// friends stand in for ambient secrets.
+const permitted = new Set(["HOME", "TMPDIR", "TMP", "TEMP", "NODE_V8_COVERAGE"]);
+// macOS adds this one to every process; libuv adds the rest on Windows.
+if (process.platform === "darwin") permitted.add("__CF_USER_TEXT_ENCODING");
+if (process.platform === "win32") {
+  for (const name of [
+    "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA", "LOGONSERVER", "PATH", "SYSTEMDRIVE", "SYSTEMROOT",
+    "USERDOMAIN", "USERNAME", "USERPROFILE", "WINDIR",
+  ]) permitted.add(name);
+}
+const leaked = Object.keys(process.env)
+  .filter(name => !permitted.has(process.platform === "win32" ? name.toUpperCase() : name));
+if (leaked.length > 0) process.exit(90);
 if (values["--runtime-kind"] !== "node") process.exit(94);
 if (values["--expect-fd-limit"] !== undefined
     && values["--fd-limit"] !== values["--expect-fd-limit"]) process.exit(95);

@@ -1,4 +1,6 @@
 # build-tool: deps=typescript/forme-manifest,typescript/forme-plugin-host
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
 cd ../directed-graph && npm ci --silent
 cd ../state-machine && npm ci --silent
 cd ../cli-builder && npm ci --silent
@@ -20,4 +22,4 @@ cd ../forme-stage && npm ci --silent
 cd ../forme-plugin-runner-ts && npm ci --silent && npm run build
 cd ../forme-plugin-host && npm ci --silent && npm run build
 cd ../forme-sandbox-core
-npm ci --silent && npm run build && npx vitest run --coverage
+npm ci --silent && npm run build && npm run test:coverage

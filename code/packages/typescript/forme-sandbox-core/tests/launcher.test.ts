@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { computeManifestHash, type Manifest } from "@coding-adventures/forme-manifest";
 import {
   createNativeSandboxFactory,
@@ -86,18 +86,15 @@ describe("launchWithNativeHelper", () => {
   });
 
   it("does not copy ambient environment variables into the helper", async () => {
-    process.env.FORME_SANDBOX_AMBIENT_SENTINEL = "must-not-cross";
-    try {
-      const child = await launchWithNativeHelper(await request(), policy(), {
-        readinessTimeoutMs: 1_000,
-      });
-      child.signal("SIGKILL");
-      expect(await child.exited).toMatchObject(process.platform === "win32"
-        ? { code: 137 }
-        : { code: null, signal: "SIGKILL" });
-    } finally {
-      delete process.env.FORME_SANDBOX_AMBIENT_SENTINEL;
-    }
+    // The helper exits 90, before attesting, if it sees any variable the host
+    // did not choose for it.
+    const child = await launchWithNativeHelper(await request(), policy(), {
+      readinessTimeoutMs: 1_000,
+    });
+    child.signal("SIGKILL");
+    expect(await child.exited).toMatchObject(process.platform === "win32"
+      ? { code: 137 }
+      : { code: null, signal: "SIGKILL" });
   });
 
   it("exposes a structurally compatible factory", async () => {
