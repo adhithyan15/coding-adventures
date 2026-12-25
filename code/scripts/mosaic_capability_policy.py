@@ -1273,9 +1273,8 @@ def refuse_links(root: Path) -> None:
     A link is followed by cargo but not by a diff: the file it leads to can
     change, and redirect a dependency, with no path this script recognises.
     Refused anywhere in the repository: a link named as cargo's files are, or
-    under a ``.cargo`` directory, or leading to a directory that holds a
-    ``Cargo.toml`` or a ``.cargo`` (which would also give a crate a second,
-    ungated name).
+    under a ``.cargo`` directory, or leading to a directory (crates or their
+    configuration may be anywhere beneath it, under a second name).
     """
 
     for line in git(root, "ls-files", "-s", "-z").split("\0"):
@@ -1283,9 +1282,7 @@ def refuse_links(root: Path) -> None:
             continue
         link = line.split("\t", 1)[1]
         parts = link.split("/")
-        target = root / link
-        if (parts[-1] in _CARGO_NAMES or ".cargo" in parts[:-1]
-                or (target / "Cargo.toml").exists() or (target / ".cargo").exists()):
+        if parts[-1] in _CARGO_NAMES or ".cargo" in parts[:-1] or (root / link).is_dir():
             raise PolicyError(f"{link!r} is a symbolic link that cargo could follow")
 
 

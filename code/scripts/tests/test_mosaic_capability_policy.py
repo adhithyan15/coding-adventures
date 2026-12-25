@@ -1027,6 +1027,10 @@ class StandingIndirections(Repository):
                     policy.refuse_links(self.root)
                 self.git("rm", "-qf", name)
 
+    def test_a_link_to_a_directory_above_crates(self) -> None:
+        self.link("code/elsewhere-rust", "packages/rust")
+        self.assert_refused("symbolic link that cargo could follow")
+
     def test_an_ordinary_link_is_fine(self) -> None:
         self.write("code/elsewhere/file", "")
         self.link("code/elsewhere/other", "file")

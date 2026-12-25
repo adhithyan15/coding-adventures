@@ -133,7 +133,7 @@ above. So:
 
 - **Links.** A tracked symbolic link anywhere in the repository is refused if
   it is named `.cargo`, `Cargo.toml` or `Cargo.lock`, lies under a `.cargo`
-  directory, or leads to a directory with a `Cargo.toml` or `.cargo`.
+  directory, or leads to a directory.
 - **Configuration is an allowlist.** Every `.cargo/config[.toml]` at or above a
   gated crate, and the root's, may set only `patch`, `source` (`replace-with`,
   `directory`), `paths` and `target.<triple>.linker` (`rust-lld`, `lld-link`)
