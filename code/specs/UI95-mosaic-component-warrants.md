@@ -492,6 +492,13 @@ tooling or the prelude changes, through a path filter the tool derives from
 its own inputs. A PR that touches no Mosaic package or Warrant tool pays
 nothing. When it is skipped it says "not run", never "pass".
 
+Whole-repository properties cannot be judged from one package: every export
+in every package covered, no orphan contract, the prelude identical
+everywhere, and no drift between two PRs that each passed alone. These are
+checked by a **reconciliation pass on the full build of `main`**, not on each
+PR. A reconciliation failure on `main` is fixed by the next PR touching the
+packages it names.
+
 ### 7.3 Versioning: when a contract change forces a major
 
 The contract is part of the public interface. The rule is deliberately
