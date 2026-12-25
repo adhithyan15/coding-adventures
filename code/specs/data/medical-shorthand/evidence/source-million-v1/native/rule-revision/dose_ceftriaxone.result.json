@@ -1,0 +1,1 @@
+{"queries":[],"ranked":[],"decision":{"type":"empty"},"solve":{"outcome":"unsupported","reason":"inequality constraints — feasibility/LP is track C1/C2"},"check":{"outcome":"sat","assignments":[{"name":"dpk","value":25}]}}
