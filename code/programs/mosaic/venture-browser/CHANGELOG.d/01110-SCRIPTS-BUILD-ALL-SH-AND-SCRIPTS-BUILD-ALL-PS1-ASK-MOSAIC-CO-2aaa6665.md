@@ -1,0 +1,1 @@
+- `scripts/build-all.sh` and `scripts/build-all.ps1` ask `mosaic-compile backends` for their build matrix instead of keeping a copy, and the package test checks they do (it used to check each hand-copied name).
