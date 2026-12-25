@@ -688,7 +688,7 @@ func TestWarrantOracleInputsSelectOnlyTheOracle(t *testing.T) {
 	// A spec the oracle reads selects the oracle and, because every .warrant document
 	// does (isWarrantDocument), the grammar guard and (CV2-F13) the crate whose BUILD checks evidence against it; nothing else.
 	got, err := repositoryInputConsumersForChange([]string{"code/specs/gf256.warrant"}, packages, "all")
-	if err != nil || !reflect.DeepEqual(got, map[string]bool{"python/warrant-oracle": true, "rust/warrant-grammar": true, "rust/gf256": true}) {
+	if err != nil || !reflect.DeepEqual(got, map[string]bool{"python/warrant-oracle": true, "rust/warrant-grammar": true, "rust/gf256": true, "rust/ca-assurance-report": true}) {
 		t.Fatalf("gf256 spec: got %v, err %v", got, err)
 	}
 	for _, input := range []string{

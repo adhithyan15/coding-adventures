@@ -557,6 +557,30 @@ fn only_gitexec_and_executor_start_programs() {
 
 // -- Hostile repository fixture ----------------------------------------------------
 
+/// Variables that redirect what git reads: its grafts file, its replace
+/// refs, its repository, object store, index or work tree. The fixtures and
+/// negative controls run git without them. One inherited from the test
+/// process (`GIT_GRAFT_FILE=/dev/null`, say) would disarm a forgery, so the
+/// unprotected command looks as safe as the hardened one and the test
+/// proves nothing (#22526). A test that wants one passes it explicitly.
+const GIT_REDIRECTS: &[&str] = &[
+    "GIT_GRAFT_FILE",
+    "GIT_NO_REPLACE_OBJECTS",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_DIR",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_INDEX_FILE",
+    "GIT_WORK_TREE",
+    "GIT_SHALLOW_FILE",
+];
+
+/// Set to `1` to run the grafts tests on a git that cannot apply
+/// `.git/info/grafts`. Without it, a graft that does not take is a failure:
+/// a skipped negative control is invisible in a passing run.
+const WITHOUT_GRAFTS: &str = "BUILD_TOOL_TEST_GIT_WITHOUT_GRAFTS";
+
 static NEXT_FIXTURE: AtomicUsize = AtomicUsize::new(0);
 
 fn temp_dir(label: &str) -> PathBuf {
@@ -626,7 +650,7 @@ impl Hostile {
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .stdin(Stdio::null());
-        for key in PROXY_VARIABLES {
+        for key in PROXY_VARIABLES.iter().chain(GIT_REDIRECTS) {
             command.env_remove(key);
         }
         command
@@ -1329,60 +1353,140 @@ fn commit_graph_cannot_swap_a_commits_tree() {
     assert_eq!(String::from_utf8_lossy(&layer.stdout), format!("{CI}\n"));
 }
 
+/// The history both forgery tests below start from, and its forged shape.
+/// `.git/info/grafts` and `refs/replace` each rewrite a commit's parents for
+/// rev-parse, merge-base and diff alike. Moving the branch's first commit X
+/// under the base moves the merge base forward, and the three-dot diff drops
+/// X's changes (ci.yml included) while exiting 0.
+///
+/// ```text
+/// honest:   P <- base <- X <- HEAD      forged:   P <- X <- base
+///                                                 P <- X <- HEAD
+/// ```
+///
+/// X also gets base's own parent P, so the forged history stays a DAG. With
+/// `base X` alone, base and X were each other's ancestors and git's
+/// date-ordered merge-base walk answered by which second each commit landed
+/// in (see the lesson on grafts that make a cycle).
+struct Forgery {
+    h: Hostile,
+    /// The path only HEAD's commit changes: all a fooled diff still lists.
+    other: &'static str,
+    base: String,
+    p: String,
+    x: String,
+}
+
+impl Forgery {
+    fn new() -> Self {
+        // The build tool's helpers run in this process, so their git
+        // inherits these. Inherited, any one would stand in for the hardened
+        // environment's own entry (GIT_REPLACE_REF_BASE by pointing the
+        // replace refs elsewhere), and removing that entry would go
+        // unnoticed. A test cannot unset them safely while other tests run.
+        for name in [
+            "GIT_GRAFT_FILE",
+            "GIT_NO_REPLACE_OBJECTS",
+            "GIT_REPLACE_REF_BASE",
+        ] {
+            assert!(
+                std::env::var_os(name).is_none(),
+                "unset {name} before running this test: inherited, it hides a missing defence"
+            );
+        }
+        let h = Hostile::new().ci_edit();
+        let other = "code/packages/rust/other/x.txt";
+        h.write(other, "x\n");
+        h.git(&["add", "-A"]);
+        h.git(&["commit", "-qm", "second package"]);
+        let base = h.git(&["rev-parse", "base"]);
+        let p = h.git(&["rev-parse", "base~1"]);
+        let x = h.git(&["rev-parse", "HEAD~1"]);
+        // The forgery means nothing unless it names three distinct commits.
+        let is_id = |id: &str| id.len() == 40 && id.bytes().all(|b| b.is_ascii_hexdigit());
+        assert!(
+            [&base, &p, &x].iter().all(|id| is_id(id)) && base != x && p != x && p != base,
+            "malformed forgery: base {base:?}, P {p:?}, X {x:?}"
+        );
+        Forgery {
+            h,
+            other,
+            base,
+            p,
+            x,
+        }
+    }
+
+    /// Whether a plain git now sees X as base's parent. The probe must
+    /// succeed: a git that could not answer has shown nothing either way.
+    fn took(&self) -> bool {
+        let (parents, ok) = self
+            .h
+            .plain(&["rev-list", "--parents", "-n", "1", "base"], &[]);
+        assert!(ok, "could not ask git for base's parents");
+        parents.trim() == format!("{} {}", self.base, self.x)
+    }
+
+    /// The negative control: a plain git's diff drops everything X changed.
+    fn assert_plain_git_is_fooled(&self) {
+        let (out, ok) = self
+            .h
+            .plain(&["diff", "--name-only", "base...HEAD", "--"], &[]);
+        assert!(ok, "negative control");
+        assert_eq!(out, format!("{}\n", self.other), "negative control");
+    }
+
+    /// The build tool's own entry points still see both commits.
+    fn assert_build_tool_sees_both_commits(&self) {
+        assert_eq!(
+            get_changed_files(&self.h.dir, "base"),
+            vec![CI.to_string(), self.other.to_string()]
+        );
+        assert!(analyze_ci_workflow_changes(&self.h.dir, "base").requires_full_rebuild);
+    }
+}
+
 #[test]
 fn grafts_cannot_hide_committed_changes() {
-    // .git/info/grafts rewrites a commit's parents for rev-parse, merge-base
-    // and diff alike. Moving the branch's first commit X under the base
-    // moves the merge base forward, and the three-dot diff drops X's
-    // changes (ci.yml included) while exiting 0.
-    //
-    //     honest:   P <- base <- X <- HEAD      grafted:   P <- X <- base
-    //                                                       P <- X <- HEAD
-    //
-    // X also gets base's own parent P, so the forged history stays a DAG.
-    // With `base X` alone, base and X were each other's ancestors and git's
-    // date-ordered merge-base walk answered by which second each commit
-    // landed in (see the lesson on grafts that make a cycle).
-    let h = Hostile::new().ci_edit();
-    let other = "code/packages/rust/other/x.txt";
-    h.write(other, "x\n");
-    h.git(&["add", "-A"]);
-    h.git(&["commit", "-qm", "second package"]);
-    let base = h.git(&["rev-parse", "base"]);
-    let p = h.git(&["rev-parse", "base~1"]);
-    let x = h.git(&["rev-parse", "HEAD~1"]);
-    let is_id = |id: &str| id.len() == 40 && id.bytes().all(|b| b.is_ascii_hexdigit());
-    assert!(
-        [&base, &p, &x].iter().all(|id| is_id(id)) && base != x && p != x && p != base,
-        "malformed graft trap: base {base:?}, P {p:?}, X {x:?}"
-    );
-    let graft = format!("{base} {x}\n{x} {p}\n");
-    h.write(".git/info/grafts", &graft);
+    let f = Forgery::new();
+    let graft = format!("{} {}\n{} {}\n", f.base, f.x, f.x, f.p);
+    f.h.write(".git/info/grafts", &graft);
     assert_eq!(
-        fs::read_to_string(h.dir.join(".git/info/grafts")).unwrap(),
+        fs::read_to_string(f.h.dir.join(".git/info/grafts")).unwrap(),
         graft
     );
-    // Grafts are deprecated and a git may be built without them: decide
-    // from what this git did whether there is an attack to show.
-    let (parents, _) = h.plain(&["rev-list", "--parents", "-n", "1", "base"], &[]);
-    let trap_set = parents.trim() == format!("{base} {x}");
-    if trap_set {
-        let (out, ok) = h.plain(&["diff", "--name-only", "base...HEAD", "--"], &[]);
-        assert!(ok, "negative control");
-        assert_eq!(out, format!("{other}\n"), "negative control");
-    }
-    assert_eq!(
-        get_changed_files(&h.dir, "base"),
-        vec![CI.to_string(), other.to_string()]
+    // Grafts are deprecated and a git may be built without them. Decide from
+    // what this git did whether there is an attack to show, and fail if
+    // there is none unless the runner has said to expect that.
+    let took = f.took();
+    assert!(
+        took || std::env::var(WITHOUT_GRAFTS).as_deref() == Ok("1"),
+        "git did not apply .git/info/grafts, so this test cannot show the attack; \
+         set {WITHOUT_GRAFTS}=1 only for a git without grafts support"
     );
-    assert!(analyze_ci_workflow_changes(&h.dir, "base").requires_full_rebuild);
-    if !trap_set {
+    if took {
+        f.assert_plain_git_is_fooled();
+    }
+    f.assert_build_tool_sees_both_commits();
+    if !took {
         eprintln!(
-            "warning: this git ignores .git/info/grafts (base's parents: {:?}); \
-             the answers were checked, but no grafts attack could be shown",
-            parents.trim()
+            "warning: this git ignores .git/info/grafts; the answers were checked, \
+             but no grafts attack could be shown"
         );
     }
+}
+
+#[test]
+fn replace_refs_cannot_hide_committed_changes() {
+    // The same forgery through refs/replace, which every supported git
+    // honours, so this negative control is never optional.
+    // GIT_NO_REPLACE_OBJECTS=1 is the build tool's defence.
+    let f = Forgery::new();
+    f.h.git(&["replace", "--graft", &f.x, &f.p]);
+    f.h.git(&["replace", "--graft", &f.base, &f.x]);
+    assert!(f.took(), "git replace --graft did not take");
+    f.assert_plain_git_is_fooled();
+    f.assert_build_tool_sees_both_commits();
 }
 
 #[cfg(unix)]

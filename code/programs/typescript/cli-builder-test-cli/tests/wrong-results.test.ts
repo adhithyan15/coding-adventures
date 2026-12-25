@@ -676,7 +676,11 @@ describe("subcommand_first reports only the first unknown command (#22609)", () 
 
   // The contract's may_suggest: no search for a name over 64 bytes, plus 2.
   it("searches for a suggestion up to 66 characters and not beyond", () => {
-    const long = load({
+    // Names stop at 64 bytes by default, so this spec raises that limit.
+    const long = new SpecLoader("", { limits: { maxNameBytes: 66 } }).loadFromObject({
+      cli_builder_spec_version: "1.0",
+      name: "t",
+      description: "d",
       parsing_mode: "subcommand_first",
       commands: [command("a".repeat(66))],
     });

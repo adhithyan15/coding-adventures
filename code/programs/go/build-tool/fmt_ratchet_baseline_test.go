@@ -24,7 +24,7 @@ package main
 // It lives in a _test.go file so that it never ships in the build-tool
 // binary.
 var fmtBaseline = map[string]int{
-	".":                  232,
+	".":                  227,
 	"internal/cigates":   29,
 	"internal/cmdrender": 6,
 	"internal/discovery": 1,

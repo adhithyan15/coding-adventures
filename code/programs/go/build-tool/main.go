@@ -54,6 +54,7 @@ import (
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/executor"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/gitdiff"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/hasher"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/logtext"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/plan"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/reporter"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
@@ -1252,9 +1253,11 @@ func affectedListFromSet(affectedSet map[string]bool) []string {
 // command to annotations (standard output, where the runner reads them), so the failure shows on the run summary rather than only deep in
 // a job log. The annotation text is flattened to one line, and '%', '\r' and
 // '\n' are escaped as the workflow-command syntax requires, so git's stderr
-// cannot end the annotation early or inject a second command.
+// cannot end the annotation early or inject a second command. The log line
+// above it is not a command, so there the outside text is made inert (package
+// logtext).
 func reportGitDiffFailure(w, annotations io.Writer, annotate bool, diffBase string, err error) {
-	fmt.Fprintf(w, "ERROR: Git diff against %s failed: %v\n", diffBase, err)
+	fmt.Fprintf(w, "ERROR: Git diff against %s failed: %v\n", logtext.Inert(diffBase), logtext.Inert(err.Error()))
 	fmt.Fprintln(w, "Git diff unavailable — falling back to hash-based cache. On a runner without a warm cache this rebuilds and re-tests EVERY package.")
 	if annotate {
 		message := fmt.Sprintf("git diff against %s failed (%v); falling back to the hash-based cache, which selects every package on a fresh runner", diffBase, err)
@@ -1550,7 +1553,7 @@ func hashPackageWithRepositoryInputs(
 		return hasher.HashPackageWithRepositoryInputs(pkg, repoRoot, fixedPointInputPaths)
 	case "rust/ca-assurance-report":
 		return hasher.HashPackageWithRepositoryInputsAndTrees(pkg, repoRoot,
-			caAssuranceReporterFileInputs(), fixedPointReporterTreePaths)
+			caAssuranceReporterFileInputs(), caAssuranceReporterTreeInputs())
 	case "rust/warrant-ir":
 		return hasher.HashPackageWithRepositoryInputsAndTrees(pkg, repoRoot, fixedPointWarrantIRFileInputs, fixedPointWarrantIRTreePaths)
 	case "wasm/unix-history-simulator":
@@ -1561,6 +1564,14 @@ func hashPackageWithRepositoryInputs(
 		return hasher.HashPackageWithRepositoryInputs(pkg, repoRoot, inputs)
 	}
 	return fallback(pkg)
+}
+
+// checkoutReader is the wiring between the pure selection code and the checkout
+// on disk: it reads one repository-relative file below repoRoot.
+func checkoutReader(repoRoot string) repositoryReader {
+	return func(path string) ([]byte, error) {
+		return os.ReadFile(filepath.Join(repoRoot, filepath.FromSlash(path)))
+	}
 }
 
 func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) int {
@@ -1761,7 +1772,7 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 		}
 		shardWeights, err = plan.LoadShardWeights(weightsPath)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error loading shard weights %s: %v\n", *shardWeightsPath, err)
+			fmt.Fprintf(os.Stderr, "Error loading shard weights %s: %v\n", *shardWeightsPath, logtext.Inert(err.Error()))
 			return 1
 		}
 	}
@@ -1798,10 +1809,10 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 		bp, err := plan.Read(*planFile)
 		if err != nil {
 			if *prShardWorker {
-				fmt.Fprintf(os.Stderr, "Error: PR shard worker could not read plan file %s: %v\n", *planFile, err)
+				fmt.Fprintf(os.Stderr, "Error: PR shard worker could not read plan file %s: %v\n", *planFile, logtext.Inert(err.Error()))
 				return 1
 			}
-			fmt.Fprintf(os.Stderr, "Warning: could not read plan file %s: %v\n", *planFile, err)
+			fmt.Fprintf(os.Stderr, "Warning: could not read plan file %s: %v\n", *planFile, logtext.Inert(err.Error()))
 			fmt.Fprintln(os.Stderr, "Falling back to normal discovery flow")
 		} else {
 			// Reconstruct packages from plan entries.
@@ -1887,7 +1898,7 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 				}
 				shard, err := prShardForPlatform(bp, runtime.GOOS, *shardIndex)
 				if err != nil {
-					fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+					fmt.Fprintf(os.Stderr, "Error: %v\n", logtext.Inert(err.Error()))
 					return 1
 				}
 				packages, affectedSet = selectPlanShard(packages, affectedSet, shard)
@@ -1967,7 +1978,7 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 		}
 		if err != nil {
 			message, exitCode := formatDiscoveryError(err)
-			fmt.Fprintln(os.Stderr, message)
+			fmt.Fprintln(os.Stderr, logtext.Inert(message))
 			return exitCode
 		}
 		if len(packages) == 0 {
@@ -1995,8 +2006,15 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 					pkg.Path,
 					repoRoot,
 				)
+				var panicked *starlarkeval.PanicError
+				if errors.As(err, &panicked) {
+					// A runtime error in the VM. It stops the run, as the
+					// unrecovered panic did, but without its raw message.
+					fmt.Fprintf(os.Stderr, "Error: Starlark eval panicked for %s: %s\n", logtext.Inert(pkg.Name), logtext.Inert(panicked.Value))
+					return 2
+				}
 				if err != nil {
-					fmt.Fprintf(os.Stderr, "Warning: Starlark eval failed for %s: %v\n", pkg.Name, err)
+					fmt.Fprintf(os.Stderr, "Warning: Starlark eval failed for %s: %v\n", logtext.Inert(pkg.Name), logtext.Inert(err.Error()))
 					// Fall back to treating as shell BUILD.
 					pkg.IsStarlark = false
 					continue
@@ -2034,7 +2052,7 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 		graph, testTriggers, err = resolver.ResolveWithTestTriggersAgainst(packages, triggerKnown)
 		if err != nil {
 			message, exitCode := formatResolverError(err)
-			fmt.Fprintln(os.Stderr, message)
+			fmt.Fprintln(os.Stderr, logtext.Inert(message))
 			return exitCode
 		}
 		if *language != "all" {
@@ -2061,7 +2079,7 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 			// GetChangedFilesWithStatus): an empty diff falls through the
 			// selection below to "nothing to build"; only a real failure
 			// (diffErr != nil, changedFiles == nil) takes the hash fallback.
-			changedFiles, statuses, diffErr := detectChanges(newChangeSource(hostGit, repoRoot, os.Stderr), repoRoot, *diffBase)
+			changedFiles, statuses, diffErr := detectChanges(newChangeSource(hostGit, repoRoot, hostLogGuard(os.Getenv, rand.Reader).Writer(os.Stderr)), repoRoot, *diffBase)
 			changeStatusesForPlan = statuses
 			changedFilesForPlan = changedFiles
 			if diffErr == nil {
@@ -2113,13 +2131,13 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 						"all",
 					)
 					if selectionErr != nil {
-						fmt.Fprintf(os.Stderr, "Error selecting native fixture consumers: %v\n", selectionErr)
+						fmt.Fprintf(os.Stderr, "Error selecting native fixture consumers: %v\n", logtext.Inert(selectionErr.Error()))
 						return 1
 					}
 					changedPackageRoots = changedPkgs
 					// Repository-wide guards whose inputs changed are added
 					// without their dependents (see repository_inputs.go).
-					inputConsumers, consumerErr := repositoryInputConsumersForChange(changedFiles, packages, *language)
+					inputConsumers, consumerErr := repositoryInputConsumersForCheckout(checkoutReader(repoRoot), changedFiles, packages, *language)
 					if consumerErr != nil {
 						fmt.Fprintf(os.Stderr, "Error selecting repository input consumers: %v\n", consumerErr)
 						return 1
@@ -2190,33 +2208,20 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 		if !usedPlan {
 			allPackages, allErr := discovery.DiscoverPackagesAllPlatforms(codeRoot)
 			if allErr != nil {
-				fmt.Fprintf(os.Stderr, "negative-control checker validation: all-platform discovery failed: %v\n", allErr)
+				fmt.Fprintf(os.Stderr, "negative-control checker validation: all-platform discovery failed: %v\n", logtext.Inert(allErr.Error()))
 				return 1
 			}
 			negctlPackages = allPackages
 		}
 		negctlErr := validator.ValidateNegctlUsersDeclarePython(repoRoot, negctlPackages)
 
-		if buildErr != nil {
-			fmt.Fprintln(os.Stderr, buildErr)
-		}
-		if orphanErr != nil {
-			fmt.Fprintln(os.Stderr, orphanErr)
-		}
-		if packageRootErr != nil {
-			fmt.Fprintln(os.Stderr, packageRootErr)
-		}
-		if artifactErr != nil {
-			fmt.Fprintln(os.Stderr, artifactErr)
-		}
-		if metadataErr != nil {
-			fmt.Fprintln(os.Stderr, metadataErr)
-		}
-		if frontErr != nil {
-			fmt.Fprintln(os.Stderr, frontErr)
-		}
-		if negctlErr != nil {
-			fmt.Fprintln(os.Stderr, negctlErr)
+		// These messages quote package names, paths and git's standard error,
+		// and keep their line breaks, so each is printed as a guarded block.
+		guard := hostLogGuard(os.Getenv, rand.Reader)
+		for _, failure := range []error{buildErr, orphanErr, packageRootErr, artifactErr, metadataErr, frontErr, negctlErr} {
+			if failure != nil {
+				fmt.Fprint(os.Stderr, guard.Block(failure.Error()))
+			}
 		}
 		if buildErr != nil || orphanErr != nil || packageRootErr != nil || artifactErr != nil || metadataErr != nil || frontErr != nil || negctlErr != nil {
 			return 1
@@ -2274,12 +2279,12 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 	// comparison. Unknown or forced builds retain the full execution set.
 	hashInputs, err := cacheHashPackages(packages, cachePackages, graph, affectedSet)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error resolving cache hash closure: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Error resolving cache hash closure: %v\n", logtext.Inert(err.Error()))
 		return 2
 	}
 	packageHashes, depsHashes, failedHashPackage, err := hashPackagesAndDependencies(hashInputs, graph, hashPackage)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, formatHashPackageError(failedHashPackage))
+		fmt.Fprintln(os.Stderr, logtext.Inert(formatHashPackageError(failedHashPackage)))
 		return 2
 	}
 
@@ -2343,7 +2348,7 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 
 	if *emitResults != "" {
 		if err := writeKilnResults(packages, repoRoot, results, *emitResults); err != nil {
-			fmt.Fprintf(os.Stderr, "Error writing %s: %v\n", *emitResults, err)
+			fmt.Fprintf(os.Stderr, "Error writing %s: %v\n", *emitResults, logtext.Inert(err.Error()))
 			return 1
 		}
 	}
@@ -2616,7 +2621,7 @@ func emitBuildPlanAgainst(
 		selection, err := selectPrerequisiteClosedLanguage(
 			packages, closed, planPlatforms, platformGraphResolver(known))
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error resolving %s closed-language plan: %v\n", closed, err)
+			fmt.Fprintf(os.Stderr, "Error resolving %s closed-language plan: %v\n", closed, logtext.Inert(err.Error()))
 			return 1
 		}
 		if len(selection.Selected) == 0 {
@@ -2680,15 +2685,15 @@ func emitBuildPlanAgainst(
 		}
 		platformGraph, platformTriggers, err := resolver.ResolveWithTestTriggersAgainst(platformPackages, platformKnown)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error resolving %s build plan: %v\n", goos, err)
+			fmt.Fprintf(os.Stderr, "Error resolving %s build plan: %v\n", goos, logtext.Inert(err.Error()))
 			return 1
 		}
 		platformChanged, platformLocal, selectionErr := selectPackageRoots(changedFiles, changeStatuses, platformPackages, repoRoot, goos, language)
 		if selectionErr != nil {
-			fmt.Fprintf(os.Stderr, "Error selecting %s native fixture consumers: %v\n", goos, selectionErr)
+			fmt.Fprintf(os.Stderr, "Error selecting %s native fixture consumers: %v\n", goos, logtext.Inert(selectionErr.Error()))
 			return 1
 		}
-		platformConsumers, consumerErr := repositoryInputConsumersForChange(changedFiles, platformPackages, language)
+		platformConsumers, consumerErr := repositoryInputConsumersForCheckout(checkoutReader(repoRoot), changedFiles, platformPackages, language)
 		if consumerErr != nil {
 			fmt.Fprintf(os.Stderr, "Error selecting %s repository input consumers: %v\n", goos, consumerErr)
 			return 1
@@ -2776,14 +2781,14 @@ func emitBuildPlanAgainst(
 		for _, leg := range legs {
 			shards, selected, err := leg.compute(bp, shardWeights)
 			if err != nil {
-				fmt.Fprintf(os.Stderr, "Error planning adaptive %sPR shards: %v\n", leg.name, err)
+				fmt.Fprintf(os.Stderr, "Error planning adaptive %sPR shards: %v\n", leg.name, logtext.Inert(err.Error()))
 				return 1
 			}
 			if selected {
 				*leg.selected = true
 				*leg.shards = shards
 				if err := leg.validate(bp); err != nil {
-					fmt.Fprintf(os.Stderr, "Error validating adaptive %sPR shards: %v\n", leg.name, err)
+					fmt.Fprintf(os.Stderr, "Error validating adaptive %sPR shards: %v\n", leg.name, logtext.Inert(err.Error()))
 					return 1
 				}
 			}
@@ -2802,19 +2807,19 @@ func emitBuildPlanAgainst(
 		}
 		registry, err := cigates.Load(registryPath)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error loading CI gate registry: %v\n", err)
+			fmt.Fprintf(os.Stderr, "Error loading CI gate registry: %v\n", logtext.Inert(err.Error()))
 			return 1
 		}
 		gateVerdicts, err = cigates.Evaluate(registry, gateAffected, changedFiles, force)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error evaluating CI gate registry: %v\n", err)
+			fmt.Fprintf(os.Stderr, "Error evaluating CI gate registry: %v\n", logtext.Inert(err.Error()))
 			return 1
 		}
 		bp.CIJobs = gateVerdicts
 	}
 
 	if err := plan.Write(bp, outputPath); err != nil {
-		fmt.Fprintf(os.Stderr, "Error writing build plan: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Error writing build plan: %v\n", logtext.Inert(err.Error()))
 		return 1
 	}
 	if adaptivePRSharding {

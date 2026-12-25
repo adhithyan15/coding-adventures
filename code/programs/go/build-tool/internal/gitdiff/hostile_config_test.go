@@ -16,12 +16,51 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/gitexec"
 )
+
+// gitRedirects are variables that redirect what git reads: its grafts
+// file, its replace refs, its repository, object store, index or work tree.
+// The fixtures and negative controls run git without them. One inherited
+// from the test process (GIT_GRAFT_FILE=/dev/null, say) would disarm a
+// forgery, so the unprotected command looks as safe as the hardened one and
+// the test proves nothing (#22526). A test that wants one appends it.
+var gitRedirects = []string{
+	"GIT_GRAFT_FILE",
+	"GIT_NO_REPLACE_OBJECTS",
+	"GIT_REPLACE_REF_BASE",
+	"GIT_DIR",
+	"GIT_COMMON_DIR",
+	"GIT_OBJECT_DIRECTORY",
+	"GIT_ALTERNATE_OBJECT_DIRECTORIES",
+	"GIT_INDEX_FILE",
+	"GIT_WORK_TREE",
+	"GIT_SHALLOW_FILE",
+}
+
+// probeEnv is the environment of the fixtures and negative controls: the
+// test's own, minus gitRedirects and the runner's git configuration.
+func probeEnv() []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		name, _, _ := strings.Cut(kv, "=")
+		// Windows treats variable names without regard to case.
+		if !slices.ContainsFunc(gitRedirects, func(r string) bool { return strings.EqualFold(r, name) }) {
+			env = append(env, kv)
+		}
+	}
+	return append(env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")
+}
+
+// withoutGrafts, set to 1, lets the grafts test run on a git that cannot
+// apply .git/info/grafts. Without it, a graft that does not take is a
+// failure: a skipped negative control is invisible in a passing run.
+const withoutGrafts = "BUILD_TOOL_TEST_GIT_WITHOUT_GRAFTS"
 
 type hostileRepo struct {
 	t      *testing.T
@@ -86,7 +125,7 @@ func newHostileRepo(t *testing.T) (hostileRepo, string) {
 		t:      t,
 		dir:    filepath.Join(root, "repo"),
 		marker: filepath.Join(root, "trap-fired"),
-		env:    append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null"),
+		env:    probeEnv(),
 	}
 	if err := os.MkdirAll(h.dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -208,7 +247,7 @@ func TestBuildToolGitMakesNoHTTPSRequest(t *testing.T) {
 		os.Unsetenv(key)
 	}
 	h, _ := newHostileRepo(t)
-	h.env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")
+	h.env = probeEnv()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Skipf("cannot listen on loopback: %v", err)
@@ -616,45 +655,120 @@ func TestInterHunkContextCannotFuseCIWorkflowHunks(t *testing.T) {
 	}
 }
 
-// TestGraftsCannotHideCommittedChanges: .git/info/grafts rewrites a
-// commit's parents for rev-parse, merge-base and diff alike. Giving the
-// base the branch's first commit as a parent moves the merge base forward,
-// and the plain three-dot diff drops that commit's changes while exiting 0.
-func TestGraftsCannotHideCommittedChanges(t *testing.T) {
-	h := ciEditRepo(t)
+// graftRepo is the history both forgery tests start from. .git/info/grafts
+// and refs/replace each rewrite a commit's parents for rev-parse,
+// merge-base and diff alike. Moving the branch's first commit X under the
+// base moves the merge base forward, and the plain three-dot diff drops
+// that commit's changes (ci.yml) while exiting 0.
+//
+//	honest:   P <- base <- X <- HEAD      forged:   P <- X <- base
+//	                                                P <- X <- HEAD
+//
+// X also gets base's own parent P, so the forged history stays a DAG. With
+// "base X" alone, base and X were each other's ancestors and git's
+// date-ordered merge-base walk answered by which second each commit landed
+// in (#22524).
+func graftRepo(t *testing.T) (h hostileRepo, base, p, x string) {
+	t.Helper()
+	h = ciEditRepo(t)
 	h.write("code/packages/go/other/x.txt", "x\n")
 	h.git("add", "-A")
 	h.git("commit", "-qm", "second package")
-	graft := h.git("rev-parse", "base") + " " + h.git("rev-parse", "HEAD~1") + "\n"
-	h.write(".git/info/grafts", graft)
-	// The negative control: plain git, with no hardening, on the same diff.
-	// Grafts are deprecated and git does not apply them everywhere: the
-	// Linux runners' git does, but the macOS runner's git 2.56.1 has been
-	// seen to leave this very diff honest (#22505). So the control decides
-	// whether there is an attack to show. Fooled (only x.txt): the graft
-	// hid ci.yml, and the hardened answer below must still hold. Honest
-	// (both files): this git did not apply the graft, so the hardened answer
-	// is still checked and the test then SKIPs visibly. Anything else fails.
-	plain := plainOutput(h, "diff", "--name-only", "base...HEAD", "--")
-	var trapSet bool
-	switch plain {
-	case "code/packages/go/other/x.txt\n":
-		trapSet = true
-	case CIWorkflowPath + "\ncode/packages/go/other/x.txt\n":
-		trapSet = false
-	default:
-		t.Fatalf("negative control gave neither the fooled nor the honest answer: %q", plain)
+	base, p, x = h.git("rev-parse", "base"), h.git("rev-parse", "base~1"), h.git("rev-parse", "HEAD~1")
+	// The forgery means nothing unless it names three distinct commits.
+	for _, id := range []string{base, p, x} {
+		if raw, err := hex.DecodeString(id); err != nil || len(raw) != 20 {
+			t.Fatalf("malformed forgery: %q is not a commit id", id)
+		}
+	}
+	if base == x || p == x || p == base {
+		t.Fatalf("malformed forgery: base %q, P %q, X %q", base, p, x)
+	}
+	return h, base, p, x
+}
+
+// graftTook reports whether a plain git now sees x as base's parent. It
+// reads stdout only (a git that honours grafts also prints a hint on
+// stderr), and h.git fails the test if git cannot answer at all.
+func graftTook(h hostileRepo, base, x string) bool {
+	h.t.Helper()
+	cmd := exec.Command("git", "rev-list", "--parents", "-n", "1", "base")
+	cmd.Dir, cmd.Env = h.dir, h.env
+	out, err := cmd.Output()
+	if err != nil {
+		h.t.Fatalf("git rev-list --parents base: %v", err)
+	}
+	return strings.TrimSpace(string(out)) == base+" "+x
+}
+
+// assertPlainGitFooled is the negative control: a plain git's diff drops
+// everything X changed.
+func assertPlainGitFooled(t *testing.T, h hostileRepo) {
+	t.Helper()
+	if plain := plainOutput(h, "diff", "--name-only", "base...HEAD", "--"); plain != "code/packages/go/other/x.txt\n" {
+		t.Fatalf("negative control was not fooled, so this test proves nothing: %q", plain)
+	}
+}
+
+// assertBuildToolSeesBothCommits: the build tool's own entry points still
+// see what X and HEAD changed.
+func assertBuildToolSeesBothCommits(t *testing.T, h hostileRepo) {
+	t.Helper()
+	// The build tool starts without gitRedirects, like the negative
+	// controls: an inherited one must not do the hardened environment's job
+	// for it. t.Setenv records the old value, so the framework restores it.
+	for _, name := range gitRedirects {
+		t.Setenv(name, "")
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatal(err)
+		}
 	}
 	files, err := changedFiles(t, h.dir, "base")
 	if err != nil || len(files) != 2 || files[0] != CIWorkflowPath || files[1] != "code/packages/go/other/x.txt" {
 		t.Fatalf("changed files = %q, %v; want ci.yml and x.txt", files, err)
 	}
 	if !AnalyzeCIWorkflowChanges(hostGit(t, h.dir), h.dir, "base").RequiresFullRebuild {
-		t.Fatal("a graft hid the shared ci.yml edit")
+		t.Fatal("the forged history hid the shared ci.yml edit")
 	}
-	if !trapSet {
-		t.Skip("this git did not apply .git/info/grafts to plain `git diff base...HEAD`; the hardened answer was checked, but no attack could be shown")
+}
+
+// TestGraftsCannotHideCommittedChanges: GIT_GRAFT_FILE=/dev/null is the
+// defence against .git/info/grafts.
+func TestGraftsCannotHideCommittedChanges(t *testing.T) {
+	h, base, p, x := graftRepo(t)
+	graft := base + " " + x + "\n" + x + " " + p + "\n"
+	h.write(".git/info/grafts", graft)
+	if got, err := os.ReadFile(filepath.Join(h.dir, ".git", "info", "grafts")); err != nil || string(got) != graft {
+		t.Fatalf("the graft file was not written: %q, %v", got, err)
 	}
+	// Grafts are deprecated and a git may be built without them. Decide from
+	// what this git did, never from its version, whether there is an attack
+	// to show, and fail if there is none unless the runner expects that.
+	took := graftTook(h, base, x)
+	if !took && os.Getenv(withoutGrafts) != "1" {
+		t.Fatalf("git did not apply .git/info/grafts, so this test cannot show the attack; set %s=1 only for a git without grafts support", withoutGrafts)
+	}
+	if took {
+		assertPlainGitFooled(t, h)
+	}
+	assertBuildToolSeesBothCommits(t, h)
+	if !took {
+		t.Skip("this git cannot apply .git/info/grafts: the hardened answer was checked, but no attack could be shown")
+	}
+}
+
+// TestReplaceRefsCannotHideCommittedChanges: the same forgery through
+// refs/replace, which every supported git honours, so this negative control
+// is never optional. GIT_NO_REPLACE_OBJECTS=1 is the defence.
+func TestReplaceRefsCannotHideCommittedChanges(t *testing.T) {
+	h, base, p, x := graftRepo(t)
+	h.git("replace", "--graft", x, p)
+	h.git("replace", "--graft", base, x)
+	if !graftTook(h, base, x) {
+		t.Fatal("git replace --graft did not take")
+	}
+	assertPlainGitFooled(t, h)
+	assertBuildToolSeesBothCommits(t, h)
 }
 
 // forgeCommitGraphTree rewrites the root tree that
@@ -777,7 +891,7 @@ func TestUnreadableCommitCannotHideBranchChanges(t *testing.T) {
 		t.Skip("git is not installed")
 	}
 	h := hostileRepo{t: t, dir: filepath.Join(t.TempDir(), "repo"),
-		env: append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")}
+		env: probeEnv()}
 	if err := os.MkdirAll(h.dir, 0o755); err != nil {
 		t.Fatal(err)
 	}

@@ -320,3 +320,25 @@ export interface VersionResult {
  * ```
  */
 export type ParserResult = ParseResult | HelpResult | VersionResult;
+
+// ---------------------------------------------------------------------------
+// The one question the core asks about the file system
+// ---------------------------------------------------------------------------
+
+/**
+ * What is at a path. "other" is anything that exists and is neither a regular
+ * file nor a directory: a socket, a device, a named pipe.
+ */
+export type PathKind = "file" | "directory" | "missing" | "other";
+
+/**
+ * Judges `file` and `directory` values (owner decision P28: "inject a
+ * pathKind function"). The core never looks at the file system itself. It is
+ * called once per non-empty value taken from the arguments, with that value
+ * unchanged. A function that throws counts as "missing".
+ *
+ *     const pathKind: PathKindFn = (path) => answers.get(path) ?? "missing";
+ *
+ * `node.host.ts` holds the Node adapter.
+ */
+export type PathKindFn = (path: string) => PathKind;

@@ -41,7 +41,9 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use coding_adventures_sha256::sha256_hex;
-use coding_adventures_warrant_grammar::binding::{parse_evidence_bindings, EvidenceBindingFile};
+use coding_adventures_warrant_grammar::binding::{
+    is_package_spec_path, parse_evidence_bindings, EvidenceBindingFile,
+};
 use coding_adventures_warrant_grammar::checker::check_warrant;
 use coding_adventures_warrant_grammar::codegen::{
     classify_claims, find_operation_in_expr, ClaimKind,
@@ -912,8 +914,7 @@ pub fn validate_host_snapshot(
                     .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
         })
         .ok_or_else(|| EvidenceError("host package identity must be rust/<package>".into()))?;
-    let canonical_spec_path = format!("code/specs/{package_name}.warrant");
-    if input.expected_spec_path != canonical_spec_path {
+    if !is_package_spec_path(package_name, input.expected_spec_path) {
         return err("host logical spec path is not the canonical package assembly");
     }
     if input.spec_bytes.len() as u64 > MAX_MANIFEST_BYTES
@@ -2715,10 +2716,9 @@ fn find_spec(package_dir: &Path, relative: &str) -> Result<PathBuf, EvidenceErro
     ))
 }
 
-/// The Warrant document a package's evidence must describe: `ct-compare` is
-/// specified by `code/specs/ct-compare.warrant`.  Pinning the path to the
-/// package name stops a manifest from naming some other document.
-fn expected_spec(package_dir: &Path) -> Result<String, EvidenceError> {
+/// The directory name of a package, which names both of its legal Warrant
+/// documents.
+fn package_name(package_dir: &Path) -> Result<String, EvidenceError> {
     let canon = package_dir
         .canonicalize()
         .map_err(|e| EvidenceError(format!("package dir {}: {e}", package_dir.display())))?;
@@ -2726,7 +2726,41 @@ fn expected_spec(package_dir: &Path) -> Result<String, EvidenceError> {
         .file_name()
         .and_then(|n| n.to_str())
         .ok_or_else(|| EvidenceError("package dir has no name".into()))?;
-    Ok(format!("code/specs/{name}.warrant"))
+    Ok(name.to_string())
+}
+
+/// Check the Warrant document a manifest names.  Pinning the path to the
+/// package name stops a manifest from naming some other package's document;
+/// pinning it to the reviewed `evidence.bindings` stops it from choosing between
+/// the package's own two.
+///
+/// ```text
+/// evidence.bindings      the manifest may name
+/// ---------------------  ------------------------------------------
+/// present                exactly its `spec` line, itself one of
+///                        code/specs/<p>.warrant
+///                        code/specs/contracts/<p>/<p>.warrant
+/// absent                 code/specs/<p>.warrant only
+/// ```
+///
+/// A contract is only reachable through bindings: without them nothing reviewed
+/// says the contract, rather than the top-level file, is the package's document.
+fn check_manifest_spec(
+    who: &str,
+    package: &str,
+    named: &str,
+    bound: Option<&str>,
+) -> Result<(), EvidenceError> {
+    let want = match bound {
+        Some(spec) => spec.to_string(),
+        None => format!("code/specs/{package}.warrant"),
+    };
+    if named != want || !is_package_spec_path(package, named) {
+        return err(format!(
+            "{who} manifest names spec {named:?}, expected {want:?}"
+        ));
+    }
+    Ok(())
 }
 
 /// A `not-live` proof entry is an acknowledged absence of proof, and it makes
@@ -3125,22 +3159,29 @@ impl Evidence {
 
         // The Warrant document is the package's own, named identically by every
         // manifest, and every manifest describes the same module.
-        let want_spec = expected_spec(package_dir)?;
-        let proof_spec = req_text(&pv, "spec", "proof manifest")?;
-        for (who, got) in [("test", &spec_rel), ("proof", &proof_spec)] {
-            if *got != want_spec {
-                return err(format!(
-                    "{who} manifest names spec {got:?}, expected {want_spec:?}"
-                ));
-            }
-        }
-        let spec_path = find_spec(package_dir, &want_spec)?;
+        let package = package_name(package_dir)?;
         let binding_path = package_dir.join("evidence.bindings");
         let binding_bytes = if binding_path.is_file() {
             Some(read_capped(&binding_path, MAX_MANIFEST_BYTES)?)
         } else {
             None
         };
+        let bound_spec = binding_bytes
+            .as_deref()
+            .map(|bytes| {
+                let text = std::str::from_utf8(bytes)
+                    .map_err(|_| EvidenceError("evidence.bindings is not UTF-8".into()))?;
+                parse_evidence_bindings(text)
+                    .map(|bindings| bindings.spec)
+                    .map_err(|e| EvidenceError(format!("evidence.bindings: {e}")))
+            })
+            .transpose()?;
+        let proof_spec = req_text(&pv, "spec", "proof manifest")?;
+        for (who, got) in [("test", &spec_rel), ("proof", &proof_spec)] {
+            check_manifest_spec(who, &package, got, bound_spec.as_deref())?;
+        }
+        let want_spec = spec_rel.clone();
+        let spec_path = find_spec(package_dir, &want_spec)?;
         let spec = load_spec(&spec_path, binding_bytes.as_deref())?;
         let derived_bindings_sha256 = spec
             .state_roles
@@ -3222,7 +3263,7 @@ impl Evidence {
         }
 
         // The assumption catalogue comes from the same repository root as the
-        // Warrant document (`<root>/code/specs/<name>.warrant`), and that root
+        // Warrant document (`<root>/<want_spec>`), and that root
         // must lie strictly above the package: a package cannot ship its own
         // catalogue (or spec tree) and be checked against it.
         let spec_root = spec_path
@@ -3236,13 +3277,7 @@ impl Evidence {
             })?;
         let catalogue = CatalogueSet::load_for_package(spec_root, package_dir)
             .map_err(|e| EvidenceError(e.to_string()))?;
-        let package_id = format!(
-            "rust/{}",
-            want_spec
-                .strip_prefix("code/specs/")
-                .and_then(|s| s.strip_suffix(".warrant"))
-                .ok_or_else(|| EvidenceError("package directory has no usable name".into()))?
-        );
+        let package_id = format!("rust/{package}");
 
         // The lane rungs come from the registry above the package and the lane
         // loader, never from this package's own manifests (VER04i 8.3).  An
