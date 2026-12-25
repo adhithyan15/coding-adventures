@@ -678,3 +678,18 @@ fn literals_and_keyword_lists_have_a_start_skip() {
         assert_eq!(walking.find(text).unwrap(), found, "{pattern}");
     }
 }
+
+/// An injected scan reaches the engine, by both routes.
+#[test]
+fn a_start_scan_can_be_injected() {
+    let text = "hay hay needle";
+    for trusted in [false, true] {
+        let re = compile("needle", &rust()).unwrap();
+        let re = if trusted {
+            re.with_trusted_start_scan(&safex_vm::SafeScan)
+        } else {
+            re.with_start_scan(&safex_vm::SafeScan)
+        };
+        assert_eq!(re.find(text).unwrap().unwrap().span, 8..14);
+    }
+}
