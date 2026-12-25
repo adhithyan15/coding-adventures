@@ -375,8 +375,31 @@ def capture_config_state(
     return states, errors
 
 
+def reached_through_symlink(root: Path, relative: str) -> bool:
+    """Say whether ``relative`` is anything but its own path under ``root``.
+
+    ``is_file`` and ``read_bytes`` follow links, so a link to an identical copy
+    elsewhere would hash correctly while Cargo read a file the commit never
+    named (and which can change at any moment). Every component is checked,
+    because linking a parent directory has the same effect as linking the file:
+
+        root/code/packages/rust/regex-engine/src -> /elsewhere/src
+
+    ``root`` itself is resolved first; where the checkout lives is not at issue.
+    """
+    base = root.resolve()
+    current = base
+    for part in Path(relative).parts:
+        current = current / part
+        if current.is_symlink():
+            return True
+    return current.resolve() != current
+
+
 def file_identity(root: Path, relative: str) -> dict[str, str]:
     path = root / relative
+    if reached_through_symlink(root, relative):
+        raise ProfileError(f"profile input is reached through a symlink: {relative}")
     if not path.is_file():
         raise ProfileError(f"required profile input is missing: {relative}")
     data = path.read_bytes()
@@ -729,7 +752,7 @@ def initial_summary(root: Path, env: dict[str, str]) -> dict[str, Any]:
         summary["errors"].extend(profile_source_inventory_errors(root))
         head = (
             subprocess.run(
-                ["git", "rev-parse", "HEAD"],
+                ["git", "--no-replace-objects", "rev-parse", "HEAD"],
                 cwd=root,
                 check=True,
                 capture_output=True,
@@ -740,7 +763,7 @@ def initial_summary(root: Path, env: dict[str, str]) -> dict[str, Any]:
         )
         tree = (
             subprocess.run(
-                ["git", "rev-parse", "HEAD^{tree}"],
+                ["git", "--no-replace-objects", "rev-parse", "HEAD^{tree}"],
                 cwd=root,
                 check=True,
                 capture_output=True,

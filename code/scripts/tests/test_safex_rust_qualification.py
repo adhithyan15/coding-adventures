@@ -268,6 +268,63 @@ class InputIdentityTests(unittest.TestCase):
             summary["errors"],
         )
 
+    def link_outside(self, relative: str) -> str:
+        """Move a file or directory out of the checkout and link back to it.
+
+        The bytes stay identical, so only the path check can notice.
+        """
+        inside = self.root / relative
+        outside = self.root.parent / "outside" / inside.name
+        outside.parent.mkdir()
+        shutil.move(inside, outside)
+        inside.symlink_to(outside, target_is_directory=outside.is_dir())
+        return "preflight: profile input is reached through a symlink: "
+
+    def test_symlinked_input_file_is_refused(self) -> None:
+        prefix = self.link_outside(self.FIXTURE)
+        summary = profile.initial_summary(self.root, self.env)
+        self.assertIn(prefix + self.FIXTURE, summary["errors"])
+
+    def test_symlinked_parent_directory_is_refused(self) -> None:
+        source = "code/packages/rust/regex-engine/src"
+        prefix = self.link_outside(source)
+        summary = profile.initial_summary(self.root, self.env)
+        self.assertTrue(
+            any(error.startswith(prefix + source) for error in summary["errors"]),
+            summary["errors"],
+        )
+
+    def test_swap_to_symlink_after_preflight_fails_verification(self) -> None:
+        artifact_dir = write_valid_run(self.root, self.env)
+        prefix = self.link_outside(self.FIXTURE)
+        _, errors = profile.validate_preflight_document(
+            artifact_dir / "preflight.json", self.root, self.env
+        )
+        self.assertIn(prefix + self.FIXTURE, errors)
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(profile.verify(self.root, self.env), 1)
+
+    def test_replace_ref_does_not_change_the_recorded_tree(self) -> None:
+        def rev_parse(*args: str) -> str:
+            return subprocess.run(
+                ["git", "--no-replace-objects", "rev-parse", *args],
+                cwd=self.root,
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+
+        head, tree = rev_parse("HEAD"), rev_parse("HEAD^{tree}")
+        (self.root / "unrelated.txt").write_text("other tree\n", encoding="utf-8")
+        commit_all(self.root)
+        other = rev_parse("HEAD")
+        git(self.root, "reset", "--quiet", "--hard", head)
+        git(self.root, "replace", head, other)
+
+        summary = profile.initial_summary(self.root, self.env)
+        self.assertEqual(summary["source"], {"commit": head, "tree": tree})
+        self.assertEqual(input_errors(summary["errors"]), [])
+
     def test_change_during_the_run_fails_verification(self) -> None:
         for committed in (False, True):
             with self.subTest(committed=committed):
