@@ -53,10 +53,25 @@ CONTRIB_RE = re.compile(
     r"^\s*contributes\s+([0-9.]+)\s+from\s+([a-z_]+)\(([a-z_]+)\)\s+to\s+([a-z_]+)",
     re.MULTILINE,
 )
-TRUST_RE = re.compile(r"@trust\(\s*([a-z_][a-z0-9_]*)\s*\)")
-# The pre-codemod spelling. Reading past it would record a labelled clause as
-# unattributed, so it is an error instead.
-SUGAR_RE = re.compile(r'(?m)^(?:[^%"\n]|"(?:[^"\\\n]|\\.)*")*?(?<![@\w])trust[ \t]+[a-z_]')
+# A string or a comment. Trust is never read from either: `source "see
+# @trust(secondary)"` is a citation, not a label.
+_NOT_CODE_RE = re.compile(r'"(?:[^"\\]|\\.)*"|%[^\n]*')
+TRUST_RE = re.compile(r"@[ \t\r\n]*trust[ \t\r\n]*\([ \t\r\n]*([a-z_][a-z0-9_]*)[ \t\r\n]*\)")
+_ANY_TRUST_RE = re.compile(r"(?<![\w$])trust(?!\w)")
+
+
+def trust_text(src: str) -> str:
+    """``src`` with strings and comments blanked, positions unchanged.
+
+    Raises on any `trust` that is not a readable `@trust(word)`: the sugar, a
+    quoted value or a bare `@trust` would otherwise be recorded as
+    unattributed without a word.
+    """
+    code = _NOT_CODE_RE.sub(lambda m: re.sub(r"[^\n]", " ", m.group()), src)
+    if _ANY_TRUST_RE.search(TRUST_RE.sub(" ", code)):
+        raise ValueError("unreadable trust annotation; expected `@trust(word)`")
+    return code
+
 
 TRUST_ORDER = ["unattributed", "inferred", "empirical", "authoritative", "secondary"]
 
@@ -165,8 +180,7 @@ def parse_clauses(src: str) -> list[dict]:
     """Extract the gated clauses of a library (priors + contributions) with their
     declared trust tiers. Trust is read from the block following each clause head
     (the next `trust <tier>` on or after the clause line)."""
-    if SUGAR_RE.search(src):
-        raise ValueError("`trust X` sugar found; rewrite it with codemod_adj_trust.py")
+    code = trust_text(src)
     clauses: list[dict] = []
     # Walk line ranges between clause heads so each clause picks up its own trust.
     heads: list[tuple[int, dict]] = []
@@ -179,7 +193,7 @@ def parse_clauses(src: str) -> list[dict]:
     heads.sort(key=lambda h: h[0])
     for i, (pos, c) in enumerate(heads):
         end = heads[i + 1][0] if i + 1 < len(heads) else len(src)
-        tm = TRUST_RE.search(src, pos, end)
+        tm = TRUST_RE.search(code, pos, end)
         c["declared_trust"] = tm.group(1) if tm else "unattributed"
         if c["declared_trust"] not in TRUST_ORDER:
             raise ValueError(f"unknown trust value: {c['declared_trust']!r}")

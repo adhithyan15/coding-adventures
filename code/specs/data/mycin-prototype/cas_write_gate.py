@@ -37,6 +37,22 @@ GATE = os.path.join(HERE, "gate")
 CLAUSES = os.path.join(GATE, "clauses")
 CAS_OBJ = os.path.join(HERE, "cas", "objects")
 
+# `@trust(x)`, or the `trust x` sugar the held clauses still use.
+_TIER_RE = re.compile(r"(?:@\s*trust\s*\(\s*([a-z_]\w*)\s*\)|(?<![@\w$])trust\s+([a-z_]\w*))")
+
+
+def declared_tier(body):
+    """The trust value of one clause, read outside strings and comments.
+
+    A `trust` this cannot read is an error, never "unattributed".
+    """
+    code = re.sub(r'"(?:[^"\\]|\\.)*"|%[^\n]*', " ", body)
+    if re.search(r"(?<![\w$])trust(?!\w)", _TIER_RE.sub(" ", code)):
+        raise ValueError("unreadable trust annotation in a clause")
+    found = _TIER_RE.search(code)
+    return (found.group(1) or found.group(2)) if found else "unattributed"
+
+
 def parse_declared_tiers():
     """key('<hyp>::<evidence|prior>') -> declared trust tier, from the .adj."""
     text = open(RB).read()
@@ -45,9 +61,7 @@ def parse_declared_tiers():
     for m in re.finditer(r"(?m)^(prior|contributes)\b(.*?)(?=^(?:prior|contributes|\?|%)|\Z)",
                           text, re.S):
         kind, body = m.group(1), m.group(2)
-        # `@trust(x)`, or the `trust x` sugar the held clauses still use.
-        tier_m = re.search(r"(?:@trust\(\s*|(?<![@\w])trust\s+)(\w+)", body)
-        tier = tier_m.group(1) if tier_m else "unattributed"
+        tier = declared_tier(body)
         hyp_m = re.search(r"\b(?:for|to)\s+([a-z_]+)\b", body)
         ev_m = re.search(r"from\s+([a-z_]+\([a-z_]+\))", body)
         if not hyp_m:

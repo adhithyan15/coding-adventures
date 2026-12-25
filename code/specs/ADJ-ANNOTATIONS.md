@@ -355,9 +355,14 @@ Stage 5 (removing the sugar) must close them first.
 - Frozen records keep the old spelling, because other records pin their bytes:
   `medical-shorthand/evidence/`, `adj48/rulebook.adj` and
   `adj50/rulebook-as-shipped.adj`. Stage 5 has to say how they stay readable.
+- Records of past runs (`adj109`/`adj110` equivalence results, the
+  `mycin-prototype` CAS object and proof results, one `medical-shorthand`
+  provenance file) name the old hashes. They describe what ran, and are left.
 - The `adj-stdlib-provenance` store and `adj-stdlib-coverage/manifest.json` still
   pin the old bytes of the rewritten formula libraries. Rebuilding them needs
-  Linux.
+  Linux, as does updating `PROPORTION_POSITIVE_QUERY_SHA256` in
+  `scripts/migrate_adj_formula_inventories.py`. Until then
+  `adj_stdlib_manifest.py` and `adj_stdlib_provenance.py verify` fail.
 
 Where the implementation differs from, or settles, the text above:
 

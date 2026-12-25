@@ -50,6 +50,36 @@ def check_build() -> None:
     print("  [1/3] CAS is deterministic (--check passed)")
 
 
+def check_trust_is_never_lost() -> None:
+    """A label the write gate cannot read is an error, not "unattributed", and
+    a comment or a citation string cannot supply one."""
+    sys.path.insert(0, str(ROOT))
+    import cas_build
+
+    head = "prior 0.1 for x\n  "
+    for text, tier in (
+        ("@trust(inferred)", "inferred"),
+        ("@trust (secondary)", "secondary"),
+        ("% @trust(authoritative)\n  @trust(inferred)", "inferred"),
+        ('source "@trust(secondary) % trust" @trust(inferred)', "inferred"),
+    ):
+        found = cas_build.parse_clauses(head + text + "\n")[0]["declared_trust"]
+        assert found == tier, (text, found)
+    for text in (
+        "trust inferred",
+        "trust\n  inferred",
+        'source "a\nb" trust authoritative',
+        '@trust("authoritative")',
+        "@trust",
+        "@trust(consensus)",
+    ):
+        try:
+            cas_build.parse_clauses(head + text + "\n")
+        except ValueError:
+            continue
+        raise AssertionError(f"{text!r} was read silently")
+
+
 def decide(cli: Path, program: Path) -> dict:
     r = subprocess.run([str(cli), str(program)], capture_output=True, text=True)
     assert r.returncode == 0, f"adj-lang-cli exited {r.returncode}: {r.stderr}\n{r.stdout}"
@@ -91,6 +121,7 @@ def check_importable_and_decides(cli: Path) -> None:
 
 
 def main() -> int:
+    check_trust_is_never_lost()
     print("test_cas: guarding the MYCIN-2026 content-addressed library store")
     check_build()
     cli = find_cli()

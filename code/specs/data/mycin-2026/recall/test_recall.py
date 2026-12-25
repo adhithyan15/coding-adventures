@@ -98,7 +98,10 @@ def test_trust_annotation_is_read_and_other_spellings_are_refused() -> None:
         path = Path(directory) / "edges.adj"
         path.write_text(head + "    @trust(secondary)   % [FLAG: pending]\n")
         assert recall.parse_edges(path).edges[0].trust == "secondary"
-        for bad in ("trust consensus", "@trust", '@trust("authoritative")'):
+        for bad in (
+            "trust consensus", "@trust", '@trust("authoritative")',
+            'source "s" @trust(authoritative)', "@other @trust(secondary)",
+        ):
             path.write_text(head + f"    {bad}\n")
             try:
                 recall.parse_edges(path)

@@ -67,8 +67,10 @@ RELATE_RE = re.compile(r"^\s*relate\s+([a-z_][a-z0-9_]*)\s*\(([^)]*)\)\s*$")
 ANNOT_RE = re.compile(r'^\s*(source|locator)\s+(.*)$')
 # The author's `@trust(x)` annotation on its own line, optionally with a comment.
 TRUST_RE = re.compile(r'^\s*@trust\(\s*([a-z_][a-z0-9_]*)\s*\)\s*(?:%.*)?$')
-# Any other spelling of trust is refused, so an edge never loses its label silently.
-STRAY_TRUST_RE = re.compile(r'^\s*@?trust\b')
+# Any other spelling or placement of trust is refused, so an edge never loses its
+# label silently. It is looked for outside strings and comments only.
+NOT_CODE_RE = re.compile(r'"(?:[^"\\]|\\.)*"|%.*')
+ANY_TRUST_RE = re.compile(r'(?<![\w$])trust(?!\w)')
 
 
 def is_var(tok: str) -> bool:
@@ -182,7 +184,7 @@ def parse_edges(path: Path) -> RelationStore:
         if t and pending is not None:
             trust = t.group(1)
             continue
-        if STRAY_TRUST_RE.match(line):
+        if ANY_TRUST_RE.search(NOT_CODE_RE.sub(" ", line)):
             raise ValueError(f"{path.name}: unreadable trust annotation: {line.strip()!r}")
         a = ANNOT_RE.match(line)
         if a and pending is not None:
