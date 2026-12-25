@@ -183,6 +183,70 @@ fn cwe400_text_at_the_limit_is_accepted_and_every_reply_still_fits() {
     assert!(has(&say(&mut s, 1, "PRIVMSG", &["bob", "hi"]), 1, &text));
     assert!(has(&say(&mut s, 2, "PART", &["#c", &text]), 1, &text));
     assert!(has(&say(&mut s, 1, "QUIT", &[&text]), 1, "Closing Link"));
+
+    worst_case_replies_fit();
+}
+
+/// Every limit at once: the longest server name, host, nick, username, real
+/// name, channel name and free text.  `say` panics if any reply is refused.
+fn worst_case_replies_fit() {
+    let server_name = "s".repeat(MAX_SERVER_NAME_BYTES);
+    let channel = format!("#{}", "c".repeat(MAX_CHANNEL_NAME_BYTES - 1));
+    let text = "t".repeat(MAX_TEXT_BYTES);
+    let user = "u".repeat(64);
+    let real = "r".repeat(MAX_REALNAME_BYTES);
+    // A full IPv6 address, and the longest host name a transport could pass.
+    for host in ["ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff".to_string(), "h".repeat(63)] {
+        let mut s = IRCServer::new(&server_name, vec![], "");
+        // `k` nicks: U+212A KELVIN SIGN lower-cases to `k`, so a lookup by it
+        // succeeds although it is three bytes long.
+        for (id, nick) in [(1, "aaaaaaaaa"), (2, "kkkkkkkkk")] {
+            s.on_connect(ConnId(id), &host);
+            say(&mut s, id, "NICK", &[nick]);
+            assert!(has(&say(&mut s, id, "USER", &[&user, "0", "*", &real]), id, " 001 "));
+            say(&mut s, id, "JOIN", &[&channel]);
+        }
+        say(&mut s, 1, "TOPIC", &[&channel, &text]);
+        say(&mut s, 2, "AWAY", &[&text]);
+        for (command, params, numeric) in [
+            ("WHO", vec![channel.as_str()], " 352 "),
+            ("WHO", vec![], " 352 "),
+            ("WHOIS", vec!["kkkkkkkkk"], " 311 "),
+            ("LIST", vec![], " 322 "),
+            ("TOPIC", vec![channel.as_str()], " 332 "),
+            ("NAMES", vec![channel.as_str()], " 353 "),
+            ("PRIVMSG", vec!["kkkkkkkkk", "hi"], " 301 "),
+        ] {
+            let out = say(&mut s, 1, command, &params);
+            assert!(has(&out, 1, numeric), "{command}: {out:?}");
+        }
+        let kelvin = "\u{212A}".repeat(9);
+        assert!(has(&say(&mut s, 1, "KICK", &[&channel, &kelvin, &text]), 2, " KICK "));
+        say(&mut s, 2, "JOIN", &[&channel]);
+        assert!(has(&say(&mut s, 2, "PART", &[&channel, &text]), 1, " PART "));
+        say(&mut s, 2, "JOIN", &[&channel]);
+        assert!(has(&say(&mut s, 2, "QUIT", &[&text]), 1, " QUIT "));
+    }
+}
+
+/// One `JOIN` line cannot be turned into hundreds of replies.
+#[test]
+fn cwe400_join_replies_are_bounded() {
+    let commas = ",".repeat(500);
+    let invalid = vec!["a b"; 120].join(",");
+    let many: Vec<String> = (0..120).map(|i| format!("#{i}")).collect();
+    let many = many.join(",");
+    let mut s = two_in_a_channel();
+    for (list, most) in [(&commas, 1), (&invalid, 11), (&many, 41)] {
+        let out = say(&mut s, 1, "JOIN", &[list]);
+        assert!(!out.is_empty() && out.len() <= most, "{} replies", out.len());
+    }
+    // The first ten were joined, the rest refused with one `407`.
+    assert!(has(&say(&mut s, 1, "NAMES", &["#9"]), 1, " 353 "));
+    assert!(!has(&say(&mut s, 1, "NAMES", &["#10"]), 1, " 353 "));
+    // Empty names are skipped, not answered.
+    let out = say(&mut s, 2, "JOIN", &[",,#solo,,"]);
+    assert!(out.iter().all(|(_, l)| !l.contains(" 403 ")), "{out:?}");
 }
 
 /// A leading colon is part of the value, not something to strip.
@@ -253,6 +317,17 @@ fn cwe20_ipv6_hosts_do_not_break_replies() {
     say(&mut s, 1, "USER", &["a", "0", "*", "A"]);
     assert!(has(&say(&mut s, 1, "WHOIS", &["alice"]), 1, " 0::1 "));
     assert!(has(&say(&mut s, 1, "WHO", &[]), 1, " 0::1 "));
+}
+
+#[test]
+fn cwe20_a_host_that_cannot_be_written_is_recorded_as_unknown() {
+    for host in ["", "a b", "a\r\nb", &"h".repeat(MAX_HOST_BYTES + 1)] {
+        let mut s = server();
+        s.on_connect(ConnId(1), host);
+        say(&mut s, 1, "NICK", &["alice"]);
+        say(&mut s, 1, "USER", &["a", "0", "*", "A"]);
+        assert!(has(&say(&mut s, 1, "WHOIS", &["alice"]), 1, " unknown "), "{host:?}");
+    }
 }
 
 #[test]

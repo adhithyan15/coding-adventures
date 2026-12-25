@@ -436,10 +436,15 @@ the sender is told why.
 |---|---|---|
 | any command or param containing CR or NUL (the framer already splits on LF) | none allowed | server `NOTICE` |
 | username (`USER`) | 1 to 64 bytes, usable as a middle param | `NOTICE` |
-| real name (`USER`) | at most 200 bytes | `417` |
+| real name (`USER`) | at most 128 bytes | `417` |
 | channel name (`JOIN`, `INVITE`) | 1 to 50 bytes, usable as a middle param | `403` |
+| names in one `JOIN` | empty ones are skipped; the first 10 are acted on (CWE-400) | one `407` for the rest |
 | topic, away text, part, kick and quit reasons | at most 300 bytes | `417` |
 | `PRIVMSG`, `NOTICE`, `PING`, `MODE` whose relayed line would exceed 512 bytes | 512 with CRLF | `417` |
+
+The connecting host is not client input but is part of the client's prefix: it
+is kept if it is a valid middle param of at most 63 bytes, else recorded as
+`unknown`.
 
 `417` is `ERR_INPUTTOOLONG`. An error reply that would echo a value which is not
 a valid middle param of at most 50 bytes echoes `*` instead.
@@ -447,6 +452,29 @@ a valid middle param of at most 50 bytes echoes `*` instead.
 Replies that list many items (`353`, `319`) are split across several lines.
 A connecting address that starts with `:` (for example `::1`) is written with a
 leading `0` so that it is a valid middle param.
+
+### Every legal reply fits
+
+With every value at its limit (server name 63, nick 9, username 64, host 63,
+channel 50, free text 300) the longest replies are:
+
+| Line | Bytes |
+|---|---|
+| `KICK` relay | 509 |
+| `TOPIC` relay | 500 |
+| `PART` relay | 499 |
+| `352` WHOREPLY | 468 |
+| `322` LIST | 454 |
+| `QUIT` relay | 448 |
+| `332` | 433 |
+
+All others are under 400. `352` sets the real name limit: it carries the server
+name twice, and with a 200-byte real name it reached 540. The real name was
+lowered rather than truncated in `352` (which would report a name the user did
+not give) or the server name shortened (63 is the RFC hostname limit). `KICK`
+names the victim as registered, not as typed, because a three-byte U+212A
+lower-cases to `k` and would add 18 bytes. Relayed `PRIVMSG`, `NOTICE`, `MODE`
+and `PONG` carry text with no fixed limit and are checked line by line.
 
 ### Last line of defence
 

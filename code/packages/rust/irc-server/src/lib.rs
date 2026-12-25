@@ -100,8 +100,14 @@ pub const MAX_MOTD_LINES: usize = 1000;
 pub const MAX_OPER_PASSWORD_BYTES: usize = 512;
 /// Longest username in `USER`.
 pub const MAX_USERNAME_BYTES: usize = 64;
-/// Longest real name in `USER`.
-pub const MAX_REALNAME_BYTES: usize = 200;
+/// Longest real name in `USER`.  Set by the `352` reply, which also carries the
+/// server name twice, a channel, a username and a host: at every limit at once
+/// it is 468 bytes.
+pub const MAX_REALNAME_BYTES: usize = 128;
+/// Longest host kept for a connection; longer ones are recorded as `unknown`.
+pub const MAX_HOST_BYTES: usize = 63;
+/// Most channels named by one `JOIN` that are acted on.
+pub const MAX_JOIN_TARGETS: usize = 10;
 /// Longest channel name (RFC 2812 §1.3).
 pub const MAX_CHANNEL_NAME_BYTES: usize = 50;
 /// Longest topic, away text, part, kick or quit reason.
@@ -580,6 +586,13 @@ impl IRCServer {
             format!("0{host}")
         } else {
             host.to_string()
+        };
+        // The host is part of every prefix this client sends, so the reply
+        // limits assume it is bounded and can stand in the middle of a line.
+        let host = if is_middle(&host) && host.len() <= MAX_HOST_BYTES {
+            host
+        } else {
+            "unknown".to_string()
         };
         self.clients.insert(conn_id, Client::new(conn_id, &host));
         vec![]
@@ -1184,10 +1197,19 @@ impl IRCServer {
             }];
         }
 
-        let chan_names: Vec<String> = msg.params[0].split(',').map(|s| s.to_string()).collect();
+        // Every name can cost several replies, so one short line must not be
+        // able to carry hundreds of them (CWE-400): empty names are skipped and
+        // only the first `MAX_JOIN_TARGETS` are acted on.
+        let mut names = msg.params[0].split(',').filter(|name| !name.is_empty()).peekable();
+        if names.peek().is_none() {
+            return vec![Response {
+                conn_id,
+                msg: self.client_msg(conn_id, ERR_NOSUCHCHANNEL, &["*", "No such channel"]),
+            }];
+        }
         let mut responses = vec![];
 
-        for chan_name_raw in chan_names {
+        for chan_name_raw in names.by_ref().take(MAX_JOIN_TARGETS) {
             let chan_name = chan_name_raw.to_lowercase();
 
             // The name is a middle param of 353, 332 and friends.
@@ -1252,6 +1274,14 @@ impl IRCServer {
             let channel = self.channels[&chan_name].clone();
             let nick_str = nick.clone();
             responses.extend(self.names_responses(&channel, &nick_str, conn_id));
+        }
+
+        // One reply for everything past the cap (`407 ERR_TOOMANYTARGETS`).
+        if names.next().is_some() {
+            responses.push(Response {
+                conn_id,
+                msg: self.client_msg(conn_id, "407", &["Too many channels in one JOIN"]),
+            });
         }
 
         responses
@@ -1633,6 +1663,11 @@ impl IRCServer {
                 }];
             }
         };
+
+        // Name the victim as registered, not as typed: lower-casing maps
+        // U+212A KELVIN SIGN to `k`, so the typed form can be three times as
+        // long and push the line past 512 bytes.
+        let target_nick = self.clients[&target_conn].nick.clone().unwrap_or_default();
 
         // Broadcast KICK to all current members (before removing the victim).
         let client_mask = self.clients[&conn_id].mask();
