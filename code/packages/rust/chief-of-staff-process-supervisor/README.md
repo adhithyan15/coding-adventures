@@ -36,8 +36,9 @@ Every frame a host sends, heartbeats and refused requests included, is also
 charged to a frame budget, by default 256 at once and 128 a second, so a
 hostile host cannot keep a core busy. A frame over it is not refused: the
 host's pump waits for a token before decrypting it, the pipe fills and the
-host's own write blocks. `with_frame_budget` sets the budget, `with_pacer` the
-collaborator that does the waiting (`ThreadPacer` by default), and
+host's own write blocks. `with_frame_budget` sets the budget. The waiting is
+done by the `Pacer` that `ProcessHostSupervisor::new` requires beside the clock
+(`ThreadPacer` is the real one, for an application boundary to build), and
 `paced_frames` reports how many of a host's frames waited. The budget counts
 frames, not bytes.
 

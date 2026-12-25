@@ -12,7 +12,7 @@ use chief_of_staff_process_supervisor::{
     DenyHostLaunchBindings, FrameBudget, HostLaunchBindingProvider, HostProgram,
     LaunchBindingProviderError, MonotonicClock, Pacer, ProcessHostSupervisor,
     ProcessSupervisorConfig, ProcessSupervisorError, RequestBudget, SessionIdSource,
-    SystemMonotonicClock,
+    SystemMonotonicClock, ThreadPacer,
 };
 use chief_of_staff_secure_host_channel::SessionId;
 use chief_of_staff_service_reconciler::{HostSupervisor, SupervisorObservation, SupervisorPhase};
@@ -327,6 +327,7 @@ fn assert_refused_before_launch(package: &TestPackage, expected: ProcessSupervis
         probe.clone(),
         Arc::new(generate_identity_keypair()),
         Arc::new(TestClock::default()),
+        Arc::new(ThreadPacer),
         Box::new(CountingSessions(probe.sessions.clone(), TestSessions(0))),
     );
 
@@ -414,6 +415,7 @@ fn new_supervisor_with_bindings(
         bootstrap_timeout,
         graceful_timeout,
         Arc::new(TestClock::default()),
+        Arc::new(ThreadPacer),
     )
 }
 
@@ -431,6 +433,7 @@ fn new_supervisor_with_clock(
         bootstrap_timeout,
         graceful_timeout,
         clock,
+        Arc::new(ThreadPacer),
     )
 }
 
@@ -441,6 +444,7 @@ fn new_supervisor_full(
     bootstrap_timeout: Duration,
     graceful_timeout: Duration,
     clock: Arc<dyn MonotonicClock>,
+    pacer: Arc<dyn Pacer>,
 ) -> ProcessHostSupervisor {
     let program = HostProgram::new(
         env!("CARGO_BIN_EXE_process-supervisor-test-child"),
@@ -455,6 +459,7 @@ fn new_supervisor_full(
         launch_bindings,
         identity,
         clock,
+        pacer,
         Box::new(TestSessions(0)),
     )
 }
@@ -2053,15 +2058,16 @@ fn paced_supervisor(budget: FrameBudget) -> (ProcessHostSupervisor, Arc<ClockPac
         clock: clock.clone(),
         pauses: AtomicU64::new(0),
     });
-    let supervisor = new_supervisor_with_clock(
+    let supervisor = new_supervisor_full(
         Arc::new(keyring()),
+        Arc::new(TestLaunchBindings),
         Arc::new(generate_identity_keypair()),
         Duration::from_secs(2),
         Duration::from_secs(2),
         clock,
+        pacer.clone(),
     )
-    .with_frame_budget(budget)
-    .with_pacer(pacer.clone());
+    .with_frame_budget(budget);
     (supervisor, pacer)
 }
 

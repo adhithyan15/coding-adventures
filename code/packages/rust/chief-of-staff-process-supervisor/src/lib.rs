@@ -353,7 +353,9 @@ pub trait Pacer: Send + Sync {
     fn pause(&self, duration: Duration);
 }
 
-/// The production [`Pacer`]: sleep the calling thread.
+/// The production [`Pacer`]: sleep the calling thread. The supervisor never
+/// builds one itself; the application boundary does, where it builds its
+/// clock.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ThreadPacer;
 
@@ -1604,13 +1606,15 @@ pub struct ProcessHostSupervisor {
 }
 
 impl ProcessHostSupervisor {
-    /// Construct a supervisor around injected package trust, identity, time, and sessions.
+    /// Construct a supervisor around injected package trust, identity, time,
+    /// waiting and sessions.
     pub fn new(
         config: ProcessSupervisorConfig,
         keyring: Arc<PackageKeyring>,
         launch_bindings: Arc<dyn HostLaunchBindingProvider>,
         identity: Arc<IdentityKeyPair>,
         clock: Arc<dyn MonotonicClock>,
+        pacer: Arc<dyn Pacer>,
         sessions: Box<dyn SessionIdSource>,
     ) -> Self {
         Self {
@@ -1625,7 +1629,7 @@ impl ProcessHostSupervisor {
             refuse_unbrokered_channels: false,
             request_budget: RequestBudget::DEFAULT,
             frame_budget: FrameBudget::DEFAULT,
-            pacer: Arc::new(ThreadPacer),
+            pacer,
             max_in_flight: DEFAULT_MAX_IN_FLIGHT,
             pumps_running: Arc::new(AtomicUsize::new(0)),
             instances: BTreeMap::new(),
@@ -1649,13 +1653,6 @@ impl ProcessHostSupervisor {
     /// misconfigurations, after which the host reads as stale.
     pub fn with_frame_budget(mut self, budget: FrameBudget) -> Self {
         self.frame_budget = budget;
-        self
-    }
-
-    /// Set how a pump waits for its frame budget. The default is
-    /// [`ThreadPacer`].
-    pub fn with_pacer(mut self, pacer: Arc<dyn Pacer>) -> Self {
-        self.pacer = pacer;
         self
     }
 
