@@ -26,7 +26,6 @@ import {
   normalizeModelCard,
   noiseAc,
   formatDeckTableJson,
-  resolveDeckAnalyses,
   runDeck,
   resistor,
   sensDc,
@@ -54,6 +53,7 @@ import {
   type TfResult,
   type Waveform,
 } from "@coding-adventures/spice-engine";
+import { controlOutputs, engineDeck, probeText, type ControlOutputs } from "./engine-deck.js";
 
 export class NetlistParseError extends Error {
   constructor(message: string) {
@@ -317,6 +317,7 @@ export class ParsedNetlist {
     readonly sourceText = "",
     readonly parameters: ReadonlyMap<string, number> = new Map(),
     readonly stepCards: readonly StepCard[] = [],
+    readonly control: ControlOutputs = { writes: [], options: [] },
   ) {}
 
   opCards(): OpAnalysis[] {
@@ -593,6 +594,20 @@ interface SourceSpec {
  */
 const MAX_SWEEP_POINTS = 1_000_000;
 const MAX_STEP_CARDS = 100;
+/*
+ * Each analysis card is solved again for every step run and temperature, and
+ * the engine reads the whole list once per card, so cost grows with its square.
+ * A hand-written deck has a handful.
+ */
+const MAX_ANALYSIS_CARDS = 100;
+/*
+ * Cards and `write` lines that copy or scan the results. A run usually writes
+ * one or two files and prints a few dozen vectors.
+ */
+const MAX_OUTPUT_CARDS = 100;
+const MAX_OUTPUT_PROBES = 1_000;
+const MAX_WRITE_MARKERS = 16;
+const MAX_WRITE_PROBES = 100;
 const MAX_STEP_RUNS = 10_000;
 const MAX_SUBCIRCUIT_DEPTH = 100;
 const MAX_SUBCIRCUIT_INSTANCES = 100_000;
@@ -613,7 +628,8 @@ const MAX_EXPANDED_CHARACTERS = 50_000_000;
  *     analysis points = step runs x temperatures x (points of every analysis)
  *     elements built  = step runs x temperatures x elements
  *
- *     values kept     = analysis points x elements
+ *     values kept     = analysis points x (elements x (1 + write markers)
+ *                       + probes written, printed or in .four + .measure cards)
  *
  * Every point is kept in the result and rendered again by `run --json`. On a
  * two-element circuit 100,000 points peak near 650 MB that way, and a million
@@ -634,6 +650,9 @@ interface ParseBudget {
   elements: number;
   characters: number;
   noisePoints: number;
+  analysisCards: number;
+  outputCards: number;
+  outputProbes: number;
 }
 
 /**
@@ -832,14 +851,19 @@ function parseNetlistWithParameters(
   }
 
   // Shared by every card, so the limits are on the whole deck.
-  const budget: ParseBudget = { instances: 0, elements: 0, characters: 0, noisePoints: 0 };
+  const budget: ParseBudget = {
+    instances: 0, elements: 0, characters: 0, noisePoints: 0,
+    analysisCards: 0, outputCards: 0, outputProbes: 0,
+  };
   for (const statement of statements) {
     try {
       if (statement.fields[0].toLowerCase() === ".model") {
         continue;
       }
       if (statement.fields[0].startsWith(".")) {
-        analyses.push(parseDirective(statement.fields, budget));
+        const card = parseDirective(statement.fields, budget);
+        countCard(card, budget);
+        analyses.push(card);
       } else if (statement.fields[0].toUpperCase().startsWith("X")) {
         for (const element of expandSubcktInstance(statement.fields, subckts, [], models, budget)) {
           circuit.add(element);
@@ -856,7 +880,34 @@ function parseNetlistWithParameters(
   validateMutualInductors(circuit);
   validateTransmissionLines(circuit);
 
-  return new ParsedNetlist(circuit, analyses, models, title, text, parameters, captureSteps ? stepCards : []);
+  const control = controlOutputs(materializedText);
+  requireAtMost(control.writes.length, MAX_WRITE_MARKERS, "write marker count");
+  requireAtMost(control.options.length, MAX_WRITE_MARKERS, "rawfile option count");
+  requireAtMost(writeProbes(control), MAX_WRITE_PROBES, "probe count of write markers");
+
+  return new ParsedNetlist(
+    circuit, analyses, models, title, text, parameters, captureSteps ? stepCards : [], control,
+  );
+}
+
+function countCard(card: Analysis, budget: ParseBudget): void {
+  if (analysisPlanStep(0, card) !== undefined) {
+    budget.analysisCards += 1;
+    requireAtMost(budget.analysisCards, MAX_ANALYSIS_CARDS, "analysis card count");
+  } else if (
+    card.kind === "print" || card.kind === "plot" || card.kind === "save" || card.kind === "probe" ||
+    card.kind === "measure" || card.kind === "four"
+  ) {
+    budget.outputCards += 1;
+    budget.outputProbes += card.kind === "measure" ? 1 : card.probes.length;
+    requireAtMost(budget.outputCards, MAX_OUTPUT_CARDS, "output card count");
+    requireAtMost(budget.outputProbes, MAX_OUTPUT_PROBES, "output probe count");
+  }
+}
+
+/** Probes named by `write` and `wrdata` lines: the words after the file name. */
+function writeProbes(control: ControlOutputs): number {
+  return control.writes.reduce((sum, line) => sum + line.split(" ").length - 2, 0);
 }
 
 function parameterControls(text: string): {
@@ -1140,6 +1191,8 @@ export function runAnalysisPlan(
   limits: NetlistLimits = {},
 ): AnalysisExecutionResult[] {
   const maxPoints = deckPointLimit(limits);
+  // A caller may hand in any plan, so it is held to the same cap.
+  requireAtMost(plan.length, MAX_ANALYSIS_CARDS, "analysis card count");
   if (parsed.stepCards.length > 0) {
     const combinations = stepValueCombinations(parsed.stepCards);
     const materialize = (stepValues: ReadonlyMap<string, number>) => (
@@ -1190,11 +1243,23 @@ function spendDeckBudget(
   const elements = parsed.circuit.elements().length;
   const points = plan.reduce((sum, step) => sum + analysisPoints(step.analysis, elements), 0);
   budget.points += temperatures * Math.max(1, points);
-  budget.values += temperatures * points * elements;
+  // Each write marker copies the result table; the other outputs add columns or
+  // another pass over it.
+  const perPoint = elements * (1 + parsed.control.writes.length) +
+    writeProbes(parsed.control) +
+    parsed.analyses.reduce((sum, card) => (
+      card.kind === "measure"
+        ? sum + 1
+        : card.kind === "print" || card.kind === "plot" || card.kind === "save" ||
+            card.kind === "probe" || card.kind === "four"
+          ? sum + card.probes.length
+          : sum
+    ), 0);
+  budget.values += temperatures * points * perPoint;
   budget.elements += temperatures * elements;
   requireAtMost(budget.points, maxPoints, "total analysis point count of the deck");
   requireAtMost(budget.elements, MAX_RUN_ELEMENTS, "total element count over all runs");
-  requireAtMost(budget.values, MAX_RESULT_VALUES, "analysis points times elements");
+  requireAtMost(budget.values, MAX_RESULT_VALUES, "analysis points times values kept per point");
 }
 
 function stepValueCombinations(stepCards: readonly StepCard[]): Map<string, number>[] {
@@ -1218,31 +1283,27 @@ export const CLI_ERROR_CODE = "SPICE_CLI_ERROR";
 export function runNetlistJson(text: string, limits: NetlistLimits = {}): string {
   const parsed = parseNetlist(text);
   const plan = buildAnalysisPlan(parsed);
-  // The engine reads the deck again, and also sees analysis lines inside
-  // .control blocks, which the parser (and so the budget) does not. Refuse a
-  // deck where the two disagree before anything is solved.
-  const enginePlan = resolveDeckAnalyses(
-    materializeParameterText(parsed.sourceText, parsed.parameters),
-  ).analyses;
-  if (
-    enginePlan.length > 0 &&
-    (enginePlan.length !== plan.length || enginePlan.some((item, index) => item.analysis !== plan[index]!.kind))
-  ) {
+  // With no analysis card the engine would run one of its own.
+  if (plan.length === 0) {
     throw new NetlistParseError("deck execution plan did not match the parser analysis plan");
   }
   const parserResults = runAnalysisPlan(parsed, plan, limits);
   const rawfiles: Record<string, unknown>[] = [];
   const wrdata: Record<string, unknown>[] = [];
-  const stepRuns = parsed.stepCards.length === 0
-    ? [{ stepValues: undefined, materialized: parsed }]
-    : stepValueCombinations(parsed.stepCards).map((stepValues) => {
-      return { stepValues, materialized: parseNetlistWithParameters(parsed.sourceText, stepValues, false) };
-    });
-  const analyses = stepRuns.flatMap(({ stepValues, materialized }) => materialized.analysisTemperaturesKelvin().flatMap((temperatureKelvin) => {
+  // One step run is materialised at a time.
+  const stepRuns: readonly (ReadonlyMap<string, number> | undefined)[] = parsed.stepCards.length === 0
+    ? [undefined]
+    : stepValueCombinations(parsed.stepCards);
+  const analyses = stepRuns.flatMap((stepValues) => {
+    const materialized = stepValues === undefined
+      ? parsed
+      : parseNetlistWithParameters(parsed.sourceText, stepValues, false);
+    const deck = engineDeck(materialized.analyses, materialized.control);
+    return materialized.analysisTemperaturesKelvin().flatMap((temperatureKelvin) => {
     const circuit = temperatureKelvin === undefined
       ? materialized.circuit
       : circuitAtTemperature(materialized.circuit, temperatureKelvin);
-    const execution = runDeck(circuit, materializeParameterText(materialized.sourceText, materialized.parameters));
+    const execution = runDeck(circuit, deck);
     if (execution.executions.length !== plan.length) {
       throw new NetlistParseError("deck execution plan did not match the parser analysis plan");
     }
@@ -1258,7 +1319,8 @@ export function runNetlistJson(text: string, limits: NetlistLimits = {}): string
         records: cliTableRecords(item.plan.analysis, item.table),
       };
     });
-  }));
+    });
+  });
   return `${JSON.stringify(canonicalJson({
     schemaVersion: CLI_RESULT_SCHEMA_VERSION,
     title: parsed.title ?? null,
@@ -1294,7 +1356,7 @@ function cliOutputArtifacts(outputs: readonly SelectedAnalysisOutput[]): readonl
     analysis: output.kind,
     temperatureKelvin: output.temperatureKelvin ?? null,
     ...(output.stepValues === undefined ? {} : { stepValues: Object.fromEntries(output.stepValues) }),
-    probes: output.probes.map(cliProbeText),
+    probes: output.probes.map(probeText),
     records: output.rows.map((row) => ({
       index: row.index,
       axisName: row.axisName ?? null,
@@ -1314,7 +1376,7 @@ function cliMeasureArtifacts(measures: readonly MeasureResult[]): readonly Recor
     analysis: measure.analysis,
     name: measure.name,
     operation: measure.operation,
-    probe: cliProbeText(measure.probe),
+    probe: probeText(measure.probe),
     value: measure.value,
     temperatureKelvin: measure.temperatureKelvin ?? null,
     ...(measure.stepValues === undefined ? {} : { stepValues: Object.fromEntries(measure.stepValues) }),
@@ -1361,15 +1423,6 @@ function cliWrdataArtifacts(
     options: artifact.options,
     content: artifact.datafile,
   }));
-}
-
-function cliProbeText(probe: OutputProbe): string {
-  if (probe.kind === "current") {
-    return `I(${probe.target})`;
-  }
-  return probe.negativeTarget === undefined
-    ? `V(${probe.target})`
-    : `V(${probe.target},${probe.negativeTarget})`;
 }
 
 function cliSelectedValue(value: SelectedOutputValue): number | { real: number; imag: number } {

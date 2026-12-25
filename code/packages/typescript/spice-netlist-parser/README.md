@@ -71,22 +71,28 @@ guard is spent. Exceeding one is a `NetlistParseError`.
 | Subcircuit instances / nesting depth | 100,000 / 100 | parse |
 | Text produced by expansion | 50,000,000 characters | parse |
 | Analysis points: step runs x temperatures x points of every analysis | 100,000 (caller may set up to 1,000,000) | run |
-| Analysis points x elements, over all runs | 5,000,000 | run |
+| Values kept over all runs: points x (elements x (1 + write markers) + written, printed and `.four` probes + `.measure` cards) | 5,000,000 | run |
+| Analysis cards | 100 | parse |
+| Output cards (`.print`, `.plot`, `.save`, `.probe`, `.measure`, `.four`) / their probes | 100 / 1,000 | parse |
+| `write` and `wrdata` lines / probes named on them / `set` options | 16 / 100 / 16 | parse |
 | Elements x temperatures, over all step runs | 10,000,000 | run |
 | Frequencies of a `dec` or `oct` sweep | 1e-300 to 1e300 Hz | parse |
 
 The element cap is far above the few thousand nodes the solver is meant for. The
 deck point limit comes from memory: on a two-element circuit, `run --json` peaks
-near 650 MB at 100,000 points and does not fit 3 GB at a million. `run --json`
-also refuses a deck whose `.control` block holds analysis lines the parser did
-not count. There is no time budget.
+near 650 MB at 100,000 points and does not fit 3 GB at a million. The card limit
+is there because each card is solved for every run and temperature.
+
+`run --json` never gives the engine the deck you wrote. It writes a new one from
+the cards, `write`, `wrdata` and `set` lines this parser read and counted, so a
+line inside `.control` or an unused `.subckt` cannot start an analysis. There is no time budget.
 
 `runNetlist(text, limits)`, `runNetlistJson(text, limits)` and
 `runAnalysisPlan(parsed, plan, limits)` take `{ totalAnalysisPoints }`, a whole
 number from 1 to 1,000,000; anything else is a `NetlistLimitError`. The command
 line passes it on as `run --json --max-points <count> <deck>`. Nothing is read
-from the environment. The other limits are fixed, so 5,000,000 points x
-elements still applies to a raised budget. A million points need several
+from the environment. The other limits are fixed, so the 5,000,000 values limit
+still applies to a raised budget. A million points need several
 gigabytes of memory, above all with `run --json`.
 
 ## Command line

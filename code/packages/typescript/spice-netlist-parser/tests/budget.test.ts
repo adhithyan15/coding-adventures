@@ -6,7 +6,9 @@
 import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   NetlistLimitError,
+  buildAnalysisPlan,
   parseNetlist,
+  runAnalysisPlan,
   runNetlist,
   runNetlistJson,
 } from "../src/index.js";
@@ -73,14 +75,15 @@ describe("CWE-770: limits apply to the whole deck", () => {
     expect(() => runNetlist(hostile)).toThrow(over);
   });
 
-  it("CWE-400: an analysis line hidden in .control is refused before it runs", () => {
+  it("CWE-400: an analysis line hidden in .control is not solved", () => {
     const hostile = deck(".op", ".control", ...lines(40, () => ".dc V1 0 999999 1"), ".endc");
-    expect(() => runNetlistJson(hostile)).toThrow("did not match the parser analysis plan");
+    const payload = JSON.parse(runNetlistJson(hostile)) as { analyses: { kind: string }[] };
+    expect(payload.analyses.map((analysis) => analysis.kind)).toEqual(["op"]);
   });
 
   it("CWE-770: points are limited harder on a large circuit", () => {
     const hostile = deck(...lines(1000, (i) => `R${i + 2} in 0 1k`), ".dc V1 0 10000 1");
-    expect(() => runNetlist(hostile)).toThrow("analysis points times elements exceeds");
+    expect(() => runNetlist(hostile)).toThrow("analysis points times values kept per point exceeds");
   });
 
   it("CWE-770: elements are limited over all runs and temperatures", () => {
@@ -175,5 +178,101 @@ describe("CWE-770: the total point budget is passed in by the caller", () => {
       }
       expect(thrown instanceof NetlistLimitError).toBe(true);
     }
+  });
+});
+
+describe("CWE-436: the engine runs only what the parser counted", () => {
+  // The engine used to read the user's text itself. It did not skip .control
+  // blocks or unused .subckt bodies, and stopped at the first .end it met.
+  const big = ".tran 1u 20m";
+  const small = ".tran 1m 2m";
+  const hidden: Record<string, string[]> = {
+    ".end in .subckt": [".subckt unused a", big, ".end", ".ends"],
+    ".end in .control": [".control", big, ".end", ".endc"],
+    "upper-case .END": [".control", big, ".END", ".endc"],
+    "leading whitespace": [".subckt unused a", `   ${big}`, "\t .End", ".ends"],
+    "upper-case .TRAN": [".control", ".TRAN 1u 20m", "  .end", ".endc"],
+  };
+
+  for (const [name, block] of Object.entries(hidden)) {
+    it(`CWE-436: ${name} cannot smuggle in an analysis`, () => {
+      const payload = JSON.parse(runNetlistJson(deck(...block, small), { totalAnalysisPoints: 10 })) as {
+        analyses: { records: unknown[] }[];
+      };
+      expect(payload.analyses).toHaveLength(1);
+      expect(payload.analyses[0]!.records.length <= 3).toBe(true);
+    });
+  }
+
+  it("CWE-436: output and option lines are rebuilt, not copied", () => {
+    const payload = JSON.parse(runNetlistJson(deck(
+      ".subckt unused a", ".save V(nowhere)", ".end", ".ends",
+      ".op", ".save V(in)",
+      ".control", "set filetype=ascii", "set nonsense", "write a.raw V(in)", ".endc",
+    ))) as { rawfiles: { marker: string; options: string[] }[] };
+    expect(payload.rawfiles.map((file) => [file.marker, file.options])).toEqual(
+      [["write a.raw V(in)", ["set filetype=ascii"]]],
+    );
+  });
+
+  it("CWE-436: every kind of analysis card survives being rebuilt", () => {
+    const payload = JSON.parse(runNetlistJson(deck(
+      ".op", ".dc V1 0 1 1", ".ac dec 1 1k 1k", ".tran 1m 2m", ".tf V(in) V1", ".sens V(in)",
+      ".noise V(in) V1 lin 2 1 10", ".noise V(in) V1 5 temp=350",
+      ".print dc V(in)", ".plot tran V(in)", ".probe V(in)", ".probe ac V(in)",
+    ))) as { analyses: { kind: string }[] };
+    expect(payload.analyses.map((analysis) => analysis.kind)).toEqual(
+      ["op", "dc", "ac", "tran", "tf", "sens", "noise", "noise"],
+    );
+  });
+});
+
+describe("CWE-770: outputs multiply results, so they are budgeted", () => {
+  const control = (count: number) =>
+    [".control", ...lines(count, (i) => `write f${i}.raw V(in)`), ".endc"];
+  const over = "analysis points times values kept per point exceeds";
+
+  it("CWE-770: write markers are limited in number and in probes", () => {
+    expect(() => parseNetlist(deck(".op", ...control(100)))).toThrow("write marker count exceeds");
+    const wide = [".control", `write f.raw ${"V(in) ".repeat(101)}`, ".endc"];
+    expect(() => parseNetlist(deck(".op", ...wide))).toThrow("probe count of write markers exceeds");
+    const options = [".control", ...lines(17, () => "set appendwrite"), ".endc"];
+    expect(() => parseNetlist(deck(".op", ...options))).toThrow("rawfile option count exceeds");
+  });
+
+  it("CWE-770: each write marker is charged for every point", () => {
+    const hostile = deck("R2 in 0 1k", "R3 in 0 1k", ".dc V1 0 90000 1", ...control(16));
+    expect(() => runNetlist(hostile)).toThrow(over);
+  });
+
+  for (const [name, card] of [
+    [".measure", (i: number) => `.measure dc m${i} MAX V(in)`],
+    [".print", () => `.print dc ${"V(in) ".repeat(3)}`],
+    [".four", () => `.four 1k ${"V(in) ".repeat(3)}`],
+  ] as const) {
+    it(`CWE-770: ${name} is charged for every point`, () => {
+      expect(() => runNetlist(deck(".dc V1 0 60000 1", ...lines(100, card)))).toThrow(over);
+    });
+  }
+
+  it("CWE-770: output cards and probes are limited", () => {
+    expect(() => parseNetlist(deck(...lines(101, () => ".save V(in)")))).toThrow("output card count exceeds");
+    expect(() => parseNetlist(deck(`.save ${"V(in) ".repeat(1001)}`))).toThrow("output probe count exceeds");
+  });
+});
+
+describe("CWE-407: analysis cards are limited before anything runs", () => {
+  it("CWE-407: refuses 2,000 repeated .op lines", () => {
+    const hostile = deck(...lines(2000, () => ".op"));
+    expect(() => runNetlist(hostile)).toThrow("analysis card count exceeds");
+    expect(() => runNetlistJson(hostile)).toThrow("analysis card count exceeds");
+  });
+
+  it("CWE-407: a plan handed in directly is held to the same cap", () => {
+    const parsed = parseNetlist(deck(".op"));
+    const step = buildAnalysisPlan(parsed)[0]!;
+    expect(() => runAnalysisPlan(parsed, lines(101, () => "").map(() => step))).toThrow(
+      "analysis card count exceeds",
+    );
   });
 });
