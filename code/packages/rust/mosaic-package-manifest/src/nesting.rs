@@ -33,9 +33,12 @@
 //! Measured with `toml` 0.8.23 on a 1 MiB thread in an unoptimised build, the
 //! worst case: it survives 48 nested inline tables (aborts at 49), 70 arrays,
 //! and 131 tables made mostly by dotted keys. Optimised builds survive
-//! several hundred. The deepest text accepted here is the 16 of the budget
-//! plus the array levels of one header, 20 in all: better than twice the
-//! headroom. A real manifest nests three deep.
+//! several hundred. The deepest text accepted here is 21 containers below
+//! the root: four array-of-tables headers (`[[a]]` to `[[a.b.c.d]]`) give 8
+//! levels for a charge of 3, then 13 more of the budget. A security review
+//! found the smallest stack that survives the deepest accepted shapes: 370 KiB
+//! unoptimised and 86 KiB optimised, so 2.7x headroom on a 1 MiB debug thread.
+//! A real manifest nests three deep.
 //!
 //! Only structure counts: brackets and dots inside a string or a comment are
 //! just characters. (`1.5` is charged one dot, which is harmless.)
