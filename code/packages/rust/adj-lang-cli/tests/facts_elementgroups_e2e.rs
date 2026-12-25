@@ -81,7 +81,7 @@ fn chemistry_element_group_family_recall_binds_family_with_citation() {
     // answers span three different pages.
     assert!(
         out.contains("en.wikipedia.org/wiki/Alkali_metal")
-            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+            && out.contains("\"annotations\":{\"trust\":\"secondary\"}"),
         "sodium's answer cites the alkali-metal page, at consensus trust: {out}"
     );
     assert!(
@@ -196,7 +196,7 @@ fn assert_element(tag: &str, element: &str, family: &str, span: &str, locator: &
     );
     assert!(
         out.contains(&format!(
-            "\"source\":\"{span}\",\"locator\":\"{locator}\",\"annotations\":{{\"trust\":\"consensus\"}}"
+            "\"source\":\"{span}\",\"locator\":\"{locator}\",\"annotations\":{{\"trust\":\"secondary\"}}"
         )),
         "{element} is warranted by the sentence that names it, on the page that states it: {out}"
     );
@@ -348,7 +348,7 @@ fn the_framing_envelope_never_reaches_an_answer_and_is_pinned() {
         .expect("read shipped element-groups.adj");
     assert!(
         envelope::table_envelope(&adj).contains(
-            "    source \"In chemistry, a group (also known as a family)[1] is a column of elements in the periodic table of the chemical elements.\"\n    locator \"https://en.wikipedia.org/wiki/Group_(periodic_table)\"\n    trust consensus"
+            "    source \"In chemistry, a group (also known as a family)[1] is a column of elements in the periodic table of the chemical elements.\"\n    locator \"https://en.wikipedia.org/wiki/Group_(periodic_table)\"\n    @trust(secondary)"
         ),
         "the envelope carries the page's definition of a group, verbatim"
     );

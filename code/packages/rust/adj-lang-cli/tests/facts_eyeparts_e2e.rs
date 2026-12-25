@@ -293,7 +293,7 @@ fn the_framing_envelope_never_reaches_an_answer_and_is_pinned() {
         .expect("read shipped eye-parts.adj");
     assert!(
         envelope::table_envelope(&adj).contains(
-            "    source \"All the different parts of your eyes work together to help you see.\"\n    locator \"https://www.nei.nih.gov/eye-health-information/healthy-vision/how-eyes-work\"\n    trust authoritative"
+            "    source \"All the different parts of your eyes work together to help you see.\"\n    locator \"https://www.nei.nih.gov/eye-health-information/healthy-vision/how-eyes-work\"\n    @trust(authoritative)"
         ),
         "the envelope carries the page's opening sentence, verbatim"
     );

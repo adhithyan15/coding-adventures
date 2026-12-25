@@ -72,7 +72,7 @@ fn anatomy_hand_bones_recall_binds_region_with_citation() {
     // proof, at the `consensus` trust tier for a teaching summary.
     assert!(
         out.contains("ncbi.nlm.nih.gov/books/NBK279362")
-            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+            && out.contains("\"annotations\":{\"trust\":\"secondary\"}"),
         "carries the source citation: {out}"
     );
     // The femur is a leg bone, not one of the three hand-bone groups — honest

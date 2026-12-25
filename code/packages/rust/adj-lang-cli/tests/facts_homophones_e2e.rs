@@ -51,7 +51,7 @@ fn homophone_recall_binds_the_sound_alike_directly() {
     );
     assert!(
         out.contains("en.wiktionary.org")
-            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+            && out.contains("\"annotations\":{\"trust\":\"secondary\"}"),
         "carries the Wiktionary citation: {out}"
     );
 }

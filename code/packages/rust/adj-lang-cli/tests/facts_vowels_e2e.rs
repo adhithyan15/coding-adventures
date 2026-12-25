@@ -59,7 +59,7 @@ fn language_vowels_recall_binds_membership_with_citation() {
     // The answer carries the Simple-Wikipedia citation as its proof, at consensus trust.
     assert!(
         out.contains("simple.wikipedia.org/wiki/Vowel")
-            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+            && out.contains("\"annotations\":{\"trust\":\"secondary\"}"),
         "carries the encyclopedia citation: {out}"
     );
     // `b` is a consonant with no shipped row — honest abstention, never invented.

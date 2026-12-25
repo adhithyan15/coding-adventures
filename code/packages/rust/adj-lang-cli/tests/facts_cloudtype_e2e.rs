@@ -143,11 +143,11 @@ fn the_table_shape_is_one_source_per_row_and_a_framing_envelope() {
     );
     assert!(!common::has_code_word(&body, "cites"), "no corroboration anywhere");
     assert!(
-        !body.lines().any(|l| l.starts_with("        locator ") || l.starts_with("        trust ")),
+        !body.lines().any(|l| l.starts_with("        locator ") || l.starts_with("        @trust(")),
         "no row restates the envelope's locator or trust (ADJ-TABLES section 4)"
     );
     assert!(
-        body.contains(&format!("\n    source \"{ENVELOPE}\"\n    locator \"{LOCATOR}\"\n    trust authoritative\n")),
+        body.contains(&format!("\n    source \"{ENVELOPE}\"\n    locator \"{LOCATOR}\"\n    @trust(authoritative)\n")),
         "the envelope is the framing sentence at the page"
     );
     let folded = ENVELOPE.to_lowercase();

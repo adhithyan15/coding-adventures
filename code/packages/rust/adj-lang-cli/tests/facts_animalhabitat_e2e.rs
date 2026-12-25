@@ -52,7 +52,7 @@ fn animal_habitat_recall_binds_the_biome_directly() {
     );
     assert!(
         out.contains("kids.nationalgeographic.com")
-            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+            && out.contains("\"annotations\":{\"trust\":\"secondary\"}"),
         "carries the National Geographic citation: {out}"
     );
 }

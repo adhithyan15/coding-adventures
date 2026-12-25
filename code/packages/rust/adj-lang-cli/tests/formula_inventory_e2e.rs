@@ -18,11 +18,11 @@ fn emits_parser_order_and_exact_byte_hashes() {
     let path = dir.join("library.adj");
     let source = concat!(
         "formulabook demo {\n",
-        "  formula total(a, b) = a + b source \"sum\" locator \"cas://sum\" trust authoritative\n",
+        "  formula total(a, b) = a + b source \"sum\" locator \"cas://sum\" @trust(authoritative)\n",
         "  formula scaled(x) {\n",
         "    let doubled = x * 2\n",
         "    doubled / 10\n",
-        "  } source \"scale\" locator \"cas://scale\" trust authoritative\n",
+        "  } source \"scale\" locator \"cas://scale\" @trust(authoritative)\n",
         "}\n",
     );
     fs::write(&path, source).unwrap();
@@ -80,7 +80,7 @@ fn guarded_formula_emits_v2_with_exact_precondition_bytes() {
         "formulabook guarded {\n",
         "  formula divide(a, b) = a / b\n",
         "    requires nonzero(b)\n",
-        "    source \"division domain\" trust authoritative\n",
+        "    source \"division domain\" @trust(authoritative)\n",
         "}\n",
     );
     fs::write(&path, source).unwrap();
@@ -138,7 +138,7 @@ fn preserves_unicode_crlf_bytes_and_does_not_resolve_imports() {
         "% pi: π\r\n",
         "import \"absent.adj\"\r\n",
         "formulabook local {\r\n",
-        "  formula decimal(x) = x + 0.1 source \"fixture\" locator \"cas://decimal\" trust authoritative\r\n",
+        "  formula decimal(x) = x + 0.1 source \"fixture\" locator \"cas://decimal\" @trust(authoritative)\r\n",
         "}\r\n",
     );
     fs::write(&path, source).unwrap();

@@ -73,7 +73,7 @@ fn chemistry_element_categories_recall_binds_property_with_citation() {
     // `consensus` trust tier for an open teaching resource.
     assert!(
         out.contains("chem.libretexts.org")
-            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+            && out.contains("\"annotations\":{\"trust\":\"secondary\"}"),
         "carries the source citation: {out}"
     );
     // #15318: the nonmetal row's sentences must name their own subject.

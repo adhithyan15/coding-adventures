@@ -51,7 +51,7 @@ fn plant_need_recall_binds_the_role_directly() {
     );
     assert!(
         out.contains("askdruniverse.wsu.edu")
-            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+            && out.contains("\"annotations\":{\"trust\":\"secondary\"}"),
         "carries the Ask Dr. Universe citation: {out}"
     );
 }

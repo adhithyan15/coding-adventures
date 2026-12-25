@@ -68,7 +68,7 @@ fn chemistry_acid_or_base_recall_binds_class_with_citation() {
     // (a secondary teaching reference, honestly tiered).
     assert!(
         out.contains("chem.libretexts.org")
-            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+            && out.contains("\"annotations\":{\"trust\":\"secondary\"}"),
         "carries the source citation at consensus trust: {out}"
     );
     // "vinegar" is not in the table — honest abstention, never a fabricated class.

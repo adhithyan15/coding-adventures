@@ -81,7 +81,7 @@ fn chemistry_gas_laws_recall_binds_pair_with_citation() {
     // `consensus` trust tier for an open teaching resource.
     assert!(
         out.contains("chem.libretexts.org")
-            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+            && out.contains("\"annotations\":{\"trust\":\"secondary\"}"),
         "carries the source citation: {out}"
     );
     // Newton's laws are mechanics, not one of the four simple gas laws — honest

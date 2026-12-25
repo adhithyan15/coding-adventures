@@ -52,7 +52,7 @@ const ROWS: [(&str, &str, &str); 3] = [
 
 /// The whole citation a row's answer carries, as one contiguous run.
 fn citation(sentence: &str) -> String {
-    format!("\"source\":\"{sentence}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"consensus\"}},\"corroborations\":[]")
+    format!("\"source\":\"{sentence}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"secondary\"}},\"corroborations\":[]")
 }
 
 fn shipped_table() -> String {
@@ -170,11 +170,11 @@ fn the_table_shape_matches_the_measured_rows() {
     assert!(!body.contains("\n        cites "), "no row corroboration");
     assert!(!body.contains("\n    cites "), "no table-level corroboration");
     assert!(
-        !body.contains("\n        locator ") && !body.contains("\n        trust "),
+        !body.contains("\n        locator ") && !body.contains("\n        @trust("),
         "no row restates a locator line or trust"
     );
     assert!(
-        body.contains(&format!("\n    source \"{ENVELOPE}\"\n    locator \"{LOCATOR}\"\n    trust consensus\n")),
+        body.contains(&format!("\n    source \"{ENVELOPE}\"\n    locator \"{LOCATOR}\"\n    @trust(secondary)\n")),
         "the envelope is the article's framing sentence"
     );
     assert!(!body.contains(&format!("\n    source \"{PLACE}\"\n    locator")), "not the place sentence as the envelope again");

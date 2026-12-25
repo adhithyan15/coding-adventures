@@ -150,7 +150,7 @@ fn the_table_shape_is_five_row_sources_one_framing_envelope() {
     assert_eq!(all_sources, 6, "five row sources and one envelope, at any indentation");
     assert!(body.contains(&format!("\n    source \"{ENVELOPE}\"\n")), "the envelope is the framing sentence");
     assert!(
-        !body.lines().any(|l| l.starts_with("        locator ") || l.starts_with("        trust ")),
+        !body.lines().any(|l| l.starts_with("        locator ") || l.starts_with("        @trust(")),
         "no row restates the envelope's locator or trust (ADJ-TABLES §4)"
     );
     assert!(!common::has_code_word(&body, "cites"), "no corroboration anywhere");

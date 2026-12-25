@@ -61,7 +61,7 @@ fn animal_baby_sex_recalls_both_horse_terms_with_citation() {
     );
     assert!(
         out.contains("en.wikipedia.org")
-            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+            && out.contains("\"annotations\":{\"trust\":\"secondary\"}"),
         "carries the Wikipedia citation: {out}"
     );
 }

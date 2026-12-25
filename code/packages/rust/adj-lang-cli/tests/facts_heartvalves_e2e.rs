@@ -236,7 +236,7 @@ fn the_table_ships_two_reasoned_rows_and_two_read_rows() {
     );
     assert_eq!(
         body.lines()
-            .filter(|l| l.trim() == "trust inferred")
+            .filter(|l| l.trim() == "@trust(inferred)")
             .count(),
         2,
         "exactly two rows are reasoned"
@@ -281,7 +281,7 @@ fn the_table_ships_two_reasoned_rows_and_two_read_rows() {
             + start;
         let block = &body[start..block_end];
         assert_eq!(
-            block.contains("trust inferred"),
+            block.contains("@trust(inferred)"),
             tier == "inferred",
             "{valve} is {tier}: {block}"
         );

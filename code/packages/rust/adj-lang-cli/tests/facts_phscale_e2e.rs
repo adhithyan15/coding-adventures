@@ -59,7 +59,7 @@ fn chemistry_substance_ph_recall_binds_ph_with_citation() {
     // (a secondary teaching reference, honestly tiered).
     assert!(
         out.contains("chem.libretexts.org")
-            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+            && out.contains("\"annotations\":{\"trust\":\"secondary\"}"),
         "carries the source citation at consensus trust: {out}"
     );
     // "dish_soap" is not in the table — honest abstention, never a fabricated pH.

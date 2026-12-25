@@ -62,7 +62,7 @@ fn row_citation(rule: &str) -> String {
     let (_, _, kind, spans) = row(rule);
     if kind == "source" {
         format!(
-            "\"source\":\"{}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"consensus\"}},\"corroborations\":[]",
+            "\"source\":\"{}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"secondary\"}},\"corroborations\":[]",
             json(spans[0])
         )
     } else {
@@ -71,7 +71,7 @@ fn row_citation(rule: &str) -> String {
             .map(|s| format!("{{\"source\":\"{}\",\"locator\":\"{LOCATOR}\"}}", json(s)))
             .collect();
         format!(
-            "\"source\":\"{}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"consensus\"}},\"corroborations\":[{}]",
+            "\"source\":\"{}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"secondary\"}},\"corroborations\":[{}]",
             json(ENVELOPE),
             corr.join(",")
         )
@@ -228,11 +228,11 @@ fn the_table_shape_matches_the_measured_rows() {
     );
     assert!(!body.lines().any(|l| l.starts_with("    cites ")), "no table-level corroboration");
     assert!(
-        !body.lines().any(|l| l.starts_with("        locator ") || l.starts_with("        trust ")),
+        !body.lines().any(|l| l.starts_with("        locator ") || l.starts_with("        @trust(")),
         "no row restates a locator line or trust"
     );
     assert!(
-        body.contains(&format!("\n    source \"{ENVELOPE}\"\n    locator \"{LOCATOR}\"\n    trust consensus\n")),
+        body.contains(&format!("\n    source \"{ENVELOPE}\"\n    locator \"{LOCATOR}\"\n    @trust(secondary)\n")),
         "the envelope is the framing sentence at the article"
     );
     assert!(!body.contains(&format!("\n    source \"{OLD_ENVELOPE}\"\n    locator")), "not rule 1's sentence as the envelope again");

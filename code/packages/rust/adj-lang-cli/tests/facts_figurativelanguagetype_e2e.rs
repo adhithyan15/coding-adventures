@@ -102,7 +102,7 @@ fn types() -> Vec<(&'static str, &'static str, &'static str)> {
 /// closing on both the corroborations `]` and the citations `]` (#14735).
 fn only_citation(span: &str) -> String {
     format!(
-        "\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"consensus\"}},\"corroborations\":[]}}]"
+        "\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"secondary\"}},\"corroborations\":[]}}]"
     )
 }
 
@@ -162,12 +162,12 @@ fn the_table_shape_matches_the_measured_rows() {
     // corroboration above the table would warrant these rows just the same.
     assert!(!common::has_code_word(&whole_adj, "cites"), "no corroboration at any indent");
     assert!(
-        !body.contains("\n        locator ") && !body.contains("\n        trust "),
+        !body.contains("\n        locator ") && !body.contains("\n        @trust("),
         "no row restates a locator line or trust"
     );
     assert!(
         body.contains(&format!(
-            "\n    source \"{ENVELOPE}\"\n    locator \"{LOCATOR}\"\n    trust consensus\n"
+            "\n    source \"{ENVELOPE}\"\n    locator \"{LOCATOR}\"\n    @trust(secondary)\n"
         )),
         "the envelope is the article's framing sentence, at the consensus tier"
     );
@@ -283,7 +283,7 @@ fn figurative_language_type_abstains_honestly_on_an_untabled_type() {
 // metaphor sentence. What it was written to protect is unchanged: the page
 // renders U+2019, an ASCII-apostrophe variant occurs zero times there, and a
 // citation a caller cannot find on its own locator grounds nothing.
-const FIGURATIVE_LANGUAGE_TYPE_PIN: &str = r#""bindings":{"D":"describes_something_in_a_way_thats_not_literally_true_to_make_a_comparison"},"citations":[{"source":"A metaphor describes an object or action in a way that isn’t literally true but helps explain an idea or make a comparison.","locator":"https://www.grammarly.com/blog/writing-tips/figurative-language/","annotations":{"trust":"consensus"}"#;
+const FIGURATIVE_LANGUAGE_TYPE_PIN: &str = r#""bindings":{"D":"describes_something_in_a_way_thats_not_literally_true_to_make_a_comparison"},"citations":[{"source":"A metaphor describes an object or action in a way that isn’t literally true but helps explain an idea or make a comparison.","locator":"https://www.grammarly.com/blog/writing-tips/figurative-language/","annotations":{"trust":"secondary"}"#;
 
 #[test]
 fn figurative_language_type_citation_matches_its_page_glyph_for_glyph() {

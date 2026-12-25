@@ -65,7 +65,7 @@ fn scientific_model_type_recall_binds_the_description_directly() {
     );
     assert!(
         out.contains("k12.libretexts.org")
-            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+            && out.contains("\"annotations\":{\"trust\":\"secondary\"}"),
         "carries the CK-12/LibreTexts citation at consensus trust: {out}"
     );
 }

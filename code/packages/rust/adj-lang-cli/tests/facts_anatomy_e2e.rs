@@ -253,7 +253,7 @@ fn the_three_hand_bone_rows_carry_the_consensus_tier_their_source_earns() {
         ("bcmeta", "metacarpals", "5"),
         ("bcphal", "phalanges", "14"),
     ] {
-        assert_count(tag, group, n, HAND_SPAN, HAND, "consensus");
+        assert_count(tag, group, n, HAND_SPAN, HAND, "secondary");
     }
     // And NOT the envelope's tier. Asserted per row, in output where no other
     // row's citation is present, so an `authoritative` elsewhere cannot mask it.
@@ -341,7 +341,7 @@ fn the_framing_envelope_never_reaches_an_answer_and_is_pinned() {
         .expect("read shipped body-counts.adj");
     assert!(
         envelope::table_envelope(&adj).contains(
-            "    source \"The human body is a single structure but it is made up of billions of smaller structures of four major kinds:\"\n    locator \"https://training.seer.cancer.gov/anatomy/body/\"\n    trust authoritative"
+            "    source \"The human body is a single structure but it is made up of billions of smaller structures of four major kinds:\"\n    locator \"https://training.seer.cancer.gov/anatomy/body/\"\n    @trust(authoritative)"
         ),
         "the envelope carries the module's framing sentence, verbatim"
     );
@@ -389,7 +389,7 @@ const NO_ENVELOPE_SOURCE: &str = r#"table probe_count {
     }
 
     locator "https://example.gov/frame"
-    trust authoritative
+    @trust(authoritative)
 }
 
 ? probe_count(alpha, $N)
@@ -405,7 +405,7 @@ const WITH_ENVELOPE_SOURCE: &str = r#"table probe_count {
 
     source "Framing sentence."
     locator "https://example.gov/frame"
-    trust authoritative
+    @trust(authoritative)
 }
 
 ? probe_count(alpha, $N)
@@ -464,18 +464,17 @@ fn parse_rows(adj: &str) -> Vec<(String, Vec<String>, Vec<String>, Vec<String>)>
     }
     fn bare_after(hay: &str, key: &str) -> Vec<String> {
         // `%` COMMENT LINES ARE SKIPPED. Scanning the whole body picks the
-        // keyword out of prose: one block here discusses `trust inferred` in
+        // keyword out of prose: one block here discusses `@trust(inferred)` in
         // a comment and is missed only because a backtick makes the token
         // `` `trust ``. Deleting those backticks would start failing this
         // test on an unchanged fact.
         hay.lines()
             .filter(|l| !l.trim_start().starts_with('%'))
             .flat_map(|l| {
+                // `@trust(x)`: one token, the value between the parentheses.
                 l.split_whitespace()
-                    .collect::<Vec<_>>()
-                    .windows(2)
-                    .filter(|w| w[0] == key)
-                    .map(|w| w[1].trim_end_matches('}').trim().to_string())
+                    .filter_map(|w| w.strip_prefix(key)?.split_once(')'))
+                    .map(|(value, _)| value.to_string())
                     .collect::<Vec<_>>()
             })
             .collect()
@@ -604,7 +603,7 @@ fn parse_rows(adj: &str) -> Vec<(String, Vec<String>, Vec<String>, Vec<String>)>
             key,
             quoted_after(&body, "source"),
             locs,
-            bare_after(&body, "trust"),
+            bare_after(&body, "@trust("),
         ));
     }
     rows

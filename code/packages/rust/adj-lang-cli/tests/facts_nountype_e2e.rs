@@ -60,7 +60,7 @@ const ROWS: [(&str, &str, &str); 6] = [
 
 /// The whole citation a row's answer carries, as one contiguous run.
 fn citation(sentence: &str) -> String {
-    format!("\"source\":\"{sentence}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"consensus\"}},\"corroborations\":[]")
+    format!("\"source\":\"{sentence}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"secondary\"}},\"corroborations\":[]")
 }
 
 fn shipped_table() -> String {
@@ -251,11 +251,11 @@ fn the_table_shape_matches_the_measured_rows() {
     // corroboration above the table would warrant these rows just the same.
     assert!(!common::has_code_word(&whole_adj, "cites"), "no corroboration at row or table level");
     assert!(
-        !body.contains("\n        locator ") && !body.contains("\n        trust "),
+        !body.contains("\n        locator ") && !body.contains("\n        @trust("),
         "no row restates a locator line or trust"
     );
     assert!(
-        body.contains(&format!("\n    source \"{ENVELOPE}\"\n    locator \"{LOCATOR}\"\n    trust consensus\n")),
+        body.contains(&format!("\n    source \"{ENVELOPE}\"\n    locator \"{LOCATOR}\"\n    @trust(secondary)\n")),
         "the envelope is the article's framing sentence"
     );
     assert!(!body.contains(&format!("\n    source \"{COMMON}\"\n    locator")), "not the common-noun sentence as the envelope again");

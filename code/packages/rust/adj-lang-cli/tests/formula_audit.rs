@@ -122,7 +122,7 @@ fn formula_audit_v2_records_failed_guard_and_withheld_body() {
         "formulabook guarded {\n\
              formula quotient(a, b) = a / b\n\
                requires nonzero(b)\n\
-               source \"division domain\" trust authoritative\n\
+               source \"division domain\" @trust(authoritative)\n\
          }\n\
          observe numerator(8)\n\
          observe denominator(0)\n\
@@ -183,9 +183,9 @@ fn formula_audit_v2_stops_source_replay_at_outer_guard_failure() {
         &program,
         "formulabook guarded {\n\
              formula inner(y) = y requires nonzero(y)\n\
-               source \"inner domain\" trust authoritative\n\
+               source \"inner domain\" @trust(authoritative)\n\
              formula outer(x) = inner(x + 1) requires nonzero(x)\n\
-               source \"outer domain\" trust authoritative\n\
+               source \"outer domain\" @trust(authoritative)\n\
          }\n\
          observe value(0)\n\
          ? outer(value)\n",
@@ -236,7 +236,7 @@ fn formula_audit_v2_preserves_builtin_precedence() {
         &program,
         "formulabook guarded {\n\
              formula outer(x) = round_to(x, 0) requires nonzero(x)\n\
-               source \"outer domain\" trust authoritative\n\
+               source \"outer domain\" @trust(authoritative)\n\
          }\n\
          observe value(2.4)\n\
          ? outer(value)\n",
@@ -280,9 +280,9 @@ fn formula_audit_rejects_a_formulabook_that_shadows_a_builtin() {
         &program,
         "formulabook guarded {\n\
              formula round_to(a, b) = a + b requires nonzero(a)\n\
-               source \"shadowed export\" trust authoritative\n\
+               source \"shadowed export\" @trust(authoritative)\n\
              formula outer(x) = round_to(x, 0) requires nonzero(x)\n\
-               source \"outer domain\" trust authoritative\n\
+               source \"outer domain\" @trust(authoritative)\n\
          }\n\
          observe value(2.4)\n\
          ? outer(value)\n",
@@ -330,14 +330,14 @@ fn formula_audit_v2_records_passing_guard_and_evaluated_body_canonically() {
                    requires nonzero(b)\n\
                    quote \"Division uses a nonzero denominator.\" at 0 snapshot \"{formula_snapshot}\"\n\
                    source \"Division uses a nonzero denominator.\"\n\
-                   locator \"https://example.test/division\" trust authoritative\n\
+                   locator \"https://example.test/division\" @trust(authoritative)\n\
              }}\n\
              observe numerator(8)\n\
                quote \"numerator is 8.\" at 0 snapshot \"{input_snapshot}\"\n\
-               source \"input fixture\" locator \"https://example.test/input\" trust authoritative\n\
+               source \"input fixture\" locator \"https://example.test/input\" @trust(authoritative)\n\
              observe denominator(2)\n\
                quote \"denominator is 2.\" at 16 snapshot \"{input_snapshot}\"\n\
-               source \"input fixture\" locator \"https://example.test/input\" trust authoritative\n\
+               source \"input fixture\" locator \"https://example.test/input\" @trust(authoritative)\n\
              ? quotient(numerator, denominator)\n"
         ),
     )
@@ -415,7 +415,7 @@ fn formula_audit_v2_keeps_earlier_pass_before_later_failure() {
         "formulabook guarded {\n\
              formula first(a, b) = a\n\
                requires nonzero(a), nonzero(b)\n\
-               source \"two-input domain\" trust authoritative\n\
+               source \"two-input domain\" @trust(authoritative)\n\
          }\n\
          observe left(2)\n\
          observe right(0)\n\
@@ -459,9 +459,9 @@ fn formula_audit_v2_keeps_outer_guard_before_nested_failure() {
         &program,
         "formulabook guarded {\n\
              formula inner(a, b) = a / b requires nonzero(b)\n\
-               source \"inner domain\" trust authoritative\n\
+               source \"inner domain\" @trust(authoritative)\n\
              formula outer(a, b) = inner(a, b) requires nonzero(a)\n\
-               source \"outer domain\" trust authoritative\n\
+               source \"outer domain\" @trust(authoritative)\n\
          }\n\
          observe numerator(8)\n\
          observe denominator(0)\n\
@@ -505,7 +505,7 @@ fn formula_audit_v2_compares_exact_underflow_without_using_zero_f64() {
         "formulabook guarded {\n\
              formula identity(x) = x\n\
                requires nonzero(x)\n\
-               source \"identity domain\" trust authoritative\n\
+               source \"identity domain\" @trust(authoritative)\n\
          }\n\
          observe tiny(1e-400)\n\
          ? identity(tiny)\n",
@@ -544,7 +544,7 @@ fn formula_audit_v2_fails_closed_on_unresolved_guard() {
         &program,
         "formulabook guarded {\n\
              formula identity(x) = x requires nonzero(x)\n\
-               source \"identity domain\" trust authoritative\n\
+               source \"identity domain\" @trust(authoritative)\n\
          }\n\
          ? identity(missing)\n",
     )
@@ -573,7 +573,7 @@ fn formula_audit_v2_witnesses_a_derived_guard_operand() {
         &program,
         "formulabook guarded {\n\
              formula identity(x) = x requires nonzero(x)\n\
-               source \"identity domain\" trust authoritative\n\
+               source \"identity domain\" @trust(authoritative)\n\
          }\n\
          observe left(1)\n\
          observe right(1)\n\
@@ -627,7 +627,7 @@ fn formula_audit_v2_keeps_historical_computation_ids_through_rebinding() {
     let program = directory.join("derived_rebinding.adj");
     let source = "formulabook guarded {\n\
              formula identity(x) = x requires nonzero(x)\n\
-               source \"identity domain\" trust authoritative\n\
+               source \"identity domain\" @trust(authoritative)\n\
          }\n\
          observe left(1)\n\
          observe right(2)\n\
@@ -693,9 +693,9 @@ fn formula_audit_v2_skips_withheld_binding_when_assigning_source_identity() {
     let program = directory.join("withheld_binding_origin.adj");
     let source = "formulabook guarded {\n\
              formula quotient(a, b) = a / b requires nonzero(b)\n\
-               source \"division domain\" trust authoritative\n\
+               source \"division domain\" @trust(authoritative)\n\
              formula identity(x) = x requires nonzero(x)\n\
-               source \"identity domain\" trust authoritative\n\
+               source \"identity domain\" @trust(authoritative)\n\
          }\n\
          observe left(1)\n\
          observe right(2)\n\
@@ -743,7 +743,7 @@ fn formula_audit_v2_binds_same_name_computations_across_files() {
     let root_source = "import \"dependency.adj\"\n\
          formulabook guarded {\n\
              formula identity(x) = x requires nonzero(x)\n\
-               source \"identity domain\" trust authoritative\n\
+               source \"identity domain\" @trust(authoritative)\n\
          }\n\
          let answer = total + left\n\
          let total = left + 3\n\
@@ -791,9 +791,9 @@ fn formula_audit_v2_separates_derived_and_guard_formula_sources() {
         &program,
         "formulabook guarded {\n\
              formula add(a, b) = a + b\n\
-               source \"addition definition\" trust authoritative\n\
+               source \"addition definition\" @trust(authoritative)\n\
              formula identity(x) = x requires nonzero(x)\n\
-               source \"identity domain\" trust authoritative\n\
+               source \"identity domain\" @trust(authoritative)\n\
          }\n\
          observe left(1)\n\
          observe right(2)\n\
@@ -854,7 +854,7 @@ fn formula_audit_v2_witnesses_a_failed_derived_guard_before_withholding() {
         &program,
         "formulabook guarded {\n\
              formula identity(x) = x requires nonzero(x)\n\
-               source \"identity domain\" trust authoritative\n\
+               source \"identity domain\" @trust(authoritative)\n\
          }\n\
          observe left(1)\n\
          observe right(1)\n\
@@ -937,13 +937,13 @@ fn formula_audit_consumes_a_quoted_fact_from_an_imported_source() {
                quote \"imported value is 3.\" at 0 snapshot \"{fact_snapshot}\"\n\
                source \"imported value fixture\"\n\
                locator \"https://example.test/imported-value\"\n\
-               trust authoritative\n\
+               @trust(authoritative)\n\
              formulabook imported_math {{\n\
                formula double(value) = value * 2\n\
                  quote \"Double a value by multiplying it by 2.\" at 0 snapshot \"{formula_snapshot}\"\n\
                  source \"Double a value by multiplying it by 2.\"\n\
                  locator \"https://example.test/double\"\n\
-                 trust authoritative\n\
+                 @trust(authoritative)\n\
              }}\n"
         ),
     )
@@ -998,7 +998,7 @@ fn formula_audit_accepts_a_zero_input_constant_formula() {
                    quote \"The answer is 42.\" at 0 snapshot \"{snapshot}\"\n\
                    source \"The answer is 42.\"\n\
                    locator \"https://example.test/constant\"\n\
-                   trust authoritative\n\
+                   @trust(authoritative)\n\
              }}\n\
              ? answer(0)\n"
         ),
@@ -1056,9 +1056,9 @@ fn formula_audit_requires_v2_for_a_guard_declared_in_the_closure() {
         "formulabook nested {\n\
              formula inner(a, b) = a / b\n\
                requires nonzero(b)\n\
-               source \"division domain\" trust authoritative\n\
+               source \"division domain\" @trust(authoritative)\n\
              formula outer(x, y) = inner(x, y)\n\
-               source \"outer domain\" trust authoritative\n\
+               source \"outer domain\" @trust(authoritative)\n\
          }\n\
          observe numerator(8)\n\
          observe denominator(2)\n\
@@ -1104,9 +1104,9 @@ fn formula_audit_stays_v1_when_no_guard_is_declared() {
         &program,
         "formulabook plain {\n\
              formula inner(a, b) = a / b\n\
-               source \"division definition\" trust authoritative\n\
+               source \"division definition\" @trust(authoritative)\n\
              formula outer(x, y) = inner(x, y)\n\
-               source \"outer domain\" trust authoritative\n\
+               source \"outer domain\" @trust(authoritative)\n\
          }\n\
          observe numerator(8)\n\
          observe denominator(2)\n\

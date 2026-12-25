@@ -130,7 +130,7 @@ fn methods() -> Vec<(&'static str, &'static str, &'static str)> {
 /// closing on both the corroborations `]` and the citations `]` (#14735).
 fn only_citation(span: &str) -> String {
     format!(
-        "\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"consensus\"}},\"corroborations\":[]}}]"
+        "\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"secondary\"}},\"corroborations\":[]}}]"
     )
 }
 
@@ -205,12 +205,12 @@ fn the_table_shape_matches_the_measured_rows() {
     assert_eq!(body.matches("\n        source \"").count(), 4, "four row sources");
     assert!(!body.contains("\n    cites "), "no table-level corroboration");
     assert!(
-        !body.contains("\n        locator ") && !body.contains("\n        trust "),
+        !body.contains("\n        locator ") && !body.contains("\n        @trust("),
         "no row restates a locator line or trust"
     );
     assert!(
         body.contains(&format!(
-            "\n    source \"{ENVELOPE}\"\n    locator \"{LOCATOR}\"\n    trust consensus\n"
+            "\n    source \"{ENVELOPE}\"\n    locator \"{LOCATOR}\"\n    @trust(secondary)\n"
         )),
         "the envelope is the page's Summary bullet, at the consensus tier"
     );

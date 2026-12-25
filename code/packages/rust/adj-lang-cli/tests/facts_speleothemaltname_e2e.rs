@@ -363,7 +363,7 @@ fn the_framing_envelope_never_reaches_an_answer_and_is_pinned() {
     .expect("read shipped speleothem-alt-name.adj");
     assert!(
         envelope::table_envelope(&adj).contains(
-            "    source \"Cave Minerals of the World (Hill, 1997) refers to 38 different types of speleothems and numerous subtypes and varieties.\"\n    locator \"https://www.nps.gov/subjects/caves/speleothems.htm\"\n    trust authoritative"
+            "    source \"Cave Minerals of the World (Hill, 1997) refers to 38 different types of speleothems and numerous subtypes and varieties.\"\n    locator \"https://www.nps.gov/subjects/caves/speleothems.htm\"\n    @trust(authoritative)"
         ),
         "the envelope carries the page's framing sentence, verbatim"
     );

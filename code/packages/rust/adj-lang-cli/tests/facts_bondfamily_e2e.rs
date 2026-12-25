@@ -71,7 +71,7 @@ fn chemistry_bond_family_recall_binds_family_with_citation() {
     // trust (a secondary teaching reference, honestly tiered).
     assert!(
         out.contains("chem.libretexts.org")
-            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+            && out.contains("\"annotations\":{\"trust\":\"secondary\"}"),
         "carries the source citation at consensus trust: {out}"
     );
     // Hydrogen bonding is NOT classified into either family by this source --

@@ -286,7 +286,7 @@ fn the_table_shape_matches_the_measured_rows() {
     );
     assert_eq!(
         body.lines()
-            .filter(|l| l.trim_start().starts_with("trust "))
+            .filter(|l| l.trim_start().starts_with("@trust("))
             .count(),
         1,
         "exactly one trust, the envelope's: {body}"

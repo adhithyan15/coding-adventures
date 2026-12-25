@@ -52,7 +52,7 @@ fn author_purpose_recall_binds_the_description_directly() {
     );
     assert!(
         out.contains("literacyideas.com")
-            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+            && out.contains("\"annotations\":{\"trust\":\"secondary\"}"),
         "carries the LiteracyIdeas citation: {out}"
     );
 }

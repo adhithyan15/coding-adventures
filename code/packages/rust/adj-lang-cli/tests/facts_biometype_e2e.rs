@@ -51,7 +51,7 @@ fn biome_type_recall_binds_the_description_directly() {
     );
     assert!(
         out.contains("nationalgeographic.org")
-            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+            && out.contains("\"annotations\":{\"trust\":\"secondary\"}"),
         "carries the National Geographic Education citation: {out}"
     );
 }

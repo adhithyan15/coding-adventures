@@ -175,12 +175,12 @@ fn the_table_shape_matches_the_measured_rows() {
     assert_eq!(body.matches("\n        cites \"").count(), 3, "three row corroborations");
     assert!(!body.contains("\n    cites "), "no table-level corroboration");
     assert!(
-        !body.contains("\n        locator ") && !body.contains("\n        trust "),
+        !body.contains("\n        locator ") && !body.contains("\n        @trust("),
         "no row restates a locator line or trust"
     );
     assert!(
         body.contains(&format!(
-            "\n    source \"{ENVELOPE}\"\n    locator \"{LOCATOR}\"\n    trust authoritative\n"
+            "\n    source \"{ENVELOPE}\"\n    locator \"{LOCATOR}\"\n    @trust(authoritative)\n"
         )),
         "the envelope is the page's framing sentence, in the page's own characters"
     );

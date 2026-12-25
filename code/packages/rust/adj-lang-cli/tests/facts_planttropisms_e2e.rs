@@ -72,7 +72,7 @@ fn biology_plant_tropisms_recall_binds_stimulus_with_citation() {
     // `consensus` trust tier for a teaching-quality encyclopedia summary.
     assert!(
         out.contains("en.wikipedia.org/wiki/Tropism")
-            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+            && out.contains("\"annotations\":{\"trust\":\"secondary\"}"),
         "carries the source citation: {out}"
     );
     // `sound` is not one of these tropisms — honest abstention, never a
@@ -146,7 +146,7 @@ fn assert_tropism(tag: &str, tropism: &str, stimulus: &str, span: &str) -> Strin
     );
     assert!(
         out.contains(&format!(
-            "\"source\":\"{span}\",\"locator\":\"{TROPISM_LOCATOR}\",\"annotations\":{{\"trust\":\"consensus\"}}"
+            "\"source\":\"{span}\",\"locator\":\"{TROPISM_LOCATOR}\",\"annotations\":{{\"trust\":\"secondary\"}}"
         )),
         "{tropism} carries its own definition line: {out}"
     );
@@ -290,7 +290,7 @@ fn the_framing_envelope_never_reaches_an_answer() {
     .expect("read shipped plant-tropisms.adj");
     assert!(
         envelope::table_envelope(&adj).contains(
-            "    source \"In biology, a tropism is a phenomenon indicating the growth or turning movement of an organism, usually a plant, in response to an environmental stimulus.\"\n    locator \"https://en.wikipedia.org/wiki/Tropism\"\n    trust consensus"
+            "    source \"In biology, a tropism is a phenomenon indicating the growth or turning movement of an organism, usually a plant, in response to an environmental stimulus.\"\n    locator \"https://en.wikipedia.org/wiki/Tropism\"\n    @trust(secondary)"
         ),
         "the envelope carries the page's definition of a tropism, verbatim"
     );

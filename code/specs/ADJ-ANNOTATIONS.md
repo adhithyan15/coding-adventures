@@ -343,8 +343,21 @@ value.
 Stages 1 and 2 are implemented (one change, so the output format breaks once):
 `@key(value)` parses, `Provenance` carries `annotations` and no tier, `trust X`
 is sugar, and the default, closed set, ordering and weakest-link line are gone.
-The 63 clauses that had relied on the default tier now write it out. No other
-`.adj` file has been rewritten (stages 4 and 5 are still to do).
+The 63 clauses that had relied on the default tier now write it out.
+
+Stage 4 is done by `scripts/codemod_adj_trust.py`, with three deliberate gaps.
+Stage 5 (removing the sugar) must close them first.
+
+- `trust consensus` stays in `adj49`, `adj50/rulebook-extended.adj`, both `adj51`
+  experiments and `mycin-prototype`. Those files use the word for "several
+  authorities agree", or rank it as the top tier, so a person has to choose
+  `secondary` or `multi_society`.
+- Frozen records keep the old spelling, because other records pin their bytes:
+  `medical-shorthand/evidence/`, `adj48/rulebook.adj` and
+  `adj50/rulebook-as-shipped.adj`. Stage 5 has to say how they stay readable.
+- The `adj-stdlib-provenance` store and `adj-stdlib-coverage/manifest.json` still
+  pin the old bytes of the rewritten formula libraries. Rebuilding them needs
+  Linux.
 
 Where the implementation differs from, or settles, the text above:
 

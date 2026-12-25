@@ -270,7 +270,7 @@ fn the_framing_envelope_never_reaches_an_answer_and_is_pinned() {
     .expect("read shipped brain-parts.adj");
     assert!(
         envelope::table_envelope(&adj).contains(
-            "    source \"The 3 main parts of the human brain are the cerebrum, cerebellum, and brainstem.\"\n    locator \"https://www.ncbi.nlm.nih.gov/books/NBK551718/\"\n    trust authoritative"
+            "    source \"The 3 main parts of the human brain are the cerebrum, cerebellum, and brainstem.\"\n    locator \"https://www.ncbi.nlm.nih.gov/books/NBK551718/\"\n    @trust(authoritative)"
         ),
         "the envelope carries the framing sentence, verbatim"
     );

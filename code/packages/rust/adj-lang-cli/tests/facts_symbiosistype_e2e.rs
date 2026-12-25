@@ -99,7 +99,7 @@ fn symbiosis_type_abstains_honestly_on_an_untabled_term() {
     );
 }
 
-const SYMBIOSIS_TYPE_PIN: &str = r#""bindings":{"D":"both_parties_benefit"},"citations":[{"source":"Finally, where both parties benefit, the relationship is described as mutualistic.","locator":"https://en.wikipedia.org/wiki/Symbiosis","annotations":{"trust":"consensus"}"#;
+const SYMBIOSIS_TYPE_PIN: &str = r#""bindings":{"D":"both_parties_benefit"},"citations":[{"source":"Finally, where both parties benefit, the relationship is described as mutualistic.","locator":"https://en.wikipedia.org/wiki/Symbiosis","annotations":{"trust":"secondary"}"#;
 
 #[test]
 fn symbiosis_type_citation_is_the_pages_whole_sentence() {
@@ -140,7 +140,7 @@ const ROWS: [(&str, &str, &str); 3] = [
 
 /// The whole citations array of a one-citation answer, as one contiguous run.
 fn only_citation(sentence: &str) -> String {
-    format!("\"citations\":[{{\"source\":\"{sentence}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"consensus\"}},\"corroborations\":[]}}]")
+    format!("\"citations\":[{{\"source\":\"{sentence}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"secondary\"}},\"corroborations\":[]}}]")
 }
 
 fn shipped_table() -> String {
@@ -191,11 +191,11 @@ fn the_table_shape_matches_the_measured_rows() {
     // corroboration above the table would warrant these rows just the same.
     assert!(!common::has_code_word(&whole_adj, "cites"), "no corroboration at row or table level");
     assert!(
-        !body.contains("\n        locator ") && !body.contains("\n        trust "),
+        !body.contains("\n        locator ") && !body.contains("\n        @trust("),
         "no row restates a locator line or trust"
     );
     assert!(
-        body.contains(&format!("\n    source \"{ENVELOPE}\"\n    locator \"{LOCATOR}\"\n    trust consensus\n")),
+        body.contains(&format!("\n    source \"{ENVELOPE}\"\n    locator \"{LOCATOR}\"\n    @trust(secondary)\n")),
         "the envelope is the page's framing sentence"
     );
     assert!(!body.contains(&format!("\n    source \"{MUTUALISM}\"\n    locator")), "not the mutualism sentence as the envelope again");

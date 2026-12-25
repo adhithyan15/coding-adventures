@@ -266,14 +266,14 @@ fn the_table_shape_matches_the_measured_rows() {
     );
     assert_eq!(
         body.lines()
-            .filter(|l| l.trim_start().starts_with("trust "))
+            .filter(|l| l.trim_start().starts_with("@trust("))
             .count(),
         1,
         "exactly one trust line, the envelope's: {body}"
     );
     assert!(
         body.contains(&format!(
-            "\n    source \"{ENVELOPE}\"\n    locator \"{LOCATOR}\"\n    trust authoritative\n"
+            "\n    source \"{ENVELOPE}\"\n    locator \"{LOCATOR}\"\n    @trust(authoritative)\n"
         )),
         "the envelope is the page's organ-framing sentence, at the authoritative tier"
     );

@@ -153,7 +153,7 @@ fn rainforest_forest_floor_carries_the_superlative_the_page_states() {
         "rainforestfloor",
         "forest_floor",
         "The forest floor is the darkest of all rainforest layers, making it extremely difficult for plants to grow.",
-        "consensus",
+        "secondary",
     );
     assert!(
         out.contains("darkest of all rainforest layers"),
@@ -167,7 +167,7 @@ fn rainforest_understory_is_read_off_its_own_sentence() {
         "rainforestunderstory",
         "understory",
         "Located several meters below the canopy, the understory is an even darker, stiller and more humid environment.",
-        "consensus",
+        "secondary",
     );
 }
 
@@ -188,7 +188,7 @@ fn rainforest_emergent_and_canopy_are_reasoned_not_read() {
         "inferred",
     );
     assert!(
-        !out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+        !out.contains("\"annotations\":{\"trust\":\"secondary\"}"),
         "a reasoned row does not claim the read tier: {out}"
     );
 

@@ -65,14 +65,14 @@ const ROWS: [(&str, &str, &str, &[&str]); 3] = [
 /// The whole citation run a row's answer must carry, for its shape.
 fn row_citation(kind: &str, spans: &[&str]) -> String {
     if kind == "source" {
-        format!("\"source\":\"{}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"consensus\"}},\"corroborations\":[]", spans[0])
+        format!("\"source\":\"{}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"secondary\"}},\"corroborations\":[]", spans[0])
     } else {
         let corr: Vec<String> = spans
             .iter()
             .map(|s| format!("{{\"source\":\"{s}\",\"locator\":\"{LOCATOR}\"}}"))
             .collect();
         format!(
-            "\"source\":\"{ENVELOPE}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"consensus\"}},\"corroborations\":[{}]",
+            "\"source\":\"{ENVELOPE}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"secondary\"}},\"corroborations\":[{}]",
             corr.join(",")
         )
     }
@@ -212,11 +212,11 @@ fn the_table_shape_matches_the_measured_rows() {
     assert_eq!(body.matches("\n        cites \"").count(), 2, "two row corroborations (rule 3)");
     assert!(!body.contains("\n    cites "), "no table-level corroboration");
     assert!(
-        !body.contains("\n        locator ") && !body.contains("\n        trust "),
+        !body.contains("\n        locator ") && !body.contains("\n        @trust("),
         "no row restates a locator line or trust"
     );
     assert!(
-        body.contains(&format!("\n    source \"{ENVELOPE}\"\n    locator \"{LOCATOR}\"\n    trust consensus\n")),
+        body.contains(&format!("\n    source \"{ENVELOPE}\"\n    locator \"{LOCATOR}\"\n    @trust(secondary)\n")),
         "the envelope is the framing sentence at the article"
     );
     assert!(!body.contains(&format!("\n    source \"{OLD_ENVELOPE}\"\n    locator")), "not rule 1's sentence as the envelope again");

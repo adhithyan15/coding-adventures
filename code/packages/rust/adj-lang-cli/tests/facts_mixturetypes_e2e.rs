@@ -113,7 +113,7 @@ fn scale() -> Vec<(&'static str, &'static str, &'static str)> {
 /// into their own rows' `source` fields.
 fn only_citation(span: &str) -> String {
     format!(
-        "\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"consensus\"}},\"corroborations\":[]}}]"
+        "\"citations\":[{{\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"secondary\"}},\"corroborations\":[]}}]"
     )
 }
 
@@ -387,14 +387,14 @@ fn the_table_shape_matches_the_measured_rows() {
     );
     assert_eq!(
         body.lines()
-            .filter(|l| l.trim_start().starts_with("trust "))
+            .filter(|l| l.trim_start().starts_with("@trust("))
             .count(),
         1,
         "exactly one trust line, the envelope's: {body}"
     );
     assert!(
         body.contains(&format!(
-            "\n    source \"{ENVELOPE}\"\n    locator \"{LOCATOR}\"\n    trust consensus\n"
+            "\n    source \"{ENVELOPE}\"\n    locator \"{LOCATOR}\"\n    @trust(secondary)\n"
         )),
         "the envelope is the page's mixture-framing definition, at the consensus tier"
     );

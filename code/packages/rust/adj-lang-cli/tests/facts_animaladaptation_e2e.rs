@@ -62,7 +62,7 @@ fn animal_adaptation_recall_binds_the_adaptation_directly() {
     );
     assert!(
         out.contains("nationalgeographic.com")
-            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+            && out.contains("\"annotations\":{\"trust\":\"secondary\"}"),
         "carries the National Geographic citation: {out}"
     );
 }

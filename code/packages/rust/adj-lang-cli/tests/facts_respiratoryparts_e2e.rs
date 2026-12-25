@@ -280,7 +280,7 @@ fn the_framing_envelope_never_reaches_an_answer_and_is_pinned() {
         .expect("read shipped respiratory-parts.adj");
     assert!(
         envelope::table_envelope(&adj).contains(
-            "    source \"Respiration is the sequence of events that results in the exchange of oxygen and carbon dioxide between the atmosphere and the body cells.\"\n    locator \"https://training.seer.cancer.gov/anatomy/respiratory/\"\n    trust authoritative"
+            "    source \"Respiration is the sequence of events that results in the exchange of oxygen and carbon dioxide between the atmosphere and the body cells.\"\n    locator \"https://training.seer.cancer.gov/anatomy/respiratory/\"\n    @trust(authoritative)"
         ),
         "the envelope carries the module's definition of respiration, verbatim"
     );

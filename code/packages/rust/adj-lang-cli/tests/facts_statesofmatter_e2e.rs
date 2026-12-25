@@ -391,7 +391,7 @@ fn one_locator_one_trust_and_the_only_cites_is_the_liquid_rows() {
         "one envelope locator line at that indent: {text}"
     );
     assert_eq!(
-        text.matches("    trust ").count(),
+        text.matches("    @trust(").count(),
         1,
         "one inherited trust: {text}"
     );

@@ -332,11 +332,11 @@ fn the_table_shape_matches_the_measured_rows() {
     }
     assert_eq!(body.matches("\n        source \"").count(), 9, "nine row sources");
     assert_eq!(body.matches("\n        locator \"").count(), 9, "nine row locators");
-    assert!(!body.contains("\n        trust "), "no row restates trust");
+    assert!(!body.contains("\n        @trust("), "no row restates trust");
     assert!(!body.contains("\n    cites "), "no table-level corroboration");
     assert!(!body.contains("\n        cites "), "no row corroboration");
     assert!(
-        body.contains(&format!("\n    source \"{ENVELOPE}\"\n    locator \"{PART2A}\"\n    trust authoritative\n")),
+        body.contains(&format!("\n    source \"{ENVELOPE}\"\n    locator \"{PART2A}\"\n    @trust(authoritative)\n")),
         "the envelope is Chapter 2A's framing sentence"
     );
     assert!(!body.contains(&format!("\n    source \"{STOP}\"")), "not the STOP sentence as the envelope again");

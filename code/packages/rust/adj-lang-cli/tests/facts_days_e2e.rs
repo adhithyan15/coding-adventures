@@ -51,7 +51,7 @@ fn calendar_days_recall_binds_iso_weekday_number_with_citation() {
     // `consensus`, not `authoritative`.
     assert!(
         out.contains("en.wikipedia.org/wiki/ISO_week_date")
-            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+            && out.contains("\"annotations\":{\"trust\":\"secondary\"}"),
         "carries the source citation: {out}"
     );
     // "funday" is not a day of the week — honest abstention, never a fabricated number.

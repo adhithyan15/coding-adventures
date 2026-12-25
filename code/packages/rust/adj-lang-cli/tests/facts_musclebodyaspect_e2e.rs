@@ -57,7 +57,7 @@ fn muscle_body_aspect_recalls_forward_with_citation() {
     );
     assert!(
         out.contains("en.wikipedia.org")
-            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+            && out.contains("\"annotations\":{\"trust\":\"secondary\"}"),
         "carries the Wikipedia citation: {out}"
     );
 }
@@ -100,7 +100,7 @@ fn muscle_body_aspect_abstains_honestly_on_quadriceps() {
     );
 }
 
-const MBA_PIN: &str = r#""bindings":{"Aspect":"anterior"},"citations":[{"source":"The rectus abdominis, (Latin: straight abdominal) also known as the \"abdominal muscle\" or simply better known as the \"abs\", and sometimes informally referred to as the \"six-pack\", is a pair of segmented skeletal muscle on the ventral aspect of a person's abdomen.","locator":"https://en.wikipedia.org/wiki/Rectus_abdominis_muscle","annotations":{"trust":"consensus"}"#;
+const MBA_PIN: &str = r#""bindings":{"Aspect":"anterior"},"citations":[{"source":"The rectus abdominis, (Latin: straight abdominal) also known as the \"abdominal muscle\" or simply better known as the \"abs\", and sometimes informally referred to as the \"six-pack\", is a pair of segmented skeletal muscle on the ventral aspect of a person's abdomen.","locator":"https://en.wikipedia.org/wiki/Rectus_abdominis_muscle","annotations":{"trust":"secondary"}"#;
 
 #[test]
 fn muscle_body_aspect_source_is_the_pages_unelided_sentence() {

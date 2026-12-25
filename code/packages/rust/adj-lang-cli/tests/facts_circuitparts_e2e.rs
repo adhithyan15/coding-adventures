@@ -78,7 +78,7 @@ fn physics_circuit_parts_recall_binds_role_with_citation() {
     // substring of both addresses. Two loose needles, the #15139 shape.
     assert!(
         out.contains(
-            "\"source\":\"Battery: A device that converts chemical energy into electrical energy and provides direct current (DC) power.\",\"locator\":\"https://web.archive.org/web/20221117212630if_/https://k12maker.mit.edu/uploads/9/7/5/8/97583140/circuit_components.pdf\",\"annotations\":{\"trust\":\"consensus\"}"
+            "\"source\":\"Battery: A device that converts chemical energy into electrical energy and provides direct current (DC) power.\",\"locator\":\"https://web.archive.org/web/20221117212630if_/https://k12maker.mit.edu/uploads/9/7/5/8/97583140/circuit_components.pdf\",\"annotations\":{\"trust\":\"secondary\"}"
         ),
         "the battery row's whole warrant, contiguous: {out}"
     );
@@ -144,7 +144,7 @@ fn every_part_is_warranted_by_its_own_definition() {
         );
         assert!(
             out.contains(&format!(
-                "\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"consensus\"}}"
+                "\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"secondary\"}}"
             )),
             "{part}'s warrant is its own definition, whole: {out}"
         );

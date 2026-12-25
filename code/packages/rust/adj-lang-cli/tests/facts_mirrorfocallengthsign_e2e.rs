@@ -57,7 +57,7 @@ fn mirror_focal_length_sign_recalls_concave_mirror_as_positive_with_citation() {
     );
     assert!(
         out.contains("phys.libretexts.org")
-            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+            && out.contains("\"annotations\":{\"trust\":\"secondary\"}"),
         "carries the OpenStax/LibreTexts citation: {out}"
     );
 }

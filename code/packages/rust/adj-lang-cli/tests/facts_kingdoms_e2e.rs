@@ -73,7 +73,7 @@ fn biology_kingdoms_recall_binds_example_with_citation() {
     // `consensus` trust tier for a secondary teaching source.
     assert!(
         out.contains("sciencenotes.org")
-            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+            && out.contains("\"annotations\":{\"trust\":\"secondary\"}"),
         "carries the source citation: {out}"
     );
     // A virus is not placed in any of these kingdoms — honest abstention, never
@@ -174,7 +174,7 @@ fn assert_kingdom_rows_cite_their_own_line(
     );
 
     let object = format!(
-        "\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"consensus\"}}"
+        "\"source\":\"{span}\",\"locator\":\"{LOCATOR}\",\"annotations\":{{\"trust\":\"secondary\"}}"
     );
     assert_eq!(
         out.matches(&object).count(),
@@ -333,18 +333,17 @@ fn parse_rows(adj: &str) -> Vec<(String, Vec<String>, Vec<String>, Vec<String>)>
     }
     fn bare_after(hay: &str, key: &str) -> Vec<String> {
         // `%` COMMENT LINES ARE SKIPPED. Scanning the whole body picks the
-        // keyword out of prose: one block here discusses `trust inferred` in
+        // keyword out of prose: one block here discusses `@trust(inferred)` in
         // a comment and is missed only because a backtick makes the token
         // `` `trust ``. Deleting those backticks would start failing this
         // test on an unchanged fact.
         hay.lines()
             .filter(|l| !l.trim_start().starts_with('%'))
             .flat_map(|l| {
+                // `@trust(x)`: one token, the value between the parentheses.
                 l.split_whitespace()
-                    .collect::<Vec<_>>()
-                    .windows(2)
-                    .filter(|w| w[0] == key)
-                    .map(|w| w[1].trim_end_matches('}').trim().to_string())
+                    .filter_map(|w| w.strip_prefix(key)?.split_once(')'))
+                    .map(|(value, _)| value.to_string())
                     .collect::<Vec<_>>()
             })
             .collect()
@@ -473,7 +472,7 @@ fn parse_rows(adj: &str) -> Vec<(String, Vec<String>, Vec<String>, Vec<String>)>
             key,
             quoted_after(&body, "source"),
             locs,
-            bare_after(&body, "trust"),
+            bare_after(&body, "@trust("),
         ));
     }
     rows

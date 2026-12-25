@@ -68,7 +68,7 @@ fn json(s: &str) -> String {
 fn row_citation(muscle: &str) -> String {
     let (_, _, sentence, locator) = row(muscle);
     format!(
-        "\"source\":\"{}\",\"locator\":\"{locator}\",\"annotations\":{{\"trust\":\"consensus\"}},\"corroborations\":[]",
+        "\"source\":\"{}\",\"locator\":\"{locator}\",\"annotations\":{{\"trust\":\"secondary\"}},\"corroborations\":[]",
         json(sentence)
     )
 }
@@ -227,9 +227,9 @@ fn the_table_shape_is_nine_sources_with_their_own_articles() {
         "nine row sources and one envelope, at any indentation"
     );
     assert!(!common::has_code_word(&body, "cites"), "no corroboration anywhere");
-    assert!(!body.lines().any(|l| l.starts_with("        trust ")), "no row restates trust");
+    assert!(!body.lines().any(|l| l.starts_with("        @trust(")), "no row restates trust");
     assert!(
-        body.contains(&format!("\n    source \"{ENVELOPE}\"\n    locator \"{ENVELOPE_LOCATOR}\"\n    trust consensus\n")),
+        body.contains(&format!("\n    source \"{ENVELOPE}\"\n    locator \"{ENVELOPE_LOCATOR}\"\n    @trust(secondary)\n")),
         "the envelope is the framing sentence at its article"
     );
     assert!(!body.contains(&format!("\n    source \"{}\"", json(OLD_ENVELOPE))), "the envelope is not the biceps sentence again");

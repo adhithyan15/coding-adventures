@@ -75,7 +75,7 @@ fn heating_derives_melting_and_vaporization_with_dual_citations() {
     );
     assert!(
         out.contains("chem.libretexts.org")
-            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+            && out.contains("\"annotations\":{\"trust\":\"secondary\"}"),
         "carries the LibreTexts citation: {out}"
     );
 }

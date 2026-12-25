@@ -160,7 +160,7 @@ fn square_area_inverse_is_a_clean_nonlinear_error_not_a_crash() {
         dir.join("case.adj"),
         "formulabook probe {\n\
          \x20\x20\x20\x20symbolic side_from_square_area(square_area) { square_area == side * side } for side\n\
-         \x20\x20\x20\x20\x20\x20\x20\x20source \"test\" trust consensus\n\
+         \x20\x20\x20\x20\x20\x20\x20\x20source \"test\" @trust(secondary)\n\
          }\n\
          observe square_area(49)\n\
          ? side_from_square_area(square_area)\n",

@@ -142,7 +142,7 @@ fn assert_tropic_row_is_self_grounded(tag: &str, query: &str, binding: &str) {
         out.contains(
             "\"source\":\"One in the Northern Hemisphere called the Tropic of Cancer at +23.5° latitude and one in the Southern Hemisphere called the Tropic of Capricorn at − 23.5° latitude.\",\"locator\":\"https://www.nesdis.noaa.gov/about/k-12-education/optical-phenomena/what-solstice\",\"annotations\":{\"trust\":\"inferred\"}"
         ),
-        "row carries its own span, its own locator, and trust inferred: {out}"
+        "row carries its own span, its own locator, and @trust(inferred): {out}"
     );
 
     // The second justifying span reaches the answer. It existed ONLY inside

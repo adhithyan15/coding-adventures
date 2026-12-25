@@ -56,7 +56,7 @@ fn language_morse_code_recall_binds_pattern_forward_and_reverse() {
     // The answer carries the ITU / Wikipedia citation as its proof, at consensus trust.
     assert!(
         out.contains("en.wikipedia.org/wiki/Morse_code")
-            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+            && out.contains("\"annotations\":{\"trust\":\"secondary\"}"),
         "carries the Morse-code citation: {out}"
     );
     // `5` is a digit (Morse numerals are a separate set), not one of the 26 letter
@@ -65,7 +65,7 @@ fn language_morse_code_recall_binds_pattern_forward_and_reverse() {
 }
 
 
-const MORSE_CODE_STANDARD_SENTENCE_PIN: &str = r#""bindings":{"P":"dot_dot_dot"},"citations":[{"source":"The Morse code, as specified in the current international standard, International Morse Code Recommendation, ITU-R M.1677-1,[2] was derived from a much-improved proposal by Friedrich Gerke in 1848","locator":"https://en.wikipedia.org/wiki/Morse_code","annotations":{"trust":"consensus"}"#;
+const MORSE_CODE_STANDARD_SENTENCE_PIN: &str = r#""bindings":{"P":"dot_dot_dot"},"citations":[{"source":"The Morse code, as specified in the current international standard, International Morse Code Recommendation, ITU-R M.1677-1,[2] was derived from a much-improved proposal by Friedrich Gerke in 1848","locator":"https://en.wikipedia.org/wiki/Morse_code","annotations":{"trust":"secondary"}"#;
 
 #[test]
 fn morse_code_citation_keeps_the_pages_footnote_marker_and_no_full_stop() {

@@ -32,18 +32,18 @@ fn write_program(dir: &Path, doc: &str) -> PathBuf {
                  quote \"total is a plus b\" at {} snapshot \"{}\"\n\
                  source \"formula fixture\"\n\
                  locator \"cas://formula-source\"\n\
-                 trust authoritative\n\
+                 @trust(authoritative)\n\
          }}\n\
          observe a(7)\n\
              quote \"Input a is 7\" at {} snapshot \"{}\"\n\
              source \"input fixture\"\n\
              locator \"cas://input\"\n\
-             trust authoritative\n\
+             @trust(authoritative)\n\
          observe b(5)\n\
              quote \"Input b is 5\" at {} snapshot \"{}\"\n\
              source \"input fixture\"\n\
              locator \"cas://input\"\n\
-             trust authoritative\n\
+             @trust(authoritative)\n\
          ? total(a, b)\n",
         offset(DOC, "total is a plus b"),
         hash,
@@ -66,17 +66,17 @@ fn write_nested_program(dir: &Path, doc: &str) -> PathBuf {
         "formulabook nested {{\n\
              formula quotient(dividend, divisor) = dividend / divisor\n\
                  quote \"quotient is dividend divided by divisor\" at {} snapshot \"{}\"\n\
-                 source \"inner fixture\" trust authoritative\n\
+                 source \"inner fixture\" @trust(authoritative)\n\
              formula ratio(numerator, denominator) = quotient(numerator, denominator)\n\
                  quote \"ratio is quotient\" at {} snapshot \"{}\"\n\
-                 source \"outer fixture\" trust authoritative\n\
+                 source \"outer fixture\" @trust(authoritative)\n\
          }}\n\
          observe n(9)\n\
              quote \"Input n is 9\" at {} snapshot \"{}\"\n\
-             source \"input fixture\" trust authoritative\n\
+             source \"input fixture\" @trust(authoritative)\n\
          observe d(3)\n\
              quote \"Input d is 3\" at {} snapshot \"{}\"\n\
-             source \"input fixture\" trust authoritative\n\
+             source \"input fixture\" @trust(authoritative)\n\
          ? ratio(n, d)\n",
         offset(NESTED_DOC, "quotient is dividend divided by divisor"),
         hash,

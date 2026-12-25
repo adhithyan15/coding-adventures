@@ -141,7 +141,7 @@ fn anaphase_derives_third_with_dual_citations() {
         "rule",
         "1 one first, 2 two second, 3 three third, 4 four fourth, 5 five fifth",
         "https://www.ef.edu/english-resources/english-grammar/numbers-english/",
-        "consensus",
+        "secondary",
     );
     // mitosis-phase-order.adj's own citation.
     let order = steps.by_predicate("mitosis_phase_order");
@@ -159,7 +159,7 @@ fn anaphase_derives_third_with_dual_citations() {
         "fact",
         "1 one first, 2 two second, 3 three third, 4 four fourth, 5 five fifth",
         "https://www.ef.edu/english-resources/english-grammar/numbers-english/",
-        "consensus",
+        "secondary",
     );
     // AND A STRUCTURAL BOUND OVER THE WHOLE OUTPUT, which is the only thing here
     // that actually closes the container class (#14735).

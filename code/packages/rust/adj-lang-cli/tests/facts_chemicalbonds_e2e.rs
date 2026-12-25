@@ -70,7 +70,7 @@ fn chemistry_chemical_bonds_recall_binds_token_with_citation() {
     // consensus trust (a secondary teaching reference, honestly tiered).
     assert!(
         out.contains("chem.libretexts.org")
-            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+            && out.contains("\"annotations\":{\"trust\":\"secondary\"}"),
         "carries the source citation at consensus trust: {out}"
     );
     // Hydrogen bonding is NOT pinned to a token by this source — honest

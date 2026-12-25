@@ -166,11 +166,11 @@ fn the_table_shape_matches_the_measured_rows() {
     // corroboration above the table would warrant these rows just the same.
     assert!(!common::has_code_word(&whole_adj, "cites"), "no corroboration anywhere in the table");
     assert!(
-        !body.contains("\n        locator ") && !body.contains("\n        trust "),
+        !body.contains("\n        locator ") && !body.contains("\n        @trust("),
         "no row restates a locator line or trust"
     );
     assert!(
-        body.contains(&format!("\n    source \"{ENVELOPE}\"\n    locator \"{LOCATOR}\"\n    trust authoritative\n")),
+        body.contains(&format!("\n    source \"{ENVELOPE}\"\n    locator \"{LOCATOR}\"\n    @trust(authoritative)\n")),
         "the envelope is the page's framing sentence"
     );
     assert!(!body.contains(&format!("\n    source \"{SKELETAL}\"\n    locator")), "not the skeletal sentence as the envelope again");

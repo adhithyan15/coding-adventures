@@ -364,7 +364,7 @@ fn no_cites_remains_and_locator_and_trust_are_stated_once() {
         "one inherited locator: {text}"
     );
     assert_eq!(
-        text.matches("    trust ").count(),
+        text.matches("    @trust(").count(),
         1,
         "one inherited trust: {text}"
     );

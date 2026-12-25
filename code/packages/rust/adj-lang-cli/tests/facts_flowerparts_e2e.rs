@@ -312,7 +312,7 @@ fn the_framing_envelope_never_reaches_an_answer_and_is_pinned() {
         .expect("read shipped flower-parts.adj");
     assert!(
         envelope::table_envelope(&adj).contains(
-            "    source \"Flowers can be made up of different parts, but there are some parts that are basic equipment.\"\n    locator \"https://web.extension.illinois.edu/gpe/case4/c4facts1a.html\"\n    trust authoritative"
+            "    source \"Flowers can be made up of different parts, but there are some parts that are basic equipment.\"\n    locator \"https://web.extension.illinois.edu/gpe/case4/c4facts1a.html\"\n    @trust(authoritative)"
         ),
         "the envelope carries the page's framing sentence, verbatim"
     );

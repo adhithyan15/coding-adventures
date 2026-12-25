@@ -76,7 +76,7 @@ fn biology_fungus_parts_recall_binds_role_with_citation() {
     // `consensus` trust tier for a .edu teaching-summary source.
     assert!(
         out.contains("landau.faculty.unlv.edu")
-            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+            && out.contains("\"annotations\":{\"trust\":\"secondary\"}"),
         "carries the source citation: {out}"
     );
     // The root is not a fungus part — a fungus has no roots; the mycelium is

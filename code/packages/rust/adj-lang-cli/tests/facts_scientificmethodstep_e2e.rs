@@ -298,7 +298,7 @@ fn the_envelope_span_reaches_no_answer_beyond_step_one_and_is_pinned() {
     .expect("read shipped scientific-method-step.adj");
     assert!(
         adj.contains(
-            "    source \"Ask a question or make a statement that you can test by an experiment. This statement is called a hypothesis.\"\n    locator \"https://spaceplace.nasa.gov/review/science-fair/scientific-method.html\"\n    trust authoritative"
+            "    source \"Ask a question or make a statement that you can test by an experiment. This statement is called a hypothesis.\"\n    locator \"https://spaceplace.nasa.gov/review/science-fair/scientific-method.html\"\n    @trust(authoritative)"
         ),
         "the envelope carries the step-1 sentence, verbatim, with its locator and tier"
     );
@@ -385,18 +385,17 @@ fn parse_rows(adj: &str) -> Vec<(String, Vec<String>, Vec<String>, Vec<String>)>
     }
     fn bare_after(hay: &str, key: &str) -> Vec<String> {
         // `%` COMMENT LINES ARE SKIPPED. Scanning the whole body picks the
-        // keyword out of prose: one block here discusses `trust inferred` in
+        // keyword out of prose: one block here discusses `@trust(inferred)` in
         // a comment and is missed only because a backtick makes the token
         // `` `trust ``. Deleting those backticks would start failing this
         // test on an unchanged fact.
         hay.lines()
             .filter(|l| !l.trim_start().starts_with('%'))
             .flat_map(|l| {
+                // `@trust(x)`: one token, the value between the parentheses.
                 l.split_whitespace()
-                    .collect::<Vec<_>>()
-                    .windows(2)
-                    .filter(|w| w[0] == key)
-                    .map(|w| w[1].trim_end_matches('}').trim().to_string())
+                    .filter_map(|w| w.strip_prefix(key)?.split_once(')'))
+                    .map(|(value, _)| value.to_string())
                     .collect::<Vec<_>>()
             })
             .collect()
@@ -525,7 +524,7 @@ fn parse_rows(adj: &str) -> Vec<(String, Vec<String>, Vec<String>, Vec<String>)>
             key,
             quoted_after(&body, "source"),
             locs,
-            bare_after(&body, "trust"),
+            bare_after(&body, "@trust("),
         ));
     }
     rows

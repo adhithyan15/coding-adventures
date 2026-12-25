@@ -98,7 +98,7 @@ fn ohms_law_binds_and_computes_with_citation() {
         "voltage(current, resistance)",
         "voltage",
         "20",
-        "consensus",
+        "secondary",
         "en.wikipedia.org",
     );
 }

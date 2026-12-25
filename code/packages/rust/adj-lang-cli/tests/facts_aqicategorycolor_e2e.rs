@@ -170,12 +170,12 @@ fn the_table_shape_matches_the_measured_rows() {
         "no corroboration at any indent -- the six spans now live in their rows"
     );
     assert!(
-        !body.contains("\n        locator ") && !body.contains("\n        trust "),
+        !body.contains("\n        locator ") && !body.contains("\n        @trust("),
         "no row restates a locator line or trust: every row's page is the envelope's"
     );
     assert!(
         body.contains(&format!(
-            "\n    source \"{ENVELOPE}\"\n    locator \"{LOCATOR}\"\n    trust authoritative\n"
+            "\n    source \"{ENVELOPE}\"\n    locator \"{LOCATOR}\"\n    @trust(authoritative)\n"
         )),
         "the envelope is unchanged, at the authoritative tier"
     );

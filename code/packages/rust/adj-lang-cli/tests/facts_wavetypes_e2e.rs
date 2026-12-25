@@ -270,7 +270,7 @@ fn the_envelope_definition_never_reaches_an_answer_and_is_pinned() {
         .expect("read shipped wave-types.adj");
     assert!(
         adj.contains(
-            "    source \"A mechanical wave, also called a matter wave, is a propagation of energy through matter.\"\n    locator \"https://science.nasa.gov/asset/webb/electromagnetic-wave-light-wave-vs-mechanical-wave/\"\n    trust authoritative"
+            "    source \"A mechanical wave, also called a matter wave, is a propagation of energy through matter.\"\n    locator \"https://science.nasa.gov/asset/webb/electromagnetic-wave-light-wave-vs-mechanical-wave/\"\n    @trust(authoritative)"
         ),
         "the envelope carries the page's definition sentence, verbatim"
     );

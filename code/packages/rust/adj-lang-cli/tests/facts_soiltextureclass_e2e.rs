@@ -52,7 +52,7 @@ fn soil_texture_class_recall_binds_the_description_directly() {
     );
     assert!(
         out.contains("en.wikipedia.org")
-            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+            && out.contains("\"annotations\":{\"trust\":\"secondary\"}"),
         "carries the Wikipedia citation: {out}"
     );
 }

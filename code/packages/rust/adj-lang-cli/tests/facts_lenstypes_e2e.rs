@@ -70,7 +70,7 @@ fn physics_lens_types_recall_binds_action_with_citation() {
     // primary government/standards body).
     assert!(
         out.contains("phys.libretexts.org")
-            && out.contains("\"annotations\":{\"trust\":\"consensus\"}"),
+            && out.contains("\"annotations\":{\"trust\":\"secondary\"}"),
         "carries the source citation: {out}"
     );
     // A prism disperses light — it is not a converging or diverging lens/mirror,
