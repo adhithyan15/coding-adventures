@@ -1,0 +1,1 @@
+- Bind expanded catalogs into MYCIN CAS while retaining older frozen epochs.

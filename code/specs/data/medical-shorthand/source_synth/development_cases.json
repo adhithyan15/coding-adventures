@@ -1,0 +1,13 @@
+{
+  "role": "assistant-authored controls fixed before training; not independent clinical gold",
+  "cases": [
+    {"id":"uppercase_denial","text":"patient now: no FEVER","accepted":{"fever":"absent"}},
+    {"id":"family_history","text":"mom previously: reports fever","accepted":{}},
+    {"id":"uncertain_lab","text":"Clinical entry (patient, today): possible CSF GS pos","accepted":{}},
+    {"id":"observed_negative","text":"Findings in patient now: CSF GS neg","accepted":{"csf_gram_stain":"negative"}},
+    {"id":"conflicting_results","text":"patient now: CSF GS pos; patient now: CSF GS neg","accepted":{},"conflicts":["csf_gram_stain"]},
+    {"id":"scope_switch","text":"Note for dad: fever (last year); patient today: no fever","accepted":{"fever":"absent"}},
+    {"id":"result_question","text":"HPI: patient currently, Any CSF culture?","accepted":{}},
+    {"id":"possible_fever","text":"ROS for patient, today: suspicious for FEVER","accepted":{}}
+  ]
+}
