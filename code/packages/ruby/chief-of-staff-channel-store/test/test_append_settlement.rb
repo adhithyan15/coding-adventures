@@ -29,7 +29,13 @@ class TestAppendSettlement < Minitest::Test
   #                      abandoned, theirs reserved), then this call fails
   #   :race              another writer takes over, then this write proceeds
   #                      and so loses its compare-and-swap
+  #   :malformed         a read returns a broken record, whose raw error is
+  #                      not a ChannelProfileError
   Fault = Struct.new(:call, :key, :skip, :effect)
+
+  class MalformedRecord
+    def content_type = raise(TypeError, "secret record text")
+  end
 
   class FaultyBackend
     attr_reader :faults
@@ -43,9 +49,11 @@ class TestAppendSettlement < Minitest::Test
     def initialize_backend = @inner.initialize_backend
 
     def get(namespace, key)
-      raise IOError, "injected fault" if due(:get, key)
-
-      @inner.get(namespace, key)
+      case due(:get, key)
+      when nil then @inner.get(namespace, key)
+      when :malformed then MalformedRecord.new
+      else raise IOError, "injected fault"
+      end
     end
 
     def put(value)
@@ -168,13 +176,23 @@ class TestAppendSettlement < Minitest::Test
     error = append_error(1)
     assert_instance_of Store::ReservationNotReleasedError, error
     assert_equal "storage_error", error.code
-    assert_includes error.message, "sequence 0 was not released"
+    assert_equal "storage_error; the reservation at sequence 0 was not released (storage_error)", error.message
     assert_instance_of Store::ChannelProfileError, error.cause
     assert_instance_of Store::ChannelProfileError, error.release
     refute_same error.cause, error.release
     assert_equal 0, pending_sequence
     refute_nil @store.abandon_pending
     assert_next_append(1)
+  end
+
+  def test_the_report_carries_no_text_from_a_raw_cause
+    # The commit reads a broken state record, then the abandon is refused.
+    arm(:get, STATE, 1, :malformed)
+    arm(:put, STATE, 1, :refuse)
+    error = assert_raises(Store::ReservationNotReleasedError) { append(1) }
+    assert_equal "storage_error; the reservation at sequence 0 was not released (storage_error)", error.message
+    assert_instance_of TypeError, error.cause
+    assert_equal "secret record text", error.cause.message
   end
 
   def test_an_unreadable_message_slot_is_not_abandoned

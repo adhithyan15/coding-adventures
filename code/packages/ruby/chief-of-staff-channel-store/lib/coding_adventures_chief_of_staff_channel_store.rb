@@ -63,8 +63,12 @@ module CodingAdventures
         @release = release
       end
 
+      # Built from portable codes and the sequence only. The commit failure may
+      # be any StandardError, and its text could quote a backend record or
+      # other data that must not reach logs. It remains available as +cause+.
       def message
-        "#{cause&.message || code}; the reservation at sequence #{sequence} was not released: #{release.message}"
+        release_code = release.is_a?(ChannelProfileError) ? release.code : "storage_error"
+        "#{code}; the reservation at sequence #{sequence} was not released (#{release_code})"
       end
     end
 
