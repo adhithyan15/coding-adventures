@@ -1,5 +1,3 @@
-# Changelog — forme-shell-desktop
-
 ## Unreleased
 
 ### Security
