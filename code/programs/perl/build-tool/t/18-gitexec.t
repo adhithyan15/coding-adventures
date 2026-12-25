@@ -680,7 +680,10 @@ subtest 'the identity check on each path refuses on its own' => sub {
     my $program = fake_git($outside);
     no warnings 'redefine';
     local *CodingAdventures::BuildTool::GitExec::_walks_outside = sub { 1 };
-    for my $only ($program, $outside) {
+    # Name each path as resolve_git will hand it over: through abs_path. On
+    # Windows that is spelled with "/", while File::Spec->catfile spells
+    # $program with "\", so comparing the planted spelling never matched.
+    for my $only (map { Cwd::abs_path($_) } $program, $outside) {
         local *CodingAdventures::BuildTool::GitExec::_shares_dir_with =
             sub { $_[0] eq $only ? 1 : 0 };
         is(resolve($repo, $outside), undef, "only $only is inside");
