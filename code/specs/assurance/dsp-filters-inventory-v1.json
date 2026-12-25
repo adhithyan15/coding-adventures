@@ -2508,6 +2508,13 @@
     "squash_merge_commit": null,
     "entries": [
       {
+        "path": "code/packages/rust/test-bootstrap/src/fuzz.rs",
+        "historical_blob_oid": "d1e92981d0d909e603bc50c4562d29cffc3f7d7c",
+        "comparison_base_blob_oid": "d1e92981d0d909e603bc50c4562d29cffc3f7d7c",
+        "reviewed_current_blob_oid": "3064693111b983e7c2cb9d5a15dde8d2753768ed",
+        "reason": "#22882 Rust fuzz engine: guarded budgets (iteration/time/input-size caps) for IIR pipeline fuzzing"
+      },
+      {
         "path": "code/packages/python/dsp-filters/pyproject.toml",
         "historical_blob_oid": "6da77a063cf409bcac2195d28eb7e9a85a21d7de",
         "comparison_base_blob_oid": "6da77a063cf409bcac2195d28eb7e9a85a21d7de",
@@ -2637,7 +2644,7 @@
         "path": "code/scripts/validate_dsp_filter_assurance_inventory.py",
         "historical_blob_oid": null,
         "comparison_base_blob_oid": "d209f13418af5fb17b582b7c78989dc5416a84f9",
-        "reviewed_current_blob_oid": "ac5751f6631a21de72d7d8343dc3611e4545504a",
+        "reviewed_current_blob_oid": "98288fe361b3423f18b99a8ada45b90ff7b2da74",
         "reason": "AF-04c1 committed-HEAD source-drift checker"
       }
     ]
