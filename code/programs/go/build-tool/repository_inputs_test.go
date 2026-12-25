@@ -314,7 +314,7 @@ func TestGameClockInputsSelectRustConsumerAndGlobalWarrantChecker(t *testing.T) 
 			t.Fatalf("Rust-only input %s selected %v, err %v; want rust/game-clock", input, selected, err)
 		}
 	}
-	if got, err := repositoryInputConsumersForChange([]string{"code/specs/wasm-leb128.warrant"}, packages, "all"); err != nil || !reflect.DeepEqual(got, map[string]bool{"rust/wasm-leb128": true, "rust/warrant-grammar": true, "python/warrant-oracle": true, "rust/warrant-corpus-gen": true}) {
+	if got, err := repositoryInputConsumersForChange([]string{"code/specs/wasm-leb128.warrant"}, packages, "all"); err != nil || !reflect.DeepEqual(got, map[string]bool{"rust/wasm-leb128": true, "rust/warrant-grammar": true, "python/warrant-oracle": true, "rust/warrant-corpus-gen": true, "rust/ca-assurance-report": true}) {
 		t.Fatalf("other Warrant consumers selection got %v, err %v", got, err)
 	}
 	for path, want := range map[string]bool{
