@@ -3711,6 +3711,8 @@ func mosaicGuardWorld(t *testing.T) (string, []discovery.Package) {
 			"mosaic-package-manifest = { path = \"../mosaic-package-manifest\" }\n",
 		"code/packages/rust/mosaic-package-artifact-builder/Cargo.toml": "[package]\nname = \"mosaic-package-artifact-builder\"\n\n[dependencies]\n" +
 			"mosaic-package-resolver = { path = \"../mosaic-package-resolver\" }\n",
+		"code/packages/rust/mosaic-warrant-gate/Cargo.toml": "[package]\nname = \"mosaic-warrant-gate\"\n\n[dependencies]\n" +
+			"mosaic-package-manifest = { path = \"../mosaic-package-manifest\" }\n",
 		"code/packages/mosaic/mosaic-pkg-toolkit/mosaic-package.toml": "[package]\nname = \"mosaic-pkg-toolkit\"\nversion = \"0.16.0\"\n",
 		"code/programs/mosaic/task-app/mosaic-package.toml":           "[package]\nname = \"task-app\"\n\n[dependencies]\nmosaic-pkg-toolkit = \"0.16.0\"\n",
 	}
@@ -3718,6 +3720,7 @@ func mosaicGuardWorld(t *testing.T) (string, []discovery.Package) {
 		{Name: "rust/mosaic-package-manifest", Path: filepath.Join(root, "code/packages/rust/mosaic-package-manifest"), Language: "rust"},
 		{Name: "rust/mosaic-package-resolver", Path: filepath.Join(root, "code/packages/rust/mosaic-package-resolver"), Language: "rust"},
 		{Name: "rust/mosaic-package-artifact-builder", Path: filepath.Join(root, "code/packages/rust/mosaic-package-artifact-builder"), Language: "rust"},
+		{Name: "rust/mosaic-warrant-gate", Path: filepath.Join(root, "code/packages/rust/mosaic-warrant-gate"), Language: "rust"},
 		{Name: "mosaic/mosaic-pkg-toolkit", Path: filepath.Join(root, "code/packages/mosaic/mosaic-pkg-toolkit"), Language: "mosaic"},
 		{Name: "mosaic/programs/task-app", Path: filepath.Join(root, "code/programs/mosaic/task-app"), Language: "mosaic"},
 	}
@@ -3763,6 +3766,7 @@ func TestRepositoryInputConsumersPlan(t *testing.T) {
 			want: []string{
 				"mosaic/mosaic-pkg-toolkit", "mosaic/programs/task-app",
 				"rust/mosaic-package-manifest", "rust/mosaic-package-resolver",
+				"rust/mosaic-warrant-gate",
 			},
 		},
 		{
@@ -4912,6 +4916,38 @@ func TestWarrantLayoutFixtureSelectsBothFrontEnds(t *testing.T) {
 	} {
 		if got := isWarrantLayoutFixture(changed); got != shouldMatch {
 			t.Errorf("isWarrantLayoutFixture(%q) = %v, want %v", changed, got, shouldMatch)
+		}
+	}
+}
+
+// TestMosaicPilotContractInputsSelectTheContractGate: a change to a pilot
+// contract or to a piloted component re-runs the gate, and every declared path
+// is a real file.
+func TestMosaicPilotContractInputsSelectTheContractGate(t *testing.T) {
+	root := toolchainFixtureRepoRoot(t)
+	packages, err := discovery.DiscoverPackages(filepath.Join(root, "code"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := mosaicPilotContractInputPaths()
+	if len(paths) != 19 {
+		t.Fatalf("expected the manifest and six files for each of three pilots, got %d", len(paths))
+	}
+	for _, path := range paths {
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(path))); err != nil {
+			t.Errorf("declared input does not exist: %v", err)
+		}
+		got, err := repositoryInputConsumersForChange([]string{path}, packages, "all")
+		if err != nil || !got["rust/mosaic-warrant-gate"] {
+			t.Errorf("%s: gate not selected, err %v", path, err)
+		}
+	}
+	for _, path := range []string{
+		"code/packages/mosaic/mosaic-pkg-toolkit/src/Card.mil",
+		"code/specs/contracts/mosaic-pilot-button/README.md",
+	} {
+		if isMosaicPilotContractInput(path) {
+			t.Errorf("%s must not be an input", path)
 		}
 	}
 }
