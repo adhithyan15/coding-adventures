@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Security (CWE-407):** the walk over parsed HTML looks for `id` once per
+  attribute list instead of once per node. Rebuilt formatting elements share one
+  list, so a tag with very many attributes could make the walk quadratic.
+
 - **Security (CWE-400, #22700):** the 20,000-node raw HTML limit is now enforced
   while parse5 builds the tree, not after. Unclosed formatting tags are rebuilt
   in every later paragraph, so 37 KB could allocate about 4,000,000 elements. A

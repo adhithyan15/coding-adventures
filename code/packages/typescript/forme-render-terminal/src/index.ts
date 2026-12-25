@@ -65,6 +65,7 @@ interface RenderState {
   readonly used: Set<string>;
   readonly degradations: TerminalDegradation[];
   readonly htmlIds: Map<string, number>;
+  readonly htmlIdByAttrs: WeakMap<object, string | undefined>;
   visitedNodes: number;
   rawHtmlBytes: number;
   htmlNodes: number;
@@ -147,6 +148,7 @@ const renderTerminal = defineStage({
         used: new Set(),
         degradations: [],
         htmlIds: new Map(),
+        htmlIdByAttrs: new WeakMap(),
         visitedNodes: 0,
         rawHtmlBytes: 0,
         htmlNodes: 0,
@@ -396,7 +398,14 @@ interface HtmlNode { readonly nodeName?: string; readonly value?: string; readon
 function htmlFallback(node: HtmlNode, state: RenderState, depth: number): string {
   if (depth > MAX_AST_DEPTH || ++state.htmlNodes > MAX_HTML_NODES) throw new Error("forme-render-terminal: raw HTML exceeds the structural limit");
   if (node.nodeName === "script" || node.nodeName === "style") return "";
-  for (const attribute of node.attrs ?? []) if (attribute.name === "id") state.htmlIds.set(attribute.value, (state.htmlIds.get(attribute.value) ?? 0) + 1);
+  if (node.attrs !== undefined) {
+    // Every clone parse5 makes of one start tag shares that tag's attribute
+    // list, so search each list once: otherwise many attributes on a tag that
+    // is rebuilt many times cost their product.
+    if (!state.htmlIdByAttrs.has(node.attrs)) state.htmlIdByAttrs.set(node.attrs, node.attrs.find(attribute => attribute.name === "id")?.value);
+    const id = state.htmlIdByAttrs.get(node.attrs);
+    if (id !== undefined) state.htmlIds.set(id, (state.htmlIds.get(id) ?? 0) + 1);
+  }
   if (node.nodeName === "#text") return safeText(node.value ?? "");
   const content = boundedJoin((node.childNodes ?? []).map(child => htmlFallback(child, state, depth + 1)));
   return ["p", "div", "li", "section", "article"].includes(node.nodeName ?? "") ? boundedConcat([content, "\n"]) : content;

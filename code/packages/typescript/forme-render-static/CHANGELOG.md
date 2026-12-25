@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Security (CWE-407):** the walk over parsed HTML looks for `id` once per
+  attribute list instead of once per node. Rebuilt formatting elements share one
+  list, so a tag with very many attributes could make the walk quadratic.
+
 - **Security (CWE-400, #22700):** the HTML5 element-ID check now enforces its
   1,000,000-node budget while parse5 builds the tree, not after. Unclosed
   formatting tags are rebuilt in every later paragraph, so 37 KB could allocate

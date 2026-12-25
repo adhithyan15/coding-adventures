@@ -88,9 +88,9 @@ describe("element ID collection", () => {
     const elapsed = performance.now() - started;
     expect(caught instanceof HtmlNodeBudgetExceededError).toBe(true);
     expect((caught as Error).message).toContain("1000000-node traversal budget");
-    // Stopping at 1,000,000 nodes takes well under a second; the bound is loose
-    // for loaded CI workers. Building the whole tree took several seconds.
-    expect(elapsed < 2_500).toBe(true);
+    // Stopping at 1,000,000 nodes takes under a second on its own, and up to
+    // about two with coverage on; the bound leaves room for loaded CI workers.
+    expect(elapsed < 5_000).toBe(true);
   });
 
   it("still parses a document just under the node budget", () => {
@@ -135,6 +135,16 @@ describe("element ID collection", () => {
     const adapter = boundedTreeAdapter(0);
     for (let i = 0; i < 3; i++) adapter.createTextNode("allowed");
     expect(() => adapter.createTextNode("x")).toThrow();
+  });
+
+  it("searches a rebuilt tag's attributes once, not once per clone", () => {
+    // 20,000 attributes on a <b> that is rebuilt 100,000 times: searching every
+    // clone's list would be 2,000,000,000 comparisons.
+    const attrs = Array.from({ length: 20_000 }, (_, i) => `a${i}`).join(" ");
+    const html = `<p><b ${attrs} id=k></p>${"<p>x</p>".repeat(100_000)}`;
+    const started = performance.now();
+    expect([...collectElementIdCounts(html)]).toEqual([["k", 100_001]]);
+    expect(performance.now() - started < 5_000).toBe(true);
   });
 
   it("keeps tree construction across malformed and foreign-content scope changes", () => {

@@ -287,6 +287,14 @@ export function collectElementIdCounts(
   type HtmlNode = { readonly nodeName: string; readonly attrs?: readonly { readonly name: string; readonly value: string }[]; readonly childNodes?: readonly unknown[] };
   const stack: HtmlNode[] = [fragment as typeof fragment & HtmlNode];
   let visited = 0;
+  // Every clone parse5 makes of one start tag shares that tag's attribute list.
+  // Searching it once per list, not once per node, keeps a tag with thousands of
+  // attributes that is rebuilt thousands of times from costing their product.
+  const idByAttrs = new WeakMap<object, string | undefined>();
+  const idOf = (attrs: NonNullable<HtmlNode["attrs"]>): string | undefined => {
+    if (!idByAttrs.has(attrs)) idByAttrs.set(attrs, attrs.find(attribute => attribute.name === "id")?.value);
+    return idByAttrs.get(attrs);
+  };
   while (stack.length !== 0) {
     const node = stack.pop()!;
     // Defence in depth: the adapter above should have stopped the parse first.
@@ -295,7 +303,7 @@ export function collectElementIdCounts(
       throw new Error("forme-render-static: interactive rendered body exceeds the 1000000-node traversal budget");
     }
     if (node.nodeName === "#template") continue;
-    const id = node.attrs?.find(attribute => attribute.name === "id")?.value;
+    const id = node.attrs === undefined ? undefined : idOf(node.attrs);
     if (id !== undefined && (wanted === undefined || wanted.has(id))) {
       counts.set(id, (counts.get(id) ?? 0) + 1);
     }

@@ -316,6 +316,15 @@ describe("render-terminal stage", () => {
     expect(await renderRawHtml(first, "<br>".repeat(5_000)) instanceof HtmlNodeBudgetExceededError).toBe(true);
   });
 
+  it("searches a rebuilt tag's attributes once, not once per clone", async () => {
+    // 100,000 attributes on a <b> rebuilt 6,000 times: searching every clone's
+    // list would be 600,000,000 comparisons.
+    const attrs = Array.from({ length: 100_000 }, (_, i) => `a${i}`).join(" ");
+    const started = performance.now();
+    expect(await renderRawHtml(`<p><b ${attrs}></p>${"<p>x</p>".repeat(6_000)}`)).toBe(undefined);
+    expect(performance.now() - started < 3_000).toBe(true);
+  });
+
   it("requires each configured island fallback exactly once", async () => {
     const drain = async () => {
       for await (const _ of renderTerminal.run(values([{ ...node(), document: { type: "document", children: [] } }]) as never, { interactivity } as never, context()) as AsyncIterable<unknown>) { /* drain */ }
