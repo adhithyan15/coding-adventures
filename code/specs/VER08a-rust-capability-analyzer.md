@@ -42,7 +42,7 @@ The analyzer reads `required_capabilities.json` exclusively from the package roo
 - **Absent manifest:** pure computation (`capabilities = []`, no exceptions). The report says `manifest_present = false`.
 - **Present manifest** must conform to `required_capabilities.schema.json` version 1:
   - `version` is the integer `1` (`1.0`, `1e0`, `"1"` are rejected);
-  - `package` matches `rust/<name>`, `<name>` in `[a-z0-9_-]+`. The analyzer does **not** check `<name>` against the directory or crate name (gap G-4);
+  - `package` matches `rust/<name>`, or `wasm/<name>` for a WebAssembly wrapper crate (#22274), `<name>` in `[a-z0-9_-]+`. The analyzer does **not** check `<name>` against the directory or crate name (gap G-4);
   - `capabilities` use the closed 11-category taxonomy (`fs net proc env ffi time stdin stdout rand thread ui`) with only the actions the schema lists for the category;
   - `banned_construct_exceptions` entries carry `construct` in {`unsafe_code`, `inline_assembly`, `foreign_linkage`}, `language = "rust"`, and a justification of at least 10 characters.
 - **Fail-closed manifest validation (exit `2`):**
