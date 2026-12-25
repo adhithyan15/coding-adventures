@@ -35,6 +35,8 @@ It is the first step of the [VER26](../../../specs/VER26-ct-compare-pilot.md)
 | `run`     | `Suite`, seeded shuffled runs, panic isolation, TAP v14 output, `--seed`, `--sabotage`, optional preterminal finalizer |
 | `pbt`     | Level 2 property-based testing engine (VER05): generators, integrated shrinking, closed PBT vocabulary |
 | `fuzz`    | Level 2 coverage-guided fuzz engine (VER06): mutators, 65,536-bit bitmap, power schedule, crash deduplication |
+| `capture` | Turning a panic in code under test into a bounded, normalised finding (VER06 §10.1) |
+| `budget`  | Cooperative step and time budgets and the allocation ceiling (VER06 §10.2, §10.3) |
 | `bench`   | Level 5 microbenchmark harness (VER07): warmup/calibration, robust statistics, deterministic cost counters, budgets |
 
 ## Rust source snapshots
@@ -119,6 +121,91 @@ ok 1 - math/two-plus-two
   keeps its counts, and the malformed verdict is not counted as a result.
 - Exit status: 0 when every test passed, 1 otherwise, 2 for a bad command line.
 
+## Fuzzing: panics, hangs and memory
+
+`fuzz_target` captures a panic in the target and reports it as a minimised
+`Crash` of kind `panic`. The test run no longer stops by itself, so **always
+check the report**:
+
+```rust
+let report = fuzz_target(&seeds, &FuzzOptions::default(), |input, coverage| {
+    parse(input); // may panic
+    FuzzOutcome::Pass
+});
+assert!(report.is_clean(), "{report:?}");
+```
+
+`fuzz_target_with` adds limits. Each is opt-in, and the default limits nothing.
+
+```rust
+coding_adventures_test_bootstrap::install_counting_allocator!(); // for the ceiling
+
+let started = std::time::Instant::now();
+let clock = move || started.elapsed(); // the engine never reads a clock itself
+
+let limits = FuzzLimits::default()
+    .max_steps(100_000)                                    // ticks per input
+    .deadline(Deadline::new(Duration::from_secs(1), &clock))
+    .max_alloc_bytes(16 << 20)                             // bytes requested per input
+    .hang_shrink_probes(1_000)
+    .private();                                            // do not echo crash inputs
+
+let report = fuzz_target_with(&seeds, &options, &limits, |input, coverage, budget| {
+    let mut parser = Parser::new(input);
+    while parser.step() {
+        budget.tick(); // every input-dependent loop
+    }
+    FuzzOutcome::Pass
+});
+```
+
+| Finding | Reported as | Witness |
+|---------|-------------|---------|
+| panic | `crashes`, `kind == "panic"`; message via `panic_message()` | `minimal_input` |
+| step or time budget exceeded | `timeouts` | `timeout_witness` |
+| allocation ceiling exceeded | `ooms` | `oom_witness` |
+
+`max_alloc_bytes` without the counting allocator returns no report to trust:
+`fuzz_target_with` returns `Err(LimitError::AllocatorNotInstalled)` and runs
+nothing.
+
+### What this cannot do
+
+- **A loop that never calls `tick()` and never returns is not detected.** Rust
+  cannot stop a thread. The build tool's command timeout is the backstop.
+- **The ceiling detects, it does not prevent.** It is read at each `tick()` and
+  after the target returns, counts cumulative bytes requested on the executing
+  thread, and cannot stop a single impossible request from aborting.
+- **`panic = "abort"` builds, a panic during unwinding, stack overflow and
+  allocation failure end the process.** Capture needs unwinding.
+- **The process panic hook still runs** for every captured panic (CI-S16
+  forbids replacing it), so messages reach standard error, and a message may
+  quote the input. `private()` stops at the first panic, unminimised.
+- **Panic signatures come from the message** with numbers and bracketed or
+  quoted parts removed, not from the source location. Two sites with the same
+  message share a record. At most 16 distinct panic records are kept; the rest
+  are counted in `dropped_panics`.
+
+## Property budgets
+
+`check_property_with` takes the same `Limits` and honours `PbtOptions`:
+`max_retries` redraws a case the generator rejected, `max_shrink_steps` caps
+accepted shrink candidates, and a property that exceeds its budget fails with
+`property-timeout`.
+
+```rust
+let verdict = check_property_with(
+    seed,
+    &options,
+    Limits::default().max_steps(10_000),
+    |rng| Ok(gen_bytes_slice(rng, 0, 64)),
+    |bytes, budget| round_trips(bytes, budget),
+    |bytes, holds| shrink_bytes(&bytes, |b| holds(&b.to_vec()), 1000),
+);
+```
+
+`check_property` behaves as before and reads neither option.
+
 ## Sabotage mode
 
 `--sabotage always-pass` makes `ctx.deep_equal` and `ctx.error_is` always
@@ -173,7 +260,8 @@ rediscover them (TF01 §8, VER05 §7, VER06 §9, VER07 §8):
 - **A test that calls `process::exit(0)` leaves a truncated report with exit
   status 0.** The plan line `1..N` is printed first so a supervisor can compare
   it with the result lines; do not trust the exit status alone for suites whose
-  tests you do not control. There are no timeouts at this layer.
+  tests you do not control. The L0 runner has no timeouts; the fuzz and
+  property budgets above are cooperative.
 - **Independent `Bytes` draws almost never collide** (never at fixed length 16).
   An "equal inputs" claim needs a correlated generator; see VER05 §7.2.
 - **`AllocCounter` measures the real heap, but only in a binary that installs
