@@ -2321,7 +2321,8 @@
       "pbt_path": "code/packages/rust/test-bootstrap/src/pbt.rs",
       "pbt_blob_oid": "4c78da32f9602aa6f6d2263971a71a02c5a1f5de",
       "feedback": "target-supplied CoverageBitmap semantic feedback; not native instrumentation",
-      "outcome_accounting": "fuzz reports callback-returned Timeout/Oom; PBT is separate and has no fuzz-outcome accounting"
+      "outcome_accounting": "fuzz reports callback-returned Timeout/Oom; PBT is separate and has no fuzz-outcome accounting",
+      "current_outcome_accounting": "VER06 section 10 current source: fuzz captures target panics as crashes; fuzz_target_with adds cooperative step/deadline timeouts and a detected allocation ceiling; no watchdog or native coverage is implied"
     }
   ],
   "evidence_records": [
@@ -2634,10 +2635,24 @@
         "reason": "AF-04c1 bootstrap fuzz outcome and limit tests"
       },
       {
+        "path": "code/packages/rust/test-bootstrap/src/fuzz.rs",
+        "historical_blob_oid": "d1e92981d0d909e603bc50c4562d29cffc3f7d7c",
+        "comparison_base_blob_oid": "d1e92981d0d909e603bc50c4562d29cffc3f7d7c",
+        "reviewed_current_blob_oid": "f1702e1a0c304b047ddf1bcaca5433bc18b03a8d",
+        "reason": "VER06 section 10 and VER05 section 5.3: Rust fuzz panic capture, execution limits and check_property_with (#22650)"
+      },
+      {
+        "path": "code/packages/rust/test-bootstrap/src/pbt.rs",
+        "historical_blob_oid": "4c78da32f9602aa6f6d2263971a71a02c5a1f5de",
+        "comparison_base_blob_oid": "4c78da32f9602aa6f6d2263971a71a02c5a1f5de",
+        "reviewed_current_blob_oid": "643620281221f583a4a4d39a1c18c692635d5e58",
+        "reason": "VER06 section 10 and VER05 section 5.3: Rust fuzz panic capture, execution limits and check_property_with (#22650)"
+      },
+      {
         "path": "code/scripts/validate_dsp_filter_assurance_inventory.py",
         "historical_blob_oid": null,
         "comparison_base_blob_oid": "d209f13418af5fb17b582b7c78989dc5416a84f9",
-        "reviewed_current_blob_oid": "ac5751f6631a21de72d7d8343dc3611e4545504a",
+        "reviewed_current_blob_oid": "f0641ea8ecfb58ab3dfdab45b1c468847f2de387",
         "reason": "AF-04c1 committed-HEAD source-drift checker"
       }
     ]

@@ -131,6 +131,18 @@ EXPECTED_SOURCE_MIGRATIONS = {
         "938462d0d94aa6d918af53835d39f6c0b404dba3",
         "serde Phase 0: accept JsonNumber::UInteger in the finite_f64 fixture reader (f64 widening, same rule as Integer)",
     ),
+    "code/packages/rust/test-bootstrap/src/fuzz.rs": (
+        "d1e92981d0d909e603bc50c4562d29cffc3f7d7c",
+        "d1e92981d0d909e603bc50c4562d29cffc3f7d7c",
+        "f1702e1a0c304b047ddf1bcaca5433bc18b03a8d",
+        "VER06 section 10 and VER05 section 5.3: Rust fuzz panic capture, execution limits and check_property_with (#22650)",
+    ),
+    "code/packages/rust/test-bootstrap/src/pbt.rs": (
+        "4c78da32f9602aa6f6d2263971a71a02c5a1f5de",
+        "4c78da32f9602aa6f6d2263971a71a02c5a1f5de",
+        "643620281221f583a4a4d39a1c18c692635d5e58",
+        "VER06 section 10 and VER05 section 5.3: Rust fuzz panic capture, execution limits and check_property_with (#22650)",
+    ),
 }
 INVENTORY_PATH = "code/specs/assurance/dsp-filters-inventory-v1.json"
 SHARED_FIXTURE_PATH = "code/specs/fixtures/biquad-sos-v1/cases.json"
@@ -253,6 +265,7 @@ EXPECTED_PRODUCER_CLAIMS = {
     "rust": ("target-supplied CoverageBitmap semantic feedback; not native instrumentation", "fuzz reports callback-returned Timeout/Oom; PBT is separate and has no fuzz-outcome accounting"),
 }
 EXPECTED_CURRENT_PRODUCER_CLAIMS = {
+    "rust": "VER06 section 10 current source: fuzz captures target panics as crashes; fuzz_target_with adds cooperative step/deadline timeouts and a detected allocation ceiling; no watchdog or native coverage is implied",
     "python": "VER06d current source: coverage-guided campaign over sys.monitoring (settrace fallback) with caller-reported edges; every execution lands in crashes/timeouts/OOMs/corpus; step-budget timeouts and MemoryError OOM only when traced; crashes deduplicated by signature and minimised",
     "typescript": "AF-04c1 current source: triage and mutation ledgers count every returned pass/crash/timeout/OOM; exceptions propagate; no timeout/OOM watchdog or native coverage is implied",
 }
