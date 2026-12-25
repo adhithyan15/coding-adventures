@@ -530,7 +530,10 @@ version = "0.1.0"
 name = "armv7-backend"
 version = "0.1.0"
 dependencies = [
+ "aot-core",
+ "arm7tdmi-simulator",
  "armv7-encoder",
+ "interpreter-ir",
  "jit-core",
  "vm-core",
 ]
@@ -8382,7 +8385,10 @@ dependencies = [
 name = "ibm704-backend"
 version = "0.2.0"
 dependencies = [
+ "aot-core",
  "ibm704-encoder",
+ "ibm704-simulator",
+ "interpreter-ir",
  "jit-core",
  "vm-core",
 ]
@@ -9049,7 +9055,10 @@ version = "0.2.0"
 name = "intel8008-backend"
 version = "0.1.0"
 dependencies = [
+ "aot-core",
+ "coding-adventures-intel8008-simulator",
  "intel8008-encoder",
+ "interpreter-ir",
  "jit-core",
  "vm-core",
 ]

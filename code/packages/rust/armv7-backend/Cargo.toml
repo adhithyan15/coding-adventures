@@ -12,3 +12,10 @@ path = "src/lib.rs"
 armv7-encoder = { path = "../armv7-encoder" }
 jit-core      = { path = "../jit-core" }
 vm-core       = { path = "../vm-core" }
+
+# Execution tests (tests/runs_on_simulator.rs): the output is run on the
+# repository's simulator and compared with vm-core on the same IIR.
+[dev-dependencies]
+arm7tdmi-simulator = { path = "../arm7tdmi-simulator" }
+aot-core = { path = "../aot-core" }
+interpreter-ir = { path = "../interpreter-ir" }
