@@ -32,8 +32,12 @@
 - `MAKE_FUNCTION` accepts only compiled code from the running code's constant
   pool. A `def` from the current compiler, which pushes its operands in the
   other order, is now refused when defined instead of failing when called.
-- Every jump target must be the index of an instruction; a bad one is a
-  `VMError`.
+- Every jump target must be the index of an instruction, or one past the last
+  (the end of the code); anything else is a `VMError`.
+- A `lambda` returns its value. It used to return `None`.
+- Nesting deeper than 1,000 and built text longer than 1,000,000 characters
+  raise a `VMError` in `str`, `repr`, `print`, `%`, `format`, `join`, ordering
+  and `==`.
 - `min()` and `max()` of one argument require a list; `abs`, `range` and
   `enumerate` require numbers or ints (not bools); `hasattr` and `getattr`
   require a string name; `insert()` requires two arguments.

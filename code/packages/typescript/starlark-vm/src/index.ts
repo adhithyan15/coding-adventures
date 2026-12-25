@@ -126,3 +126,5 @@ export {
 
 // VM factory and execution
 export { createStarlarkVM, executeStarlark } from "./vm.js";
+
+export { MAX_TEXT_LENGTH, MAX_VALUE_DEPTH } from "./limits.js";

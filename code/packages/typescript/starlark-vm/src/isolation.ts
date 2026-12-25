@@ -42,6 +42,7 @@ import {
   starlarkTypeName,
   starlarkValueRepr,
 } from "./types.js";
+import { Walk } from "./limits.js";
 
 /** True when ``key`` is a property of ``store`` itself, not of a prototype. */
 export function hasOwn(store: object, key: string): boolean {
@@ -133,27 +134,29 @@ export function describeHostCallable(value: { name?: unknown }): string {
  * ``String(x)`` calls ``x.toString``, which on a dict is whatever the program
  * stored there, and on a JavaScript function prints its source code. This
  * gives the same text for ordinary values and fixed text for the rest.
- * ``seen`` stops a list that contains itself from recursing forever.
+ * ``walk`` stops cycles, deep nesting and runaway length.
  */
-export function toText(value: unknown, seen: Set<unknown> = new Set()): string {
+export function toText(value: unknown, walk: Walk = new Walk()): string {
   if (Array.isArray(value)) {
-    if (seen.has(value)) return "[...]";
-    seen.add(value);
-    const text = value
-      .map((item) =>
-        item === null || item === undefined ? "" : toText(item, seen),
-      )
-      .join(",");
-    seen.delete(value);
-    return text;
+    if (walk.isOpen(value)) return walk.leaf("[...]");
+    return walk.inside(value, () => {
+      walk.charge(Math.max(0, value.length - 1));
+      return value
+        .map((item) =>
+          item === null || item === undefined ? "" : toText(item, walk),
+        )
+        .join(",");
+    });
   }
-  if (typeof value === "function") return "<host function>";
+  if (typeof value === "function") return walk.leaf("<host function>");
   if (typeof value === "object" && value !== null) {
-    if (value instanceof StarlarkFunction) return value.toString();
-    if (value instanceof StarlarkIterator) return value.toString();
-    if (isHostCallable(value)) return describeHostCallable(value);
+    if (value instanceof StarlarkFunction) return walk.leaf(value.toString());
+    if (value instanceof StarlarkIterator) return walk.leaf(value.toString());
+    if (isHostCallable(value)) return walk.leaf(describeHostCallable(value));
     // A dict shows its entries. Anything else here was injected by the host.
-    return isDict(value) ? starlarkValueRepr(value) : "<host object>";
+    return isDict(value)
+      ? starlarkValueRepr(value, walk)
+      : walk.leaf("<host object>");
   }
-  return String(value);
+  return walk.leaf(String(value));
 }

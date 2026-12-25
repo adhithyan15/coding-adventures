@@ -49,6 +49,7 @@ import {
   isHostCallable,
   toText,
 } from "./isolation.js";
+import { Walk } from "./limits.js";
 
 // =========================================================================
 // Opcodes -- The Starlark bytecode instruction set
@@ -433,32 +434,11 @@ export function starlarkTypeName(value: VMValue): string {
  */
 export function starlarkRepr(
   value: VMValue,
-  // The lists and dicts being shown, to stop at one that contains itself.
-  seen: Set<unknown> = new Set(),
+  walk: Walk = new Walk(),
 ): string {
-  if (value === null || value === undefined) return "None";
-  if (typeof value === "boolean") return value ? "True" : "False";
-  if (typeof value === "string") return value; // print() shows strings without quotes
-  if (typeof value === "number") return String(value);
-  if (Array.isArray(value)) {
-    if (seen.has(value)) return "[...]";
-    seen.add(value);
-    const items = value.map((v) => starlarkValueRepr(v, seen));
-    seen.delete(value);
-    return `[${items.join(", ")}]`;
-  }
-  if (typeof value === "object" && value !== null) {
-    // Only a dict shows its entries: anything else is opaque.
-    if (!isDict(value)) return toText(value);
-    if (seen.has(value)) return "{...}";
-    seen.add(value);
-    const entries = Object.entries(value as Record<string, unknown>).map(
-      ([k, v]) => `${starlarkValueRepr(k)}: ${starlarkValueRepr(v, seen)}`,
-    );
-    seen.delete(value);
-    return `{${entries.join(", ")}}`;
-  }
-  return toText(value);
+  // print() shows a string without quotes.
+  if (typeof value === "string") return walk.leaf(value);
+  return starlarkValueRepr(value, walk);
 }
 
 /**
@@ -469,29 +449,33 @@ export function starlarkRepr(
  */
 export function starlarkValueRepr(
   value: VMValue,
-  // The lists and dicts being shown, to stop at one that contains itself.
-  seen: Set<unknown> = new Set(),
+  // The containers being shown, and how much text there is so far.
+  walk: Walk = new Walk(),
 ): string {
-  if (value === null || value === undefined) return "None";
-  if (typeof value === "boolean") return value ? "True" : "False";
-  if (typeof value === "string") return `"${value}"`;
-  if (typeof value === "number") return String(value);
+  if (value === null || value === undefined) return walk.leaf("None");
+  if (typeof value === "boolean") return walk.leaf(value ? "True" : "False");
+  if (typeof value === "string") return walk.leaf(`"${value}"`);
+  if (typeof value === "number") return walk.leaf(String(value));
   if (Array.isArray(value)) {
-    if (seen.has(value)) return "[...]";
-    seen.add(value);
-    const items = value.map((v) => starlarkValueRepr(v, seen));
-    seen.delete(value);
-    return `[${items.join(", ")}]`;
+    if (walk.isOpen(value)) return walk.leaf("[...]");
+    return walk.inside(value, () => {
+      // The brackets, and ", " between items.
+      walk.charge(2 + 2 * Math.max(0, value.length - 1));
+      const items = value.map((v) => starlarkValueRepr(v, walk));
+      return `[${items.join(", ")}]`;
+    });
   }
-  if (typeof value === "object" && value !== null) {
-    if (!isDict(value)) return toText(value);
-    if (seen.has(value)) return "{...}";
-    seen.add(value);
-    const entries = Object.entries(value as Record<string, unknown>).map(
-      ([k, v]) => `${starlarkValueRepr(k)}: ${starlarkValueRepr(v, seen)}`,
+  // Only a dict shows its entries: anything else is opaque.
+  if (typeof value !== "object" || !isDict(value)) return toText(value, walk);
+  if (walk.isOpen(value)) return walk.leaf("{...}");
+  return walk.inside(value, () => {
+    const pairs = Object.entries(value as Record<string, VMValue>);
+    // The braces, ": " in each entry, and ", " between entries.
+    walk.charge(2 + 2 * pairs.length + 2 * Math.max(0, pairs.length - 1));
+    const entries = pairs.map(
+      ([k, v]) =>
+        `${starlarkValueRepr(k, walk)}: ${starlarkValueRepr(v, walk)}`,
     );
-    seen.delete(value);
     return `{${entries.join(", ")}}`;
-  }
-  return toText(value);
+  });
 }

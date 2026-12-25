@@ -97,10 +97,65 @@ describe("CWE-129: jump targets are instruction indexes", () => {
       expect(() => createStarlarkVM().execute(program(last))).not.toThrow();
     });
 
-    for (const target of [-1, last + 1, 1000, 1.5, NaN, "0", undefined]) {
+    // One past the last instruction means "fall off the end": the compiler ends
+    // a lambda body that way.
+    it(`CWE-129: ${label} accepts the end of the code`, () => {
+      expect(() => createStarlarkVM().execute(program(last + 1))).not.toThrow();
+    });
+
+    for (const target of [-1, last + 2, 1000, 1.5, NaN, "0", undefined]) {
       it(`CWE-129: ${label} refuses the target ${String(target)}`, () => {
         expect(() => createStarlarkVM().execute(program(target))).toThrow(VMError);
       });
     }
   }
+});
+
+describe("CWE-129: a function body may end without RETURN", () => {
+  /** Define a one-parameter function from ``body`` and call it with ``arg``. */
+  function call(body: CodeObject, arg: unknown) {
+    const vm = createStarlarkVM();
+    vm.execute(
+      code(
+        [
+          load(0),
+          MAKE,
+          load(1),
+          { opcode: Op.CALL_FUNCTION, operand: 1 },
+          { opcode: Op.STORE_NAME, operand: 0 },
+          HALT,
+        ],
+        [body, arg],
+        ["out"],
+      ),
+    );
+    return { out: vm.variables["out"], stack: vm.stack };
+  }
+
+  /** ``lambda x: x or 2`` as the compiler emits it: the jump goes to the end. */
+  const orTwo = (target: number) =>
+    code(
+      [
+        { opcode: Op.LOAD_LOCAL, operand: 0 },
+        { opcode: Op.JUMP_IF_TRUE_OR_POP, operand: target },
+        load(0),
+      ],
+      [2],
+      ["x"],
+    );
+
+  it("CWE-129: x or 2 returns 2 for 0 and x otherwise", () => {
+    expect(call(orTwo(3), 0).out).toBe(2);
+    expect(call(orTwo(3), 7).out).toBe(7);
+    expect(call(orTwo(3), 0).stack).toEqual([]);
+  });
+
+  it("CWE-129: a jump to one past the end is refused", () => {
+    expect(() => call(orTwo(4), 0)).toThrow(VMError);
+  });
+
+  it("CWE-129: a body that leaves nothing returns None", () => {
+    const body = code([{ opcode: Op.LOAD_NONE }, { opcode: Op.POP }], [], ["x"]);
+    expect(call(body, 1).out).toBe(null);
+  });
 });

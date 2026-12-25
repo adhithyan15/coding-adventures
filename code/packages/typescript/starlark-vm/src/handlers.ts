@@ -83,6 +83,7 @@ import {
   toKey,
   toText,
 } from "./isolation.js";
+import { TextBudget, checkDepth, joinText } from "./limits.js";
 import {
   checkMethodArity,
   requireInt,
@@ -500,8 +501,11 @@ export function handleMod(
     const args = Array.isArray(b) ? b : [b];
     let result = a;
     let idx = 0;
+    const budget = new TextBudget();
     result = result.replace(/%[sd]/g, () => {
-      return idx < args.length ? toText(args[idx++]) : "";
+      const text = idx < args.length ? toText(args[idx++]) : "";
+      budget.charge(text.length);
+      return text;
     });
     vm.push(result);
   } else if (isNumeric(a) && isNumeric(b)) {
@@ -823,7 +827,9 @@ export function handleNot(
 // =========================================================================
 
 /**
- * The operand of a jump, checked to be the index of an instruction.
+ * The operand of a jump, checked to be the index of an instruction or one past
+ * the last. The compiler adds no ``RETURN`` to a lambda body, so jumping there
+ * is how such a body ends.
  *
  * A stale or computed target must stop the program (CWE-129). It is checked
  * whether or not the jump is taken.
@@ -834,7 +840,7 @@ function jumpTarget(instr: Instruction, code: CodeObject): number {
     typeof target !== "number" ||
     !Number.isInteger(target) ||
     target < 0 ||
-    target >= code.instructions.length
+    target > code.instructions.length
   ) {
     throw new VMError(`Jump target ${String(target)} is out of range`);
   }
@@ -1075,6 +1081,9 @@ function executeFunction(
     throw new VMError(`${func.name} has no compiled body to run`);
   }
 
+  // What is on the stack now belongs to the caller.
+  const callerDepth = vm.stack.length;
+
   // Save current execution state
   const savedPc = vm.pc;
   const savedHalted = vm.halted;
@@ -1096,6 +1105,7 @@ function executeFunction(
   // Execute the function's code
   const funcCode = func.code;
   let returnValue: VMValue = null;
+  let fellOffTheEnd = true;
 
   while (!vm.halted && vm.pc < funcCode.instructions.length) {
     const instruction = funcCode.instructions[vm.pc];
@@ -1103,14 +1113,23 @@ function executeFunction(
     // Check for RETURN -- special handling
     if (instruction.opcode === Op.RETURN) {
       returnValue = vm.stack.length > 0 ? vm.pop() : null;
+      fellOffTheEnd = false;
       break;
     } else if (instruction.opcode === Op.HALT) {
       returnValue = null;
+      fellOffTheEnd = false;
       break;
     } else {
       // Use the VM's step mechanism -- but we need to call the handler directly
       vm.step(funcCode);
     }
+  }
+
+  // A body with no RETURN: a lambda's is one expression, whose value is left
+  // on the stack. A body that leaves nothing returns None.
+  if (fellOffTheEnd && vm.stack.length > callerDepth) {
+    returnValue = vm.pop();
+    while (vm.stack.length > callerDepth) vm.pop();
   }
 
   // Restore caller's state
@@ -1712,12 +1731,14 @@ function deepEqual(
   // cycle without finding a difference. A difference anywhere makes the whole
   // comparison false at once, so the entries never need removing.
   assumed: Map<VMValue, Set<VMValue>> = new Map(),
+  depth: number = 0,
 ): boolean {
   if (a === b) return true;
   if (a === null || b === null) return a === b;
   if (typeof a !== typeof b) return false;
 
   if (typeof a === "object") {
+    checkDepth(depth);
     const partners = assumed.get(a) ?? new Set<VMValue>();
     if (partners.has(b)) return true;
     assumed.set(a, partners.add(b));
@@ -1726,7 +1747,7 @@ function deepEqual(
   if (Array.isArray(a) && Array.isArray(b)) {
     if (a.length !== b.length) return false;
     for (let i = 0; i < a.length; i++) {
-      if (!deepEqual(a[i], b[i], assumed)) return false;
+      if (!deepEqual(a[i], b[i], assumed, depth + 1)) return false;
     }
     return true;
   }
@@ -1743,7 +1764,7 @@ function deepEqual(
     const bKeys = Object.keys(bObj);
     if (aKeys.length !== bKeys.length) return false;
     for (const key of aKeys) {
-      if (!hasOwn(bObj, key) || !deepEqual(aObj[key], bObj[key], assumed)) return false;
+      if (!hasOwn(bObj, key) || !deepEqual(aObj[key], bObj[key], assumed, depth + 1)) return false;
     }
     return true;
   }
@@ -1903,7 +1924,7 @@ function getStringAttr(s: string, name: string): VMValue | undefined {
       name: "join",
       implementation: (...args: VMValue[]) => {
         const items = requireList("join", args[0]);
-        return items.map((item) => toText(item)).join(s);
+        return joinText(items, s, (item) => toText(item));
       },
     } as unknown as VMValue,
     replace: {
@@ -1934,11 +1955,14 @@ function getStringAttr(s: string, name: string): VMValue | undefined {
       implementation: (...args: VMValue[]) => {
         let result = s;
         let idx = 0;
+        const budget = new TextBudget();
         result = result.replace(/\{\}/g, () => {
           if (idx >= args.length) {
             throw new VMTypeError("format() needs a value for every {}");
           }
-          return toText(args[idx++]);
+          const text = toText(args[idx++]);
+          budget.charge(text.length);
+          return text;
         });
         return result;
       },

@@ -88,7 +88,9 @@ Starlark programs are treated as untrusted input. The rules are in
 What this does **not** cover:
 
 - It is not a resource sandbox. A program can still use unbounded time and
-  memory (large `range()`, string repetition, loops).
+  memory (large `range()`, string repetition, loops). Only walking a value is
+  bounded: nesting over `MAX_VALUE_DEPTH` (1,000) and built text over
+  `MAX_TEXT_LENGTH` (1,000,000 characters) raise a `VMError`.
 - A plain object injected by the embedder is a dict to the program: all its own
   entries are visible, and getters on it run. Inject data only.
 - Result dicts can have own keys named `__proto__`. Copy them with spread or
@@ -103,8 +105,9 @@ What this does **not** cover:
 
 A `def` compiled by `starlark-ast-to-bytecode-compiler` does not run: the
 compiler pushes the parameter names and the body in the opposite order to the
-one `MAKE_FUNCTION` pops, so the definition raises a `VMError`. `lambda`, which
-passes no names, is not affected.
+one `MAKE_FUNCTION` pops, so the definition raises a `VMError`. `lambda` passes
+no names and runs; its body has no `RETURN`, so the value it leaves on the stack
+is the result.
 
 ## Dependencies
 
