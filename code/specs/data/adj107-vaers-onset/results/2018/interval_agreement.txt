@@ -1,0 +1,6 @@
+exactly_one_agreeing_phrase: 6709
+single_phrase: 8662
+single_phrase_agrees: 5514
+some_phrase_agrees: 8075
+with_phrase_and_numdays: 11897
+single-phrase agreement rate: 0.637

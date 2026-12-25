@@ -1501,7 +1501,6 @@ on 2018: until that commit existed, nothing below had been run on 2018 data.
 - **Cross-year duplicates (19.3 item 2): pending.** The exclusion needs the 2019
   zip, which the owner is to supply. Until it is applied, the test population is
   not defined and no arm is run or scored on 2018 test.
-- **Build counts (19.14)** are added by a separate change.
 
 ### 19.0 Why, and what is fixed
 
@@ -1853,6 +1852,64 @@ with the running time.
 the owner amends it before E has any dev score: the mean phrase-answerable wrong
 rate over E's three seeds against the mean over A+2018's three seeds. A+frozen
 is reported alongside when it can be scored.
+
+### 19.14 Phase 1 on 2018: build and counts (25 December 2026; nothing scored)
+
+The builder ran unchanged on the pinned 2018 zip, after the commits that added
+19.1-19.13. No parse change was needed. A second run gave byte-identical files.
+Committed: `results/2018/build_summary.json`, `digests.json`,
+`feasibility.json` and `interval_agreement.txt`. The last two come from the
+pinned section-3 scripts (§3.1, digests unchanged) and are in the shape of §3.2.
+
+| | train | dev | test | total |
+|---|---|---|---|---|
+| rows | 41,356 | 5,172 | 5,358 | 51,886 |
+| P-all (valid `NUMDAYS`) | 30,878 | 3,913 | 4,082 | 38,873 |
+| `onset_interval` labels | 4,324 | 561 | 541 | 5,426 |
+
+| Rows without a label, and labelled rows | Rows |
+|---|---|
+| no valid `NUMDAYS` | 13,013 |
+| no phrase | 27,017 |
+| no phrase agrees | 2,856 |
+| several agree | 1,655 |
+| context filter | 1,919 |
+| labelled | 5,426 |
+
+| days | relative day | sub-day | weeks | within |
+|---|---|---|---|---|
+| 2,133 | 999 | 1,654 | 268 | 372 |
+
+* Date labels: 3,254 `vax_date`, 2,120 `onset_date`.
+* 50,631 distinct `VAERS_ID`s form 46,837 groups; the largest has
+  165 members (80 in 2019).
+* Split salt: `adj107-split-v1` (§5.2).
+
+| Local file (never committed) | Bytes | sha256 |
+|---|---:|---|
+| `reports.jsonl` | 48,532,055 | `d00f87ed1983f2d9ad38bed062cc70e84f695ac54aec5ec75c784c2a5e40c4ff` |
+| `summary.json` | 1,636 | `953ab155c66cc32f213979b9d7f59544b808008f79c42f6c8016785d2890b909` |
+
+**Arm A0 is not reported yet.** The frozen builder also writes A0's right, wrong
+and abstain counts on train and dev into `summary.json` (never on test). Those
+ten keys are left out of the committed `build_summary.json`. The builder also
+prints them; that output was redirected to a scratch file that was not opened.
+The values have not been used for any choice.
+The full local file is pinned by the digest above.
+
+**Still to do before any arm runs on 2018:**
+
+1. The cross-year near-duplicate exclusion (19.3 item 2). It needs the 2019 zip,
+   which is not available. The test population is not defined until it is done.
+2. The label precision gate (19.3 item 3), with the sampling fixed in 19.15.
+
+"Nothing scored" means that no arm has been scored on test and no arm result has
+been used; the builder did compute A0 on train and dev, as above.
+`interval_agreement.txt` does hold the share of
+single phrases that agree with `NUMDAYS` over the whole year, test rows
+included, as the 2019 feasibility counts did (§3.2). The arms' rules, and the
+code of the arms carried over from 2019, were fixed before it was computed. E's
+code and the E1 evaluator are not yet written.
 
 ### 19.15 Clarifications after review (25 December 2026, before any arm is scored)
 

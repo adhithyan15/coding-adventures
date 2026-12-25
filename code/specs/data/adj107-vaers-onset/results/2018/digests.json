@@ -1,0 +1,16 @@
+{
+ "a0_count_keys_left_out_of_build_summary": 10,
+ "comment": "Digests and sizes of the local 2018 build outputs (README 19.14). The files are never committed.",
+ "local_files": {
+  "reports.jsonl": {
+   "bytes": 48532055,
+   "sha256": "d00f87ed1983f2d9ad38bed062cc70e84f695ac54aec5ec75c784c2a5e40c4ff"
+  },
+  "summary.json": {
+   "bytes": 1636,
+   "sha256": "953ab155c66cc32f213979b9d7f59544b808008f79c42f6c8016785d2890b909"
+  }
+ },
+ "rebuild_byte_identical": true,
+ "split_salt": "adj107-split-v1"
+}
