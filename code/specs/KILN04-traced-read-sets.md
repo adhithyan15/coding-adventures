@@ -546,8 +546,10 @@ a call, second `???(` or signal line from the same pid before its exit is
 `unmatched-resume`, and one never followed by the exit is `unresumed-call`.
 This covers the superseded-leader exec case too, which is still refused. A
 handled call whose result is `?` (including `ERESTARTSYS`) is `result`:
-restarted calls are not recognised in v1, except the one shape of D50 rule 2b
-(a `fork`, `vfork` or `clone` that ended `= ? ERESTARTNOINTR`). A final line without its newline is `unparsable-line`, since strace may have
+restarted calls are not recognised in v1, except two shapes: D50 rule 2b
+(a `fork`, `vfork` or `clone` that ended `= ? ERESTARTNOINTR`) and D52 (an
+`execve` or `execveat` that ended `= ? ERESTARTSYS` and whose pid's next call is
+its byte-identical restart). A final line without its newline is `unparsable-line`, since strace may have
 been cut off mid-line.
 
 **A phantom `execve` (D33).** The same race has a fourth spelling. A thread T
@@ -4513,6 +4515,134 @@ strace version except to record it in the binding and the census "Host" line;
 its path is sealed in `pre/tools.json`. Such a run says so in every shard's summary and is NOT PR8
 evidence; the scheduled run is always `system`.
 
+**Decision D52: an exec the kernel restarted (parser pass 2, `internal/trace/model.go`; `kiln:recorder` 23 to 24; 23 is D51, #22742, and whichever lands second renumbers).**
+Found while fixing #22697. Under load, `TestSandboxExecNotifyRealStrace`
+was refused `trace-incomplete:result` at the init's exec of the step:
+
+```
+12022 execve("/usr/bin/sh", [...], ...) <unfinished ...>
+12023 tgkill(1, 1, SIGURG) = 0
+12022 <... execve resumed>)             = ? ERESTARTSYS (To be restarted if SA_RESTART is set)
+12022 --- SIGURG {...} ---
+12022 execve("/usr/bin/sh", ...)  <unfinished ...>     (the restart; it may itself be interrupted)
+```
+
+The init is a Go program, and the runtime's asynchronous preemption sent
+SIGURG to the thread while that thread was waiting for the exec listener (D48)
+to answer.
+
+*Correction to D48 (the `WAIT_KILLABLE_RECV` bullet of the step 4
+implementation status).* That bullet says a killable listener means "no EINTR,
+no `ERESTARTSYS` in the trace, no restart". This is wrong for the time before the
+supervisor has received the notification. Kernel source, `kernel/seccomp.c` at
+v6.18 (`seccomp_do_user_notification`, `should_sleep_killable`): the wait is
+`wait_for_completion_killable` only when the filter has `wait_killable_recv` AND
+the notification's state is at least `SECCOMP_NOTIFY_SENT`, which only
+`SECCOMP_IOCTL_NOTIF_RECV` sets. Before RECV the state is `SECCOMP_NOTIFY_INIT`
+and the wait is `wait_for_completion_interruptible`. That wait returns
+`-ERESTARTSYS` when any signal is pending (`kernel/sched/completion.c`), and the
+code takes the `interrupted:` path. Under `notify_lock` it unlinks the
+notification, so a later RECV can never hand it out. Then it sets the call's
+return value to `-ERESTARTSYS` and makes `__seccomp_filter` return -1: the
+system call is skipped. A RECV that wins the lock first moves the notification
+to `SENT`, and the loop then switches to the killable wait (`!wait_killable &&
+should_sleep_killable`) instead of giving up. So with the flag, an
+interruption can only happen before the supervisor ever saw the
+notification. Without the flag (`L` hand-over), an interruption after RECV is
+also possible; that notification is the "invalid, dropped" one the supervisor
+already handles, and its error code is again `-ERESTARTSYS` (the step 4 text's
+`ERESTARTNOINTR` is wrong). The x86 signal code (`arch/x86/kernel/signal.c`)
+then restarts the call when no handler runs or the handler has `SA_RESTART`
+(Go installs every handler with it). With a handler that lacks `SA_RESTART`,
+the program gets `EINTR` instead.
+
+*The rule.* An `execve` or `execveat`, whole-line or split, with legal arity,
+whose result is `?` followed by the errno name exactly `ERESTARTSYS` (no value,
+no annotation, not `<unavailable>`) produces NO event. Instead the model notes a
+pending restart on that pid: the call's name, its argument texts, and the line
+where it started. The pid's NEXT record in pass 2 must be a completed call with
+the same name and byte-identical argument texts: the restart. A split restart's
+`<unfinished ...>` start record may come first. Signal lines and ignored-class
+calls (pass 1 drops both) may come between. Anything else from that pid is
+refused `result` at the interrupted call's line. That covers a different call,
+an exit line, and the start of an `exit_group` or `exit`. A trace that ends
+while the attempt waits is refused `missing-exit`, because every process must
+have exited. The
+restart is then judged like any exec, with ONE difference: its interval starts
+where the FIRST interrupted attempt started. Both its `Event.StartLine` and the
+D46 overlap check use that start, so the attempts and the restart are judged as
+one call. A restart that is itself interrupted continues the chain, and the
+earliest start is kept. The rule applies the same in the init's setup window
+(`windowFilter` sees no event for the interrupted attempt) and after the step's
+exec. The helper root's own failed execs are not events today, and that is
+unchanged. `Trace.RestartedExecs` counts the attempts dropped. It is not
+summed into the census yet.
+
+*Why it is sound.* The trace cannot tell where an `ERESTARTSYS` came from, so
+both sources are covered.
+
+1. *The exec listener's wait (the observed case).* The call is skipped at
+   syscall entry (`syscall_trace_enter` reports the ptrace entry stop and then
+   runs `__secure_computing`), so nothing is looked up, opened or read and
+   nothing is executed. Dropping the line is exact.
+2. *Anything inside the exec.* `fs/exec.c`, `fs/binfmt_elf.c` and
+   `fs/binfmt_script.c` (v6.18) never return `-ERESTARTSYS`. They return
+   `-ERESTARTNOHAND`, `-ERESTARTNOINTR`, or `-EINTR` from killable locks.
+   A filesystem's open or read callback could still return it. Such an
+   attempt stopped before the point of no return: after that point, any failure
+   is a forced `SIGSEGV`, so the pid's next line is its killed exit, which this
+   rule refuses. It changed nothing, but it may have looked up and read the
+   program, an interpreter or the loader. The required restart is the same call
+   with the same arguments, from the same thread, with no handled call of that
+   thread between. Because the D46 interval is widened, no sharer changed its
+   working directory between the first attempt's start and the restart's end.
+   So the restart names the same files, and the classifier observes them with a
+   start no later than the first attempt's.
+
+Requiring the restart is what makes case 2 safe. Without it, the interrupted
+reads would be recorded nowhere: a handler without `SA_RESTART` turns the call
+into `EINTR`, and the program may then do something else. D50 rule 2b does not
+pair, because `ERESTARTNOINTR` on a spawn creates nothing whatever follows. Here
+the identical next call is a requirement, not a pairing. The restart is not
+merged with the attempts. It is a full event judged on its own, so a restart
+that fails, succeeds, or is a phantom-exec owner (D33) is judged as that.
+
+*The exec-head sidecar (D48 pairing).* The pairing counts exec EVENTS per pid,
+and an interrupted attempt is not one. In case 1 with a killable listener, the
+supervisor never received the attempt's notification, so it wrote no line, and
+the counts stay equal. In the other cases (an `L` listener interrupted after
+RECV, or case 2 after a CONTINUE), the supervisor may have written a line for
+the attempt. The restart is a new notification with its own id, so it gets its
+own line. The pid then has more lines than events, and the pairing refuses it
+`exechead-pair`, failing closed. An interrupted attempt can only add lines,
+never remove one, so it cannot make the counts equal by accident. The pairing's
+own wall (an exec event whose result is `?` refuses its pid) stays, but the
+parser never emits such an event.
+
+*Still `result`:* `ERESTARTSYS` on any other call (open, stat, a spawn); a bare
+`= ?` or `= ? <unavailable>` on an exec (the task may have died inside it; that
+is D35's business); and an exec ending `ERESTARTNOINTR`, `ERESTARTNOHAND` or
+`ERESTART_RESTARTBLOCK`. `ERESTARTNOINTR` comes from the contended
+`cred_guard_mutex`. It has not been seen, and a rule for a shape never seen is
+untested surface. Also still `result`: an interrupted exec whose pid's next call
+differs in name or in any argument byte; one followed by its own exit (killed
+or not); and one still waiting at the end of the trace.
+
+*Evidence.* `internal/trace/d52_test.go` checks the following. Accepted: whole
+and split attempts, `execveat`, a chain of two interruptions, the init window
+under `HelperRoot` (the step's exec), and the trace the failing run recorded
+(`testdata/exec-restart-sigurg.strace`, verbatim; the init handed over a
+killable listener, `K`, and was still interrupted). Both readers must agree on
+it, and its own bytes are the negative controls: one argv byte, the envp, or
+the whole restart changed. The widened `StartLine`,
+and a sharer's `chdir` between the attempt and the restart, which is refused
+`cwd-race`. Negative controls, each refused: a different path, a different
+argv byte, a different call between, an exit without restart, the end of the
+trace, `ERESTARTNOINTR` and a bare `?` on an exec, and `ERESTARTSYS` on `openat`.
+Every `Parse` there also runs both readers under the cross-check hook. No load is
+needed. The real-kernel `TestSandboxExecNotifyRealStrace` is the test that
+failed, and it now parses the restart.
+
 **Decision D48: exec heads recorded at exec time (`kiln:recorder` bumps at step 3 for the filter and at step 5 for consumption; design adopted from the spike, `specs/KILN04-exec-head-spike.md`).**
 *This decision is the design. Nothing in it changes what the classifier believes until step 5 of the plan below.*
 
@@ -5241,14 +5371,18 @@ above, the text is not changed and the departure is listed here:
   its tid vanish briefly BEFORE exe changes); only if it is still unchanged does the
   group taint and the line is `tainted`.
 - *`WAIT_KILLABLE_RECV`.* The init asks for `SECCOMP_FILTER_FLAG_WAIT_KILLABLE_RECV`
-  (Linux 5.19) with `NEW_LISTENER`, so a caught signal cannot interrupt an unanswered
-  notification (no EINTR, no `ERESTARTSYS` in the trace, no restart); on `EINVAL` it
+  (Linux 5.19) with `NEW_LISTENER`, so a caught signal cannot interrupt a notification
+  the supervisor has RECEIVED. (Corrected by D52: before the RECV the kernel's wait is
+  still interruptible, so a signal then restarts the call with `ERESTARTSYS` in the
+  trace, and the supervisor never sees that notification. D52 is the parser rule
+  for it.) On `EINVAL` it
   falls back to plain `NEW_LISTENER`. The hand-over byte is `K` for the former and
   `L` for the latter (`sandbox.ExecNotifyByteKillable`), the supervisor accepts
-  either, and the sidecar header records it (`"wait_killable"`). The restart path
-  (ERESTARTNOINTR, the first notification invalid, a second one) can therefore only
-  be exercised on a kernel that refuses the flag; on the 7.0 CI kernels the signal
-  test pins that no restart and no drop happens.
+  either, and the sidecar header records it (`"wait_killable"`). The DROP path
+  (`ERESTARTSYS`, not `ERESTARTNOINTR` as first written: the first notification
+  invalid, a second one) can therefore only be exercised on a kernel that refuses
+  the flag. On the 7.0 CI kernels, the signal test pins that a signal sent after
+  the RECV causes no drop. A restart before the RECV leaves no notification to drop.
 - *Receiver death.* If the receiver stops for any reason but the listener hanging up,
   Finish or Abort (an error, a panic), the step is killed and marked unclean
   (`exechead-receiver`), the listener is closed (later execs get ENOSYS instead of
