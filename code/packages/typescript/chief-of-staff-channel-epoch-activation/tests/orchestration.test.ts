@@ -180,6 +180,80 @@ describe("D18T orchestration", () => {
     expect(await store.abandonPending()).toBeUndefined();
   });
 
+  // Sequence-scoped abandon: recovery must give back only the reservation the
+  // caller made. These pin the three states a caller can find, and the race
+  // between finding one and writing it.
+  it("abandonPendingAt clears the reservation at that sequence", async () => {
+    const fixture = await new Fixture().initialize();
+    const store = await migrated(fixture);
+    const sequence = await reserve(store, fixture, 1);
+
+    expect(await store.abandonPendingAt(sequence)).toBe(true);
+    expect((await store.state()).pendingHeader).toBeUndefined();
+    expect((await store.state()).nextSequence).toBe(1n);
+  });
+
+  it("abandonPendingAt leaves a newer reservation alone when the sequence is stale", async () => {
+    const fixture = await new Fixture().initialize();
+    const store = await migrated(fixture);
+    const stale = await reserve(store, fixture, 1);
+    expect(await store.abandonPendingAt(stale)).toBe(true);
+    const newer = await reserve(store, fixture, 2);
+
+    expect(await store.abandonPendingAt(stale)).toBe(false);
+    expect((await store.state()).pendingHeader?.sequence).toBe(newer);
+    expect((await store.state()).nextSequence).toBe(2n);
+  });
+
+  it("abandonPendingAt returns false when nothing is pending", async () => {
+    const fixture = await new Fixture().initialize();
+    const store = await migrated(fixture);
+
+    expect(await store.abandonPendingAt(0n)).toBe(false);
+    expect((await store.state()).pendingHeader).toBeUndefined();
+    expect((await store.state()).nextSequence).toBe(0n);
+  });
+
+  it("abandonPendingAt re-checks the sequence after losing the race", async () => {
+    const fixture = await new Fixture().initialize();
+    const sequence = await reserve(await migrated(fixture), fixture, 1);
+    const backend = new RivalReplacesReservationBackend(fixture);
+    const store = await EpochActivationStore.openForTesting(backend, fixture.custody, channelId());
+    backend.armed = true;
+
+    expect(await store.abandonPendingAt(sequence)).toBe(false);
+    expect(backend.armed).toBe(false);
+    expect((await store.state()).pendingHeader?.sequence).toBe(1n);
+    expect((await store.state()).nextSequence).toBe(2n);
+  });
+
+  it("abandonPendingAt gives up after sixteen lost races", async () => {
+    const backend = new StateCasConflictBackend();
+    const fixture = new Fixture();
+    await new ChannelDefinitionStore(backend).create(fixture.definition);
+    const store = await EpochActivationStore.openForTesting(backend, fixture.custody, channelId());
+    await store.migrateEpochState(fixture.definition, ChannelMasterKey.fromBytes(CURRENT_CMK));
+    const sequence = await reserve(store, fixture, 1);
+    backend.rejectStateCas = true;
+
+    await expectRejectsCode(store.abandonPendingAt(sequence), "concurrent_update");
+    expect(backend.rejected).toBe(16);
+    expect((await store.state()).pendingHeader?.sequence).toBe(sequence);
+    expect((await store.state()).nextSequence).toBe(1n);
+  });
+
+  it("abandonPendingAt refuses a sequence that is not a u64 bigint", async () => {
+    const fixture = await new Fixture().initialize();
+    const store = await migrated(fixture);
+    const sequence = await reserve(store, fixture, 1);
+
+    for (const invalid of [-1n, 1n << 64n, 0 as unknown as bigint]) {
+      await expectRejectsCode(store.abandonPendingAt(invalid), "corrupt_record");
+    }
+    expect((await store.state()).pendingHeader?.sequence).toBe(sequence);
+    expect((await store.state()).nextSequence).toBe(1n);
+  });
+
   it("replays every public-record crash boundary from custody's selected bundle", async () => {
     for (let recordsWritten = 0; recordsWritten <= 3; recordsWritten += 1) {
       const fixture = await new Fixture().initialize();
@@ -432,6 +506,46 @@ class StateCasConflictBackend implements ChannelStorageBackend {
     return this.inner.put(input);
   }
   list(namespace: string, options: StorageListOptions): Promise<StoragePage> { return this.inner.list(namespace, options); }
+}
+
+/** Migrate the fixture's channel to D18S version 2 at epoch zero. */
+async function migrated(fixture: Fixture): Promise<EpochActivationStore> {
+  const store = await fixture.store();
+  await store.migrateEpochState(fixture.definition, ChannelMasterKey.fromBytes(CURRENT_CMK));
+  return store;
+}
+
+/** Make one publish reservation and return its sequence. */
+async function reserve(store: EpochActivationStore, fixture: Fixture, id: number): Promise<bigint> {
+  const reservation = await store.reservePublishUsingActiveEpoch(fixture.definition, {
+    messageId: messageId(id), timestampNs: BigInt(id), originatorId: utf8("originator"),
+    contentType: "text/plain",
+  }, utf8("payload"));
+  return reservation.header.sequence;
+}
+
+/**
+ * An injected backend where, once armed, another writer gets in between the
+ * caller's read and its CAS: just before the next `put` reaches storage, the
+ * rival abandons the pending reservation and makes its own. The caller's CAS
+ * then carries a stale revision and loses for real.
+ */
+class RivalReplacesReservationBackend implements ChannelStorageBackend {
+  armed = false;
+  readonly fixture: Fixture;
+  constructor(fixture: Fixture) { this.fixture = fixture; }
+  initialize(): Promise<void> { return this.fixture.backend.initialize(); }
+  get(namespace: string, key: string): Promise<StorageRecord | undefined> { return this.fixture.backend.get(namespace, key); }
+  async put(input: StoragePut): Promise<StorageRecord> {
+    if (this.armed) {
+      this.armed = false;
+      const rival = await this.fixture.store();
+      expect(await rival.abandonPending()).toBeDefined();
+      await reserve(rival, this.fixture, 2);
+    }
+    return this.fixture.backend.put(input);
+  }
+  list(namespace: string, options: StorageListOptions): Promise<StoragePage> { return this.fixture.backend.list(namespace, options); }
 }
 
 function channelId(): Uint8Array { return fromHex("018f47a09b6c7def923456789abcdef0"); }
