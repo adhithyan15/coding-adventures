@@ -35,8 +35,11 @@ import (
 // adjToolPackage is the package every ADJ BUILD runs (ADJ-PACKAGES §7.1).
 const adjToolPackage = "rust/adj-lang-cli"
 
-// buildToolLineRe finds every directive comment, readable or not.
-var buildToolLineRe = regexp.MustCompile(`(?m)#[ \t]*build-tool:.*$`)
+// buildToolLineRe finds every comment that was meant as a directive, readable
+// or not, near-misses such as "# build_tool: deps=" and "# Build-Tool deps="
+// included. Prose that merely mentions the build tool has neither the colon
+// nor "deps" after the name.
+var buildToolLineRe = regexp.MustCompile(`(?im)#[ \t]*build[-_ ]?tool[ \t]*(:|deps).*$`)
 
 const adjDependencyCode = "ADJ_DEPENDENCY_INVALID"
 

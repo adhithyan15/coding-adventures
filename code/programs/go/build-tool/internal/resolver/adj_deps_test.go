@@ -24,6 +24,10 @@ func TestAdjDependenciesFailClosed(t *testing.T) {
 		{"manifest dependency unknown", good, `{"dependencies":{"facts/chemistry":"0.1"}}`, "adj/facts/chemistry"},
 		{"manifest names itself", good, `{"dependencies":{"facts/anatomy":"0.1"}}`, "adj/facts/anatomy"},
 		{"misspelled second directive", good + "# build-tool: dep=rust/adj-lang-cli\n", manifest, "# build-tool: dep=rust/adj-lang-cli"},
+		{"underscore keyword", good + "# build_tool: deps=rust/nope\n", manifest, "# build_tool: deps=rust/nope"},
+		{"keyword without colon", good + "# build-tool deps=rust/nope\n", manifest, "# build-tool deps=rust/nope"},
+		{"capitalised keyword", good + "# Build-Tool: deps=rust/nope\n", manifest, "# Build-Tool: deps=rust/nope"},
+		{"prose about the build tool", good + "# The build tool runs this.\n", manifest, ""},
 		{"starlark BUILD", good + "def f():\n    pass\n_targets = []\n", manifest, "BUILD"},
 		{"duplicate dependencies", good, `{"dependencies":{"facts/chemistry":"1"},"dependencies":{}}`, "adj-package.json"},
 	} {
