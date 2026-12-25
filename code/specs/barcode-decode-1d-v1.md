@@ -71,7 +71,8 @@ carries a check digit. Otherwise `Unchecked`.
 2. **Local adaptive threshold.** For each sample, the minimum and maximum in a
    sliding window; the threshold is their midpoint. A window whose contrast is
    small compared with the line's overall contrast is paper. Several window
-   radii, with and without sharpening, are tried.
+   radii are tried, on the raw samples, on sharpened samples and on smoothed
+   ones.
 3. **Run lengths** with sub-pixel edge positions (1/256 px) by linear
    interpolation at the threshold crossing.
 4. **Width normalisation.**
@@ -103,7 +104,7 @@ The single-scanline entry point cannot apply step 7; it reports
 | pixels (`width * height`) | 16,777,216 |
 | stride | 65,536 |
 | scanlines per direction | 64 |
-| data characters per symbol | 80 |
+| symbol characters per symbol (digit pairs for ITF; Code 128 set C so returns up to 160 digits) | 80 |
 | results per call | 16 |
 | character-match steps per call | 600,000 |
 
@@ -111,6 +112,10 @@ Work is proportional to `scanlines x line length`, not to image area, and the
 step budget caps adversarial inputs. Errors are typed, payload-free values:
 `EmptyImage`, `DimensionTooLarge`, `StrideTooSmall`, `BufferTooSmall`,
 `InvalidOptions`, `WorkLimitExceeded` (budget spent with nothing to report).
+The step budget is a backstop: the dimension and scanline limits keep the
+amount of character data a frame can hold below it, so no picture of an
+accepted size is known to reach it. It is tested with a smaller budget injected
+below the public API.
 
 Options: enabled symbology set, `scanlines`, `min_confirmations`,
 `scan_vertical`, `min_itf_digits` (default 6, even: random stripes can form a short valid ITF) and
@@ -142,4 +147,4 @@ round-trip properties (random payload, repository encoder, rendering, then
 degradation: blur, noise, low contrast, lighting gradient, skew, bar growth);
 negative properties (noise, stripes and truncated codes give nothing); a
 mutant that must be caught; fuzzing over arbitrary bytes with no panic and
-bounded work; and decoding of real label previews from the print stack.
+bounded allocation and steps (no time budget); and decoding of real label previews from the print stack.

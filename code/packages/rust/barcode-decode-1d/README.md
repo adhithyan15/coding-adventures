@@ -65,6 +65,7 @@ result is the right payload or nothing.
 | Random noise | rejected | `random_noise` |
 | Random barcode-like stripes | rejected (4,000 seeded trials) | `random_stripes` |
 | Hostile dimensions / stride / options | typed `DecodeError`, no panic | `hostile_dimensions_and_stride`, `tests/fuzz.rs` |
+| Step budget spent | `WorkLimitExceeded`; the next frame reads | `a_frame_that_spends_its_budget_says_so_and_the_next_one_reads` (`src/lib.rs`) |
 | A bad frame before a good one | the good frame reads as before: there is no state | `no_state_leaks_between_frames` |
 
 These are seeded samples, not proofs.
@@ -85,6 +86,36 @@ characters, quiet zones and scanline agreement.
 
 Images up to 8,192 pixels a side and 16 Mpixel; work grows with
 `scanlines x line length`, with a fixed budget of character-matching steps.
+The budget is a backstop: no picture of an accepted size is known to spend it.
+
+## Invariants
+
+Each is a `check_property` test with a fixed seed and `num_tests > 0`.
+
+| # | Invariant | Test | Mutant that must fail |
+| --- | --- | --- | --- |
+| P1 | A printed, degraded label reads exactly once, as its payload, for each of the seven symbologies. | `tests/roundtrip.rs` | `a_broken_decoder_is_caught` (drops a character) |
+| P2 | Damage to a checksummed label never produces another message of that symbology. | `p2_damage_never_produces_another_message` | `p2_mutant_damage_is_strong_enough_to_stop_reads` |
+| P3 | Quarter turns and mirroring keep the message and report orientation and direction. | `p3_turning_or_mirroring_keeps_the_message` | the column pass turned off |
+| P4 | Random stripes read as nothing. | `p4_random_stripes_read_as_nothing` | `min_itf_digits = 2` |
+| P5 | A picture too thin for two independent scanlines reads as nothing. | `p5_a_thin_picture_cannot_agree_with_itself` | `min_confirmations = 1` |
+
+P2 to P5 are in `tests/properties.rs`. The mutants of P3 to P5 switch off a
+rule of the real pipeline through its options; those of P1 and P2 change the
+output or strengthen the claim. None is a source-level mutation.
+
+## Verification status
+
+| Rung | State |
+| --- | --- |
+| E0 capabilities | none declared; manifest, module and certificate checked in BUILD |
+| E1 line coverage | 97.7% over `src/` without test-only modules; BUILD gates 95% on Linux (tarpaulin) |
+| Branch coverage | 93.5% (245/262), below the 95% target, measured with the method in the `hnl-builder` README; **ungated** |
+| E3 properties | P1 to P5 above |
+| E4 fuzzing | seeded, semantic, black-box-uninstrumented; allocation and step budgets, **no time budget**, so no timeout outcome |
+| Hostile inputs | `src/hostile.rs`, `tests/faults.rs` |
+| E5 formal proof | **not-yet-provable**: allocation and data-dependent loops over pictures are outside what the proof front ends here accept; no per-helper proof was attempted |
+| Assurance report (VER01) | not produced |
 
 ## Weaknesses
 

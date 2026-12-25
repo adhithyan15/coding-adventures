@@ -50,7 +50,9 @@ Also checked, outside the registry:
 
 ## Gaps
 
-- No formal proof of any row. Plan: a Warrant module with `steps` bounds.
+- No formal proof of any row (E5 **not-yet-provable**). Plan: a Warrant module
+  with `steps` bounds.
+- No VER01 assurance report.
 - Fuzzing is seeded and mutation-based, not coverage-guided.
 - A wrong read is made unlikely, not impossible: ITF, Code 39 and Codabar have
   no mandatory checksum (see README, "Known limit: ITF").

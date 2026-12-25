@@ -546,12 +546,21 @@ pub fn decode_image(
     image: GrayImage<'_>,
     options: &DecodeOptions,
 ) -> Result<Vec<Decoded>, DecodeError> {
+    decode_image_within(image, options, MAX_STEPS)
+}
+
+/// [`decode_image`] with the step budget as a parameter. Private: it exists so
+/// that running out of budget can be tested through the whole pipeline, which
+/// no picture of an accepted size is known to do at [`MAX_STEPS`].
+fn decode_image_within(
+    image: GrayImage<'_>,
+    options: &DecodeOptions,
+    steps: u32,
+) -> Result<Vec<Decoded>, DecodeError> {
     validate_options(options)?;
     validate_image(&image)?;
 
-    let mut budget = Budget {
-        remaining: MAX_STEPS,
-    };
+    let mut budget = Budget { remaining: steps };
     let mut groups = Vec::new();
     let mut line = Vec::new();
     let orientations: &[Orientation] = if options.scan_vertical {
@@ -626,6 +635,34 @@ mod tests {
             finish(Vec::new(), &spent),
             Err(DecodeError::WorkLimitExceeded)
         );
+    }
+
+    #[test]
+    fn a_frame_that_spends_its_budget_says_so_and_the_next_one_reads() {
+        use alloc::vec;
+        // An EAN-13 drawn at 3 px a module, ten rows high.
+        let runs = ean_13::expand_ean13_runs("4006381333931").unwrap();
+        let mut row = vec![255u8; 30];
+        for run in &runs {
+            let dark = run.color == barcode_layout_1d::Barcode1DRunColor::Bar;
+            let value = if dark { 0 } else { 255 };
+            row.resize(row.len() + 3 * run.modules as usize, value);
+        }
+        row.resize(row.len() + 30, 255);
+        let data = row.repeat(10);
+        let image = GrayImage {
+            data: &data,
+            width: row.len(),
+            height: 10,
+            stride: row.len(),
+        };
+        let options = DecodeOptions::default();
+        assert_eq!(
+            decode_image_within(image, &options, 1),
+            Err(DecodeError::WorkLimitExceeded)
+        );
+        let found = decode_image(image, &options).unwrap();
+        assert_eq!(found[0].text, "4006381333931");
     }
 
     #[test]
