@@ -70,10 +70,21 @@ test files.
 fields, a `Buffer` equals its bytes, and `null` equals `undefined`.
 `toStrictEqual` also compares prototypes, tells `null` from `undefined`, sees
 array holes, compares only own enumerable keys (symbols included), and compares
-`Date`, `RegExp`, `URL`, buffers, errors, maps and sets by content. It is
-stricter than Vitest in two places: an `Array` subclass does not equal an
-`Array`, and values whose contents cannot be read (`WeakMap`, `Promise`,
-functions) equal only themselves. Private `#` fields are invisible to both.
+`Date`, `RegExp`, `URL`, buffers, errors (and `DOMException`), maps and sets by
+content.
+
+It fails closed. Comparing keys decides only for plain objects, arrays,
+`arguments` and instances of user classes. Every other built-in or host value
+(iterators, `WeakMap`, `Promise`, `Headers`, `CryptoKey`, `KeyObject`, `Intl`
+objects, functions) equals only itself, and so does an instance of a class that
+declares `#private` fields. An `Array` subclass does not equal an `Array`.
+These are stricter than Vitest. One limit remains: state that a user class keeps
+outside the object (a `WeakMap`, a closure) cannot be seen.
+
+The cost is bounded: past 10,000,000 compared pairs, 1,000 levels of nesting, or
+1,000 `Set`/`Map` members that need matcher search, the assertion throws
+`ComparisonLimitError`, with or without `.not`. A large unordered `Set` of
+objects in very different orders can reach the pair limit.
 
 ## Coverage gate
 
