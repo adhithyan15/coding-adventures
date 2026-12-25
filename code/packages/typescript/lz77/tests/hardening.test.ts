@@ -24,6 +24,7 @@ import {
   deserialiseTokens,
   encode,
   encodeCounted,
+  fillOutput,
   serialiseTokens,
   token,
 } from "../src/lz77.js";
@@ -531,7 +532,7 @@ describe("Work", () => {
       enc("ab".repeat(300)),
     ];
     for (const input of inputs) {
-      for (const [window, max, min] of [[1, 255, 1], [8, 255, 3], [64, 4, 8], [4096, 255, 3]]) {
+      for (const [window, max, min] of [[1, 255, 1], [8, 255, 3], [64, 8, 8], [4096, 255, 3]]) {
         let comparisons = 0;
         encodeCounted(input, window!, max!, min!, MIB4, () => {
           comparisons++;
@@ -540,6 +541,21 @@ describe("Work", () => {
         expect(comparisons).toBeLessThanOrEqual(window! * input.length * min!);
       }
     }
+  });
+
+  it("searches nothing when no match could be long enough", () => {
+    const input = new Uint8Array(512);
+    let comparisons = 0;
+    const count = () => {
+      comparisons++;
+    };
+    for (const [max, min] of [[254, 255], [0, 1], [2, 3]]) {
+      const tokens = encodeCounted(input, 4096, max!, min!, MIB4, count);
+      expect(tokens.length).toBe(input.length);
+    }
+    expect(comparisons).toBe(0);
+    encodeCounted(input.subarray(0, 16), 4096, 3, 3, MIB4, count);
+    expect(comparisons).toBeGreaterThan(0);
   });
 
   it("refused input costs no work", () => {
@@ -610,18 +626,153 @@ describe("Output buffer", () => {
   });
 
   it("the last write must land exactly at the end", () => {
-    // A token whose length grows between the sizing pass and the copy: the
-    // extra writes are dropped by the typed array, and the final check sees it.
-    let reads = 0;
-    const shifty = {
-      offset: 1,
-      nextChar: 66,
-      get length() {
-        reads++;
-        return reads === 1 ? 1 : 3;
-      },
+    // Packed tokens are offset * 65536 + length * 256 + nextChar.
+    const literal = 65;
+    expect(() => fillOutput(new Uint8Array(3), none, [literal])).toThrow(internal);
+    const output = new Uint8Array(1);
+    fillOutput(output, none, [literal]);
+    expect(output).toEqual(bytes(65));
+  });
+
+  it("a copy that would run past the end is refused before it starts", () => {
+    let steps = 0;
+    const count = () => {
+      steps++;
     };
-    expect(() => decode([shifty], bytes(65))).toThrow(internal);
+    const long = 65536 + 255 * 256;
+    expect(codeOf(() => fillOutput(new Uint8Array(3), bytes(65), [long], count))).toBe(
+      "OUTPUT_LIMIT_EXCEEDED",
+    );
+    expect(steps).toBe(0);
+  });
+});
+
+// ---- Objects that change between reads (CWE-367, CWE-20) ------------------------
+
+// A token whose getters give the next value of a script on each read, and then
+// repeat the last one.
+function shifting(offset: number[], length: number[], nextChar: number[]): Token {
+  const script = (values: number[]) => {
+    let read = 0;
+    return () => values[Math.min(read++, values.length - 1)]!;
+  };
+  const o = script(offset);
+  const l = script(length);
+  const c = script(nextChar);
+  return {
+    get offset() {
+      return o();
+    },
+    get length() {
+      return l();
+    },
+    get nextChar() {
+      return c();
+    },
+  };
+}
+
+describe("Objects that change between reads", () => {
+  it("a length that grows after its check is never read again", () => {
+    for (const later of [3, 3_000_000_000, Number.POSITIVE_INFINITY]) {
+      const tokens = [shifting([0], [0, later], [65])];
+      expect(decode(tokens, none, 1)).toEqual(bytes(65));
+    }
+  });
+
+  it("an offset or nextChar that changes after its check is never read again", () => {
+    const moved = [token(0, 0, 65), shifting([1, 999_999], [3], [66])];
+    expect(decode(moved)).toEqual(enc("AAAAB"));
+    expect(decode([shifting([0], [0], [65, 300])])).toEqual(bytes(65));
+  });
+
+  it("the token list is iterated once", () => {
+    const list = [token(0, 0, 65)];
+    let iterations = 0;
+    list[Symbol.iterator] = function* () {
+      iterations++;
+      yield iterations === 1 ? token(0, 0, 65) : token(9, 3, 66);
+      return undefined;
+    };
+    expect(decode(list)).toEqual(bytes(65));
+    expect(iterations).toBe(1);
+  });
+
+  it("serialising counts the list once", () => {
+    const list = [token(0, 0, 1), token(0, 0, 2)];
+    list[0] = {
+      get offset() {
+        list.length = 1;
+        return 0;
+      },
+      length: 0,
+      nextChar: 1,
+    };
+    // The second token is gone: refused, not a header that claims two.
+    expect(codeOf(() => serialiseTokens(list))).toBe("INVALID_TOKEN");
+
+    const growing = [token(0, 0, 1)];
+    growing[0] = {
+      get offset() {
+        growing.push(token(0, 0, 9));
+        return 0;
+      },
+      length: 0,
+      nextChar: 1,
+    };
+    expect(serialiseTokens(growing)).toEqual(wire(1, 0, 0, 0, 1));
+  });
+
+  it("serialising reads each field once", () => {
+    const one = [shifting([0, 70000], [0, 999], [7, 300])];
+    expect(serialiseTokens(one)).toEqual(wire(1, 0, 0, 0, 7));
+  });
+
+  it("the token count is checked before serialise allocates", () => {
+    expect(codeOf(() => serialiseTokens(new Array(2 ** 32 - 1)))).toBe("TOKEN_LIMIT_EXCEEDED");
+    expect(codeOf(() => serialiseTokens(new Array(MIB4 + 1)))).toBe("TOKEN_LIMIT_EXCEEDED");
+    const two = [token(0, 0, 1), token(0, 0, 2)];
+    expect(serialiseTokens(two, 2).length).toBe(12);
+    expect(codeOf(() => serialiseTokens(two, 1))).toBe("TOKEN_LIMIT_EXCEEDED");
+    for (const bad of NOT_COUNTS as never[]) {
+      expect(codeOf(() => serialiseTokens(two, bad))).toBe("INVALID_PARAMETER");
+    }
+  });
+
+  it("compress is not stopped by the token default when the input budget allows more", () => {
+    // One literal per byte, one byte more than the default token budget.
+    const data = new Uint8Array(MIB4 + 1);
+    expect(compress(data, 1, 0, 3, MIB4 + 1).length).toBe(4 + 4 * data.length);
+  });
+
+  it("objects that only look like bytes are refused", () => {
+    const impostors = [
+      Object.create(Uint8Array.prototype),
+      new Proxy(new Uint8Array(4), {}),
+      new Uint8ClampedArray(4),
+    ] as Uint8Array[];
+    const detached = new Uint8Array([1, 2]);
+    structuredClone(detached.buffer, { transfer: [detached.buffer as ArrayBuffer] });
+    for (const bad of [...impostors, detached]) {
+      expect(codeOf(() => encode(bad))).toBe("INVALID_PARAMETER");
+      expect(codeOf(() => compress(bad))).toBe("INVALID_PARAMETER");
+      expect(codeOf(() => decompress(bad))).toBe("INVALID_PARAMETER");
+      expect(codeOf(() => deserialiseTokens(bad))).toBe("INVALID_PARAMETER");
+      expect(codeOf(() => decode([], bad))).toBe("INVALID_PARAMETER");
+    }
+  });
+
+  it("a subclass that lies about its length is read by its real length", () => {
+    class Lying extends Uint8Array {
+      override get length(): number {
+        return 1;
+      }
+    }
+    expect(codeOf(() => encode(new Lying([1, 2, 3]), 4096, 255, 3, 1))).toBe(
+      "INPUT_LIMIT_EXCEEDED",
+    );
+    expect(encode(new Lying([1, 2, 3])).length).toBe(3);
+    expect(codeOf(() => decode([], new Lying([1, 2, 3]), 1))).toBe("OUTPUT_LIMIT_EXCEEDED");
   });
 });
 

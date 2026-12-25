@@ -152,7 +152,7 @@ decoder would refuse, or truncate a number to fit a field.
 |--------------------|---------------------|----------------------------------------------------|-------------------------|
 | `max_input_bytes`  | 4194304 (4 MiB)     | `encode`, `compress`                               | `INPUT_LIMIT_EXCEEDED`  |
 | `max_output_bytes` | 67108864 (64 MiB)   | `decode`, `decompress`: seed buffer plus output    | `OUTPUT_LIMIT_EXCEEDED` |
-| `max_tokens`       | 4194304             | `decompress`, `deserialise`: the DECLARED count, before anything is allocated from it | `TOKEN_LIMIT_EXCEEDED` |
+| `max_tokens`       | 4194304             | `decompress`, `deserialise`: the DECLARED count, before anything is allocated from it. `serialise`: the length of the list | `TOKEN_LIMIT_EXCEEDED` |
 
 A caller may set a budget lower or higher. A budget that is not a non-negative integer is
 `INVALID_PARAMETER`: it must never silently switch a check off. The defaults keep every default
@@ -545,7 +545,9 @@ code. `decode` makes two passes: it checks every token and adds up the size, the
 `Uint8Array` of exactly that size, and refuses to return unless it was filled exactly. Two seams,
 exported from `src/lz77.ts` and not from the package index, let tests check the bounds:
 `decodedSize(lengths, seedLength, max)` and a decoder that is given its allocator. Both the
-encoder and that decoder can also be given a counter of the work they do.
+encoder and that decoder can also be given a counter of the work they do. A JavaScript property
+can answer differently each time it is read, so the caller's token list is iterated once, each
+field is read once, and `decode` writes its output from its own copy of what it checked.
 
 ---
 
@@ -567,7 +569,9 @@ encoder and that decoder can also be given a counter of the work they do.
 | `decompress`  | `(data: bytes, max_output_bytes: int = 67108864, max_tokens: int = 4194304) -> bytes`                                                                           | Deserialise and decode back to original bytes. |
 
 An implementation that also exposes the framing has `serialise(tokens) -> bytes` and
-`deserialise(data, max_tokens: int = 4194304) -> list[Token]`, with the same errors.
+`deserialise(data, max_tokens: int = 4194304) -> list[Token]`, with the same errors. `serialise`
+checks the length of its list against `max_tokens` (`TOKEN_LIMIT_EXCEEDED`) before it allocates;
+`compress` is held by its input budget instead, since it has at most one token per input byte.
 
 All four fail with the errors above, in the language's usual way (a result type or a typed
 exception).

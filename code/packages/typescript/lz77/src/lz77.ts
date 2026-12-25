@@ -46,6 +46,8 @@
  * - Every number is checked, never converted. `setUint8(x)` keeps only the
  *   low 8 bits of x, so a length of 256 would silently become 0.
  * - Nothing is allocated from a number that has not been checked.
+ * - A caller's object is read once. A JavaScript property can be a getter that
+ *   answers differently each time, so what is checked must be what is used.
  * - Every operation that can grow has a budget.
  *
  * The rules are CMP00's "Errors" and "Hostile input" sections.
@@ -164,9 +166,36 @@ function requireBudget(value: unknown): void {
   if (!isCount(value)) throw new Lz77Error("INVALID_PARAMETER");
 }
 
-/** Refuses an argument that should be bytes and is not. */
-function requireBytes(value: unknown): void {
-  if (!(value instanceof Uint8Array)) throw new Lz77Error("INVALID_PARAMETER");
+// `value instanceof Uint8Array` and `value.length` can both be made to lie: a
+// Proxy or `Object.create(Uint8Array.prototype)` passes the first, and a
+// subclass may override the second.  The getters on the hidden %TypedArray%
+// prototype read the engine's own slots and cannot be overridden.
+const typedArray: object = Object.getPrototypeOf(Uint8Array.prototype) as object;
+const intrinsic = (name: PropertyKey): ((this: unknown) => unknown) =>
+  Object.getOwnPropertyDescriptor(typedArray, name)!.get!;
+const kindOf = intrinsic(Symbol.toStringTag);
+const bufferOf = intrinsic("buffer");
+const byteOffsetOf = intrinsic("byteOffset");
+const lengthOf = intrinsic("length");
+
+/**
+ * Returns the caller's bytes as a plain Uint8Array over the same memory (no
+ * copy), or refuses them.  Everything after this reads the plain view, so the
+ * length that is checked is the length that is used.
+ */
+function bytesOf(value: unknown): Uint8Array {
+  // For anything that is not a real typed array the tag is undefined.
+  if (kindOf.call(value) !== "Uint8Array") throw new Lz77Error("INVALID_PARAMETER");
+  try {
+    return new Uint8Array(
+      bufferOf.call(value) as ArrayBuffer,
+      byteOffsetOf.call(value) as number,
+      lengthOf.call(value) as number,
+    );
+  } catch {
+    // The buffer has been detached (transferred away).
+    throw new Lz77Error("INVALID_PARAMETER");
+  }
 }
 
 /** Refuses an argument that should be a token list and is not. */
@@ -272,7 +301,8 @@ function findLongestMatch(
  * usable match costs at most `minMatch` per start and consumes one byte. So
  * the total is at most `windowSize × data.length × minMatch`. At the largest
  * window and `minMatch` that is large: do not take these two from an untrusted
- * caller.
+ * caller. When `maxMatch < minMatch` no match could ever be used, so nothing is
+ * searched.
  *
  * @param data - Input bytes.
  * @param windowSize - Maximum lookback distance, 1..4096 (default 4096). A
@@ -311,26 +341,30 @@ export function encodeCounted(
   maxInputBytes: number,
   countComparison: CountStep,
 ): Token[] {
-  requireBytes(data);
+  const input = bytesOf(data);
   requireRange(windowSize, 1, MAX_OFFSET);
   requireRange(maxMatch, 0, MAX_BYTE);
   requireRange(minMatch, 1, MAX_BYTE);
   requireBudget(maxInputBytes);
-  if (data.length > maxInputBytes) throw new Lz77Error("INPUT_LIMIT_EXCEEDED");
+  if (input.length > maxInputBytes) throw new Lz77Error("INPUT_LIMIT_EXCEEDED");
+  // A match shorter than minMatch is thrown away, so if none can be longer the
+  // search would be pure cost: up to windowSize x maxMatch per byte.
+  const searching = maxMatch >= minMatch;
 
   const tokens: Token[] = [];
   let cursor = 0;
 
-  while (cursor < data.length) {
-    // Edge case: last byte has no room for nextChar after a match.
-    if (cursor === data.length - 1) {
-      tokens.push(token(0, 0, data[cursor]!));
+  while (cursor < input.length) {
+    // A literal without a search: the last byte has no room for nextChar
+    // after a match, and some parameters allow no match at all.
+    if (!searching || cursor === input.length - 1) {
+      tokens.push(token(0, 0, input[cursor]!));
       cursor++;
       continue;
     }
 
     const [offset, length] = findLongestMatch(
-      data,
+      input,
       cursor,
       windowSize,
       maxMatch,
@@ -339,12 +373,12 @@ export function encodeCounted(
 
     if (length >= minMatch) {
       // Emit a backreference token.
-      const nextChar = data[cursor + length]!;
+      const nextChar = input[cursor + length]!;
       tokens.push(token(offset, length, nextChar));
       cursor += length + 1;
     } else {
       // Emit a literal token (no match or too short).
-      tokens.push(token(0, 0, data[cursor]!));
+      tokens.push(token(0, 0, input[cursor]!));
       cursor++;
     }
   }
@@ -391,9 +425,22 @@ export function decodedSize(lengths: Iterable<number>, seedLength: number, max: 
   return size;
 }
 
+// One checked token as one number, so that the decoder can keep its own copy
+// of the stream cheaply.  After the checks offset <= 4096, length <= 255 and
+// nextChar <= 255, so the three are "digits" of one small integer:
+//
+//   packed = offset * 65536 + length * 256 + nextChar      (under 2^29)
+function pack(offset: number, length: number, nextChar: number): number {
+  return offset * 0x10000 + length * 0x100 + nextChar;
+}
+
 /**
  * First pass: judges each token against the output as it will be at that
- * point, and yields its length.
+ * point, appends it to `snapshot`, and yields its length.
+ *
+ * This is the only place the caller's list is iterated, and {@link checkToken}
+ * reads each field once. The second pass sees only `snapshot`: a list or a
+ * token that answers differently the second time is never asked a second time.
  *
  * | length | offset                  | verdict             |
  * |--------|-------------------------|---------------------|
@@ -403,19 +450,62 @@ export function decodedSize(lengths: Iterable<number>, seedLength: number, max: 
  * | > 0    | 1..min(produced, 4096)  | copy                |
  * | > 0    | beyond either limit     | OFFSET_OUT_OF_RANGE |
  */
-function* checkedLengths(tokens: Token[], seedLength: number): Generator<number> {
+function* checkedLengths(
+  tokens: Token[],
+  seedLength: number,
+  snapshot: number[],
+): Generator<number> {
   let produced = seedLength;
   for (const value of tokens) {
-    const { offset, length } = checkToken(value);
+    const { offset, length, nextChar } = checkToken(value);
     if (
       offset > MAX_OFFSET ||
       (length === 0 ? offset !== 0 : offset === 0 || offset > produced)
     ) {
       throw new Lz77Error("OFFSET_OUT_OF_RANGE");
     }
+    snapshot.push(pack(offset, length, nextChar));
     yield length;
     produced += length + 1;
   }
+}
+
+/**
+ * Second pass: writes the seed and then the checked, packed tokens into
+ * `output`, and insists that they fill it exactly.
+ *
+ * {@link decodeWithAllocator} has already checked and sized everything, so the
+ * two refusals here cannot happen through it. They are kept because a typed
+ * array ignores a write past its end: without them a sizing bug would return
+ * wrong bytes in silence.
+ *
+ * A test seam: exported from this module and not from the package index.
+ */
+export function fillOutput(
+  output: Uint8Array,
+  seed: Uint8Array,
+  snapshot: readonly number[],
+  countStep: CountStep = uncounted,
+): void {
+  output.set(seed);
+  let cursor = seed.length;
+  for (const packed of snapshot) {
+    const offset = Math.floor(packed / 0x10000);
+    const length = Math.floor(packed / 0x100) % 0x100;
+    // Checked before the copy starts, so a bad length costs no time.
+    if (cursor + length + 1 > output.length) throw new Lz77Error("OUTPUT_LIMIT_EXCEEDED");
+    countStep();
+    const start = cursor - offset;
+    // Copy byte by byte: when offset < length the copy reads bytes that this
+    // same loop has just written.
+    for (let i = 0; i < length; i++) {
+      countStep();
+      output[cursor + i] = output[start + i]!;
+    }
+    cursor += length;
+    output[cursor++] = packed % 0x100;
+  }
+  requireExactly(cursor, output.length);
 }
 
 /** Supplies the output buffer: exactly `size` bytes, all zero. */
@@ -436,9 +526,11 @@ function requireExactly(actual: number, expected: number): void {
  * {@link decode} with its allocator given to it, and an optional counter. A
  * test seam: exported from this module and not from the package index.
  *
- * Two passes. The first checks every token and finds the size; only then is
- * one buffer of exactly that size asked for. So refused input allocates no
- * output at all, and accepted input allocates it once.
+ * Two passes. The first checks every token, keeps a private copy of it and
+ * finds the size; only then is one buffer of exactly that size asked for. So
+ * refused input allocates no output at all, and accepted input allocates it
+ * once. The private copy is one number per token, and each token adds at least
+ * a byte of output, so `maxOutputBytes` bounds it.
  *
  * @param allocate - Called once, after every check has passed.
  * @param tokens - The token stream.
@@ -454,32 +546,17 @@ export function decodeWithAllocator(
   countStep: CountStep = uncounted,
 ): Uint8Array {
   requireList(tokens);
-  requireBytes(initialBuffer);
+  const seed = bytesOf(initialBuffer);
+  const snapshot: number[] = [];
   const size = decodedSize(
-    checkedLengths(tokens, initialBuffer.length),
-    initialBuffer.length,
+    checkedLengths(tokens, seed.length, snapshot),
+    seed.length,
     maxOutputBytes,
   );
 
   const output = allocate(size);
   requireExactly(output.length, size);
-  output.set(initialBuffer);
-
-  // Second pass: nothing here can fail on input the first pass accepted.
-  let cursor = initialBuffer.length;
-  for (const { offset, length, nextChar } of tokens) {
-    countStep();
-    const start = cursor - offset;
-    // Copy byte by byte: when offset < length the copy reads bytes that this
-    // same loop has just written.
-    for (let i = 0; i < length; i++) {
-      countStep();
-      output[cursor + i] = output[start + i]!;
-    }
-    cursor += length;
-    output[cursor++] = nextChar;
-  }
-  requireExactly(cursor, size);
+  fillOutput(output, seed, snapshot, countStep);
 
   return output;
 }
@@ -527,20 +604,29 @@ export function decode(
  * This is framing only: any token the fields can hold is written. Whether its
  * offset makes sense is for {@link decode} to judge.
  *
+ * The list's length is read once. The header and the number of tokens written
+ * both come from that one reading, and each token is read once.
+ *
  * @param tokens - Token list to serialise.
+ * @param maxTokens - Largest list accepted, checked before anything is
+ *   allocated (default 4,194,304, what {@link deserialiseTokens} accepts).
  * @returns Binary representation.
- * @throws {Lz77Error} `INVALID_PARAMETER`, `INVALID_TOKEN`, or
- *   `OFFSET_OUT_OF_RANGE` for an offset too wide for its 16 bits.
+ * @throws {Lz77Error} `INVALID_PARAMETER`, `TOKEN_LIMIT_EXCEEDED`,
+ *   `INVALID_TOKEN`, or `OFFSET_OUT_OF_RANGE` for an offset too wide for its
+ *   16 bits.
  */
-export function serialiseTokens(tokens: Token[]): Uint8Array {
+export function serialiseTokens(tokens: Token[], maxTokens = DEFAULT_MAX_TOKENS): Uint8Array {
   requireList(tokens);
-  const buf = new ArrayBuffer(4 + tokens.length * 4);
+  requireBudget(maxTokens);
+  const count = tokens.length;
+  if (count > maxTokens) throw new Lz77Error("TOKEN_LIMIT_EXCEEDED");
+  const buf = new ArrayBuffer(4 + count * 4);
   const view = new DataView(buf);
 
   // Write token count as big-endian uint32.
-  view.setUint32(0, tokens.length, false);
+  view.setUint32(0, count, false);
 
-  for (let i = 0; i < tokens.length; i++) {
+  for (let i = 0; i < count; i++) {
     const base = 4 + i * 4;
     // Checked before writing: setUint8/16 keep only the low bits.
     const { offset, length, nextChar } = checkToken(tokens[i]);
@@ -575,16 +661,16 @@ export function serialiseTokens(tokens: Token[]): Uint8Array {
  * @returns Token list.
  */
 export function deserialiseTokens(data: Uint8Array, maxTokens = DEFAULT_MAX_TOKENS): Token[] {
-  requireBytes(data);
+  const stream = bytesOf(data);
   requireBudget(maxTokens);
-  if (data.length < 4) throw new Lz77Error("MALFORMED_HEADER");
+  if (stream.length < 4) throw new Lz77Error("MALFORMED_HEADER");
 
-  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  const view = new DataView(stream.buffer, stream.byteOffset, stream.byteLength);
   const count = view.getUint32(0, false);
   if (count > maxTokens) throw new Lz77Error("TOKEN_LIMIT_EXCEEDED");
   const expected = 4 + count * 4;
-  if (data.length < expected) throw new Lz77Error("TRUNCATED_INPUT");
-  if (data.length > expected) throw new Lz77Error("TRAILING_BYTES");
+  if (stream.length < expected) throw new Lz77Error("TRUNCATED_INPUT");
+  if (stream.length > expected) throw new Lz77Error("TRAILING_BYTES");
 
   const tokens: Token[] = [];
   for (let base = 4; base < expected; base += 4) {
@@ -619,7 +705,10 @@ export function compress(
   minMatch = 3,
   maxInputBytes = DEFAULT_MAX_INPUT_BYTES,
 ): Uint8Array {
-  return serialiseTokens(encode(data, windowSize, maxMatch, minMatch, maxInputBytes));
+  const tokens = encode(data, windowSize, maxMatch, minMatch, maxInputBytes);
+  // There is at most one token per input byte, so the input budget, which the
+  // caller may have raised, bounds the count too.
+  return serialiseTokens(tokens, maxInputBytes);
 }
 
 /**

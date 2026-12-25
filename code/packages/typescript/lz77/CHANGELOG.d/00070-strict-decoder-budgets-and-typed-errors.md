@@ -9,6 +9,8 @@
 - `decode` checks and sizes everything, then allocates one buffer of exactly that size.
 - New export: `Lz77Error` and the `Lz77ErrorCode` type. `decodedSize`, `decodeWithAllocator` and `encodeCounted` are test seams in `src/lz77.ts`, not in the package index.
 
+- `decode` and `serialiseTokens` read the caller's list and each token field once, so getters or a custom iterator cannot change a value after it is checked. `serialiseTokens` checks the list length against `maxTokens` (new optional argument, default 4,194,304) before allocating. Look-alike or detached byte arrays are `INVALID_PARAMETER`, and a lying `length` override is ignored. `encode` no longer searches when `maxMatch < minMatch`. `fillOutput` is a further test seam.
+
 ### Added
 
 - `tests/hardening.test.ts`, `required_capabilities.json` (no capabilities), and the Kiln declarations for both.

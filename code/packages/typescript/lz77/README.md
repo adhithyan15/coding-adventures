@@ -39,7 +39,7 @@ const tokens2 = encode(data, 2048, 128, 3);
 | `decode` | `(tokens, initialBuffer?, maxOutputBytes?) → Uint8Array` | Decode token stream |
 | `compress` | `(data, windowSize?, maxMatch?, minMatch?, maxInputBytes?) → Uint8Array` | Encode + serialise |
 | `decompress` | `(data, maxOutputBytes?, maxTokens?) → Uint8Array` | Deserialise + decode |
-| `serialiseTokens` | `(tokens) → Uint8Array` | Serialise token list (framing only) |
+| `serialiseTokens` | `(tokens, maxTokens?) → Uint8Array` | Serialise token list (framing only) |
 | `deserialiseTokens` | `(data, maxTokens?) → Token[]` | Deserialise token list (framing only) |
 | `token` | `(offset, length, nextChar) → Token` | Token constructor; validates nothing |
 | `Lz77Error` | `class extends Error { code }` | The error every operation throws |
@@ -63,7 +63,7 @@ interface Token {
 | minMatch       | 3         | 1..255  | Minimum match length for backreference. |
 | maxInputBytes  | 4 MiB     | integer ≥ 0 | Longest data `encode` and `compress` accept. |
 | maxOutputBytes | 64 MiB    | integer ≥ 0 | Largest output, seed included, of `decode` and `decompress`. |
-| maxTokens      | 4,194,304 | integer ≥ 0 | Largest declared token count. |
+| maxTokens      | 4,194,304 | integer ≥ 0 | Largest declared token count, or list to serialise. |
 
 ## Untrusted input
 
@@ -99,7 +99,12 @@ and the attacker can see the size, they can guess the secret piece by piece (the
 CRIME and BREACH attacks). This library treats all data as public.
 
 Do not take `windowSize` or `minMatch` from an untrusted caller either: encoding
-can cost `windowSize × length × minMatch` comparisons.
+can cost `windowSize × length × minMatch` comparisons. (When `maxMatch` is below
+`minMatch` no match could be used, so nothing is searched.)
+
+Byte arguments must be real `Uint8Array`s (a `Buffer` is one); look-alikes and
+detached buffers are `INVALID_PARAMETER`. A token list and its tokens are read
+once, so a getter cannot show one value to the check and another to the copy.
 
 These limits are tested, not proved. CWE-190, CWE-400, CWE-409 and CWE-704 stay
 open until TypeScript proof tooling exists (issue #22588).
