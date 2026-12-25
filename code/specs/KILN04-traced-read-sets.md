@@ -758,14 +758,28 @@ first successful exec of a non-Kiln path is the step.**
   thread creation after the spawn however many threads were warmed. It did:
   the root's `clone` of a thread right after the spawn refused `record step`
   and the structure probes at random. So after the spawn a root-group `clone`
-  or `clone3` is accepted when it **succeeded**, its flags include
-  `CLONE_THREAD`, every flag is in the closed vocabulary, and none is
-  `CLONE_UNTRACED` or `CLONE_NEW*`. Nothing is lost: it starts no process,
+  or `clone3` is accepted when it **succeeded** and its flags are exactly the
+  kind the Go runtime uses to make a thread on linux/amd64:
+  - all of `CLONE_VM`, `CLONE_SIGHAND` and `CLONE_THREAD` are present; and
+  - every flag is one of `CLONE_VM`, `CLONE_FS`, `CLONE_FILES`,
+    `CLONE_SIGHAND`, `CLONE_SYSVSEM`, `CLONE_THREAD`, `CLONE_SETTLS`.
+
+  The set is `cloneFlags` in the runtime's `os_linux.go` (the first six, the
+  only flags `newosproc` passes) plus `CLONE_SETTLS`, which the runtime's
+  `clone` in `sys_linux_amd64.s` adds for a thread that has an `m`; checked at
+  Go 1.26.0 and seen on every thread of the captured traces. Anything else is
+  refused, `CLONE_UNTRACED`, `CLONE_NEW*`, `CLONE_PTRACE`, `CLONE_PARENT`,
+  `CLONE_VFORK`, `CLONE_PIDFD`, `CLONE_INTO_CGROUP`, the tid-pointer flags,
+  an exit signal and an unnamed token included: the root group is our own Go
+  helper, so a flag its runtime does not use has no reason to be there. The
+  helper does not link `runtime/cgo`; if it ever did, its threads would come
+  from `pthread_create` with more flags and be refused (fail closed) until
+  this set is revisited. Nothing is lost by the exception: it starts no process,
   touches no file and runs no program; `strace -f` follows the new thread
-  (which is why `CLONE_UNTRACED` stays refused); and the thread joins the root
+  (which is why `CLONE_UNTRACED` must stay refused); and the thread joins the root
   group, so any other call it makes is judged by this same rule, and the
-  trace still needs its exit line. A second process, a `fork` or `vfork`, a
-  failed clone and a clone with forbidden or unknown flags are still refused.
+  trace still needs its exit line. A second process, a `fork` or `vfork` and a
+  failed clone are still refused.
 - **The init child's window.** It lasts until the init child's first
   successful exec of a path other than `HelperExe`. Inside it, events are
   discarded and calls the table would refuse or not know (`unshare`,
