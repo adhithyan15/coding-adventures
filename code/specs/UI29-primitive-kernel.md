@@ -608,8 +608,10 @@ neighbours each cost 1). With none that close, it lists the table's keys:
 `[components]` has no key `license`; its keys are `exports`
 ```
 
-Brackets and braces may nest at most 16 deep (a real manifest reaches
-three); deeper text is refused before it is parsed.
+Tables and arrays may nest at most 16 deep, and a dotted key or table header
+may have at most 4 parts. Brackets, braces and the dots of dotted keys all
+count, against one budget, since each is another level (a real manifest
+reaches three). Deeper text is refused before it is parsed.
 
 A table written as anything but a table is refused too (`kernel = ["1"]`),
 since its values would carry no key names to check. Error messages are at

@@ -9,9 +9,12 @@ now closed (UI29 §4.2.1).
   that already failed as `TomlSyntax` now report this instead.
 - New `ManifestError::NotATable`: `kernel = ["1"]` and positional entries in
   `host_assets`/`host_effects` used to be accepted.
-- New `ManifestError::TooDeeplyNested`: brackets past 16 deep are refused
-  before parsing. Nesting near 70 overflowed a 1 MiB stack and aborted.
-- Error messages are at most 1024 bytes.
+- New `ManifestError::TooDeeplyNested` and `DottedKeyTooLong`: nesting past
+  16 (brackets, braces and key dots together), or a key of more than 4
+  parts, is refused before parsing. Deeper text overflowed a 1 MiB stack
+  and aborted, including in a dependency's manifest.
+- Error messages are at most 1024 bytes, with control characters and, in
+  keys, backticks escaped.
 
 The closest-name function is private to this crate until the shared
 `mosaic-diagnostics` crate exists. No third-party dependency was added; the

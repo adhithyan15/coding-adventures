@@ -64,7 +64,8 @@
 //! | Variant                 | Triggered by                                          |
 //! |-------------------------|--------------------------------------------------------|
 //! | `TomlSyntax`            | `toml::de::Error` — file is not even valid TOML       |
-//! | `TooDeeplyNested`       | brackets or braces nested past 16                     |
+//! | `TooDeeplyNested`       | brackets, braces and key dots nesting past 16         |
+//! | `DottedKeyTooLong`      | a dotted key or header of more than 4 parts           |
 //! | `UnknownKey`            | a table or key the schema does not list (UI29 §4.2.1) |
 //! | `NotATable`             | a table written as some other kind of value           |
 //! | `MissingField`          | a required `[section].field` is absent                |
@@ -335,9 +336,12 @@ pub struct KernelSection {
 pub enum ManifestError {
     /// The TOML did not even parse.  Payload is `toml::de::Error::to_string()`.
     TomlSyntax(String),
-    /// Brackets or braces nested past `limit`. Refused before the TOML reader
-    /// sees the text, because deep nesting overflows its stack.
+    /// Tables and arrays nested past `limit`, counting brackets, braces and
+    /// the dots of dotted keys. Refused before the TOML reader sees the text,
+    /// because deep nesting overflows its stack.
     TooDeeplyNested { limit: usize },
+    /// A dotted key or table header of more than `limit` parts.
+    DottedKeyTooLong { limit: usize },
     /// A table or key the closed schema does not list (UI29 §4.2.1). `table`
     /// is the dotted path of the table it was written in (empty for the top
     /// level), `key` the whole key as written, and `suggestion` the valid key
@@ -556,8 +560,13 @@ struct Unbounded<'a>(&'a ManifestError);
 impl std::fmt::Display for Unbounded<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.0 {
-            ManifestError::TooDeeplyNested { limit } => {
-                write!(f, "brackets or braces are nested more than {limit} deep")
+            ManifestError::TooDeeplyNested { limit } => write!(
+                f,
+                "tables and arrays are nested more than {limit} deep, counting \
+                 brackets, braces and the dots of dotted keys"
+            ),
+            ManifestError::DottedKeyTooLong { limit } => {
+                write!(f, "a dotted key has more than {limit} parts")
             }
             ManifestError::UnknownKey {
                 table,

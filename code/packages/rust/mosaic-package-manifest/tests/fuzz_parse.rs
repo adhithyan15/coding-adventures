@@ -30,6 +30,11 @@ fn fuzz_parse_is_total_and_bounded() {
         "[host_assets]\nfiles = [{ backend = \"*\", source = \"a\", target = \"a\" }]\n\
          [styles]\ntoken_palette = \"t.json\"\nversion = 2\n",
         "kernel = [\"1\"]\n[[package]]\n[dependancies]\n",
+        // Dotted keys: each dot is a table, with no bracket to count.
+        "[a.a.a.a]\na.a.a.a = { a.a.a.a = { a.a.a.a = 1 } }\n",
+        "[[a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a]]\n\
+         a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a = 1\n",
+        "[dependencies]\nx = { a.a.a.a.a.a.a.a.a.a.a.a = { a.a.a.a.a.a.a.a.a.a.a.a = 1 } }\n",
     ]
     .iter()
     .map(|seed| seed.as_bytes().to_vec())

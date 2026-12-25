@@ -34,7 +34,8 @@ the manifest's top level has no table `[dependancies]`; did you mean `[dependenc
 
 A suggestion is offered within edit distance `max(1, len/3)` (a swap of two
 neighbours counts as one). A table written as an array (`kernel = ["1"]`) is
-refused, brackets may nest at most 16 deep, and no error message is longer
+refused, nesting (brackets, braces and the dots of dotted keys together) is
+limited to 16 and a dotted key to 4 parts, and no error message is longer
 than 1024 bytes.
 
 The key list and the rule are in `src/schema.rs`, apart from the TOML reader,
@@ -133,6 +134,7 @@ cannot fail.
 pub enum ManifestError {
     TomlSyntax(String),
     TooDeeplyNested { limit: usize },
+    DottedKeyTooLong { limit: usize },
     UnknownKey { table: String, key: String, suggestion: Option<String> },
     NotATable { table: String, array: bool },
     MissingField { section: String, field: String },

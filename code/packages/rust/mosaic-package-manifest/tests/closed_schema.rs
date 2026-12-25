@@ -492,3 +492,113 @@ fn fault_non_utf8_and_unreadable_files() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+// ---------------------------------------------------------------------------
+// Dotted keys nest without a single bracket
+// ---------------------------------------------------------------------------
+//
+// `a.a.a = 1` is three tables. A TOML reader limits one key's parts but not
+// their sum, so brackets, braces, headers and dotted keys stacked together
+// could still overflow the stack. Each shape below aborted the process.
+
+/// `a.a. ... .a`, `n` parts.
+fn dotted(n: usize) -> String {
+    vec!["a"; n].join(".")
+}
+
+/// `levels` inline tables, each opened by a key of `parts` parts.
+fn braces(levels: usize, parts: usize) -> String {
+    let key = dotted(parts);
+    format!(
+        "{}1{}",
+        format!("{{ {key} = ").repeat(levels),
+        " }".repeat(levels)
+    )
+}
+
+/// `parse` on a 1 MiB thread must return a short error, not abort.
+fn refused_on_a_small_stack(source: String) {
+    std::thread::Builder::new()
+        .stack_size(1 << 20)
+        .spawn(move || {
+            let error = parse(&source).expect_err("refused");
+            assert!(error.to_string().len() <= 1024);
+        })
+        .expect("thread")
+        .join()
+        .expect("no panic");
+}
+
+#[test]
+fn fault_dotted_header_and_key() {
+    refused_on_a_small_stack(format!("[{k}]\n{k} = 1\n", k = dotted(79)));
+}
+
+#[test]
+fn fault_dotted_keys_inside_inline_tables() {
+    refused_on_a_small_stack(format!("x = {}\n", braces(16, 79)));
+}
+
+#[test]
+fn fault_dotted_header_key_and_inline_tables() {
+    let key = dotted(79);
+    refused_on_a_small_stack(format!("[{key}]\n{key} = {}\n", braces(16, 79)));
+}
+
+#[test]
+fn fault_dotted_dependency_in_an_otherwise_valid_manifest() {
+    let key = dotted(79);
+    let bomb = format!("[dependencies]\n{key} = {}\n", braces(16, 79));
+    refused_on_a_small_stack(FULL.replace("[dependencies]\n", &bomb));
+}
+
+/// Random mixes of headers, dotted keys, arrays and inline tables, most of
+/// them valid TOML: whatever `parse` decides, it returns.
+#[test]
+fn property_random_nesting_never_aborts() {
+    use coding_adventures_test_bootstrap::prng::SplitMix64;
+
+    fn key(rng: &mut SplitMix64) -> String {
+        // Mostly short, sometimes as long as the reader allows.
+        let parts = match rng.bounded(8) {
+            0 => 1 + rng.bounded(79),
+            _ => 1 + rng.bounded(4),
+        };
+        dotted(parts as usize)
+    }
+    fn value(rng: &mut SplitMix64, depth: u64) -> String {
+        match if depth == 0 { 0 } else { rng.bounded(6) } {
+            0 => "1.5".into(),
+            1 => format!("[{}]", value(rng, depth - 1)),
+            2 => format!("[\n  2.5,\n  {},\n]", value(rng, depth - 1)),
+            _ => format!("{{ {} = {} }}", key(rng), value(rng, depth - 1)),
+        }
+    }
+
+    std::thread::Builder::new()
+        .stack_size(1 << 20)
+        .spawn(|| {
+            let verdict = check_property(
+                0x646f_7473,
+                &PbtOptions {
+                    num_tests: 3_000,
+                    ..PbtOptions::default()
+                },
+                |rng| {
+                    let header = match rng.bounded(3) {
+                        0 => String::new(),
+                        1 => format!("[{}]\n", key(rng)),
+                        _ => format!("[[{}]]\n", key(rng)),
+                    };
+                    let depth = rng.bounded(40);
+                    Ok(format!("{header}{} = {}\n", key(rng), value(rng, depth)))
+                },
+                |source| parse(source).is_err(),
+                |value, _| (value, 0),
+            );
+            assert_eq!(verdict, Verdict::Pass);
+        })
+        .expect("thread")
+        .join()
+        .expect("no panic");
+}
