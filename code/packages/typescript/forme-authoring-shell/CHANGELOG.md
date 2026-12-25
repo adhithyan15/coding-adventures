@@ -3,6 +3,13 @@
 All notable changes to `@coding-adventures/forme-authoring-shell` are recorded
 here.
 
+## Unreleased
+
+- **Security:** `jsdom` `^31.1.0` (was `^25.0.0`) so the test tree resolves
+  `parse5` 8.1.1 or later, clearing GHSA-wp8c-jm64-5g84 (high: denial of
+  service). Test dependency only. jsdom 31 needs Node `^22.22.2`,
+  `^24.15.0` or `>=26`; CI uses 22.23.5.
+
 ## 1.0.0 — 2026-10-05
 
 - Join the aligned stable Forme `1.0.0` package line targeting kernel API v2; see the [`forme-types` migration guide](../forme-types/MIGRATION-v2.md) for the breaking `RenderedPage` provenance and stage/plugin version changes.

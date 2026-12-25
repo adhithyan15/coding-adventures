@@ -39,6 +39,8 @@ import (
 	"encoding/hex"
 	"io"
 	"strings"
+
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/logtext"
 )
 
 // LogGuard says how to quote package-controlled text in a log. It is handed
@@ -90,6 +92,44 @@ func (g LogGuard) wrap(body string) (quoted string, ok bool) {
 		return "::stop-commands::" + token + "\n" + body + "::" + token + "::\n", true
 	}
 	return "", false
+}
+
+// Block returns a whole diagnostic, line breaks and all, ready to print: on
+// GitHub Actions it is quoted between stop and resume lines, and elsewhere it
+// is unchanged. It always ends in a newline.
+//
+// A diagnostic is too important to drop, so when no safe token can be had the
+// message is printed on one line with its command sequences broken
+// (logtext.Inert) instead of being replaced by a notice.
+func (g LogGuard) Block(message string) string {
+	if !strings.HasSuffix(message, "\n") {
+		message += "\n"
+	}
+	quoted, ok := g.wrap(message)
+	if !ok {
+		return logtext.Inert(strings.TrimSuffix(message, "\n")) + "\n"
+	}
+	return quoted
+}
+
+// Writer returns a writer that sends each Write to w as one Block. It suits a
+// caller that hands over a whole message per Write, as gitrunner does with a
+// failed git's standard error; it would quote a chunked stream piecemeal.
+// The single underlying write keeps the three parts together.
+func (g LogGuard) Writer(w io.Writer) io.Writer {
+	return blockWriter{guard: g, out: w}
+}
+
+type blockWriter struct {
+	guard LogGuard
+	out   io.Writer
+}
+
+func (b blockWriter) Write(p []byte) (int, error) {
+	if _, err := io.WriteString(b.out, b.guard.Block(string(p))); err != nil {
+		return 0, err
+	}
+	return len(p), nil
 }
 
 // githubActionsStopToken returns a 128-bit opaque token for the workflow

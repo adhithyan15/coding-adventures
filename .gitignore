@@ -275,7 +275,9 @@ build_output.txt
 /code/packages/rust/smart-home-core/CHANGELOG.md
 /code/packages/rust/smart-home-platform-http/CHANGELOG.md
 /code/packages/rust/smart-home-runtime/CHANGELOG.md
+/code/packages/rust/stream-reactor/CHANGELOG.md
 /code/packages/rust/tls-platform/CHANGELOG.md
+/code/packages/rust/transport-platform/CHANGELOG.md
 /code/packages/rust/vault-leases/CHANGELOG.md
 /code/packages/rust/vault-sealed-store/CHANGELOG.md
 /code/packages/typescript/chief-of-staff-channel-crypto/CHANGELOG.md

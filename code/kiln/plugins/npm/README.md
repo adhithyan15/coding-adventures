@@ -1,0 +1,155 @@
+# Kiln plugin: npm and TypeScript
+
+Kiln's core knows nothing about any language (KILN22). This package is where the
+npm and TypeScript knowledge lives: tool pins and probes, `UV_USE_IO_URING=0`,
+`node_modules`, `npm ci --ignore-scripts`, the compiler, and how to decide that
+a test run proved something. It is compiled into `kiln` and pure: it is given
+bytes and returns values.
+
+## Rules
+
+| rule | kind | runs |
+|---|---|---|
+| `npm-ci` | fetch (network) | `npm ci --ignore-scripts --no-audit --no-fund` |
+| `ts-build` | exec | `tsc -p tsconfig.json` |
+| `ts-node-test` | exec | `tsc -p tsconfig.<action>.json`, then `node --test` |
+
+The tool pins are Node 22.23.5 and npm 11.13.0, the pair CI installs (not the
+npm that Node release bundles). npm is found from `node`'s own directory, so
+the pinned version must be the copy there.
+
+Actions named `install:<dep>` and `dep:<dep>` run in the sibling directory the
+manifest names as `file:../<dep>`. A `dep:` action declares its dependency's
+`tsconfig.json`, not its sources: the pack adds exactly the paths in `files`.
+
+## The compiler's list
+
+Every `tsconfig*.json` the declarations name, as an input or as a file of the
+package, states `files` (unless another one only extends it), and neither it nor
+anything it `extends` has `include`, `exclude` or `references`, whether or not
+an action compiles with it. A package configuration lists only declared sources
+and tests. The list equals
+the TypeScript inputs of the actions that use it; every `source` file is read by
+a build, every `test` file by a test action, and everything under `src/` is a
+`source`. Otherwise planning fails with `compile-list-mismatch`.
+
+## The test gate
+
+A `ts-node-test` action passes only if all of this holds:
+
+- every step exits 0;
+- the report has no failure, skip, todo or cancellation, its summary counts
+  agree, and the passing names (`suite > test`) are exactly the declared ones;
+- every `src/**/*.ts` except `src/index.ts` has its own coverage record with at
+  least 95% of lines and 95% of branches; an empty, duplicated or malformed
+  report fails;
+- every function in a source's record was called (`function-coverage`); a
+  record without consistent `FN`, `FNDA`, `FNF` and `FNH` lines fails;
+- `src/` holds only directories and regular `.ts` files;
+- no source says `node:coverage`, `@ts-nocheck`, `@ts-ignore` or
+  `@ts-expect-error`;
+- `src/index.ts` holds only comments and `export ... from` statements;
+- the `*.test.ts` files under `tests/` are exactly the declared ones, and none
+  uses `.skip` or `.todo` or asks which mode it is in.
+
+The 95/95 gate counts lines, branches and functions as Node reports them (every
+function must be called), so it catches missing tests but not code deliberately
+hidden on a line inside a called function; a range-based judge using raw V8
+coverage is tracked as follow-up work.
+
+`controls_test.go` plants each fault; `../../../programs/go/kiln/pilotcmd_test.go`
+plants the main ones against the real runtime.
+
+## What is shipped is what is measured
+
+A file has the role `source` if and only if it is under `src/`; test `.ts`
+files are under `tests/`. A compile or test run stages, from the package, only
+sources, test sources and JSON, and no code from outside it. The barrel
+re-exports only `./` paths, and no relative specifier in `src/` leads out of it
+(a textual scan, which also reads comments and errs towards refusing;
+`import(` and `require(` take one literal). The coverage records are of the
+declared sources and nothing else.
+
+## One text rule
+
+Every file under `src/` and `tests/` and every compiler configuration is UTF-8
+with no NUL, no byte-order mark, no U+2028 or U+2029, and no carriage return
+except in CR LF (`source-text-encoding`). The compiler reads UTF-16, and ends a
+line at U+2028, U+2029 and a lone CR; the coverage reader splits only at LF. A
+file they read differently can hide code from the gate. Those three are the
+only difference: the compiler's line breaks are LF, CR, U+2028 and U+2029, and
+U+000B, U+000C and U+0085 are not among them.
+
+A specifier in `src/`, after `from`, `import`, `import(` or `require(`, is a
+relative path, a `node:` builtin (not `node:module`), or a path inside a
+package the manifest lists in `dependencies` or `devDependencies` (under a
+valid package name other than `module`), or exactly the package's own name.
+The manifest has no `exports` or `imports`. `data:`, `#`, absolute and other
+names are refused, as are `createRequire`, `getBuiltinModule`,
+`/// <reference path=`, and a `\u` escape that writes an ASCII letter, digit,
+`_` or `$`, in a string or out of one.
+
+## Source maps
+
+The runtime credits coverage through a script's source map, so only the
+compiler may write one. Every configuration a test action compiles with has
+`sourceMap: true`, itself or by what it extends (the nearest setting wins), and
+no file under `src/` or `tests/` contains `sourceMappingURL` or `sourceURL`
+anywhere (`source-map-comment`). The pack does not read the compiled output, so
+it does not check the map comment the compiler wrote.
+
+## Configurations and manifests
+
+One strict reader (`strict.go`) reads them all: keys are exact, a repeated key
+or a known key in another case is refused. A `tsconfig` may hold only the keys
+`$schema`, `extends`, `files`, `include`, `exclude`, `references` and
+`compilerOptions` (the three lists empty), and is `strict` itself or by what it
+extends. The compiler options taken:
+
+- any value: `target`, `module`, `moduleResolution`, `lib`, `types`, `outDir`,
+  `rootDir`, `declaration`, `declarationMap`, `sourceMap`, `removeComments`,
+  `noEmitOnError`, `esModuleInterop`, `allowSyntheticDefaultImports`,
+  `isolatedModules`, `verbatimModuleSyntax`, `resolveJsonModule`,
+  `forceConsistentCasingInFileNames`, `skipLibCheck`;
+- only `true`: `strict`, `noImplicitAny`, `noImplicitThis`,
+  `strictNullChecks`, `strictFunctionTypes`, `strictBindCallApply`,
+  `strictPropertyInitialization`, `alwaysStrict`,
+  `useUnknownInCatchVariables`, `noUncheckedIndexedAccess`,
+  `exactOptionalPropertyTypes`, `noImplicitReturns`, `noImplicitOverride`,
+  `noUnusedLocals`, `noUnusedParameters`, `noFallthroughCasesInSwitch`.
+
+Everything else is refused, `noCheck`, `allowJs`, `paths`, `baseUrl`,
+`rootDirs` and `typeRoots` among it. `outDir` is a plain directory of its own.
+
+## The install
+
+It reads exactly the manifest, the lockfile and the sibling manifests; the
+package may have no `.npmrc` or `npm-shrinkwrap.json`. The lockfile is version
+3, every package in it has one `sha512-` integrity and the registry's own
+address for its name and version
+(`https://registry.npmjs.org/<name>/-/<base>-<version>.tgz`; aliases are
+refused), and a link goes only to a declared sibling.
+
+## Never-pass
+
+`judgeNeverPass` (in `neverpass.go`) holds the rules for the sabotage run. No
+rule runs it yet: the test library's preload is not on the main branch.
+
+## What it does not catch
+
+- A test with no assertion passes by name until the never-pass run exists.
+- A test can print an asserted marker itself, detect the sabotage mode from
+  error messages, or assert something trivial.
+- Code started by a test could overwrite the coverage file after the runner
+  writes it.
+- The checks on sources are textual. A directive or loader name assembled at
+  run time (for instance a `sourceURL` inside a string given to `eval`) is not
+  seen: coverage is reported by the process under test.
+- A pull request can edit the declared names and the checks' inputs; judging
+  from the base branch has to cover that.
+
+## Port names
+
+`Reader`, `Lister` and `TestRunResult` are hand-written mirrors of the planned
+VER38 Warrant host contracts `host-text-read`, `host-entry-list` and the result
+of `host-test-run`, to be replaced by generated interfaces.

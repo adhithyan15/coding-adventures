@@ -5075,6 +5075,18 @@ jobs:
         if: needs.detect.outputs.needs_typescript == 'true' || needs.detect.outputs.needs_venture_windows == 'true'
         run: npm install --global npm@11.13.0
 
+      # On Windows the global prefix is not Node's own directory, so the step
+      # above leaves the npm beside node.exe at the bundled version.  That copy
+      # is the one found from node.exe alone, which is how the Kiln pilot
+      # (code/kiln/plugins/npm) finds npm in its empty environment.
+      - name: Replace the npm beside node.exe (Windows)
+        if: runner.os == 'Windows' && (needs.detect.outputs.needs_typescript == 'true' || needs.detect.outputs.needs_venture_windows == 'true')
+        shell: bash
+        run: |
+          node_dir="$(node -p 'require("path").dirname(process.execPath)')"
+          npm install --global --prefix "$node_dir" npm@11.13.0
+          test "$(node "$node_dir/node_modules/npm/bin/npm-cli.js" --version)" = 11.13.0
+
       - name: Delegate Forme sandbox cgroup v2 root
         if: runner.os == 'Linux' && needs.detect.outputs.run_build_linux_os_suites == 'true'
         run: |

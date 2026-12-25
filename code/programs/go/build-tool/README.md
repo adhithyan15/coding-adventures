@@ -305,6 +305,27 @@ block. The runner prints what is inside and obeys none of it. The tool's own
 `::error` annotations come after the closing line. If no token can be had that
 is absent from the text, the block is replaced by a plain-text notice.
 
+Everything else the tool prints from a package, the repository, git or Starlark
+is covered too. The runner obeys `::command::` at the start of a line and
+`##[command]` anywhere in one:
+
+- **Single values** (names in the progress bar, one-line errors and warnings)
+  go through `logtext.Inert`, which prints CR and LF as `\r` and `\n`, `::`
+  as `:\:` and `##[` as `##\[`. These escapes are visible so a reader can tell
+  the log differs from the real name.
+- **Multi-line diagnostics** (validator errors, git's standard error) keep
+  their layout inside a `stop-commands` block (`reporter.LogGuard.Block`).
+- **A Starlark runtime error**, which the VM raises as a panic, stops the run
+  with exit code 2 and an escaped message instead of Go's raw panic text.
+
+**Not covered: problem matchers.** `setup-go`, `setup-node`, `setup-dotnet`
+and other setup steps register patterns that scan every line, quoted or not, so
+a package can still raise a file annotation. The tool deliberately does not
+emit `::remove-matcher`: the change would last for the rest of the job and also
+drop the annotations for real compile errors, and the list of owners belongs to
+third-party actions, so it would silently fall behind as they change. A matcher
+cannot mask, mute or set outputs (#22687).
+
 ### Command timeout
 
 Every BUILD command runs under a timer (`-command-timeout`, default 90 minutes,
