@@ -31,7 +31,7 @@
       "category": "time",
       "action": "sleep",
       "target": "*",
-      "justification": "Performs bounded short waits for a finished host's reader and pump threads."
+      "justification": "Performs bounded short waits for a finished host's reader and pump threads, and paces the pump of a host over its frame budget."
     }
   ],
   "justification": "Concrete process authority that verifies package files, launches and reaps configured children, transports authenticated control records over pipes, and enforces bounded monotonic deadlines."
