@@ -72,7 +72,10 @@ to `forme-router`.
   Composition accepts at most 1,024 route documents with a 16 MiB aggregate
   canonical-document budget. Interactive rendered bodies are limited to 8 MiB
   and one million parsed nodes before HTML5 element-ID resolution; static pages
-  bypass this parsing path. Parsing is unmodified parse5 (8.1.1 or
+  bypass this parsing path. The node budget is enforced while the tree is being
+  built, by a per-parse tree adapter, because unclosed formatting tags are
+  rebuilt in every later paragraph and a few kilobytes can ask for millions of
+  elements (`HtmlNodeBudgetExceededError`). Tree construction is unmodified parse5 (8.1.1 or
   later, whose indexed open-element stack keeps adversarial nesting from turning
   the ID check into quadratic work); ignored tags, foreign content, raw text, and detached HTML
   template contents retain browser tree-construction behavior.

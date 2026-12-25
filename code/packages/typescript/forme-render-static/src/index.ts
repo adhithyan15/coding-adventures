@@ -297,6 +297,7 @@ export function publicUrl(siteUrl: string, route: string): string {
 export default renderStatic;
 export { renderStatic, slugify, deriveTitle, renderHtmlDocument, collectUsedStyle };
 export type { ReviewedIslandModule, RouteInteractivity } from "./interactivity.js";
+export { HtmlNodeBudgetExceededError } from "./bounded-tree-adapter.js";
 
 const CONFIG_KEYS = [
   "style", "activeStyleContexts", "interactivity", "islandModules",
