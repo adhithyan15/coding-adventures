@@ -1,0 +1,202 @@
+{
+  "schema_version": 1,
+  "description": "LANG109 NJ22: each machine-code target the IIR back ends emit, the simulator that runs its output and the test that does so. Check with code/scripts/iir-sim-verify.sh. A target with independent_check 'none' is sim-unchecked. gap_baseline may only shrink.",
+  "gap_baseline": [
+    "aarch64-linux",
+    "aarch64-macos",
+    "ge225",
+    "x86_64-ms"
+  ],
+  "targets": [
+    {
+      "id": "x86_64-sysv",
+      "backend": "x86_64-backend",
+      "simulator": "x86-simulator",
+      "execution_test": "code/packages/rust/x86-simulator/tests/runs_backend_output.rs",
+      "independent_check": "real-cpu",
+      "independent_check_evidence": "code/packages/rust/twig-aot/tests/linux_x86_64_smoke.rs",
+      "status": "verified",
+      "reason": "Executed on the simulator, System V only (also lang_matrix_x86.rs and sse_floats.rs). The real-CPU tests run linked Linux executables; they do not yet compare the same bytes both ways. The simulator lacks indirect call and jmp."
+    },
+    {
+      "id": "x86_64-ms",
+      "backend": "x86_64-backend",
+      "simulator": "x86-simulator",
+      "execution_test": null,
+      "independent_check": "real-cpu",
+      "independent_check_evidence": "code/packages/rust/twig-aot/tests/windows_x86_64_smoke.rs",
+      "status": "gap",
+      "reason": "The simulator harness passes arguments and makes host calls in the System V convention only; it has no Microsoft x64 ABI. Fix: LANG109 slice S3."
+    },
+    {
+      "id": "aarch64-linux",
+      "backend": "aarch64-backend",
+      "simulator": "aarch64-simulator",
+      "execution_test": null,
+      "independent_check": "none",
+      "independent_check_evidence": null,
+      "status": "gap",
+      "reason": "The simulator cannot run back-end output: no stp/ldp, SP read as zero in add/sub immediate, big-endian fetch and data while the encoder is little-endian, no host-call hook. Fix: LANG109 slice S2."
+    },
+    {
+      "id": "aarch64-macos",
+      "backend": "aarch64-backend",
+      "simulator": "aarch64-simulator",
+      "execution_test": null,
+      "independent_check": "real-cpu",
+      "independent_check_evidence": "code/packages/rust/jit-loader-macos/tests/jit_e2e.rs",
+      "status": "gap",
+      "reason": "Runs on real Apple Silicon only. The simulator cannot run back-end output (see aarch64-linux). Fix: LANG109 slice S2."
+    },
+    {
+      "id": "ge225",
+      "backend": "ge225-backend",
+      "simulator": "ge225-simulator",
+      "execution_test": null,
+      "independent_check": "none",
+      "independent_check_evidence": null,
+      "status": "gap",
+      "reason": "Instruction-set mismatch: ge225-encoder emits 4-bit pseudo-opcode nibbles, ge225-simulator decodes the real 5-bit GE-225 opcodes. Fix: LANG109 slice S6."
+    },
+    {
+      "id": "rv32i",
+      "backend": "riscv-backend",
+      "simulator": "riscv-simulator",
+      "execution_test": "code/packages/rust/riscv-backend/tests/test_backend.rs",
+      "independent_check": "none",
+      "independent_check_evidence": null,
+      "status": "verified",
+      "reason": "Executed, including arithmetic, branches and calls, through riscv_backend::run_binary."
+    },
+    {
+      "id": "z80",
+      "backend": "z80-backend",
+      "simulator": "z80-simulator",
+      "execution_test": "code/packages/rust/z80-backend/tests/test_backend.rs",
+      "independent_check": "none",
+      "independent_check_evidence": null,
+      "status": "verified",
+      "reason": "Executed, including arithmetic, comparisons, branches and a loop."
+    },
+    {
+      "id": "intel8086",
+      "backend": "intel8086-backend",
+      "simulator": "intel8086-simulator",
+      "execution_test": "code/packages/rust/intel8086-backend/tests/test_backend.rs",
+      "independent_check": "none",
+      "independent_check_evidence": null,
+      "status": "verified",
+      "reason": "Executed, including add, sub, comparisons and branches."
+    },
+    {
+      "id": "intel8080",
+      "backend": "intel8080-backend",
+      "simulator": "intel8080-simulator",
+      "execution_test": "code/packages/rust/intel8080-backend/tests/test_backend.rs",
+      "independent_check": "none",
+      "independent_check_evidence": null,
+      "status": "verified",
+      "reason": "Back end lowers const and ret only, so only constants are executed; no arithmetic, branch, loop or call."
+    },
+    {
+      "id": "intel4004",
+      "backend": "intel4004-backend",
+      "simulator": "intel4004-simulator",
+      "execution_test": "code/packages/rust/intel4004-backend/tests/backend_contracts.rs",
+      "independent_check": "none",
+      "independent_check_evidence": null,
+      "status": "verified",
+      "reason": "Executed: constants and unsigned add (see also nib_routeb_add_u4.rs)."
+    },
+    {
+      "id": "intel8051",
+      "backend": "intel8051-backend",
+      "simulator": "intel8051-simulator",
+      "execution_test": "code/packages/rust/intel8051-backend/tests/test_backend.rs",
+      "independent_check": "none",
+      "independent_check_evidence": null,
+      "status": "verified",
+      "reason": "Back end lowers const and ret only, so only constants are executed; no arithmetic, branch, loop or call."
+    },
+    {
+      "id": "mos6502",
+      "backend": "mos6502-backend",
+      "simulator": "mos6502-simulator",
+      "execution_test": "code/packages/rust/mos6502-backend/tests/test_backend.rs",
+      "independent_check": "none",
+      "independent_check_evidence": null,
+      "status": "verified",
+      "reason": "Back end lowers const and ret only, so only constants are executed; no arithmetic, branch, loop or call."
+    },
+    {
+      "id": "m68000",
+      "backend": "m68k-backend",
+      "simulator": "m68k-simulator",
+      "execution_test": "code/packages/rust/m68k-backend/tests/test_backend.rs",
+      "independent_check": "none",
+      "independent_check_evidence": null,
+      "status": "verified",
+      "reason": "Back end lowers const and ret only, so only constants are executed; no arithmetic, branch, loop or call."
+    },
+    {
+      "id": "mips-r2000",
+      "backend": "mips-r2000-backend",
+      "simulator": "mips-r2000-simulator",
+      "execution_test": "code/packages/rust/mips-r2000-backend/tests/test_backend.rs",
+      "independent_check": "none",
+      "independent_check_evidence": null,
+      "status": "verified",
+      "reason": "Back end lowers const and ret only, so only constants are executed; no arithmetic, branch, loop or call."
+    },
+    {
+      "id": "sparc-v8",
+      "backend": "sparc-v8-backend",
+      "simulator": "sparc-v8-simulator",
+      "execution_test": "code/packages/rust/sparc-v8-backend/tests/test_backend.rs",
+      "independent_check": "none",
+      "independent_check_evidence": null,
+      "status": "verified",
+      "reason": "Back end lowers const and ret only, so only constants are executed; no arithmetic, branch, loop or call."
+    },
+    {
+      "id": "arm1",
+      "backend": "arm1-backend",
+      "simulator": "arm1-simulator",
+      "execution_test": "code/packages/rust/arm1-backend/tests/test_backend.rs",
+      "independent_check": "none",
+      "independent_check_evidence": null,
+      "status": "verified",
+      "reason": "Back end lowers const and ret only, so only constants are executed; no arithmetic, branch, loop or call."
+    },
+    {
+      "id": "intel8008",
+      "backend": "intel8008-backend",
+      "simulator": "intel8008-simulator",
+      "execution_test": "code/packages/rust/intel8008-backend/tests/runs_on_simulator.rs",
+      "independent_check": "none",
+      "independent_check_evidence": null,
+      "status": "verified",
+      "reason": "Back end lowers const and ret only, so only constants are executed; no arithmetic, branch, loop or call."
+    },
+    {
+      "id": "armv7-a32",
+      "backend": "armv7-backend",
+      "simulator": "arm7tdmi-simulator",
+      "execution_test": "code/packages/rust/armv7-backend/tests/runs_on_simulator.rs",
+      "independent_check": "none",
+      "independent_check_evidence": null,
+      "status": "verified",
+      "reason": "Back end lowers const and ret only, so only constants are executed; no arithmetic, branch, loop or call. The harness supplies the return address and halt that BX LR needs."
+    },
+    {
+      "id": "ibm704",
+      "backend": "ibm704-backend",
+      "simulator": "ibm704-simulator",
+      "execution_test": "code/packages/rust/ibm704-backend/tests/runs_on_simulator.rs",
+      "independent_check": "none",
+      "independent_check_evidence": null,
+      "status": "verified",
+      "reason": "Back end lowers const and ret only, so only constants are executed; no arithmetic, branch, loop or call."
+    }
+  ]
+}
