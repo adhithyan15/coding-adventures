@@ -29,7 +29,6 @@ import {
   type StoragePage,
   type StoragePut,
   type StorageRecord,
-  StorageConflictError,
   channelDefinitionDeserialize,
   channelDefinitionRecordKey,
   channelDefinitionSerialize,
@@ -414,7 +413,8 @@ describe("D18P durable transitions", () => {
 //   "land_then_refuse" perform the write, then report failure (lost reply)
 //   "supersede"        another writer takes over the channel first: ours is
 //                      abandoned and theirs reserved. Then this call fails.
-//   "lose_race"        report a lost CAS race without writing
+//   "race"             another writer takes over, then our call goes through to
+//                      storage, which refuses its now-stale revision
 // ---------------------------------------------------------------------------
 
 const STATE = "/state/next-sequence";
@@ -424,7 +424,7 @@ interface Fault {
   call: "get" | "put";
   key: string;
   skip: number;
-  effect: "refuse" | "land_then_refuse" | "supersede" | "lose_race";
+  effect: "refuse" | "land_then_refuse" | "supersede" | "race";
 }
 
 class FaultyBackend implements ChannelStorageBackend {
@@ -453,14 +453,17 @@ class FaultyBackend implements ChannelStorageBackend {
   async put(input: StoragePut): Promise<StorageRecord> {
     const effect = this.#due("put", input.key);
     if (effect === undefined) return this.inner.put(input);
-    if (effect === "lose_race") throw new StorageConflictError();
     if (effect === "land_then_refuse") await this.inner.put(input);
-    if (effect === "supersede") {
-      const rival = new ChannelStore(this.inner, channelId);
-      await rival.abandonPending();
-      await rival.reserveAppend(request(99, 99n), utf8("rival"));
-    }
+    if (effect === "supersede" || effect === "race") await this.#takeOver();
+    if (effect === "race") return this.inner.put(input);
     throw new Error("injected fault");
+  }
+
+  /** A rival writer abandons the pending reservation and makes its own. */
+  async #takeOver(): Promise<void> {
+    const rival = new ChannelStore(this.inner, channelId);
+    await rival.abandonPending();
+    await rival.reserveAppend(request(99, 99n), utf8("rival"));
   }
 
   list(namespace: string, options: StorageListOptions): Promise<StoragePage> {
@@ -535,11 +538,15 @@ describe("D18P one-call append settlement", () => {
     const { backend, store } = await faulty();
     backend.faults.push(
       fault("put", MESSAGE, 0, "refuse"),
-      fault("put", STATE, 1, "lose_race"),
+      // Put 1 is the abandon: a rival gets in between its read and its write.
+      fault("put", STATE, 1, "race"),
     );
-    expect((await appendError(store, 1)).code).toBe("storage_error");
-    expect(await pendingSequence(store)).toBeUndefined();
-    await expectNextAppend(store, 1n);
+    const error = await appendError(store, 1);
+    expect(error instanceof ReservationNotReleasedError).toBe(false);
+    expect(error.code).toBe("storage_error");
+    expect(backend.faults).toHaveLength(0);
+    // The retry saw the rival's header and left it pending.
+    expect((await store.state()).pendingHeader?.messageId).toEqual(uuidV7(99));
   });
 
   it("finishes a stored message instead of abandoning it when clearing fails", async () => {
@@ -630,7 +637,7 @@ describe("D18P one-call append settlement", () => {
 
   it("does not abandon or overwrite a slot holding something else", async () => {
     const other = utf8("someone else's");
-    // Other bytes, and the right content type on the wrong record or vice versa.
+    // Other bytes, under the message content type and under a different one.
     for (const contentType of [CHANNEL_MESSAGE_CONTENT_TYPE, "application/octet-stream"]) {
       const { backend, store } = await faulty();
       const key = messageRecordKey(channelId, 0n);
@@ -649,6 +656,28 @@ describe("D18P one-call append settlement", () => {
       expect(await pendingSequence(store)).toBe(0n);
       expect((await backend.get(CHANNEL_STORAGE_NAMESPACE, key))?.body).toEqual(other);
     }
+  });
+
+  it("does not accept this message's bytes under the wrong content type", async () => {
+    // A second store on its own backend produces the exact bytes this call will.
+    const twin = new ChannelStore(new MemoryChannelStorage(), channelId);
+    await twin.initialize();
+    const body = messageSerialize(await appendByte(twin, 1));
+    const { backend, store } = await faulty();
+    const key = messageRecordKey(channelId, 0n);
+    await backend.put({
+      namespace: CHANNEL_STORAGE_NAMESPACE,
+      key,
+      contentType: "application/octet-stream",
+      metadata: {},
+      body,
+      ifAbsent: true,
+    });
+    const error = await appendError(store, 1) as ReservationNotReleasedError;
+    expect(error instanceof ReservationNotReleasedError).toBe(true);
+    expect(error.code).toBe("conflicting_record");
+    expect(error.release.code).toBe("conflicting_record");
+    expect(await pendingSequence(store)).toBe(0n);
   });
 });
 
