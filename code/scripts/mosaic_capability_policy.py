@@ -86,6 +86,7 @@ Standard library only.
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import re
@@ -813,18 +814,21 @@ def log_safe(text: str) -> str:
     return "\n".join(f"| {line}" if line.lstrip().startswith("::") else line for line in lines)
 
 
-def data_drift(listed: list[str], data_files: list[str]) -> tuple[set[str], list[str]]:
-    """Where the crate set and the data files disagree, from names alone.
+def data_drift(listed: list[str], data_files: list[str], present: set[str]) -> tuple[set[str], list[str]]:
+    """Where the manifests and the data files disagree, without cargo.
 
-    Returns the crates in one but not the other, and the files that are no
-    crate's data file.  A change can cause either without affecting a gated
-    package (a new path dependency, a ``[patch]`` entry, a deleted crate), so
-    ``select`` looks on every run; on a healthy tree both are empty.
+    Returns the crates in the set with no data file and the data files whose
+    crate is gone (no ``Cargo.toml``, see ``present``), and the files that are
+    no crate's data file.  ``select`` looks on every run; on a healthy tree
+    all are empty.  A data file for a crate that is still there but not seen
+    in the set is not drift: cargo may see it where this reading does not,
+    and a crate leaves the set only through a change ``can_redirect`` catches.
     """
 
     recorded = {name: changed_data_crate(name) for name in data_files}
     strays = sorted(n for n, c in recorded.items() if c is None and n != f"{DATA_DIR}/{EXCLUSIONS}")
-    return set(listed) ^ {c for c in recorded.values() if c is not None}, strays
+    crates = {c for c in recorded.values() if c is not None}
+    return (set(listed) - crates) | (crates - set(listed) - present), strays
 
 
 def package_name(crate: str) -> str:
@@ -839,16 +843,46 @@ def changed_data_crate(path: str) -> str | None:
     return f"code/{match.group(1)}" if match else None
 
 
-def can_redirect(path: str) -> bool:
-    """Whether changing ``path`` can change which code a crate ships with."""
+def can_redirect(path: str, crates: set[str], roots: set[str] = frozenset()) -> bool:
+    """Whether changing ``path`` can change which code a crate of ``crates`` ships.
 
-    parts = path.split("/")
-    config = len(parts) > 1 and parts[-2] == ".cargo" and parts[-1] in ("config", "config.toml")
-    return config or parts[-1] in ("Cargo.toml", "Cargo.lock", ".cargo")
+    Cargo reads a crate's own manifest, the manifest and lockfile of its
+    workspace root, and the ``.cargo`` configuration at or above it.  So:
+    a manifest or lockfile in a directory at or above a crate (or in one of
+    ``roots``, the roots they name with ``package.workspace``), a manifest
+    inside a crate, or a configuration at or above one.  Nothing else.
+    """
+
+    *directories, name = path.split("/")
+    if name in ("config", "config.toml") and directories[-1:] == [".cargo"]:
+        directories.pop()
+    elif name not in ("Cargo.toml", "Cargo.lock", ".cargo"):
+        return False
+    directory = "/".join(directories)
+    if any(not directory or c == directory or c.startswith(directory + "/") for c in crates):
+        return True
+    if name == "Cargo.toml" and any(directory.startswith(c + "/") for c in crates):
+        return True
+    return name in ("Cargo.toml", "Cargo.lock") and directory in roots
+
+
+def workspace_roots(crates: set[str], manifests: dict[str, dict]) -> set[str]:
+    """The directories that ``crates`` name with ``package.workspace``."""
+
+    roots = set()
+    for crate in crates:
+        package = _table(f"{crate}: package", manifests.get(crate, {}).get("package", {}))
+        if "workspace" in package:
+            roots.add(_join(crate, package["workspace"]))
+    return roots
 
 
 def select_crates(
-    gated: list[str], affected: list[str] | None, changed: list[str], drift: set[str] = frozenset()
+    gated: list[str],
+    affected: list[str] | None,
+    changed: list[str],
+    drift: set[str] = frozenset(),
+    redirected: bool = False,
 ) -> tuple[str, list[str]]:
     """``(mode, crates)`` for a change.
 
@@ -857,7 +891,8 @@ def select_crates(
     ``None`` when the planner could not narrow the build; ``changed`` is the
     list of changed files, which catches what is not a package (data files,
     and crates without a BUILD file); ``drift`` is the crates whose data file
-    and membership of the set disagree.
+    and membership of the set disagree; ``redirected`` says that a changed
+    file could move the set (``can_redirect``).
     """
 
     for path in changed:
@@ -872,7 +907,7 @@ def select_crates(
     chosen |= drift
     if not all(_CRATE_DIR.fullmatch(c) for c in chosen):
         return "full", []  # a name we will not print: check everything instead
-    if any(map(can_redirect, changed)):
+    if redirected:
         return "setcheck", sorted(chosen)  # only cargo can say what the set is now
     return ("crates", sorted(chosen)) if chosen else ("none", [])
 
@@ -900,12 +935,16 @@ def select(root: Path, plan: Path, diff_base: str) -> tuple[str, list[str], str]
             broken = check_wiring(read_text(root / WORKFLOW, limit=8 * MAX_INPUT_BYTES))
             if broken:
                 raise WiringError("; ".join(broken))
-        listed, harness = crate_set(load_manifests(root), excluded_crates(root))
+        manifests = load_manifests(root)
+        listed, harness = crate_set(manifests, excluded_crates(root))
         files = [p.relative_to(root).as_posix() for p in (root / DATA_DIR).rglob("*") if not p.is_dir()]
-        drift, strays = data_drift(listed, files)
+        drift, strays = data_drift(listed, files, set(manifests))
         if strays:
             raise PolicyError(f"files in {DATA_DIR} that are no crate's data file: {strays[:5]}")
-        mode, crates = select_crates(listed + harness, affected, changed, drift)
+        closure = {*listed, *harness, *filter(None, map(changed_data_crate, files))}
+        roots = workspace_roots(closure, manifests)
+        redirected = any(can_redirect(path, closure, roots) for path in changed)
+        mode, crates = select_crates(listed + harness, affected, changed, drift, redirected)
     except (PolicyError, subprocess.TimeoutExpired, OSError, RecursionError, ValueError) as error:
         return "full", [], f"cannot tell what is affected, so every crate is checked: {error}"
     why = {
@@ -1337,7 +1376,12 @@ def inventory(measured: dict[str, tuple[list[Finding], Declarations]]) -> dict[s
     }
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(
+    argv: list[str] | None = None,
+    *,
+    toolchain: Callable[[Path], list[str]] = cargo_command,
+    metadata: Callable[[Path, list[str], str, Callable[[], float]], dict] = cargo_metadata,
+) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("command", choices=("check", "inventory", "select"))
     parser.add_argument("--plan", type=Path, help="select: the build tool's build-plan.json")
@@ -1377,12 +1421,17 @@ def main(argv: list[str] | None = None) -> int:
         deadline = Deadline(args.deadline)
         baseline = read_data(root)
         manifests = load_manifests(root)
-        cargo = cargo_command(root)
+        cargo = functools.cache(lambda: toolchain(root))
         listed, harness = crate_set(manifests, set(baseline.excluded))
-        reached = cargo_reached(
-            root, listed + harness, manifests,
-            lambda crate: cargo_metadata(root, cargo, crate, lambda: deadline.limit(args.timeout)),
-        )
+        if only is None or args.setcheck:
+            reached = cargo_reached(
+                root, listed + harness, manifests,
+                lambda crate: metadata(root, cargo(), crate, lambda: deadline.limit(args.timeout)),
+            )
+        else:
+            # Named crates, and no file changed that could move the set (or
+            # ``select`` would have said setcheck): the data stands for it.
+            reached = set(baseline.crates) & set(manifests)
         listed, harness = crate_set(manifests, set(baseline.excluded), reached)
         if only is not None:
             # Whatever disagrees with the data is checked too, asked or not.
@@ -1394,7 +1443,7 @@ def main(argv: list[str] | None = None) -> int:
                 # A private target directory unless the caller chose one, so the
                 # gate leaves nothing behind in the checkout.
                 private = None if "CARGO_TARGET_DIR" in os.environ else target
-                binary = build_analyzer(root, cargo, private, deadline.limit(BUILD_TIMEOUT_SECONDS))
+                binary = build_analyzer(root, cargo(), private, deadline.limit(BUILD_TIMEOUT_SECONDS))
             errors, measured = evaluate(
                 manifests,
                 baseline,

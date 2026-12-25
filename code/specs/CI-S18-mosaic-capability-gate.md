@@ -23,7 +23,8 @@ workflow ran it, so nothing noticed. A manifest that could not even be loaded
    excluded.
 
 **Cargo is the authority on the closure.** Cargo can send a dependency into the
-repository in many ways, so `check` asks it: `cargo metadata` (nothing is
+repository in many ways, so in the `setcheck`, `full` and `reconcile` modes
+`check` asks it: `cargo metadata` (nothing is
 built) over every workspace that holds a gated crate, run in the crate's own
 directory so that the same `.cargo` configuration applies, with all features.
 Every package on a normal or build edge whose files are inside the repository
@@ -93,8 +94,8 @@ No check runs on every pull request. In `detect`,
 | mode | when | what runs, in the `contracts` job |
 | --- | --- | --- |
 | `none` | no gated crate is affected | nothing; the step shows as skipped and the selector prints `not run` |
-| `crates` | the build plan's `affected_packages`, a changed file, or a changed data file names a gated crate | those crates, and any crate on which cargo's set and the data disagree |
-| `setcheck` | a `Cargo.toml`, `Cargo.lock` or `.cargo` configuration changed anywhere | cargo recomputes the set; only crates that disagree with the data, and any affected ones, are analyzed (none: no analyzer build) |
+| `crates` | the build plan's `affected_packages`, a changed file, or a changed data file names a gated crate | those crates, and any drift. No `cargo metadata`: the recorded set stands |
+| `setcheck` | a file changed that can move the set (below) | cargo recomputes the set; only crates that disagree with the data, and any affected ones, are analyzed (none: no analyzer build) |
 | `full` | the analyzer, the gate, its tests, `cargo_lockfiles.py` or the exclusions changed, or the plan was not narrowed, or the question cannot be answered | every crate, the totals against the base ref, and the unit tests |
 | `reconcile` | a full build of `main` (the schedules, or a manual full build) | every crate, the history rule below, and the unit tests |
 
@@ -105,11 +106,10 @@ forget it.
 
 `select` also does these, on every run, at no cargo cost:
 
-- **Drift.** Crates that are in the set without a data file, or have a data
-  file without being in the set, by the script's reading of the manifests, are
-  added to the crates to check. A deleted crate is caught this way. What only
-  cargo can see is what `setcheck` is for. A file in the data directory that is
-  no crate's data file means `full`.
+- **Drift.** Crates that are in the set, by the script's reading of the
+  manifests, without a data file, and data files whose crate has no
+  `Cargo.toml` any more, are added to the crates to check. A file in the data
+  directory that is no crate's data file means `full`.
 - **Names.** A pull request chooses directory names. Only
   `code/(packages|programs)/[a-z0-9_-]+/[A-Za-z0-9_.-]+` is written out; any
   other chosen crate means `full`. The workflow accepts exactly two verdict
@@ -124,6 +124,39 @@ forget it.
 
 A tracked symbolic link under `code/packages` or `code/programs` that leads to
 a crate is refused: it would give the code a second name.
+
+## What can move the set
+
+`setcheck` is chosen when a changed file is one of these, for the crates that
+are recorded or that the manifests put in the set at head:
+
+- a `Cargo.toml` inside such a crate's directory;
+- a `Cargo.toml` or `Cargo.lock` in a directory at or above one (its
+  workspace root is there), or in a root it names with `package.workspace`;
+- a `.cargo/config` or `config.toml` at or above one.
+
+Any other `Cargo.toml` or lockfile runs nothing. This is enough because of what
+Cargo reads to resolve a crate:
+
+| to move the set by | something here must change |
+| --- | --- |
+| a new or removed path dependency | the depending crate's manifest; it is in the set, or the manifests now put it there |
+| `[workspace.dependencies]`, `[patch]`, `[replace]` in a manifest | the workspace root's manifest, or the crate's own |
+| `[patch]` or source replacement in cargo configuration | a `.cargo` file at or above the crate |
+| `package.workspace` | the crate's manifest, then the named root's |
+| another workspace member enabling a feature of a shared dependency | the workspace lockfile, which records each package's edges |
+
+A registry crate cannot carry a path dependency of its own; only the
+redirections above can give it one. A vendored crate inside the repository is
+itself in the set, so its manifest counts. A new Mosaic-named crate is in the
+set by its name. A lockfile of a workspace that holds gated crates (the large
+one at `code/packages/rust`, say) does count, so a dependency bump there runs
+`setcheck`.
+
+`setcheck` needs the registry crates' manifests. No job caches
+`~/.cargo/registry`, so a fresh runner downloads them (under 100 MB
+compressed). `cargo metadata --filter-platform` would roughly halve that, but
+drops the dependencies of other platforms from the answer, so it is not used.
 
 ## Reconciliation
 
@@ -154,8 +187,8 @@ run turns green again once the total is back down.
   directory. A build given other configuration (`--config`, environment
   variables, `CARGO_HOME`, another working directory) is not seen, nor is
   source replacement by a packed local registry or a git source.
-- A crate only cargo can see looks like drift to `select`, so it is analyzed
-  on every run that checks any crate.
+- A pull request that adds a redirection without updating the lockfile Cargo
+  would need, in a file not listed above, is left to reconciliation.
 
 ## Later phases
 

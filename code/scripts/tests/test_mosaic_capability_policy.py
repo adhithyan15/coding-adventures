@@ -613,8 +613,10 @@ class HostileNames(unittest.TestCase):
     def test_data_drift(self) -> None:
         files = [f"{policy.DATA_DIR}/{policy.data_file_of(R + n)}" for n in ("a", "gone")]
         files += [f"{policy.DATA_DIR}/{policy.EXCLUSIONS}"]
-        self.assertEqual(policy.data_drift([R + "a", R + "new"], files), ({R + "new", R + "gone"}, []))
-        self.assertEqual(policy.data_drift([], [policy.DATA_DIR + "/x.json"])[1], [policy.DATA_DIR + "/x.json"])
+        self.assertEqual(policy.data_drift([R + "a", R + "new"], files, set()), ({R + "new", R + "gone"}, []))
+        # Still there, though the manifests do not show it: cargo's business.
+        self.assertEqual(policy.data_drift([R + "a"], files, {R + "gone"}), (set(), []))
+        self.assertEqual(policy.data_drift([], [policy.DATA_DIR + "/x.json"], set())[1], [policy.DATA_DIR + "/x.json"])
 
 
 class BudgetsAndToolchain(unittest.TestCase):
@@ -900,7 +902,7 @@ class SelectingDrift(Repository):
 
     def test_manifests_outside_packages_and_programs_are_not_read(self) -> None:
         self.write("code/learning/x/Cargo.toml", "[oops")
-        self.assertEqual(self.verdict(), "mode=setcheck\ncrates=\n")  # not "full": it was not read
+        self.assertEqual(self.verdict(), "mode=none\ncrates=\n")  # not "full": it was not read
 
     def test_a_workflow_change_that_drops_the_gate_fails_select(self) -> None:
         real = (REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8")
@@ -920,6 +922,40 @@ class SelectingDrift(Repository):
 def package(name: str, dependencies: str = "", head: str = "") -> str:
     return (f'[package]\nname = "{name}"\nversion = "1.0.0"\nedition = "2021"\n{head}'
             f"[dependencies]\n{dependencies}\n")
+
+
+class SelectingTriggers(Repository):
+    """``select`` on real commits: which files make cargo recompute the set."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.add_crate("plain")
+        self.commit()
+
+    def verdict(self, name: str) -> str:
+        self.write(name, "# changed\n" + (self.root / name).read_text() if (self.root / name).exists() else "")
+        self.commit()
+        plan = self.root.parent / f"{self.root.name}.plan.json"
+        plan.write_text('{"affected_packages": []}')
+        self.addCleanup(plan.unlink, missing_ok=True)
+        sink = io.StringIO()
+        with redirect_stdout(sink), redirect_stderr(io.StringIO()):
+            code = policy.main(["select", "--root", str(self.root), "--plan", str(plan), "--diff-base=HEAD~1"])
+        self.assertEqual(code, 0)
+        return sink.getvalue().split("\n")[0]
+
+    def test_an_unrelated_manifest_or_lockfile_runs_nothing(self) -> None:
+        for name in (R + "plain/Cargo.toml", R + "plain/Cargo.lock", "code/programs/go/x/Cargo.lock"):
+            with self.subTest(name):
+                self.assertEqual(self.verdict(name), "mode=none")
+
+    def test_each_trigger_file(self) -> None:
+        for name in (
+            FIXTURE + "/Cargo.toml", FIXTURE + "/Cargo.lock", "code/packages/rust/Cargo.lock",
+            "code/packages/rust/.cargo/config.toml", ".cargo/config",
+        ):
+            with self.subTest(name):
+                self.assertEqual(self.verdict(name), "mode=setcheck")
 
 
 class CargoDecides(Repository):
@@ -998,6 +1034,15 @@ class CargoDecides(Repository):
         self.write(self.LEAF + "/.cargo-checksum.json", json.dumps({"files": {}, "package": "0" * 64}))
         self.write(FIXTURE + "/.cargo-checksum.json", json.dumps({"files": {}, "package": "0" * 64}))
         self.assert_reached()
+
+    def test_each_redirection_is_edited_where_select_looks(self) -> None:
+        crates, roots = {FIXTURE}, {R + "elsewhere"}
+        for path in (
+            "code/packages/rust/.cargo/config.toml", FIXTURE + "/.cargo/config.toml",
+            "code/packages/rust/Cargo.toml", FIXTURE + "/Cargo.toml", R + "elsewhere/Cargo.toml",
+            ".cargo/config.toml",
+        ):
+            self.assertTrue(policy.can_redirect(path, crates, roots), path)
 
     def test_a_dev_dependency_is_not_shipped(self) -> None:
         self.depends('[dev-dependencies]\nleaf = { path = "../leaf" }')
@@ -1087,12 +1132,71 @@ class ReadingMetadata(unittest.TestCase):
             with self.subTest(name), self.assertRaises(policy.PolicyError):
                 self.reached(metadata)
 
-    def test_what_can_redirect(self) -> None:
-        for path in ("Cargo.toml", "a/b/Cargo.lock", ".cargo/config", "a/.cargo/config.toml", "a/.cargo"):
-            self.assertTrue(policy.can_redirect(path), path)
-        for path in ("a/src/lib.rs", "a/config.toml", "a/Cargo.toml.orig", "a/.cargo/audit.toml"):
-            self.assertFalse(policy.can_redirect(path), path)
-        self.assertEqual(policy.select_crates([], None, ["Cargo.lock"]), ("full", []))
+
+
+class Triggers(unittest.TestCase):
+    CRATES: ClassVar[set] = {R + "mos-a", "code/programs/mosaic/app"}
+
+    def test_each_file_that_can_move_the_set(self) -> None:
+        for path in (
+            R + "mos-a/Cargo.toml", R + "mos-a/fuzz/Cargo.toml", R + "mos-a/Cargo.lock",
+            "code/packages/rust/Cargo.toml", "code/packages/rust/Cargo.lock", "Cargo.toml",
+            ".cargo/config.toml", "code/packages/rust/.cargo/config", R + "mos-a/.cargo/config.toml",
+            "code/packages/.cargo", "code/specs/ws/Cargo.toml", "code/specs/ws/Cargo.lock",
+        ):
+            with self.subTest(path):
+                self.assertTrue(policy.can_redirect(path, self.CRATES, {"code/specs/ws"}))
+
+    def test_unrelated_files_cannot(self) -> None:
+        for path in (
+            R + "other/Cargo.toml", R + "other/Cargo.lock", R + "mos-ab/Cargo.toml", R + "other/.cargo/config.toml",
+            "code/packages/python/x/Cargo.lock", "code/specs/ws/Cargo.toml", R + "mos-a/src/lib.rs",
+            R + "mos-a/config.toml", R + "mos-a/Cargo.toml.orig", ".cargo/audit.toml",
+        ):
+            with self.subTest(path):
+                self.assertFalse(policy.can_redirect(path, self.CRATES))
+
+    def test_package_workspace_roots(self) -> None:
+        manifests = {R + "mos-a": {"package": {"workspace": "../elsewhere"}}, R + "b": {"package": {}}}
+        self.assertEqual(policy.workspace_roots({R + "mos-a", R + "b"}, manifests), {R + "elsewhere"})
+
+    def test_redirected_is_setcheck_and_full_wins(self) -> None:
+        self.assertEqual(policy.select_crates([], [], [], redirected=True), ("setcheck", []))
+        self.assertEqual(policy.select_crates([], None, [], redirected=True), ("full", []))
+
+
+class NoCargoInCratesMode(Repository):
+    def run_with_spies(self, *arguments: str) -> tuple[int, list[str]]:
+        calls: list[str] = []
+
+        def toolchain(_: Path) -> list[str]:
+            calls.append("toolchain")
+            return ["cargo"]
+
+        def metadata(root: Path, cargo: list[str], name: str, timeout: object) -> dict:
+            calls.append("metadata")
+            return policy.cargo_metadata(root, cargo, name, timeout)
+
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            code = policy.main(
+                ["check", "--root", str(self.root), "--analyzer", str(self.fake(CLEAN_STUB)), *arguments],
+                toolchain=toolchain, metadata=metadata,
+            )
+        return code, calls
+
+    def test_named_crates_make_no_cargo_call(self) -> None:
+        self.assertEqual(self.run_with_spies(f"--crates={FIXTURE}"), (0, []))
+        self.assertEqual(self.run_with_spies("--crate", FIXTURE), (0, []))
+
+    def test_the_other_modes_ask_cargo(self) -> None:
+        for arguments in (("--setcheck", "--crates="), ()):
+            with self.subTest(arguments):
+                self.assertEqual(self.run_with_spies(*arguments), (0, ["toolchain", "metadata"]))
+
+    def test_a_crate_only_cargo_saw_stays_in_the_set(self) -> None:
+        other = self.add_crate("other")  # recorded, but no manifest names it
+        self.record(other)
+        self.assertEqual(self.run_with_spies(f"--crates={other}"), (0, []))
 
 
 class RealAnalyzer(Repository):
