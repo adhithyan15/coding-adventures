@@ -271,6 +271,7 @@ stand-ins into `n"…"` and `t"…"`; the `--|` lines and the twins disappear.
 
 | Code | Meaning |
 |---|---|
+| `MOS-C100` | a file is missing, unreadable, too large, not UTF-8 or does not parse; never "conforms" (added by brick W1) |
 | `MOS-C101` | unknown name: in the contract, not in the component |
 | `MOS-C102` | uncovered name: in the component, not in the contract |
 | `MOS-C103` | uncovered roster |
@@ -286,6 +287,44 @@ stand-ins into `n"…"` and `t"…"`; the `--|` lines and the twins disappear.
 After VER04aa, `MOS-C101` to `C104` become Warrant's own `W0902`, `W0903`,
 `W0907`, `W0908`, raised by the generic engine with the Mosaic extractor as
 its roster source. `C105` and `C106` cease to exist.
+
+### 4.5 What brick W1 built, and where it differs from the text above
+
+The tool is `code/packages/rust/mosaic-warrant-gate`. It takes names from
+`mosmodel-compiler`, `moslayout-compiler`, `mosstyle-compiler` and
+`warrant-grammar`. Four readings of this document were fixed by building it.
+
+**Claim groups per shape** (section 3.3 left the table to W1):
+
+| Group | Required when the component has |
+|---|---|
+| `render_`, `a11y_`, `hostile_` | always |
+| `event_` | an event |
+| `state_` | an event, or a part with a `state` block |
+| `paint_` | a theme |
+| `bound_` | a list slot |
+| `fault_` | two or more list slots |
+
+**Subject examples (C11).** The gate requires at least one per operation other
+than `paint`, not one per story and fixture: the pilots do not meet the larger
+count, and W2's generator produces it (section 5.2). `paint` is excused
+because a contract never states a colour, so it has no expected value to
+write; `paint_` claims cover it.
+
+**Hostile fixtures (C8)** are judged by what they evaluate to, not by name.
+Required, as the slot types allow: empty text, U+202E, markup-like text, a
+control byte, scalar text at and over 16,384 bytes, an empty list, a list over
+1,024, and with a list and a number slot an index below zero and one past the
+end. The zero-width joiner and the combining-mark stack of section 3.4 are
+**not yet required**, because no pilot has them; that is open.
+
+**Stories** are checked from the JSON to the contract. A `story_*` model that
+the JSON does not hold is allowed until W3 generates the JSON (finding A-F4).
+
+**References in layouts.** `moslayout-compiler` does not check names inside an
+expression (`( bodies[i] )`, `slot: lab.el`), so the gate checks them itself:
+each must be a slot, an event or a `For` binding. Property names are not a
+roster (section 4.2) and remain unchecked here.
 
 ## 5. How the file drives stories and tests on every backend
 
@@ -483,7 +522,22 @@ For every package with a `mosaic-package.toml`:
 5. A package published as `stable` (publishing-v1) has an empty `missing`.
 
 It is a small tool with shrink-only data, and a negative control proves the
-gate fails when a name is added to `missing`.
+gate fails when a name is added to `missing`. The first adoption may list only
+exports the package had at the merge base; a new package lists none; and
+`[contracts]`, once adopted, may not be removed.
+
+**The tool** is `mosaic-warrant-gate`:
+
+```text
+mosaic-warrant-gate --package . --base origin/main   # a package's own BUILD
+mosaic-warrant-gate --pilots <repo-root>             # the pilots, until C3/C5/C6
+mosaic-warrant-gate --reconcile <repo-root>          # the full build of main
+```
+
+A package adopts it by adding `mosaic-warrant-gate` as a dev-dependency (so the
+build tool sees the edge) and the first line to its `BUILD`. No package has yet.
+The pilots are checked by the gate crate's own tests, and the build tool
+selects that crate when a pilot or a piloted component changes.
 
 **It is not a global check** (owner rule, 2026-12-25: global checks consume
 runners and stall the queue). It runs as part of a Mosaic package's own build,
