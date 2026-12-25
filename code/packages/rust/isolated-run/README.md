@@ -60,13 +60,37 @@ let report = Runner::for_test("child_entry")?.run("deep", "((((", &limits);
 assert!(matches!(report.outcome, isolated_run::Outcome::TypedErr(_)));
 ```
 
+## Writing cases
+
+A process a case starts inherits the request. Remove it from every `Command`
+you build in a case:
+
+```rust,ignore
+Command::new("tool").env_remove("ISOLATED_RUN_REQUEST").status()?;
+```
+
+On Unix a test binary started again with the inherited request refuses to run
+it; on other platforms only the line above prevents that. A case may not use a
+`Runner` itself (the inner run is `LaunchFailed`).
+
+## Trust boundary
+
+The case shares a process with the request, so hostile code in the child could
+write its own `ok` record and exit 0. Code in the child is trusted not to
+forge. The checks catch accidents: crashes, hangs, noise, stale or echoed
+records.
+
 ## Limits to know
 
 - Case input is at most 32 KiB and a case result at most 64 KiB. A longer
   result is `Aborted`, not cut. Build large inputs inside the case from a small
   parameter such as a depth.
 - The case's own output shares the pipe and counts against `output_cap`.
-- Processes a case starts are not killed with it.
+- Processes a case starts are not killed with it. One that keeps the output
+  pipe open also keeps a reader thread and a descriptor alive in the parent
+  until it exits.
+- `Report::reaped` is `false` if a killed child had still not ended after the
+  grace period.
 - Signals are reported on Unix only; elsewhere you get the exit code. The tests
   have been run on Linux.
 

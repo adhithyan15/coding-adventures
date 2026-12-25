@@ -10,6 +10,12 @@
 //! accepts exactly one complete line that carries this run's nonce and treats
 //! everything else as noise.
 //!
+//! **What this does not defend against.** The case runs in the process that
+//! holds the request, nonce included, so hostile code in the child can write a
+//! well-formed `ok` record itself and exit 0, and it will be believed. Code in
+//! the child is trusted not to forge. The nonce only defeats stale or echoed
+//! records, such as output a case copies from an earlier run.
+//!
 //! ```text
 //!   ISOLATED-RUN/1 <nonce> <kind> <hex payload>\n
 //!   kind = ok | err | panic | launch | toobig

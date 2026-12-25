@@ -49,11 +49,13 @@ fn the_request_parser_is_total_and_canonical() {
         nonce: "n1".into(),
         stack_bytes: 4096,
         watchdog_ms: 10,
+        depth: 1,
+        runner: 77,
         case: "case".into(),
         input: "input".into(),
         args: "--exact\0child_entry".into(),
     };
-    let seeds = vec![seed.encode().into_bytes(), b"1 n 1 1   ".to_vec()];
+    let seeds = vec![seed.encode().into_bytes(), b"1 n 1 1 1 1   ".to_vec()];
     let report = fuzz_target(&seeds, &options(), |data, coverage| {
         match std::str::from_utf8(data).ok().and_then(Request::parse) {
             Some(request) => {

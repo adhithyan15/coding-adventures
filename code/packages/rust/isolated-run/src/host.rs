@@ -8,14 +8,15 @@
 //! - it never waits more than [`GRACE`] for something that may not happen (end
 //!   of file while a grandchild holds the pipe; reaping a killed child).
 
+use std::env::VarError;
 use std::io::Read;
 use std::process::{Child, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use crate::child::{Request, MAX_ARGS, MAX_INPUT, MAX_NAME, REQUEST_VAR};
-use crate::record::{classify, scan, Observed};
+use crate::child::{Request, MAX_ARGS, MAX_DEPTH, MAX_INPUT, MAX_NAME, REQUEST_VAR};
+use crate::record::{classify, scan, Observed, Scan};
 use crate::{Limits, Outcome, Report, Runner, Termination};
 
 /// How long to wait for a pipe to close, or a killed child to be reaped.
@@ -84,6 +85,41 @@ fn check(limits: &Limits, case: &str, input: &str, args: &str) -> Result<(), &'s
     }
 }
 
+/// The depth of a new run, given the request this process itself was started
+/// with, if any. `None` refuses: too deep, or a request we cannot read.
+fn next_depth(inherited: Option<&str>) -> Option<u32> {
+    let depth = match inherited {
+        None => 0,
+        Some(value) => Request::parse(value)?.depth,
+    };
+    depth.checked_add(1).filter(|&next| next <= MAX_DEPTH)
+}
+
+/// Wait for end of file from a child that has already ended.
+///
+/// Normally it is immediate. If something else still holds the pipe, stop at
+/// `grace` once a record is in hand; without one, keep listening until
+/// `patient`, so a slow delivery is not mistaken for no record.
+fn await_eof(pipe: &Mutex<Pipe>, nonce: &str, grace: Instant, patient: Instant) {
+    let (mut looked_at, mut recorded) = (0, false);
+    loop {
+        {
+            let seen = lock(pipe);
+            if seen.done {
+                return;
+            }
+            if seen.bytes.len() != looked_at {
+                looked_at = seen.bytes.len();
+                recorded = matches!(scan(nonce, &seen.bytes), Scan::Record(..));
+            }
+        }
+        if Instant::now() >= if recorded { grace } else { patient } {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
 /// A value that differs between runs, so that a case printing an old record
 /// cannot be mistaken for this run's. It is not a secret.
 fn nonce() -> String {
@@ -127,10 +163,22 @@ fn failed(reason: String, child_pid: Option<u32>) -> Report {
     Report {
         outcome: Outcome::LaunchFailed(reason),
         child_pid,
+        reaped: true,
     }
 }
 
 pub(crate) fn run(runner: &Runner, case: &str, input: &str, limits: &Limits) -> Report {
+    if let Some(reason) = runner.refused {
+        return failed(reason.into(), None);
+    }
+    let depth = match std::env::var(REQUEST_VAR) {
+        Ok(value) => next_depth(Some(&value)),
+        Err(VarError::NotPresent) => next_depth(None),
+        Err(VarError::NotUnicode(_)) => None,
+    };
+    let Some(depth) = depth else {
+        return failed("a case may not start a run of its own".into(), None);
+    };
     let args = runner.args.join("\0");
     if let Err(reason) = check(limits, case, input, &args) {
         return failed(reason.into(), None);
@@ -140,6 +188,8 @@ pub(crate) fn run(runner: &Runner, case: &str, input: &str, limits: &Limits) -> 
         stack_bytes: limits.stack_bytes,
         // Comfortably after the parent's own limit.
         watchdog_ms: (limits.timeout * 2 + Duration::from_secs(5)).as_millis() as u64,
+        depth,
+        runner: std::process::id(),
         case: case.into(),
         input: input.into(),
         args,
@@ -168,8 +218,11 @@ pub(crate) fn run(runner: &Runner, case: &str, input: &str, limits: &Limits) -> 
     });
     if reader.is_none() {
         let _ = child.kill();
-        wait_until(&mut child, Instant::now() + GRACE, || false);
-        return failed("could not read the child's output".into(), pid);
+        let reaped = wait_until(&mut child, Instant::now() + GRACE, || false).is_some();
+        return Report {
+            reaped,
+            ..failed("could not read the child's output".into(), pid)
+        };
     }
 
     let mut status = wait_until(&mut child, deadline, || lock(&pipe).flooded);
@@ -180,11 +233,14 @@ pub(crate) fn run(runner: &Runner, case: &str, input: &str, limits: &Limits) -> 
         status = wait_until(&mut child, Instant::now() + GRACE, || false);
     }
 
-    // The child is gone; give the reader a moment to reach end of file. If a
-    // grandchild still holds the pipe, take what arrived and move on.
-    let end_of_grace = Instant::now() + GRACE;
-    while !lock(&pipe).done && Instant::now() < end_of_grace {
-        std::thread::sleep(Duration::from_millis(1));
+    // The child is gone, or would not go; collect what it wrote.
+    let grace = Instant::now() + GRACE;
+    let clean = !timed_out && status.is_some_and(|s| s.code() == Some(0));
+    let patient = if clean { grace.max(deadline) } else { grace };
+    await_eof(&pipe, &request.nonce, grace, patient);
+    if status.is_none() {
+        // One last look for a kill that took longer than the grace period.
+        status = child.try_wait().ok().flatten();
     }
     let seen = lock(&pipe);
     Report {
@@ -196,6 +252,7 @@ pub(crate) fn run(runner: &Runner, case: &str, input: &str, limits: &Limits) -> 
             scan: scan(&request.nonce, &seen.bytes),
         }),
         child_pid: pid,
+        reaped: status.is_some(),
     }
 }
 
@@ -288,6 +345,49 @@ mod tests {
         assert!(check(&good, &long, "i", "a").is_err());
         assert!(check(&good, "c", &long, "a").is_err());
         assert!(check(&good, "c", "i", &long).is_err());
+    }
+
+    #[test]
+    fn depth_is_one_at_the_top_and_nothing_may_nest_below_it() {
+        let request = |depth| Request {
+            nonce: "n".into(),
+            stack_bytes: 1,
+            watchdog_ms: 1,
+            depth,
+            runner: 1,
+            case: String::new(),
+            input: String::new(),
+            args: String::new(),
+        };
+        assert_eq!(next_depth(None), Some(1));
+        assert_eq!(next_depth(Some(&request(0).encode())), Some(1));
+        for bad in [
+            request(1).encode(),
+            request(u32::MAX).encode(),
+            "junk".into(),
+        ] {
+            assert_eq!(next_depth(Some(&bad)), None, "{bad}");
+        }
+    }
+
+    /// With a record in hand, a pipe that stays open costs only the grace.
+    #[test]
+    fn waiting_for_end_of_file_is_patient_only_without_a_record() {
+        let record = format!(
+            "{}\n",
+            crate::record::encode("n", crate::record::Kind::Ok, "")
+        );
+        for (bytes, at_least, under) in [(record.into_bytes(), 0, 2), (Vec::new(), 3, 30)] {
+            let pipe = Mutex::new(Pipe {
+                bytes,
+                ..Pipe::default()
+            });
+            let started = Instant::now();
+            await_eof(&pipe, "n", started, started + Duration::from_secs(3));
+            let waited = started.elapsed();
+            assert!(waited >= Duration::from_secs(at_least), "{waited:?}");
+            assert!(waited < Duration::from_secs(under), "{waited:?}");
+        }
     }
 
     #[test]

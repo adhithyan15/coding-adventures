@@ -12,14 +12,32 @@
     {
       "category": "proc",
       "action": "signal",
-      "target": "*",
-      "justification": "Kills a child that overruns or floods, and ends the child process with an exit status."
+      "target": "own-child",
+      "justification": "Kills only the child it started, when that child overruns or floods."
+    },
+    {
+      "category": "proc",
+      "action": "signal",
+      "target": "own-exit-status",
+      "justification": "The child process calls std::process::exit to give its own exit status after writing its record, or when its watchdog fires. It signals no other process."
     },
     {
       "category": "env",
       "action": "read",
-      "target": "*",
-      "justification": "The child reads ISOLATED_RUN_REQUEST and its arguments; the parent asks for the current executable's path."
+      "target": "ISOLATED_RUN_REQUEST",
+      "justification": "The child reads its request; a runner reads it to refuse a run nested inside a case."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "args",
+      "justification": "The child compares its own arguments with those in the request."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "current_exe",
+      "justification": "The parent asks for the path of the running test binary to start it again."
     },
     {
       "category": "env",
@@ -42,7 +60,7 @@
     {
       "category": "thread",
       "action": "spawn",
-      "target": "*",
+      "target": "isolated-run-*",
       "justification": "Runs the case on a thread of a stated stack size, reads the child's pipe, and arms the watchdog."
     },
     {

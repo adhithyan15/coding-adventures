@@ -69,6 +69,13 @@ pub use child::{child_entry, MAX_INPUT};
 /// One named thing to run in a child. The function returns `Ok` for success or
 /// `Err` for an error the code under test *reported*, which is a good outcome
 /// for a hostile input. Panics and crashes are detected for you.
+///
+/// A case that builds a [`std::process::Command`] should call
+/// `.env_remove("ISOLATED_RUN_REQUEST")` on it. Whatever the case starts
+/// otherwise inherits the request. A case may not use a [`Runner`] itself.
+///
+/// The case is trusted not to forge the record: it shares the child process,
+/// so it could write its own verdict.
 #[derive(Clone, Copy, Debug)]
 pub struct Case {
     pub(crate) name: &'static str,
@@ -166,8 +173,11 @@ pub enum Outcome {
 pub struct Report {
     /// What happened.
     pub outcome: Outcome,
-    /// The child's process id, if one was started. It has already ended.
+    /// The child's process id, if one was started.
     pub child_pid: Option<u32>,
+    /// `false` only if a child was started and had still not ended when the
+    /// runner gave up on it, a grace period after killing it.
+    pub reaped: bool,
 }
 
 /// Which program to start as the child, and with which arguments. Both are
@@ -176,6 +186,8 @@ pub struct Report {
 pub struct Runner {
     pub(crate) program: PathBuf,
     pub(crate) args: Vec<String>,
+    /// Why every run must be `LaunchFailed`, if it must.
+    pub(crate) refused: Option<&'static str>,
 }
 
 impl Runner {
@@ -184,18 +196,22 @@ impl Runner {
         Runner {
             program: program.into(),
             args,
+            refused: None,
         }
     }
 
     /// The usual case: run this test binary again, selecting the one test
     /// that calls [`child_entry`]. `entry` is that test's full name. A wrong
     /// name selects no test, so every run is `Aborted`, never a silent pass.
+    /// A name starting with `-` would be read by the test harness as an
+    /// option, so every run is then `LaunchFailed`.
     pub fn for_test(entry: &str) -> std::io::Result<Self> {
         let args = ["--exact", entry, "--nocapture", "--test-threads=1"];
-        Ok(Runner::new(
-            std::env::current_exe()?,
-            args.map(String::from).to_vec(),
-        ))
+        let mut runner = Runner::new(std::env::current_exe()?, args.map(String::from).to_vec());
+        if entry.starts_with('-') {
+            runner.refused = Some("a test name cannot start with '-'");
+        }
+        Ok(runner)
     }
 
     /// Run the case called `case` on `input` within `limits`.

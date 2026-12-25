@@ -6,12 +6,18 @@
 //! stated size and writes one record.
 //!
 //! ```text
-//!   1 <nonce> <stack bytes> <watchdog ms> <hex case> <hex input> <hex args>
+//!   1 <nonce> <stack> <watchdog ms> <depth> <runner pid> <hex case> <hex input> <hex args>
 //! ```
 //!
 //! The arguments are part of the request so that a stale, exported variable
 //! cannot quietly turn an ordinary `cargo test` run into "run one case and
 //! exit 0": the arguments would not match, and the child panics instead.
+//!
+//! A process the case starts **inherits** the variable. Two checks stop that
+//! turning into a chain of children: on Unix the child's parent must be the
+//! runner named in the request, and `depth` stops a case from using the runner
+//! inside the runner. Elsewhere there is no portable way to ask who the parent
+//! is, so case authors remove the variable from their own `Command`s.
 
 use std::io::Write;
 use std::sync::mpsc;
@@ -29,6 +35,8 @@ pub const MAX_INPUT: usize = 32 * 1024;
 pub(crate) const MAX_NAME: usize = 256;
 /// Largest argument list, in bytes, after joining.
 pub(crate) const MAX_ARGS: usize = 16 * 1024;
+/// How many runners may be stacked: a case may not start a run of its own.
+pub(crate) const MAX_DEPTH: u32 = 1;
 /// Exit status of a child whose own watchdog fired.
 const WATCHDOG_EXIT: i32 = 124;
 
@@ -37,6 +45,10 @@ pub(crate) struct Request {
     pub(crate) nonce: String,
     pub(crate) stack_bytes: usize,
     pub(crate) watchdog_ms: u64,
+    /// 1 for a run started by an ordinary test.
+    pub(crate) depth: u32,
+    /// Process id of the runner that started the child.
+    pub(crate) runner: u32,
     pub(crate) case: String,
     pub(crate) input: String,
     /// The child's arguments, joined with NUL (which no argument can hold).
@@ -46,10 +58,12 @@ pub(crate) struct Request {
 impl Request {
     pub(crate) fn encode(&self) -> String {
         format!(
-            "1 {} {} {} {} {} {}",
+            "1 {} {} {} {} {} {} {} {}",
             self.nonce,
             self.stack_bytes,
             self.watchdog_ms,
+            self.depth,
+            self.runner,
             hex(self.case.as_bytes()),
             hex(self.input.as_bytes()),
             hex(self.args.as_bytes()),
@@ -59,7 +73,7 @@ impl Request {
     pub(crate) fn parse(text: &str) -> Option<Request> {
         let text_field = |field: &str, max| String::from_utf8(unhex(field.as_bytes(), max)?).ok();
         let fields: Vec<&str> = text.split(' ').collect();
-        let [version, nonce, stack, watchdog, case, input, args] = fields[..] else {
+        let [version, nonce, stack, watchdog, depth, runner, case, input, args] = fields[..] else {
             return None;
         };
         if version != "1" || nonce.is_empty() || !nonce.bytes().all(|b| b.is_ascii_alphanumeric()) {
@@ -69,6 +83,8 @@ impl Request {
             nonce: nonce.to_string(),
             stack_bytes: stack.parse().ok()?,
             watchdog_ms: watchdog.parse().ok()?,
+            depth: depth.parse().ok()?,
+            runner: runner.parse().ok()?,
             case: text_field(case, MAX_NAME)?,
             input: text_field(input, MAX_INPUT)?,
             args: text_field(args, MAX_ARGS)?,
@@ -91,6 +107,9 @@ pub(crate) fn serve(request: &Request, cases: &[Case], out: &mut dyn Write) -> s
 }
 
 fn run_case(request: &Request, cases: &[Case]) -> (Kind, String) {
+    if request.depth > MAX_DEPTH {
+        return (Kind::Launch, "a case may not start a run of its own".into());
+    }
     // A misspelt or doubled name must never look like a case that ran.
     let mut named = cases.iter().filter(|c| c.name == request.case);
     let case = match (named.next(), named.next()) {
@@ -105,7 +124,7 @@ fn run_case(request: &Request, cases: &[Case]) -> (Kind, String) {
     };
     let input = request.input.clone();
     let spawned = std::thread::Builder::new()
-        .name("isolated-case".into())
+        .name("isolated-run-case".into())
         .stack_size(request.stack_bytes)
         .spawn(move || (case.run)(&input));
     let thread = match spawned {
@@ -141,7 +160,8 @@ fn run_case(request: &Request, cases: &[Case]) -> (Kind, String) {
 ///
 /// # Panics
 ///
-/// If the request variable is set but was not made for this process.
+/// If the request variable is set but was not made for this process: the
+/// arguments differ or, on Unix, the parent is not the runner that made it.
 pub fn child_entry(cases: &[Case]) {
     let Some(value) = std::env::var_os(REQUEST_VAR) else {
         return;
@@ -153,7 +173,7 @@ pub fn child_entry(cases: &[Case]) {
     let request = value
         .to_str()
         .and_then(Request::parse)
-        .filter(|r| r.args == args.join("\0"))
+        .filter(|r| r.args == args.join("\0") && started_by(r.runner))
         .unwrap_or_else(|| {
             panic!("{REQUEST_VAR} is set, but the isolated-run runner did not start this process")
         });
@@ -161,11 +181,13 @@ pub fn child_entry(cases: &[Case]) {
     // child whose parent has itself been killed, so it cannot spin for ever.
     let watchdog = Duration::from_millis(request.watchdog_ms);
     let (done, finished) = mpsc::channel::<()>();
-    let guard = std::thread::Builder::new().spawn(move || {
-        if finished.recv_timeout(watchdog) == Err(mpsc::RecvTimeoutError::Timeout) {
-            std::process::exit(WATCHDOG_EXIT);
-        }
-    });
+    let guard = std::thread::Builder::new()
+        .name("isolated-run-watchdog".into())
+        .spawn(move || {
+            if finished.recv_timeout(watchdog) == Err(mpsc::RecvTimeoutError::Timeout) {
+                std::process::exit(WATCHDOG_EXIT);
+            }
+        });
     // Without a watchdog the parent's limit still applies, so carry on.
     drop(guard);
     // Not `.lock()`: the case runs inside `serve` and may print, which would
@@ -173,6 +195,19 @@ pub fn child_entry(cases: &[Case]) {
     let written = serve(&request, cases, &mut std::io::stdout());
     drop(done);
     std::process::exit(if written.is_ok() { 0 } else { 1 });
+}
+
+/// Is this process's parent the runner that made the request? A grandchild
+/// that only inherited the variable has a different parent.
+#[cfg(unix)]
+fn started_by(runner: u32) -> bool {
+    std::os::unix::process::parent_id() == runner
+}
+
+/// The standard library cannot name the parent here (see the module docs).
+#[cfg(not(unix))]
+fn started_by(_: u32) -> bool {
+    true
 }
 
 #[cfg(test)]
@@ -211,6 +246,8 @@ mod tests {
             nonce: "n1".into(),
             stack_bytes,
             watchdog_ms: 5,
+            depth: 1,
+            runner: 77,
             case: case.into(),
             input: "π".into(),
             args: "a\0b".into(),
@@ -251,6 +288,17 @@ mod tests {
     }
 
     #[test]
+    fn a_nested_run_is_refused_by_the_child_too() {
+        let nested = Request {
+            depth: MAX_DEPTH + 1,
+            ..request("ok", 1 << 20)
+        };
+        let mut out = Vec::new();
+        serve(&nested, CASES, &mut out).unwrap();
+        assert!(matches!(scan("n1", &out), Scan::Record(Kind::Launch, _)));
+    }
+
+    #[test]
     fn a_thread_that_cannot_start_is_a_launch_failure() {
         // No address space holds a stack this large, so spawn returns an error.
         let Scan::Record(Kind::Launch, reason) = served("ok", usize::MAX / 4) else {
@@ -285,6 +333,7 @@ mod tests {
             text.replacen("n1", "n-1", 1),
             text.replacen("4096", "x", 1),
             text.replacen(" 5 ", " -5 ", 1),
+            text.replacen(" 77 ", " x ", 1),
             text.replacen("6f6b", "6f6", 1),
             format!("{text} extra"),
         ] {

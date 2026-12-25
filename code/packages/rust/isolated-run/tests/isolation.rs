@@ -94,6 +94,9 @@ fn forge(shape: &str) -> Result<String, String> {
         "then-exit" => writeln!(out, "\nISOLATED-RUN/1 {nonce} ok 6c6965")
             .and_then(|()| out.flush())
             .map(|()| std::process::exit(3)),
+        "then-pass" => writeln!(out, "\nISOLATED-RUN/1 {nonce} ok 6c6965")
+            .and_then(|()| out.flush())
+            .map(|()| std::process::exit(0)),
         "half-line" => write!(out, "\nISOLATED-RUN/1 {nonce} ok 6c")
             .and_then(|()| out.flush())
             .map(|()| std::process::exit(0)),
@@ -115,7 +118,46 @@ fn grandchild(_: &str) -> Result<String, String> {
         .map_err(|e| e.to_string())
 }
 
+/// Exit cleanly at once, leaving a process that writes the record later.
+fn late_record(_: &str) -> Result<String, String> {
+    let script = format!(
+        "sleep 1; printf '\\nISOLATED-RUN/1 {} ok 6c617465\\n'",
+        my_nonce()
+    );
+    Command::new("sh")
+        .args(["-c", &script])
+        .env_remove("ISOLATED_RUN_REQUEST")
+        .stdin(Stdio::null())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    std::process::exit(0)
+}
+
+/// Start this test binary again with the same arguments and the inherited
+/// request, as a careless case might. The guard variable stops a chain should
+/// the runner's own protection ever break.
+fn reexec(_: &str) -> Result<String, String> {
+    if std::env::var_os("REEXEC_GUARD").is_some() {
+        return Ok("ran a second time".into());
+    }
+    let status = Command::new(std::env::current_exe().map_err(|e| e.to_string())?)
+        .args(std::env::args_os().skip(1))
+        .env("REEXEC_GUARD", "1")
+        .stderr(Stdio::null())
+        .status()
+        .map_err(|e| e.to_string())?;
+    Ok(format!("second process exited {:?}", status.code()))
+}
+
+/// Use the runner from inside a case.
+fn nested(_: &str) -> Result<String, String> {
+    Ok(format!("{:?}", outcome("echo", "inner")))
+}
+
 const CASES: &[Case] = &[
+    Case::new("late-record", late_record),
+    Case::new("reexec", reexec),
+    Case::new("nested", nested),
     Case::new("depth", depth),
     Case::new("echo", echo),
     Case::new("refuse", refuse),
@@ -200,6 +242,7 @@ fn an_endless_case_times_out_and_leaves_no_process() {
     assert_eq!(report.outcome, Outcome::TimedOut);
     assert!(started.elapsed() < Duration::from_secs(5));
     let pid = report.child_pid.expect("a child was started");
+    assert!(report.reaped);
     // Reaped, so not even a zombie remains.
     if cfg!(target_os = "linux") {
         assert!(
@@ -310,6 +353,53 @@ fn a_grandchild_holding_the_pipe_does_not_hang_the_parent() {
     assert!(started.elapsed() < Duration::from_secs(4));
 }
 
+// ------------------------------------------------- limits and re-entry
+
+/// KNOWN LIMIT, not a feature: the case shares a process with the request, so
+/// a complete record it writes itself, followed by exit 0, is believed.
+#[test]
+fn known_limit_a_case_can_forge_its_own_pass() {
+    assert_eq!(outcome("forge", "then-pass"), Outcome::Ok("lie".into()));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_record_that_arrives_after_the_grace_period_is_still_read() {
+    assert_eq!(outcome("late-record", ""), Outcome::Ok("late".into()));
+}
+
+/// Unix only: elsewhere the child cannot tell who started it (TF02 section 5).
+#[cfg(unix)]
+#[test]
+fn a_case_that_reexecutes_the_binary_does_not_start_a_chain() {
+    assert_eq!(
+        outcome("reexec", ""),
+        Outcome::Ok("second process exited Some(101)".into())
+    );
+}
+
+#[test]
+fn a_case_may_not_start_a_run_of_its_own() {
+    let Outcome::Ok(inner) = outcome("nested", "") else {
+        panic!("the outer run failed");
+    };
+    assert!(inner.starts_with("LaunchFailed"), "{inner}");
+}
+
+#[test]
+fn an_entry_name_that_looks_like_an_option_is_refused() {
+    for entry in ["--list", "-q"] {
+        let report = Runner::for_test(entry)
+            .unwrap()
+            .run("echo", "", &Limits::default());
+        assert!(
+            matches!(report.outcome, Outcome::LaunchFailed(_)),
+            "{report:?}"
+        );
+        assert_eq!(report.child_pid, None);
+    }
+}
+
 // ------------------------------------------- the child, started by hand
 
 fn hex(text: &str) -> String {
@@ -319,8 +409,9 @@ fn hex(text: &str) -> String {
 /// Start the child without the runner, with the TF02 request written here.
 fn by_hand(case: &str, watchdog_ms: u64, args_in_request: &[&str]) -> std::process::ExitStatus {
     let request = format!(
-        "1 n {} {watchdog_ms} {}  {}",
+        "1 n {} {watchdog_ms} 1 {} {}  {}",
         1 << 20,
+        std::process::id(),
         hex(case),
         hex(&args_in_request.join("\0"))
     );
