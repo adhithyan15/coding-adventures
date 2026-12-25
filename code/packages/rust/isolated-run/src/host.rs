@@ -202,6 +202,7 @@ pub(crate) fn run(runner: &Runner, case: &str, input: &str, limits: &Limits) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use coding_adventures_test_bootstrap::counting_alloc::measure;
 
     fn drained(source: impl Read, cap: usize) -> Pipe {
         let pipe = Mutex::new(Pipe::default());
@@ -238,6 +239,17 @@ mod tests {
         assert!(!exact.flooded && exact.bytes == b"abcd");
         let endless = drained(std::io::repeat(b'x'), 100_000);
         assert!(endless.flooded && endless.done && endless.bytes.len() <= 100_000);
+    }
+
+    /// An endless writer costs a bounded amount of heap. All allocation is
+    /// counted, so this total is at least the peak.
+    #[test]
+    fn an_endless_child_cannot_exhaust_the_parent() {
+        const CAP: usize = 1 << 20;
+        let (pipe, heap) = measure(|| drained(std::io::repeat(b'x'), CAP));
+        let heap = heap.expect("the counting allocator is installed");
+        assert!(pipe.flooded);
+        assert!(heap.bytes_allocated <= 4 * CAP as u64, "{heap:?}");
     }
 
     #[test]

@@ -57,6 +57,10 @@ mod record;
 #[cfg(test)]
 mod fuzz_tests;
 
+// Lets the unit tests measure what an endless child costs the parent.
+#[cfg(test)]
+coding_adventures_test_bootstrap::install_counting_allocator!();
+
 use std::path::PathBuf;
 use std::time::Duration;
 
