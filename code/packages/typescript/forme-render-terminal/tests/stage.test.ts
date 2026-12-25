@@ -21,7 +21,11 @@ import {
 } from "@coding-adventures/forme-stage";
 import { emptyStyleDocument, sel, styleRuleId } from "@coding-adventures/forme-style-ir";
 import { createOutputProvenance } from "@coding-adventures/forme-identity";
-import renderTerminal, { HtmlNodeBudgetExceededError, packageTerminal } from "../src/index.js";
+import renderTerminal, {
+  HtmlAttributeBudgetExceededError,
+  HtmlNodeBudgetExceededError,
+  packageTerminal,
+} from "../src/index.js";
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -299,8 +303,7 @@ describe("render-terminal stage", () => {
     // The walk counts the fragment root too, so 19,999 elements is the most.
     expect(await renderRawHtml("<br>".repeat(19_999))).toBe(undefined);
     const fromWalk = await renderRawHtml("<br>".repeat(20_000));
-    expect(fromWalk instanceof Error).toBe(true);
-    expect(fromWalk instanceof HtmlNodeBudgetExceededError).toBe(false);
+    expect(fromWalk instanceof HtmlNodeBudgetExceededError).toBe(true);
     expect(await renderRawHtml("<br>".repeat(20_001)) instanceof HtmlNodeBudgetExceededError).toBe(true);
     // Text and comments are charged too; text that merges is charged once.
     for (const unit of ["<br>x", "<br><!---->"]) {
@@ -316,13 +319,44 @@ describe("render-terminal stage", () => {
     expect(await renderRawHtml(first, "<br>".repeat(5_000)) instanceof HtmlNodeBudgetExceededError).toBe(true);
   });
 
-  it("searches a rebuilt tag's attributes once, not once per clone", async () => {
-    // 100,000 attributes on a <b> rebuilt 6,000 times: searching every clone's
-    // list would be 600,000,000 comparisons.
-    const attrs = Array.from({ length: 100_000 }, (_, i) => `a${i}`).join(" ");
+  it("charges nodes the text walk never visits to the document budget", async () => {
+    // Each block rebuilds 100 unclosed <b>s in 100 paragraphs inside a
+    // <template>, about 10,000 nodes that never reach the terminal text.
+    const openers = Array.from({ length: 100 }, (_, i) => `<b id=${i}>`).join("");
+    const block = `<template><p>${openers}</p>${"<p>x</p>".repeat(100)}</template>`;
+    expect(await renderRawHtml(block)).toBe(undefined);
+    expect(await renderRawHtml(...Array<string>(100).fill(block)) instanceof HtmlNodeBudgetExceededError).toBe(true);
+    // The same for the children of a foreign-content <style>.
+    const style = `<svg><style>${"<g></g>".repeat(15_000)}</style></svg>`;
+    expect(await renderRawHtml(style)).toBe(undefined);
+    expect(await renderRawHtml(style, style) instanceof HtmlNodeBudgetExceededError).toBe(true);
+  });
+
+  // `count` distinct attribute names: "a0 a1 a2 ...".
+  const manyAttributes = (count: number): string => Array.from({ length: count }, (_, i) => `a${i}`).join(" ");
+
+  it("stops attribute-heavy adoption-agency clones while parsing", async () => {
+    // Each </b> clones <b> and all 20,000 attributes into more of the <div>s.
+    const bomb = `<i><u><s><b ${manyAttributes(20_000)}>${"<div>".repeat(3_200)}${"</b>".repeat(400)}`;
     const started = performance.now();
-    expect(await renderRawHtml(`<p><b ${attrs}></p>${"<p>x</p>".repeat(6_000)}`)).toBe(undefined);
-    expect(performance.now() - started < 3_000).toBe(true);
+    const caught = await renderRawHtml(bomb);
+    const elapsed = performance.now() - started;
+    expect(caught instanceof HtmlAttributeBudgetExceededError).toBe(true);
+    expect((caught as Error).message).toBe("forme-render-terminal: raw HTML exceeds the 100000-attribute limit");
+    expect(elapsed < 3_000).toBe(true);
+  });
+
+  it("shares the attribute budgets across the raw HTML of a document", async () => {
+    // One block rebuilds a 100-attribute <b> 400 times: about 40,000 attributes.
+    const block = `<p><b ${manyAttributes(100)}></p>${"<p>x</p>".repeat(400)}</b>`;
+    expect(await renderRawHtml(block, block)).toBe(undefined);
+    expect(await renderRawHtml(block, block, block) instanceof HtmlAttributeBudgetExceededError).toBe(true);
+    // And the text of the attributes: about 800,000 code units a block.
+    const long = `<p><b x="${"v".repeat(100_000)}"></p>${"<p>x</p>".repeat(7)}</b>`;
+    expect(await renderRawHtml(long, long)).toBe(undefined);
+    const caught = await renderRawHtml(long, long, long);
+    expect(caught instanceof HtmlAttributeBudgetExceededError).toBe(true);
+    expect((caught as Error).message).toContain("2097152-code-unit attribute text");
   });
 
   it("requires each configured island fallback exactly once", async () => {
