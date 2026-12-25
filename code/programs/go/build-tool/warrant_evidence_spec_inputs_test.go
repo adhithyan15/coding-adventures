@@ -53,6 +53,10 @@ func TestWarrantSpecEditSelectsTheCrateThatChecksEvidenceAgainstIt(t *testing.T)
 			want["python/warrant-oracle"] = true
 		}
 		got, err := repositoryInputConsumersForChange([]string{spec}, packages, "all")
+		// The assurance reporter loads these adopters' evidence (#22678).
+		if containsExactPath(caAssuranceAdopters, crate) {
+			want["rust/ca-assurance-report"] = true
+		}
 		if crate == "ct-compare" {
 			// the spec is also a lane artifact: it selects these lane runners too
 			for _, lane := range []string{"rust/ca-assurance-report", "python/warrant-corpus", "python/ct-compare",

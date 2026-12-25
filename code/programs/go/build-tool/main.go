@@ -1550,7 +1550,7 @@ func hashPackageWithRepositoryInputs(
 		return hasher.HashPackageWithRepositoryInputs(pkg, repoRoot, fixedPointInputPaths)
 	case "rust/ca-assurance-report":
 		return hasher.HashPackageWithRepositoryInputsAndTrees(pkg, repoRoot,
-			caAssuranceReporterFileInputs(), fixedPointReporterTreePaths)
+			caAssuranceReporterFileInputs(), caAssuranceReporterTreeInputs())
 	case "rust/warrant-ir":
 		return hasher.HashPackageWithRepositoryInputsAndTrees(pkg, repoRoot, fixedPointWarrantIRFileInputs, fixedPointWarrantIRTreePaths)
 	case "wasm/unix-history-simulator":
