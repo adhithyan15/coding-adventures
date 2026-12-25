@@ -2,6 +2,10 @@
 
 ## 0.1.0 — unreleased
 
+- **jsdom 31 (GHSA-wp8c-jm64-5g84).** The test dependency moves from jsdom
+  `^26.1.0` to `^31.1.0`, so the lockfile resolves `parse5` 8.1.1 instead of
+  the vulnerable 7.3.0. Test-only; the shipped bundle is unchanged.
+
 - **Timeline entries are Cards.** The tests open an entry by its *Open*
   button's `aria-label` (`Open {title}`), not by a button with the title as
   its text. A new test covers the row: the card shows the title, excerpt and
