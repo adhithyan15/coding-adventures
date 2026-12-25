@@ -50,7 +50,9 @@ use std::time::Duration;
 ///
 /// The supervisor calls this before launching anything, and the Level 1 host
 /// calls it again for itself, so that a host started some other way still
-/// refuses. It reads only the bytes the verified digest covers, and touches no
+/// refuses. For the same reason every public function in this crate that
+/// admits or launches a [`VerifiedAgentPackage`] calls it first: a library
+/// entry point cannot know whether its caller looked. It reads only the bytes the verified digest covers, and touches no
 /// host service.
 ///
 /// One derivation error is not a refusal. [`HostProfile`] requires at least one
@@ -674,12 +676,18 @@ impl HostProcessSpec {
         }
     }
 
+    /// Build the launch command for a package's deny-all Deno worker.
+    ///
+    /// The result is a ready-to-spawn command for the package's own code, so
+    /// this is a way of admitting the package and applies
+    /// [`check_package_manifest`] before looking at anything else in it.
     pub fn deny_all_deno(
         host_id: impl Into<String>,
         deno_program: impl Into<String>,
         package: &VerifiedAgentPackage,
         restart_policy: StdioWorkerRestartPolicy,
     ) -> Result<Self, HostRuntimeError> {
+        check_package_manifest(package)?;
         if package.runtime() != AgentPackageRuntime::Deno {
             return Err(HostRuntimeError::PackageRuntimeMismatch {
                 expected: AgentPackageRuntime::Deno,
@@ -743,6 +751,9 @@ impl SupervisedOrchestratorRuntime {
     ) -> Result<Self, HostRuntimeError> {
         let package = verify_agent_package(package_path, keyring)
             .map_err(|error| HostRuntimeError::PackageVerification(error.to_string()))?;
+        // Admission first (D18V V-D2a): a package above its key's ceiling is
+        // refused as such, not for whatever deriving its profile trips over.
+        check_package_manifest(&package)?;
         let manifest = signed_manifest(&package)?;
         let profile = OrchestratorProfile::from_manifests(profile_id, [&manifest])?;
         let deno_program = deno_program.into();
@@ -761,6 +772,12 @@ impl SupervisedOrchestratorRuntime {
         Self::spawn_verified(profile, specs, &package)
     }
 
+    /// Verify a Deno package and spawn it under an operator-supplied profile.
+    ///
+    /// The profile says what the operator will serve; it says nothing about
+    /// what the package claims. So the signed manifest is held to the key's
+    /// ceiling here too ([`check_package_manifest`]), however low the
+    /// profile's `max_tier` is.
     pub fn spawn_deno_verified(
         profile: OrchestratorProfile,
         package_path: &std::path::Path,
@@ -770,6 +787,7 @@ impl SupervisedOrchestratorRuntime {
     ) -> Result<Self, HostRuntimeError> {
         let package = verify_agent_package(package_path, keyring)
             .map_err(|error| HostRuntimeError::PackageVerification(error.to_string()))?;
+        check_package_manifest(&package)?;
         let deno_program = deno_program.into();
         let specs = profile
             .hosts
@@ -786,11 +804,23 @@ impl SupervisedOrchestratorRuntime {
         Self::spawn_verified(profile, specs, &package)
     }
 
+    /// Spawn a supervised tree for a signature-verified package.
+    ///
+    /// Two separate tiers must fit under the signing key's ceiling, and
+    /// neither check stands in for the other:
+    ///
+    /// | tier compared             | who wrote it | checked by                 |
+    /// |---------------------------|--------------|----------------------------|
+    /// | manifest `privilege_tier` | the package  | [`check_package_manifest`] |
+    /// | highest host `max_tier`   | the operator | `check_tier_ceiling`       |
+    ///
+    /// The manifest comes first, before the package is used for anything.
     pub fn spawn_verified(
         profile: OrchestratorProfile,
         specs: Vec<HostProcessSpec>,
         package: &VerifiedAgentPackage,
     ) -> Result<Self, HostRuntimeError> {
+        check_package_manifest(package)?;
         let required_tier = profile
             .hosts
             .iter()
@@ -1032,6 +1062,9 @@ impl ActiveHostToolRuntime {
     ) -> Result<DenoAgentRunReport, HostRuntimeError> {
         let package = verify_agent_package(package_path, keyring)
             .map_err(|error| HostRuntimeError::PackageVerification(error.to_string()))?;
+        // This runs the package's code, so it is admission (D18V V-D2a): the
+        // signed manifest first, then the operator profile's own ceiling.
+        check_package_manifest(&package)?;
         check_tier_ceiling(&package, self.profile.max_tier)?;
         let spec = HostProcessSpec::deny_all_deno(
             self.profile.host_id.clone(),
@@ -1534,16 +1567,7 @@ for line in sys.stdin:
             .expect("a manifest derives the orchestrator profile");
         assert_eq!(profile.hosts[0].host_id, "note-taker");
 
-        let package = VerifiedAgentPackage {
-            path: std::env::temp_dir(),
-            digest: [0; 32],
-            manifest_bytes: Vec::new(),
-            key_id: "dev-1".to_string(),
-            key_type: PackageKeyType::Developer,
-            maximum_tier: PrivilegeTier::Tier1,
-            runtime: AgentPackageRuntime::Deno,
-            skill_source_bytes: None,
-        };
+        let package = verified_deno_package(&fixture_manifest(1));
         let runtime = SupervisedOrchestratorRuntime::spawn_verified(
             profile,
             vec![HostProcessSpec::new(
@@ -2108,7 +2132,31 @@ for line in sys.stdin:
         })
     }
 
+    /// A well-formed, tool-less v1 manifest at `tier`.
+    ///
+    /// Every launch entry point reads the signed manifest (D18V V-D2a), so a
+    /// fixture that is meant to launch needs one admission accepts.
+    fn fixture_manifest(tier: u8) -> String {
+        format!(
+            r#"{{"version":1,"agent":"fixture-agent","description":"A package built for the launch tests.","privilege_tier":{tier},"channels":{{"reads":["agent-input"],"writes":["agent-output"]}},"capabilities":[],"justification":"Uses only declared encrypted channels."}}"#
+        )
+    }
+
+    /// Verify a fresh developer-signed (ceiling Tier 1) Deno package whose
+    /// signed manifest is `manifest`. The directory is removed again: callers
+    /// only need the authenticated bytes, not the entrypoint on disk.
+    fn verified_deno_package(manifest: &str) -> VerifiedAgentPackage {
+        let (path, keyring) = signed_deno_package_with(manifest);
+        let package = verify_agent_package(&path, &keyring).unwrap();
+        std::fs::remove_dir_all(path).unwrap();
+        package
+    }
+
     fn signed_deno_package() -> (std::path::PathBuf, PackageKeyring) {
+        signed_deno_package_with(&fixture_manifest(1))
+    }
+
+    fn signed_deno_package_with(manifest: &str) -> (std::path::PathBuf, PackageKeyring) {
         let path = std::env::temp_dir().join(format!(
             "chief-deno-package-{}-{}-{}",
             std::process::id(),
@@ -2119,7 +2167,7 @@ for line in sys.stdin:
             NEXT_PACKAGE_ID.fetch_add(1, Ordering::Relaxed)
         ));
         std::fs::create_dir_all(path.join("code")).unwrap();
-        std::fs::write(path.join("manifest.json"), b"{\"runtime\":\"typescript\"}").unwrap();
+        std::fs::write(path.join("manifest.json"), manifest).unwrap();
         DenoLaunchPlan::write_launch_script(&path).unwrap();
         std::fs::write(path.join("PUBKEY_ID"), b"dev-deno").unwrap();
         std::fs::write(
@@ -2239,7 +2287,7 @@ while (true) {
             NEXT_PACKAGE_ID.fetch_add(1, Ordering::Relaxed)
         ));
         std::fs::create_dir_all(&path).unwrap();
-        std::fs::write(path.join("manifest.json"), b"{}").unwrap();
+        std::fs::write(path.join("manifest.json"), fixture_manifest(1)).unwrap();
         std::fs::write(
             path.join("SKILL.md"),
             b"# Weather\n\nReport forecasts.\n\n## Capabilities needed\n- none\n\n## Tools needed\n- none\n\n## Tool capabilities needed\n- none\n",
@@ -2273,7 +2321,7 @@ while (true) {
             NEXT_PACKAGE_ID.fetch_add(1, Ordering::Relaxed)
         ));
         std::fs::create_dir_all(path.join("code")).unwrap();
-        std::fs::write(path.join("manifest.json"), b"{\"runtime\":\"typescript\"}").unwrap();
+        std::fs::write(path.join("manifest.json"), fixture_manifest(1)).unwrap();
         DenoLaunchPlan::write_launch_script(&path).unwrap();
         std::fs::write(path.join("PUBKEY_ID"), b"dev-deno-agent").unwrap();
         std::fs::write(path.join("code/agent_runtime.ts"), code).unwrap();
@@ -2640,16 +2688,7 @@ for line in sys.stdin:
             profile_id: "test_profile".to_string(),
             hosts: vec![HostProfile::from_json(PROFILE).unwrap()],
         };
-        let package = VerifiedAgentPackage {
-            path: std::env::temp_dir(),
-            digest: [0; 32],
-            manifest_bytes: Vec::new(),
-            key_id: "dev-1".to_string(),
-            key_type: PackageKeyType::Developer,
-            maximum_tier: PrivilegeTier::Tier1,
-            runtime: AgentPackageRuntime::Deno,
-            skill_source_bytes: None,
-        };
+        let package = verified_deno_package(&fixture_manifest(1));
         let runtime = SupervisedOrchestratorRuntime::spawn_verified(
             profile,
             vec![HostProcessSpec::new(
@@ -2713,16 +2752,7 @@ for line in sys.stdin:
                 capabilities: vec!["demo_read".to_string()],
             }],
         };
-        let package = VerifiedAgentPackage {
-            path: std::env::temp_dir(),
-            digest: [0; 32],
-            manifest_bytes: Vec::new(),
-            key_id: "dev-1".to_string(),
-            key_type: PackageKeyType::Developer,
-            maximum_tier: PrivilegeTier::Tier1,
-            runtime: AgentPackageRuntime::Deno,
-            skill_source_bytes: None,
-        };
+        let package = verified_deno_package(&fixture_manifest(1));
         assert!(matches!(
             SupervisedOrchestratorRuntime::spawn_verified(profile, vec![], &package),
             Err(HostRuntimeError::PackageTierExceeded {
@@ -2731,6 +2761,116 @@ for line in sys.stdin:
                 ..
             })
         ));
+    }
+
+    /// The two packages every launch entry point must refuse for a developer
+    /// key, whatever the operator profile says: a signed manifest above the
+    /// key's ceiling, and one that does not parse.
+    fn refused_manifests() -> [String; 2] {
+        [fixture_manifest(2), "{}".to_string()]
+    }
+
+    fn assert_refused_by_admission(manifest: &str, error: Option<HostRuntimeError>) {
+        match error {
+            Some(HostRuntimeError::PackageTierExceeded {
+                required: PrivilegeTier::Tier2,
+                maximum: PrivilegeTier::Tier1,
+                ..
+            }) if manifest != "{}" => {}
+            Some(HostRuntimeError::PackageVerification(_)) if manifest == "{}" => {}
+            other => panic!("admission did not refuse {manifest}: {other:?}"),
+        }
+    }
+
+    /// A program that cannot be spawned. A launch that gets as far as the
+    /// process therefore shows up as `ProcessIo`, without needing Deno.
+    const NO_SUCH_DENO: &str = "chief-test-no-such-deno-program";
+
+    /// A Tier 1 operator profile: under the developer key's ceiling, so only
+    /// the manifest itself can be the reason for a refusal.
+    fn tier_one_profile() -> OrchestratorProfile {
+        OrchestratorProfile {
+            profile_id: "test_profile".to_string(),
+            hosts: vec![HostProfile::from_json(PROFILE).unwrap()],
+        }
+    }
+
+    #[test]
+    fn spawn_verified_refuses_what_admission_refuses() {
+        for manifest in refused_manifests() {
+            let package = verified_deno_package(&manifest);
+            let result =
+                SupervisedOrchestratorRuntime::spawn_verified(tier_one_profile(), vec![], &package);
+            assert_refused_by_admission(&manifest, result.err());
+        }
+    }
+
+    #[test]
+    fn deny_all_deno_refuses_what_admission_refuses() {
+        for manifest in refused_manifests() {
+            let (path, keyring) = signed_deno_package_with(&manifest);
+            let package = verify_agent_package(&path, &keyring).unwrap();
+            let result = HostProcessSpec::deny_all_deno(
+                "test_host",
+                NO_SUCH_DENO,
+                &package,
+                StdioWorkerRestartPolicy::Never,
+            );
+            assert_refused_by_admission(&manifest, result.err());
+            std::fs::remove_dir_all(path).unwrap();
+        }
+    }
+
+    #[test]
+    fn spawn_deno_verified_refuses_what_admission_refuses() {
+        for manifest in refused_manifests() {
+            let (path, keyring) = signed_deno_package_with(&manifest);
+            let result = SupervisedOrchestratorRuntime::spawn_deno_verified(
+                tier_one_profile(),
+                &path,
+                &keyring,
+                NO_SUCH_DENO,
+                StdioWorkerRestartPolicy::Never,
+            );
+            assert_refused_by_admission(&manifest, result.err());
+            std::fs::remove_dir_all(path).unwrap();
+        }
+    }
+
+    #[test]
+    fn spawn_deno_from_package_refuses_what_admission_refuses() {
+        for manifest in refused_manifests() {
+            let (path, keyring) = signed_deno_package_with(&manifest);
+            let result = SupervisedOrchestratorRuntime::spawn_deno_from_package(
+                "test_profile",
+                &path,
+                &keyring,
+                NO_SUCH_DENO,
+                StdioWorkerRestartPolicy::Never,
+            );
+            assert_refused_by_admission(&manifest, result.err());
+            std::fs::remove_dir_all(path).unwrap();
+        }
+    }
+
+    #[test]
+    fn run_deno_agent_verified_refuses_what_admission_refuses() {
+        let active = HostProfileRuntime::from_json(PROFILE).map(|mut runtime| {
+            runtime
+                .register_handler(
+                    definition("demo.read", PrivilegeTier::Tier1, &["demo_read"]),
+                    |_arguments, _context| Ok(ToolHandlerOutput::new(JsonValue::Null)),
+                )
+                .unwrap();
+            runtime.activate().unwrap()
+        });
+        let active = active.unwrap();
+        for manifest in refused_manifests() {
+            let (path, keyring) = signed_deno_package_with(&manifest);
+            let result = active.run_deno_agent_verified(&path, &keyring, NO_SUCH_DENO);
+            assert_refused_by_admission(&manifest, result.err());
+            std::fs::remove_dir_all(path).unwrap();
+        }
     }
 
     #[test]
