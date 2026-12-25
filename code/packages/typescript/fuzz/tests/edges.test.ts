@@ -308,7 +308,7 @@ describe("flip windows cost O(length), not O(count) (VER06b §9.3)", () => {
 
 describe("flip offsets must be whole and non-negative (VER06b §9.3)", () => {
   for (const offset of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53, "1" as unknown as number]) {
-    it(`refuses offset=${JSON.stringify(offset)}, even on an empty buffer`, () => {
+    it(`refuses offset=${typeof offset} ${offset}, even on an empty buffer`, () => {
       for (const data of [bytes(0, 0, 0, 0), bytes()]) {
         assert.throws(() => bitFlip(data, offset, 4), { name: "RangeError", message: /bitOffset/ });
         assert.throws(() => byteFlip(data, offset, 4), { name: "RangeError", message: /byteOffset/ });
@@ -325,7 +325,7 @@ describe("fuzzTarget checks its numeric options first (VER06b §9.0)", () => {
   ] as const;
   for (const [name, max] of ranges) {
     for (const value of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, max + 1, "5"]) {
-      it(`refuses ${name}=${JSON.stringify(value)} without calling the target`, () => {
+      it(`refuses ${name}=${typeof value} ${value} without calling the target`, () => {
         let calls = 0;
         const options = { maxIterations: 1, [name]: value } as Parameters<typeof fuzzTarget>[1];
         assert.throws(
