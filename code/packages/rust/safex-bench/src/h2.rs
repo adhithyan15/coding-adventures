@@ -42,6 +42,13 @@ pub enum Outcome {
 pub trait Backtracker {
     /// Search `text`, asking `expired` now and then whether to stop.
     fn search(&mut self, text: &str, expired: &mut dyn FnMut() -> bool) -> Outcome;
+
+    /// Does the deadline bound this pattern's searches? An engine that must
+    /// search some pattern in one unbounded call says no, and the run counts
+    /// it.
+    fn deadline_holds(&self) -> bool {
+        true
+    }
 }
 
 /// Makes a [`Backtracker`], or says the pattern is not one of its patterns.
@@ -254,6 +261,7 @@ pub fn run(
     let mut screened = 0_u64;
     let mut screen_failed = 0_u64;
     let mut screen_stopped = 0_u64;
+    let mut without_deadline = 0_u64;
     let mut not_backtracker = 0_u64;
     let mut translated = 0_u64;
     let mut super_linear = 0_u64;
@@ -281,6 +289,7 @@ pub fn run(
             not_backtracker += 1;
             continue;
         };
+        without_deadline += u64::from(!engine.deadline_holds());
         let found = match screen(clock, config, pattern, engine.as_mut()) {
             Ok(found) => found,
             Err(ScreenFailed::EngineError) => {
@@ -352,6 +361,7 @@ pub fn run(
             "not_screened_engine_error": screen_failed,
             "not_screened_deadline": screen_stopped,
             "deadline_ns": config.deadline_ns,
+            "searched_without_deadline": without_deadline,
             "not_accepted_by_it": not_backtracker,
             "super_linear": super_linear,
             "of_those_at_its_limit": at_limit,

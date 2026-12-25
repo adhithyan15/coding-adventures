@@ -14,6 +14,75 @@
 /// Start positions per call, in bytes of text.
 pub const CHUNK_BYTES: usize = 256;
 
+/// Might PCRE2 read `pattern` as holding `\G` or a backtracking verb such
+/// as `(*COMMIT)`? Either could make a chunked search answer differently, so
+/// such a pattern is searched in one call.
+///
+/// A plain substring test is wrong both ways round in practice: `\(*` (an
+/// escaped parenthesis, repeated) is common in phone-number patterns and
+/// holds no verb. So this scan skips what PCRE2 reads as literal:
+///
+/// - an escape: `\` and the character after it (`\G` itself is the one
+///   escape that counts);
+/// - `\Q ... \E`, quoted text;
+/// - a character class `[ ... ]`, where `(*` is two characters, and a `]`
+///   just after `[` or `[^` is a literal; inside it, a POSIX `[:name:]`.
+///
+/// When it cannot tell (an unclosed class or quote), it says yes: one call
+/// is always a correct answer, only a slower one.
+pub fn names_g_or_verb(pattern: &str) -> bool {
+    let b = pattern.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'\\' => match b.get(i + 1) {
+                Some(b'G') => return true,
+                Some(b'Q') => match find(b, i + 2, b"\\E") {
+                    Some(end) => i = end + 2,
+                    None => return true,
+                },
+                _ => i += 2,
+            },
+            b'[' => match class_end(b, i) {
+                Some(end) => i = end + 1,
+                None => return true,
+            },
+            b'(' if b.get(i + 1) == Some(&b'*') => return true,
+            _ => i += 1,
+        }
+    }
+    false
+}
+
+/// The index of the `]` that closes the class opened at `open`.
+fn class_end(b: &[u8], open: usize) -> Option<usize> {
+    let mut i = open + 1;
+    if b.get(i) == Some(&b'^') {
+        i += 1;
+    }
+    // A `]` first in the class is a literal.
+    if b.get(i) == Some(&b']') {
+        i += 1;
+    }
+    while i < b.len() {
+        match b[i] {
+            b']' => return Some(i),
+            b'\\' if b.get(i + 1) == Some(&b'Q') => i = find(b, i + 2, b"\\E")? + 2,
+            b'\\' => i += 2,
+            b'[' if b.get(i + 1) == Some(&b':') => i = find(b, i + 2, b":]")? + 2,
+            _ => i += 1,
+        }
+    }
+    None
+}
+
+fn find(b: &[u8], from: usize, what: &[u8]) -> Option<usize> {
+    b.get(from..)?
+        .windows(what.len())
+        .position(|w| w == what)
+        .map(|at| from + at)
+}
+
 /// Where a pattern lets a search be cut.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cuts {

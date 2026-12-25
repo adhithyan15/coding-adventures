@@ -1,7 +1,7 @@
 //! A fast check that the harness measures what it says. Nothing here reads a
 //! corpus or a clock: the patterns are written here and time is a counter.
 
-use safex_bench::chunks::{Cuts, CHUNK_BYTES};
+use safex_bench::chunks::{names_g_or_verb, Cuts, CHUNK_BYTES};
 use safex_bench::clock::{measure, Clock, Sampling};
 use safex_bench::engines::{
     agree, engines, shim_answer, Engine, Failed, Latch, Span, WORKLOAD_CHECK_BYTES,
@@ -399,4 +399,65 @@ fn chunks_are_cut_where_a_call_may_begin() {
         }
         assert_eq!(covered + (lines.len() + 1 - from), lines.len() + 1);
     }
+}
+
+/// What PCRE2 reads as `\G` or a verb, and what it reads as literal text.
+#[test]
+fn only_a_real_g_or_verb_keeps_one_call() {
+    for pattern in [
+        r"\Gab",
+        r"a(*COMMIT)b",
+        r"(*SKIP)x",
+        r"[a]\G",
+        // Unclosed: when unsure, one call.
+        r"[abc",
+        r"\Qabc",
+        r"[[:alpha:",
+    ] {
+        assert!(names_g_or_verb(pattern), "{pattern}");
+    }
+    for pattern in [
+        // An escaped parenthesis, repeated: the phone-number shape.
+        r"\(*\d{3}\)*-\d{4}",
+        r"[(*]+",
+        r"[^]](*",
+        r"[]]+",
+        r"\\Gx",
+        r"\Q(*COMMIT)\E",
+        r"[\Q]\E(*]",
+        r"[[:alpha:](*]",
+        r"a\(*b",
+        "plain",
+    ] {
+        // The last four: the `(*` and `\G` are inside a class, a quote or an
+        // escape. "[^]](*": the class is `[^]]`, then `(*` is real.
+        let real = pattern == "[^]](*";
+        assert_eq!(names_g_or_verb(pattern), real, "{pattern}");
+    }
+}
+
+#[test]
+fn a_search_without_a_deadline_is_counted() {
+    struct Unbounded;
+    impl Backtracker for Unbounded {
+        fn search(&mut self, _: &str, _: &mut dyn FnMut() -> bool) -> Outcome {
+            Outcome::NoMatch
+        }
+        fn deadline_holds(&self) -> bool {
+            false
+        }
+    }
+    let config = h2::Config {
+        families: 1,
+        short: 100,
+        floor_ns: 1,
+        deadline_ns: u64::MAX,
+    };
+    let corpus = vec![
+        (Ecosystem::Pypi, "a*b".to_owned()),
+        (Ecosystem::Pypi, "x".to_owned()),
+    ];
+    let factory = |_: &str| Some(Box::new(Unbounded) as Box<dyn Backtracker>);
+    let result = h2::run(&mut Fake::new(1), config, &corpus, Some(&factory));
+    assert_eq!(result["backtracker"]["searched_without_deadline"], 2);
 }

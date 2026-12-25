@@ -91,9 +91,16 @@ fn each_pattern_is_cut_by_its_own_rule() {
     // line starts.
     assert_eq!(cuts("(?s).*foo"), Cuts::None);
     assert_eq!(cuts(".*foo"), Cuts::AfterNewline);
-    // `\G` and backtracking verbs keep one call.
+    // `\G` and backtracking verbs keep one call, and then no deadline holds.
     assert_eq!(cuts(r"a\Gb"), Cuts::None);
     assert_eq!(cuts("a(*COMMIT)b|ac"), Cuts::None);
+    let holds = |p: &str| Pcre2::new(p, 1_000).unwrap().deadline_holds();
+    assert!(!holds("a(*COMMIT)b|ac"));
+    // Anchored, so one start: bounded without chunks.
+    assert!(holds("^a(*COMMIT)b"));
+    // An escaped parenthesis is no verb: chunked, with the deadline.
+    assert_eq!(cuts(r"\(*\d{3}\)*-\d{4}"), Cuts::Anywhere);
+    assert!(holds(r"\(*\d{3}\)*-\d{4}"));
 }
 
 /// The deadline stops a search between chunks, and only between them.

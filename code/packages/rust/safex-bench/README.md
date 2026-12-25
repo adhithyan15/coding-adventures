@@ -59,6 +59,9 @@ run. Never commit `candidates.jsonl`: it holds corpus patterns.
   positions (`src/pcre2.rs`). A long search stopped at the deadline counts as
   super-linear only if the time it ran is already more than 8 times the short
   one's; otherwise the pattern is `not_screened_deadline`, not linear. A
+  pattern holding `\G` or a backtracking verb such as `(*COMMIT)` is searched
+  in one call, which a chunk could answer differently, so no deadline bounds
+  it; `searched_without_deadline` counts them. A
   limit hit counts as a finding, but it is not a measured growth;
   `of_those_at_its_limit` says how many there were. A pattern
   on which PCRE2 failed and showed no growth is counted apart, not as linear.

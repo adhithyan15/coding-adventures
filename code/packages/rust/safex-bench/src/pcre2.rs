@@ -47,7 +47,7 @@
 //! UTF-8, and every chunk starts on a character boundary. JIT is not used:
 //! the limits are those of the interpreter.
 
-pub use crate::chunks::{Cuts, CHUNK_BYTES};
+pub use crate::chunks::{names_g_or_verb, Cuts, CHUNK_BYTES};
 use std::ffi::{c_int, c_void};
 use std::ptr::{null, NonNull};
 
@@ -117,6 +117,9 @@ pub struct Pcre2 {
     data: NonNull<c_void>,
     context: NonNull<c_void>,
     cuts: Cuts,
+    /// Is a search tried from a single start? Then one call is bounded by
+    /// the per-start limits.
+    anchored: bool,
 }
 
 /// One `u32` fact from `pcre2_pattern_info`, if PCRE2 gives it.
@@ -184,11 +187,12 @@ impl Pcre2 {
                     // `(*COMMIT)` can end one unanchored call early: cutting
                     // either could change the answer. Neither is in the
                     // corpus dialects; such a pattern keeps one call.
-                    cuts: if pattern.contains("\\G") || pattern.contains("(*") {
+                    cuts: if names_g_or_verb(pattern) {
                         Cuts::None
                     } else {
                         cuts(code)
                     },
+                    anchored: info(code, INFO_ALLOPTIONS).is_some_and(|o| o & ANCHORED != 0),
                 })
             }
             _ => {
@@ -215,6 +219,13 @@ impl Pcre2 {
         let outcome = self.search(text);
         self.cuts = cuts;
         outcome
+    }
+
+    /// Does a deadline bound this pattern's searches? Not when an unanchored
+    /// search must run in one call (`\G`, a verb, or a line-start pattern
+    /// without LF newlines): it can still take about N times the limit.
+    pub fn deadline_holds(&self) -> bool {
+        self.anchored || self.cuts != Cuts::None
     }
 
     /// How this pattern's searches are cut into chunks.

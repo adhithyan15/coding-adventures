@@ -37,4 +37,8 @@ impl h2::Backtracker for pcre2::Pcre2 {
             pcre2::Outcome::Error(_) => h2::Outcome::Error,
         }
     }
+
+    fn deadline_holds(&self) -> bool {
+        pcre2::Pcre2::deadline_holds(self)
+    }
 }

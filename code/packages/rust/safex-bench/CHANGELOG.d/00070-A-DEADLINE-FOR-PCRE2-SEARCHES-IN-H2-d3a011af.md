@@ -9,6 +9,11 @@
   answer is that of one unanchored call. Anchored patterns, and patterns
   holding `\G` or a backtracking verb, keep one call; patterns PCRE2 starts
   at line starts are cut only just after a newline (`src/chunks.rs`).
+- `chunks::names_g_or_verb` finds `\G` and verbs as PCRE2 reads them,
+  skipping escapes, `\Q...\E` and character classes, so `\(*` (an escaped
+  parenthesis, repeated) keeps the deadline. When unsure it keeps one call.
+  `searched_without_deadline` counts the patterns that an unanchored single
+  call still leaves unbounded.
 - A long search stopped at the deadline counts as super-linear only if the
   time it ran is already more than 8 times the short search's; otherwise the
   pattern is counted in the new `not_screened_deadline`, never as linear.
