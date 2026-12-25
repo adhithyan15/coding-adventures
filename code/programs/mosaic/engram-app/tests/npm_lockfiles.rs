@@ -430,3 +430,46 @@ fn electron_lock_excludes_vulnerable_glob_ranges() {
         "expected top-level glob >=14.0.6, got {top_glob}"
     );
 }
+
+/// node-tar below 8 carries extraction and denial-of-service advisories that
+/// are fixed only in 8.x; 8.2.1 is the floor the override asks for. A tar
+/// older than that must never come back through a regenerated lock.
+fn is_safe_tar(version: &str) -> bool {
+    parse_semver_tuple(version) >= (8, 2, 1)
+}
+
+#[test]
+fn cwe_1395_electron_lock_excludes_vulnerable_tar_versions() {
+    // Negative controls: the versions this lock used to carry, and the last
+    // release still inside an advisory range.
+    assert!(!is_safe_tar("6.2.1"));
+    assert!(!is_safe_tar("7.5.24"));
+    assert!(!is_safe_tar("8.0.1"));
+    assert!(!is_safe_tar("8.2.0"));
+    assert!(is_safe_tar("8.2.1"));
+
+    assert_eq!(
+        electron_script_overrides().get("tar").map(String::as_str),
+        Some("^8.2.1"),
+        "build-electron.sh must override tar to a release without advisories"
+    );
+
+    let packages = lock_packages("electron");
+    let tar_entries: Vec<_> = packages
+        .iter()
+        .filter(|(key, entry)| !key.is_empty() && package_name(key, entry) == "tar")
+        .collect();
+    assert!(
+        !tar_entries.is_empty(),
+        "expected at least one tar entry in npm/electron/package-lock.json"
+    );
+    for (key, entry) in tar_entries {
+        let version = entry["version"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{key} missing version"));
+        assert!(
+            is_safe_tar(version),
+            "npm/electron: {key} resolved vulnerable tar@{version}"
+        );
+    }
+}

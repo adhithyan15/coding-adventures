@@ -141,6 +141,18 @@ pkg.setdefault("scripts", {})["package"] = "electron-builder --publish never"
 # for `npm ci` (npm ci rejects a lockfile whose root overrides differ from package.json).
 pkg.setdefault("overrides", {})["glob@>=9.0.0 <=14.0.5"] = "^14.0.6"
 
+# Every tar below 8 has published advisories (path traversal, denial of service)
+# with no 6.x or 7.x fix, while electron-builder, node-gyp, @electron/rebuild and
+# cacache here still ask for ^6. So this override crosses a major on purpose.
+# tar 8 needs Node >=22 and keeps a CommonJS entry with x, extract and create,
+# which electron-builder and @electron/rebuild call with a `file` option.
+# Known gap: tar 8 dropped the file-less stream form that node-gyp pipes a
+# header download into. node-gyp only runs to rebuild a native dependency, and
+# this app has none. Revisit if release-engram.yml build-desktop fails in a tar
+# call, or a native dependency is added. Drop the override once the packaging
+# tools ask for a safe tar themselves.
+pkg.setdefault("overrides", {})["tar"] = "^8.2.1"
+
 pkg["build"] = {
     "appId": "dev.codingadventures.engram",
     "productName": "Engram",
