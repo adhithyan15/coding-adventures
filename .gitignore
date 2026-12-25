@@ -286,6 +286,12 @@ build_output.txt
 /code/packages/typescript/chief-of-staff-channel-store/CHANGELOG.md
 /code/packages/typescript/chief-of-staff-sdk/CHANGELOG.md
 /code/packages/typescript/forme-plugin-host/CHANGELOG.md
+/code/packages/rust/aarch64-backend/CHANGELOG.md
+/code/packages/rust/gc-core/CHANGELOG.md
+/code/packages/rust/iir-to-llvm/CHANGELOG.md
+/code/packages/rust/jit-core/CHANGELOG.md
+/code/packages/rust/x86-simulator/CHANGELOG.md
+/code/packages/rust/x86_64-backend/CHANGELOG.md
 # The monorepo changelog. `CHANGELOG.d/_meta.md` at the repository root is now
 # its entry point, the same rule the repo standard already applies to packages.
 /CHANGELOG.md
