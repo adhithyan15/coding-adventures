@@ -2,7 +2,7 @@ cargo test --locked -p hnl-bricks-mem -- --nocapture
 # The hostile-input attack tests also run in the RELEASE profile, where arithmetic
 # overflow wraps instead of panicking: the caps must hold without debug checks.
 cargo build --locked -q -p hnl-bricks-mem --release --example bricks_mem_worst_case
-cargo test --locked -q -p hnl-bricks-mem --release --test hostile_input --test hostile_resource --test hostile_arith --test hostile_fuzz --test hostile_release
+cargo test --locked -q -p hnl-bricks-mem --release --test hostile_input --test hostile_resource --test hostile_arith --test hostile_fuzz --test hostile_release --test test_rom
 cargo clippy --locked -p hnl-bricks-mem --all-targets -- -D warnings
 RUSTDOCFLAGS="-D warnings" cargo doc --locked -p hnl-bricks-mem --no-deps
 # The library is pure: no capability, no unsafe, no FFI (the analyzer reads the sources).
