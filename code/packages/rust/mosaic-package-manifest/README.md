@@ -19,9 +19,27 @@ It answers with core sections plus optional package resources:
 | `[host_assets]`  | optional per-backend files copied into generated project shells          |
 | `[kernel]`       | `version = "1"` — primitive-kernel ABI this package targets             |
 
-Nothing else is permitted at the top level; the parser does not error on
-unknown sections (TOML is permissive), but it does require every field
-listed above to be present and well-formed.
+It also has `[host_effects]` (per-backend effect handlers, UI47).
+
+## The schema is closed
+
+Any table or key not in UI29 §4.2.1 is an error. It is never skipped: a
+skipped key is how a typo ships.
+
+```text
+the manifest's top level has no table `[dependancies]`; did you mean `[dependencies]`?
+`[package]` has no key `licence`; did you mean `license`?
+`[components]` has no key `license`; its keys are `exports`
+```
+
+A suggestion is offered within edit distance `max(1, len/3)` (a swap of two
+neighbours counts as one). A table written as an array (`kernel = ["1"]`) is
+refused, brackets may nest at most 16 deep, and no error message is longer
+than 1024 bytes.
+
+The key list and the rule are in `src/schema.rs`, apart from the TOML reader,
+and a test compares the list with the spec's table. To add a key: add it to
+UI29 §4.2.1, then to `SCHEMA`, then to the `Raw*` struct.
 
 ## Worked example
 
@@ -114,6 +132,9 @@ cannot fail.
 ```rust
 pub enum ManifestError {
     TomlSyntax(String),
+    TooDeeplyNested { limit: usize },
+    UnknownKey { table: String, key: String, suggestion: Option<String> },
+    NotATable { table: String, array: bool },
     MissingField { section: String, field: String },
     InvalidPackageName(String),
     InvalidComponentName(String),
