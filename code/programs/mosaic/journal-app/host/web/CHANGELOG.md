@@ -1,12 +1,5 @@
 # Changelog
 
-## 2026-12-25 (Security: jsdom no longer runs markup scripts in tests)
-
-- vitest defaults jsdom to `runScripts: "dangerously"`, which runs `on*`
-  handlers and created `<script>` elements found in the test page. jsdom is not
-  a sandbox. The vitest config now sets `"outside-only"`. Test-only; no
-  dependency or lockfile change.
-
 ## 0.1.0 — unreleased
 
 - **jsdom 31 (GHSA-wp8c-jm64-5g84).** The test dependency moves from jsdom

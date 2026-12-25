@@ -2,16 +2,6 @@
 
 All notable changes to the `task-app-web` host are documented here.
 
-## 2026-12-25 (Security: jsdom no longer runs markup scripts in tests)
-
-- vitest defaults jsdom to `runScripts: "dangerously"`, which runs `on*`
-  handlers and created `<script>` elements found in the test page. jsdom is not
-  a sandbox. The vitest config now sets `"outside-only"`. Test-only; no
-  dependency or lockfile change.
-- `__tests__/webcomponent-host.test.ts` alone keeps `"dangerously"`, through a
-  file pragma: the emitted TaskApp custom element wires its controls with inline
-  `on*` attributes.
-
 ## [0.1.0] - Unreleased
 
 ### Security
