@@ -41,6 +41,31 @@ type Description struct {
 	// Fetched maps a fetch rule to the only pattern its outputs may declare,
 	// such as a dependency directory a lockfile fills.
 	Fetched map[string]string
+	// TestPrefix and TestSuffix name the package's test files: a tracked file
+	// under TestPrefix that ends in TestSuffix must be run by some test
+	// action (KILN22 section 8.2 rule 7).
+	TestPrefix, TestSuffix string
+	// JudgeSources are prefixes of repository paths that are part of the
+	// judge although they are not compiled into Kiln: the test tooling the
+	// package's tests run on (section 5.1).  A gate serves them from the base
+	// commit, so a change cannot alter the tooling that judges it.
+	JudgeSources []string
+	// GatePaths are further prefixes whose change means the judge itself is
+	// changing.  JudgeSources are gate paths already.
+	GatePaths []string
+}
+
+// Comparer is a pack that can also read what the package's older build file
+// leaves behind, so that a gate can compare the two (KILN22 section 9).  Like
+// [Pack] it is pure: it is given bytes and returns values.
+type Comparer interface {
+	// LegacyEnv is added to the environment of the older build's commands, so
+	// that its test runner also writes a report and a coverage file.  Both
+	// paths are absolute and use "/".
+	LegacyEnv(reportFile, coverageFile string) []Env
+	// LegacyResults reads those two files.  What it cannot account for is an
+	// error.
+	LegacyResults(report, coverage []byte) ([]Test, []Coverage, error)
 }
 
 // EntryKind is what a directory entry is.  Links are never followed.

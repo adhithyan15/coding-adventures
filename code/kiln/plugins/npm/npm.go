@@ -78,6 +78,9 @@ const (
 
 	compiler = "node_modules/typescript/bin/tsc"
 
+	// typescript is where the repository keeps this language's packages.
+	typescript = "code/packages/typescript/"
+
 	// dependencies is the one pattern an action may declare as an output:
 	// the directory the install fills, as fixed by the lockfile.
 	dependencies = "node_modules/**"
@@ -108,7 +111,13 @@ func New() Pack { return Pack{} }
 // Describe names the pack and its rules.
 func (Pack) Describe() kp.Description {
 	return kp.Description{Name: "npm", Version: "1", Rules: []string{ruleInstall, ruleBuild, ruleTest},
-		Fetched: map[string]string{ruleInstall: dependencies}}
+		Fetched:    map[string]string{ruleInstall: dependencies},
+		TestPrefix: "tests/", TestSuffix: ".test.ts",
+		// The test library, the property engine, the fuzzer and the compiler
+		// settings they extend judge the package's tests (KILN22 P18).
+		JudgeSources: []string{typescript + "test-bootstrap/", typescript + "pbt/", typescript + "fuzz/",
+			typescript + "tsconfig.base.json"},
+		GatePaths: []string{typescript + "test-bootstrap-cli/", typescript + "host-"}}
 }
 
 // manifest is the part of package.json the pack reads.
