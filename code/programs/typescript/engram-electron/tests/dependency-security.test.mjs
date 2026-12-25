@@ -116,9 +116,15 @@ test("every tar, cross-spawn and unzipper lockfile entry meets its patched floor
   }
 });
 
-test("top-level minimatch is past GHSA-3924-r96c-gp9w", () => {
-  const version = parseSemverTuple(packageLock.packages["node_modules/minimatch"].version);
-  assert.ok(atLeast(version, [11, 0, 10]));
+test("every 11.x minimatch lockfile entry is past GHSA-3924-r96c-gp9w", () => {
+  const entries = Object.entries(packageLock.packages ?? {})
+    .filter(([key]) => key.endsWith("node_modules/minimatch"))
+    .map(([key, entry]) => [key, parseSemverTuple(entry.version)])
+    .filter(([, version]) => version[0] === 11);
+  assert.ok(entries.length > 0, "expected an 11.x minimatch entry in lockfile");
+  for (const [key, version] of entries) {
+    assert.ok(atLeast(version, [11, 0, 10]), `${key} resolved vulnerable minimatch@${version.join(".")}`);
+  }
 });
 
 test("package-lock.json only downloads external packages from registry.npmjs.org with integrity", () => {

@@ -5,4 +5,3 @@
   11.0.9 to 11.0.11 (GHSA-3924-r96c-gp9w). `dependency-security.test.mjs`
   pins these floors. Five moderate `npm audit` findings remain (`semver` under
   `electron-builder`, GHSA-rfgr-cjwv-66j6).
-
