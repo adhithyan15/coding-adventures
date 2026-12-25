@@ -46,4 +46,50 @@ describe("CLI main", () => {
     expect(await main(["run", "--json", "gone.cir"], io)).toBe(1);
     expect(seen.err).toBe(`${CLI_ERROR_CODE}: no such file: gone.cir\n`);
   });
+
+  it("CWE-703: reports standard input that fails part way, even when the failure is late", async () => {
+    const { io, seen } = host({});
+    const failing: CliIo = {
+      ...io,
+      readStandardInput: () =>
+        new Promise((_resolve, reject) => setImmediate(() => reject(new Error("EIO: read interrupted")))),
+    };
+    expect(await main(["run", "--json", "-"], failing)).toBe(1);
+    expect(seen).toEqual({ out: "", err: `${CLI_ERROR_CODE}: EIO: read interrupted\n` });
+  });
+
+  it("CWE-703: reports a refused deck file without running anything", async () => {
+    const { io, seen } = host({});
+    const refusing: CliIo = {
+      ...io,
+      readText: async () => {
+        throw new Error("EACCES: permission denied");
+      },
+    };
+    expect(await main(["inspect", "--json", "secret.cir"], refusing)).toBe(1);
+    expect(seen).toEqual({ out: "", err: `${CLI_ERROR_CODE}: EACCES: permission denied\n` });
+  });
+
+  it("CWE-703: reports a standard output that cannot be written", async () => {
+    const { io, seen } = host({ "a.cir": DECK });
+    const broken: CliIo = {
+      ...io,
+      out: () => {
+        throw new Error("EPIPE: broken pipe");
+      },
+    };
+    expect(await main(["run", "--json", "a.cir"], broken)).toBe(1);
+    expect(seen.err).toBe(`${CLI_ERROR_CODE}: EPIPE: broken pipe\n`);
+  });
+
+  it("CWE-703: rejects, rather than claiming success, when standard error is broken too", async () => {
+    const broken: CliIo = {
+      ...host({}).io,
+      err: () => {
+        throw new Error("EPIPE: broken pipe");
+      },
+    };
+    await expect(main(["run", "--json", "gone.cir"], broken)).rejects.toThrow("EPIPE");
+    await expect(main([], broken)).rejects.toThrow("EPIPE");
+  });
 });

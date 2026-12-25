@@ -567,6 +567,39 @@ interface SourceSpec {
   };
 }
 
+/*
+ * A deck is untrusted input, and a few short cards can ask for unlimited work:
+ * `.dc V1 0 1 1p` is 10^12 solves, and thirty nested subcircuits that each
+ * instantiate the next one twice are 2^30 parts. These limits are checked
+ * before the work starts (CWE-400, CWE-770, CWE-776).
+ */
+const MAX_SWEEP_POINTS = 1_000_000;
+const MAX_STEP_RUNS = 10_000;
+const MAX_SUBCIRCUIT_DEPTH = 100;
+const MAX_SUBCIRCUIT_INSTANCES = 100_000;
+
+function requireAtMost(count: number, limit: number, what: string): void {
+  if (count > limit) {
+    throw new NetlistParseError(`${what} exceeds the limit of ${limit}`);
+  }
+}
+
+/** Points in one `.dc` axis. Non-finite bounds are left for the engine to report. */
+function dcAxisPoints(start: number, stop: number, step: number): number {
+  if (![start, stop, step].every(Number.isFinite) || step === 0) return 1;
+  // A step too small to change the value would sweep for ever.
+  if (start + step === start || (stop !== 0 && stop + step === stop)) {
+    throw new NetlistParseError(".dc step is too small to advance the sweep");
+  }
+  return Math.floor(Math.abs((stop - start) / step)) + 1;
+}
+
+/** Points in a logarithmic frequency sweep. */
+function frequencyPoints(pointsPerDecade: number, startHz: number, stopHz: number): number {
+  const decades = startHz > 0 ? Math.log10(stopHz / startHz) : 1;
+  return pointsPerDecade * Math.max(1, decades);
+}
+
 const VALUE_RE = /^\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)([a-zA-Z]*)\s*$/;
 const SUFFIXES = new Map<string, number>([
   ["t", 1.0e12],
@@ -674,6 +707,8 @@ function parseNetlistWithParameters(
     }
   }
 
+  // Shared by every X line, so the limit is on the whole deck.
+  const budget = { instances: 0 };
   for (const statement of statements) {
     try {
       if (statement.fields[0].toLowerCase() === ".model") {
@@ -682,7 +717,7 @@ function parseNetlistWithParameters(
       if (statement.fields[0].startsWith(".")) {
         analyses.push(parseDirective(statement.fields));
       } else if (statement.fields[0].toUpperCase().startsWith("X")) {
-        for (const element of expandSubcktInstance(statement.fields, subckts, [], models)) {
+        for (const element of expandSubcktInstance(statement.fields, subckts, [], models, budget)) {
           circuit.add(element);
         }
       } else {
@@ -890,6 +925,10 @@ function parseStepCard(fields: readonly string[]): StepCard {
   if ((stop - start) * increment < 0) {
     throw new NetlistParseError(".step param increment does not reach the stop value");
   }
+  requireAtMost(Math.floor((stop - start) / increment) + 1, MAX_STEP_RUNS, ".step value count");
+  if (start + increment === start || (stop !== 0 && stop + increment === stop)) {
+    throw new NetlistParseError(".step param increment is too small to advance the sweep");
+  }
   const values: number[] = [];
   const epsilon = Math.abs(increment) * 1e-12;
   for (let value = start; increment > 0 ? value <= stop + epsilon : value >= stop - epsilon; value += increment) {
@@ -977,6 +1016,11 @@ export function runAnalysisPlan(
 }
 
 function stepValueCombinations(stepCards: readonly StepCard[]): Map<string, number>[] {
+  requireAtMost(
+    stepCards.reduce((runs, card) => runs * card.values.length, 1),
+    MAX_STEP_RUNS,
+    ".step run count",
+  );
   return stepCards.reduce<Map<string, number>[]>((combinations, card) => (
     combinations.flatMap((combination) => card.values.map((value) => new Map([
       ...combination,
@@ -2685,7 +2729,10 @@ function parseModelParams(paramsText: string): ReadonlyMap<string, number> {
   if (paramsText.trim().length === 0) {
     return params;
   }
-  const pattern = /([A-Za-z][A-Za-z0-9_-]*)\s*=\s*([^,\s)]+)/g;
+  // The lookbehind makes a match start only where a name starts. Without it a
+  // long name with no `=` is rescanned from every position, which is quadratic
+  // (CWE-1333).
+  const pattern = /(?<![A-Za-z0-9_-])([A-Za-z][A-Za-z0-9_-]*)\s*=\s*([^,\s)]+)/g;
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(paramsText)) !== null) {
     params.set(match[1].toUpperCase().replace(/-/g, "_"), parseValue(match[2]));
@@ -3239,6 +3286,7 @@ function expandSubcktInstance(
   subckts: ReadonlyMap<string, SubcktDefinition>,
   stack: readonly string[],
   models: ReadonlyMap<string, ModelCard>,
+  budget: { instances: number },
 ): Element[] {
   requireMinFields(fields, 3, "subcircuit instance");
   const instanceName = fields[0];
@@ -3251,6 +3299,10 @@ function expandSubcktInstance(
     const cycle = [...stack, definition.name.toLowerCase()].join(" -> ");
     throw new NetlistParseError(`recursive subcircuit expansion is not supported: ${cycle}`);
   }
+
+  requireAtMost(stack.length + 1, MAX_SUBCIRCUIT_DEPTH, "subcircuit nesting depth");
+  budget.instances += 1;
+  requireAtMost(budget.instances, MAX_SUBCIRCUIT_INSTANCES, "subcircuit instance count");
 
   const actualNodes = fields.slice(1, -1);
   if (actualNodes.length !== definition.pins.length) {
@@ -3275,7 +3327,10 @@ function expandSubcktInstance(
     }
     const localFields = mapSubcktFields(statement.fields, instanceName, nodeMap);
     if (elementPrefix(statement.fields[0]) === "X") {
-      elements.push(...expandSubcktInstance(localFields, subckts, nextStack, models));
+      // One at a time: spreading a large array into push() overflows the stack.
+      for (const element of expandSubcktInstance(localFields, subckts, nextStack, models, budget)) {
+        elements.push(element);
+      }
     } else {
       elements.push(parseElement(localFields, models));
     }
@@ -3478,6 +3533,9 @@ function parseDirective(fields: readonly string[]): Analysis {
       timeStep: parseValue(fields[1]),
       stopTime: parseValue(fields[2]),
     };
+    if (card.timeStep > 0) {
+      requireAtMost(card.stopTime / card.timeStep, MAX_SWEEP_POINTS, ".tran point count");
+    }
     return method === undefined ? card : { ...card, method };
   }
   if (directive === ".dc") {
@@ -3491,6 +3549,11 @@ function parseDirective(fields: readonly string[]): Analysis {
       stop: parseValue(fields[3]),
       step: parseValue(fields[4]),
     };
+    const inner = dcAxisPoints(card.start, card.stop, card.step);
+    const outer = fields.length === 5
+      ? 1
+      : dcAxisPoints(parseValue(fields[6]), parseValue(fields[7]), parseValue(fields[8]));
+    requireAtMost(inner * outer, MAX_SWEEP_POINTS, ".dc point count");
     return fields.length === 5 ? card : {
       ...card,
       secondarySourceName: fields[5],
@@ -3501,13 +3564,15 @@ function parseDirective(fields: readonly string[]): Analysis {
   }
   if (directive === ".ac") {
     requireFields(fields, 5, ".ac");
-    return {
+    const card: AcAnalysis = {
       kind: "ac",
       mode: fields[1].toLowerCase(),
       points: Math.trunc(parseValue(fields[2])),
       startHz: parseValue(fields[3]),
       stopHz: parseValue(fields[4]),
     };
+    requireAtMost(frequencyPoints(card.points, card.startHz, card.stopHz), MAX_SWEEP_POINTS, ".ac point count");
+    return card;
   }
   if (directive === ".tf") {
     requireFields(fields, 3, ".tf");
@@ -3673,6 +3738,11 @@ function noiseSweepFrequencies(
     throw new NetlistParseError(".noise frequencies must be positive and stop must be >= start");
   }
   const pointCount = pointCountValue;
+  requireAtMost(
+    mode.toLowerCase() === "lin" ? pointCount : frequencyPoints(pointCount, startHz, stopHz) * (mode.toLowerCase() === "dec" ? 1 : 4),
+    MAX_SWEEP_POINTS,
+    ".noise point count",
+  );
   if (mode.toLowerCase() === "lin") {
     if (pointCount === 1) return [startHz];
     const step = (stopHz - startHz) / (pointCount - 1);

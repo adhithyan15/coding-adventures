@@ -1,5 +1,19 @@
 # Changelog
 
+## [Unreleased] - hostile decks
+
+### Security
+
+- `.dc`, `.tran`, `.ac` and `.noise` cards are refused when they ask for more
+  than 1,000,000 points, or (`.dc`, `.step`) use a step too small to advance.
+  They previously ran until the process was killed or out of memory
+  (CWE-400, CWE-835).
+- `.step` is limited to 10,000 values and 10,000 combined runs (CWE-770).
+- Subcircuit expansion is limited to 100 levels and 100,000 instances, and no
+  longer overflows the stack on large expansions (CWE-776, CWE-674).
+- `.model` parameter parsing is linear; a long name with no `=` took quadratic
+  time (CWE-1333).
+
 ## Unreleased
 
 ### Changed
