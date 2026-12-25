@@ -1,0 +1,482 @@
+# REPO01: Move the human-languages curriculum into its own repository
+
+## Status
+
+Plan only. Nothing in this document is implemented. Each phase below lands as
+its own pull request (or, for Phase 2, its own repository), and each says what
+it must show before the next one starts. A phase that has not shown its
+evidence has not passed.
+
+## Why
+
+The human-languages curriculum is a self-contained personal curriculum: 23
+language tracks, the books built from them, and the TypeScript tooling that
+validates and generates them. It shares almost nothing with the rest of this
+repository, but it dominates its size and shapes its CI.
+
+Measured on main at `7a37d0e6a8` (2026-12-25):
+
+| Measure | Value |
+|---|---|
+| Tracked files under `code/learning/human-languages/` | 312,969 of 422,690 (74%) |
+| Size of that directory on disk | about 1.7 GB (about 740 MB in git) |
+| Specs that belong to it (`HL*`, `book-*`, `CI-books-*`, `human-language-books-*`) | 136 `HL*` specs plus about 12 others |
+| Lessons in `lessons.d/` that mention it | about 250 of 3,230 |
+| Dedicated workflows | 4 (`human-languages-books.yml`, `human-languages-books-macos.yml`, `human-language-data-macos-full.yml`, `retire-language-ladder.yml`) |
+| References in `ci.yml` | about 24 lines, including the whole lean sparse-checkout scheme |
+| Files outside the curriculum that name it | about 100 |
+| Commits on main that touched the corpus, in the last 300 | about 0; the last was 2026-12-09 |
+| Required status checks it owns on main | `Human Languages Books gate` (one of two) |
+
+Most of the CI weight exists only to keep the corpus out of jobs that do not
+read it: a non-cone sparse checkout (`LEAN_SPARSE_PATTERNS`), the
+`human-language-corpus` gate in `code/specs/data/ci-gates.json`, a mojibake
+scan that only the full-tree job can run, and a second required check. Moving
+the curriculum out deletes all of that instead of maintaining it.
+
+## Decisions already made
+
+These came from the repository owner and are not open:
+
+1. **The new repository starts as a read-only copy.** This repository stays
+   the source of truth while the new one is built and proven. Nothing is
+   deleted here until the new repository builds and publishes every book on
+   its own.
+2. **Deletion here comes last.** Removing the corpus and every check that
+   exists for it is the final phase, after cutover.
+3. **Shared tooling is extracted first.** `doc-shard-cli`, and anything else
+   the rest of this repository needs from the human-language packages, moves
+   into its own package here.
+4. **Shared packages are published from this repository and consumed by the
+   new one.** The new repository depends on published npm versions, not on
+   copies it edits.
+5. **The books get their own GitHub Pages site** in the new repository, for
+   reading and downloading the PDFs.
+6. **Nothing is published from this repository without exhaustive
+   validation.** No package goes to npm, and the new repository consumes
+   none, until it has passed the validation campaign in Phase 1b and the
+   existing VER31 release gate. That includes a hardware-key-signed tag and
+   the owner's approval of the `release` environment. The migration starts
+   slowly and waits for validation, not the other way round. Until a package
+   is published, the read-only copy carries a copy of it (Phase 2), and the
+   new repository cannot switch to it (Phase 3).
+
+## What moves and what stays
+
+### Moves to the new repository
+
+| Path | What it is |
+|---|---|
+| `code/learning/human-languages/` (except `_fonts/` files noted below) | The corpus: 23 tracks, `core/`, `data/`, `concepts/`, `_shared/`, `_assets/`, `BACKLOG.d/` (489 shards) |
+| `code/packages/typescript/human-language-data/` | Validator and generator for the corpus and books |
+| `code/packages/typescript/script-ductus/` | Stroke-order and script figure package |
+| `code/programs/typescript/language-ladder/` | The retired practice app (see open question 3) |
+| `code/specs/HL*.md`, `code/specs/book-*.md`, `code/specs/CI-books-*.md`, `code/specs/human-language-books-*.md` | Their specs |
+| `.github/workflows/human-languages-books.yml`, `human-languages-books-macos.yml`, `human-language-data-macos-full.yml` | Book build, macOS build and full data test workflows |
+| Book-only scripts in `code/scripts/` | `verify-human-languages.sh`, `build-books-locally.sh`, `check-book-compile.sh`, `check_book_tree_hygiene.py`, `check_books_action_pins.py`, `check_human_language_book_publication.py`, `build_human_language_book_catalog.py`, `human_language_hot_files.py`, `scan_latex_log_warnings.py`, and their tests under `code/scripts/tests/` |
+| Lessons that are only about the curriculum or books | Copied with history; see Phase 4 for which are removed here |
+| Open GitHub issues about the curriculum | Transferred with GitHub's issue transfer (about 89 open issues match "human language") |
+
+### Stays here
+
+| Item | Why |
+|---|---|
+| `doc-shard-cli` and its library | Repository-wide infrastructure: 34 of the 42 documents in `DOC_SHARD_PLANS` are outside the curriculum, and CLAUDE.md rule 12 tells every contributor to use it. Becomes its own package (Phase 1a). |
+| `paint-instructions`, `paint-vm`, `paint-vm-svg`, `pixel-container`, `test-bootstrap` | General packages the curriculum depends on. Published to npm from here only after the Phase 1b validation campaign and the release gate. |
+| `_fonts/NotoSansTamil-Static.ttf`, `_fonts/NotoSansJP-Subset.ttf` and their OFL licence | Test inputs for `rust/font-subset`, `rust/pdf` and `rust/glyph-parser`. Move to a neutral fixtures path (Phase 1c). |
+| Releases of the books already published here (92) | Releases are immutable history. The new repository links to them. |
+| Git history | No history rewrite here. See Risks. |
+| Lessons that are general (CI, BUILD, TypeScript, security) even if a curriculum PR taught them | They apply to the rest of the repository. |
+| The `/human-languages/books/` URL on this repository's Pages site | Kept as a redirect (Phase 3), because `code/sites/products/preserved-routes.txt` preserves it and outside links point to it. |
+
+## Coupling found, and what to do about each
+
+| Coupling | Where | Resolution |
+|---|---|---|
+| The repository-wide sharded-document tool lives inside the curriculum package | `code/packages/typescript/human-language-data/src/doc-shard-cli.ts`, `doc-shard.ts`, `doc-shard-legacy.ts` (about 2,000 lines), plus `constants.ts` and `manifest-path.ts` | Phase 1a: new package `code/packages/typescript/doc-shard` |
+| `ci.yml` runs the shard check from the curriculum package | "Verify sharded documents rebuild" step, `cd code/packages/typescript/human-language-data` | Phase 1a: point it at the new package |
+| Repo-wide shard guards run inside the books workflow | `doc_shard_globs` and `tracked_doc_monoliths` in the ungated `detect` job of `human-languages-books.yml` | Phase 1a: move them into an ungated `ci.yml` job, since they guard all 42 plans |
+| `.gitignore` names the shard registry by its current path | `.gitignore` comment above the aggregate list | Phase 1a |
+| `script-ductus` runs the shard CLI from its sibling | `script-ductus/package.json` `shard:docs`, `check:doc-shards` | Phase 1a: depend on `doc-shard` |
+| CLAUDE.md rule 12 and about 15 lessons name the old path | `CLAUDE.md`, `lessons.d/*doc-shard*` | Phase 1a: update the rule; add one lesson about the move rather than editing old lessons |
+| The curriculum depends on sibling packages through `file:` links | `human-language-data` and `script-ductus` BUILD files install `test-bootstrap`, `pixel-container`, `paint-instructions`, `paint-vm`, `paint-vm-svg`; `tsconfig.json` extends `../tsconfig.base.json` | Phase 1b publishes them; Phase 3 switches the new repository to the published versions |
+| Rust font tests read the curriculum's fonts | `rust/font-subset/tests/fonttools_oracle.rs`, `rust/pdf/tests/embedded_font_gate.rs`, `rust/glyph-parser/tests/fixtures/oracle.txt`, `code/scripts/generate_glyph_oracle.py` | Phase 1c |
+| The build-tool conformance corpus uses three curriculum files as a boundary fixture | `repository-human-language-grammar-cell-inputs` in `code/specs/fixtures/build-tool-v1/repository-source-input-boundary.json`; the case `source-collection-repository-direct-build-inputs.json`; generated copies in `code/programs/swift/build-tool/.../RepositorySourceInputBoundary.swift` and `code/programs/dotnet/build-tool-csharp/SourceInputRegistries.Generated.cs`; `ci-gate-selection-unrelated.json`; the `consumer-validation` job's sparse list | Phase 4: remove the entry, then `python3 code/scripts/build_tool_conformance.py sync-boundary` to regenerate the digests (pinned in about 27 files) |
+| A required status check | Branch protection on main requires `Human Languages Books gate` | Phase 4: the owner removes it from branch protection when the deletion PR is ready. A workflow deleted in a PR does not run on that PR, so the check would never report and the PR could not merge. |
+| Gate registry and lean checkout | `ci-gates.json` gate `human-language-corpus`; `LEAN_SPARSE_PATTERNS` and its uses in `ci.yml`; `code/specs/ci-gate-registry.md`; `code/scripts/ocaml_toolchain_lock.py` (generates the sparse expression); `test_human_language_corpus_consumers.py`, `test_ci_metadata_consumer_split.py` | Phase 4 |
+| Data registries that list the packages | `code/specs/data/monkey-patching/allowlist.json` (22 entries; removing them only lowers the ratchet), `vitest-legacy/*` (3 files), `ci-package-durations.json`, `toolchain-pins.json`, `required-capabilities-v1-invalid-ledger.json`, `text-diagram-inventory.json`, `code/sites/data/portfolio-packages.json` | Phase 4 |
+| Site and docs links | `README.md`, `code/learning/README.md`, `LICENSING.md`, `code/sites/landing-page/data/index.landing`, `code/sites/products/data/human-language-books.product`, `code/sites/products/claims.ts`, `code/programs/go/build-tool/products_docs_input.go` (names `HL00`), `code/scripts/project_inventory.py` (reads `core/languages.json`) | Phase 3 (links) and Phase 4 (inputs) |
+| Git attributes and ignores | 26 lines in `.gitattributes`, about 50 lines in `.gitignore` | Phase 4 |
+| Agent loop state | `.claude/hl-loop-state.json` | Phase 4: delete |
+
+Historical records that mention the curriculum stay as they are: package
+CHANGELOG.d shards, dated parity audits under `code/specs/package-parity-audits/`,
+and the blog post `code/sites/blog/data/2026-12-08-rce-in-our-own-books-workflow.md`.
+
+## Sequence
+
+| Phase | Starts when | Can run alongside |
+|---|---|---|
+| 0. This spec | now | |
+| 1a. `doc-shard` package here | Phase 0 merged | 1c, 2 |
+| 1b. Validation campaign, then publication | 1a merged | 2 (for as long as it takes) |
+| 1c. Shared test fonts | Phase 0 merged | 1a, 2 |
+| 2. Read-only copy | the owner has created the repository | 1a, 1b, 1c |
+| 3. Cutover | **every** package in 1b is published, and Phase 2's evidence holds | |
+| 4. Delete here | Phase 3 done | |
+
+Phase 2 can start early and run for a long time. Phase 3 is the only step that
+depends on anything being published, and it does not start until 1b has
+finished for every package.
+
+## Phase 0: this spec
+
+Commit this document. No other change.
+
+## Phase 1: untangle the shared pieces here
+
+Three independent pull requests. None of them moves curriculum content. The
+curriculum keeps working here throughout.
+
+### 1a. `doc-shard` becomes its own package
+
+- Create `code/packages/typescript/doc-shard/` with `doc-shard.ts`,
+  `doc-shard-cli.ts`, `doc-shard-legacy.ts` and only the parts of
+  `constants.ts` and `manifest-path.ts` they use. Bring `doc-shard.test.ts`,
+  `shard-cli.test.ts` and any other test that exercises only this code.
+  Package name `@coding-adventures/doc-shard`, with `BUILD`, `BUILD_windows`,
+  `README.md`, sharded `CHANGELOG.d/`, and a `required_capabilities.json`
+  (it reads and writes repository files).
+- Literate-programming and capability rules apply (CLAUDE.md rules 14, 17):
+  the CLI is the application boundary that injects file access. The library
+  takes it as a parameter.
+- `DOC_SHARD_PLANS` moves with it, including the eight curriculum plans for
+  now. They are removed in Phase 4.
+- `human-language-data` and `script-ductus` depend on `doc-shard` through a
+  `file:` link, like any other sibling. `human-language-data` keeps
+  re-exporting what its own code imports, so its public API does not change.
+- `ci.yml` "Verify sharded documents rebuild" builds and runs the new
+  package.
+- Move the `doc_shard_globs` and `tracked_doc_monoliths` guards out of the
+  books workflow into an ungated job in `ci.yml`. `doc-shard.test.ts` keeps
+  pinning both lists against `DOC_SHARD_PLANS`, now at their new location.
+- Update CLAUDE.md rule 12, the `.gitignore` comment, and add one lesson
+  recording the move.
+
+Evidence: the shard check passes from the new package; deleting one shard of a
+non-curriculum document fails the moved guard (negative control); a PR that
+touches no curriculum path still runs the guard.
+
+### 1b. Validate exhaustively, then publish through the release gate
+
+Candidates, in dependency order: `test-bootstrap` (development dependency
+only), `pixel-container`, `paint-instructions`, `paint-vm`, `paint-vm-svg`,
+`doc-shard`. None of them is on npm today, and none has a
+`security-review.json`.
+
+Nothing in this step is published until the package has met **all** of the
+following. Each item is evidence committed in the package, not a statement in
+a PR description.
+
+**The VER31 floor (F1-F13), unchanged.** This is the existing release gate in
+`.github/workflows/publish.yml`. It needs tests, coverage, lint, a recorded
+security review whose scope the gate computes, fuzz and property suites on
+every untrusted-input surface, benchmarks, README and CHANGELOG, zero runtime
+dependencies, MIT licence, a reproducible assurance report, version rules,
+OIDC trusted publishing with provenance, and independent capability
+qualification. It also needs a hardware-key-signed tag and the owner's
+approval of the `release` environment. Two floor checks block this plan
+today:
+
+- **F13 blocks every publication lane** until the VER35d independent
+  capability qualifier is implemented (VER31 section 5). Until then, nothing
+  in this step can be published, however good the evidence is. Phase 3
+  waits for it.
+- **F8 requires empty npm `dependencies`.** `paint-instructions` (1),
+  `paint-vm` (1) and `paint-vm-svg` (2) depend on their first-party siblings,
+  so they fail F8 as written. That needs an owner decision (open question 5)
+  before they can be published: amend F8 to admit first-party dependencies
+  that themselves passed the gate at a pinned version, or restructure the
+  packages. `doc-shard` imports only Node built-ins, so F8 does not affect
+  it.
+
+**Beyond the floor, for `doc-shard`.** It parses contributor-written Markdown
+and turns headings into file names, so it is an untrusted-input surface that
+writes files:
+
+- *Corpus round trip.* For every document in `DOC_SHARD_PLANS` (42 today),
+  sharding then rendering reproduces the document byte for byte, and
+  `--unshard` then `--shard` is the identity.
+- *Differential.* While the old in-package copy still exists in the
+  curriculum package, both copies produce identical output on all 42
+  documents and on the generated inputs below.
+- *Property tests* over generated documents: headings at every level, fenced
+  and indented code containing `#`, front matter, CRLF and mixed line
+  endings, BOM, trailing whitespace and missing final newline, combining
+  marks, right-to-left and wide characters, duplicate headings, and empty
+  sections.
+- *Fuzzing* of the parser and the heading-to-file-name function. Neither may
+  crash. A generated name must never contain a path separator, `..`, a NUL,
+  a Windows reserved name (`CON`, `NUL`, `COM1`...), or a trailing dot or
+  space, and must never exceed the file-name length limit. Two headings must
+  never map to names that collide on a case-insensitive file system.
+- *Negative controls* for every check the CLI makes: a deleted shard, a
+  repeated rank, a re-tracked aggregate, a stale aggregate, a wrong heading
+  level, and a shard that does not start with its declared heading. Each
+  must fail, and the test proves it does.
+- *Capabilities* (CLAUDE.md rules 17-19). The library takes file access as an
+  injected parameter. Only the CLI creates the real one, and it is scoped to
+  the one document's file and its `.d/` directory, read and write. A test
+  with a recording fake proves nothing outside that scope is touched. No
+  network, no environment reads, no clock.
+- *Platforms.* All of the above on Linux, macOS and Windows (`BUILD_windows`),
+  since path and line-ending behaviour differ.
+- *Coverage* at the library target of 95% line and branch, not just the 80%
+  floor.
+- *Use before release.* The package runs this repository's own shard checks
+  in CI for at least four weeks, and across every PR that adds a shard in
+  that time, with no fix to its behaviour. A fix restarts the clock.
+
+**Beyond the floor, for the paint chain and `pixel-container`.** They
+produce the book figures, so their output must be deterministic:
+
+- Golden-file tests. Every figure the curriculum generates today renders to
+  byte-identical SVG through the candidate package.
+- Fuzzing of instruction streams into each VM: no crash, no unbounded memory
+  or time, and well-formed output, or a typed error.
+- SVG output escapes every text and attribute value. Check this with a
+  property test, because the books embed it.
+- The same coverage, platform, capability and use-before-release bars as
+  `doc-shard`.
+
+**`test-bootstrap`** is only a development dependency, so it never ships
+inside another package. It is still published only through the same gate,
+because the new repository's tests would run it.
+
+When a package has met all of this, release it under VER31: signed tag
+`typescript/<dir>/v0.x.y`, gate, attestation, owner approval. Per section
+9.3, the owner publishes the first version of each package by hand from the
+gated, attested artifact, and registers the trusted publisher. Later versions
+go through OIDC.
+
+Evidence: for each package, the gate's `ASSURANCE.md` shows every floor check
+passing; `npm view @coding-adventures/<name>` shows the version with
+provenance; and a scratch project outside this repository installs it and
+runs it.
+
+`tsconfig.base.json` is not a package. The new repository gets a copy at
+cutover (open question 4).
+
+### 1c. Move the shared test fonts
+
+Move `NotoSansTamil-Static.ttf`, `NotoSansJP-Subset.ttf` and `OFL.txt` to a
+neutral fixtures path (for example `code/fixtures/fonts/`), and update
+`rust/font-subset`, `rust/pdf`, `rust/glyph-parser/tests/fixtures/oracle.txt`
+and `code/scripts/generate_glyph_oracle.py`. The curriculum keeps its own
+copies under `_fonts/`. Keep the font bytes identical so the glyph oracle does
+not change. Only the path lines change.
+
+Evidence: the three Rust crates' tests pass with the curriculum's `_fonts/`
+directory absent from the checkout.
+
+## Phase 2: create the new repository as a read-only copy
+
+The owner creates the repository. Name to be decided (open question 1). Make
+it public once open question 2 is settled.
+
+### Initial import, with history
+
+Run once, locally, on a full (not shallow) clone of this repository:
+
+1. List every path the curriculum has ever lived at. Run `git filter-repo
+   --analyze` and check `renames.txt` for older names of the directories
+   above, so history before a move is not cut off.
+2. `git filter-repo` with one `--path` for each item in "Moves to the new
+   repository" and each older name found in step 1, **plus** the packages it
+   currently links to (`test-bootstrap`, `pixel-container`,
+   `paint-instructions`, `paint-vm`, `paint-vm-svg`, `doc-shard`,
+   `tsconfig.base.json`). Keep every path identical to this repository.
+   Hard-coded paths in tests, scripts and workflows then keep working
+   unchanged during the copy phase.
+3. Push the result to the new repository's `upstream` branch.
+
+Including the sibling packages is temporary. It lets the copy build with its
+existing `file:` links and no edits. These copies are **not a release**. The
+content is already public in this repository, and the copy only mirrors it.
+In the new repository each copied package is marked `"private": true` in an
+overlay, the new repository has no publish workflow, and nothing consumes the
+copies from outside. They are replaced by published versions in Phase 3, and
+only once Phase 1b has published them.
+
+### Keeping it in sync
+
+- `upstream` holds only commits replayed from here. Nobody commits to it by
+  hand.
+- `main` = `upstream` + a small, declared set of overlay files the new
+  repository needs that this one does not: its own `README.md`, `LICENSE`
+  and `LICENSING.md`, its workflows (copied from here, triggers adjusted),
+  its Pages configuration, and a `SYNC.md` that says the repository is a
+  read-only copy and where to send changes.
+- A scheduled workflow in the **new** repository pulls from this public
+  repository. Nothing here holds a token for the new repository:
+  1. Fetch this repository's `main` with `--filter=blob:none`.
+  2. Replay new commits that touch the mirrored paths onto `upstream` with
+     `git format-patch <last>..<head> -- <paths>` and `git am`. That keeps
+     authors, dates and messages. `main` here is squash-merged, so history is
+     linear. Each replayed commit gets an `Upstream-Commit: <sha>` trailer.
+  3. Merge `upstream` into `main`.
+- **Fidelity check.** After every sync, compare tree object IDs. For each
+  mirrored path, `git rev-parse <here>:<path>` must equal `git rev-parse
+  upstream:<path>`. Equal tree IDs prove the content is byte-identical. A
+  mismatch fails the sync and does not push.
+- **Read-only check.** A required check on the new repository's `main` fails
+  if any file outside the overlay list differs from `upstream`. Pull requests
+  to mirrored paths are closed with a pointer to this repository.
+
+### Building and publishing on its own
+
+- Port the three book and data workflows. Keep their action pins and
+  hardening (`check_books_action_pins.py`, the publication preflight, the
+  rules that came out of the RCE write-up). Re-check every
+  `pull_request_target` or fork-reachable path for a public repository.
+- Enable GitHub Pages on the new repository. The workflow publishes the
+  catalog (`index.html`, `catalog.json`, PDFs, curriculum-gaps and LaTeX
+  warning reports) to its site root, and creates book Releases there. During
+  the copy phase, publish to a staging path or don't create Releases, so
+  that two repositories don't both claim the same release.
+
+Evidence for Phase 2:
+
+- Two consecutive scheduled syncs pass the fidelity check, one of them after
+  a real curriculum commit landed here.
+- The new repository's book workflow compiles every registered book, and its
+  Pages site serves a catalog. Compare the catalog with this repository's
+  `/human-languages/books/catalog.json`: the same books, and PDFs of
+  comparable size. LaTeX output is not byte-reproducible, so compare page
+  counts, not hashes.
+- `human-language-data` and `script-ductus` full test suites pass in the
+  new repository on Linux and macOS.
+
+## Phase 3: cutover
+
+Short and coordinated, ideally on one day.
+
+1. **Freeze here.** Announce it, and stop merging curriculum PRs here. Close
+   or retarget any that are open.
+2. **Final sync** and fidelity check.
+3. **Switch to published packages.** Precondition: every package in
+   Phase 1b is published through the gate. If any is not, cutover waits. In
+   the new repository, delete the copied sibling packages and change `file:`
+   links to the exact npm versions from Phase 1b, pinned in the lockfile with
+   integrity hashes. Its CI must pass on the published versions, and every
+   book must build, before the next step. Remove `SYNC.md`, the read-only check and the sync workflow. The
+   new repository now accepts changes. Add its own branch protection and
+   required check (its `Human Languages Books gate`).
+4. **Make it the publisher.** Turn on Releases and the site-root Pages
+   publish in the new repository. Turn off the `publish` job of
+   `human-languages-books.yml` here, in a one-line PR.
+5. **Redirect.** Replace `/human-languages/books/` on this repository's Pages
+   site with a redirect page (a `meta refresh` plus a visible link, which
+   works on GitHub Pages without server configuration). Keep the route in
+   `preserved-routes.txt`. Update `README.md`, `code/learning/README.md`,
+   `LICENSING.md`, the landing page and `human-language-books.product` to
+   link to the new site and repository. The product page's evidence paths
+   must point at the new repository, or be removed, so `claims.ts` does not
+   cite files that no longer exist.
+6. **Transfer issues** about the curriculum to the new repository.
+
+Evidence: the old URL lands on the new catalog on a 320 px viewport and on
+desktop (PF02); a new curriculum PR in the new repository builds and merges
+there.
+
+## Phase 4: delete here
+
+One pull request, because removing the corpus without its checks, or the
+checks without the corpus, leaves `main` red in between.
+
+Delete:
+
+- Every path in "Moves to the new repository" except lessons (below).
+- `.github/workflows/human-languages-books.yml`,
+  `human-languages-books-macos.yml`, `human-language-data-macos-full.yml`,
+  `retire-language-ladder.yml` (its one-off job already ran).
+- The curriculum entries in `DOC_SHARD_PLANS` (eight) and the matching guard
+  globs and `.gitignore` lines.
+- `ci.yml`: `LEAN_SPARSE_PATTERNS` and every use of it; the
+  `run_human_language_corpus` output; the mojibake step for the corpus; the
+  `test_human_language_hot_files.py` line; the curriculum lines in the
+  `consumer-validation` sparse list. Every job then does a plain checkout.
+  Measure checkout time before and after.
+- `ci-gates.json` gate `human-language-corpus`, and its section in
+  `ci-gate-registry.md`; the sparse-expression generator in
+  `ocaml_toolchain_lock.py`.
+- The build-tool boundary entry and fixture cases listed in the coupling
+  table, then run `sync-boundary` and regenerate the Swift and C# copies;
+  the Go `cigates_test.go` cases that use curriculum paths (replace them with
+  neutral paths, so the gate logic keeps its coverage); the Go
+  `build_front_invocations_test.go` comment; `products_docs_input.go`.
+- The data-registry entries listed in the coupling table. For the
+  monkey-patching allowlist, removing entries only lowers the ratchet.
+- `.gitattributes` and `.gitignore` lines; `.claude/hl-loop-state.json`.
+
+Lessons: remove the ones whose subject is only the curriculum or the books (a
+triage list goes in the PR description). Keep every lesson whose rule applies
+elsewhere, even if a curriculum PR taught it. Spot-check categories "Testing &
+coverage" and "CI & GitHub Actions", which hold most of the mentions.
+
+Specs: the curriculum specs moved in Phase 2. Leave `REPO01` (this file) as
+the pointer to where they went.
+
+Before merging, the owner removes `Human Languages Books gate` from main's
+required status checks. Do it only once everything else in the PR is green,
+so the window without the check is minutes.
+
+Evidence:
+
+- `rg -l 'human-languages|human-language-data|script-ductus|language-ladder'`
+  outside CHANGELOG.d shards, dated audits, the blog post and this spec
+  returns nothing.
+- A full build (`build-tool --force`) and the full contracts job pass.
+- Checkout time for a typical job, before and after.
+
+## Risks
+
+- **Clone size does not shrink for full clones.** Git history still holds
+  the corpus blobs. Shallow and partial clones, which is what CI and most
+  agents use, get the benefit immediately. Shrinking full clones would need
+  a history rewrite of a public repository with about 22,000 merged PRs. That
+  breaks every open PR, fork and local clone, so this plan does not do it.
+- **The required-check gap.** Covered in Phase 4. If a merge is blocked,
+  the owner can re-add the check, and nothing else needs undoing.
+- **Two publishers during the copy phase.** Covered in Phase 2: the copy
+  publishes to staging only.
+- **The sync job can drift silently.** The tree-ID fidelity check fails
+  closed instead.
+- **Cutover may wait a long time.** F13 blocks every publish until VER35d
+  is implemented, and the use-before-release clock is at least four weeks.
+  That is acceptable by design. The read-only copy can run as long as
+  needed, and nothing here is deleted while it does.
+- **Shared packages change after the split.** The new repository pins npm
+  versions. A breaking change here reaches it only when it upgrades.
+  `paint-*` changes now need a release to reach the books.
+- **Rollback.** Before Phase 4, nothing here has changed except the Phase 1
+  extractions, which are improvements on their own. After Phase 4, reverting
+  the deletion PR restores everything, because history keeps it.
+
+## Open questions
+
+1. The new repository's name. Suggested: `human-languages`.
+2. Before it goes public, review `_assets/LICENSE.md` and the provenance
+   records for third-party data (dictionary extracts), to confirm each
+   upstream licence allows redistribution there. `LICENSING.md` already
+   says the authored prose is CC BY-SA 4.0 and the code is MIT.
+3. Should the retired `language-ladder` app move at all? It is no longer
+   deployed. Moving it keeps its history next to the data. Leaving it out
+   makes the new repository smaller. Recommendation: move it, and delete it
+   there later if it is not revived.
+4. Should `tsconfig.base.json` be copied into the new repository
+   (recommended) or published?
+5. F8 and first-party dependencies. Should F8 admit `@coding-adventures/*`
+   runtime dependencies that themselves passed the gate at a pinned version?
+   Otherwise the paint chain has to be restructured before it can be
+   published. This is a VER31 amendment and needs the owner's signature.
