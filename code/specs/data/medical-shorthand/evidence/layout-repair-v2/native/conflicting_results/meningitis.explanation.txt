@@ -1,0 +1,25 @@
+Inference for viral_meningitis:
+  prior on viral_meningitis = logit 3.2591354991539 [source "Unconfirmed archived MYCIN lib/viral-arm.adj" trust inferred quote "prior 0.963 for viral_meningitis" @1035]
+Inference for bacterial_meningitis:
+  prior on bacterial_meningitis = logit -3.259135499153901 [source "Unconfirmed archived MYCIN lib/bacterial-arm.adj" trust inferred quote "prior 0.037 for bacterial_meningitis" @1629]
+
+Decision:
+  viral_meningitis — posterior 0.9630000000000001 (logit 3.2591354991539)
+    warning: no contributions active for viral_meningitis (posterior equals the prior)
+  bacterial_meningitis — posterior 0.037000000000000005 (logit -3.259135499153901)
+    warning: no contributions active for bacterial_meningitis (posterior equals the prior)
+  => viral_meningitis (determinate; posterior 0.9630000000000001, margin 0.926; trust inferred)
+
+Argument for finding(Subject, Predicate, Value, Polarity, Certainty, Time):
+  premise finding(patient, mycin_observation, obs_csf_gram_stain_positive, affirmed, certain, current)  [source "local medical note" trust inferred quote "patient now: CSF GS pos" @0]
+  premise finding(patient, mycin_observation, obs_csf_gram_stain_negative, affirmed, certain, current)  [source "local medical note" trust inferred quote "patient now: CSF GS neg" @25]
+Argument for asked(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for uninterpreted(Fragment):
+  abstained: no grounded chain derives this
+Argument for needs_clarification(Subject, Predicate, Value, Polarity, Time):
+  abstained: no grounded chain derives this
+Argument for open_question(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for needs_review(Fragment):
+  abstained: no grounded chain derives this

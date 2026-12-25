@@ -66,8 +66,9 @@ jobs:
         run: |
           # -S prevents optional numerical site packages from entering this check.
           # Numerical checks (mycin_session.test_native, source_synth.test_training)
-          # need NumPy/JAX and are run locally; see the package READMEs.
+          # need NumPy/JAX and are run locally; see LOCAL_QUALIFICATION.md.
           # This fixture suite does not claim a neural extraction or gradient test.
-          python -S -m unittest test_medical_adj.CoreTests test_medical_adj.NativeTests test_medical_adj.ModelAdapterTests mycin_session.test_domain mycin_session.test_engine source_synth.test_source source_synth.test_refine test_evidence_storage -v
+          python -S -m unittest test_medical_adj.CoreTests test_medical_adj.NativeTests test_medical_adj.ModelAdapterTests mycin_session.test_domain mycin_session.test_engine source_synth.test_source source_synth.test_refine layout_repair.test_data test_evidence_storage -v
           python -S evidence_storage.py --evidence evidence --epoch source-million-v1
           python -S evidence_storage.py --evidence evidence --epoch full-million-curriculum-v1
+          python -S evidence_storage.py --evidence evidence --epoch layout-repair-v2

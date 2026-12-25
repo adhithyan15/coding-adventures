@@ -1,0 +1,5 @@
+import "cas/objects/b587cfc1579500f5c4393b0d86d1588e3c7adc963d4d97287827c0e6ee5319a0"
+observe fever(present)
+    quote "Chart of patient: fever; timing: now" at 0 snapshot "9094942fea50167b41450f2739a1d02d0364cd890be267d9570b14e23c3003c8" source "Interpreted local source, unconfirmed" trust inferred
+observe csf_lymphocytic_pleocytosis(normal)
+    quote "Counterfactual only: csf_lymphocytic_pleocytosis(normal)" at 0 snapshot "36cf4a37bcef3b21755b26d833d808d18b007a4a8a9b5de52553d2c29a28ce56" source "Hypothetical branch, not patient evidence" trust inferred

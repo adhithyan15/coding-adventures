@@ -1,0 +1,41 @@
+{
+  "source_location": "preparatory-producers",
+  "files": {
+    "finish-layout-repair-v2.py": {
+      "bytes": 21331,
+      "sha256": "1604940f2b8599ff76df2b4683e415a63385411bb4e98b07b2cc49269e98da66"
+    },
+    "package-layout-repair-training-v2.py": {
+      "bytes": 15236,
+      "sha256": "acd23801d7ee605b37f1870e85a7a36dc030da71363fc09839f705ceda21b9b7"
+    },
+    "benchmark-layout-repair-reader-v2.py": {
+      "bytes": 5350,
+      "sha256": "7ed01f27049cc0cdf8c40535ebcecef904ead60a789c0a9e10e850f13742bf09"
+    },
+    "collect-layout-repair-evidence-v2.py": {
+      "bytes": 10393,
+      "sha256": "622f926c716db0e4bae5b69ba9ab367bf156a662b753c5b357a4e685678184af"
+    },
+    "check-layout-repair-offline-inference-v2.py": {
+      "bytes": 8982,
+      "sha256": "3a9ad000aa6588021fdc17ed81174a6065bf317647a05be5689eed82e35d9bfe"
+    },
+    "plot-layout-repair-results-v2.py": {
+      "bytes": 7980,
+      "sha256": "96dc9823906787b4e1edf42d91c83f67f336eb205e2b555d94c53f449e2aa189"
+    },
+    "launch-layout-worker-v2-build2.py": {
+      "bytes": 5492,
+      "sha256": "79e2622c8cb5e13df0cd2bb47a1767211af2312a3f0fd5352be394a87f49f934"
+    },
+    "worker_completion_v2.py": {
+      "bytes": 4741,
+      "sha256": "76460552ee335de8c9d93c3c562123566116e75fc22c352c3dbdbc1877a8f575"
+    },
+    "test_worker_completion_v2.py": {
+      "bytes": 3671,
+      "sha256": "19d80fe1664a5dfb12af1fad7f111b8bf9f964c155b2cdc2a5751ccb8590d95f"
+    }
+  }
+}

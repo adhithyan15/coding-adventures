@@ -1,0 +1,14 @@
+{
+  "interrupted_pids": [
+    111458,
+    111598
+  ],
+  "observed_process_state": "Z",
+  "observed_exit_code_signal": 9,
+  "cgroup_oom_events": 0,
+  "cgroup_oom_kill_events": 0,
+  "completed_target_manifest": false,
+  "training_gradients_started": false,
+  "cause": "external SIGKILL; origin not established",
+  "partial_root": "layout-repair-targets-v2-interrupted-build1"
+}
