@@ -29,6 +29,8 @@ hnl-builder = { path = "../../../packages/rust/hnl-builder" }
 hnl-bricks-comb = { path = "../../../packages/rust/hnl-bricks-comb" }
 hnl-bricks-io = { path = "../../../packages/rust/hnl-bricks-io" }
 
-# Test-only: the chips the chip-side tests build (instance form and inline form) and their netlist type.
+# Test-only: the chips the chip-side tests build (instance form and inline form) and their netlist
+# type, and the historical 4004 simulator whose WRR/RDR/WMP runs replay against the port bricks.
 [dev-dependencies]
 gate-netlist-format = { path = "../../../packages/rust/gate-netlist-format" }
+intel4004-simulator = { path = "../../../packages/rust/intel4004-simulator" }

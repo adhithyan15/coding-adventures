@@ -123,3 +123,9 @@ A re-review reached `validated` three ways; each is closed and has a test that f
   `ripple-adder` declares `false`.
 - The part-1 failure reason now says "checked by SAT", not "proved by SAT". The evidence ladder
   never says "proved".
+
+## 0.1.3 (B4, #21580)
+
+- Bricks `port-latch`, `input-sync`, `gpio` with contracts, receipts and lock rows.
+- `kit::check_synchronised_input`: the structural lint of an asynchronous pin, run inside `prove`.
+- Netlist sabotage tests and the `intel4004-simulator` `WRR`/`RDR`/`WMP` replay (dev-dependency).

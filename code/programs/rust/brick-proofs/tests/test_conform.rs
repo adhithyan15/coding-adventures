@@ -14,8 +14,9 @@ use common::*;
 #[test]
 fn the_worked_brick_is_validated() {
     // the committed lock pins every registered brick, so the worked brick is judged among them
-    let vga = brick_proofs::bricks::vga_timing::Brick;
-    let r = brick_proofs::conform::conform_among(&Brick, &[&Brick, &vga], &real_ctx());
+    let all = brick_proofs::bricks::all();
+    let list: Vec<&dyn BrickProof> = all.iter().map(|b| b.as_ref()).collect();
+    let r = brick_proofs::conform::conform_among(&Brick, &list, &real_ctx());
     assert!(r.validated(), "{:?}", r.failures);
     assert_eq!(r.passed.len(), 10, "{:?}", r.passed);
     // K4, K5 and the repository gates are reported, and never as a pass.
