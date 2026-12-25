@@ -6,7 +6,8 @@
 
 import { createRequire } from "module";
 
-interface NativeServer {
+/** The engine handle the addon returns: the only operations this class uses. */
+export interface NativeServer {
   serve(): void;
   stop(): void;
   running(): boolean;
@@ -15,7 +16,8 @@ interface NativeServer {
   dispose(): void;
 }
 
-interface NativeModule {
+/** The one entry point of the addon.  Tests pass a recording fake. */
+export interface NativeModule {
   newServer(
     host: string,
     port: number,
@@ -62,7 +64,13 @@ export interface IrcServerOptions {
 export class IrcServer {
   private readonly native: NativeServer;
 
-  constructor(options: IrcServerOptions = {}) {
+  /**
+   * @param options server settings; every field has a default.
+   * @param load    returns the engine.  Production code leaves it alone and
+   *   gets the compiled Rust addon; a test passes a fake and can then see
+   *   exactly which values the defaults turn into, without binding a socket.
+   */
+  constructor(options: IrcServerOptions = {}, load: () => NativeModule = loadNative) {
     const host = options.host ?? "127.0.0.1";
     const port = options.port ?? 6667;
     const serverName = options.serverName ?? "irc.local";
@@ -70,7 +78,7 @@ export class IrcServer {
     const operPassword = options.operPassword ?? "";
     const maxConnections = options.maxConnections ?? 1024;
 
-    const native = loadNative();
+    const native = load();
     this.native = native.newServer(
       host,
       port,

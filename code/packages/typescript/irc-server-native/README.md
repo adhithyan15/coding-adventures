@@ -58,11 +58,11 @@ spawned background OS thread, so your program stays responsive.
 ## How it's built
 
 `BUILD` compiles the Rust cdylib in `ext/irc_native_node`, copies it to the
-package root as `irc_native_node.node`, then `npm ci`, `tsc`, and `vitest`. The
+package root as `irc_native_node.node`, then `npm ci`, `tsc`, and `npm test`
+(Node's test runner with `@coding-adventures/test-bootstrap`). The
 addon is loaded with `createRequire(import.meta.url)`.
 
-Windows CI is skipped (`BUILD_windows`) because Node native addons need
-`node.lib` to link; Linux and macOS runners cover the package.
+Windows runs the same steps through `BUILD_windows`.
 
 ## Resilience
 
