@@ -51,23 +51,23 @@ rulebook ig_isotype_facts {
     relate has_function(igg, crosses_placenta)
         source "IgG is the only immunoglobulin that crosses the placenta as its Fc portion binds to the receptors present on the surface of the placenta, protecting the neonate from infectious diseases."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK513460/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- IgA -> dominant antibody of mucosal immunity -----------------------
     relate has_function(iga, mucosal_secretory_immunity)
         source "Immunoglobulin A (IgA), one of the five primary immunoglobulins, plays a pivotal role in mucosal homeostasis in the gastrointestinal, respiratory, and genitourinary tracts, functioning as the dominant antibody of immunity in this role."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK551516/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- IgM -> first antibody of the primary response ----------------------
     relate has_function(igm, first_antibody_primary_response)
         source "IgM is the first antibody secreted by the adaptive immune system in response to a foreign antigen."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK555995/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- IgE -> mediates immediate (type I) hypersensitivity ----------------
     relate has_function(ige, mediates_type_i_hypersensitivity)
         source "As one of the five designated immunoglobulin isotypes, immunoglobulin E (IgE) plays a significant role in atopic conditions by inducing immediate hypersensitivity reactions."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK482212/"
-        trust authoritative
+        @trust(authoritative)
 }

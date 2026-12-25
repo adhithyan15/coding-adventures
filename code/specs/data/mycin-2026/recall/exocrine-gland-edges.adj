@@ -55,29 +55,29 @@ rulebook exocrine_gland_facts {
     relate characterized_by(parotid_gland, serous)
         source "The parotid gland is composed primarily of serous acini and produces watery saliva, which lubricates the oral cavity and helps with swallowing, talking, and maintaining homeostasis."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK551688/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- sublingual gland -> mucous -----------------------------------------
     relate characterized_by(sublingual_gland, mucous)
         source "The sublingual gland is composed of mostly mucous acini and thus produces the thickest and most viscous saliva."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK551688/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- submandibular gland -> mixed (predominantly serous) ----------------
     relate characterized_by(submandibular_gland, mixed_predominantly_serous)
         source "The submandibular gland has a predominance of serous cells with some mucous cells."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK551688/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- eccrine sweat gland -> thermoregulation ----------------------------
     relate characterized_by(eccrine_gland, thermoregulatory_sweat)
         source "Eccrine sweat glands serve a thermoregulatory function via evaporative heat loss."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK482278/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- apocrine sweat gland -> axillary / anogenital distribution ---------
     relate characterized_by(apocrine_gland, axillary_anogenital)
         source "Apocrine glands are distributed in the axillae, anogenital region, periumbilical region, areolae, external auditory canals, and eyelids."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK482199/"
-        trust authoritative
+        @trust(authoritative)
 }

@@ -122,5 +122,5 @@ table energy_form_token {
 
     source "Energy is found in different forms, but all energy falls into the following two categories – potential energy and kinetic energy."
     locator "https://www.ndstudies.gov/energy/level2/node/32"
-    trust authoritative
+    @trust(authoritative)
 }

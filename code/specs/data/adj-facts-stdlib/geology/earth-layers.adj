@@ -96,5 +96,5 @@ table has_state {
 
     source "Unlike the yolk of an egg, however, the Earth's core is actually made up of two distinct parts: a 2,200 km-thick liquid outer core and a 1,250 km-thick solid inner core."
     locator "https://pubs.usgs.gov/gip/dynamic/inside.html"
-    trust authoritative
+    @trust(authoritative)
 }

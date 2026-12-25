@@ -129,5 +129,5 @@ table noun_type {
     % Every row overrides it, so it reaches no answer.
     source "Nouns are everywhere in our writing."
     locator "https://www.grammarly.com/blog/parts-of-speech/nouns/"
-    trust consensus
+    @trust(secondary)
 }

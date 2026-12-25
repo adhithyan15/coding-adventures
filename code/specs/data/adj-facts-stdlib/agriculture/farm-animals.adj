@@ -107,5 +107,5 @@ table farm_animal_product {
 
     source "Deciding to bring animals onto your small farm can be exciting. It can also be overwhelming. Here are some things to think about while deciding what animals you will raise."
     locator "https://www.cfsph.iastate.edu/thelivestockproject/animals-for-beginning-small-farmers/"
-    trust authoritative
+    @trust(authoritative)
 }

@@ -78,19 +78,19 @@ formulabook mentzer_index_laws {
     formula mentzer_index(mean_corpuscular_volume, red_cell_count) = mean_corpuscular_volume / red_cell_count
         source "The calculation of the Mentzer index (mean corpuscular volume divided by red cell count) is useful. A Mentzer index below 13 suggests thalassemia, whereas an index above 13 suggests anemia due to iron deficiency."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK545151/"
-        trust authoritative
+        @trust(authoritative)
 
     % Mean corpuscular volume — the same definition solved for the MCV an index implies for a given red
     % cell count (MCV = index × RBC). Defended by the SAME clause.
     formula mean_corpuscular_volume(mentzer_index, red_cell_count) = mentzer_index * red_cell_count
         source "The calculation of the Mentzer index (mean corpuscular volume divided by red cell count) is useful. A Mentzer index below 13 suggests thalassemia, whereas an index above 13 suggests anemia due to iron deficiency."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK545151/"
-        trust authoritative
+        @trust(authoritative)
 
     % Red cell count — the same definition solved for the count (RBC = MCV ÷ index): the mean
     % corpuscular volume divided by the index. The SAME clause, read the third way.
     formula red_cell_count(mean_corpuscular_volume, mentzer_index) = mean_corpuscular_volume / mentzer_index
         source "The calculation of the Mentzer index (mean corpuscular volume divided by red cell count) is useful. A Mentzer index below 13 suggests thalassemia, whereas an index above 13 suggests anemia due to iron deficiency."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK545151/"
-        trust authoritative
+        @trust(authoritative)
 }

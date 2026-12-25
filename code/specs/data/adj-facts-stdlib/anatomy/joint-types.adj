@@ -149,5 +149,5 @@ table joint_example {
     % back proved by a sentence about elbows and ankles.
     source "Thus, synovial joints are often classified by the movement types they permit: hinge, saddle, planar, pivot, condyloid, and ball-and-socket."
     locator "https://www.ncbi.nlm.nih.gov/books/NBK507893/"
-    trust authoritative
+    @trust(authoritative)
 }

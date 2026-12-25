@@ -124,5 +124,5 @@ table cloud_altitude {
 
     source "Cirrus (Ci), cirrocumulus (Cc), and cirrostratus (Cs) are high level clouds."
     locator "https://www.noaa.gov/jetstream/clouds/ten-basic-clouds"
-    trust authoritative
+    @trust(authoritative)
 }

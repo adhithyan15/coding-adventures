@@ -80,4 +80,4 @@ rule { head: chamber_branch($Chamber, $Branch)
        when: congress_chamber($Chamber, $Body), government_branch_member($Branch, $Body)
        source "The legislative branch is made up of Congress:"
        locator "https://www.usa.gov/branches-of-government"
-       trust authoritative }
+       @trust(authoritative) }

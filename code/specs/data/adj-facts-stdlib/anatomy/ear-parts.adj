@@ -126,5 +126,5 @@ table ear_structure_region {
     % structure and no region; it stays primary for the four `cites` rows.
     source "Hearing depends on a series of complex steps that change sound waves in the air into electrical signals."
     locator "https://www.nidcd.nih.gov/health/how-do-we-hear"
-    trust authoritative
+    @trust(authoritative)
 }

@@ -83,17 +83,17 @@ formulabook stool_osmotic_gap_laws {
     formula stool_osmotic_gap(stool_sodium, stool_potassium) = 290 - 2 * (stool_sodium + stool_potassium)
         source "290 mOsm/kg - 2(Na[feces]+K[feces])"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK544337/"
-        trust authoritative
+        @trust(authoritative)
 
     % Stool sodium — the same expression solved for the stool sodium. Defended by the SAME clause.
     formula stool_sodium(stool_osmotic_gap, stool_potassium) = (290 - stool_osmotic_gap) / 2 - stool_potassium
         source "290 mOsm/kg - 2(Na[feces]+K[feces])"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK544337/"
-        trust authoritative
+        @trust(authoritative)
 
     % Stool potassium — the same expression solved for the stool potassium, the third reading of the one law.
     formula stool_potassium(stool_osmotic_gap, stool_sodium) = (290 - stool_osmotic_gap) / 2 - stool_sodium
         source "290 mOsm/kg - 2(Na[feces]+K[feces])"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK544337/"
-        trust authoritative
+        @trust(authoritative)
 }

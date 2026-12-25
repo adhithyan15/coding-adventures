@@ -65,7 +65,7 @@ table mirror_focal_length_sign {
 
     source "The focal length f of a concave mirror is positive, since it is a converging mirror"
     locator "https://phys.libretexts.org/Bookshelves/College_Physics/College_Physics_1e_(OpenStax)/25:_Geometric_Optics/25.07:_Image_Formation_by_Mirrors"
-    trust consensus
+    @trust(secondary)
 
     cites "The focal length and power of a convex mirror are negative, since it is a diverging mirror." locator "https://phys.libretexts.org/Bookshelves/College_Physics/College_Physics_1e_(OpenStax)/25:_Geometric_Optics/25.07:_Image_Formation_by_Mirrors"
 }

@@ -90,29 +90,29 @@ formulabook fractional_excretion_calcium_laws {
     formula fractional_excretion_calcium(urinary_calcium, serum_creatinine, serum_calcium, urinary_creatinine) = urinary_calcium * serum_creatinine / (serum_calcium * urinary_creatinine)
         source "FeCa = (UCa x Serum creatinine) / (Serum calcium × Urinary creatinine)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK557683/"
-        trust authoritative
+        @trust(authoritative)
 
     % Urine calcium — the same expression solved for UCa. Defended by the SAME clause.
     formula urinary_calcium(fractional_excretion_calcium, serum_creatinine, serum_calcium, urinary_creatinine) = fractional_excretion_calcium * serum_calcium * urinary_creatinine / serum_creatinine
         source "FeCa = (UCa x Serum creatinine) / (Serum calcium × Urinary creatinine)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK557683/"
-        trust authoritative
+        @trust(authoritative)
 
     % Serum creatinine — the same expression solved for PCr. Defended by the SAME clause.
     formula serum_creatinine(fractional_excretion_calcium, urinary_calcium, serum_calcium, urinary_creatinine) = fractional_excretion_calcium * serum_calcium * urinary_creatinine / urinary_calcium
         source "FeCa = (UCa x Serum creatinine) / (Serum calcium × Urinary creatinine)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK557683/"
-        trust authoritative
+        @trust(authoritative)
 
     % Serum calcium — the same expression solved for PCa. Defended by the SAME clause.
     formula serum_calcium(fractional_excretion_calcium, urinary_calcium, serum_creatinine, urinary_creatinine) = urinary_calcium * serum_creatinine / (fractional_excretion_calcium * urinary_creatinine)
         source "FeCa = (UCa x Serum creatinine) / (Serum calcium × Urinary creatinine)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK557683/"
-        trust authoritative
+        @trust(authoritative)
 
     % Urine creatinine — the same expression solved for UCr, the fifth reading of the one law.
     formula urinary_creatinine(fractional_excretion_calcium, urinary_calcium, serum_creatinine, serum_calcium) = urinary_calcium * serum_creatinine / (fractional_excretion_calcium * serum_calcium)
         source "FeCa = (UCa x Serum creatinine) / (Serum calcium × Urinary creatinine)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK557683/"
-        trust authoritative
+        @trust(authoritative)
 }

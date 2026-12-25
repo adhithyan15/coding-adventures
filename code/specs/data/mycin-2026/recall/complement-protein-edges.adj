@@ -48,23 +48,23 @@ rulebook complement_protein_facts {
     relate has_function(c3b, opsonization)
         source "C3b is best known for its opsonizing activity because when it coats the microbe, phagocytosis activity is increased."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK534215/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- C5a -> neutrophil chemotactic agent --------------------------------
     relate has_function(c5a, neutrophil_chemotactic_agent)
         source "C5a is also an anaphylatoxin, in addition to a neutrophil chemotactic agent."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK544229/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- membrane attack complex -> cell lysis ------------------------------
     relate has_function(membrane_attack_complex, causes_cell_lysis)
         source "One goal of the complement system is the formation of a membrane attack complex (MAC), which compromises the pathogen's cell wall, causing swelling that ultimately leads to cell death."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK544229/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- C3a -> anaphylatoxin -----------------------------------------------
     relate has_function(c3a, anaphylatoxin)
         source "The C3a fragment is an anaphylatoxin that mediates inflammation in two ways: it triggers histamine release from mast cells and increases vascular permeability."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK544229/"
-        trust authoritative
+        @trust(authoritative)
 }

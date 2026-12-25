@@ -61,5 +61,5 @@ table morse_code_standard {
 
     source "The Morse code, as specified in the current international standard, International Morse Code Recommendation, ITU-R M.1677-1,[2] was derived from a much-improved proposal by Friedrich Gerke in 1848"
     locator "https://en.wikipedia.org/wiki/Morse_code"
-    trust consensus
+    @trust(secondary)
 }

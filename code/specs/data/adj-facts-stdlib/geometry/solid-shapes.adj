@@ -36,5 +36,5 @@ table solid_faces {
 
     source "The ordered number of faces for the Platonic solids are 4, 6, 8, 12, 20 (OEIS A053016; in the order tetrahedron, cube, octahedron, dodecahedron, icosahedron)"
     locator "https://mathworld.wolfram.com/PlatonicSolid.html"
-    trust authoritative
+    @trust(authoritative)
 }

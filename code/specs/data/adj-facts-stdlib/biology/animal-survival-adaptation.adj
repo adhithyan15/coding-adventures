@@ -65,5 +65,5 @@ table animal_survival_adaptation {
 
     source "To navigate dark caves and hunt after dark, microbats rely on echolocation, a system that allows them to locate objects using sound waves."
     locator "https://www.nationalgeographic.com/animals/mammals/facts/bats"
-    trust consensus
+    @trust(secondary)
 }

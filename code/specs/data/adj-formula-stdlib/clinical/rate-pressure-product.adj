@@ -79,19 +79,19 @@ formulabook rate_pressure_product_laws {
     formula rate_pressure_product(heart_rate, systolic_blood_pressure) = heart_rate * systolic_blood_pressure
         source "the rate-pressure product (RPP) calculated by multiplying heart rate by systolic blood pressure"
         locator "https://pmc.ncbi.nlm.nih.gov/articles/PMC10968938/"
-        trust authoritative
+        @trust(authoritative)
 
     % Heart rate — the same definition solved for the rate a rate pressure product implies for a
     % given systolic pressure (HR = RPP ÷ SBP). Defended by the SAME clause.
     formula heart_rate(rate_pressure_product, systolic_blood_pressure) = rate_pressure_product / systolic_blood_pressure
         source "the rate-pressure product (RPP) calculated by multiplying heart rate by systolic blood pressure"
         locator "https://pmc.ncbi.nlm.nih.gov/articles/PMC10968938/"
-        trust authoritative
+        @trust(authoritative)
 
     % Systolic blood pressure — the same definition solved for the pressure (SBP = RPP ÷ HR): the
     % rate pressure product divided by the heart rate. The SAME clause, read the third way.
     formula systolic_blood_pressure(rate_pressure_product, heart_rate) = rate_pressure_product / heart_rate
         source "the rate-pressure product (RPP) calculated by multiplying heart rate by systolic blood pressure"
         locator "https://pmc.ncbi.nlm.nih.gov/articles/PMC10968938/"
-        trust authoritative
+        @trust(authoritative)
 }

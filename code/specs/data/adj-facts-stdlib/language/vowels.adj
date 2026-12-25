@@ -55,5 +55,5 @@ table vowel_letter {
 
     source "These letters are vowels in English: A, E, I, O and U (and sometimes Y)"
     locator "https://simple.wikipedia.org/wiki/Vowel"
-    trust consensus
+    @trust(secondary)
 }

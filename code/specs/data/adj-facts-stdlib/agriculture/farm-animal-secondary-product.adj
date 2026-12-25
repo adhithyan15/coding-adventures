@@ -65,7 +65,7 @@ table farm_animal_secondary_product {
 
     source "Sheep are low maintenance and versatile – depending on the breed, they can produce wool, meat, and milk"
     locator "https://www.cfsph.iastate.edu/thelivestockproject/animals-for-beginning-small-farmers/"
-    trust authoritative
+    @trust(authoritative)
 
     cites "A small flock can keep a family in eggs or meat." locator "https://www.cfsph.iastate.edu/thelivestockproject/animals-for-beginning-small-farmers/"
     cites "Like chickens, Ducks produce meat and eggs." locator "https://www.cfsph.iastate.edu/thelivestockproject/animals-for-beginning-small-farmers/"

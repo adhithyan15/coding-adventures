@@ -85,5 +85,5 @@ table capitalization_rule {
     % no rule. Every row overrides it, so it reaches no answer.
     source "Knowing which types of words to capitalize is an important part of learning English capitalization rules."
     locator "https://www.grammarly.com/blog/punctuation-capitalization/capitalization-rules/"
-    trust consensus
+    @trust(secondary)
 }

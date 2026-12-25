@@ -63,5 +63,5 @@ table spectral_class_order {
 
     source "Astronomers use these characteristics to classify main sequence stars into categories by color and temperature: O (blue), B (blue-white), A (white), F (yellow-white), G (yellow), K (orange), and M (red), from hottest and biggest to coolest and smallest."
     locator "https://science.nasa.gov/exoplanets/stars/"
-    trust authoritative
+    @trust(authoritative)
 }

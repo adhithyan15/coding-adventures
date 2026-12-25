@@ -86,7 +86,7 @@ formulabook non_hdl_cholesterol_laws {
     formula non_hdl_cholesterol(total_cholesterol, hdl_cholesterol) = total_cholesterol - hdl_cholesterol
         source "Non-HDL-C is calculated by subtracting HDL cholesterol from total cholesterol and includes all atherogenic particles, including LDL-C, VLDL-C and IDL-C, and lipoprotein(a)."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK585106/"
-        trust authoritative
+        @trust(authoritative)
 
     % Total cholesterol — the same definition solved for the total cholesterol a non-HDL value
     % implies for an HDL (TC = non-HDL-C + HDL-C). Defended by the SAME definitional sentence,
@@ -94,12 +94,12 @@ formulabook non_hdl_cholesterol_laws {
     formula total_cholesterol(non_hdl_cholesterol, hdl_cholesterol) = non_hdl_cholesterol + hdl_cholesterol
         source "Non-HDL-C is calculated by subtracting HDL cholesterol from total cholesterol and includes all atherogenic particles, including LDL-C, VLDL-C and IDL-C, and lipoprotein(a)."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK585106/"
-        trust authoritative
+        @trust(authoritative)
 
     % HDL cholesterol — the same definition solved for the HDL the other two imply
     % (HDL-C = TC − non-HDL-C). Again the SAME definitional sentence, read the third way.
     formula hdl_cholesterol(total_cholesterol, non_hdl_cholesterol) = total_cholesterol - non_hdl_cholesterol
         source "Non-HDL-C is calculated by subtracting HDL cholesterol from total cholesterol and includes all atherogenic particles, including LDL-C, VLDL-C and IDL-C, and lipoprotein(a)."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK585106/"
-        trust authoritative
+        @trust(authoritative)
 }

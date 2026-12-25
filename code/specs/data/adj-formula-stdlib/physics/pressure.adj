@@ -76,14 +76,14 @@ formulabook pressure_laws {
     formula pressure(force, area) = force / area
         source "Pressure is defined as force per unit area."
         locator "https://hyperphysics.gsu.edu/hbase/press.html"
-        trust authoritative
+        @trust(authoritative)
 
     % Force — the same definition solved for the force a pressure exerts over an
     % area (F = P·A). Defended by the SAME definitional sentence, read the other way.
     formula force(pressure, area) = pressure * area
         source "Pressure is defined as force per unit area."
         locator "https://hyperphysics.gsu.edu/hbase/press.html"
-        trust authoritative
+        @trust(authoritative)
 
     % F = P·A again, SOLVED FOR AREA instead of computed forward — the same cited
     % HyperPhysics definition, only which quantity is bound and which is unknown
@@ -91,5 +91,5 @@ formulabook pressure_laws {
     symbolic area_from_pressure(force, pressure) { force == pressure * area_from_pressure } for area_from_pressure
         source "Pressure is defined as force per unit area."
         locator "https://hyperphysics.gsu.edu/hbase/press.html"
-        trust authoritative
+        @trust(authoritative)
 }

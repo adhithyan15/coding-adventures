@@ -92,21 +92,21 @@ formulabook ldl_cholesterol_friedewald_laws {
     formula ldl_cholesterol(total_cholesterol, hdl_cholesterol, triglycerides) = total_cholesterol - hdl_cholesterol - triglycerides / 5
         source "LDL-cholesterol = total cholesterol – HDL-C – triglycerides (VLDL)/5"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK500010/"
-        trust authoritative
+        @trust(authoritative)
 
     % Total cholesterol — the same equation solved for the total (TC = LDL + HDL + TG/5).
     % Defended by the SAME equation, read the other way.
     formula total_cholesterol(ldl_cholesterol, hdl_cholesterol, triglycerides) = ldl_cholesterol + hdl_cholesterol + triglycerides / 5
         source "LDL-cholesterol = total cholesterol – HDL-C – triglycerides (VLDL)/5"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK500010/"
-        trust authoritative
+        @trust(authoritative)
 
     % HDL cholesterol — the same equation solved for the HDL (HDL = TC − LDL − TG/5).
     % Again the SAME equation, read the third way.
     formula hdl_cholesterol(total_cholesterol, ldl_cholesterol, triglycerides) = total_cholesterol - ldl_cholesterol - triglycerides / 5
         source "LDL-cholesterol = total cholesterol – HDL-C – triglycerides (VLDL)/5"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK500010/"
-        trust authoritative
+        @trust(authoritative)
 
     % Triglycerides — the same equation solved for the triglycerides (TG = 5·(TC − HDL − LDL)).
     % The /5 becomes a ×5 when the equation is inverted for the triglycerides; the SAME equation,
@@ -114,5 +114,5 @@ formulabook ldl_cholesterol_friedewald_laws {
     formula triglycerides(total_cholesterol, hdl_cholesterol, ldl_cholesterol) = (total_cholesterol - hdl_cholesterol - ldl_cholesterol) * 5
         source "LDL-cholesterol = total cholesterol – HDL-C – triglycerides (VLDL)/5"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK500010/"
-        trust authoritative
+        @trust(authoritative)
 }

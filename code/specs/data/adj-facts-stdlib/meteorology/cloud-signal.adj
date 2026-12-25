@@ -96,5 +96,5 @@ table cloud_signal {
     % sentence names no cloud and no weather signal.
     source "Clouds are classified according to their height above and appearance (texture) from the ground."
     locator "https://www.weather.gov/lmk/cloud_classification"
-    trust authoritative
+    @trust(authoritative)
 }

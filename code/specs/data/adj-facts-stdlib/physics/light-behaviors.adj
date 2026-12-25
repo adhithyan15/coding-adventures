@@ -140,5 +140,5 @@ table light_behavior {
     % and no effect. Every row overrides it, so it reaches no answer.
     source "Light waves across the electromagnetic spectrum behave in similar ways."
     locator "https://science.nasa.gov/ems/03_behaviors/"
-    trust authoritative
+    @trust(authoritative)
 }

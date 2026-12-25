@@ -103,5 +103,5 @@ table metamorphism_cause {
 
     source "Metamorphic rocks started out as some other type of rock, but have been substantially changed from their original igneous, sedimentary, or earlier metamorphic form."
     locator "https://www.usgs.gov/faqs/what-are-metamorphic-rocks"
-    trust authoritative
+    @trust(authoritative)
 }

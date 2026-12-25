@@ -61,7 +61,7 @@ table food_group_alternative_form {
 
     source "The Fruit Group includes all fruits and 100% fruit juice."
     locator "https://www.myplate.gov/eat-healthy/fruits"
-    trust authoritative
+    @trust(authoritative)
 
     cites "Any vegetable or 100% vegetable juice counts as part of the Vegetable Group." locator "https://www.myplate.gov/eat-healthy/vegetables"
     cites "The Dairy Group includes milk, yogurt, cheese, lactose-free milk and fortified soy milk and yogurt." locator "https://www.myplate.gov/eat-healthy/dairy"

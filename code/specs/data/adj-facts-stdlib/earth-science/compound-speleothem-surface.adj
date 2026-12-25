@@ -94,4 +94,4 @@ rule { head: compound_speleothem_surface($Compound, $Surface)
        when: speleothem_component($Compound, $Component), speleothem_growth_surface($Component, $Surface)
        source "Columns are not stalactites nor are they stalagmites; they are both, together."
        locator "https://www.nps.gov/subjects/caves/speleothems.htm"
-       trust authoritative }
+       @trust(authoritative) }

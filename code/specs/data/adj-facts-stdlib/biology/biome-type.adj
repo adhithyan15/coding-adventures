@@ -60,5 +60,5 @@ table biome_type {
 
     source "Deserts are dry areas where rainfall is less than 50 centimeters (20 inches) per year."
     locator "https://education.nationalgeographic.org/resource/five-major-types-biomes/"
-    trust consensus
+    @trust(secondary)
 }

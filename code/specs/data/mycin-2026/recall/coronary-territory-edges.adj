@@ -54,41 +54,41 @@ rulebook coronary_facts {
     relate coronary_artery_territory(lad, anterior_wall)
         source "The LAD, also known as the anterior interventricular branch of the LCA, serves as the principal arterial supply to the anterior left ventricular wall and the majority of the interventricular septum."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK482375/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- left anterior descending -> interventricular septum ------------------
     relate coronary_artery_territory(lad, interventricular_septum)
         source "The LAD, also known as the anterior interventricular branch of the LCA, serves as the principal arterial supply to the anterior left ventricular wall and the majority of the interventricular septum."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK482375/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- right coronary artery -> inferior wall -------------------------------
     relate coronary_artery_territory(right_coronary_artery, inferior_wall)
         source "In right-dominant circulation (75%-80%), the RCA supplies the right atrium, right ventricle, and the inferior wall of the left ventricle via the posterior descending artery (PDA), as well as the sinoatrial (SA) and atrioventricular (AV) nodes."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK470572/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- left circumflex -> lateral wall --------------------------------------
     relate coronary_artery_territory(left_circumflex_artery, lateral_wall)
         source "Branches of the LAD and LCx supply the left ventricular lateral wall."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK537228/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- right coronary artery -> sinoatrial node -----------------------------
     relate coronary_artery_territory(right_coronary_artery, sinoatrial_node)
         source "The sinoatrial nodal artery is a branch of the RCA that supplies the SA node."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK534790/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- right coronary artery -> atrioventricular node -----------------------
     relate coronary_artery_territory(right_coronary_artery, atrioventricular_node)
         source "In a right-dominant heart, the atrioventricular node is supplied by the right coronary artery."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK557664/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- posterior descending artery -> posterior septum ----------------------
     relate coronary_artery_territory(posterior_descending_artery, posterior_septum)
         source "The posterior descending artery supplies the posterior third of the interventricular septum, including the posterior and inferior walls of the left ventricle."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK537207/"
-        trust authoritative
+        @trust(authoritative)
 }

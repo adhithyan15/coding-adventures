@@ -60,7 +60,7 @@ formulabook percentages {
     formula percent(part, whole) = quotient(part, whole) * 100
         source "A ratio or fraction is converted to a percentage by multiplying by 100 and appending a \"percentage sign\" %."
         locator "https://mathworld.wolfram.com/Percent.html"
-        trust authoritative
+        @trust(authoritative)
 
     % A percentage change — the change from the old amount to the new one, as a
     % share of the old amount, expressed per hundred. Composes `difference` and
@@ -68,5 +68,5 @@ formulabook percentages {
     formula percent_change(old_amount, new_amount) = quotient(difference(new_amount, old_amount), old_amount) * 100
         source "Computing the Percent Change: %CHG = (EST final year - EST initial year) / EST initial year * 100."
         locator "https://www2.census.gov/programs-surveys/acs/tech_docs/accuracy/percchg.pdf"
-        trust authoritative
+        @trust(authoritative)
 }

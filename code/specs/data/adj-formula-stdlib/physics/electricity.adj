@@ -81,7 +81,7 @@ formulabook electricity_laws {
     formula voltage(current, resistance) = current * resistance
         source "For many conductors of electricity, the electric current which will flow through them is directly proportional to the voltage applied to them."
         locator "https://hyperphysics.gsu.edu/hbase/electric/ohmlaw.html"
-        trust authoritative
+        @trust(authoritative)
 
     % Electric power — the rate at which a circuit converts electrical energy,
     % equal to the voltage times the current (P = V·I). HyperPhysics gives the
@@ -89,7 +89,7 @@ formulabook electricity_laws {
     formula power(voltage, current) = voltage * current
         source "The electric power in watts associated with a complete electric circuit or a circuit component represents the rate at which energy is converted from the electrical energy of the moving charges to some other form"
         locator "https://hyperphysics.gsu.edu/hbase/electric/elepow.html"
-        trust authoritative
+        @trust(authoritative)
 
     % Ohm's law again, SOLVED FOR RESISTANCE instead of computed forward for
     % voltage — the same cited proportionality, the same equation, only which
@@ -100,12 +100,12 @@ formulabook electricity_laws {
     symbolic resistance_from_ohms_law(voltage, current) { voltage == current * resistance } for resistance
         source "For many conductors of electricity, the electric current which will flow through them is directly proportional to the voltage applied to them."
         locator "https://hyperphysics.gsu.edu/hbase/electric/ohmlaw.html"
-        trust authoritative
+        @trust(authoritative)
 
     % Ohm's law again, SOLVED FOR CURRENT — the same cited proportionality,
     % closing the one direction `voltage`/`resistance_from_ohms_law` leave open.
     symbolic current_from_voltage(voltage, resistance) { voltage == current_from_voltage * resistance } for current_from_voltage
         source "For many conductors of electricity, the electric current which will flow through them is directly proportional to the voltage applied to them."
         locator "https://hyperphysics.gsu.edu/hbase/electric/ohmlaw.html"
-        trust authoritative
+        @trust(authoritative)
 }

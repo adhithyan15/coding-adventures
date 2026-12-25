@@ -80,17 +80,17 @@ formulabook static_compliance_laws {
     formula static_compliance(tidal_volume, plateau_pressure, peep) = tidal_volume / (plateau_pressure - peep)
         source "Cstat = V/(Pplat – PEEP)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK538324/"
-        trust authoritative
+        @trust(authoritative)
 
     % Tidal volume — the same equation solved for the volume. Defended by the SAME equation.
     formula tidal_volume(static_compliance, plateau_pressure, peep) = static_compliance * (plateau_pressure - peep)
         source "Cstat = V/(Pplat – PEEP)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK538324/"
-        trust authoritative
+        @trust(authoritative)
 
     % Plateau pressure — the same equation solved for the plateau pressure, the third reading of the one law.
     formula plateau_pressure(static_compliance, tidal_volume, peep) = tidal_volume / static_compliance + peep
         source "Cstat = V/(Pplat – PEEP)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK538324/"
-        trust authoritative
+        @trust(authoritative)
 }

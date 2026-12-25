@@ -53,5 +53,5 @@ table season_start_month {
 
     source "Meteorological spring in the Northern Hemisphere includes March, April, and May; meteorological summer includes June, July, and August; meteorological fall includes September, October, and November; and meteorological winter includes December, January, and February."
     locator "https://www.ncei.noaa.gov/news/meteorological-versus-astronomical-seasons"
-    trust authoritative
+    @trust(authoritative)
 }

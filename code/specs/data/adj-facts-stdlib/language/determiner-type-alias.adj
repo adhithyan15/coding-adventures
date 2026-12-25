@@ -65,5 +65,5 @@ table determiner_type_alias {
 
     source "Demonstrative determiners, also known as demonstrative adjectives, communicate the placement of a noun in space or time."
     locator "https://www.grammarly.com/blog/grammar/determiners/"
-    trust consensus
+    @trust(secondary)
 }

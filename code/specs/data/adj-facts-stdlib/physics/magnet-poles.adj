@@ -82,5 +82,5 @@ table magnet_pole_interaction {
 
     source "Elementary School Experiments (Grades 3-5) have observed how like poles (North to North) repel and opposite poles (North to South) attract."
     locator "https://assets.science.nasa.gov/content/dam/science/hpd/heat/sten-guides/sten-guides-pdfs/NASAMagnetism-Introduction_FINAL.pdf"
-    trust authoritative
+    @trust(authoritative)
 }

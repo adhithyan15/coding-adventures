@@ -89,7 +89,7 @@ formulabook cerebral_perfusion_pressure_laws {
     formula cerebral_perfusion_pressure(mean_arterial_pressure, intracranial_pressure) = mean_arterial_pressure - intracranial_pressure
         source "CPP is the net pressure gradient that drives oxygen delivery to cerebral tissue. It is the difference between the mean arterial pressure (MAP) and the intracranial pressure (ICP)."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK537271/"
-        trust authoritative
+        @trust(authoritative)
 
     % Mean arterial pressure — the same definition solved for the mean arterial pressure a
     % cerebral perfusion pressure implies for an intracranial pressure (MAP = CPP + ICP).
@@ -97,7 +97,7 @@ formulabook cerebral_perfusion_pressure_laws {
     formula mean_arterial_pressure(cerebral_perfusion_pressure, intracranial_pressure) = cerebral_perfusion_pressure + intracranial_pressure
         source "CPP is the net pressure gradient that drives oxygen delivery to cerebral tissue. It is the difference between the mean arterial pressure (MAP) and the intracranial pressure (ICP)."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK537271/"
-        trust authoritative
+        @trust(authoritative)
 
     % Intracranial pressure — the same definition solved for the intracranial pressure the
     % other two imply (ICP = MAP − CPP). Again the SAME definitional sentence, read the third
@@ -105,5 +105,5 @@ formulabook cerebral_perfusion_pressure_laws {
     formula intracranial_pressure(mean_arterial_pressure, cerebral_perfusion_pressure) = mean_arterial_pressure - cerebral_perfusion_pressure
         source "CPP is the net pressure gradient that drives oxygen delivery to cerebral tissue. It is the difference between the mean arterial pressure (MAP) and the intracranial pressure (ICP)."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK537271/"
-        trust authoritative
+        @trust(authoritative)
 }

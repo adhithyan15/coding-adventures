@@ -56,35 +56,35 @@ rulebook psych_facts {
     relate drug_adverse_effect(lithium, nephrogenic_diabetes_insipidus)
         source "Chronic therapy with lithium can precipitate nephrogenic diabetes insipidus, which might elicit a cascade of symptoms and signs of lithium toxicity."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK499992/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- clozapine -> agranulocytosis ------------------------------------------
     relate drug_adverse_effect(clozapine, agranulocytosis)
         source "One of the most significant concerns for clozapine is the adverse effect of agranulocytosis, which requires cessation of therapy and hematology consultation."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK535399/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- valproate (valproic acid) -> hepatotoxicity ---------------------------
     relate drug_adverse_effect(valproate, hepatotoxicity)
         source "Acute valproate toxicity can result in dose-related and reversible hepatotoxicity."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK560898/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- MAOIs -> hypertensive crisis (tyramine reaction) ----------------------
     relate drug_adverse_effect(maoi, hypertensive_crisis)
         source "MAOIs can trigger a hypertensive crisis if patients consume foods or beverages high in tyramine or are exposed to specific pharmacologic agents."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK539848/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- tricyclic antidepressants -> QRS prolongation (overdose cardiotoxicity) -
     relate drug_adverse_effect(tricyclic_antidepressants, qrs_prolongation)
         source "The characteristic QRS prolongation seen in TCA overdose occurs secondary to prolongation of phase \"0\" of the myocardial action potential."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK430931/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- dopamine-receptor antagonists (antipsychotics) -> neuroleptic malignant syndrome -
     relate drug_adverse_effect(dopamine_receptor_antagonists, neuroleptic_malignant_syndrome)
         source "Neuroleptic malignant syndrome (NMS) is a life-threatening syndrome associated with the use of dopamine-receptor antagonist medications or with rapid withdrawal of dopaminergic medications."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK482282/"
-        trust authoritative
+        @trust(authoritative)
 }

@@ -64,5 +64,5 @@ table pond_zone {
 
     source "The littoral zone, also called litoral or nearshore, is the part of an ocean, sea, lake, or river, that is close to the shore."
     locator "https://en.wikipedia.org/wiki/Littoral_zone"
-    trust consensus
+    @trust(secondary)
 }

@@ -53,59 +53,59 @@ rulebook biochem_facts {
     relate derived_from(serotonin, tryptophan)
         source "Serotonin forms from the hydroxylation (i.e., the addition of -OH group) and decarboxylation of the tryptophan amino acid."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK560856/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- dopamine -> tyrosine -------------------------------------------------
     relate derived_from(dopamine, tyrosine)
         source "These chemical messengers include dopamine, norepinephrine (noradrenaline), and epinephrine (adrenaline), which are derived from the amino acid tyrosine."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK507716/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- norepinephrine -> tyrosine (same catecholamine span) -----------------
     relate derived_from(norepinephrine, tyrosine)
         source "These chemical messengers include dopamine, norepinephrine (noradrenaline), and epinephrine (adrenaline), which are derived from the amino acid tyrosine."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK507716/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- epinephrine -> tyrosine (same catecholamine span) --------------------
     relate derived_from(epinephrine, tyrosine)
         source "These chemical messengers include dopamine, norepinephrine (noradrenaline), and epinephrine (adrenaline), which are derived from the amino acid tyrosine."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK507716/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- melanin -> tyrosine --------------------------------------------------
     relate derived_from(melanin, tyrosine)
         source "Tyrosine is the key precursor for the synthesis of melanin, the pigment responsible for coloration in the skin, hair, and eyes."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK459156/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- histamine -> histidine -----------------------------------------------
     relate derived_from(histamine, histidine)
         source "Histamine is a biogenic amine synthesized from the amino acid L-histidine exclusively by the enzyme L-histidine decarboxylase (HDC), which requires pyridoxal-5′-phosphate as an essential cofactor."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK557790/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- GABA -> glutamate ----------------------------------------------------
     relate derived_from(gaba, glutamate)
         source "GABA is synthesized from glutamate in the presynaptic neuron by the enzyme glutamate decarboxylase (GAD), which requires pyridoxal phosphate (vitamin B6) as a co-factor."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK551683/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- nitric oxide -> arginine ---------------------------------------------
     relate derived_from(nitric_oxide, arginine)
         source "Nitric oxide (NO) is produced by converting L-arginine into NO via NO synthases (NOS) in various parts of the body."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK554485/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- creatine -> arginine -------------------------------------------------
     relate derived_from(creatine, arginine)
         source "Creatine (N-[aminoiminomethyl]-N-methyl glycine) is an amino acid–like compound that is produced endogenously in the liver, kidney, pancreas, and possibly the brain from the biosynthesis of the essential amino acids methionine, glycine, and arginine, or obtained from dietary sources."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK209321/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- heme -> glycine ------------------------------------------------------
     relate derived_from(heme, glycine)
         source "At the cellular level, heme biosynthesis consists of an 8-step enzymatic pathway distributed between the mitochondria and cytosol, beginning with glycine and succinyl coenzyme A (succinyl-CoA) and culminating in the insertion of ferrous iron into protoporphyrin IX."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK537329/"
-        trust authoritative
+        @trust(authoritative)
 }

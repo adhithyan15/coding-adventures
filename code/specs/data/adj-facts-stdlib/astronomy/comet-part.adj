@@ -94,5 +94,5 @@ table comet_part {
 
     source "This diagram is not to scale, but it shows the anatomy of a comet."
     locator "https://spaceplace.nasa.gov/comets/en/"
-    trust authoritative
+    @trust(authoritative)
 }

@@ -62,5 +62,5 @@ table wave_family_mechanism {
 
     source "Light waves, also called electromagnetic waves, involve oscillations of electric and magnetic fields rather than oscillations of matter."
     locator "https://science.nasa.gov/asset/webb/electromagnetic-wave-light-wave-vs-mechanical-wave/"
-    trust authoritative
+    @trust(authoritative)
 }

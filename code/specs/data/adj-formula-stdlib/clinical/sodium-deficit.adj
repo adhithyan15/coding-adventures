@@ -82,24 +82,24 @@ formulabook sodium_deficit_laws {
     formula sodium_deficit(total_body_water, desired_sodium, current_sodium) = total_body_water * (desired_sodium - current_sodium)
         source "Sodium Deficit (mEq/L) = Total Body Water × (Desired Sodium Level − Current Sodium Level)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK470386/"
-        trust authoritative
+        @trust(authoritative)
 
     % Total body water — the same equation solved for the total body water. Defended by the SAME sentence.
     formula total_body_water(sodium_deficit, desired_sodium, current_sodium) = sodium_deficit / (desired_sodium - current_sodium)
         source "Sodium Deficit (mEq/L) = Total Body Water × (Desired Sodium Level − Current Sodium Level)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK470386/"
-        trust authoritative
+        @trust(authoritative)
 
     % Desired sodium — the same equation solved for the desired sodium. The SAME sentence.
     formula desired_sodium(sodium_deficit, total_body_water, current_sodium) = sodium_deficit / total_body_water + current_sodium
         source "Sodium Deficit (mEq/L) = Total Body Water × (Desired Sodium Level − Current Sodium Level)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK470386/"
-        trust authoritative
+        @trust(authoritative)
 
     % Current sodium — the same equation solved for the current sodium. The SAME sentence, the fourth
     % reading of the one deficit.
     formula current_sodium(sodium_deficit, total_body_water, desired_sodium) = desired_sodium - sodium_deficit / total_body_water
         source "Sodium Deficit (mEq/L) = Total Body Water × (Desired Sodium Level − Current Sodium Level)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK470386/"
-        trust authoritative
+        @trust(authoritative)
 }

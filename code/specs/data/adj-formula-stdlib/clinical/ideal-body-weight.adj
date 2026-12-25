@@ -75,17 +75,17 @@ formulabook ideal_body_weight_laws {
     formula ideal_body_weight_male(height) = 50 + 2.3 * (height - 60)
         source "45.5 + (height in inches >60 × 2.3) for females and 50 + (height in inches >60 × 2.3) for males"
         locator "https://pmc.ncbi.nlm.nih.gov/articles/PMC6354309/"
-        trust authoritative
+        @trust(authoritative)
 
     % Female ideal body weight — 45.5 kg plus 2.3 kg per inch of height over 60. Same clause, female base.
     formula ideal_body_weight_female(height) = 45.5 + 2.3 * (height - 60)
         source "45.5 + (height in inches >60 × 2.3) for females and 50 + (height in inches >60 × 2.3) for males"
         locator "https://pmc.ncbi.nlm.nih.gov/articles/PMC6354309/"
-        trust authoritative
+        @trust(authoritative)
 
     % Height — the male equation solved for the height. The SAME clause, read backwards.
     formula height(ideal_body_weight_male) = (ideal_body_weight_male - 50) / 2.3 + 60
         source "45.5 + (height in inches >60 × 2.3) for females and 50 + (height in inches >60 × 2.3) for males"
         locator "https://pmc.ncbi.nlm.nih.gov/articles/PMC6354309/"
-        trust authoritative
+        @trust(authoritative)
 }

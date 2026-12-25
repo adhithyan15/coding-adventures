@@ -8,7 +8,7 @@ table parent_of {
     row (p_lalito, p_sorapi) { source "Lalito is the mother of Sorapi." locator "doc:2d0294b138b60a59f62928e10f7dfe7b25510bab42563904b11774082d7b86de#bytes=128-159" }
     source "extracted facts"
     locator "doc:2d0294b138b60a59f62928e10f7dfe7b25510bab42563904b11774082d7b86de"
-    trust inferred
+    @trust(inferred)
 }
 table person {
     columns name
@@ -22,23 +22,23 @@ table person {
     row (p_sorapi) { source "Sorapi" locator "doc:2d0294b138b60a59f62928e10f7dfe7b25510bab42563904b11774082d7b86de" }
     source "names"
     locator "doc:2d0294b138b60a59f62928e10f7dfe7b25510bab42563904b11774082d7b86de"
-    trust inferred
+    @trust(inferred)
 }
 rule { head: grandparent($X, $Z)
        when: parent_of($Y, $X), parent_of($Z, $Y)
-       source "grandparent = parent of a parent" locator "rulebook.adj" trust consensus }
+       source "grandparent = parent of a parent" locator "rulebook.adj" @trust(secondary) }
 rule { head: great_grandparent($X, $Z)
        when: parent_of($Y, $X), parent_of($W, $Y), parent_of($Z, $W)
-       source "great-grandparent = parent of a grandparent" locator "rulebook.adj" trust consensus }
+       source "great-grandparent = parent of a grandparent" locator "rulebook.adj" @trust(secondary) }
 rule { head: same($A, $A)
        when: person($A)
-       source "identity" locator "rulebook.adj" trust consensus }
+       source "identity" locator "rulebook.adj" @trust(secondary) }
 rule { head: sibling($X, $Y)
        when: parent_of($P, $X), parent_of($P, $Y), not same($X, $Y)
-       source "siblings share a parent (and are different people)" locator "rulebook.adj" trust consensus }
+       source "siblings share a parent (and are different people)" locator "rulebook.adj" @trust(secondary) }
 rule { head: aunt_or_uncle($A, $Y)
        when: sibling($A, $P), parent_of($P, $Y)
-       source "an aunt/uncle is a sibling of a parent" locator "rulebook.adj" trust consensus }
+       source "an aunt/uncle is a sibling of a parent" locator "rulebook.adj" @trust(secondary) }
 ? great_grandparent(p_mapodi, $A)
 ? grandparent(p_mapodi, $A)
 ? parent_of($A, p_mapodi)

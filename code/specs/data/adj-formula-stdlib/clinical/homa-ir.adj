@@ -77,17 +77,17 @@ formulabook homa_ir_laws {
     formula homa_ir(fasting_insulin, fasting_glucose) = fasting_insulin * fasting_glucose / 22.5
         source "HOMA-IR = fasting insulin (μU/ml) × fasting glucose (mmol/l) / 22.5"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK278954/"
-        trust authoritative
+        @trust(authoritative)
 
     % Fasting insulin — the same equation solved for the insulin. Defended by the SAME equation.
     formula fasting_insulin(homa_ir, fasting_glucose) = homa_ir * 22.5 / fasting_glucose
         source "HOMA-IR = fasting insulin (μU/ml) × fasting glucose (mmol/l) / 22.5"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK278954/"
-        trust authoritative
+        @trust(authoritative)
 
     % Fasting glucose — the same equation solved for the glucose, the third reading of the one index.
     formula fasting_glucose(homa_ir, fasting_insulin) = homa_ir * 22.5 / fasting_insulin
         source "HOMA-IR = fasting insulin (μU/ml) × fasting glucose (mmol/l) / 22.5"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK278954/"
-        trust authoritative
+        @trust(authoritative)
 }

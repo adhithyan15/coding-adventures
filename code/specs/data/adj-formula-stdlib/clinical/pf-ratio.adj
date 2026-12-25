@@ -78,19 +78,19 @@ formulabook pf_ratio_laws {
     formula pf_ratio(arterial_oxygen_partial_pressure, fraction_of_inspired_oxygen) = arterial_oxygen_partial_pressure / fraction_of_inspired_oxygen
         source "using the PaO2/FiO2 (P/F) ratio, where PaO2 represents the partial pressure of oxygen"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK560867/"
-        trust authoritative
+        @trust(authoritative)
 
     % Arterial oxygen partial pressure — the same definition solved for the PaO2 a ratio implies at a
     % given FiO2 (PaO2 = P/F × FiO2). Defended by the SAME clause.
     formula arterial_oxygen_partial_pressure(pf_ratio, fraction_of_inspired_oxygen) = pf_ratio * fraction_of_inspired_oxygen
         source "using the PaO2/FiO2 (P/F) ratio, where PaO2 represents the partial pressure of oxygen"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK560867/"
-        trust authoritative
+        @trust(authoritative)
 
     % Fraction of inspired oxygen — the same definition solved for the FiO2 (FiO2 = PaO2 ÷ P/F): the
     % PaO2 divided by the ratio. The SAME clause, read the third way.
     formula fraction_of_inspired_oxygen(arterial_oxygen_partial_pressure, pf_ratio) = arterial_oxygen_partial_pressure / pf_ratio
         source "using the PaO2/FiO2 (P/F) ratio, where PaO2 represents the partial pressure of oxygen"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK560867/"
-        trust authoritative
+        @trust(authoritative)
 }

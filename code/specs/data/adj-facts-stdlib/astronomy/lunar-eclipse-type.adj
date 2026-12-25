@@ -97,5 +97,5 @@ table lunar_eclipse_type {
     % Every row overrides it, so it reaches no answer.
     source "Lunar eclipses occur at the full Moon phase."
     locator "https://science.nasa.gov/moon/eclipses/"
-    trust authoritative
+    @trust(authoritative)
 }

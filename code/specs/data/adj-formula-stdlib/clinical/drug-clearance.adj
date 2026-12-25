@@ -78,19 +78,19 @@ formulabook drug_clearance_laws {
     formula clearance(rate_of_drug_removal, plasma_concentration) = rate_of_drug_removal / plasma_concentration
         source "Clearance is equal to the rate at which a drug is removed from plasma(mg/min) divided by the concentration of that drug in the plasma (mg/mL)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK557758/"
-        trust authoritative
+        @trust(authoritative)
 
     % Rate of drug removal — the same definition solved for the elimination rate a clearance implies
     % for a given concentration (rate = CL × Cp). Defended by the SAME clause.
     formula rate_of_drug_removal(clearance, plasma_concentration) = clearance * plasma_concentration
         source "Clearance is equal to the rate at which a drug is removed from plasma(mg/min) divided by the concentration of that drug in the plasma (mg/mL)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK557758/"
-        trust authoritative
+        @trust(authoritative)
 
     % Plasma concentration — the same definition solved for the concentration (Cp = rate ÷ CL): the
     % rate of drug removal divided by the clearance. The SAME clause, read the third way.
     formula plasma_concentration(rate_of_drug_removal, clearance) = rate_of_drug_removal / clearance
         source "Clearance is equal to the rate at which a drug is removed from plasma(mg/min) divided by the concentration of that drug in the plasma (mg/mL)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK557758/"
-        trust authoritative
+        @trust(authoritative)
 }

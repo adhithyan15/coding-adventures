@@ -100,7 +100,7 @@ formulabook total_lung_capacity_volumes_laws {
     formula total_lung_capacity(residual_volume, expiratory_reserve_volume, inspiratory_reserve_volume, tidal_volume) = residual_volume + expiratory_reserve_volume + inspiratory_reserve_volume + tidal_volume
         source "TLC = RV + ERV + IRV + TV"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK541029/"
-        trust authoritative
+        @trust(authoritative)
 
     % Residual volume — the same definition solved for the residual gas a total leaves once the
     % expiratory reserve, inspiratory reserve, and tidal volumes are removed
@@ -108,24 +108,24 @@ formulabook total_lung_capacity_volumes_laws {
     formula residual_volume(total_lung_capacity, expiratory_reserve_volume, inspiratory_reserve_volume, tidal_volume) = total_lung_capacity - expiratory_reserve_volume - inspiratory_reserve_volume - tidal_volume
         source "TLC = RV + ERV + IRV + TV"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK541029/"
-        trust authoritative
+        @trust(authoritative)
 
     % Expiratory reserve volume — solved for ERV (ERV = TLC − RV − IRV − TV). Same defining span.
     formula expiratory_reserve_volume(total_lung_capacity, residual_volume, inspiratory_reserve_volume, tidal_volume) = total_lung_capacity - residual_volume - inspiratory_reserve_volume - tidal_volume
         source "TLC = RV + ERV + IRV + TV"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK541029/"
-        trust authoritative
+        @trust(authoritative)
 
     % Inspiratory reserve volume — solved for IRV (IRV = TLC − RV − ERV − TV). Same defining span.
     formula inspiratory_reserve_volume(total_lung_capacity, residual_volume, expiratory_reserve_volume, tidal_volume) = total_lung_capacity - residual_volume - expiratory_reserve_volume - tidal_volume
         source "TLC = RV + ERV + IRV + TV"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK541029/"
-        trust authoritative
+        @trust(authoritative)
 
     % Tidal volume — solved for TV (TV = TLC − RV − ERV − IRV). The fifth reading of the one
     % definition.
     formula tidal_volume(total_lung_capacity, residual_volume, expiratory_reserve_volume, inspiratory_reserve_volume) = total_lung_capacity - residual_volume - expiratory_reserve_volume - inspiratory_reserve_volume
         source "TLC = RV + ERV + IRV + TV"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK541029/"
-        trust authoritative
+        @trust(authoritative)
 }

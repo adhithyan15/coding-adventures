@@ -61,41 +61,41 @@ rulebook nephron_facts {
     relate nephron_segment_transporter(thick_ascending_limb, nkcc2)
         source "Loop diuretics induce its effect by competing with chloride to bind to the Na-K-2Cl (NKCC2) cotransporter at the apical membrane of the thick ascending limb of the loop of Henle and blocking the cotransporter, which inhibits the reabsorption of sodium and chloride."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK546656/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- distal convoluted tubule -> Na-Cl cotransporter (NCC) ----------------
     relate nephron_segment_transporter(distal_convoluted_tubule, ncc)
         source "Hydrochlorothiazide selectively inhibits the Na+/Cl− cotransporter (NCC), the primary pathway for sodium reabsorption on the apical membrane of epithelial cells in the DCT, thereby reducing sodium and chloride reabsorption."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK430766/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- collecting-duct principal cell -> epithelial sodium channel (ENaC) ---
     relate nephron_segment_transporter(principal_cell, enac)
         source "Principal cells contain sodium (epithelial sodium channels or ENaCs) and potassium channels on their apical surfaces."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK549766/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- proximal convoluted tubule -> sodium-glucose cotransporter 2 (SGLT2) --
     relate nephron_segment_transporter(proximal_convoluted_tubule, sglt2)
         source "SGLT2 inhibitors, including canagliflozin, dapagliflozin, empagliflozin, ertugliflozin, and bexagliflozin, target SGLT2 proteins in the proximal convoluted tubules of the kidneys."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK576405/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- proximal convoluted tubule -> carbonic anhydrase ---------------------
     relate nephron_segment_transporter(proximal_convoluted_tubule, carbonic_anhydrase)
         source "Carbonic anhydrase in the lumen of the proximal tubule of the kidney converts carbonic acid to water and carbon dioxide."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK557736/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- collecting duct -> aquaporin-2 water channel -------------------------
     relate nephron_segment_transporter(collecting_duct, aquaporin_2)
         source "These V2 receptors are found in the basolateral membrane of principal cells in the late distal tubule and the whole length of the collecting duct (CD); a G protein couples them to cyclic adenosine monophosphate generation, which ultimately leads to the insertion of aquaporin-porin (AQP2) water channels into the apical membrane of this otherwise water-impermeable segment."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK470458/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- descending limb of loop of Henle -> water (osmotic reabsorption) -----
     relate nephron_segment_transporter(descending_limb, water)
         source "The descending limb functions to reabsorb water via osmosis."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK538339/"
-        trust authoritative
+        @trust(authoritative)
 }

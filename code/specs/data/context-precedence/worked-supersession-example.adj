@@ -29,7 +29,7 @@ functional recommendation(topic, choice)
 relate supersedes(idsa_2024, idsa_2004)
   source "The 2024 guideline edition states that it replaces and supersedes the 2004 edition for this recommendation."
   locator "guideline front-matter — supersession statement"
-  trust authoritative
+  @trust(authoritative)
 
 % Legacy (2004) recommendation — asserted at the highest tier, yet superseded.
 rule {

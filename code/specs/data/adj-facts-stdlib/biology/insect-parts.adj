@@ -101,5 +101,5 @@ table insect_region_bears {
 
     source "The head has three main parts: the eyes, the antennae, and the mouthparts."
     locator "https://ask.ifas.ufl.edu/publication/IN758"
-    trust authoritative
+    @trust(authoritative)
 }

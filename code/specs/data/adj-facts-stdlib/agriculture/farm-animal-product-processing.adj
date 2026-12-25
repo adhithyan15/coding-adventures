@@ -62,5 +62,5 @@ table farm_animal_product_processing {
 
     source "Goat milk may be pasteurized for human consumption."
     locator "https://www.cfsph.iastate.edu/thelivestockproject/animals-for-beginning-small-farmers/"
-    trust authoritative
+    @trust(authoritative)
 }

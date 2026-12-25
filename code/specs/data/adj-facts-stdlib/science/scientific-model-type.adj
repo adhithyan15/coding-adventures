@@ -139,7 +139,7 @@ table scientific_model_type {
 
     source "Physical models are smaller and simpler representations of the thing being studied. A globe or a map is a physical model of a portion or all of Earth."
     locator "https://k12.libretexts.org/Bookshelves/Science_and_Technology/Earth_Science/01:_The_Nature_of_Science/1.10:_Scientific_Models"
-    trust consensus
+    @trust(secondary)
 
     cites "Conceptual models tie together many ideas to explain a phenomenon or event." locator "https://k12.libretexts.org/Bookshelves/Science_and_Technology/Earth_Science/01:_The_Nature_of_Science/1.10:_Scientific_Models"
     cites "Mathematical models are sets of equations that take into account many factors to represent a phenomenon. Mathematical models are usually done on computers." locator "https://k12.libretexts.org/Bookshelves/Science_and_Technology/Earth_Science/01:_The_Nature_of_Science/1.10:_Scientific_Models"

@@ -83,7 +83,7 @@ formulabook minute_ventilation_laws {
     formula minute_volume(tidal_volume, respiratory_frequency) = tidal_volume * respiratory_frequency
         source "To calculate the minute volume: MV=TV*Rf, or, the minute volume is equal to tidal volume multiplied by the respiratory frequency (number of breaths per minute)."
         locator "https://med.libretexts.org/Bookshelves/Anatomy_and_Physiology/A_Mixed_Course_Based_Research_Approach_to_Human_Physiology_(Whitmer)/02:_Labs/2.12:_Assessment_of_Pulmonary_Function"
-        trust authoritative
+        @trust(authoritative)
 
     % Tidal volume — the same definition solved for the tidal volume a minute volume
     % implies for a respiratory frequency (TV = MV/Rf). Defended by the SAME definitional
@@ -91,7 +91,7 @@ formulabook minute_ventilation_laws {
     formula tidal_volume(minute_volume, respiratory_frequency) = minute_volume / respiratory_frequency
         source "To calculate the minute volume: MV=TV*Rf, or, the minute volume is equal to tidal volume multiplied by the respiratory frequency (number of breaths per minute)."
         locator "https://med.libretexts.org/Bookshelves/Anatomy_and_Physiology/A_Mixed_Course_Based_Research_Approach_to_Human_Physiology_(Whitmer)/02:_Labs/2.12:_Assessment_of_Pulmonary_Function"
-        trust authoritative
+        @trust(authoritative)
 
     % Respiratory frequency — the same definition solved for the respiratory frequency a
     % minute volume implies for a tidal volume (Rf = MV/TV). Again the SAME definitional
@@ -99,5 +99,5 @@ formulabook minute_ventilation_laws {
     formula respiratory_frequency(minute_volume, tidal_volume) = minute_volume / tidal_volume
         source "To calculate the minute volume: MV=TV*Rf, or, the minute volume is equal to tidal volume multiplied by the respiratory frequency (number of breaths per minute)."
         locator "https://med.libretexts.org/Bookshelves/Anatomy_and_Physiology/A_Mixed_Course_Based_Research_Approach_to_Human_Physiology_(Whitmer)/02:_Labs/2.12:_Assessment_of_Pulmonary_Function"
-        trust authoritative
+        @trust(authoritative)
 }

@@ -140,5 +140,5 @@ table mixture_example {
 
     source "A mixture is a combination of two or more substances in any proportion."
     locator "https://chem.libretexts.org/Courses/Mendocino_College/Introduction_to_Chemistry_(CHM_200)/09:_Solutions_and_Aqueous_Mixtures/9.01:_Mixtures"
-    trust consensus
+    @trust(secondary)
 }

@@ -88,17 +88,17 @@ formulabook fractional_excretion_of_urea_laws {
     formula fractional_excretion_of_urea(urine_urea, serum_creatinine, serum_urea, urine_creatinine) = urine_urea * serum_creatinine * 100 / (serum_urea * urine_creatinine)
         source "([urinary urea/serum urea]/[urinary creatinine/serum creatinine]) ×100"
         locator "https://pmc.ncbi.nlm.nih.gov/articles/PMC3387621/"
-        trust authoritative
+        @trust(authoritative)
 
     % Urine urea — the same equation solved for the urine urea. Defended by the SAME equation.
     formula urine_urea(fractional_excretion_of_urea, serum_urea, urine_creatinine, serum_creatinine) = fractional_excretion_of_urea * serum_urea * urine_creatinine / (serum_creatinine * 100)
         source "([urinary urea/serum urea]/[urinary creatinine/serum creatinine]) ×100"
         locator "https://pmc.ncbi.nlm.nih.gov/articles/PMC3387621/"
-        trust authoritative
+        @trust(authoritative)
 
     % Serum urea — the same equation solved for the serum urea, the third reading of the one law.
     formula serum_urea(fractional_excretion_of_urea, urine_urea, serum_creatinine, urine_creatinine) = urine_urea * serum_creatinine * 100 / (fractional_excretion_of_urea * urine_creatinine)
         source "([urinary urea/serum urea]/[urinary creatinine/serum creatinine]) ×100"
         locator "https://pmc.ncbi.nlm.nih.gov/articles/PMC3387621/"
-        trust authoritative
+        @trust(authoritative)
 }

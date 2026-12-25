@@ -68,26 +68,26 @@
 % with macroglossia + amyloid purpura, so it carries the largest prior BEFORE the
 % clonal workup is taken into account.
 prior 0.42 for amyloid_type(al_amyloidosis)
-  source "Wiley AJH 2024 update on AL amyloidosis diagnosis (AL is the commonest systemic amyloidosis)" trust authoritative
+  source "Wiley AJH 2024 update on AL amyloidosis diagnosis (AL is the commonest systemic amyloidosis)" @trust(authoritative)
 
 % rationale: AA (reactive / inflammatory) amyloidosis is the next commonest
 % systemic type, driven by sustained serum amyloid A under chronic inflammation;
 % renal involvement is near-universal.
 prior 0.28 for amyloid_type(aa_amyloidosis)
-  source "Medscape 335559 AA (Inflammatory) Amyloidosis; PMC11219434 AA: A Contemporary View (renal involvement ~97%)" trust authoritative
+  source "Medscape 335559 AA (Inflammatory) Amyloidosis; PMC11219434 AA: A Contemporary View (renal involvement ~97%)" @trust(authoritative)
 
 % rationale: ATTR (transthyretin — hereditary variant or wild-type) is a major
 % non-clonal systemic amyloidosis with a neuropathy + cardiac + GI phenotype;
 % lower prior than AL/AA overall.
 prior 0.22 for amyloid_type(attr_amyloidosis)
-  source "Frontiers Neurol 2023;14:1242815 hereditary ATTR review (neuropathy, nephropathy, cardiomyopathy, GI)" trust authoritative
+  source "Frontiers Neurol 2023;14:1242815 hereditary ATTR review (neuropathy, nephropathy, cardiomyopathy, GI)" @trust(authoritative)
 
 % rationale: POEMS is a non-amyloid plasma-cell mimic (polyneuropathy,
 % organomegaly, endocrinopathy, skin changes) kept on the differential because the
 % neuropathy + skin + endocrine + multisystem picture superficially fits; modest
 % prior, must be EARNED away on VEGF + paraprotein.
 prior 0.08 for diagnosis(poems_syndrome)
-  source "Springer J Neurol 2018 POEMS clinical update; Orphanet POEMS diagnostic criteria" trust authoritative
+  source "Springer J Neurol 2018 POEMS clinical update; Orphanet POEMS diagnostic criteria" @trust(authoritative)
 
 % ===== SHARED AMYLOID INFILTRATIVE SYNDROME (count once per amyloid type) =====
 % rationale: a firm/granular infiltrated small bowel, macroglossia, spontaneous
@@ -114,7 +114,7 @@ prior 0.08 for diagnosis(poems_syndrome)
 % light-chain disease, NOT an inflammatory one; a markedly elevated acute-phase
 % response is not its mechanism and points away from AL toward a reactive process.
 contributes 0.6 from crp(markedly_elevated) to amyloid_type(al_amyloidosis)
-  source "CrackMedicine AL vs AA (AL is light-chain driven, not acute-phase/inflammatory)" trust empirical
+  source "CrackMedicine AL vs AA (AL is light-chain driven, not acute-phase/inflammatory)" @trust(empirical)
 
 % ===== AL-SPECIFIC BLEEDING / SOFT-TISSUE GESTALT (count once for AL) =====
 % rationale: macroglossia together with spontaneous bruising/purpura is the
@@ -135,26 +135,26 @@ contributes 0.6 from crp(markedly_elevated) to amyloid_type(al_amyloidosis)
 % in the Mayo series only ~0.2% of AL patients had ALL monoclonal-protein studies
 % normal. This is the single strongest argument the amyloid here is NON-AL.
 contributes 0.05 from clonal_workup(fully_negative) to amyloid_type(al_amyloidosis)
-  source "Mayo / PMC10164359 & Haematologica SFLC eval (only ~0.2% of AL have all monoclonal studies normal)" trust authoritative
+  source "Mayo / PMC10164359 & Haematologica SFLC eval (only ~0.2% of AL have all monoclonal studies normal)" @trust(authoritative)
 
 % rationale: a fully negative monoclonal/clonal screen is exactly what is EXPECTED
 % in reactive AA amyloidosis (polyclonal, inflammation-driven, no paraprotein),
 % so it is consistent-to-supportive rather than against.
 contributes 1.4 from clonal_workup(fully_negative) to amyloid_type(aa_amyloidosis)
-  source "Medscape 335559 AA workup; Wikipedia AA amyloidosis (polyclonal, no monoclonal protein)" trust authoritative
+  source "Medscape 335559 AA workup; Wikipedia AA amyloidosis (polyclonal, no monoclonal protein)" @trust(authoritative)
 
 % rationale: ATTR is a transthyretin (non-immunoglobulin) amyloid; a negative
 % monoclonal/clonal workup is fully consistent with ATTR and is in fact required
 % before attributing neuropathy to a paraprotein — supportive of a non-clonal type.
 contributes 1.3 from clonal_workup(fully_negative) to amyloid_type(attr_amyloidosis)
-  source "Frontiers Neurol 2023;14:1242815; Springer J Neurol 2019 ATTR-PN consensus (exclude paraprotein; TTR sequencing)" trust authoritative
+  source "Frontiers Neurol 2023;14:1242815; Springer J Neurol 2019 ATTR-PN consensus (exclude paraprotein; TTR sequencing)" @trust(authoritative)
 
 % rationale: KEY DISCRIMINATOR (fires NEGATIVE against POEMS) — POEMS REQUIRES a
 % monoclonal plasma-cell disorder (mandatory criterion, almost always lambda); a
 % thoroughly negative paraprotein workup with a non-clonal marrow argues strongly
 % against POEMS.
 contributes 0.1 from clonal_workup(fully_negative) to diagnosis(poems_syndrome)
-  source "Springer J Neurol 2018 POEMS update; Orphanet POEMS criteria (monoclonal plasma-cell disorder mandatory)" trust authoritative
+  source "Springer J Neurol 2018 POEMS update; Orphanet POEMS criteria (monoclonal plasma-cell disorder mandatory)" @trust(authoritative)
 
 % ===== VEGF — POEMS DISCRIMINATOR =====
 
@@ -162,7 +162,7 @@ contributes 0.1 from clonal_workup(fully_negative) to diagnosis(poems_syndrome)
 % VEGF argues against POEMS, in which VEGF (a major criterion) is characteristically
 % elevated; combined with the absent paraprotein this effectively excludes POEMS.
 contributes 0.2 from vegf(normal) to diagnosis(poems_syndrome)
-  source "Springer J Neurol 2018 POEMS update; HemaSphere 2022 POEMS dx (elevated VEGF is a major criterion)" trust authoritative
+  source "Springer J Neurol 2018 POEMS update; HemaSphere 2022 POEMS dx (elevated VEGF is a major criterion)" @trust(authoritative)
 
 % ===== INDEPENDENT AA-vs-AL / TYPE EDGES =====
 
@@ -172,25 +172,25 @@ contributes 0.2 from vegf(normal) to diagnosis(poems_syndrome)
 % deposition to all types equally; this edge captures the AA-specific renal
 % PREDOMINANCE, not the mere presence of proteinuria.)
 contributes 1.6 from renal_predominant(present) to amyloid_type(aa_amyloidosis)
-  source "PMC11219434 AA: A Contemporary View; Medscape 335559 (renal involvement ~97% in AA)" trust authoritative
+  source "PMC11219434 AA: A Contemporary View; Medscape 335559 (renal involvement ~97% in AA)" @trust(authoritative)
 
 % rationale: macroglossia is reported "almost always" with AL (and ATTR) and is
 % atypical for AA; so the presence of macroglossia is a mild edge AGAINST a purely
 % reactive AA type. Kept modest (LR<1 but near 1) because idiopathic/reactive AA
 % can rarely involve the tongue and the inflammatory data still dominate.
 contributes 0.8 from macroglossia(present) to amyloid_type(aa_amyloidosis)
-  source "ASH Blood 116:5007 Macroglossia - Not Always AL; MyAmyloidosisTeam (tongue amyloid usually AL/ATTR)" trust empirical
+  source "ASH Blood 116:5007 Macroglossia - Not Always AL; MyAmyloidosisTeam (tongue amyloid usually AL/ATTR)" @trust(empirical)
 
 % rationale: an older male with a neuropathy + cardiac phenotype is the typical
 % ATTR demographic; mildly supportive of ATTR.
 contributes 1.3 from demographic(older_male) to amyloid_type(attr_amyloidosis)
-  source "Frontiers Neurol 2023;14:1242815 hereditary ATTR review (adult-onset, male-predominant in many series)" trust empirical
+  source "Frontiers Neurol 2023;14:1242815 hereditary ATTR review (adult-onset, male-predominant in many series)" @trust(empirical)
 
 % rationale: a markedly inflammatory acute-phase state is NOT a feature of ATTR
 % (a non-inflammatory deposition disease); the strong CRP/IL-6/ESR profile argues
 % mildly against ATTR being the unifying type. LR<1.
 contributes 0.7 from crp(markedly_elevated) to amyloid_type(attr_amyloidosis)
-  source "Frontiers Neurol 2023;14:1242815 (ATTR is non-inflammatory; no acute-phase signature)" trust inferred
+  source "Frontiers Neurol 2023;14:1242815 (ATTR is non-inflammatory; no acute-phase signature)" @trust(inferred)
 
 % ===== SYNERGY =====
 
@@ -199,7 +199,7 @@ contributes 0.7 from crp(markedly_elevated) to amyloid_type(attr_amyloidosis)
 % amyloidosis: sustained inflammation drives SAA fibrillogenesis with NO paraprotein.
 % The two independent lines (inflammation present + clonality absent) reinforce.
 interacts 2.0 when crp(markedly_elevated) and clonal_workup(fully_negative) for amyloid_type(aa_amyloidosis)
-  source "CrackMedicine AL vs AA; PMC11219434 AA (chronic inflammation + no monoclonal protein -> AA)" trust authoritative
+  source "CrackMedicine AL vs AA; PMC11219434 AA (chronic inflammation + no monoclonal protein -> AA)" @trust(authoritative)
 
 % ===== DECISION-RELEVANT UNCERTAINTIES =====
 % The unresolved tests that move the TYPE posterior are (a) amyloid TYPING on tissue
@@ -210,21 +210,21 @@ interacts 2.0 when crp(markedly_elevated) and clonal_workup(fully_negative) for 
 % rationale: amyloid typing that identifies SERUM AMYLOID A protein in the deposit
 % is confirmatory for AA — near-decisive when present.
 contributes 7.0 from amyloid_typing(serum_amyloid_a) to amyloid_type(aa_amyloidosis)
-  source "Mayo Clin Proc 2020 amyloid typing by mass spectrometry (subtype identified by deposit protein)" trust authoritative
+  source "Mayo Clin Proc 2020 amyloid typing by mass spectrometry (subtype identified by deposit protein)" @trust(authoritative)
 
 % rationale: amyloid typing identifying immunoglobulin LIGHT CHAIN in the deposit
 % would confirm AL despite a negative serum screen (rare AL with normal monoclonal
 % studies typed on tissue); strong edge for AL.
 contributes 7.0 from amyloid_typing(immunoglobulin_light_chain) to amyloid_type(al_amyloidosis)
-  source "ASH Blood 120:3206 How I treat amyloidosis (tissue typing by mass spec is decisive for subtype)" trust authoritative
+  source "ASH Blood 120:3206 How I treat amyloidosis (tissue typing by mass spec is decisive for subtype)" @trust(authoritative)
 
 % rationale: amyloid typing identifying TRANSTHYRETIN protein in the deposit, or a
 % pathogenic TTR variant on sequencing, confirms ATTR; strong edge for ATTR.
 contributes 7.0 from amyloid_typing(transthyretin) to amyloid_type(attr_amyloidosis)
-  source "ARUP TTR sequencing; Mayo Clin Proc 2020 amyloid typing (TTR fibril identifies ATTR)" trust authoritative
+  source "ARUP TTR sequencing; Mayo Clin Proc 2020 amyloid typing (TTR fibril identifies ATTR)" @trust(authoritative)
 
 contributes 5.0 from ttr_gene(pathogenic_variant) to amyloid_type(attr_amyloidosis)
-  source "ARUP Familial Transthyretin Amyloidosis TTR Sequencing (pathogenic variant confirms hereditary ATTR)" trust authoritative
+  source "ARUP Familial Transthyretin Amyloidosis TTR Sequencing (pathogenic variant confirms hereditary ATTR)" @trust(authoritative)
 
 uncertain { amyloid_typing(serum_amyloid_a), amyloid_typing(immunoglobulin_light_chain), amyloid_typing(transthyretin) } for amyloid_type(aa_amyloidosis)
 uncertain { amyloid_typing(immunoglobulin_light_chain), amyloid_typing(serum_amyloid_a), amyloid_typing(transthyretin) } for amyloid_type(al_amyloidosis)

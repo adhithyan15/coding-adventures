@@ -96,4 +96,4 @@ rule { head: karst_process_water_table_position($Process, $Position)
        when: karst_process_zone($Process, $Zone), zone_water_table_position($Zone, $Position)
        source "Although the formation of caves typically takes place below the water table in the zone of saturation, the deposition of speleothems is not possible until caves are above the water table in the zone of aeration."
        locator "https://www.nps.gov/subjects/caves/speleothems.htm"
-       trust authoritative }
+       @trust(authoritative) }

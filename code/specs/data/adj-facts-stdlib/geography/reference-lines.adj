@@ -167,14 +167,14 @@ table reference_line {
     row (tropic_of_cancer, northernmost_sun_overhead) {
         source "One in the Northern Hemisphere called the Tropic of Cancer at +23.5° latitude and one in the Southern Hemisphere called the Tropic of Capricorn at − 23.5° latitude."
         locator "https://www.nesdis.noaa.gov/about/k-12-education/optical-phenomena/what-solstice"
-        trust inferred
+        @trust(inferred)
         cites "Between the two tropics zones, which includes the equator, the sun is directly overhead twice per year. Outside the tropic zones, whether to the south or north, the sun is never directly overhead." locator "https://www.nesdis.noaa.gov/about/k-12-education/optical-phenomena/what-solstice"
         cites "In the Northern Hemisphere, the Summer Solstice occurs when the sun is directly above the Tropic of Cancer, usually June 21. In the Southern Hemisphere, the Summer Solstice occurs when the sun is directly above the Tropic of Capricorn, usually December 21." locator "https://www.nesdis.noaa.gov/about/k-12-education/optical-phenomena/what-solstice"
     }
     row (tropic_of_capricorn, southernmost_sun_overhead) {
         source "One in the Northern Hemisphere called the Tropic of Cancer at +23.5° latitude and one in the Southern Hemisphere called the Tropic of Capricorn at − 23.5° latitude."
         locator "https://www.nesdis.noaa.gov/about/k-12-education/optical-phenomena/what-solstice"
-        trust inferred
+        @trust(inferred)
         cites "Between the two tropics zones, which includes the equator, the sun is directly overhead twice per year. Outside the tropic zones, whether to the south or north, the sun is never directly overhead." locator "https://www.nesdis.noaa.gov/about/k-12-education/optical-phenomena/what-solstice"
         cites "In the Northern Hemisphere, the Summer Solstice occurs when the sun is directly above the Tropic of Cancer, usually June 21. In the Southern Hemisphere, the Summer Solstice occurs when the sun is directly above the Tropic of Capricorn, usually December 21." locator "https://www.nesdis.noaa.gov/about/k-12-education/optical-phenomena/what-solstice"
     }
@@ -190,5 +190,5 @@ table reference_line {
     % The envelope names no line. Every row has its own `source` (#15345).
     source "Lines of latitude, also called parallels, are imaginary lines that divide the Earth."
     locator "https://oceanservice.noaa.gov/facts/latitude.html"
-    trust authoritative
+    @trust(authoritative)
 }

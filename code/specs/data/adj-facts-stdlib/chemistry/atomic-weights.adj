@@ -72,5 +72,5 @@ table atomic_weight {
 
     source "6\tC\tcarbon\t 12.011 ± 0.002    8\tO\toxygen\t 15.999 ± 0.001"
     locator "https://ciaaw.org/abridged-atomic-weights.htm"
-    trust authoritative
+    @trust(authoritative)
 }

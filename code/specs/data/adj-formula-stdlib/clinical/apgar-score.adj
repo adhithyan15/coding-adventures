@@ -82,19 +82,19 @@ formulabook apgar_score_laws {
     formula apgar_score(appearance, pulse, grimace, activity, respiration) = appearance + pulse + grimace + activity + respiration
         source "Each category is weighted evenly and assigned a 0, 1, or 2 value. The components are then added to give a score recorded 1 and 5 minutes after birth."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK470569/"
-        trust authoritative
+        @trust(authoritative)
 
     % Activity — the same definition solved for the activity (muscle-tone) sign: the total minus the
     % other four. Defended by the SAME clause.
     formula activity(apgar_score, appearance, pulse, grimace, respiration) = apgar_score - appearance - pulse - grimace - respiration
         source "Each category is weighted evenly and assigned a 0, 1, or 2 value. The components are then added to give a score recorded 1 and 5 minutes after birth."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK470569/"
-        trust authoritative
+        @trust(authoritative)
 
     % Appearance — the same definition solved for the appearance (colour) sign: the total minus the
     % other four. The SAME clause, read another way.
     formula appearance(apgar_score, pulse, grimace, activity, respiration) = apgar_score - pulse - grimace - activity - respiration
         source "Each category is weighted evenly and assigned a 0, 1, or 2 value. The components are then added to give a score recorded 1 and 5 minutes after birth."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK470569/"
-        trust authoritative
+        @trust(authoritative)
 }

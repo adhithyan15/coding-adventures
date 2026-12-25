@@ -99,5 +99,5 @@ table superlative_adjective_rule {
     % primary for the `cites` row (rule 3).
     source "You can make any adjective into a superlative."
     locator "https://www.grammarly.com/blog/parts-of-speech/superlative-adjectives/"
-    trust consensus
+    @trust(secondary)
 }

@@ -61,5 +61,5 @@ table space_rock_stage {
 
     source "When a meteoroid survives a trip through the atmosphere and hits the ground, it’s called a meteorite."
     locator "https://science.nasa.gov/solar-system/meteors-meteorites/"
-    trust authoritative
+    @trust(authoritative)
 }

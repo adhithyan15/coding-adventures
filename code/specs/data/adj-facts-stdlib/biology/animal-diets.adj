@@ -90,5 +90,5 @@ table diet_food {
 
     source "Explain that herbivore refers to living things that eat only plants."
     locator "https://www.nps.gov/teachers/classrooms/carnivores-herbivores-omnivores.htm"
-    trust authoritative
+    @trust(authoritative)
 }

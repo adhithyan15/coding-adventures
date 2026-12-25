@@ -75,5 +75,5 @@ table fable_moral {
 
     source "Slow but steady wins the race."
     locator "https://www.gutenberg.org/files/21/old/aesop11h.htm"
-    trust authoritative
+    @trust(authoritative)
 }

@@ -79,17 +79,17 @@ formulabook apri_laws {
     formula apri(ast, ast_uln, platelet_count) = ast / ast_uln / platelet_count * 100
         source "APRI = (AST level/Upper normal limit for AST / Platelet count (10⁹/L)) × 100"
         locator "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC3206675/"
-        trust authoritative
+        @trust(authoritative)
 
     % AST — the same equation solved for the AST. Defended by the SAME equation.
     formula ast(apri, ast_uln, platelet_count) = apri * ast_uln * platelet_count / 100
         source "APRI = (AST level/Upper normal limit for AST / Platelet count (10⁹/L)) × 100"
         locator "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC3206675/"
-        trust authoritative
+        @trust(authoritative)
 
     % Platelet count — the same equation solved for the platelet count, the third reading of the one index.
     formula platelet_count(apri, ast, ast_uln) = ast / ast_uln * 100 / apri
         source "APRI = (AST level/Upper normal limit for AST / Platelet count (10⁹/L)) × 100"
         locator "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC3206675/"
-        trust authoritative
+        @trust(authoritative)
 }

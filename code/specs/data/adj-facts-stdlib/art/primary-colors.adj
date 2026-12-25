@@ -49,5 +49,5 @@ table primary_color {
 
     source "primaries are red, yellow and blue"
     locator "https://www.tate.org.uk/art/art-terms/c/complementary-colours"
-    trust authoritative
+    @trust(authoritative)
 }

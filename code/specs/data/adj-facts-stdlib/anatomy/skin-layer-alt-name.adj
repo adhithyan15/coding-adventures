@@ -63,5 +63,5 @@ table skin_layer_alt_name {
 
     source "The subcutis is also known as the hypodermis or subcutaneous layer, and functions as both an insulator, conserving the body's heat, and as a shock-absorber, protecting the inner organs."
     locator "https://training.seer.cancer.gov/melanoma/anatomy/layers.html"
-    trust authoritative
+    @trust(authoritative)
 }

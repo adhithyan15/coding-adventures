@@ -78,5 +78,5 @@ table soil_texture_class {
 
     source "The smallest particles are clay particles and are classified as having diameters of less than 0.002 mm."
     locator "https://en.wikipedia.org/wiki/Soil_texture"
-    trust consensus
+    @trust(secondary)
 }

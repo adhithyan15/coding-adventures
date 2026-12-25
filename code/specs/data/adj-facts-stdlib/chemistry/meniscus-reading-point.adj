@@ -111,7 +111,7 @@ table meniscus_reading_point {
 
     source "The meniscus of most liquids used in volumetric calibrations is concave-up, with the lowest point in the center that is used to determine the meniscus reading."
     locator "https://www.nist.gov/system/files/documents/2019/05/14/gmp-3-reading-meniscus-20190507.pdf"
-    trust authoritative
+    @trust(authoritative)
 
     cites "The meniscus formed by a non-wetting liquid, such as mercury (Hg), is convex with the highest point in the center and is no longer regularly used for volumetric calibrations. In the case of a convex meniscus, the highest point is used to make the reading." locator "https://www.nist.gov/system/files/documents/2019/05/14/gmp-3-reading-meniscus-20190507.pdf"
 }

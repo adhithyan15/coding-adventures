@@ -71,7 +71,7 @@ formulabook molarity_laws {
     formula molarity(moles, volume) = moles / volume
         source "Molarity is defined as the number of moles of solute in exactly 1 liter (1 L) of the solution:"
         locator "https://chem.libretexts.org/Bookshelves/General_Chemistry/Chemistry_1e_(OpenSTAX)/03:_Composition_of_Substances_and_Solutions/3.03:_Molarity"
-        trust authoritative
+        @trust(authoritative)
 
     % Moles — the same definition solved for the amount of solute a molarity implies
     % in a volume (n = M·V). Defended by the SAME definitional sentence, read the
@@ -79,7 +79,7 @@ formulabook molarity_laws {
     formula moles(molarity, volume) = molarity * volume
         source "Molarity is defined as the number of moles of solute in exactly 1 liter (1 L) of the solution:"
         locator "https://chem.libretexts.org/Bookshelves/General_Chemistry/Chemistry_1e_(OpenSTAX)/03:_Composition_of_Substances_and_Solutions/3.03:_Molarity"
-        trust authoritative
+        @trust(authoritative)
 
     % Volume — the same definition solved for the solution volume a given amount of
     % solute occupies at a molarity (V = n/M). Again the SAME definitional sentence,
@@ -87,5 +87,5 @@ formulabook molarity_laws {
     formula volume(moles, molarity) = moles / molarity
         source "Molarity is defined as the number of moles of solute in exactly 1 liter (1 L) of the solution:"
         locator "https://chem.libretexts.org/Bookshelves/General_Chemistry/Chemistry_1e_(OpenSTAX)/03:_Composition_of_Substances_and_Solutions/3.03:_Molarity"
-        trust authoritative
+        @trust(authoritative)
 }

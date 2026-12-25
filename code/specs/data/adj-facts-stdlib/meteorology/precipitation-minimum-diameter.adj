@@ -72,5 +72,5 @@ table precipitation_min_diameter {
 
     source "Precipitation that falls to earth in drops more than 0.5 mm in diameter."
     locator "https://forecast.weather.gov/glossary.php?word=RAIN"
-    trust authoritative
+    @trust(authoritative)
 }

@@ -75,18 +75,18 @@ formulabook reticulocyte_production_index_laws {
     formula reticulocyte_production_index(reticulocyte_percent, hematocrit) = reticulocyte_percent * hematocrit / 45
         source "Reticulocyte production index (RPI) = [%reticulocyte count x Patient Hct]/45(normal Hct)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK542172/"
-        trust authoritative
+        @trust(authoritative)
 
     % Reticulocyte percentage — the same equation solved for the reticulocyte percentage. Defended by
     % the SAME sentence.
     formula reticulocyte_percent(reticulocyte_production_index, hematocrit) = reticulocyte_production_index * 45 / hematocrit
         source "Reticulocyte production index (RPI) = [%reticulocyte count x Patient Hct]/45(normal Hct)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK542172/"
-        trust authoritative
+        @trust(authoritative)
 
     % Hematocrit — the same equation solved for the hematocrit. The SAME sentence, read the third way.
     formula hematocrit(reticulocyte_production_index, reticulocyte_percent) = reticulocyte_production_index * 45 / reticulocyte_percent
         source "Reticulocyte production index (RPI) = [%reticulocyte count x Patient Hct]/45(normal Hct)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK542172/"
-        trust authoritative
+        @trust(authoritative)
 }

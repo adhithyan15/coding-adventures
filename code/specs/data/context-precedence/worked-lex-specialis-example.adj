@@ -36,7 +36,7 @@ functional rule_on(topic, ruling)
 relate more_specific(trail_statute, traffic_statute)
   source "The wilderness-trail statute governs the specific subject matter (use of this trail); the traffic statute governs motor vehicles in general."
   locator "statutory subject-matter comparison"
-  trust authoritative
+  @trust(authoritative)
 
 % The GENERAL statute's reading (permitted), at the highest tier — yet general.
 rule {

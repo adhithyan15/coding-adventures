@@ -134,5 +134,5 @@ table landform_description {
     % description of what it lists, which names no landform.
     source "Types of named geographic features."
     locator "https://apps.usgs.gov/thesaurus/thesaurus-full.php?thcode=3"
-    trust authoritative
+    @trust(authoritative)
 }

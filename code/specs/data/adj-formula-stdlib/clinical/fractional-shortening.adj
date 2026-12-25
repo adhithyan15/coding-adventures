@@ -73,17 +73,17 @@ formulabook fractional_shortening_laws {
     formula fractional_shortening(lvidd, lvids) = (lvidd - lvids) / lvidd * 100
         source "FS (%) = (LVIDd − LVIDs) / LVIDd × 100"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK459131/"
-        trust authoritative
+        @trust(authoritative)
 
     % End-systolic diameter — the same equation solved for LVIDs. Defended by the SAME equation.
     formula lvids(lvidd, fractional_shortening) = lvidd - lvidd * fractional_shortening / 100
         source "FS (%) = (LVIDd − LVIDs) / LVIDd × 100"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK459131/"
-        trust authoritative
+        @trust(authoritative)
 
     % End-diastolic diameter — the same equation solved for LVIDd, the third reading of the one ratio.
     formula lvidd(lvids, fractional_shortening) = 100 * lvids / (100 - fractional_shortening)
         source "FS (%) = (LVIDd − LVIDs) / LVIDd × 100"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK459131/"
-        trust authoritative
+        @trust(authoritative)
 }

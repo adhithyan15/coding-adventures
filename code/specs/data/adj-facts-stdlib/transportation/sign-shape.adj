@@ -158,5 +158,5 @@ table sign_shape {
     % it reaches no answer.
     source "Standardized colors and shapes are specified so that the several classes of traffic signs can be promptly recognized."
     locator "https://mutcd.fhwa.dot.gov/htm/2009/part2/part2a.htm"
-    trust authoritative
+    @trust(authoritative)
 }

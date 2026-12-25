@@ -78,5 +78,5 @@ table time_unit_composition {
 
     source "1 h = 60 min = 3600 s | 1 d = 24 h = 86 400s"
     locator "https://www.nist.gov/pml/special-publication-811/nist-guide-si-chapter-5-units-outside-si"
-    trust authoritative
+    @trust(authoritative)
 }

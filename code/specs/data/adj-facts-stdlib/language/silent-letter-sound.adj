@@ -123,5 +123,5 @@ table silent_letter_sound {
 
     source "The Silent Letters Unit only consists of one lesson, but this lesson instructs students on three common silent letter patterns (e.g., kn-, wr-, and -mb). This lesson is designed to build students’ accuracy and automaticity in recognizing silent letter patterns. The lesson also builds students’ proficiency in reading and spelling words that contain silent letter patterns."
     locator "https://ufli.education.ufl.edu/foundations/toolbox/95-98/"
-    trust authoritative
+    @trust(authoritative)
 }

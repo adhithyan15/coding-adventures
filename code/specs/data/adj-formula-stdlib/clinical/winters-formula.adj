@@ -72,12 +72,12 @@ formulabook winters_formula_laws {
     formula expected_paco2(hco3) = 1.5 * hco3 + 8
         source "Metabolic acidosis causes a compensatory hyperventilation response within 12 to 24 hours, which can be calculated through Winter's formula: PaCO2 = (1.5 x HCO3 +8 ) ±2."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK448090/"
-        trust authoritative
+        @trust(authoritative)
 
     % Bicarbonate — the same formula solved for the bicarbonate (subtract the 8, divide by 1.5).
     % Defended by the SAME sentence.
     formula hco3(expected_paco2) = (expected_paco2 - 8) / 1.5
         source "Metabolic acidosis causes a compensatory hyperventilation response within 12 to 24 hours, which can be calculated through Winter's formula: PaCO2 = (1.5 x HCO3 +8 ) ±2."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK448090/"
-        trust authoritative
+        @trust(authoritative)
 }

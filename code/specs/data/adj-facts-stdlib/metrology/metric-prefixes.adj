@@ -64,5 +64,5 @@ table si_prefix_power {
 
     source "combining with the name of the unit the prefixes deka, hecto, and kilo meaning, respectively, 10, 100, and 1000"
     locator "https://www.nist.gov/pml/owm/metric-si-prefixes"
-    trust authoritative
+    @trust(authoritative)
 }

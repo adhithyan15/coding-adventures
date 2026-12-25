@@ -57,5 +57,5 @@ table triangle_alt_name {
 
     source "An equilateral triangle is a triangle with all three sides of equal length a, corresponding to what could also be known as a 'regular' triangle."
     locator "https://mathworld.wolfram.com/EquilateralTriangle.html"
-    trust authoritative
+    @trust(authoritative)
 }

@@ -60,5 +60,5 @@ table point_of_view {
 
     source "In first-person point of view, the reader accesses the story through one person."
     locator "https://www.grammarly.com/blog/literary-devices/point-of-view/"
-    trust consensus
+    @trust(secondary)
 }

@@ -69,5 +69,5 @@ table celestial_object_alt_name {
 
     source "Naturally-formed bodies that orbit planets are called moons, or planetary satellites."
     locator "https://science.nasa.gov/solar-system/moons/"
-    trust authoritative
+    @trust(authoritative)
 }

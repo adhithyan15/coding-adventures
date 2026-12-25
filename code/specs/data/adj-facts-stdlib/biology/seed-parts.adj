@@ -112,5 +112,5 @@ table seed_part_role {
 
     source "As endosperm and embryo grow, the surrounding maternal tissues develop into the seed-covering structures, collectively called the seedcoat."
     locator "https://www.fs.usda.gov/nsl/Wpsm/Chapter1.pdf"
-    trust authoritative
+    @trust(authoritative)
 }

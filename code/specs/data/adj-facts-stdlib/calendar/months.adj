@@ -48,5 +48,5 @@ table month_number {
 
     source "MM is the month of the year between 01 (January) and 12 (December)"
     locator "https://www.cl.cam.ac.uk/~mgk25/iso-time.html"
-    trust consensus
+    @trust(secondary)
 }

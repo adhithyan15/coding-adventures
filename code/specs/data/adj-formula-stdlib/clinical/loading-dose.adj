@@ -82,26 +82,26 @@ formulabook loading_dose_laws {
     formula loading_dose(desired_plasma_concentration, volume_of_distribution, bioavailability) = desired_plasma_concentration * volume_of_distribution / bioavailability
         source "Loading dose=(Cp×Vd)/F"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK545280/"
-        trust authoritative
+        @trust(authoritative)
 
     % Desired plasma concentration — the same relation solved for the concentration a loading dose
     % achieves (Cp = (LD × F) / Vd). Defended by the SAME clause.
     formula desired_plasma_concentration(loading_dose, volume_of_distribution, bioavailability) = loading_dose * bioavailability / volume_of_distribution
         source "Loading dose=(Cp×Vd)/F"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK545280/"
-        trust authoritative
+        @trust(authoritative)
 
     % Volume of distribution — the same relation solved for the volume a loading dose implies
     % (Vd = (LD × F) / Cp). Defended by the SAME clause.
     formula volume_of_distribution(loading_dose, desired_plasma_concentration, bioavailability) = loading_dose * bioavailability / desired_plasma_concentration
         source "Loading dose=(Cp×Vd)/F"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK545280/"
-        trust authoritative
+        @trust(authoritative)
 
     % Bioavailability — the same relation solved for the fraction absorbed (F = (Cp × Vd) / LD): the
     % concentration-times-volume divided by the loading dose. The SAME clause, read the fourth way.
     formula bioavailability(loading_dose, desired_plasma_concentration, volume_of_distribution) = desired_plasma_concentration * volume_of_distribution / loading_dose
         source "Loading dose=(Cp×Vd)/F"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK545280/"
-        trust authoritative
+        @trust(authoritative)
 }

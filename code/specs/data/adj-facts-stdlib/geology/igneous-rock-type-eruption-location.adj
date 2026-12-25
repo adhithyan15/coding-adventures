@@ -56,5 +56,5 @@ table igneous_rock_type_eruption_location {
 
     source "Extrusive igneous rocks are erupted onto the surface or into the atmosphere."
     locator "https://www.nps.gov/subjects/geology/igneous.htm"
-    trust authoritative
+    @trust(authoritative)
 }

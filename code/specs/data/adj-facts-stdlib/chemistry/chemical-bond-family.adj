@@ -89,5 +89,5 @@ table bond_family {
 
     source "Primary bonding (ionic, covalent and metallic) is strong and the energies involved range from about 100 to 1000 kJ/mole. In contrast, secondary bonding is weak, involving energies ranging from about 0.1 to 10 kJ/mole."
     locator "https://chem.libretexts.org/Bookshelves/Inorganic_Chemistry/Introduction_to_Solid_State_Chemistry/01:_Lectures/1.02:_Chemical_Bonding"
-    trust consensus
+    @trust(secondary)
 }

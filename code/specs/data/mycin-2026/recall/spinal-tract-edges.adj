@@ -59,35 +59,35 @@ rulebook spinal_tract_facts {
     relate carries(lateral_corticospinal_tract, voluntary_motor_control)
         source "The primary responsibility of the lateral corticospinal tract is to control the voluntary movement of contralateral limbs."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK534818/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- dorsal column (DCML) -> fine touch, proprioception, vibration --------
     relate carries(dorsal_column, fine_touch_vibration_proprioception)
         source "The dorsal column, also known as the dorsal column-medial lemniscus (DCML) pathway, mediates the conscious appreciation of fine touch, 2-point discrimination, conscious proprioception, and vibration sensations throughout the body except for the head."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK507888/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- spinothalamic tract -> pain and temperature --------------------------
     relate carries(spinothalamic_tract, pain_and_temperature)
         source "The spinothalamic tract (STT) is a sensory tract that carries nociceptive, temperature, crude touch, and pressure from our skin to the somatosensory area of the thalamus."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK507824/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- dorsal spinocerebellar tract -> unconscious proprioception -----------
     relate carries(dorsal_spinocerebellar_tract, unconscious_proprioception)
         source "The dorsal spinocerebellar tract (DSCT), also known as the posterior spinocerebellar tract or Flechsig tract, is a somatosensory part of the sensory nervous system that relays unconscious proprioceptive information from the lower limbs and trunk of the body to the cerebellum."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK556013/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- rubrospinal tract -> flexor muscles (span says "flexor muscles") -----
     relate carries(rubrospinal_tract, flexor_muscles)
         source "With the corticospinal tract, the rubrospinal tract controls hand and finger movements in addition to flexor muscles."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK554542/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- anterior corticospinal tract -> axial muscles (span says "axial") ----
     relate carries(anterior_corticospinal_tract, axial_muscles)
         source "Fibers of the anterior corticospinal tract innervate axial muscles of the trunk."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK546614/"
-        trust authoritative
+        @trust(authoritative)
 }

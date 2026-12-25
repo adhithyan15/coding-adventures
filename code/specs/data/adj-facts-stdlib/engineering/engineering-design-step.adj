@@ -97,7 +97,7 @@ table engineering_design_step {
 
     source "Step 1: Identify the problem."
     locator "https://www.nasa.gov/wp-content/uploads/2021/07/the_engineering_design_process_worksheet.pdf"
-    trust authoritative
+    @trust(authoritative)
 
     cites "Step 2: Identify criteria and constraints." locator "https://www.nasa.gov/wp-content/uploads/2021/07/the_engineering_design_process_worksheet.pdf"
     cites "Step 3: Brainstorm possible solutions." locator "https://www.nasa.gov/wp-content/uploads/2021/07/the_engineering_design_process_worksheet.pdf"

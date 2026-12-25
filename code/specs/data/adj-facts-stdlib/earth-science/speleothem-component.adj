@@ -88,6 +88,6 @@ table speleothem_component {
 
     source "When a stalagmite grows together with its counterpart feeder stalactite, a new speleothem is formed: a column or pillar."
     locator "https://www.nps.gov/subjects/caves/speleothems.htm"
-    trust authoritative
+    @trust(authoritative)
     cites "Columns are not stalactites nor are they stalagmites; they are both, together." locator "https://www.nps.gov/subjects/caves/speleothems.htm"
 }

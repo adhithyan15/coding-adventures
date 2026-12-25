@@ -110,5 +110,5 @@ table flame_color {
 
     source "Barium gives a green flame"
     locator "https://chem.washington.edu/lecture-demos/flame-tests"
-    trust authoritative
+    @trust(authoritative)
 }

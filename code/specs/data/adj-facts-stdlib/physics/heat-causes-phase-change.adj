@@ -67,11 +67,11 @@ table heat_direction {
 
     source "Heat going into a substance changes it from a solid to a liquid, or a liquid to a gas. Removing heat from a substance changes a gas to a liquid, or a liquid to a solid."
     locator "https://chem.libretexts.org/Courses/Madera_Community_College/MacArthur_Chemistry_3A_v_1.2/09:_Attractive_Forces/9.03:_Phase_Transitions/9.3.01:_Melting_Freezing_and_Sublimation"
-    trust consensus
+    @trust(secondary)
 }
 
 rule { head: causes_phase_change($Direction, $Name)
        when: heat_direction($Change, $Direction), phase_change_name($Change, $Name)
        source "Heat going into a substance changes it from a solid to a liquid, or a liquid to a gas. Removing heat from a substance changes a gas to a liquid, or a liquid to a solid."
        locator "https://chem.libretexts.org/Courses/Madera_Community_College/MacArthur_Chemistry_3A_v_1.2/09:_Attractive_Forces/9.03:_Phase_Transitions/9.3.01:_Melting_Freezing_and_Sublimation"
-       trust consensus }
+       @trust(secondary) }

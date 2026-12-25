@@ -115,5 +115,5 @@ table seed_dispersal_mechanism {
 
     source "Seeds can be dispersed away from the parent plant individually or collectively, as well as dispersed in both space and time."
     locator "https://en.wikipedia.org/wiki/Seed_dispersal"
-    trust consensus
+    @trust(secondary)
 }

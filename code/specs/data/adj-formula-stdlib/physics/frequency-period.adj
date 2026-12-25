@@ -69,12 +69,12 @@ formulabook frequency_period_laws {
     formula frequency(period) = 1 / period
         source "The relationship between frequency and period is:"
         locator "https://phys.libretexts.org/Bookshelves/College_Physics/College_Physics_1e_(OpenStax)/16:_Oscillatory_Motion_and_Waves/16.02:_Period_and_Frequency_in_Oscillations"
-        trust authoritative
+        @trust(authoritative)
 
     % Period — the same reciprocal relation solved for the period, T = 1/f. Defended by
     % the SAME sentence, read the other way.
     formula period(frequency) = 1 / frequency
         source "The relationship between frequency and period is:"
         locator "https://phys.libretexts.org/Bookshelves/College_Physics/College_Physics_1e_(OpenStax)/16:_Oscillatory_Motion_and_Waves/16.02:_Period_and_Frequency_in_Oscillations"
-        trust authoritative
+        @trust(authoritative)
 }

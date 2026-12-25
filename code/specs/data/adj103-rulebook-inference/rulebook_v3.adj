@@ -11,16 +11,16 @@
 % ============================================================================
 rule { head: grandparent($X, $Z)
        when: parent_of($Y, $X), parent_of($Z, $Y)
-       source "grandparent = parent of a parent" locator "rulebook.adj" trust consensus }
+       source "grandparent = parent of a parent" locator "rulebook.adj" @trust(secondary) }
 rule { head: great_grandparent($X, $Z)
        when: parent_of($Y, $X), parent_of($W, $Y), parent_of($Z, $W)
-       source "great-grandparent = parent of a grandparent" locator "rulebook.adj" trust consensus }
+       source "great-grandparent = parent of a grandparent" locator "rulebook.adj" @trust(secondary) }
 rule { head: same($A, $A)
        when: person($A)
-       source "identity" locator "rulebook.adj" trust consensus }
+       source "identity" locator "rulebook.adj" @trust(secondary) }
 rule { head: sibling($X, $Y)
        when: parent_of($P, $X), parent_of($P, $Y), not same($X, $Y)
-       source "siblings share a parent (and are different people)" locator "rulebook.adj" trust consensus }
+       source "siblings share a parent (and are different people)" locator "rulebook.adj" @trust(secondary) }
 rule { head: aunt_or_uncle($A, $Y)
        when: sibling($A, $P), parent_of($P, $Y)
-       source "an aunt/uncle is a sibling of a parent" locator "rulebook.adj" trust consensus }
+       source "an aunt/uncle is a sibling of a parent" locator "rulebook.adj" @trust(secondary) }

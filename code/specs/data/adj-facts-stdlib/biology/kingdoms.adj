@@ -216,7 +216,7 @@ table kingdom_example {
 
     source "The traditional five kingdoms are Animalia, Plantae, Fungi, Protista, and Monera."
     locator "https://sciencenotes.org/kingdoms-of-life-in-biology/"
-    trust consensus
+    @trust(secondary)
 
     % `bacteria` is a kingdom only in the SIX-kingdom system, which this
     % second span is what states. Without it the envelope would name five

@@ -60,5 +60,5 @@ table sound_device_type {
 
     source "Onomatopoeia is when a word imitates the natural sound of a thing, making the description more expressive and vivid."
     locator "https://www.grammarly.com/blog/literary-devices/figure-of-speech/"
-    trust consensus
+    @trust(secondary)
 }

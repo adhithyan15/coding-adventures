@@ -66,5 +66,5 @@ table quadrilateral_secondary_property {
 
     source "A rectangle is a closed planar quadrilateral with opposite sides of equal lengths a and b, and with four right angles."
     locator "https://mathworld.wolfram.com/Rectangle.html"
-    trust authoritative
+    @trust(authoritative)
 }

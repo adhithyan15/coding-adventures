@@ -60,41 +60,41 @@ rulebook lysosomal_facts {
     relate accumulates(tay_sachs, gm2_ganglioside)
         source "Tay-Sachs disease is a progressive, lethal neurodegenerative disorder caused by a deficiency of the enzyme hexosaminidase-A that results in the accumulation of GM2 gangliosides."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK564432/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- Gaucher -> glucocerebroside ------------------------------------------
     relate accumulates(gaucher, glucocerebroside)
         source "All forms of Gaucher disease lead to the toxic accumulation of glucocerebroside lipids, primarily in the liver, spleen, and bone marrow."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK448080/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- Niemann-Pick -> sphingomyelin (mechanism span: deficient enzyme degrades it) --
     relate accumulates(niemann_pick, sphingomyelin)
         source "Niemann-Pick disease (NPD) is a lysosomal storage disease caused by acid sphingomyelinase deficiency (ASMD), which catalyzes the hydrolysis of sphingomyelin to ceramide and phosphocholine."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK556129/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- Fabry -> globotriaosylceramide (Gb3) ---------------------------------
     relate accumulates(fabry, globotriaosylceramide)
         source "Fabry disease belongs to the group of X-linked inherited lysosomal storage disorders characterized by α-Gal A deficiency, which leads to lysosomal accumulation of globotriaosylceramide (Gb3)."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK435996/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- Hurler (MPS I) -> glycosaminoglycans (mechanism span: deficient enzyme breaks them down) --
     relate accumulates(hurler, glycosaminoglycans)
         source "Hurler syndrome is caused by a deficiency of a lysosomal enzyme, IUDA, which aids in the breakdown of dermatan sulfate and heparin sulfate (GAG)."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK532261/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- metachromatic leukodystrophy -> sulfatides ---------------------------
     relate accumulates(metachromatic_leukodystrophy, sulfatides)
         source "Metachromatic leukodystrophy is an autosomal recessive lysosomal disorder that results in a buildup of sulfatides that leads to the destruction of the myelin sheath, leading to progressive demyelination of the central and peripheral nervous system."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK560744/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- Pompe (GSD II) -> glycogen (lysosomal) -------------------------------
     relate accumulates(pompe, glycogen)
         source "Pompe disease is driven by lysosomal glycogen accumulation due to GAA enzyme deficiency, leading to lysosomal rupture and the release of glycogen and other toxic materials into the cytoplasm."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK470558/"
-        trust authoritative
+        @trust(authoritative)
 }

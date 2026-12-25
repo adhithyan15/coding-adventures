@@ -46,5 +46,5 @@ table animal_baby_sex {
 
     source "colt (male), filly (female), foal, weanling, yearling"
     locator "https://en.wikipedia.org/wiki/List_of_animal_names"
-    trust consensus
+    @trust(secondary)
 }

@@ -76,7 +76,7 @@ table rock_type_formation_component {
 
     source "Sedimentary rocks are formed from pre-existing rocks or pieces of once-living organisms."
     locator "https://www.usgs.gov/faqs/what-are-sedimentary-rocks"
-    trust authoritative
+    @trust(authoritative)
 
     cites "Metamorphic rocks form when rocks are subjected to high heat, high pressure, hot mineral-rich fluids or, more commonly, some combination of these factors." locator "https://www.usgs.gov/faqs/what-are-metamorphic-rocks"
 }

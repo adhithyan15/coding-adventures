@@ -83,26 +83,26 @@ formulabook boyles_law_laws {
     formula final_pressure(initial_pressure, initial_volume, final_volume) = initial_pressure * initial_volume / final_volume
         source "The volume of a given amount of gas held at constant temperature is inversely proportional to the pressure under which it is measured."
         locator "https://chem.libretexts.org/Bookshelves/General_Chemistry/Chemistry_1e_(OpenSTAX)/09:_Gases/9.2:_Relating_Pressure_Volume_Amount_and_Temperature:_The_Ideal_Gas_Law"
-        trust authoritative
+        @trust(authoritative)
 
     % Final volume — the volume a fixed amount of gas reaches at a new pressure
     % (V₂ = P₁V₁ / P₂). Defended by the SAME proportionality sentence, read another way.
     formula final_volume(initial_pressure, initial_volume, final_pressure) = initial_pressure * initial_volume / final_pressure
         source "The volume of a given amount of gas held at constant temperature is inversely proportional to the pressure under which it is measured."
         locator "https://chem.libretexts.org/Bookshelves/General_Chemistry/Chemistry_1e_(OpenSTAX)/09:_Gases/9.2:_Relating_Pressure_Volume_Amount_and_Temperature:_The_Ideal_Gas_Law"
-        trust authoritative
+        @trust(authoritative)
 
     % Initial pressure — the pressure a known compression started from
     % (P₁ = P₂V₂ / V₁). Again the SAME proportionality sentence, solved for P₁.
     formula initial_pressure(final_pressure, final_volume, initial_volume) = final_pressure * final_volume / initial_volume
         source "The volume of a given amount of gas held at constant temperature is inversely proportional to the pressure under which it is measured."
         locator "https://chem.libretexts.org/Bookshelves/General_Chemistry/Chemistry_1e_(OpenSTAX)/09:_Gases/9.2:_Relating_Pressure_Volume_Amount_and_Temperature:_The_Ideal_Gas_Law"
-        trust authoritative
+        @trust(authoritative)
 
     % Initial volume — the volume a fixed amount of gas started at
     % (V₁ = P₂V₂ / P₁). The fourth exact reading of the one proportionality law.
     formula initial_volume(final_pressure, final_volume, initial_pressure) = final_pressure * final_volume / initial_pressure
         source "The volume of a given amount of gas held at constant temperature is inversely proportional to the pressure under which it is measured."
         locator "https://chem.libretexts.org/Bookshelves/General_Chemistry/Chemistry_1e_(OpenSTAX)/09:_Gases/9.2:_Relating_Pressure_Volume_Amount_and_Temperature:_The_Ideal_Gas_Law"
-        trust authoritative
+        @trust(authoritative)
 }

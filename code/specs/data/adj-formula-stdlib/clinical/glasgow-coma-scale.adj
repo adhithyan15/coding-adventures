@@ -85,21 +85,21 @@ formulabook glasgow_coma_scale_laws {
     formula glasgow_coma_scale(eye_response, verbal_response, motor_response) = eye_response + verbal_response + motor_response
         source "The score is the sum of the individual elements' scores"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK513298/"
-        trust authoritative
+        @trust(authoritative)
 
     % Eye response — the same definition solved for the eye score a total leaves once the
     % verbal and motor scores are removed (E = GCS − V − M). Defended by the SAME defining span.
     formula eye_response(glasgow_coma_scale, verbal_response, motor_response) = glasgow_coma_scale - verbal_response - motor_response
         source "The score is the sum of the individual elements' scores"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK513298/"
-        trust authoritative
+        @trust(authoritative)
 
     % Verbal response — the same definition solved for the verbal score a total leaves once the
     % eye and motor scores are removed (V = GCS − E − M). Again the SAME defining span.
     formula verbal_response(glasgow_coma_scale, eye_response, motor_response) = glasgow_coma_scale - eye_response - motor_response
         source "The score is the sum of the individual elements' scores"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK513298/"
-        trust authoritative
+        @trust(authoritative)
 
     % Motor response — the same definition solved for the motor score a total leaves once the
     % eye and verbal scores are removed (M = GCS − E − V). The fourth reading of the one
@@ -107,5 +107,5 @@ formulabook glasgow_coma_scale_laws {
     formula motor_response(glasgow_coma_scale, eye_response, verbal_response) = glasgow_coma_scale - eye_response - verbal_response
         source "The score is the sum of the individual elements' scores"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK513298/"
-        trust authoritative
+        @trust(authoritative)
 }

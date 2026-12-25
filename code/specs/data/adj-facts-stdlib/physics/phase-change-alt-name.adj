@@ -68,5 +68,5 @@ table phase_change_alt_name {
 
     source "The process of a solid becoming a liquid is called melting (an older term that you may see sometimes is fusion)."
     locator "https://chem.libretexts.org/Courses/Madera_Community_College/MacArthur_Chemistry_3A_v_1.2/09:_Attractive_Forces/9.03:_Phase_Transitions/9.3.01:_Melting_Freezing_and_Sublimation"
-    trust consensus
+    @trust(secondary)
 }

@@ -49,29 +49,29 @@ rulebook pharyngeal_arch_facts {
     relate innervated_by(first_pharyngeal_arch, trigeminal_nerve)
         source "The trigeminal nerve is derived from the first pharyngeal arch."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK507820/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- second arch -> facial nerve (CN VII) --------------------------------
     relate innervated_by(second_pharyngeal_arch, facial_nerve)
         source "While the facial nerve develops from the second pharyngeal arch, the geniculate ganglion develops mainly from the epibranchial placode."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK555950/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- third arch -> glossopharyngeal nerve (CN IX) ------------------------
     relate innervated_by(third_pharyngeal_arch, glossopharyngeal_nerve)
         source "The glossopharyngeal nerve derives from the third pharyngeal arch and is the only structure formed by it, although the third pharyngeal pouch is the embryologic origin of part of the thymus."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK539877/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- fourth arch -> superior laryngeal nerve (branch of CN X) ------------
     relate innervated_by(fourth_pharyngeal_arch, superior_laryngeal_nerve)
         source "The superior laryngeal nerve (a branch of CN X) supplies the part of the larynx that develops from the fourth pharyngeal arch, and the recurrent laryngeal nerve (a branch of CN X) supplies the part that derives from the sixth pharyngeal arch."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK532995/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- sixth arch -> recurrent laryngeal nerve (branch of CN X) ------------
     relate innervated_by(sixth_pharyngeal_arch, recurrent_laryngeal_nerve)
         source "The sixth pharyngeal arch gives rise to the recurrent laryngeal nerve, cricoid cartilage, arytenoid cartilages, corniculate cartilages and the intrinsic musculature of the larynx."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK538307/"
-        trust authoritative
+        @trust(authoritative)
 }

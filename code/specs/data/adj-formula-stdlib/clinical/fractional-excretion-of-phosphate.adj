@@ -83,17 +83,17 @@ formulabook fractional_excretion_of_phosphate_laws {
     formula fep(urine_phosphate, serum_phosphate, urine_creatinine, serum_creatinine) = urine_phosphate * serum_creatinine * 100 / (serum_phosphate * urine_creatinine)
         source "FEPO4 = (UPO4 x PCr x 100) / (PPO4 x UCr)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK493172/"
-        trust authoritative
+        @trust(authoritative)
 
     % Urine phosphate — the same equation solved for the urine phosphate. Defended by the SAME equation.
     formula urine_phosphate(fep, serum_phosphate, urine_creatinine, serum_creatinine) = fep * serum_phosphate * urine_creatinine / (100 * serum_creatinine)
         source "FEPO4 = (UPO4 x PCr x 100) / (PPO4 x UCr)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK493172/"
-        trust authoritative
+        @trust(authoritative)
 
     % Serum phosphate — the same equation solved for the serum phosphate, the third reading of the one ratio.
     formula serum_phosphate(fep, urine_phosphate, urine_creatinine, serum_creatinine) = urine_phosphate * serum_creatinine * 100 / (fep * urine_creatinine)
         source "FEPO4 = (UPO4 x PCr x 100) / (PPO4 x UCr)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK493172/"
-        trust authoritative
+        @trust(authoritative)
 }

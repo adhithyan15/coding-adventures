@@ -95,5 +95,5 @@ table speleothem_growth_surface {
 
     source "Stalactites are the most common and most familiar of all speleothems; they resemble icicles or carrots hanging from cave ceilings."
     locator "https://www.nps.gov/subjects/caves/speleothems.htm"
-    trust authoritative
+    @trust(authoritative)
 }

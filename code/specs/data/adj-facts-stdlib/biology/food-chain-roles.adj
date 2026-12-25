@@ -63,5 +63,5 @@ table food_chain_role {
 
     source "An organism that makes its own food through photosynthesis or chemosynthesis."
     locator "https://www.noaa.gov/education/resource-collections/marine-life/aquatic-food-webs"
-    trust authoritative
+    @trust(authoritative)
 }

@@ -50,29 +50,29 @@ rulebook wbc_facts {
     relate has_function(neutrophil, phagocytosis_of_bacteria)
         source "Neutrophils ingest, kill, and digest invading microorganisms such as fungi and bacteria."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK507702/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- eosinophil -> defense against parasites ----------------------------
     relate has_function(eosinophil, defense_against_parasites)
         source "Eosinophils combat parasitic infections by releasing their specific granules, of which the cationic protein, a major basic protein, has toxicity against helminth parasites."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK563148/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- basophil -> synthesize and store histamine -------------------------
     relate has_function(basophil, synthesize_store_histamine)
         source "Basophils can synthesize and store histamine and eosinophil chemotactic factors of anaphylaxis (ECF-A)."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK535365/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- monocyte -> differentiates into macrophages and dendritic cells ----
     relate has_function(monocyte, differentiate_into_macrophages_and_dendritic_cells)
         source "A monocyte is a type of white blood cell that differentiates into populations of macrophages and dendritic cells to regulate cellular homeostasis, especially in the setting of infection and inflammation."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK557618/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- lymphocyte -> adaptive (antigen-specific) immunity -----------------
     relate has_function(lymphocyte, adaptive_immunity)
         source "The T and B lymphocytes (T and B Cells) are involved in the acquired or antigen-specific immune response given that they are the only cells in the organism able to recognize and respond specifically to each antigenic epitope."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK459471/"
-        trust authoritative
+        @trust(authoritative)
 }

@@ -68,23 +68,23 @@ rulebook glycogen_facts {
     relate deficient_in(gsd_type_i_von_gierke, glucose_6_phosphatase)
         source "von Gierke Disease: also known as glycogen storage disease type 1A, is an autosomal recessive disorder in which the enzyme glucose-6-phosphatase is deficient, leading to an inability to break down glycogen into glucose."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK554417/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- GSD II / Pompe -> acid alpha-glucosidase (GAA) ----------------------
     relate deficient_in(gsd_type_ii_pompe, acid_alpha_glucosidase)
         source "Glycogen storage disease type II, or Pompe disease, is a rare inherited disorder caused by a deficiency of the enzyme acid α-glucosidase (GAA)."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK470558/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- GSD III / Cori / Forbes -> glycogen debranching enzyme --------------
     relate deficient_in(gsd_type_iii_cori, glycogen_debranching_enzyme)
         source "Cori Disease, also known as glycogen storage disease type III or limit dextrinosis, is a genetic disease caused by a mutation in the AGL gene on chromosome 1p21, which encodes the glycogen debranching enzyme (amylo-1,6-glucosidase), leading to deficient activity of the key enzyme responsible for glycogen degradation."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK554417/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- GSD VI / Hers -> liver glycogen phosphorylase -----------------------
     relate deficient_in(gsd_type_vi_hers, liver_glycogen_phosphorylase)
         source "Glycogen storage disease type VI (GSD VI) results from a loss of function of liver glycogen phosphorylase."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK5941/"
-        trust authoritative
+        @trust(authoritative)
 }

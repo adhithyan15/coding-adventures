@@ -81,17 +81,17 @@ formulabook physiologic_dead_space_laws {
     formula dead_space_volume(tidal_volume, paco2, peco2) = tidal_volume * (paco2 - peco2) / paco2
         source "VD = VT × (PaCO2 − PeCO2) / PaCO2"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK482501/"
-        trust authoritative
+        @trust(authoritative)
 
     % Tidal volume — the same equation solved for the tidal volume. Defended by the SAME equation.
     formula tidal_volume(dead_space_volume, paco2, peco2) = dead_space_volume * paco2 / (paco2 - peco2)
         source "VD = VT × (PaCO2 − PeCO2) / PaCO2"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK482501/"
-        trust authoritative
+        @trust(authoritative)
 
     % Mixed-expired CO2 — the same equation solved for PeCO2, the third reading of the one law.
     formula peco2(dead_space_volume, tidal_volume, paco2) = paco2 - dead_space_volume * paco2 / tidal_volume
         source "VD = VT × (PaCO2 − PeCO2) / PaCO2"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK482501/"
-        trust authoritative
+        @trust(authoritative)
 }

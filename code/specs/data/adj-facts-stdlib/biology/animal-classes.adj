@@ -118,5 +118,5 @@ table animal_class {
 
     source "turtles, lizards, snakes and crocodiles, including the largest living reptile in the world: the Australian Crocodile"
     locator "https://australian.museum/learn/animals/"
-    trust authoritative
+    @trust(authoritative)
 }

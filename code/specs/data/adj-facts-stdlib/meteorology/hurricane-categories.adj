@@ -146,5 +146,5 @@ table damage_level {
 
     source "The Saffir-Simpson Hurricane Wind Scale estimates potential property damage."
     locator "https://www.nhc.noaa.gov/aboutsshws.php"
-    trust authoritative
+    @trust(authoritative)
 }

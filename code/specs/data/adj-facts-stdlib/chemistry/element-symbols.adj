@@ -54,5 +54,5 @@ table element_symbol {
 
     source "\"8\",\n          \"O\",\n          \"Oxygen\""
     locator "https://pubchem.ncbi.nlm.nih.gov/rest/pug/periodictable/JSON"
-    trust authoritative
+    @trust(authoritative)
 }

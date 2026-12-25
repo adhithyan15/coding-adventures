@@ -72,5 +72,5 @@ table valve_kind {
 
     source "The right atrioventricular valve is the tricuspid valve."
     locator "https://training.seer.cancer.gov/anatomy/cardiovascular/heart/structure.html"
-    trust authoritative
+    @trust(authoritative)
 }

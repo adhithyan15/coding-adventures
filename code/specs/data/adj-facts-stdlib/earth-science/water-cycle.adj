@@ -141,5 +141,5 @@ table water_cycle_stage {
     % which mis-warranted the other four.
     source "The water cycle describes how Earth's water is not only always changing forms, between liquid (rain), solid (ice), and gas (vapor), but also moving on, above, and in the Earth."
     locator "https://water.usgs.gov/edu/watercycle-kids-beg.html"
-    trust authoritative
+    @trust(authoritative)
 }

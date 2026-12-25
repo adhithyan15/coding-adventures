@@ -123,7 +123,7 @@ table consumer_trophic_level {
 
     source "Primary consumers make up the second trophic level. They are also called herbivores. They eat primary producers—plants or algae—and nothing else."
     locator "https://education.nationalgeographic.org/resource/consumers/"
-    trust consensus
+    @trust(secondary)
 
     cites "Next are the secondary consumers, which eat primary consumers. Secondary consumers are mostly carnivores, from the Latin words meaning “meat eater.”" locator "https://education.nationalgeographic.org/resource/consumers/"
     cites "Ecosystems can also have tertiary consumers, carnivores that eat other carnivores." locator "https://education.nationalgeographic.org/resource/consumers/"

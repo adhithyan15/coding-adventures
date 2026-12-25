@@ -82,17 +82,17 @@ formulabook transferrin_saturation_laws {
     formula transferrin_saturation(serum_iron, transferrin) = serum_iron / transferrin * 70.9
         source "Transferrin saturation (TSAT %) = [serum Fe (µg/dL) / transferrin (mg/dL)] × 70.9"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK559119/"
-        trust authoritative
+        @trust(authoritative)
 
     % Serum iron — the same equation solved for the serum iron. Defended by the SAME equation.
     formula serum_iron(transferrin_saturation, transferrin) = transferrin_saturation * transferrin / 70.9
         source "Transferrin saturation (TSAT %) = [serum Fe (µg/dL) / transferrin (mg/dL)] × 70.9"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK559119/"
-        trust authoritative
+        @trust(authoritative)
 
     % Transferrin — the same equation solved for the transferrin, the third reading of the one law.
     formula transferrin(transferrin_saturation, serum_iron) = serum_iron * 70.9 / transferrin_saturation
         source "Transferrin saturation (TSAT %) = [serum Fe (µg/dL) / transferrin (mg/dL)] × 70.9"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK559119/"
-        trust authoritative
+        @trust(authoritative)
 }

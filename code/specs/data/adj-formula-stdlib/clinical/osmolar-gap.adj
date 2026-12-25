@@ -79,19 +79,19 @@ formulabook osmolar_gap_laws {
     formula osmol_gap(measured_osmolality, calculated_osmolality) = measured_osmolality - calculated_osmolality
         source "The difference between the calculated and measured osmolality is known as the osmol gap, also known as the osmolal or osmolar gap"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK589659/"
-        trust authoritative
+        @trust(authoritative)
 
     % Measured osmolality — the same definition solved for the measured value a gap implies for a
     % given calculated value (measured = gap + calculated). Defended by the SAME clause.
     formula measured_osmolality(osmol_gap, calculated_osmolality) = osmol_gap + calculated_osmolality
         source "The difference between the calculated and measured osmolality is known as the osmol gap, also known as the osmolal or osmolar gap"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK589659/"
-        trust authoritative
+        @trust(authoritative)
 
     % Calculated osmolality — the same definition solved for the calculated value (calculated =
     % measured − gap): the measured osmolality minus the osmol gap. The SAME clause, read the third way.
     formula calculated_osmolality(measured_osmolality, osmol_gap) = measured_osmolality - osmol_gap
         source "The difference between the calculated and measured osmolality is known as the osmol gap, also known as the osmolal or osmolar gap"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK589659/"
-        trust authoritative
+        @trust(authoritative)
 }

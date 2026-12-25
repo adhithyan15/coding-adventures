@@ -171,5 +171,5 @@ table idiom_meaning {
     % expression, which names no idiom and warrants no single row.
     source "Idiomatic expressions are phrases with meanings that are different from the literal meanings of the words."
     locator "https://www.oxfordinternationalenglish.com/30-useful-english-idiomatic-expressions-their-meanings/"
-    trust consensus
+    @trust(secondary)
 }

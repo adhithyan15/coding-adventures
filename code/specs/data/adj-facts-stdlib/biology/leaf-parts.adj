@@ -101,5 +101,5 @@ table leaf_part_role {
 
     source "Leaf Blade – Flattened part of the leaf."
     locator "https://cmg.extension.colostate.edu/Gardennotes/134.pdf"
-    trust authoritative
+    @trust(authoritative)
 }

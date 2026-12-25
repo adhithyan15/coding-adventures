@@ -81,19 +81,19 @@ formulabook hookes_law {
     formula spring_force(spring_constant, displacement) = spring_constant * displacement
         source "The simplest oscillations occur when the restoring force is directly proportional to displacement."
         locator "https://phys.libretexts.org/Bookshelves/College_Physics/College_Physics_1e_(OpenStax)/16:_Oscillatory_Motion_and_Waves/16.01:_Hookes_Law_-_Stress_and_Strain_Revisited"
-        trust authoritative
+        @trust(authoritative)
 
     % Force constant — the same relation solved for the stiffness a force implies for a
     % displacement (k = F/x). Defended by the SAME sentence, read the other way.
     formula spring_constant(spring_force, displacement) = spring_force / displacement
         source "The simplest oscillations occur when the restoring force is directly proportional to displacement."
         locator "https://phys.libretexts.org/Bookshelves/College_Physics/College_Physics_1e_(OpenStax)/16:_Oscillatory_Motion_and_Waves/16.01:_Hookes_Law_-_Stress_and_Strain_Revisited"
-        trust authoritative
+        @trust(authoritative)
 
     % Displacement — the same relation solved for the displacement a force implies for a
     % force constant (x = F/k). Again the SAME sentence, read the third way.
     formula displacement(spring_force, spring_constant) = spring_force / spring_constant
         source "The simplest oscillations occur when the restoring force is directly proportional to displacement."
         locator "https://phys.libretexts.org/Bookshelves/College_Physics/College_Physics_1e_(OpenStax)/16:_Oscillatory_Motion_and_Waves/16.01:_Hookes_Law_-_Stress_and_Strain_Revisited"
-        trust authoritative
+        @trust(authoritative)
 }

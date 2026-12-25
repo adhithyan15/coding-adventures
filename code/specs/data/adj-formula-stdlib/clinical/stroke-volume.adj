@@ -82,7 +82,7 @@ formulabook stroke_volume_laws {
     formula stroke_volume(end_diastolic_volume, end_systolic_volume) = end_diastolic_volume - end_systolic_volume
         source "The difference between end-diastolic volume and end-systolic volume defines stroke volume."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK547686/"
-        trust authoritative
+        @trust(authoritative)
 
     % End-diastolic volume — the same definition solved for the end-diastolic volume a
     % stroke volume implies for an end-systolic volume (EDV = SV + ESV). Defended by the
@@ -90,12 +90,12 @@ formulabook stroke_volume_laws {
     formula end_diastolic_volume(stroke_volume, end_systolic_volume) = stroke_volume + end_systolic_volume
         source "The difference between end-diastolic volume and end-systolic volume defines stroke volume."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK547686/"
-        trust authoritative
+        @trust(authoritative)
 
     % End-systolic volume — the same definition solved for the end-systolic volume the other
     % two imply (ESV = EDV − SV). Again the SAME definitional sentence, read the third way.
     formula end_systolic_volume(end_diastolic_volume, stroke_volume) = end_diastolic_volume - stroke_volume
         source "The difference between end-diastolic volume and end-systolic volume defines stroke volume."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK547686/"
-        trust authoritative
+        @trust(authoritative)
 }

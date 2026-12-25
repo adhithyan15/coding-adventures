@@ -64,5 +64,5 @@ table tooth_part_property {
 
     source "Just beneath the enamel is dentin, a substance harder than bone."
     locator "https://medlineplus.gov/ency/article/002214.htm"
-    trust authoritative
+    @trust(authoritative)
 }

@@ -69,15 +69,15 @@ formulabook place_value {
     formula tens_and_ones_to_number(tens, ones) = sum(product(tens, 10), ones)
         source "Where each digit in a number is multiplied by its place value, and the place value is larger by \"base\" times for each position going left."
         locator "https://www.mathsisfun.com/definitions/positional-notation.html"
-        trust consensus
+        @trust(secondary)
 
     formula tens_digit(n) = floor(n / 10)
         source "Where each digit in a number is multiplied by its place value, and the place value is larger by \"base\" times for each position going left."
         locator "https://www.mathsisfun.com/definitions/positional-notation.html"
-        trust consensus
+        @trust(secondary)
 
     formula ones_digit(n) = mod(n, 10)
         source "Where each digit in a number is multiplied by its place value, and the place value is larger by \"base\" times for each position going left."
         locator "https://www.mathsisfun.com/definitions/positional-notation.html"
-        trust consensus
+        @trust(secondary)
 }

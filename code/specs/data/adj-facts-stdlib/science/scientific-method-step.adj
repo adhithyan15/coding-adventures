@@ -236,5 +236,5 @@ table scientific_method_step {
     % MIS-WARRANT a row; that holds here without inventing a second page.
     source "Ask a question or make a statement that you can test by an experiment. This statement is called a hypothesis."
     locator "https://spaceplace.nasa.gov/review/science-fair/scientific-method.html"
-    trust authoritative
+    @trust(authoritative)
 }

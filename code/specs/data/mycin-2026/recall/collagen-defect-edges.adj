@@ -64,29 +64,29 @@ rulebook collagen_facts {
     relate defect_causes(type_i, osteogenesis_imperfecta)
         source "Osteogenesis imperfecta (OI) is a genetic disorder of connective tissues caused by an abnormality in the synthesis or processing of type I collagen."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK536957/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- type II collagen -> Stickler syndrome (gene span: COL2A1 = type II) ---
     relate defect_causes(type_ii, stickler_syndrome)
         source "Pathogenic variants in COL2A1 that cause Stickler syndrome are typically loss-of-functions variants associated with haploinsufficiency of type II collagen (e.g., nonsense variants, small deletions/duplications, splicing variants that cause a frameshift)."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK1302/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- type IV collagen -> Alport syndrome ----------------------------------
     relate defect_causes(type_iv, alport_syndrome)
         source "Alport syndrome, also known as hereditary nephritis, is a genetic disorder arising from the mutations in the genes encoding alpha-3, alpha-4, and alpha-5 of type 4 collagen (COL4A3, COL4A4, COL4A5) or collagen 4 α345 network."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK470419/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- type V collagen -> classical Ehlers-Danlos syndrome ------------------
     relate defect_causes(type_v, classical_ehlers_danlos)
         source "In classic Ehlers-Danlos syndrome, type V collagen mutations are pivotal."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK549814/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- type VII collagen -> dystrophic epidermolysis bullosa (gene span: COL7A1 = type VII) --
     relate defect_causes(type_vii, dystrophic_epidermolysis_bullosa)
         source "Pathogenic variants in COL7A1 can lead to reduced resistance to minor trauma and the resulting blistering that is the hallmark of dystrophic epidermolysis bullosa (DEB)."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK1304/"
-        trust authoritative
+        @trust(authoritative)
 }

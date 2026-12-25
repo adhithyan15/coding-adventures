@@ -85,5 +85,5 @@ table lung_lobe_count {
 
     source "The right lung is shorter, broader, and has a greater volume than the left lung. It is divided into three lobes and each lobe is supplied by one of the secondary bronchi."
     locator "https://training.seer.cancer.gov/anatomy/respiratory/passages/bronchi.html"
-    trust authoritative
+    @trust(authoritative)
 }

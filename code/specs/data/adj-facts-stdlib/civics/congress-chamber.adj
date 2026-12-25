@@ -88,5 +88,5 @@ table congress_chamber {
 
     source "The legislative branch is made up of Congress:"
     locator "https://www.usa.gov/branches-of-government"
-    trust authoritative
+    @trust(authoritative)
 }

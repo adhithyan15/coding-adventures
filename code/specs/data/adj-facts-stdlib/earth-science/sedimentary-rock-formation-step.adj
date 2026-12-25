@@ -107,7 +107,7 @@ table sedimentary_rock_formation_step {
 
     source "The formation of clastic and organic rocks begins with the weathering, or breaking down, of the exposed rock into small fragments."
     locator "https://education.nationalgeographic.org/resource/rock-cycle/"
-    trust consensus
+    @trust(secondary)
 
     cites "Through the process of erosion, these fragments are removed from their source and transported by wind, water, ice, or biological activity to a new location." locator "https://education.nationalgeographic.org/resource/rock-cycle/"
     cites "Once the sediment settles somewhere, and enough of it collects, the lowest layers become compacted so tightly that they form solid rock." locator "https://education.nationalgeographic.org/resource/rock-cycle/"

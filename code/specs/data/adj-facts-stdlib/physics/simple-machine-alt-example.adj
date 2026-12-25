@@ -74,5 +74,5 @@ table simple_machine_alt_example {
 
     source "Lever: uses a surface situated on a fulcrum (pivoting point) to move an object (examples: seesaw, scissors)"
     locator "https://www.nasa.gov/wp-content/uploads/2022/06/simple_machines_classroom_connection_508.pdf"
-    trust authoritative
+    @trust(authoritative)
 }

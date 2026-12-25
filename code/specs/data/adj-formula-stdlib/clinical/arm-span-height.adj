@@ -73,11 +73,11 @@ formulabook arm_span_height_laws {
     formula estimated_height(arm_span) = arm_span / 1.06
         source "height = span/1.06"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK560526/"
-        trust authoritative
+        @trust(authoritative)
 
     % Arm span — the same expression solved for the arm span a given height implies. Defended by the SAME clause.
     formula arm_span(estimated_height) = estimated_height * 1.06
         source "height = span/1.06"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK560526/"
-        trust authoritative
+        @trust(authoritative)
 }

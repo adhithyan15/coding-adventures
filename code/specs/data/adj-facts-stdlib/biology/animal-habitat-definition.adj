@@ -103,4 +103,4 @@ rule { head: animal_habitat_definition($Animal, $Description)
        when: animal_habitat($Animal, $Biome), biome_type($Biome, $Description)
        source "Deserts are dry areas where rainfall is less than 50 centimeters (20 inches) per year."
        locator "https://education.nationalgeographic.org/resource/five-major-types-biomes/"
-       trust consensus }
+       @trust(secondary) }

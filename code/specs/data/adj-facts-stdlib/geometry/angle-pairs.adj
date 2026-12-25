@@ -85,5 +85,5 @@ table angle_pair {
 
     source "Two angles are complementary if the sum of their measures equals \(90^{\circ}\)."
     locator "https://math.libretexts.org/Bookshelves/Applied_Mathematics/Contemporary_Mathematics_(OpenStax)/10:__Geometry/10.02:_Angles"
-    trust consensus
+    @trust(secondary)
 }

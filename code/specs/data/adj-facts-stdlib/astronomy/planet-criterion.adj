@@ -64,5 +64,5 @@ table planet_criterion {
 
     source "According to the IAU, a planet must do three things:"
     locator "https://science.nasa.gov/dwarf-planets/"
-    trust authoritative
+    @trust(authoritative)
 }

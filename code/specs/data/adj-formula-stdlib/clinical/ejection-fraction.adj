@@ -89,7 +89,7 @@ formulabook ejection_fraction_laws {
     formula ejection_fraction(stroke_volume, end_diastolic_volume) = stroke_volume / end_diastolic_volume
         source "LVEF is the fraction of blood ejected from the left ventricle during systole (stroke volume [SV]) relative to the volume of blood present at the end of diastole (end-diastolic volume [EDV])"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK459131/"
-        trust authoritative
+        @trust(authoritative)
 
     % Stroke volume — the same definition solved for the stroke volume an ejection fraction
     % implies at a given end-diastolic volume (SV = EF × EDV). Defended by the SAME defining
@@ -97,7 +97,7 @@ formulabook ejection_fraction_laws {
     formula stroke_volume(ejection_fraction, end_diastolic_volume) = ejection_fraction * end_diastolic_volume
         source "LVEF is the fraction of blood ejected from the left ventricle during systole (stroke volume [SV]) relative to the volume of blood present at the end of diastole (end-diastolic volume [EDV])"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK459131/"
-        trust authoritative
+        @trust(authoritative)
 
     % End-diastolic volume — the same definition solved for the filling volume a stroke volume
     % implies at a given ejection fraction (EDV = SV / EF). Again the SAME defining span, read
@@ -105,5 +105,5 @@ formulabook ejection_fraction_laws {
     formula end_diastolic_volume(stroke_volume, ejection_fraction) = stroke_volume / ejection_fraction
         source "LVEF is the fraction of blood ejected from the left ventricle during systole (stroke volume [SV]) relative to the volume of blood present at the end of diastole (end-diastolic volume [EDV])"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK459131/"
-        trust authoritative
+        @trust(authoritative)
 }

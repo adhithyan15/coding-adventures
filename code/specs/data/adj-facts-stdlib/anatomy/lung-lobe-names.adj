@@ -126,5 +126,5 @@ table lung_lobe_name {
     % sentence; the envelope is the paragraph's framing sentence.
     source "The right and left lungs' structural organization is similar, though asymmetrical."
     locator "https://www.ncbi.nlm.nih.gov/books/NBK470197/"
-    trust authoritative
+    @trust(authoritative)
 }

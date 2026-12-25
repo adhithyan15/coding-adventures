@@ -48,47 +48,47 @@ rulebook enzyme_facts {
     relate enzyme_deficiency_disease(glucocerebrosidase, gaucher_disease)
         source "The underlying cause of all forms of Gaucher disease is mutations in the GBA1 gene, resulting in a lysosomal deficiency of glucocerebrosidase activity."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK448080/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- acid sphingomyelinase -> Niemann-Pick disease -------------------------
     relate enzyme_deficiency_disease(sphingomyelinase, niemann_pick_disease)
         source "Niemann-Pick disease (NPD) is a lysosomal storage disease caused by acid sphingomyelinase deficiency (ASMD), which catalyzes the hydrolysis of sphingomyelin to ceramide and phosphocholine."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK556129/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- alpha-galactosidase A -> Fabry disease --------------------------------
     relate enzyme_deficiency_disease(alpha_galactosidase_a, fabry_disease)
         source "Fabry disease is a rare, X-linked lysosomal storage disorder caused by deficient activity of the enzyme alpha-galactosidase A, resulting in progressive accumulation of globotriaosylceramide in various organs."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK435996/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- arylsulfatase A -> metachromatic leukodystrophy -----------------------
     relate enzyme_deficiency_disease(arylsulfatase_a, metachromatic_leukodystrophy)
         source "Metachromatic leukodystrophy is a rare lysosomal storage disease caused due to deficient activity of arylsulfatase A."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK560744/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- glucose-6-phosphatase -> von Gierke disease (GSD I) -------------------
     relate enzyme_deficiency_disease(glucose_6_phosphatase, von_gierke_disease)
         source "First described by Dr. Edgar Von Gierke in 1929, GSD I results from mutations affecting glucose-6-phosphatase (G6Pase) activity, leading to excessive glycogen accumulation in the liver and kidneys."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK534196/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- acid alpha-glucosidase -> Pompe disease (GSD II) ----------------------
     relate enzyme_deficiency_disease(acid_alpha_glucosidase, pompe_disease)
         source "Glycogen storage disease type II, or Pompe disease, is a rare inherited disorder caused by a deficiency of the enzyme acid α-glucosidase (GAA)."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK470558/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- galactose-1-phosphate uridyltransferase -> galactosemia ---------------
     relate enzyme_deficiency_disease(galactose_1_phosphate_uridyltransferase, galactosemia)
         source "Classic galactosemia is caused by galactose-1-phosphate uridylyltransferase (GALT) deficiency, whereas galactokinase and UDP-galactose epimerase deficiencies may cause similar clinical consequences by disrupting the normal galactose metabolism (see figure)."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK441957/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- homogentisate 1,2-dioxygenase -> alkaptonuria -------------------------
     relate enzyme_deficiency_disease(homogentisate_oxidase, alkaptonuria)
         source "Alkaptonuria is one of a rare autosomal recessive genetic disorder, which results from the deficiency of homogentisate 1,2 dioxygenase (HGD)."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK560571/"
-        trust authoritative
+        @trust(authoritative)
 }

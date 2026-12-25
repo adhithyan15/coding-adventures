@@ -57,5 +57,5 @@ formulabook comparisons {
     formula greater_than(a, b) = a > b
         source "A quantity a is said to be greater than b if a is larger than b, written a>b."
         locator "https://mathworld.wolfram.com/Greater.html"
-        trust authoritative
+        @trust(authoritative)
 }

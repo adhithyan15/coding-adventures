@@ -111,5 +111,5 @@ table green_signal_permitted_movement {
 
     source "Vehicular traffic facing a CIRCULAR GREEN signal indication is permitted to proceed straight through or turn right or left or make a U-turn movement except as such movement is modified by lane-use signs, turn prohibition signs, lane markings, roadway design, separate turn signal indications, or other traffic control devices."
     locator "https://mutcd.fhwa.dot.gov/htm/2009/part4/part4d.htm"
-    trust authoritative
+    @trust(authoritative)
 }

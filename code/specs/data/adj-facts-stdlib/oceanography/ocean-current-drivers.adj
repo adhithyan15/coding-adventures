@@ -90,5 +90,5 @@ table ocean_current_driver {
     % type and no driver. Every row overrides it, so it reaches no answer.
     source "Oceanic currents describe the movement of water from one location to another."
     locator "https://oceanservice.noaa.gov/facts/current.html"
-    trust authoritative
+    @trust(authoritative)
 }

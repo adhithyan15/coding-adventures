@@ -79,12 +79,12 @@ formulabook powers {
     formula square(base) = product(base, base)
         source "Squaring a number is multiplying it by itself, and has that name because it is the area of a square with that side length."
         locator "https://openstax.org/books/contemporary-mathematics/pages/3-8-exponents"
-        trust authoritative
+        @trust(authoritative)
 
     % The cube — the base multiplied by itself twice. Nests `product` inside
     % `product`: the cube of 3 is (3 × 3) × 3 = 27.
     formula cube(base) = product(product(base, base), base)
         source "In arithmetic and algebra, the cube of a number n is its third power, that is, the result of multiplying three instances of n together."
         locator "https://en.wikipedia.org/wiki/Cube_(algebra)"
-        trust authoritative
+        @trust(authoritative)
 }

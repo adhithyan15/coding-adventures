@@ -94,5 +94,5 @@ table temperature_reference_point {
 
     source "On the widely used Celsius temperature scale, water freezes at 0 °C and boils at about 100 °C."
     locator "https://www.nist.gov/pml/owm/si-units-temperature"
-    trust authoritative
+    @trust(authoritative)
 }

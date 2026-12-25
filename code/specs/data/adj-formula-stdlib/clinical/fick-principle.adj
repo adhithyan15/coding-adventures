@@ -90,7 +90,7 @@ formulabook fick_laws {
     formula cardiac_output(oxygen_consumption, arterial_oxygen_content, venous_oxygen_content) = oxygen_consumption / (arterial_oxygen_content - venous_oxygen_content)
         source "Cardiac output = Tissue oxygen consumption/(Arterial oxygen content - Venous oxygen content)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK470455/"
-        trust authoritative
+        @trust(authoritative)
 
     % Oxygen consumption — the same relation solved for the consumption a cardiac output
     % implies for an a–v difference (VO2 = CO × (CaO2 − CvO2)). Defended by the SAME
@@ -98,7 +98,7 @@ formulabook fick_laws {
     formula oxygen_consumption(cardiac_output, arterial_oxygen_content, venous_oxygen_content) = cardiac_output * (arterial_oxygen_content - venous_oxygen_content)
         source "Cardiac output = Tissue oxygen consumption/(Arterial oxygen content - Venous oxygen content)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK470455/"
-        trust authoritative
+        @trust(authoritative)
 
     % Venous oxygen content — the same relation solved for the venous content the other
     % three imply (CvO2 = CaO2 − VO2 / CO). Again the SAME relation statement, read the
@@ -106,5 +106,5 @@ formulabook fick_laws {
     formula venous_oxygen_content(arterial_oxygen_content, oxygen_consumption, cardiac_output) = arterial_oxygen_content - oxygen_consumption / cardiac_output
         source "Cardiac output = Tissue oxygen consumption/(Arterial oxygen content - Venous oxygen content)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK470455/"
-        trust authoritative
+        @trust(authoritative)
 }

@@ -81,23 +81,23 @@ formulabook urine_anion_gap_laws {
     formula urine_anion_gap(urine_sodium, urine_potassium, urine_chloride) = urine_sodium + urine_potassium - urine_chloride
         source "Urine anion gap = Urine Na + Urine K – Urine Cl, if urine pH is <6.5"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK448090/"
-        trust authoritative
+        @trust(authoritative)
 
     % Urine sodium — the same equation solved for the urine sodium. Defended by the SAME sentence.
     formula urine_sodium(urine_anion_gap, urine_potassium, urine_chloride) = urine_anion_gap + urine_chloride - urine_potassium
         source "Urine anion gap = Urine Na + Urine K – Urine Cl, if urine pH is <6.5"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK448090/"
-        trust authoritative
+        @trust(authoritative)
 
     % Urine potassium — the same equation solved for the urine potassium. The SAME sentence.
     formula urine_potassium(urine_anion_gap, urine_sodium, urine_chloride) = urine_anion_gap + urine_chloride - urine_sodium
         source "Urine anion gap = Urine Na + Urine K – Urine Cl, if urine pH is <6.5"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK448090/"
-        trust authoritative
+        @trust(authoritative)
 
     % Urine chloride — the same equation solved for the urine chloride, the fourth reading of the one gap.
     formula urine_chloride(urine_sodium, urine_potassium, urine_anion_gap) = urine_sodium + urine_potassium - urine_anion_gap
         source "Urine anion gap = Urine Na + Urine K – Urine Cl, if urine pH is <6.5"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK448090/"
-        trust authoritative
+        @trust(authoritative)
 }

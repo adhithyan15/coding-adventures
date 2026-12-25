@@ -93,29 +93,29 @@ formulabook fractional_excretion_magnesium_laws {
     formula fractional_excretion_magnesium(urinary_magnesium, serum_creatinine, serum_magnesium, urinary_creatinine) = 1000 * urinary_magnesium * serum_creatinine / (serum_magnesium * urinary_creatinine * 7)
         source "FEMg = [(UMg x PCr) / (PMg x UCr x 0.7)] x 100"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK500003/"
-        trust authoritative
+        @trust(authoritative)
 
     % Urine magnesium — the same expression solved for UMg. Defended by the SAME clause.
     formula urinary_magnesium(fractional_excretion_magnesium, serum_creatinine, serum_magnesium, urinary_creatinine) = fractional_excretion_magnesium * serum_magnesium * urinary_creatinine * 7 / (1000 * serum_creatinine)
         source "FEMg = [(UMg x PCr) / (PMg x UCr x 0.7)] x 100"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK500003/"
-        trust authoritative
+        @trust(authoritative)
 
     % Serum creatinine — the same expression solved for PCr. Defended by the SAME clause.
     formula serum_creatinine(fractional_excretion_magnesium, urinary_magnesium, serum_magnesium, urinary_creatinine) = fractional_excretion_magnesium * serum_magnesium * urinary_creatinine * 7 / (1000 * urinary_magnesium)
         source "FEMg = [(UMg x PCr) / (PMg x UCr x 0.7)] x 100"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK500003/"
-        trust authoritative
+        @trust(authoritative)
 
     % Serum magnesium — the same expression solved for PMg. Defended by the SAME clause.
     formula serum_magnesium(fractional_excretion_magnesium, urinary_magnesium, serum_creatinine, urinary_creatinine) = 1000 * urinary_magnesium * serum_creatinine / (fractional_excretion_magnesium * urinary_creatinine * 7)
         source "FEMg = [(UMg x PCr) / (PMg x UCr x 0.7)] x 100"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK500003/"
-        trust authoritative
+        @trust(authoritative)
 
     % Urine creatinine — the same expression solved for UCr, the fifth reading of the one law.
     formula urinary_creatinine(fractional_excretion_magnesium, urinary_magnesium, serum_creatinine, serum_magnesium) = 1000 * urinary_magnesium * serum_creatinine / (fractional_excretion_magnesium * serum_magnesium * 7)
         source "FEMg = [(UMg x PCr) / (PMg x UCr x 0.7)] x 100"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK500003/"
-        trust authoritative
+        @trust(authoritative)
 }

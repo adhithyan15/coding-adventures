@@ -93,7 +93,7 @@ formulabook inspiratory_capacity_laws {
     formula total_lung_capacity(functional_residual_capacity, inspiratory_capacity) = functional_residual_capacity + inspiratory_capacity
         source "TLC = FRC + IC"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK541029/"
-        trust authoritative
+        @trust(authoritative)
 
     % Inspiratory capacity — the same definition solved for the inspiratory capacity a total
     % capacity leaves once the functional residual capacity is removed (IC = TLC − FRC).
@@ -101,7 +101,7 @@ formulabook inspiratory_capacity_laws {
     formula inspiratory_capacity(total_lung_capacity, functional_residual_capacity) = total_lung_capacity - functional_residual_capacity
         source "TLC = FRC + IC"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK541029/"
-        trust authoritative
+        @trust(authoritative)
 
     % Functional residual capacity — the same definition solved for the functional residual
     % capacity a total capacity leaves once the inspiratory capacity is removed
@@ -109,5 +109,5 @@ formulabook inspiratory_capacity_laws {
     formula functional_residual_capacity(total_lung_capacity, inspiratory_capacity) = total_lung_capacity - inspiratory_capacity
         source "TLC = FRC + IC"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK541029/"
-        trust authoritative
+        @trust(authoritative)
 }

@@ -198,5 +198,5 @@ table circuit_part_role {
     % own copy.
     source "Battery: A device that converts chemical energy into electrical energy and provides direct current (DC) power."
     locator "https://web.archive.org/web/20221117212630if_/https://k12maker.mit.edu/uploads/9/7/5/8/97583140/circuit_components.pdf"
-    trust consensus
+    @trust(secondary)
 }

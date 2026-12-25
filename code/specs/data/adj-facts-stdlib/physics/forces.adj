@@ -98,5 +98,5 @@ table force_example {
 
     source "As the water flows over the edge of the rocks, gravity, which exerts a downward force on it, causes it to accelerate downward: the water moves faster the longer it falls."
     locator "https://imagine.gsfc.nasa.gov/observatories/learning/swift/classroom/docs/law2_guide.pdf"
-    trust authoritative
+    @trust(authoritative)
 }

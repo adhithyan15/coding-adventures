@@ -128,5 +128,5 @@ table acid_or_base {
     source "As it turns out, there are very few strong acids, which are given in Table \(\PageIndex{1}\). If an acid is not listed here, it is a weak acid."
     cites "There are very few strong bases (Table \(\PageIndex{1}\)); any base not listed is a weak base. All strong bases are OH– compounds." locator "https://chem.libretexts.org/Bookshelves/Introductory_Chemistry/Introductory_Chemistry_(LibreTexts)/14:_Acids_and_Bases/14.07:_Strong_and_Weak_Acids_and_Bases"
     locator "https://chem.libretexts.org/Bookshelves/Introductory_Chemistry/Introductory_Chemistry_(LibreTexts)/14:_Acids_and_Bases/14.07:_Strong_and_Weak_Acids_and_Bases"
-    trust consensus
+    @trust(secondary)
 }

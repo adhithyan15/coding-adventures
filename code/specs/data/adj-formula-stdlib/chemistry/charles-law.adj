@@ -90,26 +90,26 @@ formulabook charles_law_laws {
     formula final_volume(initial_volume, initial_temperature, final_temperature) = initial_volume * final_temperature / initial_temperature
         source "Charles's law states that the volume of a given amount of gas is directly proportional to its temperature on the kelvin scale when the pressure is held constant."
         locator "https://chem.libretexts.org/Bookshelves/General_Chemistry/Chemistry_1e_(OpenSTAX)/09:_Gases/9.2:_Relating_Pressure_Volume_Amount_and_Temperature:_The_Ideal_Gas_Law"
-        trust authoritative
+        @trust(authoritative)
 
     % Final temperature — the absolute temperature a fixed amount of gas reaches at a new
     % volume (T₂ = V₂T₁/V₁). Defended by the SAME proportionality sentence, read another way.
     formula final_temperature(final_volume, initial_volume, initial_temperature) = final_volume * initial_temperature / initial_volume
         source "Charles's law states that the volume of a given amount of gas is directly proportional to its temperature on the kelvin scale when the pressure is held constant."
         locator "https://chem.libretexts.org/Bookshelves/General_Chemistry/Chemistry_1e_(OpenSTAX)/09:_Gases/9.2:_Relating_Pressure_Volume_Amount_and_Temperature:_The_Ideal_Gas_Law"
-        trust authoritative
+        @trust(authoritative)
 
     % Initial volume — the volume a fixed amount of gas started at
     % (V₁ = V₂T₁/T₂). Again the SAME proportionality sentence, solved for V₁.
     formula initial_volume(final_volume, final_temperature, initial_temperature) = final_volume * initial_temperature / final_temperature
         source "Charles's law states that the volume of a given amount of gas is directly proportional to its temperature on the kelvin scale when the pressure is held constant."
         locator "https://chem.libretexts.org/Bookshelves/General_Chemistry/Chemistry_1e_(OpenSTAX)/09:_Gases/9.2:_Relating_Pressure_Volume_Amount_and_Temperature:_The_Ideal_Gas_Law"
-        trust authoritative
+        @trust(authoritative)
 
     % Initial temperature — the absolute temperature a fixed amount of gas started at
     % (T₁ = V₁T₂/V₂). The fourth exact reading of the one proportionality law.
     formula initial_temperature(initial_volume, final_temperature, final_volume) = initial_volume * final_temperature / final_volume
         source "Charles's law states that the volume of a given amount of gas is directly proportional to its temperature on the kelvin scale when the pressure is held constant."
         locator "https://chem.libretexts.org/Bookshelves/General_Chemistry/Chemistry_1e_(OpenSTAX)/09:_Gases/9.2:_Relating_Pressure_Volume_Amount_and_Temperature:_The_Ideal_Gas_Law"
-        trust authoritative
+        @trust(authoritative)
 }

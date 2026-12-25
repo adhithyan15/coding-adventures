@@ -84,19 +84,19 @@ formulabook renal_clearance_laws {
     formula renal_clearance(urine_concentration, urine_flow, plasma_concentration) = urine_concentration * urine_flow / plasma_concentration
         source "GFR = [UrineS (mg/mL) × urine flow (mL/min)] / [PlasmaS (mg/mL)]"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK544228/"
-        trust authoritative
+        @trust(authoritative)
 
     % Urine concentration — the same definition solved for the urine concentration (Ux = Cx × Px ÷ V).
     % Defended by the SAME equation.
     formula urine_concentration(renal_clearance, urine_flow, plasma_concentration) = renal_clearance * plasma_concentration / urine_flow
         source "GFR = [UrineS (mg/mL) × urine flow (mL/min)] / [PlasmaS (mg/mL)]"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK544228/"
-        trust authoritative
+        @trust(authoritative)
 
     % Plasma concentration — the same definition solved for the plasma concentration (Px = Ux × V ÷ Cx):
     % the excreted mass rate divided by the clearance. The SAME equation, read the third way.
     formula plasma_concentration(urine_concentration, urine_flow, renal_clearance) = urine_concentration * urine_flow / renal_clearance
         source "GFR = [UrineS (mg/mL) × urine flow (mL/min)] / [PlasmaS (mg/mL)]"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK544228/"
-        trust authoritative
+        @trust(authoritative)
 }

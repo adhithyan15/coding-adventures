@@ -176,5 +176,5 @@ table wave_family {
     % `xray` is "X-rays" and `rope` is "waves on a rope".
     source "A mechanical wave, also called a matter wave, is a propagation of energy through matter."
     locator "https://science.nasa.gov/asset/webb/electromagnetic-wave-light-wave-vs-mechanical-wave/"
-    trust authoritative
+    @trust(authoritative)
 }

@@ -95,5 +95,5 @@ table plant_part_function {
 
     source "Each of the plant’s organs play a vital role in the plant’s survival."
     locator "https://blogs.ifas.ufl.edu/pascoco/2025/01/23/plant-biology-organs/"
-    trust authoritative
+    @trust(authoritative)
 }

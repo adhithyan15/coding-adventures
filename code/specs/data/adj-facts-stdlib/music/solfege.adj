@@ -106,7 +106,7 @@ table solfege_degree {
 
     source "In the movable do system, each solfège syllable corresponds not to a pitch, but to a scale degree: The first degree of a major scale is always sung as \"do\", the second as \"re\", etc."
     locator "https://en.wikipedia.org/wiki/Solf%C3%A8ge"
-    trust consensus
+    @trust(secondary)
 
     % The syllable sentence stays as a corroboration rather than the envelope: it
     % states the SET and ORDER of the seven syllables, which is what it actually

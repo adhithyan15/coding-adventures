@@ -90,5 +90,5 @@ table alphabet_position {
 
     source "With these changes, the English alphabet now has 26 letters: A B C D E F G H I J K L M N O P Q R S T U V W X Y Z"
     locator "https://simple.wikipedia.org/wiki/English_alphabet"
-    trust consensus
+    @trust(secondary)
 }

@@ -93,5 +93,5 @@ table comma_rule {
     % Every row overrides it, so it reaches no answer.
     source "There are lots of rules about comma usage, and often the factors that determine whether you should use one are quite subtle."
     locator "https://www.grammarly.com/blog/punctuation-capitalization/comma/"
-    trust consensus
+    @trust(secondary)
 }

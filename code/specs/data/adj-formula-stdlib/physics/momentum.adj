@@ -68,19 +68,19 @@ formulabook momentum_laws {
     formula momentum(mass, velocity) = mass * velocity
         source "The momentum of a particle is defined as the product of its mass times its velocity."
         locator "https://hyperphysics.gsu.edu/hbase/mom.html"
-        trust authoritative
+        @trust(authoritative)
 
     % Velocity — the same definition solved for the velocity a momentum implies for a
     % mass (v = p/m). Defended by the SAME definitional sentence, read the other way.
     formula velocity(momentum, mass) = momentum / mass
         source "The momentum of a particle is defined as the product of its mass times its velocity."
         locator "https://hyperphysics.gsu.edu/hbase/mom.html"
-        trust authoritative
+        @trust(authoritative)
 
     % Mass — the same definition solved for the mass a momentum implies for a
     % velocity (m = p/v). Again the SAME definitional sentence, read the third way.
     formula mass(momentum, velocity) = momentum / velocity
         source "The momentum of a particle is defined as the product of its mass times its velocity."
         locator "https://hyperphysics.gsu.edu/hbase/mom.html"
-        trust authoritative
+        @trust(authoritative)
 }

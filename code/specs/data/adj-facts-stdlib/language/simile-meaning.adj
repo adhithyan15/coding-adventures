@@ -91,5 +91,5 @@ table simile_meaning {
 
     source "As brave as a lion"
     locator "https://www.grammarly.com/blog/rhetorical-devices/simile/"
-    trust consensus
+    @trust(secondary)
 }

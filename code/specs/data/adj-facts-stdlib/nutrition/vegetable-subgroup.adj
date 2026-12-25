@@ -60,5 +60,5 @@ table vegetable_subgroup {
 
     source "broccoli and spinach are listed Dark-Green Vegetables; carrots and tomatoes are listed Red and Orange Vegetables; corn is a listed Starchy Vegetable"
     locator "https://www.myplate.gov/eat-healthy/vegetables"
-    trust authoritative
+    @trust(authoritative)
 }

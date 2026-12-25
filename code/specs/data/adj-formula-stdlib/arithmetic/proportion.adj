@@ -76,5 +76,5 @@ formulabook proportions {
         quote "For any proportion of the form (a/b)=(c/d), where b≠0,d≠0, its cross products are equal." at 0 snapshot "6460a9d15d0fdf0c4b8022a55924257838aede6fbb470adb38af8e4ab836a851"
         source "For any proportion of the form (a/b)=(c/d), where b≠0,d≠0, its cross products are equal."
         locator "https://openstax.org/books/prealgebra-2e/pages/6-5-solve-proportions-and-their-applications"
-        trust inferred
+        @trust(inferred)
 }

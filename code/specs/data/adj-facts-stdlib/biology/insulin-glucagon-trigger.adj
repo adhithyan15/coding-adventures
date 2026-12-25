@@ -118,5 +118,5 @@ table secretion_trigger {
 
     source "The pancreas is a long, soft organ that lies transversely along the posterior abdominal wall, posterior to the stomach, and extends from the region of the duodenum to the spleen."
     locator "https://training.seer.cancer.gov/anatomy/endocrine/glands/pancreas.html"
-    trust authoritative
+    @trust(authoritative)
 }

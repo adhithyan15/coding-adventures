@@ -94,14 +94,14 @@ formulabook alveolar_ventilation_laws {
     formula alveolar_ventilation(tidal_volume, dead_space, respiratory_rate) = (tidal_volume - dead_space) * respiratory_rate
         source "VA = (VT − VD) × RR"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK482501/"
-        trust authoritative
+        @trust(authoritative)
 
     % Respiratory rate — the same definition solved for the rate an alveolar ventilation implies
     % for a given effective tidal volume (RR = VA / (VT − VD)). Defended by the SAME equation.
     formula respiratory_rate(alveolar_ventilation, tidal_volume, dead_space) = alveolar_ventilation / (tidal_volume - dead_space)
         source "VA = (VT − VD) × RR"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK482501/"
-        trust authoritative
+        @trust(authoritative)
 
     % Tidal volume — the same definition solved for the tidal volume (VT = VA/RR + VD): the
     % per-breath alveolar volume plus the dead space that must be re-added. The SAME equation,
@@ -109,12 +109,12 @@ formulabook alveolar_ventilation_laws {
     formula tidal_volume(alveolar_ventilation, respiratory_rate, dead_space) = alveolar_ventilation / respiratory_rate + dead_space
         source "VA = (VT − VD) × RR"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK482501/"
-        trust authoritative
+        @trust(authoritative)
 
     % Dead space — the same definition solved for the dead space (VD = VT − VA/RR): the tidal
     % volume less the per-breath alveolar volume. The SAME equation, read the fourth way.
     formula dead_space(tidal_volume, alveolar_ventilation, respiratory_rate) = tidal_volume - alveolar_ventilation / respiratory_rate
         source "VA = (VT − VD) × RR"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK482501/"
-        trust authoritative
+        @trust(authoritative)
 }

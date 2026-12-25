@@ -184,5 +184,5 @@ table brain_part_function {
     % mentions their subject at all.
     source "The 3 main parts of the human brain are the cerebrum, cerebellum, and brainstem."
     locator "https://www.ncbi.nlm.nih.gov/books/NBK551718/"
-    trust authoritative
+    @trust(authoritative)
 }

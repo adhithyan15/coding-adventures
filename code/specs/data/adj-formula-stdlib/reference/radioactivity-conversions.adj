@@ -50,5 +50,5 @@ table activity_to_becquerel {
 
     source "NIST Guide to the SI, Appendix B.9: Factors for units listed by kind of quantity or field of science"
     locator "https://www.nist.gov/pml/special-publication-811/nist-guide-si-appendix-b-conversion-factors/nist-guide-si-appendix-b9"
-    trust authoritative
+    @trust(authoritative)
 }

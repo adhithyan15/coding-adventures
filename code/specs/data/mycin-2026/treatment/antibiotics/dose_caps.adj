@@ -66,37 +66,37 @@ rulebook dose_caps {
     relate dose_capped_under(ceftriaxone, hepatorenal)
         source "Patients with hepatic impairment and significant renal impairment should not receive more than 2 grams per day of ceftriaxone."
         locator "https://dailymed.nlm.nih.gov/dailymed/fda/fdaDrugXsl.cfm?setid=5cd2d96f-83e5-4326-ae87-d0ede4ba493a"
-        trust authoritative
+        @trust(authoritative)
 
     % --- grounded SINGLE-FACTOR dose caps (renal / nephrotoxin) -------------
     relate dose_capped_under(vancomycin, renal_severe)
         source "Vancomycin should be used with caution in patients with renal insufficiency because the risk of toxicity is appreciably increased by high, prolonged blood concentrations. Dosage of vancomycin hydrochloride for injection must be adjusted for patients with renal dysfunction."
         locator "https://dailymed.nlm.nih.gov/dailymed/fda/fdaDrugXsl.cfm?setid=75a6a873-21b9-4f48-89a9-c1476294c0ce"
-        trust authoritative
+        @trust(authoritative)
     relate dose_capped_under(vancomycin, renal_moderate)
         source "Vancomycin should be used with caution in patients with renal insufficiency because the risk of toxicity is appreciably increased by high, prolonged blood concentrations. Dosage of vancomycin hydrochloride for injection must be adjusted for patients with renal dysfunction."
         locator "https://dailymed.nlm.nih.gov/dailymed/fda/fdaDrugXsl.cfm?setid=75a6a873-21b9-4f48-89a9-c1476294c0ce"
-        trust authoritative
+        @trust(authoritative)
     relate dose_capped_under(vancomycin, nephrotoxin_interaction)
         source "In order to minimize the risk of nephrotoxicity when treating patients with underlying renal dysfunction or patients receiving concomitant therapy with an aminoglycoside, serial monitoring of renal function should be performed, and particular care should be taken in following appropriate dosing schedules."
         locator "https://dailymed.nlm.nih.gov/dailymed/fda/fdaDrugXsl.cfm?setid=75a6a873-21b9-4f48-89a9-c1476294c0ce"
-        trust authoritative
+        @trust(authoritative)
     relate dose_capped_under(cefepime, renal_severe)
         source "Adjust the dose of Cefepime Injection in patients with creatinine clearance less than or equal to 60 mL/min to compensate for the slower rate of renal elimination. Neurotoxicity: May occur especially in patients with renal impairment administered unadjusted doses."
         locator "https://dailymed.nlm.nih.gov/dailymed/fda/fdaDrugXsl.cfm?setid=be5f8ca6-7232-423a-a2d5-cccb7abe7921"
-        trust authoritative
+        @trust(authoritative)
     relate dose_capped_under(meropenem, renal_severe)
         source "Dosage should be reduced in patients with creatinine clearance of 50 mL/min or less."
         locator "https://dailymed.nlm.nih.gov/dailymed/fda/fdaDrugXsl.cfm?setid=a456013b-b20e-4b29-b2f9-06f18f1ea6bd"
-        trust authoritative
+        @trust(authoritative)
     relate dose_capped_under(aztreonam, renal_severe)
         source "Therefore, the dosage of AZACTAM should be halved in patients with estimated creatinine clearances between 10 and 30 mL/min/1.73 m2 after an initial loading dose of 1g or 2 g."
         locator "https://dailymed.nlm.nih.gov/dailymed/fda/fdaDrugXsl.cfm?setid=9a105eaf-ee77-4016-beeb-d425a5565db2"
-        trust authoritative
+        @trust(authoritative)
     relate dose_capped_under(tmp_smx, renal_severe)
         source "When renal function is impaired, a reduced dosage should be employed, as shown in Table 2."
         locator "https://dailymed.nlm.nih.gov/dailymed/fda/fdaDrugXsl.cfm?setid=793c75eb-dd65-4b6d-ac46-6e57ce1334f7"
-        trust authoritative
+        @trust(authoritative)
 
     % --- the GENERIC conjunction rules ---------------------------------------
     % a compound risk holds when an active risk is in its first category AND a

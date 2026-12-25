@@ -67,7 +67,7 @@ formulabook operation_properties {
     formula addition_is_commutative(addend_one, addend_two) = sum(addend_one, addend_two) == sum(addend_two, addend_one)
         source "Two elements x and y of a set S are said to be commutative under a binary operation * if they satisfy x*y=y*x."
         locator "https://mathworld.wolfram.com/Commutative.html"
-        trust authoritative
+        @trust(authoritative)
 
     % Subtraction is NOT commutative in general — true only when minuend
     % equals subtrahend. Cited to the same commutativity definition, but
@@ -75,7 +75,7 @@ formulabook operation_properties {
     formula subtraction_is_commutative(minuend, subtrahend) = difference(minuend, subtrahend) == difference(subtrahend, minuend)
         source "Two elements x and y of a set S are said to be commutative under a binary operation * if they satisfy x*y=y*x."
         locator "https://mathworld.wolfram.com/Commutative.html"
-        trust authoritative
+        @trust(authoritative)
 
     % Addition is associative: regrouping three addends leaves the sum
     % unchanged. Composes `sum` twice (associatively), the same fold
@@ -84,5 +84,5 @@ formulabook operation_properties {
     formula addition_is_associative(addend_one, addend_two, addend_three) = sum(sum(addend_one, addend_two), addend_three) == sum(addend_one, sum(addend_two, addend_three))
         source "Three elements x, y and z of a set S are said to be associative under a binary operation * if they satisfy x*(y*z)=(x*y)*z."
         locator "https://mathworld.wolfram.com/Associative.html"
-        trust authoritative
+        @trust(authoritative)
 }

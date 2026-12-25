@@ -82,5 +82,5 @@ table subordinating_conjunction_relationship_type {
 
     source "Subordinating conjunctions join dependent clauses to the independent clauses of sentences, signaling cause and effect, comparison, contrast, time, or some other kind of relationship between the clauses."
     locator "https://www.grammarly.com/blog/parts-of-speech/conjunctions/"
-    trust consensus
+    @trust(secondary)
 }

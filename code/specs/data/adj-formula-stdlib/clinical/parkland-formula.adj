@@ -74,18 +74,18 @@ formulabook parkland_formula_laws {
     formula total_fluid(weight, tbsa) = 4 * weight * tbsa
         source "The Parkland formula uses 4 mL per patient weight in kilograms per percentage of TBSA burned"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK537190/"
-        trust authoritative
+        @trust(authoritative)
 
     % Weight — the same equation solved for the weight. Defended by the SAME sentence.
     formula weight(total_fluid, tbsa) = total_fluid / (4 * tbsa)
         source "The Parkland formula uses 4 mL per patient weight in kilograms per percentage of TBSA burned"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK537190/"
-        trust authoritative
+        @trust(authoritative)
 
     % Percentage of TBSA burned — the same equation solved for the burn size. The SAME sentence, read
     % the third way.
     formula tbsa(total_fluid, weight) = total_fluid / (4 * weight)
         source "The Parkland formula uses 4 mL per patient weight in kilograms per percentage of TBSA burned"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK537190/"
-        trust authoritative
+        @trust(authoritative)
 }

@@ -80,7 +80,7 @@ formulabook metabolic_alkalosis_compensation_laws {
     formula expected_paco2(serum_bicarbonate) = 40 + 6 * (serum_bicarbonate - 24) / 10
         source "PaCO2 in mm Hg = 40 + 0.6 × (HCO3 − 24 mmol/L)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK545269/"
-        trust authoritative
+        @trust(authoritative)
 
     % Serum bicarbonate — the same expression solved for HCO3. Dividing by the cited 0.6 is identically
     % multiplying by its exact reciprocal 10/6 (0.6 = 6/10), written that way so the engine stays in exact
@@ -88,5 +88,5 @@ formulabook metabolic_alkalosis_compensation_laws {
     formula serum_bicarbonate(expected_paco2) = (expected_paco2 - 40) * 10 / 6 + 24
         source "PaCO2 in mm Hg = 40 + 0.6 × (HCO3 − 24 mmol/L)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK545269/"
-        trust authoritative
+        @trust(authoritative)
 }

@@ -73,19 +73,19 @@ formulabook driving_pressure_laws {
     formula driving_pressure(plateau_pressure, peep) = plateau_pressure - peep
         source "Calculating the driving pressure involves subtracting the PEEP level from the plateau pressure."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK539742/"
-        trust authoritative
+        @trust(authoritative)
 
     % Plateau pressure — the same definition solved for the plateau pressure (Pplat = ΔP + PEEP).
     % Defended by the SAME statement.
     formula plateau_pressure(driving_pressure, peep) = driving_pressure + peep
         source "Calculating the driving pressure involves subtracting the PEEP level from the plateau pressure."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK539742/"
-        trust authoritative
+        @trust(authoritative)
 
     % PEEP — the same definition solved for the PEEP (PEEP = Pplat − ΔP): the plateau pressure minus the
     % driving pressure. The SAME statement, read the third way.
     formula peep(plateau_pressure, driving_pressure) = plateau_pressure - driving_pressure
         source "Calculating the driving pressure involves subtracting the PEEP level from the plateau pressure."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK539742/"
-        trust authoritative
+        @trust(authoritative)
 }

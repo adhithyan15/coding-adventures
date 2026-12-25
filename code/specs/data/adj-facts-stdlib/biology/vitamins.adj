@@ -122,5 +122,5 @@ table deficiency_disease {
 
     source "People who get little or no vitamin C (below about 10 mg per day) for many weeks can get scurvy."
     locator "https://ods.od.nih.gov/factsheets/VitaminC-Consumer/"
-    trust authoritative
+    @trust(authoritative)
 }

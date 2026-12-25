@@ -97,5 +97,5 @@ table blood_cell_function {
 
     source "The solid part of your blood contains red blood cells, white blood cells, and platelets."
     locator "https://medlineplus.gov/blood.html"
-    trust authoritative
+    @trust(authoritative)
 }

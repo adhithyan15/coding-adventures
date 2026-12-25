@@ -67,7 +67,7 @@ relate gate(timing)
 relate gate(setting)
 
 rule { head: gate_on($G)  when: gate($G), not gate_off($G)
-       source "ADJ109 README 7: the rule ablation switches one gate off at a time." trust inferred }
+       source "ADJ109 README 7: the rule ablation switches one gate off at a time." @trust(inferred) }
 
 % ------------------------------------------------------------------------------
 % fails(Case, Id, Gate): the fact fails the gate's test (the gate is on).
@@ -75,31 +75,31 @@ rule { head: gate_on($G)  when: gate($G), not gate_off($G)
 
 rule { head: fails($C, $F, non_criterion)
        when: fact($C, $F, $K, $P, $S, $T, $Z), not criterion($K)
-       source "21 CFR 600.80(a): an ER visit, an observation stay or an office visit is not one of the serious outcomes." trust authoritative }
+       source "21 CFR 600.80(a): an ER visit, an observation stay or an office visit is not one of the serious outcomes." @trust(authoritative) }
 
 rule { head: fails($C, $F, negation)
        when: fact($C, $F, $K, negated, $S, $T, $Z), gate_on(negation)
-       source "ADJ109 README 5.2: a negated mention asserts nothing." trust inferred }
+       source "ADJ109 README 5.2: a negated mention asserts nothing." @trust(inferred) }
 
 rule { head: fails($C, $F, uncertainty)
        when: fact($C, $F, $K, uncertain, $S, $T, $Z), gate_on(uncertainty)
-       source "ADJ109 README 5.2: a possible outcome is not a reported outcome." trust inferred }
+       source "ADJ109 README 5.2: a possible outcome is not a reported outcome." @trust(inferred) }
 
 rule { head: fails($C, $F, subject)
        when: fact($C, $F, $K, $P, other, $T, $Z), gate_on(subject)
-       source "ADJ109 README 5.2: an outcome of someone else is not the patient's." trust inferred }
+       source "ADJ109 README 5.2: an outcome of someone else is not the patient's." @trust(inferred) }
 
 rule { head: fails($C, $F, timing)
        when: fact($C, $F, $K, $P, $S, before_vaccination, $Z), gate_on(timing)
-       source "ADJ109 README 5.2: an outcome before vaccination is history, not an adverse event." trust inferred }
+       source "ADJ109 README 5.2: an outcome before vaccination is history, not an adverse event." @trust(inferred) }
 
 rule { head: fails($C, $F, setting)
        when: fact($C, $F, hospitalised, $P, $S, $T, er), gate_on(setting)
-       source "21 CFR 600.80(a): the criterion is inpatient hospitalisation; an emergency-department visit is not one." trust authoritative }
+       source "21 CFR 600.80(a): the criterion is inpatient hospitalisation; an emergency-department visit is not one." @trust(authoritative) }
 
 rule { head: fails($C, $F, setting)
        when: fact($C, $F, hospitalised, $P, $S, $T, observation), gate_on(setting)
-       source "21 CFR 600.80(a): the criterion is inpatient hospitalisation; an observation stay is not an admission." trust authoritative }
+       source "21 CFR 600.80(a): the criterion is inpatient hospitalisation; an observation stay is not an admission." @trust(authoritative) }
 
 % ------------------------------------------------------------------------------
 % rejected(Case, Id, Gate): the FIRST gate the fact fails, in the order above.
@@ -137,14 +137,14 @@ rule { head: failed_some($C, $F)  when: fails($C, $F, $G) }
 
 rule { head: met($C, $K, $F)
        when: fact($C, $F, $K, $P, $S, $T, $Z), not failed_some($C, $F)
-       source "ADJ109 README 5.2: a criterion is met by a fact that passes every gate." trust inferred }
+       source "ADJ109 README 5.2: a criterion is met by a fact that passes every gate." @trust(inferred) }
 
 rule { head: serious($C)  when: met($C, $K, $F)
-       source "21 CFR 600.80(a): an adverse event is serious if it meets any of the criteria." trust authoritative }
+       source "21 CFR 600.80(a): an adverse event is serious if it meets any of the criteria." @trust(authoritative) }
 
 rule { head: insufficient($C)
        when: rejected($C, $F, uncertainty), not serious($C)
-       source "ADJ109 README 5.2: no criterion met, but one was stated as uncertain: abstain, typed." trust inferred }
+       source "ADJ109 README 5.2: no criterion met, but one was stated as uncertain: abstain, typed." @trust(inferred) }
 
 rule { head: not_serious($C)
        when: case($C), not serious($C), not insufficient($C) }

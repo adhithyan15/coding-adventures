@@ -50,23 +50,23 @@ rulebook gi_hormone_facts {
     relate has_action(gastrin, stimulates_gastric_acid_secretion_by_parietal_cells)
         source "Gastrin stimulates acid secretion directly via parietal cells and activates the ECL cells to secrete histamine, resulting in acid production."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK534822/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- secretin -> stimulates pancreatic bicarbonate secretion -------------
     relate has_action(secretin, stimulates_pancreatic_bicarbonate_secretion)
         source "Secretin stimulates the secretion of bicarbonate-rich pancreatic fluid."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK537116/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- cholecystokinin -> stimulates gallbladder contraction ---------------
     relate has_action(cholecystokinin, stimulates_gallbladder_wall_contraction)
         source "Lipids in the duodenum stimulate the release of cholecystokinin, which stimulates gallbladder wall contraction, resulting in the release of bile into the cystic and common bile duct."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK542254/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- somatostatin -> inhibits secretion (an inhibitory hormone) ----------
     relate has_action(somatostatin, inhibits_secretion)
         source "In the exocrine system, somatostatin inhibits bile secretion, colonic fluid secretions, gastric acid secretion, pancreatic enzymes, cholecystokinin, and vasoactive intestinal peptide (VIP)."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK538327/"
-        trust authoritative
+        @trust(authoritative)
 }

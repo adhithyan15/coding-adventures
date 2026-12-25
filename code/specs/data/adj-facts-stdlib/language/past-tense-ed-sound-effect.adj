@@ -64,5 +64,5 @@ table past_tense_ed_sound_effect {
 
     source "The sound /id/ adds a whole syllable to a word."
     locator "https://7esl.com/pronunciation-of-ed/"
-    trust consensus
+    @trust(secondary)
 }

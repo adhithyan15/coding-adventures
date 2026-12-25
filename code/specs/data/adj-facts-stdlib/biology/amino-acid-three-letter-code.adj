@@ -73,5 +73,5 @@ table amino_acid_three_letter_code {
 
     source "Gly\nG\nGlycine"
     locator "https://www.ddbj.nig.ac.jp/ddbj/code-e.html"
-    trust authoritative
+    @trust(authoritative)
 }

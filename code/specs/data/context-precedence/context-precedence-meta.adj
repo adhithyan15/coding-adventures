@@ -41,7 +41,7 @@ rule {
   when: reverses($Higher, $Lower)
   source "Overruling/reversal strips precedential force — Precedent (Wikipedia), on a holding being \"overruled, if the same or higher courts on appeal or determination of subsequent cases found the principles underpinning the previous decision erroneous in law or overtaken by new legislation or developments.\" The reversing court's holding controls; the reversed one is no longer binding."
   locator "Wikipedia, \"Precedent\" — Overruling"
-  trust authoritative
+  @trust(authoritative)
 }
 
 % ---------------------------------------------------------------------
@@ -64,7 +64,7 @@ rule {
   when: supersedes($New, $Old)
   source "Lex posterior derogat priori (implied repeal) — Implied repeal (Wikipedia): \"The doctrine of implied repeal is a concept in constitutional theory which states that where an act of Parliament or an act of Congress (or of some other legislature) conflicts with an earlier one, the later Act takes precedence and the conflicting parts of the earlier Act become legally inoperable.\" A later edition/enactment outranks the earlier conflicting one."
   locator "Wikipedia, \"Implied repeal\" — leges posteriores priores contrarias abrogant"
-  trust authoritative
+  @trust(authoritative)
 }
 
 % ---------------------------------------------------------------------
@@ -93,7 +93,7 @@ rule {
   when: more_specific($Specific, $General)
   source "Lex specialis derogat legi generali — Lex specialis (Wikipedia): \"The lex specialis doctrine, also referred to as generalia specialibus non derogant (\\\"the general does not [derogate] from the specific\\\"), states that if two laws govern the same factual situation, a law governing a specific subject matter (lex specialis) overrides a law governing only general matters (lex generalis).\""
   locator "Wikipedia, \"Lex specialis\" — generalia specialibus non derogant"
-  trust authoritative
+  @trust(authoritative)
 }
 
 % Turn the canon-tagged edges above into the engine's effective `outranks_context/2`

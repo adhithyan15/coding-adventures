@@ -60,5 +60,5 @@ table basic_taste {
 
     source "Taste cells have receptors that respond to one of at least five basic taste qualities: sweet, sour, bitter, salty, and umami [oo-MOM-ee]."
     locator "https://www.nidcd.nih.gov/health/taste-disorders"
-    trust authoritative
+    @trust(authoritative)
 }

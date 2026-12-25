@@ -84,17 +84,17 @@ formulabook nitrogen_balance_laws {
     formula nitrogen_balance(protein_intake, urine_urea_nitrogen) = protein_intake / 6.25 - (urine_urea_nitrogen + 4)
         source "total protein intake (g)/6.25 -(UUN + 4 g)"
         locator "https://pmc.ncbi.nlm.nih.gov/articles/PMC5442349/"
-        trust authoritative
+        @trust(authoritative)
 
     % Protein intake — the same equation solved for the protein intake. Defended by the SAME equation.
     formula protein_intake(nitrogen_balance, urine_urea_nitrogen) = (nitrogen_balance + urine_urea_nitrogen + 4) * 6.25
         source "total protein intake (g)/6.25 -(UUN + 4 g)"
         locator "https://pmc.ncbi.nlm.nih.gov/articles/PMC5442349/"
-        trust authoritative
+        @trust(authoritative)
 
     % Urine urea nitrogen — the same equation solved for the UUN, the third reading of the one law.
     formula urine_urea_nitrogen(nitrogen_balance, protein_intake) = protein_intake / 6.25 - 4 - nitrogen_balance
         source "total protein intake (g)/6.25 -(UUN + 4 g)"
         locator "https://pmc.ncbi.nlm.nih.gov/articles/PMC5442349/"
-        trust authoritative
+        @trust(authoritative)
 }

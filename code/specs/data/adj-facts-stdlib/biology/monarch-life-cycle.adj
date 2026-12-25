@@ -56,5 +56,5 @@ table monarch_life_stage {
 
     source "The monarch has four distinct life stages: egg, larva (caterpillar), pupa (chrysalis), and adult."
     locator "https://www.fs.usda.gov/wildflowers/pollinators/Monarch_Butterfly/biology/index.shtml"
-    trust authoritative
+    @trust(authoritative)
 }

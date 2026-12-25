@@ -79,17 +79,17 @@ formulabook maddrey_discriminant_function_laws {
     formula discriminant_function(pt, control_pt, tbili) = 4.6 * (pt - control_pt) + tbili
         source "Discriminant Function = 4.6 × (Pt's PT-control PT) + TBili"
         locator "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC10494564/"
-        trust authoritative
+        @trust(authoritative)
 
     % Patient prothrombin time — the same equation solved for the patient PT. Defended by the SAME equation.
     formula pt(discriminant_function, control_pt, tbili) = (discriminant_function - tbili) / 4.6 + control_pt
         source "Discriminant Function = 4.6 × (Pt's PT-control PT) + TBili"
         locator "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC10494564/"
-        trust authoritative
+        @trust(authoritative)
 
     % Total bilirubin — the same equation solved for the bilirubin, the third reading of the one score.
     formula tbili(discriminant_function, pt, control_pt) = discriminant_function - 4.6 * (pt - control_pt)
         source "Discriminant Function = 4.6 × (Pt's PT-control PT) + TBili"
         locator "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC10494564/"
-        trust authoritative
+        @trust(authoritative)
 }

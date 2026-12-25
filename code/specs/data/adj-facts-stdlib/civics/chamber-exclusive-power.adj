@@ -100,7 +100,7 @@ table chamber_exclusive_power {
 
     source "Only the House can initiate tax and revenue-related legislation"
     locator "https://www.usa.gov/how-laws-are-made"
-    trust authoritative
+    @trust(authoritative)
 
     cites "Only the Senate can draft legislation related to presidential nominations and treaties" locator "https://www.usa.gov/how-laws-are-made"
 }

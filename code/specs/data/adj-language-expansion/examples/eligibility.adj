@@ -10,11 +10,11 @@
 % IRS citation in the proof.
 
 prior 0.10 for required_to_file
-  source "IRS Pub 501 (2024)" trust authoritative
+  source "IRS Pub 501 (2024)" @trust(authoritative)
 
 contributes 1000000 from gross_income >= 14600 to required_to_file
   source "IRS Pub 501 (2024), single filer under 65 filing threshold"
-  trust authoritative
+  @trust(authoritative)
 
 observe gross_income(money(18000, usd))
 

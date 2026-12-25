@@ -63,5 +63,5 @@ table place_value {
 
     source "3 × 1 = 3 or 3 ones | 4 × 10 = 40 or 4 tens | 5 × 100 = 500 or 5 hundreds | 4 thousands = 4,000"
     locator "https://www.cuemath.com/numbers/place-value/"
-    trust consensus
+    @trust(secondary)
 }

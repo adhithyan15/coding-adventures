@@ -88,7 +88,7 @@ formulabook aa_gradient_laws {
     formula aa_gradient(alveolar_partial_pressure_o2, arterial_partial_pressure_o2) = alveolar_partial_pressure_o2 - arterial_partial_pressure_o2
         source "The A-a gradient, or the alveolar-arterial gradient, measures the difference between the oxygen concentration in the alveoli and arterial system."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK545153/"
-        trust authoritative
+        @trust(authoritative)
 
     % Alveolar PO2 — the same definition solved for the alveolar oxygen partial pressure a
     % gradient implies for an arterial PO2 (PAO2 = A–a + PaO2). Defended by the SAME
@@ -96,7 +96,7 @@ formulabook aa_gradient_laws {
     formula alveolar_partial_pressure_o2(aa_gradient, arterial_partial_pressure_o2) = aa_gradient + arterial_partial_pressure_o2
         source "The A-a gradient, or the alveolar-arterial gradient, measures the difference between the oxygen concentration in the alveoli and arterial system."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK545153/"
-        trust authoritative
+        @trust(authoritative)
 
     % Arterial PO2 — the same definition solved for the arterial oxygen partial pressure the
     % other two imply (PaO2 = PAO2 − A–a). Again the SAME definitional sentence, read the third
@@ -104,5 +104,5 @@ formulabook aa_gradient_laws {
     formula arterial_partial_pressure_o2(alveolar_partial_pressure_o2, aa_gradient) = alveolar_partial_pressure_o2 - aa_gradient
         source "The A-a gradient, or the alveolar-arterial gradient, measures the difference between the oxygen concentration in the alveoli and arterial system."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK545153/"
-        trust authoritative
+        @trust(authoritative)
 }

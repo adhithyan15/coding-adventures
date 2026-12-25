@@ -69,7 +69,7 @@ formulabook fractions {
     formula fraction_of(fraction, whole) = product(fraction, whole)
         source "The word \"of\" translates to the arithmetic operation \"times.\""
         locator "https://math.libretexts.org/Bookshelves/PreAlgebra/Fundamentals_of_Mathematics_(Burzynski_and_Ellis)/04%3A_Introduction_to_Fractions_and_Multiplication_and_Division_of_Fractions/4.04%3A_Multiplication_of_Fractions"
-        trust authoritative
+        @trust(authoritative)
 
     % The reciprocal — the fraction flipped, numerator and denominator swapped.
     % Composes `quotient` with its arguments exchanged: the reciprocal of a/b is
@@ -77,12 +77,12 @@ formulabook fractions {
     formula reciprocal(numerator, denominator) = quotient(denominator, numerator)
         source "To find the reciprocal of a fraction, we invert the fraction. This means that we place the numerator in the denominator and the denominator in the numerator."
         locator "https://openstax.org/books/prealgebra-2e/pages/4-2-multiply-and-divide-fractions"
-        trust authoritative
+        @trust(authoritative)
 
     % A mixed number — a whole number plus a proper fraction, read as a single
     % value. Composes `sum` and `quotient`: two and a half is 2 + 1/2 = 2.5.
     formula mixed_number(whole_number, numerator, denominator) = sum(whole_number, quotient(numerator, denominator))
         source "To do so, we use the idea that a mixed number, such as 5(6/11), is another way to represent 5+(6/11)."
         locator "https://openstax.org/books/contemporary-mathematics/pages/3-4-rational-numbers"
-        trust authoritative
+        @trust(authoritative)
 }

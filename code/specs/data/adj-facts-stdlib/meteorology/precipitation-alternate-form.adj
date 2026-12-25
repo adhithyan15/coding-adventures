@@ -61,5 +61,5 @@ table precipitation_alternate_form {
 
     source "Showery precipitation in the form of irregular pellets or balls of ice more than 5 mm in diameter, falling from a cumulonimbus cloud."
     locator "https://forecast.weather.gov/glossary.php?word=HAIL"
-    trust authoritative
+    @trust(authoritative)
 }

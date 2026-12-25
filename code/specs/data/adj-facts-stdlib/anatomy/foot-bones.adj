@@ -86,5 +86,5 @@ table foot_region {
 
     source "The metatarsal bones, collectively the metatarsus (pl.: metatarsi), are a group of five long bones in the midfoot, located between the tarsal bones (which form the heel and the ankle) and the phalanges (toes)."
     locator "https://en.wikipedia.org/wiki/Metatarsal_bones"
-    trust consensus
+    @trust(secondary)
 }

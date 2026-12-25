@@ -105,7 +105,7 @@ formulabook chemistry_ideal_gas {
     formula pressure(moles, temperature, volume) = moles * 8.314462618 * temperature / volume
         source "molar gas constant | Numerical value | 8.314 462 618 J mol^-1 K^-1 | Standard uncertainty | (exact). The ideal gas law: PV = nRT, where P is the pressure, V is the volume, n is the amount of substance, R is the ideal (universal) gas constant, and T is the absolute temperature."
         locator "https://physics.nist.gov/cgi-bin/cuu/Value?r"
-        trust authoritative
+        @trust(authoritative)
 
     % PV = nRT again, SOLVED FOR VOLUME instead of computed forward for
     % pressure — the same cited relation, only which quantity is bound and
@@ -114,5 +114,5 @@ formulabook chemistry_ideal_gas {
     symbolic volume_from_pressure(pressure, moles, temperature) { pressure * volume_from_pressure == moles * 8.314462618 * temperature } for volume_from_pressure
         source "molar gas constant | Numerical value | 8.314 462 618 J mol^-1 K^-1 | Standard uncertainty | (exact). The ideal gas law: PV = nRT, where P is the pressure, V is the volume, n is the amount of substance, R is the ideal (universal) gas constant, and T is the absolute temperature."
         locator "https://physics.nist.gov/cgi-bin/cuu/Value?r"
-        trust authoritative
+        @trust(authoritative)
 }

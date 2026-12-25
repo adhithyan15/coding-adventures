@@ -136,5 +136,5 @@ table vitamin_deficiency_symptom {
     % MIS-WARRANT a row, and that holds.
     source "The most common sign of vitamin A deficiency is an eye condition called xerophthalmia. Xerophthalmia is the inability to see in low light, and it can lead to blindness if it isn’t treated."
     locator "https://ods.od.nih.gov/factsheets/VitaminA-Consumer/"
-    trust authoritative
+    @trust(authoritative)
 }

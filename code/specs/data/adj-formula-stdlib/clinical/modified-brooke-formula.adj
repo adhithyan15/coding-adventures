@@ -75,18 +75,18 @@ formulabook modified_brooke_formula_laws {
     formula total_fluid(weight, tbsa) = 2 * weight * tbsa
         source "The modified Brooke formula, similar to the Parkland formula, recommends 2 mL/kg/%TBSA for adults"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK534227/"
-        trust authoritative
+        @trust(authoritative)
 
     % Weight — the same equation solved for the weight. Defended by the SAME sentence.
     formula weight(total_fluid, tbsa) = total_fluid / (2 * tbsa)
         source "The modified Brooke formula, similar to the Parkland formula, recommends 2 mL/kg/%TBSA for adults"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK534227/"
-        trust authoritative
+        @trust(authoritative)
 
     % Percentage of TBSA burned — the same equation solved for the burn size. The SAME sentence, read
     % the third way.
     formula tbsa(total_fluid, weight) = total_fluid / (2 * weight)
         source "The modified Brooke formula, similar to the Parkland formula, recommends 2 mL/kg/%TBSA for adults"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK534227/"
-        trust authoritative
+        @trust(authoritative)
 }

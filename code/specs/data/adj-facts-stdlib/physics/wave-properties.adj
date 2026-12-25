@@ -99,5 +99,5 @@ table wave_property {
 
     source "The wavelength λ is the distance between adjacent identical parts of a wave, parallel to the direction of propagation."
     locator "https://openstax.org/books/physics/pages/13-2-wave-properties-speed-amplitude-frequency-and-period"
-    trust consensus
+    @trust(secondary)
 }

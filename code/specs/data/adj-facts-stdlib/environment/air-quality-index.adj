@@ -184,5 +184,5 @@ table air_quality_index {
     % plus the shared locator and trust tier every row above inherits.
     source "The AQI includes six color-coded categories, each corresponding to a range of index values."
     locator "https://www.airnow.gov/aqi/aqi-basics/"
-    trust authoritative
+    @trust(authoritative)
 }

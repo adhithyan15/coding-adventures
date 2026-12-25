@@ -95,5 +95,5 @@ table tooth_function {
 
     source "The function of the incisors is to incise, or cut, into foods that are too large to fit into our mouths."
     locator "https://askanexpert.asu.edu/anthropology/stories/tales-teeth"
-    trust authoritative
+    @trust(authoritative)
 }

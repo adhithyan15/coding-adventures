@@ -123,5 +123,5 @@ table energy_source_class {
 
     source "Most of the world still relies on nonrenewable sources like coal, oil, and natural gas, fossil fuels formed over millions of years."
     locator "https://courses.ems.psu.edu/egee102/book/export/html/2324"
-    trust authoritative
+    @trust(authoritative)
 }

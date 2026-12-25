@@ -57,5 +57,5 @@ table determiner_type {
 
     source "An article is a determiner that precedes a noun or noun phrase and identifies it as either specific or nonspecific."
     locator "https://www.grammarly.com/blog/grammar/determiners/"
-    trust consensus
+    @trust(secondary)
 }

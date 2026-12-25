@@ -51,5 +51,5 @@ table roman_numeral_value {
 
     source "The modern style of Roman numerals uses only seven letters from the Latin alphabet as symbols: I meaning 1, V meaning 5, X meaning 10, L meaning 50, C meaning 100, D meaning 500, and M meaning 1000."
     locator "https://en.wikipedia.org/wiki/Roman_numerals"
-    trust consensus
+    @trust(secondary)
 }

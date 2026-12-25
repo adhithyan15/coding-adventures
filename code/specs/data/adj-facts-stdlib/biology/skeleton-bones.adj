@@ -175,5 +175,5 @@ table bone_region {
     % these 15 bones are never mentioned at all.
     source "The adult human skeleton usually consists of 206 named bones. These bones can be grouped in two divisions: axial skeleton and appendicular skeleton."
     locator "https://training.seer.cancer.gov/anatomy/skeletal/divisions/"
-    trust authoritative
+    @trust(authoritative)
 }

@@ -62,26 +62,26 @@ formulabook elementary_arithmetic {
         quote "A sum is the result of an addition." at 0 snapshot "a25e7c5dc6fa3e742f796e1798f208032990b45ff6b9e93498b9df569df5fe86"
         source "A sum is the result of an addition."
         locator "https://mathworld.wolfram.com/Sum.html"
-        trust authoritative
+        @trust(authoritative)
 
     % Subtraction — the amount left after taking the subtrahend from the minuend.
     formula difference(minuend, subtrahend) = minuend - subtrahend
         quote "The difference of two numbers n_1 and n_2 is n_1-n_2, where the minus sign denotes subtraction." at 0 snapshot "f6afa42fffdc2433453ebedd515e6c771e14359b07dff9cf7fb74372f99c819a"
         source "The difference of two numbers n_1 and n_2 is n_1-n_2, where the minus sign denotes subtraction."
         locator "https://mathworld.wolfram.com/Difference.html"
-        trust authoritative
+        @trust(authoritative)
 
     % Multiplication — the result of multiplying the two factors.
     formula product(factor_one, factor_two) = factor_one * factor_two
         quote "The term \"product\" refers to the result of one or more multiplications." at 0 snapshot "d1debfa5f08a42e046eaf3313d5dea0812a98a7e9fe595f7979bf060d379ad6b"
         source "The term \"product\" refers to the result of one or more multiplications."
         locator "https://mathworld.wolfram.com/Product.html"
-        trust authoritative
+        @trust(authoritative)
 
     % Division — the result of dividing the dividend by the divisor.
     formula quotient(dividend, divisor) = dividend / divisor
         quote "The term \"quotient\" is most commonly used to refer to the ratio q=r/s of two quantities r and s, where s!=0." at 0 snapshot "b1c165c30eaebb36248353c43ab0d04999ac70dc2c9ec9fbe2056cb0c2a07f29"
         source "The term \"quotient\" is most commonly used to refer to the ratio q=r/s of two quantities r and s, where s!=0."
         locator "https://mathworld.wolfram.com/Quotient.html"
-        trust authoritative
+        @trust(authoritative)
 }

@@ -61,7 +61,7 @@ formulabook body_metrics {
     formula bmi(body_mass, height) = body_mass / (height * height)
         source "BMI is a person's weight in kilograms divided by the square of height in metres. A high BMI can indicate high body fatness."
         locator "https://www.who.int/health-topics/obesity"
-        trust authoritative
+        @trust(authoritative)
 
     % BMI = mass/height² again, SOLVED FOR BODY MASS instead of computed
     % forward — the same cited WHO definition, only which quantity is bound
@@ -69,5 +69,5 @@ formulabook body_metrics {
     symbolic body_mass_from_bmi(bmi, height) { bmi * (height * height) == body_mass_from_bmi } for body_mass_from_bmi
         source "BMI is a person's weight in kilograms divided by the square of height in metres. A high BMI can indicate high body fatness."
         locator "https://www.who.int/health-topics/obesity"
-        trust authoritative
+        @trust(authoritative)
 }

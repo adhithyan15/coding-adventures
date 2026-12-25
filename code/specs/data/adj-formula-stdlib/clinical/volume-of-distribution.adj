@@ -79,14 +79,14 @@ formulabook volume_of_distribution_laws {
     formula volume_of_distribution(amount_of_drug_in_body, plasma_concentration) = amount_of_drug_in_body / plasma_concentration
         source "Vd=Amount of drug in the body/Plasma concentration of the drug"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK545280/"
-        trust authoritative
+        @trust(authoritative)
 
     % Amount of drug in the body — the same definition solved for the amount a Vd implies for a
     % given concentration (amount = Vd × Cp). Defended by the SAME clause.
     formula amount_of_drug_in_body(volume_of_distribution, plasma_concentration) = volume_of_distribution * plasma_concentration
         source "Vd=Amount of drug in the body/Plasma concentration of the drug"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK545280/"
-        trust authoritative
+        @trust(authoritative)
 
     % Plasma concentration — the same definition solved for the concentration (Cp = amount ÷ Vd):
     % the amount of drug in the body divided by the volume of distribution. The SAME clause, read
@@ -94,5 +94,5 @@ formulabook volume_of_distribution_laws {
     formula plasma_concentration(amount_of_drug_in_body, volume_of_distribution) = amount_of_drug_in_body / volume_of_distribution
         source "Vd=Amount of drug in the body/Plasma concentration of the drug"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK545280/"
-        trust authoritative
+        @trust(authoritative)
 }

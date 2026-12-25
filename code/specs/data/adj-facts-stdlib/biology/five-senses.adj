@@ -53,5 +53,5 @@ table sense_organ {
 
     source "You use your eyes to see, your ears to hear, your nose to smell, your tongue to taste, and your skin to feel."
     locator "https://kidshealth.org/classroom/prekto2/body/functions/senses.pdf"
-    trust consensus
+    @trust(secondary)
 }

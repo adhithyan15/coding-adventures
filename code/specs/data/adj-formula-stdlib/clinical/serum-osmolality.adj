@@ -85,23 +85,23 @@ formulabook serum_osmolality_laws {
     formula serum_osmolality(sodium, glucose, bun) = 1.86 * sodium + glucose / 18 + bun / 2.8 + 9
         source "Serum Osmolality=1.86 (Na)+(Glucose)/18 +(BUN)/2.8+9"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK544365/"
-        trust authoritative
+        @trust(authoritative)
 
     % Sodium — the same equation solved for the sodium. Defended by the SAME sentence.
     formula sodium(serum_osmolality, glucose, bun) = (serum_osmolality - glucose / 18 - bun / 2.8 - 9) / 1.86
         source "Serum Osmolality=1.86 (Na)+(Glucose)/18 +(BUN)/2.8+9"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK544365/"
-        trust authoritative
+        @trust(authoritative)
 
     % Glucose — the same equation solved for the glucose. The SAME sentence.
     formula glucose(serum_osmolality, sodium, bun) = (serum_osmolality - 1.86 * sodium - bun / 2.8 - 9) * 18
         source "Serum Osmolality=1.86 (Na)+(Glucose)/18 +(BUN)/2.8+9"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK544365/"
-        trust authoritative
+        @trust(authoritative)
 
     % Blood urea nitrogen — the same equation solved for the BUN. The SAME sentence, the fourth reading.
     formula bun(serum_osmolality, sodium, glucose) = (serum_osmolality - 1.86 * sodium - glucose / 18 - 9) * 2.8
         source "Serum Osmolality=1.86 (Na)+(Glucose)/18 +(BUN)/2.8+9"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK544365/"
-        trust authoritative
+        @trust(authoritative)
 }

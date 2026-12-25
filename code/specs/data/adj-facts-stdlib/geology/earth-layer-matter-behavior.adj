@@ -108,4 +108,4 @@ rule { head: earth_layer_matter_behavior($Layer, $Behavior)
        when: has_state($Layer, $State), matter_state($State, $Behavior)
        source "We call this property of matter the phase of the matter."
        locator "https://www.grc.nasa.gov/www/k-12/airplane/state.html"
-       trust authoritative }
+       @trust(authoritative) }

@@ -93,5 +93,5 @@ table solar_eclipse_type {
 
     source "A solar eclipse happens when the Moon passes between the Sun and Earth, casting a shadow on Earth that either fully or partially blocks the Sun’s light in some areas."
     locator "https://science.nasa.gov/eclipses/types/"
-    trust authoritative
+    @trust(authoritative)
 }

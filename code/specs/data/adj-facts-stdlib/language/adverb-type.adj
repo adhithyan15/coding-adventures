@@ -74,5 +74,5 @@ table adverb_type {
 
     source "Adverbs of manner describe how an action is performed"
     locator "https://www.grammarly.com/blog/parts-of-speech/adverb/"
-    trust consensus
+    @trust(secondary)
 }

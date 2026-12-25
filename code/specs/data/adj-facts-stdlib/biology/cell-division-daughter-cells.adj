@@ -94,5 +94,5 @@ table cell_division_daughter_cells {
 
     source "Mitosis is generally followed by equal division of the cell’s content into two daughter cells that have identical genomes."
     locator "https://www.genome.gov/genetics-glossary/Mitosis"
-    trust authoritative
+    @trust(authoritative)
 }

@@ -98,5 +98,5 @@ table chemical_bond_token {
 
     source "Electrovalent bonding arises from complete transfer of one or more electrons from one atom to another"
     locator "https://chem.libretexts.org/Bookshelves/Inorganic_Chemistry/Introduction_to_Solid_State_Chemistry/01:_Lectures/1.02:_Chemical_Bonding"
-    trust consensus
+    @trust(secondary)
 }

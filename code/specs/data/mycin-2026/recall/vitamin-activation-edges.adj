@@ -62,23 +62,23 @@ rulebook vitamin_activation_facts {
     relate activated_to(vitamin_d, calcitriol)
         source "Calcitriol is the most potent active form of vitamin D3; concurrent administration of vitamin D and its analogs should be avoided to prevent potential additive effects and the risk of hypercalcemia."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK526025/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- folate -> tetrahydrofolate -----------------------------------------
     relate activated_to(folate, tetrahydrofolate)
         source "The active form of folic acid is known as tetrahydrofolic acid or tetrahydrofolate (THF or FH4), which is a result of the addition of four hydrogen atoms to 5,6,7 and 8 positions in the pteridine ring."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK539712/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- vitamin B6 -> pyridoxal phosphate ----------------------------------
     relate activated_to(vitamin_b6, pyridoxal_phosphate)
         source "Vitamin B6 has three natural forms: pyridoxine (PN), pyridoxal (PL), and pyridoxamine (PM), all of which transform into its active forms in the body, which is the coenzyme pyridoxal 5-phosphate (PLP or P5P)."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK557436/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- vitamin A -> retinoic acid -----------------------------------------
     relate activated_to(vitamin_a, retinoic_acid)
         source "In tissues, both retinol and β-carotene are oxidized to retinal and retinoic acid, which are critical for vision and gene regulation, respectively."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK482362/"
-        trust authoritative
+        @trust(authoritative)
 }

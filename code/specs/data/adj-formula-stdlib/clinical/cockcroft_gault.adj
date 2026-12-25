@@ -82,5 +82,5 @@ formulabook renal_clearance {
     }
         source "Cockcroft-Gault estimates creatinine clearance as ((140 − age) × weight × [0.85 if female]) / (72 × serum creatinine), with weight in kg and creatinine in mg/dL."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK555956/"
-        trust authoritative
+        @trust(authoritative)
 }

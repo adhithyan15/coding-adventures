@@ -60,19 +60,19 @@ formulabook temperature_conversions {
     formula fahrenheit(celsius) = celsius * 9 / 5 + 32
         source "(°C * 1.8) + 32"
         locator "https://www.nist.gov/pml/owm/si-units-temperature"
-        trust authoritative
+        @trust(authoritative)
 
     % Fahrenheit → Celsius. NIST states it as (°F - 32) / 1.8; dividing by 1.8
     % is multiplying by 5/9.
     formula celsius(fahrenheit) = (fahrenheit - 32) * 5 / 9
         source "(°F - 32) / 1.8"
         locator "https://www.nist.gov/pml/owm/si-units-temperature"
-        trust authoritative
+        @trust(authoritative)
 
     % Celsius → Kelvin. NIST states it exactly as °C + 273.15 (the ice point of
     % water offset that fixes the two scales' shared degree size).
     formula kelvin(celsius) = celsius + 273.15
         source "°C + 273.15"
         locator "https://www.nist.gov/pml/owm/si-units-temperature"
-        trust authoritative
+        @trust(authoritative)
 }

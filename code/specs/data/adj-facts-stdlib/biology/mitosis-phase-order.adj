@@ -77,5 +77,5 @@ table mitosis_phase_order {
 
     source "The four phases of mitosis are"
     locator "https://training.seer.cancer.gov/disease/cancer/biology/cycle.html"
-    trust authoritative
+    @trust(authoritative)
 }

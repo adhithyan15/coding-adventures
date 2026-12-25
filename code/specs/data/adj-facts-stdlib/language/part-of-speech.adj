@@ -65,5 +65,5 @@ table part_of_speech {
 
     source "Cleopatra was the last queen of ancient Egypt."
     locator "https://www.grammarly.com/blog/parts-of-speech/the-8-parts-of-speech/"
-    trust consensus
+    @trust(secondary)
 }

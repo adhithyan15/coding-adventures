@@ -82,5 +82,5 @@ table homophone {
 
     source "Homophones: their, they're"
     locator "https://en.wiktionary.org/wiki/there"
-    trust consensus
+    @trust(secondary)
 }

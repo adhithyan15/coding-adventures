@@ -52,37 +52,37 @@ rulebook derm_facts {
     relate skin_finding_in(target_lesions, erythema_multiforme)
         source "Clinically, the typical lesion of the erythema multiforme is the target lesion; however, they may not always be present."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK470259/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- silvery scales (on erythematous plaques) -> psoriasis -----------------
     relate skin_finding_in(silvery_scales, psoriasis)
         source "Psoriasis presents as well-defined erythematous plaques covered with silvery scales commonly over the scalp, and extensors of extremity, particularly over knees, elbows, and lumbosacral"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK448194/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- umbilicated papules -> molluscum contagiosum (MC) ---------------------
     relate skin_finding_in(umbilicated_papules, molluscum_contagiosum)
         source "MC is a clinical diagnosis, based on the appearance of characteristic flesh-colored, dome-shaped, umbilicated papules, and does not typically require laboratory confirmation."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK441898/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- herald patch -> pityriasis rosea --------------------------------------
     relate skin_finding_in(herald_patch, pityriasis_rosea)
         source "Pityriasis rosea (PR) can sometimes be difficult to manage because of factors including variations in the clinical manifestation of the condition and acknowledging instances where the typical herald patch may be absent."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK448091/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- EXPAND: Nikolsky sign -> pemphigus vulgaris (named on-page as "PV") ----
     relate skin_finding_in(nikolsky_sign, pemphigus_vulgaris)
         source "A Nikolsky sign is described as a blister formation with minor pressure or trauma and is seen in PV."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK560860/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- EXPAND: sandpaper rash -> scarlet fever -------------------------------
     relate skin_finding_in(sandpaper_rash, scarlet_fever)
         source "Scarlet fever is a syndrome characterized by a blanching, erythematous, maculopapular rash often described as sandpaper-like, strawberry tongue, and exudative pharyngitis"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK507889/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- EXPAND: erythema migrans -> Lyme disease ------------------------------
     % The Lyme Disease page states the lesion and the disease in one declarative:
@@ -90,7 +90,7 @@ rulebook derm_facts {
     relate skin_finding_in(erythema_migrans, lyme_disease)
         source "In most cases, however, patients develop symptoms of Lyme disease, with erythema migrans being the most common initial manifestation."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK431066/"
-        trust authoritative
+        @trust(authoritative)
 
     % ------------------------------------------------------------------------
     % BATCH: high-yield dermatology skin findings, each grounded to a self-
@@ -107,31 +107,31 @@ rulebook derm_facts {
     relate skin_finding_in(heliotrope_rash, dermatomyositis)
         source "Dermatomyositis is associated with other symptoms mainly skin manifestations including a purple rash on the eyelids called heliotrope rash, an erythematous scaly rash appears on the dorsum of the fingers called Gottron's papules, a reddish rash appears on the shoulder and the back known as Shawl sign, besides interstitial lung disease, Gastrointestinal vasculitis, and paraneoplastic syndrome underlying malignancy."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK562290/"
-        trust authoritative
+        @trust(authoritative)
     relate skin_finding_in(gottron_papules, dermatomyositis)
         source "Dermatomyositis is associated with other symptoms mainly skin manifestations including a purple rash on the eyelids called heliotrope rash, an erythematous scaly rash appears on the dorsum of the fingers called Gottron's papules, a reddish rash appears on the shoulder and the back known as Shawl sign, besides interstitial lung disease, Gastrointestinal vasculitis, and paraneoplastic syndrome underlying malignancy."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK562290/"
-        trust authoritative
+        @trust(authoritative)
     relate skin_finding_in(shawl_sign, dermatomyositis)
         source "Dermatomyositis is associated with other symptoms mainly skin manifestations including a purple rash on the eyelids called heliotrope rash, an erythematous scaly rash appears on the dorsum of the fingers called Gottron's papules, a reddish rash appears on the shoulder and the back known as Shawl sign, besides interstitial lung disease, Gastrointestinal vasculitis, and paraneoplastic syndrome underlying malignancy."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK562290/"
-        trust authoritative
+        @trust(authoritative)
 
     % Café-au-lait macules — neurofibromatosis type 1.
     relate skin_finding_in(cafe_au_lait_macules, neurofibromatosis_type_1)
         source "Cafe-au-lait macules and neurofibromas are the distinguishing features of NF1."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK459358/"
-        trust authoritative
+        @trust(authoritative)
 
     % Ash-leaf spots — tuberous sclerosis.
     relate skin_finding_in(ash_leaf_spots, tuberous_sclerosis)
         source "The presence of three or more ash leaf spots should raise suspicion of tuberous sclerosis."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK563245/"
-        trust authoritative
+        @trust(authoritative)
 
     % Koplik spots — pathognomonic of measles (buccal mucosa).
     relate skin_finding_in(koplik_spots, measles)
         source "Koplik spots are the peculiar spots present on the buccal mucosa and are considered a diagnostic/pathognomic feature of measles/rubeola in the pre-eruptive stage."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK549793/"
-        trust authoritative
+        @trust(authoritative)
 }

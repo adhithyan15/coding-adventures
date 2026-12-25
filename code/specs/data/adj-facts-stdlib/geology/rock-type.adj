@@ -55,5 +55,5 @@ table rock_type {
 
     source "Igneous rocks (from the Latin word for fire) form when hot, molten rock crystallizes and solidifies."
     locator "https://www.usgs.gov/faqs/what-are-igneous-rocks"
-    trust authoritative
+    @trust(authoritative)
 }

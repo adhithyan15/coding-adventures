@@ -46,5 +46,5 @@ table iso_weekday {
 
     source "the weekday number, a digit d from 1 through 7, beginning with Monday and ending with Sunday"
     locator "https://en.wikipedia.org/wiki/ISO_week_date"
-    trust consensus
+    @trust(secondary)
 }

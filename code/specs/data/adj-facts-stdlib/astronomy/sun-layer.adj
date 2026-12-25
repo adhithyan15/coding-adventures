@@ -81,5 +81,5 @@ table sun_layer {
 
     source "The Sun and its atmosphere consist of several zones or layers."
     locator "https://science.nasa.gov/blogs/the-sun-spot/2023/09/26/layers-of-the-sun/"
-    trust authoritative
+    @trust(authoritative)
 }

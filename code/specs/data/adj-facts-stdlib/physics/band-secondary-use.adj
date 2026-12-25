@@ -65,5 +65,5 @@ table band_secondary_use {
 
     source "Microwave radiation will cook your popcorn in just a few minutes, but is also used by astronomers to learn about the structure of nearby galaxies."
     locator "https://imagine.gsfc.nasa.gov/science/toolbox/emspectrum1.html"
-    trust authoritative
+    @trust(authoritative)
 }

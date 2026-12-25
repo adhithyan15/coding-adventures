@@ -142,5 +142,5 @@ table abo_genotype_phenotype {
 
     source "Homozygotes (IAIA and IBIB) express either the A or the B phenotype, and heterozygotes (IAIB) express both phenotypes equally. The IAIB individual has blood type AB."
     locator "https://openstax.org/books/concepts-biology/pages/8-3-extensions-of-the-laws-of-inheritance"
-    trust consensus
+    @trust(secondary)
 }

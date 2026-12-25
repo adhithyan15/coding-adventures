@@ -70,5 +70,5 @@ table fossil_preservation_type {
 
     source "A three-dimensional impression of all or part of a body fossil or trace fossil."
     locator "https://www.nps.gov/articles/000/mold-casts-and-steinkerns.htm"
-    trust authoritative
+    @trust(authoritative)
 }

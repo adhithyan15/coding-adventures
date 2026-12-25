@@ -89,5 +89,5 @@ table spine_region_vertebrae {
 
     source "In humans, it is composed of 33 vertebrae that include 7 cervical, 12 thoracic, 5 lumbar, 5 sacral, and 4 coccygeal."
     locator "https://www.ncbi.nlm.nih.gov/books/NBK525969/"
-    trust consensus
+    @trust(secondary)
 }

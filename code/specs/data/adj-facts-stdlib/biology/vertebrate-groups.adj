@@ -113,5 +113,5 @@ table vertebrate_trait {
 
     source "Fish: backbone, ectothermic, scales, gills, fins, jelly-like eggs"
     locator "https://www.nps.gov/teachers/classrooms/vertebrate-grab-bag.htm"
-    trust authoritative
+    @trust(authoritative)
 }

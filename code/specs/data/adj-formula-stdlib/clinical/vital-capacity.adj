@@ -80,26 +80,26 @@ formulabook vital_capacity_laws {
     formula vital_capacity(tidal_volume, inspiratory_reserve_volume, expiratory_reserve_volume) = tidal_volume + inspiratory_reserve_volume + expiratory_reserve_volume
         source "Vital capacity (VC) refers to the maximal volume of air that can be expired following maximum inspiration. It is the total of tidal volume, inspiratory reserve volume, and expiratory reserve volume (VC = V + IRV + ERV)."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK541099/"
-        trust authoritative
+        @trust(authoritative)
 
     % Tidal volume — the same definition solved for the tidal volume (TV = VC − IRV − ERV). Defended by
     % the SAME clause.
     formula tidal_volume(vital_capacity, inspiratory_reserve_volume, expiratory_reserve_volume) = vital_capacity - inspiratory_reserve_volume - expiratory_reserve_volume
         source "Vital capacity (VC) refers to the maximal volume of air that can be expired following maximum inspiration. It is the total of tidal volume, inspiratory reserve volume, and expiratory reserve volume (VC = V + IRV + ERV)."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK541099/"
-        trust authoritative
+        @trust(authoritative)
 
     % Inspiratory reserve volume — the same definition solved for the IRV (IRV = VC − TV − ERV). The
     % SAME clause, read the third way.
     formula inspiratory_reserve_volume(vital_capacity, tidal_volume, expiratory_reserve_volume) = vital_capacity - tidal_volume - expiratory_reserve_volume
         source "Vital capacity (VC) refers to the maximal volume of air that can be expired following maximum inspiration. It is the total of tidal volume, inspiratory reserve volume, and expiratory reserve volume (VC = V + IRV + ERV)."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK541099/"
-        trust authoritative
+        @trust(authoritative)
 
     % Expiratory reserve volume — the same definition solved for the ERV (ERV = VC − TV − IRV). The
     % SAME clause, read the fourth way.
     formula expiratory_reserve_volume(vital_capacity, tidal_volume, inspiratory_reserve_volume) = vital_capacity - tidal_volume - inspiratory_reserve_volume
         source "Vital capacity (VC) refers to the maximal volume of air that can be expired following maximum inspiration. It is the total of tidal volume, inspiratory reserve volume, and expiratory reserve volume (VC = V + IRV + ERV)."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK541099/"
-        trust authoritative
+        @trust(authoritative)
 }

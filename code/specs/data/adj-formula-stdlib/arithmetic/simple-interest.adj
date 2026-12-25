@@ -72,5 +72,5 @@ formulabook simple_interest_book {
     formula simple_interest(principal, rate, time) = product(product(principal, rate), time) / 100
         source "S.I. = (P × R × T)/100"
         locator "https://www.cuemath.com/commercial-math/simple-interest/"
-        trust consensus
+        @trust(secondary)
 }

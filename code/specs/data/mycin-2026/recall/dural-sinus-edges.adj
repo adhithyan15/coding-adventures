@@ -53,29 +53,29 @@ rulebook dural_sinus_facts {
     relate drains_into(superior_sagittal_sinus, confluence_of_sinuses)
         source "The superior sagittal sinus eventually progresses posteriorly to the confluence of sinuses, where it terminates."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK546615/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- straight sinus -> confluence of sinuses -----------------------------
     relate drains_into(straight_sinus, confluence_of_sinuses)
         source "The straight sinus drains contents from inferior sagittal sinus and great cerebral vein and terminates into the confluence of sinuses."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK482257/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- transverse sinus -> sigmoid sinus -----------------------------------
     relate drains_into(transverse_sinus, sigmoid_sinus)
         source "Each transverse sinus descends and continues as a sigmoid sinus."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK546605/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- sigmoid sinus -> internal jugular vein ------------------------------
     relate drains_into(sigmoid_sinus, internal_jugular_vein)
         source "Left and right sigmoid sinuses collectively drain venous blood into the internal jugular vein, which exits at the jugular foramen."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK482257/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- cavernous sinus -> superior and inferior petrosal sinuses -----------
     relate drains_into(cavernous_sinus, superior_and_inferior_petrosal_sinuses)
         source "After collecting venous blood from these different veins, the cavernous sinus drains to the superior and inferior petrosal sinuses, which then join the sigmoid sinus to form the internal jugular vein."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK459244/"
-        trust authoritative
+        @trust(authoritative)
 }

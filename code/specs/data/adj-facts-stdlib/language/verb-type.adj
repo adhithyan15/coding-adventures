@@ -68,5 +68,5 @@ table verb_type {
 
     source "Most verbs describe a physical action or activity, something external that can be seen or heard."
     locator "https://www.grammarly.com/blog/parts-of-speech/verbs/"
-    trust consensus
+    @trust(secondary)
 }

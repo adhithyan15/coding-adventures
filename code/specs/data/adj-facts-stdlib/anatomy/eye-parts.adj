@@ -193,5 +193,5 @@ table eye_part_function {
     % that form everywhere; this table takes it because the page is one.)
     source "All the different parts of your eyes work together to help you see."
     locator "https://www.nei.nih.gov/eye-health-information/healthy-vision/how-eyes-work"
-    trust authoritative
+    @trust(authoritative)
 }

@@ -64,7 +64,7 @@ formulabook data_displays {
     formula range_two(value_one, value_two) = max(value_one, value_two) - min(value_one, value_two)
         source "Given order statistics Y_1=min_(j)X_j, ..., Y_N=max_(j)X_j, the range of the random sample is defined by R=Y_N-Y_1."
         locator "https://mathworld.wolfram.com/StatisticalRange.html"
-        trust authoritative
+        @trust(authoritative)
 
     % The range of three quantities — the largest minus the smallest. Composes
     % `max`/`min` twice each (associatively), the same fold `average.adj`'s
@@ -72,5 +72,5 @@ formulabook data_displays {
     formula range_three(value_one, value_two, value_three) = max(max(value_one, value_two), value_three) - min(min(value_one, value_two), value_three)
         source "Given order statistics Y_1=min_(j)X_j, ..., Y_N=max_(j)X_j, the range of the random sample is defined by R=Y_N-Y_1."
         locator "https://mathworld.wolfram.com/StatisticalRange.html"
-        trust authoritative
+        @trust(authoritative)
 }

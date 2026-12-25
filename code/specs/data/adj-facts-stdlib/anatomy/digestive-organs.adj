@@ -122,5 +122,5 @@ table organ_function {
 
     source "The esophagus is a collapsible muscular tube that serves as a passageway between the pharynx and stomach."
     locator "https://training.seer.cancer.gov/anatomy/digestive/regions/pharynx.html"
-    trust authoritative
+    @trust(authoritative)
 }

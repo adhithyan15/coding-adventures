@@ -72,7 +72,7 @@ formulabook word_problems {
     formula separate_result(start_amount, change_amount) = difference(start_amount, change_amount)
         source "Subtraction is the operation of taking the difference d=x-y of two numbers x and y."
         locator "https://mathworld.wolfram.com/Subtraction.html"
-        trust authoritative
+        @trust(authoritative)
 
     % COMPARE — "how many more/fewer" one counted group has than another. The
     % difference between two counted quantities answers exactly that
@@ -80,5 +80,5 @@ formulabook word_problems {
     formula compare_difference(greater_amount, lesser_amount) = difference(greater_amount, lesser_amount)
         source "The difference of two numbers n_1 and n_2 is n_1-n_2, where the minus sign denotes subtraction."
         locator "https://mathworld.wolfram.com/Difference.html"
-        trust authoritative
+        @trust(authoritative)
 }

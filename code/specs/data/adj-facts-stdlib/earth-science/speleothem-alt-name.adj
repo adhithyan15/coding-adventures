@@ -152,5 +152,5 @@ table speleothem_alt_name {
     % COLUMN row's own sentence.
     source "Cave Minerals of the World (Hill, 1997) refers to 38 different types of speleothems and numerous subtypes and varieties."
     locator "https://www.nps.gov/subjects/caves/speleothems.htm"
-    trust authoritative
+    @trust(authoritative)
 }

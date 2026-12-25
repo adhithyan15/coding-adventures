@@ -72,7 +72,7 @@ table bill_back_vignette {
 
     source "The Federal Reserve Board issues $1, $2, $5, $10, $20, $50, and $100 banknotes."
     locator "https://www.uscurrency.gov/sites/default/files/downloadable-materials/files/en/dollars-in-detail-guide-en-2022.pdf"
-    trust authoritative
+    @trust(authoritative)
 
     cites "The $1 note features a portrait of George Washington on the front of the note and an image of the Great Seal of the United States on the back of the note." locator "https://www.uscurrency.gov/sites/default/files/downloadable-materials/files/en/1-1963-present-features-en.pdf"
     cites "The $2 note features a portrait of Thomas Jefferson on the front of the note and a vignette depicting the signing of the Declaration of Independence on the back of the note." locator "https://www.uscurrency.gov/sites/default/files/downloadable-materials/files/en/2-1976-present-features-en.pdf"

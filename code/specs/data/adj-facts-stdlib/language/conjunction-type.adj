@@ -57,5 +57,5 @@ table conjunction_type {
 
     source "Coordinating conjunctions allow you to join words, phrases, and clauses of equal grammatical rank in a sentence."
     locator "https://www.grammarly.com/blog/parts-of-speech/conjunctions/"
-    trust consensus
+    @trust(secondary)
 }

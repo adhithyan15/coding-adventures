@@ -47,7 +47,7 @@ rulebook bmi_classification {
     % A prior so the posterior is well-defined; the branch does the real work.
     prior 0.1 for obese
         source "Adult obesity prevalence is on the order of 10-40% across populations; 0.1 is a conservative base rate."
-        trust inferred
+        @trust(inferred)
 
     % BRANCH ON A FORMULA: fire `obese` when BMI ≥ 30. The comparison runs on the
     % CPU at decision time over the CPU-computed BMI; the saturating LR makes it a
@@ -56,5 +56,5 @@ rulebook bmi_classification {
     contributes 1000000 from bmi(body_mass, height) >= 30 to obese
         source "WHO: BMI greater than or equal to 30 is obesity."
         locator "https://www.who.int/health-topics/obesity"
-        trust authoritative
+        @trust(authoritative)
 }

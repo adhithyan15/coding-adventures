@@ -80,17 +80,17 @@ formulabook maintenance_dose_laws {
     formula md(ssc, cl, di, b) = ssc * cl * di / b
         source "MD = SSC•CL•DI/B"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK553132/"
-        trust authoritative
+        @trust(authoritative)
 
     % Steady-state concentration — the same equation solved for SSC. Defended by the SAME equation.
     formula ssc(md, cl, di, b) = md * b / (cl * di)
         source "MD = SSC•CL•DI/B"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK553132/"
-        trust authoritative
+        @trust(authoritative)
 
     % Clearance — the same equation solved for the clearance, the third reading of the one dose.
     formula cl(md, ssc, di, b) = md * b / (ssc * di)
         source "MD = SSC•CL•DI/B"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK553132/"
-        trust authoritative
+        @trust(authoritative)
 }

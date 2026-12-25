@@ -38,5 +38,5 @@ table polygon_sides {
 
     source "3 | triangle (trigon)"
     locator "https://mathworld.wolfram.com/Polygon.html"
-    trust authoritative
+    @trust(authoritative)
 }

@@ -60,5 +60,5 @@ table frog_life_stage {
 
     source "Stage 1: Extraordinary eggs"
     locator "https://www.natgeokids.com/uk/discover/science/nature/frog-life-cycle/"
-    trust consensus
+    @trust(secondary)
 }

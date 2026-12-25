@@ -56,7 +56,7 @@ table mammal_origin {
 
     source "introduced mammals such as cats, foxes and rabbits"
     locator "https://australian.museum/learn/animals/mammals/"
-    trust authoritative
+    @trust(authoritative)
 
     cites "marsupials like kangaroos, bandicoots, quolls and the Koala" locator "https://australian.museum/learn/animals/mammals/"
 }

@@ -113,5 +113,5 @@ table red_signal_permitted_movement {
 
     source "Except when a traffic control device is in place prohibiting a turn on red or a steady RED ARROW signal indication is displayed, vehicular traffic facing a steady CIRCULAR RED signal indication is permitted to enter the intersection to turn right, or to turn left from a one-way street into a one-way street, after stopping."
     locator "https://mutcd.fhwa.dot.gov/htm/2009/part4/part4d.htm"
-    trust authoritative
+    @trust(authoritative)
 }

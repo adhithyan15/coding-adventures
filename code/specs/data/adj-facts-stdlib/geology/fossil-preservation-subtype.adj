@@ -63,5 +63,5 @@ table fossil_preservation_subtype {
 
     source "A stony three-dimensional cast of the interior of a shell or other hollow organic structure made by sediment infilling prior to the shell being dissolved."
     locator "https://www.nps.gov/articles/000/mold-casts-and-steinkerns.htm"
-    trust authoritative
+    @trust(authoritative)
 }

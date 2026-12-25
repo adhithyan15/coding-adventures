@@ -122,5 +122,5 @@ table precip_form {
 
     source "Rain: Rain made of liquid water droplets falls when temperatures in the air and at the surface are above freezing (32°F, 0°C)."
     locator "https://www.nesdis.noaa.gov/about/k-12-education/atmosphere/what-precipitation"
-    trust authoritative
+    @trust(authoritative)
 }

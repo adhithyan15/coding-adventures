@@ -84,19 +84,19 @@ formulabook speeds {
     formula average_speed(distance, time) = quotient(distance, time)
         source "Average speed is the rate of change of distance with time."
         locator "https://physics.info/velocity/"
-        trust authoritative
+        @trust(authoritative)
 
     % Distance travelled — speed multiplied by time, the rearrangement d = v·t.
     % Composes `product`: 50 km/h for 3 hours covers 50 * 3 = 150 km.
     formula distance_travelled(speed, time) = product(speed, time)
         source "In Example 2.58 and Example 2.59, we used the formula d=rt. This formula gives the value of d, distance, when you substitute in the values of r and t, the rate and time."
         locator "https://openstax.org/books/elementary-algebra-2e/pages/2-6-solve-a-formula-for-a-specific-variable"
-        trust authoritative
+        @trust(authoritative)
 
     % Travel time — distance divided by speed, the rearrangement t = d/v.
     % Composes `quotient`: 150 km at 50 km/h takes 150 / 50 = 3 hours.
     formula travel_time(distance, speed) = quotient(distance, speed)
         source "We say the formula t=(d/r) is solved for t."
         locator "https://openstax.org/books/elementary-algebra-2e/pages/2-6-solve-a-formula-for-a-specific-variable"
-        trust authoritative
+        @trust(authoritative)
 }

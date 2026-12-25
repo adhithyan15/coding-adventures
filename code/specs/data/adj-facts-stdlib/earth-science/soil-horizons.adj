@@ -118,5 +118,5 @@ table horizon_material {
 
     source "An O horizon has at least 20% organic matter by mass."
     locator "https://passel2.unl.edu/view/lesson/293965be23a0/3"
-    trust authoritative
+    @trust(authoritative)
 }

@@ -66,4 +66,4 @@ rule { head: season_start_month_number($Season, $Number)
        when: season_start_month($Season, $Month), month_number($Month, $Number)
        source "MM is the month of the year between 01 (January) and 12 (December)"
        locator "https://www.cl.cam.ac.uk/~mgk25/iso-time.html"
-       trust consensus }
+       @trust(secondary) }

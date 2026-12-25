@@ -115,5 +115,5 @@ table si_base_unit {
 
     source "The SI is made up of 7 base units that define the 22 derived units with special names and symbols, which are illustrated in NIST SP 1247, SI Base Units Relationship Poster."
     locator "https://www.nist.gov/pml/owm/metric-si/si-units"
-    trust authoritative
+    @trust(authoritative)
 }

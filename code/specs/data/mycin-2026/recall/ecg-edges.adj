@@ -63,47 +63,47 @@ rulebook ecg_facts {
     relate ecg_finding_indicates(delta_wave, wolff_parkinson_white)
         source "The hallmark electrocardiographic (ECG) finding of WPW pattern or preexcitation consists of a short PR interval and prolonged QRS with an initial slurring upstroke (\"delta\" wave) in the presence of sinus rhythm."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK554437/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- sawtooth flutter waves -> atrial flutter ------------------------------
     relate ecg_finding_indicates(sawtooth_waves, atrial_flutter)
         source "The presence of fibrillation waves or the classic sawtooth pattern of atrial flutter indicates the absence of synchronized atrial contraction."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK482421/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- absent P waves (irregularly irregular) -> atrial fibrillation ---------
     relate ecg_finding_indicates(absent_p_waves, atrial_fibrillation)
         source "On ECG, atrial fibrillation presents with the typical narrow complex \"irregularly irregular\" pattern with no distinguishable p-waves."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK526072/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- peaked (tall, tented) T waves -> hyperkalemia -------------------------
     relate ecg_finding_indicates(peaked_t_waves, hyperkalemia)
         source "Peaked T waves are tall, narrow, and symmetrical and are associated with hyperkalemia."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK538264/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- prolonged QT interval -> long QT syndrome -----------------------------
     relate ecg_finding_indicates(prolonged_qt_interval, long_qt_syndrome)
         source "In the absence of reversible or acquired causes of QT prolongation, Long QT syndrome is diagnosed."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK441860/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- ST-segment elevation -> (ST-elevation) myocardial infarction ----------
     relate ecg_finding_indicates(st_segment_elevation, myocardial_infarction)
         source "An acute ST-segment elevation myocardial infarction (STEMI) arises from the occlusion of 1 or more coronary arteries, causing transmural myocardial ischemia and subsequent myocardial injury or necrosis."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK532281/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- epsilon wave -> arrhythmogenic right ventricular cardiomyopathy (ARVC) -
     relate ecg_finding_indicates(epsilon_wave, arrhythmogenic_right_ventricular_cardiomyopathy)
         source "The epsilon wave is found in 50% of ARVC cases and was downgraded to minor criteria after 2020."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK470378/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- electrical alternans -> cardiac tamponade -----------------------------
     relate ecg_finding_indicates(electrical_alternans, cardiac_tamponade)
         source "When accompanied by sinus tachycardia and low-voltage QRS complexes, electrical alternans indicates hemodynamically significant pericardial effusion and may precede cardiac tamponade."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK534229/"
-        trust authoritative
+        @trust(authoritative)
 }

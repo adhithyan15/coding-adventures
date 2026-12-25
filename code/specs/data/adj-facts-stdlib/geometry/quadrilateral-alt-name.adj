@@ -57,5 +57,5 @@ table quadrilateral_alt_name {
 
     source "A rhombus is a quadrilateral with both pairs of opposite sides parallel and all sides the same length, i.e., an equilateral parallelogram."
     locator "https://mathworld.wolfram.com/Rhombus.html"
-    trust authoritative
+    @trust(authoritative)
 }

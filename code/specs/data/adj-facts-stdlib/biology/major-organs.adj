@@ -118,5 +118,5 @@ table organ_function {
 
     source "The heart is an organ about the size of your fist that pumps blood through your body."
     locator "https://www.nhlbi.nih.gov/health/heart"
-    trust authoritative
+    @trust(authoritative)
 }

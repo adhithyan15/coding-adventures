@@ -66,5 +66,5 @@ table ocean_instrument_secondary_quantity {
 
     source "the range and orientation of the object"
     locator "https://oceanservice.noaa.gov/facts/sonar.html"
-    trust authoritative
+    @trust(authoritative)
 }

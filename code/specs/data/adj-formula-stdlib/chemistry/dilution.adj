@@ -84,26 +84,26 @@ formulabook dilution_laws {
     formula final_concentration(initial_concentration, initial_volume, final_volume) = initial_concentration * initial_volume / final_volume
         source "Because this quantity does not change before and after the change in concentration, the product MV must be the same before and after the concentration change."
         locator "https://chem.libretexts.org/Courses/Nassau_Community_College/Principles_of_Chemistry/11:_Solutions/11.04:_Dilutions_and_Concentrations"
-        trust authoritative
+        @trust(authoritative)
 
     % Final volume — the volume the stock must reach to hit a target concentration
     % (V₂ = M₁V₁ / M₂). Defended by the SAME conservation sentence, read another way.
     formula final_volume(initial_concentration, initial_volume, final_concentration) = initial_concentration * initial_volume / final_concentration
         source "Because this quantity does not change before and after the change in concentration, the product MV must be the same before and after the concentration change."
         locator "https://chem.libretexts.org/Courses/Nassau_Community_College/Principles_of_Chemistry/11:_Solutions/11.04:_Dilutions_and_Concentrations"
-        trust authoritative
+        @trust(authoritative)
 
     % Initial concentration — the stock concentration a known dilution came from
     % (M₁ = M₂V₂ / V₁). Again the SAME conservation sentence, solved for M₁.
     formula initial_concentration(final_concentration, final_volume, initial_volume) = final_concentration * final_volume / initial_volume
         source "Because this quantity does not change before and after the change in concentration, the product MV must be the same before and after the concentration change."
         locator "https://chem.libretexts.org/Courses/Nassau_Community_College/Principles_of_Chemistry/11:_Solutions/11.04:_Dilutions_and_Concentrations"
-        trust authoritative
+        @trust(authoritative)
 
     % Initial volume — the amount of stock needed for a target dilution
     % (V₁ = M₂V₂ / M₁). The fourth exact reading of the one conservation law.
     formula initial_volume(final_concentration, final_volume, initial_concentration) = final_concentration * final_volume / initial_concentration
         source "Because this quantity does not change before and after the change in concentration, the product MV must be the same before and after the concentration change."
         locator "https://chem.libretexts.org/Courses/Nassau_Community_College/Principles_of_Chemistry/11:_Solutions/11.04:_Dilutions_and_Concentrations"
-        trust authoritative
+        @trust(authoritative)
 }

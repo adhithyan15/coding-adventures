@@ -132,5 +132,5 @@ table separation_basis {
 
     source "Mixtures can be separated using a variety of techniques."
     locator "https://chem.libretexts.org/Courses/Portland_Community_College/CH100:_Everyday_Chemistry/01:_Matter_and_Measurements/1.16:_Methods_for_Separating_Mixtures"
-    trust consensus
+    @trust(secondary)
 }

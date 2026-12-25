@@ -127,5 +127,5 @@ table elector_allocation_method {
     % method. Every row overrides it, so it reaches no answer.
     source "The Electoral College decides who will be elected president and vice president of the U.S."
     locator "https://www.usa.gov/electoral-college"
-    trust authoritative
+    @trust(authoritative)
 }

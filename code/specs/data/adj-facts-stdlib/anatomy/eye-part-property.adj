@@ -104,5 +104,5 @@ table eye_part_property {
     % overrides it, so it reaches no answer.
     source "All the different parts of your eyes work together to help you see."
     locator "https://www.nei.nih.gov/eye-health-information/healthy-vision/how-eyes-work"
-    trust authoritative
+    @trust(authoritative)
 }

@@ -114,7 +114,7 @@ formulabook physics_laws {
     formula force(mass, acceleration) = mass * acceleration
         source "The second law then reduces to the more familiar product of a mass and an acceleration: F = m · a"
         locator "https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/newtons-laws-of-motion/"
-        trust authoritative
+        @trust(authoritative)
 
     % Newton's second law again, SOLVED FOR MASS instead of computed forward —
     % the same cited equation, only which quantity is bound and which is unknown
@@ -122,13 +122,13 @@ formulabook physics_laws {
     symbolic mass_from_force(force, acceleration) { force == mass_from_force * acceleration } for mass_from_force
         source "The second law then reduces to the more familiar product of a mass and an acceleration: F = m · a"
         locator "https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/newtons-laws-of-motion/"
-        trust authoritative
+        @trust(authoritative)
 
     % Newton's second law again, SOLVED FOR ACCELERATION. The same cited equation.
     symbolic acceleration_from_force(force, mass) { force == mass * acceleration_from_force } for acceleration_from_force
         source "The second law then reduces to the more familiar product of a mass and an acceleration: F = m · a"
         locator "https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/newtons-laws-of-motion/"
-        trust authoritative
+        @trust(authoritative)
 
     % Ohm's law — the voltage across a conductor is the current through it times
     % its resistance.  V = I · R.  The clean product form is quoted from an
@@ -136,7 +136,7 @@ formulabook physics_laws {
     formula voltage(current, resistance) = current * resistance
         source "Ohm's law states that the electric current through a conductor between two points is directly proportional to the voltage across the two points ... one arrives at the three mathematical equations used to describe this relationship: V = IR or I = V/R or R = V/I"
         locator "https://en.wikipedia.org/wiki/Ohm%27s_law"
-        trust consensus
+        @trust(secondary)
 
     % Density — the mass of a substance divided by the volume it occupies.
     % ρ = m / V.  Source: NASA Glenn Research Center, Beginners' Guide to
@@ -144,7 +144,7 @@ formulabook physics_laws {
     formula density(mass, volume) = mass / volume
         source "When a gas is moving, it is convenient to use the density of a gas, which is the mass divided by the volume the gas occupies."
         locator "https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/air-properties-definitions/"
-        trust authoritative
+        @trust(authoritative)
 
     % Average speed — the total distance travelled divided by the total time.
     % v = d / t.  Source: Alabama State Department of Education, ACCESS physical
@@ -152,5 +152,5 @@ formulabook physics_laws {
     formula speed(distance, time) = distance / time
         source "Average speed is the total distance traveled divided by the total time of travel."
         locator "https://accessdl.state.al.us/AventaCourses/access_courses/physci_ua_v17/05_unit/05-02/05-02_learn_alt_speed.htm"
-        trust authoritative
+        @trust(authoritative)
 }

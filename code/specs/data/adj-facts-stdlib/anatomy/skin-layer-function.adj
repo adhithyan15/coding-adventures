@@ -72,5 +72,5 @@ table skin_layer_function {
 
     source "The epidermis is the outermost layer of the skin, and protects the body from the environment."
     locator "https://training.seer.cancer.gov/melanoma/anatomy/layers.html"
-    trust authoritative
+    @trust(authoritative)
 }

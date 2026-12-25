@@ -173,5 +173,5 @@ table bill_stage_successor {
     % overrides it, so it reaches no answer.
     source "Congress is the lawmaking branch of the federal government."
     locator "https://www.usa.gov/how-laws-are-made"
-    trust authoritative
+    @trust(authoritative)
 }

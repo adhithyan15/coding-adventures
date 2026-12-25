@@ -112,5 +112,5 @@ table angle_condition {
 
     source "An acute angle is an angle whose measure is between \(0^{\circ}\) and \(90^{\circ}\)."
     locator "https://math.libretexts.org/Bookshelves/Geometry/Elementary_College_Geometry_(Africk)/01:_Lines_Angles_and_Triangles/1.03:_Angle_Classifications"
-    trust consensus
+    @trust(secondary)
 }

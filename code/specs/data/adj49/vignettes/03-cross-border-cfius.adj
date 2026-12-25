@@ -29,6 +29,6 @@ uncertain { regulatory(no_antitrust_concern),
             regulatory(regulated_industry_target),
             regulatory(hsr_second_request_likely) } for deal_completes_by_drop_dead
   source "CFIUS mitigation negotiations ongoing; outcome will resolve which regulatory atom describes the path"
-  trust authoritative
+  @trust(authoritative)
 
 ? deal_completes_by_drop_dead

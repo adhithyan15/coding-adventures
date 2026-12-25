@@ -96,7 +96,7 @@ table voting_requirement_exception {
 
     source "North Dakota does not require voter registration."
     locator "https://www.usa.gov/who-can-vote"
-    trust authoritative
+    @trust(authoritative)
 
     cites "some areas allow non-citizens to vote in local elections only" locator "https://www.usa.gov/who-can-vote"
     cites "You can be experiencing homelessness and still meet these requirements." locator "https://www.usa.gov/who-can-vote"

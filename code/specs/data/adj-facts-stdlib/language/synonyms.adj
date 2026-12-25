@@ -101,5 +101,5 @@ table synonym {
 
     source "cheerful, content, delighted, elated, exultant, glad, joyful, jubilant, merry"
     locator "https://en.wiktionary.org/wiki/happy"
-    trust consensus
+    @trust(secondary)
 }

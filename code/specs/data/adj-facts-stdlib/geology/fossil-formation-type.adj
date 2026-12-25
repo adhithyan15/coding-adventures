@@ -53,5 +53,5 @@ table fossil_formation_type {
 
     source "Full body insect fossils can be found preserved in hardened tree sap called amber."
     locator "https://www.ducksters.com/science/earth_science/fossils.php"
-    trust consensus
+    @trust(secondary)
 }

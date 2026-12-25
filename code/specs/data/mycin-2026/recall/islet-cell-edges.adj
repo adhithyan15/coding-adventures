@@ -49,29 +49,29 @@ rulebook islet_cell_facts {
     relate secretes(beta_cell, insulin)
         source "Insulin is a peptide hormone secreted in the body by beta cells of islets of Langerhans of the pancreas and regulates blood glucose levels."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK560688/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- alpha cell -> glucagon ---------------------------------------------
     relate secretes(alpha_cell, glucagon)
         source "The alpha cells release glucagon, a peptide hormone that raises the concentration of glucose and fatty acids in the bloodstream and is the primary catabolic hormone in the body."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK542302/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- delta cell -> somatostatin -----------------------------------------
     relate secretes(delta_cell, somatostatin)
         source "The delta cells release somatostatin, which inhibits glucagon and insulin secretion."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK542302/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- PP cell -> pancreatic polypeptide ----------------------------------
     relate secretes(pp_cell, pancreatic_polypeptide)
         source "The PP cells release pancreatic polypeptide, a satiety hormone that decreases gastric acid secretion, emptying, and upper intestinal motility."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK542302/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- epsilon cell -> ghrelin --------------------------------------------
     relate secretes(epsilon_cell, ghrelin)
         source "The epsilon cells release ghrelin, a hormone that stimulates appetite, increases fat storage, and stimulates the growth hormone release from the pituitary gland."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK542302/"
-        trust authoritative
+        @trust(authoritative)
 }

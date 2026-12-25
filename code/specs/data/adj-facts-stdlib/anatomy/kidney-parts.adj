@@ -123,5 +123,5 @@ table kidney_part {
 
     source "The renal pelvis is a large cavity that collects the urine as it is produced."
     locator "https://training.seer.cancer.gov/anatomy/urinary/components/kidney.html"
-    trust authoritative
+    @trust(authoritative)
 }

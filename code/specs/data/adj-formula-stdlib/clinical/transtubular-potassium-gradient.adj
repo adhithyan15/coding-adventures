@@ -89,30 +89,30 @@ formulabook transtubular_potassium_gradient_laws {
     formula transtubular_potassium_gradient(urine_potassium, serum_potassium, urine_osmolality, serum_osmolality) = (urine_potassium / serum_potassium) / (urine_osmolality / serum_osmolality)
         source "TTKG is calculated as (urine K concentration/serum K concentration)/(urine osmolality/plasma osmolality)"
         locator "https://pmc.ncbi.nlm.nih.gov/articles/PMC8224083/"
-        trust authoritative
+        @trust(authoritative)
 
     % Urine potassium — the same equation solved for the urine potassium. Defended by the SAME sentence.
     formula urine_potassium(transtubular_potassium_gradient, serum_potassium, urine_osmolality, serum_osmolality) = transtubular_potassium_gradient * serum_potassium * urine_osmolality / serum_osmolality
         source "TTKG is calculated as (urine K concentration/serum K concentration)/(urine osmolality/plasma osmolality)"
         locator "https://pmc.ncbi.nlm.nih.gov/articles/PMC8224083/"
-        trust authoritative
+        @trust(authoritative)
 
     % Serum potassium — the same equation solved for the serum potassium. The SAME sentence.
     formula serum_potassium(transtubular_potassium_gradient, urine_potassium, urine_osmolality, serum_osmolality) = urine_potassium * serum_osmolality / (transtubular_potassium_gradient * urine_osmolality)
         source "TTKG is calculated as (urine K concentration/serum K concentration)/(urine osmolality/plasma osmolality)"
         locator "https://pmc.ncbi.nlm.nih.gov/articles/PMC8224083/"
-        trust authoritative
+        @trust(authoritative)
 
     % Urine osmolality — the same equation solved for the urine osmolality. The SAME sentence, again.
     formula urine_osmolality(transtubular_potassium_gradient, urine_potassium, serum_potassium, serum_osmolality) = urine_potassium * serum_osmolality / (transtubular_potassium_gradient * serum_potassium)
         source "TTKG is calculated as (urine K concentration/serum K concentration)/(urine osmolality/plasma osmolality)"
         locator "https://pmc.ncbi.nlm.nih.gov/articles/PMC8224083/"
-        trust authoritative
+        @trust(authoritative)
 
     % Serum osmolality — the same equation solved for the serum osmolality. The SAME sentence, the fifth
     % reading of the one gradient.
     formula serum_osmolality(transtubular_potassium_gradient, urine_potassium, serum_potassium, urine_osmolality) = transtubular_potassium_gradient * serum_potassium * urine_osmolality / urine_potassium
         source "TTKG is calculated as (urine K concentration/serum K concentration)/(urine osmolality/plasma osmolality)"
         locator "https://pmc.ncbi.nlm.nih.gov/articles/PMC8224083/"
-        trust authoritative
+        @trust(authoritative)
 }

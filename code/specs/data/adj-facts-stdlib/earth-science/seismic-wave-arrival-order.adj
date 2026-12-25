@@ -68,5 +68,5 @@ table seismic_wave_arrival_order {
 
     source "P-waves, or Primary waves, are the first waves to arrive as soon as there’s an earthquake."
     locator "https://www.news.caloes.ca.gov/what-are-p-waves-and-s-waves/"
-    trust authoritative
+    @trust(authoritative)
 }

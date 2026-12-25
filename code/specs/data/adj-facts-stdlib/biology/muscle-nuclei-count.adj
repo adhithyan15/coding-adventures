@@ -150,5 +150,5 @@ table muscle_nuclei_count {
 
     source "Muscle tissue is composed of cells that have the special ability to shorten or contract in order to produce movement of the body parts."
     locator "https://training.seer.cancer.gov/anatomy/cells_tissues_membranes/tissues/muscle.html"
-    trust authoritative
+    @trust(authoritative)
 }

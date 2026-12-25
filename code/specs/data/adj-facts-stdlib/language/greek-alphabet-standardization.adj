@@ -61,5 +61,5 @@ table greek_alphabet_standardization {
 
     source "by the end of the 4th century BC, the Ionic-based Euclidean alphabet, with 24 letters, ordered from alpha to omega, had become standard"
     locator "https://en.wikipedia.org/wiki/Greek_alphabet"
-    trust consensus
+    @trust(secondary)
 }

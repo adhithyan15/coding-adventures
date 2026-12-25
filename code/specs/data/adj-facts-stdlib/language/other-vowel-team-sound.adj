@@ -216,5 +216,5 @@ table other_vowel_team_sound {
 
     source "A vowel team is a combination of letters that represents a vowel sound. These lessons focus on vowel teams that represent a new sound (e.g., draw, book) and vowel teams that include letters that aren’t vowels (e.g., dew, high). These lessons are designed to build students’ accuracy and automaticity in connecting these vowel teams with the sounds associated with them. The lessons also build students’ proficiency in reading and spelling words that contain these vowel teams."
     locator "https://ufli.education.ufl.edu/foundations/toolbox/89-94/"
-    trust authoritative
+    @trust(authoritative)
 }

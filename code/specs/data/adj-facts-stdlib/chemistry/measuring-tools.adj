@@ -106,5 +106,5 @@ table measuring_tool {
 
     source "In this lab, students will be introduced to some common measuring instruments so that they can practice making measurements, and to learn about instrument precision."
     locator "https://chem.libretexts.org/Courses/BethuneCookman_University/B-CU:_CHL-141_General_Chemistry_1_Lab/Labs/1:_Introducing_Measurements_in_the_Laboratory_(Experiment)"
-    trust consensus
+    @trust(secondary)
 }

@@ -61,41 +61,41 @@ rulebook urine_facts {
     relate urine_finding_indicates(rbc_casts, glomerulonephritis)
         source "The dysmorphic RBCs- a feature of glomerular hematuria, acanthocytes, and RBC casts are pathognomonic of glomerulonephritis."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK562240/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- dysmorphic RBCs -> glomerular hematuria -------------------------------
     relate urine_finding_indicates(dysmorphic_rbcs, glomerular_hematuria)
         source "Dysmorphic RBCs on microscopy are characteristic of glomerular hematuria and RBC casts are highly suggestive of this diagnosis."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK557430/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- muddy brown (granular) casts -> acute tubular necrosis ----------------
     relate urine_finding_indicates(muddy_brown_casts, acute_tubular_necrosis)
         source "On the other hand, ferroptosis and necroptosis are the likely mechanisms underlying ATN, creating the characteristic \"muddy brown casts\" seen on urine microscopy."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK507815/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- fatty casts (oval fat bodies) -> minimal change disease ---------------
     relate urine_finding_indicates(fatty_casts, minimal_change_disease)
         source "In MCD, the urine typically looks frothy secondary to proteinuria, and the microscopy shows oval fat bodies and fatty casts."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK560639/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- Bence Jones proteinuria -> multiple myeloma ---------------------------
     relate urine_finding_indicates(bence_jones_proteinuria, multiple_myeloma)
         source "Testing for Bence-Jones proteinuria is indicated when plasma cell disorders such as multiple myeloma are suspected."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK541035/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- positive urine nitrites -> urinary tract infection --------------------
     relate urine_finding_indicates(urine_nitrites, urinary_tract_infection)
         source "Furthermore, nitrites are not normally found in urine, and it is highly specific for urinary tract infection."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK557685/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- hexagonal (cystine) crystals -> cystinuria ----------------------------
     relate urine_finding_indicates(hexagonal_crystals, cystinuria)
         source "Characteristic hexagonal crystals of cystine will appear in 25% of cases on early morning urinalyses and are considered diagnostic of cystinuria."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK470527/"
-        trust authoritative
+        @trust(authoritative)
 }

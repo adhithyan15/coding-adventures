@@ -98,5 +98,5 @@ table mineral_hardness {
 
     source "Diamond, 10; Corundum, 9; Topaz, 8; Quartz, 7; Orthoclase, 6; Apatite, 5; Flourite, 4; Calcite, 3; Gypsum, 2; and Talc, 1."
     locator "https://www.nps.gov/articles/mohs-hardness-scale.htm"
-    trust authoritative
+    @trust(authoritative)
 }

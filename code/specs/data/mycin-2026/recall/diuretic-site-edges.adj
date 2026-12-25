@@ -50,23 +50,23 @@ rulebook diuretic_facts {
     relate diuretic_site(loop_diuretic, thick_ascending_limb)
         source "Loop diuretics induce its effect by competing with chloride to bind to the Na-K-2Cl (NKCC2) cotransporter at the apical membrane of the thick ascending limb of the loop of Henle and blocking the cotransporter, which inhibits the reabsorption of sodium and chloride."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK546656/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- thiazide diuretics -> distal convoluted tubule ------------------------
     relate diuretic_site(thiazide, distal_convoluted_tubule)
         source "Thiazide diuretics exert their diuretic effect via blockage of the sodium-chloride (Na+/Cl-) channel in the proximal segment of the distal convoluted tubule (DCT)."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK532918/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- amiloride -> collecting duct (ENaC, distal nephron) -------------------
     relate diuretic_site(amiloride, collecting_duct)
         source "Amiloride works by inhibiting the epithelial sodium channels (ENaC) in the distal nephron (distal convoluted tubule and cortical collecting duct), lung, and colon."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK542303/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- carbonic anhydrase inhibitors -> proximal tubule ----------------------
     relate diuretic_site(carbonic_anhydrase_inhibitor, proximal_tubule)
         source "Proximal RTA in adults may also result from carbonic anhydrase inhibitors, which impair proximal bicarbonate reabsorption without affecting the reabsorption of other proximal tubule solutes."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK519044/"
-        trust authoritative
+        @trust(authoritative)
 }

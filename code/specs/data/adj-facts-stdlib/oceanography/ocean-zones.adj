@@ -63,5 +63,5 @@ table ocean_zone {
 
     source "Because water strongly absorbs light, sunlight penetrates only to depths of about 200 meters (656 feet)."
     locator "https://www.whoi.edu/ocean-learning-hub/ocean-topics/how-the-ocean-works/ocean-zones/"
-    trust consensus
+    @trust(secondary)
 }

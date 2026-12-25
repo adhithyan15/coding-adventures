@@ -106,5 +106,5 @@ table landform_secondary_feature {
     % names no landform and warrants no single row.
     source "Types of named geographic features."
     locator "https://apps.usgs.gov/thesaurus/thesaurus-full.php?thcode=3"
-    trust authoritative
+    @trust(authoritative)
 }

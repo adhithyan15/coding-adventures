@@ -95,40 +95,40 @@ formulabook combined_gas_law_laws {
     formula final_pressure(initial_pressure, initial_volume, initial_temperature, final_volume, final_temperature) = initial_pressure * initial_volume * final_temperature / (initial_temperature * final_volume)
         source "The combined gas law expresses the relationship between the pressure, volume, and absolute temperature of a fixed amount of gas."
         locator "https://chem.libretexts.org/Bookshelves/Introductory_Chemistry/Introductory_Chemistry_(CK-12)/14:_The_Behavior_of_Gases/14.06:_Combined_Gas_Law"
-        trust authoritative
+        @trust(authoritative)
 
     % Final volume — the volume a fixed amount of gas reaches at a new pressure and
     % absolute temperature (V₂ = P₁V₁T₂ / (T₁P₂)). Same relation, read another way.
     formula final_volume(initial_pressure, initial_volume, initial_temperature, final_pressure, final_temperature) = initial_pressure * initial_volume * final_temperature / (initial_temperature * final_pressure)
         source "The combined gas law expresses the relationship between the pressure, volume, and absolute temperature of a fixed amount of gas."
         locator "https://chem.libretexts.org/Bookshelves/Introductory_Chemistry/Introductory_Chemistry_(CK-12)/14:_The_Behavior_of_Gases/14.06:_Combined_Gas_Law"
-        trust authoritative
+        @trust(authoritative)
 
     % Final temperature — the absolute temperature a fixed amount of gas reaches at a new
     % pressure and volume (T₂ = P₂V₂T₁ / (P₁V₁)). Same relation, solved for T₂.
     formula final_temperature(final_pressure, final_volume, initial_pressure, initial_volume, initial_temperature) = final_pressure * final_volume * initial_temperature / (initial_pressure * initial_volume)
         source "The combined gas law expresses the relationship between the pressure, volume, and absolute temperature of a fixed amount of gas."
         locator "https://chem.libretexts.org/Bookshelves/Introductory_Chemistry/Introductory_Chemistry_(CK-12)/14:_The_Behavior_of_Gases/14.06:_Combined_Gas_Law"
-        trust authoritative
+        @trust(authoritative)
 
     % Initial pressure — the pressure a fixed amount of gas started at
     % (P₁ = P₂V₂T₁ / (T₂V₁)). Same relation, solved for P₁.
     formula initial_pressure(final_pressure, final_volume, initial_temperature, final_temperature, initial_volume) = final_pressure * final_volume * initial_temperature / (final_temperature * initial_volume)
         source "The combined gas law expresses the relationship between the pressure, volume, and absolute temperature of a fixed amount of gas."
         locator "https://chem.libretexts.org/Bookshelves/Introductory_Chemistry/Introductory_Chemistry_(CK-12)/14:_The_Behavior_of_Gases/14.06:_Combined_Gas_Law"
-        trust authoritative
+        @trust(authoritative)
 
     % Initial volume — the volume a fixed amount of gas started at
     % (V₁ = P₂V₂T₁ / (T₂P₁)). Same relation, solved for V₁.
     formula initial_volume(final_pressure, final_volume, initial_temperature, final_temperature, initial_pressure) = final_pressure * final_volume * initial_temperature / (final_temperature * initial_pressure)
         source "The combined gas law expresses the relationship between the pressure, volume, and absolute temperature of a fixed amount of gas."
         locator "https://chem.libretexts.org/Bookshelves/Introductory_Chemistry/Introductory_Chemistry_(CK-12)/14:_The_Behavior_of_Gases/14.06:_Combined_Gas_Law"
-        trust authoritative
+        @trust(authoritative)
 
     % Initial temperature — the absolute temperature a fixed amount of gas started at
     % (T₁ = P₁V₁T₂ / (P₂V₂)). The sixth exact reading of the one conserved quantity.
     formula initial_temperature(initial_pressure, initial_volume, final_pressure, final_volume, final_temperature) = initial_pressure * initial_volume * final_temperature / (final_pressure * final_volume)
         source "The combined gas law expresses the relationship between the pressure, volume, and absolute temperature of a fixed amount of gas."
         locator "https://chem.libretexts.org/Bookshelves/Introductory_Chemistry/Introductory_Chemistry_(CK-12)/14:_The_Behavior_of_Gases/14.06:_Combined_Gas_Law"
-        trust authoritative
+        @trust(authoritative)
 }

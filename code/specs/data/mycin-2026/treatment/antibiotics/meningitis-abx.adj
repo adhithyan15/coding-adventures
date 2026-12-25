@@ -38,34 +38,34 @@ rulebook meningitis_abx {
     use abx_vocab
 
     % VANCOMYCIN — always, empirically (covers penicillin-resistant S. pneumoniae).
-    prior 0.02 for give_vancomycin   source "IDSA Tunkel 2004 (empiric vancomycin)" trust authoritative
+    prior 0.02 for give_vancomycin   source "IDSA Tunkel 2004 (empiric vancomycin)" @trust(authoritative)
     contributes 1000000 from meningitis_dx(empiric) to give_vancomycin
-        source "IDSA 2004: empiric vancomycin for resistant pneumococcus" trust authoritative
+        source "IDSA 2004: empiric vancomycin for resistant pneumococcus" @trust(authoritative)
 
     % CEFTRIAXONE (3rd-gen cephalosporin) — base coverage, UNLESS a severe
     % beta-lactam allergy, which drags its inclusion back down (the exclusion).
-    prior 0.02 for give_ceftriaxone   source "IDSA Tunkel 2004 (3rd-gen cephalosporin)" trust authoritative
+    prior 0.02 for give_ceftriaxone   source "IDSA Tunkel 2004 (3rd-gen cephalosporin)" @trust(authoritative)
     contributes 1000000 from meningitis_dx(empiric) to give_ceftriaxone
-        source "IDSA 2004: empiric 3rd-gen cephalosporin" trust authoritative
+        source "IDSA 2004: empiric 3rd-gen cephalosporin" @trust(authoritative)
     contributes 0.0000001 from betalactam_allergy(severe) to give_ceftriaxone
-        source "IDSA 2004: avoid beta-lactams in severe/anaphylactic allergy" trust authoritative
+        source "IDSA 2004: avoid beta-lactams in severe/anaphylactic allergy" @trust(authoritative)
 
     % AMPICILLIN — add for Listeria cover if age > 50 OR immunocompromised.
-    prior 0.02 for give_ampicillin   source "IDSA Tunkel 2004 (Listeria cover)" trust authoritative
+    prior 0.02 for give_ampicillin   source "IDSA Tunkel 2004 (Listeria cover)" @trust(authoritative)
     contributes 1000000 from age_band(over_50) to give_ampicillin
-        source "IDSA 2004: add ampicillin (Listeria) for age >50" trust authoritative
+        source "IDSA 2004: add ampicillin (Listeria) for age >50" @trust(authoritative)
     contributes 1000000 from immunocompromised(yes) to give_ampicillin
-        source "IDSA 2004: add ampicillin (Listeria) if immunocompromised" trust authoritative
+        source "IDSA 2004: add ampicillin (Listeria) if immunocompromised" @trust(authoritative)
 
     % BETA-LACTAM-SPARING ALTERNATIVE — when the cephalosporin is excluded by allergy.
-    prior 0.02 for give_betalactam_sparing_alt   source "IDSA Tunkel 2004 (alt regimen)" trust authoritative
+    prior 0.02 for give_betalactam_sparing_alt   source "IDSA Tunkel 2004 (alt regimen)" @trust(authoritative)
     contributes 1000000 from betalactam_allergy(severe) to give_betalactam_sparing_alt
-        source "IDSA 2004: moxifloxacin/aztreonam (+ TMP-SMX for Listeria) if severe beta-lactam allergy" trust authoritative
+        source "IDSA 2004: moxifloxacin/aztreonam (+ TMP-SMX for Listeria) if severe beta-lactam allergy" @trust(authoritative)
 
     % DEXAMETHASONE — adjunct, with/before the first antibiotic dose, if pneumococcal.
-    prior 0.02 for give_dexamethasone   source "de Gans & van de Beek, NEJM 2002" trust authoritative
+    prior 0.02 for give_dexamethasone   source "de Gans & van de Beek, NEJM 2002" @trust(authoritative)
     contributes 1000000 from suspected_pneumococcal(yes) to give_dexamethasone
-        source "NEJM 2002 / IDSA 2004: adjunct dexamethasone for suspected pneumococcal meningitis" trust authoritative
+        source "NEJM 2002 / IDSA 2004: adjunct dexamethasone for suspected pneumococcal meningitis" @trust(authoritative)
 }
 
 ? give_vancomycin

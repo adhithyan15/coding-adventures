@@ -122,5 +122,5 @@ table joint_formed_by {
     % Every row overrides it, so it reaches no answer.
     source "Joint classifications offer a broad understanding of joints."
     locator "https://www.ncbi.nlm.nih.gov/books/NBK507893/"
-    trust authoritative
+    @trust(authoritative)
 }

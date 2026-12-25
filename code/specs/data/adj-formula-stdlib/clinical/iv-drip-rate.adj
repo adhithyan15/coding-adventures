@@ -77,17 +77,17 @@ formulabook iv_drip_rate_laws {
     formula drops_per_minute(total_iv_volume, infusion_time, drop_factor) = total_iv_volume / infusion_time * drop_factor
         source "[Total IV volume/Time (minute)] X Drop Factor = Drops per minute"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK560924/"
-        trust authoritative
+        @trust(authoritative)
 
     % Total IV volume — the same equation solved for the volume. Defended by the SAME equation.
     formula total_iv_volume(drops_per_minute, infusion_time, drop_factor) = drops_per_minute * infusion_time / drop_factor
         source "[Total IV volume/Time (minute)] X Drop Factor = Drops per minute"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK560924/"
-        trust authoritative
+        @trust(authoritative)
 
     % Drop factor — the same equation solved for the drop factor, the third reading of the one rate.
     formula drop_factor(drops_per_minute, total_iv_volume, infusion_time) = drops_per_minute * infusion_time / total_iv_volume
         source "[Total IV volume/Time (minute)] X Drop Factor = Drops per minute"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK560924/"
-        trust authoritative
+        @trust(authoritative)
 }

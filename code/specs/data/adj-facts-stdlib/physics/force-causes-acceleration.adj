@@ -70,4 +70,4 @@ rule { head: force_causes_acceleration($Force, $Example)
        when: force_example($Force, $Example), newton_law(2, force)
        source "The acceleration of an object depends on the mass of the object and the amount of force applied."
        locator "https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/newtons-laws-of-motion/"
-       trust authoritative }
+       @trust(authoritative) }

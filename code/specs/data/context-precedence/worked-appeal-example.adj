@@ -35,7 +35,7 @@ functional means(term, reading)
 relate reverses(scotus_2023, ninth_circuit_2019)
   source "Supreme Court (2023) reversed the Ninth Circuit panel (2019) on the meaning of the statutory term."
   locator "appellate record — judgment reversed"
-  trust authoritative
+  @trust(authoritative)
 
 % The reversed Ninth Circuit reading (broad), at the HIGHEST tier — yet reversed.
 rule {

@@ -82,17 +82,17 @@ formulabook mid_parental_height_laws {
     formula mid_parental_height(father_height, mother_height) = (father_height + mother_height + 13) / 2
         source "(father's height + mother's height + 13)/2"
         locator "https://pmc.ncbi.nlm.nih.gov/articles/PMC5576174/"
-        trust authoritative
+        @trust(authoritative)
 
     % Father's height — the same expression solved for the father's height. Defended by the SAME clause.
     formula father_height(mid_parental_height, mother_height) = mid_parental_height * 2 - mother_height - 13
         source "(father's height + mother's height + 13)/2"
         locator "https://pmc.ncbi.nlm.nih.gov/articles/PMC5576174/"
-        trust authoritative
+        @trust(authoritative)
 
     % Mother's height — the same expression solved for the mother's height, the third reading of the one law.
     formula mother_height(mid_parental_height, father_height) = mid_parental_height * 2 - father_height - 13
         source "(father's height + mother's height + 13)/2"
         locator "https://pmc.ncbi.nlm.nih.gov/articles/PMC5576174/"
-        trust authoritative
+        @trust(authoritative)
 }

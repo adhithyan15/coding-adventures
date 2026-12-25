@@ -86,7 +86,7 @@ formulabook functional_residual_capacity_laws {
     formula functional_residual_capacity(residual_volume, expiratory_reserve_volume) = residual_volume + expiratory_reserve_volume
         source "the FRC can be represented by the equation FRC = RV + ERV"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK500007/"
-        trust authoritative
+        @trust(authoritative)
 
     % Residual volume — the same definition solved for the residual gas an FRC
     % leaves once the expiratory reserve volume is removed (RV = FRC − ERV).
@@ -94,7 +94,7 @@ formulabook functional_residual_capacity_laws {
     formula residual_volume(functional_residual_capacity, expiratory_reserve_volume) = functional_residual_capacity - expiratory_reserve_volume
         source "the FRC can be represented by the equation FRC = RV + ERV"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK500007/"
-        trust authoritative
+        @trust(authoritative)
 
     % Expiratory reserve volume — the same definition solved for the reserve an FRC
     % leaves once the residual volume is removed (ERV = FRC − RV). The third reading
@@ -102,5 +102,5 @@ formulabook functional_residual_capacity_laws {
     formula expiratory_reserve_volume(functional_residual_capacity, residual_volume) = functional_residual_capacity - residual_volume
         source "the FRC can be represented by the equation FRC = RV + ERV"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK500007/"
-        trust authoritative
+        @trust(authoritative)
 }

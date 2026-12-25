@@ -95,5 +95,5 @@ table comet_tail_type {
 
     source "When astronomers look closely, they find that comets actually have two separate tails."
     locator "https://spaceplace.nasa.gov/comets/en/"
-    trust authoritative
+    @trust(authoritative)
 }

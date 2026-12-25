@@ -129,5 +129,5 @@ table food_group {
 
     source "The Fruit Group includes all fruits and 100% fruit juice."
     locator "https://www.myplate.gov/eat-healthy/fruits"
-    trust authoritative
+    @trust(authoritative)
 }

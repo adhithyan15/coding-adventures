@@ -63,5 +63,5 @@ table math_constant {
 
     source "pi has decimal expansion given by pi=3.141592653589793238462643383279502884197... (3)"
     locator "https://mathworld.wolfram.com/Pi.html"
-    trust authoritative
+    @trust(authoritative)
 }

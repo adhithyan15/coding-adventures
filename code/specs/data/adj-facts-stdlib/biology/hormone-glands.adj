@@ -200,5 +200,5 @@ table hormone_gland {
     % back warranted by a sentence about beta cells.
     source "The endocrine system is made up of the endocrine glands that secrete hormones."
     locator "https://training.seer.cancer.gov/anatomy/endocrine/glands/"
-    trust authoritative
+    @trust(authoritative)
 }

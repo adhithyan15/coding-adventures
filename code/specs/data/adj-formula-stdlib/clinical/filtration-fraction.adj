@@ -84,7 +84,7 @@ formulabook filtration_fraction_laws {
     formula filtration_fraction(glomerular_filtration_rate, renal_plasma_flow) = glomerular_filtration_rate / renal_plasma_flow
         source "This is the portion of plasma entering the kidney (RPF) that ends up as filtrate (GFR). FF = GFR / RPF and is approximately 20% for a healthy individual."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK500032/"
-        trust authoritative
+        @trust(authoritative)
 
     % Glomerular filtration rate — the same definition solved for the glomerular filtration
     % rate a filtration fraction implies for a renal plasma flow (GFR = FF × RPF). Defended by
@@ -92,12 +92,12 @@ formulabook filtration_fraction_laws {
     formula glomerular_filtration_rate(filtration_fraction, renal_plasma_flow) = filtration_fraction * renal_plasma_flow
         source "This is the portion of plasma entering the kidney (RPF) that ends up as filtrate (GFR). FF = GFR / RPF and is approximately 20% for a healthy individual."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK500032/"
-        trust authoritative
+        @trust(authoritative)
 
     % Renal plasma flow — the same definition solved for the renal plasma flow the other two
     % imply (RPF = GFR ÷ FF). Again the SAME definitional sentence, read the third way.
     formula renal_plasma_flow(glomerular_filtration_rate, filtration_fraction) = glomerular_filtration_rate / filtration_fraction
         source "This is the portion of plasma entering the kidney (RPF) that ends up as filtrate (GFR). FF = GFR / RPF and is approximately 20% for a healthy individual."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK500032/"
-        trust authoritative
+        @trust(authoritative)
 }

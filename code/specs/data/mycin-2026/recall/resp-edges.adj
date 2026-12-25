@@ -64,31 +64,31 @@ rulebook resp_facts {
     relate inhalation_causes(silica, silicosis)
         source "Silicosis is occupational pneumoconiosis caused by inhalation of crystalline silicon dioxide."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK537341/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- asbestos fibers -> asbestosis -----------------------------------------
     relate inhalation_causes(asbestos, asbestosis)
         source "Asbestosis is a chronic, progressive interstitial lung disease caused by inhaling asbestos fibers"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK555985/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- beryllium -> berylliosis (chronic beryllium disease) ------------------
     relate inhalation_causes(beryllium, berylliosis)
         source "Berylliosis, also known as chronic beryllium disease (CBD), is a granulomatous disease caused by exposure to beryllium."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK470364/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- cotton dust -> byssinosis ---------------------------------------------
     relate inhalation_causes(cotton_dust, byssinosis)
         source "Classically, exposure to cotton dust during the spinning and manufacturing process causes byssinosis."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK519549/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- coal mine dust -> coal workers' pneumoconiosis (CDC/NIOSH primary source) ---
     relate inhalation_causes(coal_dust, coal_workers_pneumoconiosis)
         source "Coal workers' pneumoconiosis or black lung is caused by inhaling coal mine dust and can be severe."
         locator "https://www.cdc.gov/niosh/cwhsp/about/index.html"
-        trust authoritative
+        @trust(authoritative)
 
     % ------------------------------------------------------------------------
     % BATCH: occupational/environmental lung disease beyond the dust/fiber
@@ -116,37 +116,37 @@ rulebook resp_facts {
     relate inhalation_causes(thermophilic_actinomycetes, farmers_lung)
         source "The most common organism leading to farmer's lung are thermophilic actinomycetes like Micropolyspora faeni, Thermoactinomyces vulgaris, and fungi like Aspergillus."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK557580/"
-        trust authoritative
+        @trust(authoritative)
 
     % Hypersensitivity pneumonitis — avian (bird) antigens -> bird fancier's lung.
     relate inhalation_causes(bird_antigens, bird_fanciers_lung)
         source "Bird or Pigeon fancier's lung: Caused by exposure to organic antigens in bird (particularly pigeon) excreta."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK499918/"
-        trust authoritative
+        @trust(authoritative)
 
     % Hypersensitivity pneumonitis — moldy sugarcane fiber (bagasse) -> bagassosis.
     relate inhalation_causes(bagasse, bagassosis)
         source "Bagassosis develops as a result of exposure and inhalation of bagasse, the residual fibrous material following sugar extraction from sugar cane."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK554444/"
-        trust authoritative
+        @trust(authoritative)
 
     % Nitrogen dioxide from fresh silage -> silo filler's disease.
     relate inhalation_causes(nitrogen_dioxide, silo_fillers_disease)
         source "The classic example of nitrogen dioxide toxicity is known as “silo filler’s disease,” which occurs when nitrogen dioxide forms during the decomposition of silage and is subsequently inhaled."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK554539/"
-        trust authoritative
+        @trust(authoritative)
 
     % Diacetyl (butter-flavoring vapor) -> bronchiolitis obliterans (popcorn lung).
     relate inhalation_causes(diacetyl, bronchiolitis_obliterans)
         source "Other etiologies of bronchiolitis obliterans include exposure to inhaled toxins and gases, including sulfur mustard gas, nitrogen oxides, diacetyl (used as popcorn flavoring), fly ash, and fiberglass."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK441865/"
-        trust authoritative
+        @trust(authoritative)
 
     % Diisocyanates (spray paints / polyurethane) -> occupational asthma.
     relate inhalation_causes(diisocyanates, occupational_asthma)
         source "Contact with various high- and low-molecular-weight compounds found in insects, plants, latex, gums, diisocyanates, anhydrides, wood dust, and solder fluxes, which are associated with occupational asthma"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK430901/"
-        trust authoritative
+        @trust(authoritative)
 
     % Inhaled iron dust/fumes (welding) -> pulmonary siderosis (welder's lung).
     % Grounded to an NCBI PubMed Central case report; no StatPearls chapter on
@@ -154,11 +154,11 @@ rulebook resp_facts {
     relate inhalation_causes(iron, siderosis)
         source "Pulmonary siderosis (PS), also known as welder's lung, is caused by the inhalation of iron dust or fumes."
         locator "https://pmc.ncbi.nlm.nih.gov/articles/PMC12832015/"
-        trust authoritative
+        @trust(authoritative)
 
     % Inhaled radon gas -> lung cancer (second-leading cause overall).
     relate inhalation_causes(radon, lung_cancer)
         source "Radon exposure is the second-leading cause of lung cancer overall and the number one cause in nonsmokers."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK562321/"
-        trust authoritative
+        @trust(authoritative)
 }

@@ -79,12 +79,12 @@ formulabook expected_aa_gradient_laws {
     formula expected_aa_gradient(patient_age) = (patient_age + 10) / 4
         source "A-a gradient = (Age + 10) / 4"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK545153/"
-        trust authoritative
+        @trust(authoritative)
 
     % Age — the same expression solved for the age at which a given gradient is exactly the upper limit of
     % normal. Defended by the SAME clause.
     formula patient_age(expected_aa_gradient) = expected_aa_gradient * 4 - 10
         source "A-a gradient = (Age + 10) / 4"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK545153/"
-        trust authoritative
+        @trust(authoritative)
 }

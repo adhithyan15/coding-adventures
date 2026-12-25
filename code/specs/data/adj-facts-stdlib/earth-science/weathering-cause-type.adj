@@ -115,7 +115,7 @@ table weathering_cause_type {
 
     source "Physical weathering is caused by heating and cooling, the growth of foreign crystals, and by the collision of rock pieces during movement."
     locator "https://www.nps.gov/articles/000/weathering-erosion.htm"
-    trust authoritative
+    @trust(authoritative)
 
     cites "Chemical weathering occurs when a rock or mineral is changed after being exposed to things like acid or oxygen." locator "https://www.nps.gov/articles/000/weathering-erosion.htm"
     cites "Acid in rain can dissolve rocks like limestone, and oxygen can cause iron, often found in rocks, to corrode or rust." locator "https://www.nps.gov/articles/000/weathering-erosion.htm"

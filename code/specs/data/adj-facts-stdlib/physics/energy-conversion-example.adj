@@ -204,5 +204,5 @@ table energy_conversion_example {
 
     source "A car engine turns the chemical energy in gasoline into thermal energy through combustion, then into mechanical energy to move the wheels—though much is lost as waste heat."
     locator "https://courses.ems.psu.edu/egee102/book/export/html/2324"
-    trust authoritative
+    @trust(authoritative)
 }

@@ -88,5 +88,5 @@ rule { head: triangle_decomposition_count($Shape, 2)
        when: quadrilateral_property($Shape, $Property)
        source "Triangulation is the division of a surface or plane polygon into a set of triangles, usually with the restriction that each triangle side is entirely shared by two adjacent triangles."
        locator "https://mathworld.wolfram.com/Triangulation.html"
-       trust consensus
+       @trust(secondary)
        cites "A polygon diagonal is a line segment connecting two nonadjacent polygon vertices of a polygon." locator "https://mathworld.wolfram.com/PolygonDiagonal.html" }

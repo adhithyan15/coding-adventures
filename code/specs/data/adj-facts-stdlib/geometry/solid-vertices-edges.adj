@@ -72,7 +72,7 @@ table solid_vertices {
 
     source "The ordered number of faces for the Platonic solids are 4, 6, 8, 12, 20 (OEIS A053016; in the order tetrahedron, cube, octahedron, dodecahedron, icosahedron), which is also the ordered number of vertices (in the order tetrahedron, octahedron, cube, icosahedron, dodecahedron)."
     locator "https://mathworld.wolfram.com/PlatonicSolid.html"
-    trust authoritative
+    @trust(authoritative)
 }
 
 % ----------------------------------------------------------------------------
@@ -89,5 +89,5 @@ table solid_edges {
 
     source "The ordered number of edges are 6, 12, 12, 30, 30 (OEIS A063722; in the order tetrahedron, octahedron = cube, dodecahedron = icosahedron)."
     locator "https://mathworld.wolfram.com/PlatonicSolid.html"
-    trust authoritative
+    @trust(authoritative)
 }

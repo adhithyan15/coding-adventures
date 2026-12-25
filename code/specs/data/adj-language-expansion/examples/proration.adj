@@ -15,6 +15,6 @@ observe months_worked(9)
 let prorated = annual_bonus * months_worked / 12
 
 contributes 1000000 from prorated >= 8000 to senior_tier
-  source "Plan §4.2 — senior-tier proration floor" trust authoritative
+  source "Plan §4.2 — senior-tier proration floor" @trust(authoritative)
 
 ? senior_tier

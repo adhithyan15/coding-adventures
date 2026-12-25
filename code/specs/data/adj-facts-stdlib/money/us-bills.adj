@@ -83,5 +83,5 @@ table bill_portrait {
 
     source "The Federal Reserve Board issues $1, $2, $5, $10, $20, $50, and $100 banknotes."
     locator "https://www.uscurrency.gov/sites/default/files/downloadable-materials/files/en/dollars-in-detail-guide-en-2022.pdf"
-    trust authoritative
+    @trust(authoritative)
 }

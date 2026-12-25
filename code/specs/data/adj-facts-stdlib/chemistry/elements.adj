@@ -64,5 +64,5 @@ table atomic_number {
 
     source "\"1\",\n          \"H\",\n          \"Hydrogen\","
     locator "https://pubchem.ncbi.nlm.nih.gov/rest/pug/periodictable/JSON"
-    trust authoritative
+    @trust(authoritative)
 }

@@ -77,19 +77,19 @@ formulabook shock_index_laws {
     formula shock_index(heart_rate, systolic_blood_pressure) = heart_rate / systolic_blood_pressure
         source "Shock index (SI) is defined as the heart rate (HR) divided by systolic blood pressure (SBP)."
         locator "https://pmc.ncbi.nlm.nih.gov/articles/PMC6698590/"
-        trust authoritative
+        @trust(authoritative)
 
     % Heart rate — the same definition solved for the rate a shock index implies for a given
     % systolic pressure (HR = SI × SBP). Defended by the SAME sentence.
     formula heart_rate(shock_index, systolic_blood_pressure) = shock_index * systolic_blood_pressure
         source "Shock index (SI) is defined as the heart rate (HR) divided by systolic blood pressure (SBP)."
         locator "https://pmc.ncbi.nlm.nih.gov/articles/PMC6698590/"
-        trust authoritative
+        @trust(authoritative)
 
     % Systolic blood pressure — the same definition solved for the pressure (SBP = HR ÷ SI): the
     % heart rate divided by the shock index. The SAME sentence, read the third way.
     formula systolic_blood_pressure(heart_rate, shock_index) = heart_rate / shock_index
         source "Shock index (SI) is defined as the heart rate (HR) divided by systolic blood pressure (SBP)."
         locator "https://pmc.ncbi.nlm.nih.gov/articles/PMC6698590/"
-        trust authoritative
+        @trust(authoritative)
 }

@@ -86,7 +86,7 @@ formulabook anion_gap_laws {
     formula anion_gap(sodium, potassium, chloride, bicarbonate) = sodium + potassium - (chloride + bicarbonate)
         source "Using the results of the comprehensive metabolic panel (CMP), the anion gap is the difference between measured cations (positively charged ions like Na+ and K+) and measured anions (negatively charged ions like Cl- and HCO3-)."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK539757/"
-        trust authoritative
+        @trust(authoritative)
 
     % Sodium — the same definition solved for the sodium the anion gap and the other three
     % electrolytes imply (Na = AG + Cl + HCO3 − K). Defended by the SAME definitional
@@ -94,7 +94,7 @@ formulabook anion_gap_laws {
     formula sodium(anion_gap, potassium, chloride, bicarbonate) = anion_gap + chloride + bicarbonate - potassium
         source "Using the results of the comprehensive metabolic panel (CMP), the anion gap is the difference between measured cations (positively charged ions like Na+ and K+) and measured anions (negatively charged ions like Cl- and HCO3-)."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK539757/"
-        trust authoritative
+        @trust(authoritative)
 
     % Bicarbonate — the same definition solved for the bicarbonate the anion gap and the
     % other three electrolytes imply (HCO3 = Na + K − Cl − AG). Again the SAME definitional
@@ -102,5 +102,5 @@ formulabook anion_gap_laws {
     formula bicarbonate(sodium, potassium, chloride, anion_gap) = sodium + potassium - chloride - anion_gap
         source "Using the results of the comprehensive metabolic panel (CMP), the anion gap is the difference between measured cations (positively charged ions like Na+ and K+) and measured anions (negatively charged ions like Cl- and HCO3-)."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK539757/"
-        trust authoritative
+        @trust(authoritative)
 }

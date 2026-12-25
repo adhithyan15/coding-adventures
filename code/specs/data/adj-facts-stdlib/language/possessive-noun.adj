@@ -62,5 +62,5 @@ table possessive_noun {
 
     source "I adjusted the dog’s collar."
     locator "https://www.grammarly.com/blog/parts-of-speech/possessive-nouns/"
-    trust consensus
+    @trust(secondary)
 }

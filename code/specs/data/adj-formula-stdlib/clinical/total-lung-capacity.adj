@@ -79,7 +79,7 @@ formulabook total_lung_capacity_laws {
     formula total_lung_capacity(vital_capacity, residual_volume) = vital_capacity + residual_volume
         source "the sum of vital capacity and the residual volume: TLC = VC + RV"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK541029/"
-        trust authoritative
+        @trust(authoritative)
 
     % Vital capacity — the same definition solved for the vital capacity a total capacity leaves
     % once the residual volume is removed (VC = TLC − RV). Defended by the SAME defining span,
@@ -87,7 +87,7 @@ formulabook total_lung_capacity_laws {
     formula vital_capacity(total_lung_capacity, residual_volume) = total_lung_capacity - residual_volume
         source "the sum of vital capacity and the residual volume: TLC = VC + RV"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK541029/"
-        trust authoritative
+        @trust(authoritative)
 
     % Residual volume — the same definition solved for the residual volume a total capacity
     % leaves once the vital capacity is removed (RV = TLC − VC). Again the SAME defining span,
@@ -95,5 +95,5 @@ formulabook total_lung_capacity_laws {
     formula residual_volume(total_lung_capacity, vital_capacity) = total_lung_capacity - vital_capacity
         source "the sum of vital capacity and the residual volume: TLC = VC + RV"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK541029/"
-        trust authoritative
+        @trust(authoritative)
 }

@@ -82,18 +82,18 @@ formulabook adjusted_body_weight_laws {
     formula adjusted_body_weight(ideal_body_weight, actual_body_weight) = ideal_body_weight + 0.4 * (actual_body_weight - ideal_body_weight)
         source "AdjBW [IBW + 0.4 (ABW - IBW)]"
         locator "https://pmc.ncbi.nlm.nih.gov/articles/PMC6354309/"
-        trust authoritative
+        @trust(authoritative)
 
     % Actual body weight — the same equation solved for the actual body weight. Defended by the SAME sentence.
     formula actual_body_weight(adjusted_body_weight, ideal_body_weight) = (adjusted_body_weight - ideal_body_weight) / 0.4 + ideal_body_weight
         source "AdjBW [IBW + 0.4 (ABW - IBW)]"
         locator "https://pmc.ncbi.nlm.nih.gov/articles/PMC6354309/"
-        trust authoritative
+        @trust(authoritative)
 
     % Ideal body weight — the same equation solved for the ideal body weight. The SAME sentence, read
     % the third way.
     formula ideal_body_weight(adjusted_body_weight, actual_body_weight) = (adjusted_body_weight - 0.4 * actual_body_weight) / 0.6
         source "AdjBW [IBW + 0.4 (ABW - IBW)]"
         locator "https://pmc.ncbi.nlm.nih.gov/articles/PMC6354309/"
-        trust authoritative
+        @trust(authoritative)
 }

@@ -125,5 +125,5 @@ table vessel_function {
     % and no function. Every row overrides it, so it reaches no answer.
     source "Blood vessels are the channels or conduits through which blood is distributed to body tissues."
     locator "https://training.seer.cancer.gov/anatomy/cardiovascular/blood/classification.html"
-    trust authoritative
+    @trust(authoritative)
 }

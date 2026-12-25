@@ -85,7 +85,7 @@ table veto_override {
 
     source "If the president chooses to veto a bill, in most cases Congress can vote to override that veto and the bill becomes a law."
     locator "https://www.usa.gov/how-laws-are-made"
-    trust authoritative
+    @trust(authoritative)
 
     cites "This action is called a pocket veto, and it cannot be overridden by Congress." locator "https://www.usa.gov/how-laws-are-made"
 }

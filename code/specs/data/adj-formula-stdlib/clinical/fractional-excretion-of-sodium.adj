@@ -92,30 +92,30 @@ formulabook fractional_excretion_sodium_laws {
     formula fractional_excretion_sodium(urinary_sodium, serum_creatinine, serum_sodium, urinary_creatinine) = 100 * urinary_sodium * serum_creatinine / (serum_sodium * urinary_creatinine)
         source "FeNa = 100 × (urinary sodium × serum creatinine)/(serum sodium × urinary creatinine)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK507821/"
-        trust authoritative
+        @trust(authoritative)
 
     % Urinary sodium — the same equation solved for the urinary sodium. Defended by the SAME sentence.
     formula urinary_sodium(fractional_excretion_sodium, serum_creatinine, serum_sodium, urinary_creatinine) = fractional_excretion_sodium * serum_sodium * urinary_creatinine / (100 * serum_creatinine)
         source "FeNa = 100 × (urinary sodium × serum creatinine)/(serum sodium × urinary creatinine)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK507821/"
-        trust authoritative
+        @trust(authoritative)
 
     % Serum creatinine — the same equation solved for the serum creatinine. The SAME sentence.
     formula serum_creatinine(fractional_excretion_sodium, urinary_sodium, serum_sodium, urinary_creatinine) = fractional_excretion_sodium * serum_sodium * urinary_creatinine / (100 * urinary_sodium)
         source "FeNa = 100 × (urinary sodium × serum creatinine)/(serum sodium × urinary creatinine)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK507821/"
-        trust authoritative
+        @trust(authoritative)
 
     % Serum sodium — the same equation solved for the serum sodium. The SAME sentence, read again.
     formula serum_sodium(fractional_excretion_sodium, urinary_sodium, serum_creatinine, urinary_creatinine) = 100 * urinary_sodium * serum_creatinine / (fractional_excretion_sodium * urinary_creatinine)
         source "FeNa = 100 × (urinary sodium × serum creatinine)/(serum sodium × urinary creatinine)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK507821/"
-        trust authoritative
+        @trust(authoritative)
 
     % Urinary creatinine — the same equation solved for the urinary creatinine. The SAME sentence, the
     % fifth reading of the one index.
     formula urinary_creatinine(fractional_excretion_sodium, urinary_sodium, serum_creatinine, serum_sodium) = 100 * urinary_sodium * serum_creatinine / (fractional_excretion_sodium * serum_sodium)
         source "FeNa = 100 × (urinary sodium × serum creatinine)/(serum sodium × urinary creatinine)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK507821/"
-        trust authoritative
+        @trust(authoritative)
 }

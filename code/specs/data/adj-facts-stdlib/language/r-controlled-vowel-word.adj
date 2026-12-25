@@ -65,5 +65,5 @@ table r_controlled_vowel_word {
 
     source "There are three main r-controlled vowel sounds: the /ar/ sound, as in barn; the /or/ sound, as in corn; and the /er/ sound, as in fern, bird, and curl."
     locator "https://ufli.education.ufl.edu/foundations/toolbox-aus/77-83/"
-    trust authoritative
+    @trust(authoritative)
 }

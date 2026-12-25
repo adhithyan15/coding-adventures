@@ -89,7 +89,7 @@ table rainforest_layer {
         % Position at the top plus that height is where `tallest`
         % comes from, so this row carries `trust inferred`.
         source "The top layer of the rainforest is the emergent layer. Here, trees as tall as 60 meters (200 feet) dominate the skyline."
-        trust inferred
+        @trust(inferred)
     }
     row (canopy, deep_treetop_vegetation_layer) {
         % READING, not a quotation. "treetop" occurs ZERO times on the
@@ -97,7 +97,7 @@ table rainforest_layer {
         % that its leaves and branches form a "roof" over the layers
         % below -- which is what `treetop` restates.
         source "Beneath the emergent layer is the canopy, a deep layer of vegetation roughly six meters (20 feet) thick."
-        trust inferred
+        @trust(inferred)
     }
     row (understory, dark_humid_layer_below_canopy) {
         source "Located several meters below the canopy, the understory is an even darker, stiller and more humid environment."
@@ -116,5 +116,5 @@ table rainforest_layer {
     % the forest floor was warranted by a sentence about the treetops.
     source "Most rainforests are structured in four layers: emergent, canopy, understory and forest floor."
     locator "https://education.nationalgeographic.org/resource/rain-forest/"
-    trust consensus
+    @trust(secondary)
 }

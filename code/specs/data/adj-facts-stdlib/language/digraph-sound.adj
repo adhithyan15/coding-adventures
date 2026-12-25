@@ -131,5 +131,5 @@ table digraph_sound {
 
     source "A consonant digraph is a combination of two consonant letters that represent a single consonant speech sound.  The lessons in this unit are designed to strengthen students’ familiarity with consonant digraphs."
     locator "https://ufli.education.ufl.edu/foundations/toolbox-aus/42-53/"
-    trust authoritative
+    @trust(authoritative)
 }

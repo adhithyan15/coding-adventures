@@ -66,5 +66,5 @@ table organelle_function {
 
     source "energy production from the oxidation of glucose substances and the release of adenosine triphosphate"
     locator "https://en.wikipedia.org/wiki/Organelle"
-    trust consensus
+    @trust(secondary)
 }

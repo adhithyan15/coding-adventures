@@ -101,5 +101,5 @@ table gas_law_relates {
 
     source "Boyle's law states that the volume of a given mass of gas varies inversely with the pressure when the temperature is kept constant."
     locator "https://chem.libretexts.org/Bookshelves/Introductory_Chemistry/Introductory_Chemistry_(CK-12)/14%3A_The_Behavior_of_Gases/14.03%3A_Boyle's_Law"
-    trust consensus
+    @trust(secondary)
 }

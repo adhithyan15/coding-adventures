@@ -85,7 +85,7 @@ table simple_machine_function {
 
     source "Lever: uses a surface situated on a fulcrum (pivoting point) to move an object (examples: seesaw, scissors)"
     locator "https://www.nasa.gov/wp-content/uploads/2022/06/simple_machines_classroom_connection_508.pdf"
-    trust authoritative
+    @trust(authoritative)
 
     cites "Inclined Plane: uses an angled plane, or surface, to move objects more easily (examples: ramp, stairs)" locator "https://www.nasa.gov/wp-content/uploads/2022/06/simple_machines_classroom_connection_508.pdf"
     cites "Wedge: uses two inclined converging planes in order to split, or separate, objects (examples: door stop, knife)" locator "https://www.nasa.gov/wp-content/uploads/2022/06/simple_machines_classroom_connection_508.pdf"

@@ -77,19 +77,19 @@ formulabook pack_year_laws {
     formula pack_years(packs_per_day, years_smoked) = packs_per_day * years_smoked
         source "Pack-year history provides an estimated number of cigarettes a patient has consumed over a lifetime and is calculated as packs smoked per day multiplied by the total number of years smoked."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK537066/"
-        trust authoritative
+        @trust(authoritative)
 
     % Packs per day — the same definition solved for the daily rate a pack-year total implies for a
     % given duration (packs/day = pack-years ÷ years). Defended by the SAME clause.
     formula packs_per_day(pack_years, years_smoked) = pack_years / years_smoked
         source "Pack-year history provides an estimated number of cigarettes a patient has consumed over a lifetime and is calculated as packs smoked per day multiplied by the total number of years smoked."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK537066/"
-        trust authoritative
+        @trust(authoritative)
 
     % Years smoked — the same definition solved for the duration (years = pack-years ÷ packs/day): the
     % pack-year total divided by the daily rate. The SAME clause, read the third way.
     formula years_smoked(pack_years, packs_per_day) = pack_years / packs_per_day
         source "Pack-year history provides an estimated number of cigarettes a patient has consumed over a lifetime and is calculated as packs smoked per day multiplied by the total number of years smoked."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK537066/"
-        trust authoritative
+        @trust(authoritative)
 }

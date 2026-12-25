@@ -80,7 +80,7 @@ formulabook physics_kinematics {
     formula final_velocity(initial_velocity, acceleration, time) = initial_velocity + (acceleration * time)
         source "Solving for v yields v = v0 + at (constant a)."
         locator "https://openstax.org/books/college-physics-2e/pages/2-5-motion-equations-for-constant-acceleration-in-one-dimension"
-        trust authoritative
+        @trust(authoritative)
 
     % v = u + at, SOLVED FOR ACCELERATION instead of computed forward — the
     % same cited OpenStax equation, only which quantity is bound and which is
@@ -88,13 +88,13 @@ formulabook physics_kinematics {
     symbolic acceleration_from_final_velocity(final_velocity, initial_velocity, time) { final_velocity == initial_velocity + (acceleration_from_final_velocity * time) } for acceleration_from_final_velocity
         source "Solving for v yields v = v0 + at (constant a)."
         locator "https://openstax.org/books/college-physics-2e/pages/2-5-motion-equations-for-constant-acceleration-in-one-dimension"
-        trust authoritative
+        @trust(authoritative)
 
     % v = u + at, SOLVED FOR TIME. The same cited equation again.
     symbolic time_from_final_velocity(final_velocity, initial_velocity, acceleration) { final_velocity == initial_velocity + (acceleration * time_from_final_velocity) } for time_from_final_velocity
         source "Solving for v yields v = v0 + at (constant a)."
         locator "https://openstax.org/books/college-physics-2e/pages/2-5-motion-equations-for-constant-acceleration-in-one-dimension"
-        trust authoritative
+        @trust(authoritative)
 
     % Linear momentum — the quantity of motion of a body is its mass times its
     % velocity.  p = m·v.  Source: NASA Glenn Research Center, Beginners' Guide to
@@ -102,5 +102,5 @@ formulabook physics_kinematics {
     formula momentum(mass, velocity) = mass * velocity
         source "Momentum is defined to be the mass of an object multiplied by the velocity of the object."
         locator "https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/conservation-of-momentum-2/"
-        trust authoritative
+        @trust(authoritative)
 }

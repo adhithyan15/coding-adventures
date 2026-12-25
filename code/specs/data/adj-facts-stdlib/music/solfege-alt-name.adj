@@ -56,5 +56,5 @@ table solfege_alt_name {
 
     source "The tonic sol-fa method popularised the seven syllables commonly used in English-speaking countries: do (spelt doh in tonic sol-fa),[2] re, mi, fa, so(l), la, and ti (or si) (see below)."
     locator "https://en.wikipedia.org/wiki/Solf%C3%A8ge"
-    trust consensus
+    @trust(secondary)
 }

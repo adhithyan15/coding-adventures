@@ -78,17 +78,17 @@ formulabook oxygen_delivery_laws {
     formula do2(cardiac_output, arterial_oxygen_content) = cardiac_output * arterial_oxygen_content * 10
         source "DO2 = CO × CaO2 × 10"
         locator "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC4573965/"
-        trust authoritative
+        @trust(authoritative)
 
     % Cardiac output — the same equation solved for the CO. Defended by the SAME equation.
     formula cardiac_output(do2, arterial_oxygen_content) = do2 / (arterial_oxygen_content * 10)
         source "DO2 = CO × CaO2 × 10"
         locator "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC4573965/"
-        trust authoritative
+        @trust(authoritative)
 
     % Arterial oxygen content — the same equation solved for the CaO2, the third reading of the one delivery.
     formula arterial_oxygen_content(do2, cardiac_output) = do2 / (cardiac_output * 10)
         source "DO2 = CO × CaO2 × 10"
         locator "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC4573965/"
-        trust authoritative
+        @trust(authoritative)
 }

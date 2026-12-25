@@ -79,19 +79,19 @@ formulabook corrected_sodium_laws {
     formula corrected_sodium(measured_sodium, glucose) = measured_sodium + 1.6 * (glucose - 100) / 100
         source "The laboratory serum sodium finding is often falsely low in DKA cases and can be corrected by adding 1.6 mEq to the measured serum sodium for each 100 mg/dL of glucose above 100 mg/dL."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK560723/"
-        trust authoritative
+        @trust(authoritative)
 
     % Measured sodium — the same correction solved for the measured sodium (subtract the offset).
     % Defended by the SAME sentence.
     formula measured_sodium(corrected_sodium, glucose) = corrected_sodium - 1.6 * (glucose - 100) / 100
         source "The laboratory serum sodium finding is often falsely low in DKA cases and can be corrected by adding 1.6 mEq to the measured serum sodium for each 100 mg/dL of glucose above 100 mg/dL."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK560723/"
-        trust authoritative
+        @trust(authoritative)
 
     % Glucose — the same correction solved for the glucose (back out the offset). The SAME sentence,
     % read the third way.
     formula glucose(corrected_sodium, measured_sodium) = 100 + (corrected_sodium - measured_sodium) * 100 / 1.6
         source "The laboratory serum sodium finding is often falsely low in DKA cases and can be corrected by adding 1.6 mEq to the measured serum sodium for each 100 mg/dL of glucose above 100 mg/dL."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK560723/"
-        trust authoritative
+        @trust(authoritative)
 }

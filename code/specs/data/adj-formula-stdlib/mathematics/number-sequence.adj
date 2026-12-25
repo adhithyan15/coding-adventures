@@ -54,11 +54,11 @@ formulabook number_sequence {
     formula next(n) = sum(n, 1)
         source "A positive integer: 1, 2, 3, 4, ... (OEIS A000027), also called a natural number."
         locator "https://mathworld.wolfram.com/CountingNumber.html"
-        trust authoritative
+        @trust(authoritative)
 
     % The previous counting number in the same sequence.
     formula previous(n) = difference(n, 1)
         source "A positive integer: 1, 2, 3, 4, ... (OEIS A000027), also called a natural number."
         locator "https://mathworld.wolfram.com/CountingNumber.html"
-        trust authoritative
+        @trust(authoritative)
 }

@@ -102,7 +102,7 @@ formulabook physics_gravitation {
         6.67430e-11 * mass_one * mass_two / (distance * distance)
         source "Newtonian constant of gravitation: Numerical value 6.674 30 x 10-11 m3 kg-1 s-2 (Standard uncertainty 0.000 15 x 10-11 m3 kg-1 s-2), CODATA 2022 recommended value."
         locator "https://physics.nist.gov/cgi-bin/cuu/Value?bg"
-        trust authoritative
+        @trust(authoritative)
 
     % F = G·m₁·m₂/r² again, SOLVED FOR THE FIRST MASS instead of computed
     % forward for force — the same cited relation, written as F·r² = G·m₁·m₂ so
@@ -113,5 +113,5 @@ formulabook physics_gravitation {
     } for mass_one_from_force
         source "Newtonian constant of gravitation: Numerical value 6.674 30 x 10-11 m3 kg-1 s-2 (Standard uncertainty 0.000 15 x 10-11 m3 kg-1 s-2), CODATA 2022 recommended value."
         locator "https://physics.nist.gov/cgi-bin/cuu/Value?bg"
-        trust authoritative
+        @trust(authoritative)
 }

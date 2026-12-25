@@ -88,5 +88,5 @@ table newton_law {
 
     source "Newton’s First Law of Motion (Inertia)"
     locator "https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/newtons-laws-of-motion/"
-    trust authoritative
+    @trust(authoritative)
 }

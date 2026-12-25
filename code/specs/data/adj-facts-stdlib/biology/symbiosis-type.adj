@@ -94,5 +94,5 @@ table symbiosis_type {
     % Every row overrides it, so it reaches no answer.
     source "Symbiosis is diverse and can be classified in multiple ways."
     locator "https://en.wikipedia.org/wiki/Symbiosis"
-    trust consensus
+    @trust(secondary)
 }

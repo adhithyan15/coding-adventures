@@ -86,7 +86,7 @@ formulabook elimination_half_life_laws {
     formula half_life(volume_of_distribution, clearance) = 0.693 * volume_of_distribution / clearance
         source "t1/2=0.693×Vd/CL"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK554498/"
-        trust authoritative
+        @trust(authoritative)
 
     % Volume of distribution — the same expression solved for Vd. Dividing by the cited 0.693 is identically
     % multiplying by its exact reciprocal 1000/693 (0.693 = 693/1000), written that way so the engine stays in
@@ -94,11 +94,11 @@ formulabook elimination_half_life_laws {
     formula volume_of_distribution(half_life, clearance) = half_life * clearance * 1000 / 693
         source "t1/2=0.693×Vd/CL"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK554498/"
-        trust authoritative
+        @trust(authoritative)
 
     % Clearance — the same expression solved for CL, the third reading of the one law.
     formula clearance(half_life, volume_of_distribution) = 0.693 * volume_of_distribution / half_life
         source "t1/2=0.693×Vd/CL"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK554498/"
-        trust authoritative
+        @trust(authoritative)
 }

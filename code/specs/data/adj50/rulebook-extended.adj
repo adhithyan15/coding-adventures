@@ -17,7 +17,7 @@
 
 prior 0.10 for acs
   source "Pope JH et al., Missed Diagnoses of Acute Cardiac Ischemia in the Emergency Department. NEJM 1995;342(16):1163-70"
-  trust authoritative
+  @trust(authoritative)
 
 % ------------------------------------------------------------------
 % Demographic and history-of-present-illness contributors.
@@ -25,31 +25,31 @@ prior 0.10 for acs
 
 contributes 1.5 from pmh(hypertension) to acs
   source "HEART Score; Six AJ et al., Neth Heart J 2008;16(6):191-6"
-  trust empirical
+  @trust(empirical)
 
 contributes 1.8 from pmh(smoker) to acs
   source "HEART Score; Six AJ et al., Neth Heart J 2008"
-  trust empirical
+  @trust(empirical)
 
 contributes 1.7 from pmh(diabetes) to acs
   source "HEART Score; Six AJ et al., Neth Heart J 2008"
-  trust empirical
+  @trust(empirical)
 
 contributes 2.0 from pmh(prior_mi) to acs
   source "Pope JH et al., NEJM 1995"
-  trust authoritative
+  @trust(authoritative)
 
 contributes 1.4 from pmh(family_history_cad) to acs
   source "HEART Score; Six AJ et al., Neth Heart J 2008"
-  trust empirical
+  @trust(empirical)
 
 contributes 1.5 from demographic(age_over_55) to acs
   source "HEART Score; Six AJ et al., Neth Heart J 2008"
-  trust empirical
+  @trust(empirical)
 
 contributes 0.8 from demographic(age_under_40) to acs
   source "Panju AA et al., JAMA 1998;280(14):1256-63"
-  trust authoritative
+  @trust(authoritative)
 
 % ------------------------------------------------------------------
 % Symptom-quality contributors. Panju 1998 is the canonical pooled-LR
@@ -58,35 +58,35 @@ contributes 0.8 from demographic(age_under_40) to acs
 
 contributes 2.5 from symptom_quality(pressure_like) to acs
   source "Panju AA et al., JAMA 1998 — pooled LR for 'pressure' descriptor (range 1.5-3.0)"
-  trust authoritative
+  @trust(authoritative)
 
 contributes 1.6 from symptom_quality(radiates_left_arm) to acs
   source "Panju AA et al., JAMA 1998 — pooled LR for left-arm radiation"
-  trust authoritative
+  @trust(authoritative)
 
 contributes 2.0 from symptom_quality(radiates_both_arms) to acs
   source "Panju AA et al., JAMA 1998 — pooled LR for bilateral arm radiation (most discriminating)"
-  trust authoritative
+  @trust(authoritative)
 
 contributes 0.8 from symptom_quality(sharp) to acs
   source "Panju AA et al., JAMA 1998 — sharp / stabbing reduces likelihood"
-  trust authoritative
+  @trust(authoritative)
 
 contributes 0.3 from symptom_quality(pleuritic) to acs
   source "Panju AA et al., JAMA 1998 — pleuritic is strongly protective (LR 0.2-0.4)"
-  trust authoritative
+  @trust(authoritative)
 
 contributes 2.0 from associated_symptom(diaphoresis) to acs
   source "Panju AA et al., JAMA 1998 — pooled LR 1.7-2.7"
-  trust authoritative
+  @trust(authoritative)
 
 contributes 1.6 from associated_symptom(nausea_vomiting) to acs
   source "Panju AA et al., JAMA 1998"
-  trust authoritative
+  @trust(authoritative)
 
 contributes 1.3 from associated_symptom(dyspnea) to acs
   source "Panju AA et al., JAMA 1998"
-  trust authoritative
+  @trust(authoritative)
 
 % ------------------------------------------------------------------
 % Precipitator — what the patient was doing when the pain started.
@@ -105,7 +105,7 @@ contributes 0.6 from precipitator(rest) to acs
 
 contributes 0.8 from precipitator(positional) to acs
   source "[empirical] positional pain is often MSK or pleuritic"
-  trust empirical
+  @trust(empirical)
 
 % ------------------------------------------------------------------
 % Vital-signs / objective findings.
@@ -113,15 +113,15 @@ contributes 0.8 from precipitator(positional) to acs
 
 contributes 0.5 from vital_signs(within_normal_limits) to acs
   source "Panju AA et al., JAMA 1998 — normal vitals roughly halve ACS likelihood"
-  trust authoritative
+  @trust(authoritative)
 
 contributes 1.5 from vital_signs(tachycardia) to acs
   source "Panju AA et al., JAMA 1998"
-  trust authoritative
+  @trust(authoritative)
 
 contributes 1.7 from vital_signs(hypotension_with_chest_pain) to acs
   source "Panju AA et al., JAMA 1998"
-  trust authoritative
+  @trust(authoritative)
 
 % ------------------------------------------------------------------
 % ECG findings.
@@ -129,7 +129,7 @@ contributes 1.7 from vital_signs(hypotension_with_chest_pain) to acs
 
 contributes 0.4 from denied(ecg_acute_st_changes) to acs
   source "Pope JH et al., NEJM 1995 — ECG w/o acute ST changes lowers but does not exclude ACS"
-  trust authoritative
+  @trust(authoritative)
 
 contributes 5.0 from ecg(new_st_elevation) to acs
   source "Antman EM et al., ACC/AHA STEMI Guidelines 2013 update"
@@ -145,7 +145,7 @@ contributes 3.0 from ecg(new_t_wave_inversion) to acs
 
 contributes 4.0 from ecg(new_q_waves) to acs
   source "Antman EM et al., 2013 STEMI Guidelines"
-  trust authoritative
+  @trust(authoritative)
 
 % ------------------------------------------------------------------
 % Biomarkers — the discriminator for NSTEMI in modern practice.
@@ -161,7 +161,7 @@ contributes 4.0 from biomarker(troponin_elevated_static) to acs
 
 contributes 0.2 from biomarker(troponin_undetectable_serial) to acs
   source "Sandoval Y et al., 2019 hs-cTn rule-out pathways"
-  trust authoritative
+  @trust(authoritative)
 
 % ------------------------------------------------------------------
 % Joint / interaction terms — synergies beyond product-of-individual-LRs.
@@ -171,19 +171,19 @@ interacts 1.3 when symptom_quality(pressure_like)
                and associated_symptom(diaphoresis)
                for acs
   source "[empirical] clinical experience — pressure + diaphoresis combination is more diagnostic than the product of individual LRs would suggest"
-  trust empirical
+  @trust(empirical)
 
 interacts 1.5 when ecg(new_st_depression)
                and biomarker(troponin_dynamic_rise)
                for acs
   source "Amsterdam EA et al., 2014 AHA/ACC NSTE-ACS Guideline — ECG + dynamic troponin together drive risk stratification"
-  trust authoritative
+  @trust(authoritative)
 
 interacts 0.5 when symptom_quality(pleuritic)
                and vital_signs(within_normal_limits)
                for acs
   source "[empirical] pleuritic pain with normal vitals strongly suggests non-cardiac etiology"
-  trust empirical
+  @trust(empirical)
 
 % ==================================================================
 % ADJ50 additions — rules the as-shipped ADJ48 rulebook lacked,
@@ -197,15 +197,15 @@ interacts 0.5 when symptom_quality(pleuritic)
 
 contributes 2.8 from imaging(cacs_above_100) to acs
   source "Detrano R et al., NEJM 2008;358:1336-45 — MESA cohort, CACS >100 has HR ~3.0 for incident CHD events"
-  trust authoritative
+  @trust(authoritative)
 
 contributes 4.5 from imaging(cacs_above_400) to acs
   source "Hecht HS et al., JACC Cardiovasc Imaging 2017;10:1-9 — CACS >400 is concentrated risk; HR ~7 vs CACS=0"
-  trust authoritative
+  @trust(authoritative)
 
 contributes 0.3 from imaging(cacs_zero) to acs
   source "Sarwar A et al., JACC 2009;53:345-52 — CACS=0 has very high NPV for obstructive CAD"
-  trust authoritative
+  @trust(authoritative)
 
 % Progressive worsening — the clinical history pattern that
 % distinguishes unstable angina from stable angina or non-cardiac
@@ -222,13 +222,13 @@ contributes 2.0 from history(progressive_worsening_over_weeks) to acs
 
 contributes 1.2 from pmh(former_smoker) to acs
   source "Pirie K et al., Lancet 2013;381:133-41 — Million Women Study, residual CV risk for former smokers ~20% above never-smokers for ≥10 years post-quit"
-  trust authoritative
+  @trust(authoritative)
 
 % Hyperlipidemia — known atherosclerotic risk factor.
 
 contributes 1.3 from pmh(hyperlipidemia) to acs
   source "Ridker PM et al., JAMA 2007;297:611-9 — Reynolds Risk Score recognises elevated LDL as independent CV risk"
-  trust authoritative
+  @trust(authoritative)
 
 % Joint term: progressive worsening + elevated CACS — when both are
 % present, the patient's risk is not just additive; the
@@ -239,4 +239,4 @@ interacts 1.6 when history(progressive_worsening_over_weeks)
                and imaging(cacs_above_100)
                for acs
   source "[empirical] anatomic atherosclerosis (CACS) + symptom destabilization (progressive worsening) jointly signal unstable plaque — the ADJ50 stress test demonstrated this gap"
-  trust empirical
+  @trust(empirical)

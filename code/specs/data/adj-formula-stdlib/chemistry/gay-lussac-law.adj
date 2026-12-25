@@ -94,26 +94,26 @@ formulabook gay_lussac_law_laws {
     formula final_pressure(initial_pressure, initial_temperature, final_temperature) = initial_pressure * final_temperature / initial_temperature
         source "Gay-Lussac's Law states that the pressure of a given mass of gas varies directly with the absolute temperature of the gas, when the volume is kept constant."
         locator "https://chem.libretexts.org/Bookshelves/Introductory_Chemistry/Introductory_Chemistry_(CK-12)/14:_The_Behavior_of_Gases/14.05:_Gay-Lussac's_Law"
-        trust authoritative
+        @trust(authoritative)
 
     % Final temperature — the absolute temperature a fixed amount of gas reaches at a new
     % pressure (T₂ = P₂T₁/P₁). Defended by the SAME proportionality sentence, read another way.
     formula final_temperature(final_pressure, initial_pressure, initial_temperature) = final_pressure * initial_temperature / initial_pressure
         source "Gay-Lussac's Law states that the pressure of a given mass of gas varies directly with the absolute temperature of the gas, when the volume is kept constant."
         locator "https://chem.libretexts.org/Bookshelves/Introductory_Chemistry/Introductory_Chemistry_(CK-12)/14:_The_Behavior_of_Gases/14.05:_Gay-Lussac's_Law"
-        trust authoritative
+        @trust(authoritative)
 
     % Initial pressure — the pressure a fixed amount of gas started at
     % (P₁ = P₂T₁/T₂). Again the SAME proportionality sentence, solved for P₁.
     formula initial_pressure(final_pressure, final_temperature, initial_temperature) = final_pressure * initial_temperature / final_temperature
         source "Gay-Lussac's Law states that the pressure of a given mass of gas varies directly with the absolute temperature of the gas, when the volume is kept constant."
         locator "https://chem.libretexts.org/Bookshelves/Introductory_Chemistry/Introductory_Chemistry_(CK-12)/14:_The_Behavior_of_Gases/14.05:_Gay-Lussac's_Law"
-        trust authoritative
+        @trust(authoritative)
 
     % Initial temperature — the absolute temperature a fixed amount of gas started at
     % (T₁ = P₁T₂/P₂). The fourth exact reading of the one proportionality law.
     formula initial_temperature(initial_pressure, final_temperature, final_pressure) = initial_pressure * final_temperature / final_pressure
         source "Gay-Lussac's Law states that the pressure of a given mass of gas varies directly with the absolute temperature of the gas, when the volume is kept constant."
         locator "https://chem.libretexts.org/Bookshelves/Introductory_Chemistry/Introductory_Chemistry_(CK-12)/14:_The_Behavior_of_Gases/14.05:_Gay-Lussac's_Law"
-        trust authoritative
+        @trust(authoritative)
 }

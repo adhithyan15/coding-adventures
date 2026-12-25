@@ -65,7 +65,7 @@ table planet_order {
         % `trust inferred` -- the same treatment the tropic
         % rows get in geography/reference-lines.adj.
         source "Mercury is the planet nearest to the Sun, and the smallest planet in our solar system."
-        trust inferred
+        @trust(inferred)
         cites "The first four planets from the Sun are Mercury, Venus, Earth, and Mars." locator "https://science.nasa.gov/solar-system/planets/"
     }
     row (venus, 2) { source "Venus is the second planet from the Sun, and the sixth largest planet." }
@@ -82,5 +82,5 @@ table planet_order {
     % evidence, so a recall of Jupiter quoted a sentence about Venus.
     source "Our solar system has eight planets: Mercury, Venus, Earth, Mars, Jupiter, Saturn, Uranus, and Neptune."
     locator "https://science.nasa.gov/solar-system/planets/"
-    trust authoritative
+    @trust(authoritative)
 }

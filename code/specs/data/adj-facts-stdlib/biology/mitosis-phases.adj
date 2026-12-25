@@ -146,5 +146,5 @@ table mitosis_phase {
 
     source "Cell division is the process by which cells reproduce (mitosis)."
     locator "https://training.seer.cancer.gov/disease/cancer/biology/cycle.html"
-    trust authoritative
+    @trust(authoritative)
 }

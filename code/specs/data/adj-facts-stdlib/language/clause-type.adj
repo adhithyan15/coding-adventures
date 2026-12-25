@@ -60,5 +60,5 @@ table clause_type {
 
     source "If the clause alone is a complete sentence, it is an independent clause."
     locator "https://www.grammarly.com/blog/grammar/independent-and-dependent-clauses/"
-    trust consensus
+    @trust(secondary)
 }

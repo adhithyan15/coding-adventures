@@ -52,35 +52,35 @@ rulebook fetal_shunt_facts {
     relate becomes(ductus_arteriosus, ligamentum_arteriosum)
         source "The ductus arteriosus typically closes in the first 3 days of life, forming a fibrous cord called the ligamentum arteriosum."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK553173/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- ductus venosus -> ligamentum venosum --------------------------------
     relate becomes(ductus_venosus, ligamentum_venosum)
         source "At birth, the remnant of the ductus venosus gradually develops into a ligament called the ligamentum venosum."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK547759/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- umbilical vein -> ligamentum teres hepatis --------------------------
     relate becomes(umbilical_vein, ligamentum_teres_hepatis)
         source "The remnant of the umbilical vein becomes the ligamentum teres hepatis, which extends superiorly from the umbilicus to connect to the falciform ligament of the liver."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK557490/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- foramen ovale -> fossa ovalis ---------------------------------------
     relate becomes(foramen_ovale, fossa_ovalis)
         source "Over time, the foramen ovale tissues fuse to become the fossa ovalis, a closed remnant of the foramen ovale."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK545203/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- umbilical arteries -> medial umbilical ligaments --------------------
     relate becomes(umbilical_arteries, medial_umbilical_ligaments)
         source "Medial umbilical ligaments are the remains of obliterated umbilical arteries and are visible either side of the median ligament."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK551649/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- urachus -> median umbilical ligament --------------------------------
     relate becomes(urachus, median_umbilical_ligament)
         source "The urachus later develops into a fibrous cord, the median umbilical ligament."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK531465/"
-        trust authoritative
+        @trust(authoritative)
 }

@@ -49,5 +49,5 @@ table si_derived_unit {
 
     source "Derived units with generic names reflect their mathematical derivation, such as area (m2), volume (m3), velocity (m/s), and acceleration (m/s2)."
     locator "https://www.nist.gov/pml/owm/metric-si/si-units"
-    trust authoritative
+    @trust(authoritative)
 }

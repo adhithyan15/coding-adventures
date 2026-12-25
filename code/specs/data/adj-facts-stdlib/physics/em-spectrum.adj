@@ -199,5 +199,5 @@ table band_use {
     % against all seven row keys in the page's own wording.
     source "The image below shows where you might encounter each portion of the EM spectrum in your day-to-day life."
     locator "https://imagine.gsfc.nasa.gov/science/toolbox/emspectrum1.html"
-    trust authoritative
+    @trust(authoritative)
 }

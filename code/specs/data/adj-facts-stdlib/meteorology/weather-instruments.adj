@@ -58,5 +58,5 @@ table weather_instrument {
 
     source "Build an Anemometer to Measure Wind Speed"
     locator "https://oceanservice.noaa.gov/education/dyw-weather-station.html"
-    trust authoritative
+    @trust(authoritative)
 }

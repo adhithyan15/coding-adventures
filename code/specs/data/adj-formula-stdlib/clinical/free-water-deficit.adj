@@ -77,17 +77,17 @@ formulabook free_water_deficit_laws {
     formula free_water_deficit(total_body_water, plasma_sodium) = total_body_water * (plasma_sodium / 140 - 1)
         source "Total Body Water[0.6 in men and 0.5 in women x body weight(kg)] x [(plasma sodium/140) -1]"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK441960/"
-        trust authoritative
+        @trust(authoritative)
 
     % Total body water — the same equation solved for the total body water. Defended by the SAME sentence.
     formula total_body_water(free_water_deficit, plasma_sodium) = free_water_deficit / (plasma_sodium / 140 - 1)
         source "Total Body Water[0.6 in men and 0.5 in women x body weight(kg)] x [(plasma sodium/140) -1]"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK441960/"
-        trust authoritative
+        @trust(authoritative)
 
     % Plasma sodium — the same equation solved for the plasma sodium. The SAME sentence, read the third way.
     formula plasma_sodium(free_water_deficit, total_body_water) = 140 * (free_water_deficit / total_body_water + 1)
         source "Total Body Water[0.6 in men and 0.5 in women x body weight(kg)] x [(plasma sodium/140) -1]"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK441960/"
-        trust authoritative
+        @trust(authoritative)
 }

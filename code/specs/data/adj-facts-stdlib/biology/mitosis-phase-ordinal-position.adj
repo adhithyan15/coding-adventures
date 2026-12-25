@@ -63,4 +63,4 @@ rule { head: mitosis_phase_ordinal_position($Phase, $Ordinal)
        when: mitosis_phase_order($Phase, $Number), ordinal_number($Number, $Ordinal)
        source "1 one first, 2 two second, 3 three third, 4 four fourth, 5 five fifth"
        locator "https://www.ef.edu/english-resources/english-grammar/numbers-english/"
-       trust consensus }
+       @trust(secondary) }

@@ -78,19 +78,19 @@ formulabook corrected_calcium_laws {
     formula corrected_calcium(measured_calcium, albumin) = measured_calcium + 0.8 * (4 - albumin)
         source "total serum calcium should be corrected by adding approximately 0.8 mg/dL for each 1 g/dL decrease in serum albumin below 4 gm/dL"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK430912/"
-        trust authoritative
+        @trust(authoritative)
 
     % Measured calcium — the same correction solved for the measured calcium (subtract the offset).
     % Defended by the SAME sentence.
     formula measured_calcium(corrected_calcium, albumin) = corrected_calcium - 0.8 * (4 - albumin)
         source "total serum calcium should be corrected by adding approximately 0.8 mg/dL for each 1 g/dL decrease in serum albumin below 4 gm/dL"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK430912/"
-        trust authoritative
+        @trust(authoritative)
 
     % Albumin — the same correction solved for the albumin (back out the deficit from the offset). The
     % SAME sentence, read the third way.
     formula albumin(corrected_calcium, measured_calcium) = 4 - (corrected_calcium - measured_calcium) / 0.8
         source "total serum calcium should be corrected by adding approximately 0.8 mg/dL for each 1 g/dL decrease in serum albumin below 4 gm/dL"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK430912/"
-        trust authoritative
+        @trust(authoritative)
 }

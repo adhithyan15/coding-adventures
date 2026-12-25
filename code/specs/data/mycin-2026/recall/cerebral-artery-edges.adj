@@ -57,41 +57,41 @@ rulebook cerebral_artery_facts {
     relate supplies(middle_cerebral_artery, lateral_cerebral_cortex)
         source "The MCA's cortical branches supply most of the lateral cerebral hemisphere, including the frontal, parietal, and temporal lobes."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK526002/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- anterior cerebral artery -> medial cerebral surface ------------------
     relate supplies(anterior_cerebral_artery, medial_cerebral_surface)
         source "It then gives off branches supplying the hypothalamus regions via the posterior communicating arteries, the areas surrounding the globus pallidus, and the amygdala via the anterior choroidal arteries, and the medial surfaces of the anterior segment of the brain via the anterior cerebral artery."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK549894/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- posterior cerebral artery -> occipital lobe --------------------------
     relate supplies(posterior_cerebral_artery, occipital_lobe)
         source "The occipital lobe receives vascular supply from the cortical branches of the posterior cerebral artery (PCA)."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK544320/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- basilar artery -> brainstem (span says "brainstem", not "pons") ------
     relate supplies(basilar_artery, brainstem)
         source "The basilar artery serves as the primary source of arterial supply to the brainstem and posterior cerebral hemispheres."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK540995/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- anterior inferior cerebellar artery -> lateral pons ------------------
     relate supplies(anterior_inferior_cerebellar_artery, lateral_pons)
         source "The anterior inferior cerebellar artery supplies the middle cerebellar peduncle, lower lateral pons, anteroinferior surface of the cerebellum, flocculus and the choroid plexus of the lateral ventricle."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK448167/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- lenticulostriate arteries -> basal ganglia & internal capsule --------
     relate supplies(lenticulostriate_arteries, basal_ganglia_internal_capsule)
         source "Deep perforators, the lenticulostriate arteries, arise from the MCA and perfuse the basal ganglia and internal capsule."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK526002/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- ophthalmic artery -> eye (span says "the eye", not "retina") ---------
     relate supplies(ophthalmic_artery, eye)
         source "The branches of the ophthalmic artery comprise the entire arterial supply to the eye."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK537063/"
-        trust authoritative
+        @trust(authoritative)
 }

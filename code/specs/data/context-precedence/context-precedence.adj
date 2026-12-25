@@ -62,7 +62,7 @@
 relate outranks_context_by(federal, state, lex_superior)
   source "U.S. Const. art. VI, cl. 2 (Supremacy Clause): \"This Constitution, and the laws of the United States which shall be made in pursuance thereof; and all treaties made, or which shall be made, under the authority of the United States, shall be the supreme law of the land; and the judges in every state shall be bound thereby, anything in the Constitution or laws of any State to the contrary notwithstanding.\""
   locator "U.S. Const. art. VI, cl. 2"
-  trust authoritative
+  @trust(authoritative)
 
 % ---------------------------------------------------------------------
 % EDGE 2 — ninth_circuit > district_court (vertical stare decisis).
@@ -81,7 +81,7 @@ relate outranks_context_by(federal, state, lex_superior)
 relate outranks_context_by(ninth_circuit, district_court, lex_superior)
   source "Binding v. Persuasive Authority (American University, Washington College of Law, 1L Legal Research Primer): \"a federal circuit decision is binding on all federal district courts within its circuit, but not federal courts in other circuits.\""
   locator "WCL 1L Legal Research Primer — Binding v. Persuasive Authority"
-  trust authoritative
+  @trust(authoritative)
 
 % The shared canon-resolution layer turns these tagged edges into the engine's
 % effective `outranks_context/2` order (applying any grounded `canon_outranks`

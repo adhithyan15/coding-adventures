@@ -173,5 +173,5 @@ table tropism_stimulus {
     % it was the PHOTOTROPISM row's own line.
     source "In biology, a tropism is a phenomenon indicating the growth or turning movement of an organism, usually a plant, in response to an environmental stimulus."
     locator "https://en.wikipedia.org/wiki/Tropism"
-    trust consensus
+    @trust(secondary)
 }

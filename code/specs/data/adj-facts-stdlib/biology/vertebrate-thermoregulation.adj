@@ -70,7 +70,7 @@ table vertebrate_thermoregulation {
 
     source "Fish: backbone, ectothermic, scales, gills, fins, jelly-like eggs"
     locator "https://www.nps.gov/teachers/classrooms/vertebrate-grab-bag.htm"
-    trust authoritative
+    @trust(authoritative)
 
     cites "Amphibians: backbone, ectothermic, moist thin skin, lungs, no claws, jelly-like eggs" locator "https://www.nps.gov/teachers/classrooms/vertebrate-grab-bag.htm"
     cites "Reptiles: backbone, ectothermic, dry scaly skin, clawed toes, leathery eggs, lungs" locator "https://www.nps.gov/teachers/classrooms/vertebrate-grab-bag.htm"

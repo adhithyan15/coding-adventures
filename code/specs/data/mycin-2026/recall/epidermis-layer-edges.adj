@@ -50,29 +50,29 @@ rulebook epidermis_layer_facts {
     relate characterized_by(stratum_basale, separated_from_dermis_by_basement_membrane)
         source "The stratum basale, also known as stratum germinativum, is separated from the dermis by the basement membrane (basal lamina) and attached to it by hemidesmosomes."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK470464/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- stratum spinosum -> the prickle cell layer -------------------------
     relate characterized_by(stratum_spinosum, prickle_cell_layer)
         source "The stratum spinosum, comprising 8 to 10 cell layers, is also called the prickle cell layer."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK470464/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- stratum granulosum -> keratohyalin granules ------------------------
     relate characterized_by(stratum_granulosum, keratohyalin_granules)
         source "The stratum granulosum has 3 to 5 cell layers and contains diamond-shaped cells with keratohyalin and lamellar granules."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK470464/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- stratum lucidum -> present only in thick skin ----------------------
     relate characterized_by(stratum_lucidum, only_in_thick_skin)
         source "The stratum lucidum comprises 2 to 3 cell layers and is present in thicker skin on the palms and soles."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK470464/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- stratum corneum -> outermost layer, final keratinocyte maturation --
     relate characterized_by(stratum_corneum, outermost_layer_keratinocyte_maturation)
         source "The stratum corneum is the outermost layer of the epidermis and marks the final stage of keratinocyte maturation and development."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK513299/"
-        trust authoritative
+        @trust(authoritative)
 }

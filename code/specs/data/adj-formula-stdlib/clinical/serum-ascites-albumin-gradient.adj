@@ -79,19 +79,19 @@ formulabook serum_ascites_albumin_gradient_laws {
     formula saag(serum_albumin, ascites_albumin) = serum_albumin - ascites_albumin
         source "SAAG equals the serum albumin level minus the ascitic albumin level (g/dL)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK470482/"
-        trust authoritative
+        @trust(authoritative)
 
     % Serum albumin — the same definition solved for the serum value a gradient implies for a given
     % ascitic value (serum = SAAG + ascitic). Defended by the SAME clause.
     formula serum_albumin(saag, ascites_albumin) = saag + ascites_albumin
         source "SAAG equals the serum albumin level minus the ascitic albumin level (g/dL)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK470482/"
-        trust authoritative
+        @trust(authoritative)
 
     % Ascitic albumin — the same definition solved for the ascitic value (ascitic = serum − SAAG): the
     % serum albumin minus the gradient. The SAME clause, read the third way.
     formula ascites_albumin(serum_albumin, saag) = serum_albumin - saag
         source "SAAG equals the serum albumin level minus the ascitic albumin level (g/dL)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK470482/"
-        trust authoritative
+        @trust(authoritative)
 }

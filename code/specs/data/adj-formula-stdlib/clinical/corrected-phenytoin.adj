@@ -77,17 +77,17 @@ formulabook corrected_phenytoin_laws {
     formula corrected_phenytoin(obtained_phenytoin, albumin) = obtained_phenytoin / (0.275 * albumin + 0.1)
         source "Corrected phenytoin = obtained phenytoin level/([adjustment x albumin] + 0.1)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK482298/"
-        trust authoritative
+        @trust(authoritative)
 
     % Obtained phenytoin — the same equation solved for the obtained level. Defended by the SAME sentence.
     formula obtained_phenytoin(corrected_phenytoin, albumin) = corrected_phenytoin * (0.275 * albumin + 0.1)
         source "Corrected phenytoin = obtained phenytoin level/([adjustment x albumin] + 0.1)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK482298/"
-        trust authoritative
+        @trust(authoritative)
 
     % Albumin — the same equation solved for the albumin. The SAME sentence, read the third way.
     formula albumin(corrected_phenytoin, obtained_phenytoin) = (obtained_phenytoin / corrected_phenytoin - 0.1) / 0.275
         source "Corrected phenytoin = obtained phenytoin level/([adjustment x albumin] + 0.1)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK482298/"
-        trust authoritative
+        @trust(authoritative)
 }

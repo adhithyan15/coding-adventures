@@ -75,19 +75,19 @@ formulabook calcium_phosphate_product_laws {
     formula calcium_phosphate_product(serum_calcium, serum_phosphate) = serum_calcium * serum_phosphate
         source "Calcium phosphate product (CPP) is measured by multiplying the total serum calcium by total serum phosphorus concentration"
         locator "https://pmc.ncbi.nlm.nih.gov/articles/PMC2989826/"
-        trust authoritative
+        @trust(authoritative)
 
     % Serum calcium — the same definition solved for the calcium a product implies for a given
     % phosphate (Ca = CPP ÷ PO4). Defended by the SAME clause.
     formula serum_calcium(calcium_phosphate_product, serum_phosphate) = calcium_phosphate_product / serum_phosphate
         source "Calcium phosphate product (CPP) is measured by multiplying the total serum calcium by total serum phosphorus concentration"
         locator "https://pmc.ncbi.nlm.nih.gov/articles/PMC2989826/"
-        trust authoritative
+        @trust(authoritative)
 
     % Serum phosphate — the same definition solved for the phosphate (PO4 = CPP ÷ Ca): the calcium
     % phosphate product divided by the serum calcium. The SAME clause, read the third way.
     formula serum_phosphate(calcium_phosphate_product, serum_calcium) = calcium_phosphate_product / serum_calcium
         source "Calcium phosphate product (CPP) is measured by multiplying the total serum calcium by total serum phosphorus concentration"
         locator "https://pmc.ncbi.nlm.nih.gov/articles/PMC2989826/"
-        trust authoritative
+        @trust(authoritative)
 }

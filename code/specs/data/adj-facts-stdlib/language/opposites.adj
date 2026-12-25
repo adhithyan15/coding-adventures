@@ -114,5 +114,5 @@ table opposite {
 
     source "Antonyms: cold, chilled"
     locator "https://en.wiktionary.org/wiki/hot"
-    trust consensus
+    @trust(secondary)
 }

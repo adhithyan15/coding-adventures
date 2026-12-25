@@ -79,19 +79,19 @@ formulabook electric_charge_laws {
     formula current(charge, time) = charge / time
         source "Electric current is defined to be the rate at which charge flows."
         locator "https://phys.libretexts.org/Bookshelves/College_Physics/College_Physics_1e_(OpenStax)/20:_Electric_Current_Resistance_and_Ohm's_Law/20.01:_Current"
-        trust authoritative
+        @trust(authoritative)
 
     % Charge — the same definition solved for the charge a current delivers in a time
     % (Q = I·t). Defended by the SAME definitional sentence, read the other way.
     formula charge(current, time) = current * time
         source "Electric current is defined to be the rate at which charge flows."
         locator "https://phys.libretexts.org/Bookshelves/College_Physics/College_Physics_1e_(OpenStax)/20:_Electric_Current_Resistance_and_Ohm's_Law/20.01:_Current"
-        trust authoritative
+        @trust(authoritative)
 
     % Time — the same definition solved for the time a current takes to deliver a charge
     % (t = Q/I). Again the SAME definitional sentence, read the third way.
     formula time(charge, current) = charge / current
         source "Electric current is defined to be the rate at which charge flows."
         locator "https://phys.libretexts.org/Bookshelves/College_Physics/College_Physics_1e_(OpenStax)/20:_Electric_Current_Resistance_and_Ohm's_Law/20.01:_Current"
-        trust authoritative
+        @trust(authoritative)
 }

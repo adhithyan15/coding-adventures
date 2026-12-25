@@ -82,5 +82,5 @@ table prefix_meaning {
 
     source "negation or the absence of"
     locator "https://www.grammarly.com/blog/parts-of-speech/prefixes/"
-    trust consensus
+    @trust(secondary)
 }

@@ -75,17 +75,17 @@ formulabook absolute_neutrophil_count_laws {
     formula anc(wbc, pmns, bands) = wbc * (pmns + bands) / 100
         source "ANC = WBC (cells/microL) x percent (PMNs + bands) / 100"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK541102/"
-        trust authoritative
+        @trust(authoritative)
 
     % White count — the same equation solved for the WBC. Defended by the SAME equation.
     formula wbc(anc, pmns, bands) = anc * 100 / (pmns + bands)
         source "ANC = WBC (cells/microL) x percent (PMNs + bands) / 100"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK541102/"
-        trust authoritative
+        @trust(authoritative)
 
     % Segmented-neutrophil percentage — the same equation solved for PMNs, the third reading of the one count.
     formula pmns(anc, wbc, bands) = anc * 100 / wbc - bands
         source "ANC = WBC (cells/microL) x percent (PMNs + bands) / 100"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK541102/"
-        trust authoritative
+        @trust(authoritative)
 }

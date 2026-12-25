@@ -93,5 +93,5 @@ table figurative_language_type {
 
     source "Figurative language is a type of communication that does not use a word’s strict or literal meaning."
     locator "https://www.grammarly.com/blog/writing-tips/figurative-language/"
-    trust consensus
+    @trust(secondary)
 }

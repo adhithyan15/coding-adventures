@@ -68,5 +68,5 @@ table igneous_rock_type {
 
     source "Intrusive igneous rocks solidify within Earth."
     locator "https://www.nps.gov/subjects/geology/igneous.htm"
-    trust authoritative
+    @trust(authoritative)
 }

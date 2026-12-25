@@ -136,5 +136,5 @@ table galaxy_shape {
     % no shape. Every row overrides it, so it reaches no answer.
     source "Scientists sometimes categorize galaxies based on their shapes and physical features."
     locator "https://science.nasa.gov/universe/galaxies/types/"
-    trust authoritative
+    @trust(authoritative)
 }

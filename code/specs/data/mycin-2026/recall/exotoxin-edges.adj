@@ -53,35 +53,35 @@ rulebook exotoxin_facts {
     relate exotoxin_action(diphtheria_toxin, adp_ribosylation_of_ef2)
         source "Fragment A catalyzes the NAD+-dependent ADP-ribosylation of elongation factor 2, thereby inhibiting protein synthesis in eukaryotic cells."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK7971/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- Shiga toxin -> inhibition of protein synthesis (ribosome) -------------
     relate exotoxin_action(shiga_toxin, inhibition_of_protein_synthesis)
         source "The Shiga toxin/Gb3 complex binds to cell ribosomes, inhibiting protein synthesis and causing apoptosis; inflammatory cytokines are also produced."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK556038/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- cholera toxin -> ADP-ribosylation of Gs (adenylate cyclase) -----------
     relate exotoxin_action(cholera_toxin, activation_of_gs_adenylate_cyclase)
         source "Cholera toxin is produced, which ADP-ribosylates the Gs subunit of the G protein complex in the gut epithelium."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK470232/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- ETEC heat-labile toxin -> adenylate cyclase / cAMP --------------------
     relate exotoxin_action(heat_labile_enterotoxin, activation_of_adenylate_cyclase)
         source "Heat-labile toxin stimulates adenylate cyclase, leading to increased intracellular cyclic adenosine monophosphate (cAMP) and subsequent chloride secretion from intestinal crypt cells."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK564298/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- pertussis toxin -> ADP-ribosylation of Gi -----------------------------
     relate exotoxin_action(pertussis_toxin, adp_ribosylation_of_gi)
         source "The S1 subunit of pertussis toxin ADP-ribosylates the Cys352 of protein Gi (GTP-binding protein), as well as the corresponding cysteine of protein Gα and of transducin."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK7813/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- tetanospasmin -> blocks inhibitory neurotransmitter release -----------
     relate exotoxin_action(tetanospasmin, blocks_inhibitory_neurotransmitter_release)
         source "Within the CNS, tetanospasmin blocks the release of the neurotransmitters gamma amino butyric acid (GABA) and glycine from inhibitory interneurons within the spinal cord and brain stem."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK482484/"
-        trust authoritative
+        @trust(authoritative)
 }

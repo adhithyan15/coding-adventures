@@ -63,7 +63,7 @@ formulabook volume_formulas {
     formula cube_volume(side) = side * side * side
         source "V=a^3"
         locator "https://mathworld.wolfram.com/Cube.html"
-        trust authoritative
+        @trust(authoritative)
 
     % Rectangular prism (cuboid) volume — the product of its three edge
     % lengths. MathWorld states the volume of a rectangular cuboid with edge
@@ -71,5 +71,5 @@ formulabook volume_formulas {
     formula rectangular_prism_volume(box_length, box_width, box_height) = box_length * box_width * box_height
         source "The volume of a rectangular cuboid is given by V=abc."
         locator "https://mathworld.wolfram.com/Cuboid.html"
-        trust authoritative
+        @trust(authoritative)
 }

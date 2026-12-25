@@ -82,7 +82,7 @@ formulabook cardiac_output_laws {
     formula cardiac_output(heart_rate, stroke_volume) = heart_rate * stroke_volume
         source "To calculate this value, multiply stroke volume (SV), the amount of blood pumped by each ventricle, by heart rate (HR), in contractions per minute (or beats per minute, bpm)."
         locator "https://med.libretexts.org/Bookshelves/Anatomy_and_Physiology/Anatomy_and_Physiology_2e_(OpenStax)/04:_Fluids_and_Transport/19:_The_Cardiovascular_System_-_The_Heart/19.05:_Cardiac_Physiology"
-        trust authoritative
+        @trust(authoritative)
 
     % Heart rate — the same definition solved for the heart rate a cardiac output
     % implies for a stroke volume (HR = CO/SV). Defended by the SAME definitional
@@ -90,7 +90,7 @@ formulabook cardiac_output_laws {
     formula heart_rate(cardiac_output, stroke_volume) = cardiac_output / stroke_volume
         source "To calculate this value, multiply stroke volume (SV), the amount of blood pumped by each ventricle, by heart rate (HR), in contractions per minute (or beats per minute, bpm)."
         locator "https://med.libretexts.org/Bookshelves/Anatomy_and_Physiology/Anatomy_and_Physiology_2e_(OpenStax)/04:_Fluids_and_Transport/19:_The_Cardiovascular_System_-_The_Heart/19.05:_Cardiac_Physiology"
-        trust authoritative
+        @trust(authoritative)
 
     % Stroke volume — the same definition solved for the stroke volume a cardiac
     % output implies for a heart rate (SV = CO/HR). Again the SAME definitional
@@ -98,5 +98,5 @@ formulabook cardiac_output_laws {
     formula stroke_volume(cardiac_output, heart_rate) = cardiac_output / heart_rate
         source "To calculate this value, multiply stroke volume (SV), the amount of blood pumped by each ventricle, by heart rate (HR), in contractions per minute (or beats per minute, bpm)."
         locator "https://med.libretexts.org/Bookshelves/Anatomy_and_Physiology/Anatomy_and_Physiology_2e_(OpenStax)/04:_Fluids_and_Transport/19:_The_Cardiovascular_System_-_The_Heart/19.05:_Cardiac_Physiology"
-        trust authoritative
+        @trust(authoritative)
 }

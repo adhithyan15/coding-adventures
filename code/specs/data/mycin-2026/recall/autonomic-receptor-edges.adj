@@ -51,35 +51,35 @@ rulebook autonomic_receptor_facts {
     relate mediates(alpha_1, vasoconstriction)
         source "Alpha-1 adrenergic receptors are present on vascular smooth muscle and myocardial tissue; therefore, stimulation causes vasoconstriction and positive inotropic effects, respectively."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK551698/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- alpha-2 adrenergic -> decreases norepinephrine release --------------
     relate mediates(alpha_2, decreases_norepinephrine_release)
         source "Clonidine activates alpha-2 receptors, which decrease the firing rate of presynaptic neurons and decrease norepinephrine release into the prefrontal cortex."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK459124/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- beta-1 adrenergic -> increases heart rate and contractility ---------
     relate mediates(beta_1, increases_heart_rate_and_contractility)
         source "Targeted activation of the beta-1 receptor in the heart increases sinoatrial (SA) nodal, atrioventricular (AV) nodal, and ventricular muscular firing, thus increasing heart rate and contractility."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK532904/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- beta-2 adrenergic -> smooth muscle relaxation (bronchodilation) -----
     relate mediates(beta_2, smooth_muscle_relaxation)
         source "These agents stimulate beta-2 adrenergic receptors in bronchial smooth muscle, leading to cyclic adenosine monophosphate–mediated relaxation and airway dilation."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK542249/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- M2 muscarinic -> decreases heart rate -------------------------------
     relate mediates(m2, decreases_heart_rate)
         source "M2 receptors, when activated, inhibit sympathetic influence on the heart, reducing contractility and reducing firing from the sinoatrial node, causing an overall decrease in heart rate."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK555909/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- M3 muscarinic -> smooth muscle contraction --------------------------
     relate mediates(m3, smooth_muscle_contraction)
         source "M3 receptors mainly control the contraction of airway smooth muscle."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK555909/"
-        trust authoritative
+        @trust(authoritative)
 }

@@ -42,5 +42,5 @@ table moon_phase_order {
 
     source "The eight lunar phases are, in order: new Moon, waxing crescent, first quarter, waxing gibbous, full Moon, waning gibbous, third quarter, and waning crescent."
     locator "https://science.nasa.gov/moon/moon-phases/"
-    trust authoritative
+    @trust(authoritative)
 }

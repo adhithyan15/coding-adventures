@@ -198,5 +198,5 @@ table muscle_region {
     % article; this framing sentence names no muscle and no region.
     source "The muscle is made up of muscle fascicles lying parallel with one another, and are collected together into larger bundles separated by fibrous septa."
     locator "https://en.wikipedia.org/wiki/Gluteus_maximus_muscle"
-    trust consensus
+    @trust(secondary)
 }

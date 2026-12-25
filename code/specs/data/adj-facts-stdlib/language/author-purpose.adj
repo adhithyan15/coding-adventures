@@ -81,5 +81,5 @@ table author_purpose {
 
     source "When a text is written to persuade, it aims to convince the reader of the merits of a particular point of view."
     locator "https://literacyideas.com/authors-purpose/"
-    trust consensus
+    @trust(secondary)
 }

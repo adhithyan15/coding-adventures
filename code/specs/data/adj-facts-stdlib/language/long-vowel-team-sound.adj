@@ -181,5 +181,5 @@ table long_vowel_team_sound {
 
     source "A vowel team is a combination of letters that represents a vowel sound.  These lessons focus on vowel teams that represent the sound of the first vowel (e.g., team, rain). These lessons are designed to build students’ accuracy and automaticity in connecting these vowel teams with the sounds associated with them. The lessons also build students’ proficiency in reading and spelling words that contain these vowel teams."
     locator "https://ufli.education.ufl.edu/foundations/toolbox/84-88/"
-    trust authoritative
+    @trust(authoritative)
 }

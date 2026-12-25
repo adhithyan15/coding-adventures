@@ -128,5 +128,5 @@ table matter_state {
 
     source "We call this property of matter the phase of the matter."
     locator "https://www.grc.nasa.gov/www/k-12/airplane/state.html"
-    trust authoritative
+    @trust(authoritative)
 }

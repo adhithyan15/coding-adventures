@@ -50,23 +50,23 @@ rulebook conduction_facts {
     relate has_function(sinoatrial_node, natural_pacemaker)
         source "Hence, the SA node is referred to as the heart's natural pacemaker."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK459238/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- AV node -> delays the impulse between atria and ventricles ----------
     relate has_function(atrioventricular_node, delays_signal_between_atria_and_ventricles)
         source "The AV node plays a gatekeeper role delaying the signal between the atria and the ventricles; this prevents premature contractions of the ventricle that has not filled."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK546663/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- bundle of His -> transmits impulse to bundle branches/ventricles ----
     relate has_function(bundle_of_his, transmits_impulse_to_bundle_branches_and_ventricles)
         source "After electrical impulse is sent from the sinoatrial (SA) node to the atrioventricular (AV) node, the bundle of His quickly transmits the impulse to the left and right bundle branches and into the ventricles, resulting in a synchronized contraction of the ventricles."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK531498/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- Purkinje fibers -> transmit signal to ventricular myocardium --------
     relate has_function(purkinje_fibers, transmit_signal_to_papillary_muscles_and_ventricular_wall)
         source "The impulse is then distributed through the Purkinje fibers (subendocardial branches), which transmit the signal to papillary muscles and the ventricular wall."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK482452/"
-        trust authoritative
+        @trust(authoritative)
 }

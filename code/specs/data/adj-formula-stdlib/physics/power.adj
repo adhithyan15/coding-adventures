@@ -76,19 +76,19 @@ formulabook power_laws {
     formula power(work, time) = work / time
         source "Power is defined as the rate of doing work, or the limit of the average power for time intervals approaching zero."
         locator "https://phys.libretexts.org/Bookshelves/University_Physics/University_Physics_(OpenStax)/Book:_University_Physics_I_-_Mechanics_Sound_Oscillations_and_Waves_(OpenStax)/07:_Work_and_Kinetic_Energy/7.05:_Power"
-        trust authoritative
+        @trust(authoritative)
 
     % Work — the same definition solved for the work a power delivers in a time
     % (W = P·t). Defended by the SAME definitional sentence, read the other way.
     formula work(power, time) = power * time
         source "Power is defined as the rate of doing work, or the limit of the average power for time intervals approaching zero."
         locator "https://phys.libretexts.org/Bookshelves/University_Physics/University_Physics_(OpenStax)/Book:_University_Physics_I_-_Mechanics_Sound_Oscillations_and_Waves_(OpenStax)/07:_Work_and_Kinetic_Energy/7.05:_Power"
-        trust authoritative
+        @trust(authoritative)
 
     % Time — the same definition solved for the time a power takes to do a work
     % (t = W/P). Again the SAME definitional sentence, read the third way.
     formula time(work, power) = work / power
         source "Power is defined as the rate of doing work, or the limit of the average power for time intervals approaching zero."
         locator "https://phys.libretexts.org/Bookshelves/University_Physics/University_Physics_(OpenStax)/Book:_University_Physics_I_-_Mechanics_Sound_Oscillations_and_Waves_(OpenStax)/07:_Work_and_Kinetic_Energy/7.05:_Power"
-        trust authoritative
+        @trust(authoritative)
 }

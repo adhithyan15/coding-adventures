@@ -171,5 +171,5 @@ table heredity_term {
     % `trust` is inherited, one tier for all eight NHGRI pages.
     source "Genetics is the branch of biology concerned with the study of inheritance, including the interplay of genes, DNA variation and their interactions with environmental factors."
     locator "https://www.genome.gov/genetics-glossary/Genetics"
-    trust authoritative
+    @trust(authoritative)
 }

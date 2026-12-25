@@ -16,12 +16,12 @@ observe whole(50)
     quote "whole is 50." at 0 snapshot "3630d00c1fec29b7db62594a4f867b48f8dc7d5b5813bef30abc45afc0de5c28"
     source "percent-of input fixture"
     locator "repo://code/specs/data/adj-stdlib-provenance/fixtures/percent-of-inputs.txt"
-    trust authoritative
+    @trust(authoritative)
 observe rate(20)
     quote "rate is 20." at 13 snapshot "3630d00c1fec29b7db62594a4f867b48f8dc7d5b5813bef30abc45afc0de5c28"
     source "percent-of input fixture"
     locator "repo://code/specs/data/adj-stdlib-provenance/fixtures/percent-of-inputs.txt"
-    trust authoritative
+    @trust(authoritative)
 
 ? percent_of(whole, rate)  % expect 10
 

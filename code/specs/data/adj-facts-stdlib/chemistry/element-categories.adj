@@ -103,5 +103,5 @@ table element_category_property {
 
     source "Metals are good conductors because they have free electrons."
     locator "https://chem.libretexts.org/Bookshelves/General_Chemistry/Map:_Chemistry_-_The_Central_Science_(Brown_et_al.)/07:_Periodic_Properties_of_the_Elements/7.06:_Metals_Nonmetals_and_Metalloids"
-    trust consensus
+    @trust(secondary)
 }

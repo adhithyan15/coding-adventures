@@ -51,23 +51,23 @@ rulebook heart_valve_facts {
     relate best_heard_at(aortic_valve, right_second_intercostal_space)
         source "The aortic valve is best heard in the 2nd right intercostal space."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK541010/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- pulmonic valve -> left 2nd intercostal space -----------------------
     relate best_heard_at(pulmonic_valve, left_second_intercostal_space)
         source "The pulmonic valve is best auscultated in the 2nd left intercostal space."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK541010/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- tricuspid valve -> 4th left intercostal space ----------------------
     relate best_heard_at(tricuspid_valve, fourth_left_intercostal_space)
         source "The tricuspid valve is loudest in the 4th left intercostal space, and the mitral valve is loudest in the left 5th intercostal space at the midclavicular line."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK541010/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- mitral valve -> 5th intercostal space, midclavicular line ----------
     relate best_heard_at(mitral_valve, fifth_intercostal_space_midclavicular_line)
         source "The tricuspid valve is loudest in the 4th left intercostal space, and the mitral valve is loudest in the left 5th intercostal space at the midclavicular line."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK541010/"
-        trust authoritative
+        @trust(authoritative)
 }

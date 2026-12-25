@@ -204,5 +204,5 @@ table water_movement_route {
     % and `<meta property="og:description">` tags.
     source "The water cycle describes where water is on Earth and how it moves."
     locator "https://www.usgs.gov/water-science-school/water-cycle"
-    trust authoritative
+    @trust(authoritative)
 }

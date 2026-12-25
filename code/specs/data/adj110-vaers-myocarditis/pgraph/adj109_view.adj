@@ -52,32 +52,32 @@ rule { head: has_subject($C, $F)  when: edge($C, $E, about_subject, $F, $X, $O) 
 
 rule { head: subject_of($C, $F, $S)
        when: edge($C, $E, about_subject, $F, $X, $O), node($C, $X, $T, $P, $M, $O2), subject_map($T, $S)
-       source "ADJ-PROVENANCE-GRAPH 3.2: the subject is an edge to an Entity." trust inferred }
+       source "ADJ-PROVENANCE-GRAPH 3.2: the subject is an edge to an Entity." @trust(inferred) }
 
 rule { head: subject_of($C, $F, patient)
        when: node($C, $F, $K, $P, $M, $O), view_kind($K), not has_subject($C, $F)
-       source "ADJ109 README 5.1: a mention is about the patient unless a cue says otherwise." trust inferred }
+       source "ADJ109 README 5.1: a mention is about the patient unless a cue says otherwise." @trust(inferred) }
 
 rule { head: has_timing($C, $F)  when: edge($C, $E, before, $F, $X, $O) }
 rule { head: has_timing($C, $F)  when: edge($C, $E, after, $F, $X, $O) }
 
 rule { head: timing_of($C, $F, $T)
        when: edge($C, $E, $R, $F, $X, $O), node($C, $X, vaccination, $P, $M, $O2), timing_map($R, $T)
-       source "ADJ-PROVENANCE-GRAPH 3.3: timing is a Before/After edge to the vaccination." trust inferred }
+       source "ADJ-PROVENANCE-GRAPH 3.3: timing is a Before/After edge to the vaccination." @trust(inferred) }
 
 rule { head: timing_of($C, $F, unknown)
        when: node($C, $F, $K, $P, $M, $O), view_kind($K), not has_timing($C, $F)
-       source "ADJ109 README 5.1: timing is unknown unless a cue says otherwise." trust inferred }
+       source "ADJ109 README 5.1: timing is unknown unless a cue says otherwise." @trust(inferred) }
 
 rule { head: has_setting($C, $F)  when: edge($C, $E, in_setting, $F, $X, $O) }
 
 rule { head: setting_of($C, $F, $Z)
        when: edge($C, $E, in_setting, $F, $X, $O), node($C, $X, $T, $P, $M, $O2), setting_map($T, $Z)
-       source "ADJ-PROVENANCE-GRAPH 3.3: the setting is an edge to a setting Entity." trust inferred }
+       source "ADJ-PROVENANCE-GRAPH 3.3: the setting is an edge to a setting Entity." @trust(inferred) }
 
 rule { head: setting_of($C, $F, none)
        when: node($C, $F, $K, $P, $M, $O), view_kind($K), not has_setting($C, $F)
-       source "ADJ109 README 5.1: no setting unless a cue says otherwise." trust inferred }
+       source "ADJ109 README 5.1: no setting unless a cue says otherwise." @trust(inferred) }
 
 % ------------------------------------------------------------------------------
 % The view itself, and one case per Document node.
@@ -86,6 +86,6 @@ rule { head: setting_of($C, $F, none)
 rule { head: fact($C, $F, $K, $Q, $S, $T, $Z)
        when: node($C, $F, $K, $P, $M, $O), view_kind($K), pol_map($P, $Q),
              subject_of($C, $F, $S), timing_of($C, $F, $T), setting_of($C, $F, $Z)
-       source "ADJ-PROVENANCE-GRAPH 6.3: the flat fact is a view over node/6 and edge/6." trust inferred }
+       source "ADJ-PROVENANCE-GRAPH 6.3: the flat fact is a view over node/6 and edge/6." @trust(inferred) }
 
 rule { head: case($C)  when: node($C, $I, document, $P, $M, $O) }

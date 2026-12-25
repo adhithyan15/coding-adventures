@@ -87,7 +87,7 @@ formulabook coronary_perfusion_pressure_laws {
     formula coronary_perfusion_pressure(aortic_diastolic_pressure, left_ventricular_end_diastolic_pressure) = aortic_diastolic_pressure - left_ventricular_end_diastolic_pressure
         source "CPP = ADP – LVEDP"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK551531/"
-        trust authoritative
+        @trust(authoritative)
 
     % Aortic diastolic pressure — the same definition solved for the aortic diastolic pressure a
     % coronary perfusion pressure implies for an LVEDP (ADP = CPP + LVEDP). Defended by the SAME
@@ -95,12 +95,12 @@ formulabook coronary_perfusion_pressure_laws {
     formula aortic_diastolic_pressure(coronary_perfusion_pressure, left_ventricular_end_diastolic_pressure) = coronary_perfusion_pressure + left_ventricular_end_diastolic_pressure
         source "CPP = ADP – LVEDP"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK551531/"
-        trust authoritative
+        @trust(authoritative)
 
     % Left ventricular end-diastolic pressure — the same definition solved for the LVEDP the other
     % two imply (LVEDP = ADP − CPP). Again the SAME equation, read the third way.
     formula left_ventricular_end_diastolic_pressure(aortic_diastolic_pressure, coronary_perfusion_pressure) = aortic_diastolic_pressure - coronary_perfusion_pressure
         source "CPP = ADP – LVEDP"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK551531/"
-        trust authoritative
+        @trust(authoritative)
 }

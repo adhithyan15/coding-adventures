@@ -48,37 +48,37 @@ rulebook embryo_facts {
     relate embryonic_origin(adrenal_medulla, neural_crest)
         source "The neural crest also gives rise to Schwann cells, chromaffin cells of the adrenal medulla, inner ear, cornea, odontoblasts, melanoblasts, pharyngeal arches, and the meninges of the brain and spinal cord."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK539836/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- melanocytes -> neural crest -------------------------------------------
     relate embryonic_origin(melanocytes, neural_crest)
         source "Neural crest cells are precursors to a wide variety of tissues, including the ectodermal derivatives of melanocytes, sensory and autonomic ganglion neurons, and Schwann cells."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK547700/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- Schwann cells -> neural crest -----------------------------------------
     relate embryonic_origin(schwann_cells, neural_crest)
         source "Schwann cells embryologically derive from the neural crest."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK544316/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- thyroid parafollicular (C) cells -> neural crest ----------------------
     relate embryonic_origin(parafollicular_c_cells, neural_crest)
         source "Unlike other thyroid neoplasms, MTC is a neuroendocrine tumor because C cells, arising from ultimobranchial bodies, are derived from neural crest tissue."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK519054/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- posterior pituitary (neurohypophysis) -> neuroectoderm ----------------
     relate embryonic_origin(posterior_pituitary, neuroectoderm)
         source "The neurohypophysis, also called the posterior pituitary gland, develops from the neuroectodermal infundibulum."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK526130/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- diaphragm (central tendon) -> septum transversum ----------------------
     relate embryonic_origin(diaphragm, septum_transversum)
         source "During this period, the central tendon is formed from the anterior septum transversum, which then merges with the pleuroperitoneal folds on the sides and the dorsal mesentery of the esophagus in the center, creating the initial structure of the diaphragm."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK560497/"
-        trust authoritative
+        @trust(authoritative)
 
     % ------------------------------------------------------------------------
     % WRITE-ONCE / USE-MANY: thymus + inferior parathyroid, both from ONE
@@ -89,11 +89,11 @@ rulebook embryo_facts {
     relate embryonic_origin(thymus, third_pharyngeal_pouch)
         source "The third pharyngeal pouch develops into the thymus and the inferior portion of the parathyroid."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK557724/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- inferior parathyroid -> third pharyngeal pouch (same span) ------------
     relate embryonic_origin(inferior_parathyroid, third_pharyngeal_pouch)
         source "The third pharyngeal pouch develops into the thymus and the inferior portion of the parathyroid."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK557724/"
-        trust authoritative
+        @trust(authoritative)
 }

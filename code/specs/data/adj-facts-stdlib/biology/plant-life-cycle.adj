@@ -56,5 +56,5 @@ table plant_life_stage {
 
     source "They begin their lives as seeds."
     locator "https://www.ducksters.com/science/biology/flowering_plants.php"
-    trust consensus
+    @trust(secondary)
 }

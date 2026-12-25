@@ -76,5 +76,5 @@ table farm_animal_product_texture {
 
     source "Some rabbit breeds produce a very soft wool that can be harvested regularly and used for fiber arts."
     locator "https://www.cfsph.iastate.edu/thelivestockproject/animals-for-beginning-small-farmers/"
-    trust authoritative
+    @trust(authoritative)
 }

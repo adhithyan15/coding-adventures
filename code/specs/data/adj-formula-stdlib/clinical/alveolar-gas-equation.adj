@@ -82,17 +82,17 @@ formulabook alveolar_gas_equation_laws {
     formula alveolar_po2(fio2, patm, ph2o, paco2, rq) = fio2 * (patm - ph2o) - paco2 / rq
         source "PAO2 = [(Patm − PH2O) FiO2] − (PaCO2/RQ)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK482268/"
-        trust authoritative
+        @trust(authoritative)
 
     % Arterial CO2 — the same equation solved for PaCO2. Defended by the SAME equation.
     formula paco2(fio2, patm, ph2o, alveolar_po2, rq) = (fio2 * (patm - ph2o) - alveolar_po2) * rq
         source "PAO2 = [(Patm − PH2O) FiO2] − (PaCO2/RQ)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK482268/"
-        trust authoritative
+        @trust(authoritative)
 
     % Atmospheric pressure — the same equation solved for Patm, the third reading of the one equation.
     formula patm(fio2, ph2o, paco2, alveolar_po2, rq) = (alveolar_po2 + paco2 / rq) / fio2 + ph2o
         source "PAO2 = [(Patm − PH2O) FiO2] − (PaCO2/RQ)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK482268/"
-        trust authoritative
+        @trust(authoritative)
 }

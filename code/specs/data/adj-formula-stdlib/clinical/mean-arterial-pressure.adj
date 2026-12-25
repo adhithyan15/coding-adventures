@@ -90,7 +90,7 @@ formulabook mean_arterial_pressure_laws {
     formula mean_arterial_pressure(systolic_pressure, diastolic_pressure) = diastolic_pressure + (systolic_pressure - diastolic_pressure) / 3
         source "Although complicated to measure directly and complicated to calculate, MAP can be approximated by adding the diastolic pressure to one-third of the pulse pressure or systolic pressure minus the diastolic pressure:"
         locator "https://med.libretexts.org/Bookshelves/Anatomy_and_Physiology/Anatomy_and_Physiology_2e_(OpenStax)/04:_Fluids_and_Transport/20:_The_Cardiovascular_System_-_Blood_Vessels_and_Circulation/20.03:_Blood_Flow_Blood_Pressure_and_Resistance"
-        trust authoritative
+        @trust(authoritative)
 
     % Systolic pressure — the same definition solved for the systolic a MAP implies
     % for a diastolic (SBP = 3·MAP − 2·DBP). Defended by the SAME definitional
@@ -98,7 +98,7 @@ formulabook mean_arterial_pressure_laws {
     formula systolic_pressure(mean_arterial_pressure, diastolic_pressure) = 3 * mean_arterial_pressure - 2 * diastolic_pressure
         source "Although complicated to measure directly and complicated to calculate, MAP can be approximated by adding the diastolic pressure to one-third of the pulse pressure or systolic pressure minus the diastolic pressure:"
         locator "https://med.libretexts.org/Bookshelves/Anatomy_and_Physiology/Anatomy_and_Physiology_2e_(OpenStax)/04:_Fluids_and_Transport/20:_The_Cardiovascular_System_-_Blood_Vessels_and_Circulation/20.03:_Blood_Flow_Blood_Pressure_and_Resistance"
-        trust authoritative
+        @trust(authoritative)
 
     % Diastolic pressure — the same definition solved for the diastolic a MAP
     % implies for a systolic (DBP = (3·MAP − SBP)/2). Again the SAME definitional
@@ -106,5 +106,5 @@ formulabook mean_arterial_pressure_laws {
     formula diastolic_pressure(mean_arterial_pressure, systolic_pressure) = (3 * mean_arterial_pressure - systolic_pressure) / 2
         source "Although complicated to measure directly and complicated to calculate, MAP can be approximated by adding the diastolic pressure to one-third of the pulse pressure or systolic pressure minus the diastolic pressure:"
         locator "https://med.libretexts.org/Bookshelves/Anatomy_and_Physiology/Anatomy_and_Physiology_2e_(OpenStax)/04:_Fluids_and_Transport/20:_The_Cardiovascular_System_-_Blood_Vessels_and_Circulation/20.03:_Blood_Flow_Blood_Pressure_and_Resistance"
-        trust authoritative
+        @trust(authoritative)
 }

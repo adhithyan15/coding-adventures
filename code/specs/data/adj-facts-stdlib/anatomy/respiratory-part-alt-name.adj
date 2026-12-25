@@ -122,5 +122,5 @@ table respiratory_part_alt_name {
 
     source "Respiration is the sequence of events that results in the exchange of oxygen and carbon dioxide between the atmosphere and the body cells."
     locator "https://training.seer.cancer.gov/anatomy/respiratory/"
-    trust authoritative
+    @trust(authoritative)
 }

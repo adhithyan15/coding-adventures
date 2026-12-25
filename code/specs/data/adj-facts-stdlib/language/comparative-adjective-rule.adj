@@ -138,5 +138,5 @@ table comparative_adjective_rule {
     % primary for the two `cites` rows (rules 3 and 5).
     source "In theory, any adjective can become a comparative adjective, as long as you follow the rules."
     locator "https://www.grammarly.com/blog/parts-of-speech/comparative-adjectives/"
-    trust consensus
+    @trust(secondary)
 }

@@ -132,5 +132,5 @@ table atmosphere_layer_feature {
     % exosphere was warranted by a sentence about clouds.
     source "From lowest to highest, the major layers are the troposphere, stratosphere, mesosphere, thermosphere and exosphere."
     locator "https://science.nasa.gov/earth/earth-atmosphere/earths-atmosphere-a-multi-layered-cake/"
-    trust authoritative
+    @trust(authoritative)
 }

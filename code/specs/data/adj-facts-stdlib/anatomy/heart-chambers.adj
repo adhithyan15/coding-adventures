@@ -120,5 +120,5 @@ table heart_chamber_function {
     % chamber and no job. Every row overrides it, so it reaches no answer.
     source "The heart is a muscular organ situated in the center of the chest behind the sternum."
     locator "https://www.ncbi.nlm.nih.gov/books/NBK470256/"
-    trust authoritative
+    @trust(authoritative)
 }

@@ -75,5 +75,5 @@ table plant_need {
 
     source "The light excites electrons in the chlorophyll."
     locator "https://askdruniverse.wsu.edu/2024/01/23/flowers-use-sunlight-water-grow/"
-    trust consensus
+    @trust(secondary)
 }

@@ -93,20 +93,20 @@ formulabook physics_energy {
     formula work(force, distance) = force * distance
         source "For scientists, work is the product of a force acting through a distance."
         locator "https://www.grc.nasa.gov/www/k-12/airplane/work.html"
-        trust authoritative
+        @trust(authoritative)
 
     % W = F d, SOLVED FOR FORCE instead of computed forward — the same cited
     % NASA equation, only which quantity is bound and which is unknown differs.
     symbolic force_from_work(work, distance) { work == force_from_work * distance } for force_from_work
         source "For scientists, work is the product of a force acting through a distance."
         locator "https://www.grc.nasa.gov/www/k-12/airplane/work.html"
-        trust authoritative
+        @trust(authoritative)
 
     % W = F d, SOLVED FOR DISTANCE. The same cited equation again.
     symbolic distance_from_work(work, force) { work == force * distance_from_work } for distance_from_work
         source "For scientists, work is the product of a force acting through a distance."
         locator "https://www.grc.nasa.gov/www/k-12/airplane/work.html"
-        trust authoritative
+        @trust(authoritative)
 
     % Kinetic energy — one half the mass times the square of the speed. Georgia
     % State University's HyperPhysics states "The kinetic energy of a point mass m
@@ -114,7 +114,7 @@ formulabook physics_energy {
     formula kinetic_energy(mass, velocity) = 0.5 * mass * velocity * velocity
         source "The kinetic energy of a point mass m is given by"
         locator "https://hyperphysics.gsu.edu/hbase/ke.html"
-        trust authoritative
+        @trust(authoritative)
 
     % KE = ½ m v², SOLVED FOR MASS instead of computed forward — the same cited
     % HyperPhysics equation. Linear in mass once velocity is bound (mass appears
@@ -122,5 +122,5 @@ formulabook physics_energy {
     symbolic mass_from_kinetic_energy(kinetic_energy, velocity) { kinetic_energy == 0.5 * mass_from_kinetic_energy * velocity * velocity } for mass_from_kinetic_energy
         source "The kinetic energy of a point mass m is given by"
         locator "https://hyperphysics.gsu.edu/hbase/ke.html"
-        trust authoritative
+        @trust(authoritative)
 }

@@ -91,41 +91,41 @@ formulabook geometry_formulas {
     formula rectangle_area(length, width) = length * width
         source "The area of the rectangle is A=ab."
         locator "https://mathworld.wolfram.com/Rectangle.html"
-        trust authoritative
+        @trust(authoritative)
 
     % Rectangle perimeter — twice the sum of its two side lengths. MathWorld's
     % perimeter table lists the rectangle (lamina) perimeter as 2(a+b).
     formula rectangle_perimeter(length, width) = 2 * (length + width)
         source "rectangle | 2(a+b)"
         locator "https://mathworld.wolfram.com/Perimeter.html"
-        trust authoritative
+        @trust(authoritative)
 
     % Triangle area — half the base times the height. MathWorld: let a be the
     % base length and h be the height; then Delta = (1/2) a h.
     formula triangle_area(base, height) = base * height / 2
         source "Let a be the base length and h be the height."
         locator "https://mathworld.wolfram.com/Triangle.html"
-        trust authoritative
+        @trust(authoritative)
 
     % Square area — the side length squared.
     formula square_area(side) = side * side
         source "and the area is A=a^2."
         locator "https://mathworld.wolfram.com/Square.html"
-        trust authoritative
+        @trust(authoritative)
 
     % Square perimeter — four times the side length. MathWorld's perimeter
     % table lists the square perimeter as 4a.
     formula square_perimeter(side) = 4 * side
         source "square | 4a"
         locator "https://mathworld.wolfram.com/Perimeter.html"
-        trust authoritative
+        @trust(authoritative)
 
     % Rectangle area, SOLVED FOR WIDTH instead of computed forward — the same
     % cited A=ab, only which quantity is bound and which is unknown differs.
     symbolic width_from_rectangle_area(rectangle_area, length) { rectangle_area == length * width } for width
         source "The area of the rectangle is A=ab."
         locator "https://mathworld.wolfram.com/Rectangle.html"
-        trust authoritative
+        @trust(authoritative)
 
     % Triangle area, SOLVED FOR HEIGHT. The same cited Delta=(1/2)ah; rung-0's
     % Div-by-a-target-free-divisor rewrite (to Mul by the reciprocal) is what
@@ -133,13 +133,13 @@ formulabook geometry_formulas {
     symbolic height_from_triangle_area(triangle_area, base) { triangle_area == base * height / 2 } for height
         source "Let a be the base length and h be the height."
         locator "https://mathworld.wolfram.com/Triangle.html"
-        trust authoritative
+        @trust(authoritative)
 
     % Square perimeter, SOLVED FOR SIDE. The same cited P=4a.
     symbolic side_from_square_perimeter(square_perimeter) { square_perimeter == 4 * side } for side
         source "square | 4a"
         locator "https://mathworld.wolfram.com/Perimeter.html"
-        trust authoritative
+        @trust(authoritative)
 
     % Rectangle perimeter, SOLVED FOR WIDTH. The same cited P=2(a+b); the
     % target sits inside the parenthesised sum the outer `2 *` distributes
@@ -147,5 +147,5 @@ formulabook geometry_formulas {
     symbolic width_from_rectangle_perimeter(rectangle_perimeter, length) { rectangle_perimeter == 2 * (length + width) } for width
         source "rectangle | 2(a+b)"
         locator "https://mathworld.wolfram.com/Perimeter.html"
-        trust authoritative
+        @trust(authoritative)
 }

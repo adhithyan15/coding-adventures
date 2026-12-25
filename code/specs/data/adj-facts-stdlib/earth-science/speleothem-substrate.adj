@@ -200,5 +200,5 @@ table speleothem_substrate {
     % which is the defect this file's own header argues against above.
     source "The term speleothem refers to the mode of occurrence of a mineral—i.e., its morphology or how it looks—in a cave, not its composition (Hill, 1997)."
     locator "https://www.nps.gov/subjects/caves/speleothems.htm"
-    trust authoritative
+    @trust(authoritative)
 }

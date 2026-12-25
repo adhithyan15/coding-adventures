@@ -67,5 +67,5 @@ table farm_animal_maintenance_level {
 
     source "Sheep are low maintenance and versatile – depending on the breed, they can produce wool, meat, and milk"
     locator "https://www.cfsph.iastate.edu/thelivestockproject/animals-for-beginning-small-farmers/"
-    trust authoritative
+    @trust(authoritative)
 }

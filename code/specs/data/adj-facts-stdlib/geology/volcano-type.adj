@@ -89,5 +89,5 @@ table volcano_type {
     % no type. Every row overrides it, so it reaches no answer.
     source "There are about 1,350 potentially active volcanoes worldwide, not counting the volcanoes under the oceans."
     locator "https://www.usgs.gov/programs/VHP/about-volcanoes"
-    trust authoritative
+    @trust(authoritative)
 }

@@ -111,4 +111,4 @@ rule { head: abo_genotype_antigen($Genotype, $Antigen)
        when: abo_genotype_phenotype($Genotype, $BloodType), blood_type_antigen($BloodType, $Antigen)
        source "He called the antigens A and B, and depending upon which antigen the RBC expressed, blood either belonged to blood group A or blood group B. A third blood group contained RBCs that reacted as if they lacked the properties of A and B, and this group was later called \"O\" after the German word \"Ohne\", which means \"without\". The following year the fourth blood group, AB, was added to the ABO blood group system. These RBCs expressed both A and B antigens."
        locator "https://www.ncbi.nlm.nih.gov/books/NBK2267/"
-       trust authoritative }
+       @trust(authoritative) }

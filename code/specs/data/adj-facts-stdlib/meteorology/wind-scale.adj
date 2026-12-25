@@ -107,5 +107,5 @@ table beaufort_force_name {
 
     source "Force 0 ... Calm"
     locator "https://www.weather.gov/mfl/beaufort"
-    trust authoritative
+    @trust(authoritative)
 }

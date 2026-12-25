@@ -134,5 +134,5 @@ table boundary_motion {
 
     source "The landscapes of our national parks, as well as geologic hazards such as earthquakes and volcanic eruptions, are due to the movement of the large plates of Earth’s outer shell."
     locator "https://www.nps.gov/subjects/geology/plate-tectonics-types-of-plate-boundaries.htm"
-    trust authoritative
+    @trust(authoritative)
 }

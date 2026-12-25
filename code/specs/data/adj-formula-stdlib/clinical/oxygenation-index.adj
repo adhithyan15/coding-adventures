@@ -81,17 +81,17 @@ formulabook oxygenation_index_laws {
     formula oxygen_index(mean_airway_pressure, fio2, pao2) = mean_airway_pressure * fio2 * 100 / pao2
         source "OI = MAP × FiO2 × 100 ÷ PaO2"
         locator "https://pmc.ncbi.nlm.nih.gov/articles/PMC7874290/"
-        trust authoritative
+        @trust(authoritative)
 
     % PaO2 — the same equation solved for the arterial oxygen tension. Defended by the SAME equation.
     formula pao2(oxygen_index, mean_airway_pressure, fio2) = mean_airway_pressure * fio2 * 100 / oxygen_index
         source "OI = MAP × FiO2 × 100 ÷ PaO2"
         locator "https://pmc.ncbi.nlm.nih.gov/articles/PMC7874290/"
-        trust authoritative
+        @trust(authoritative)
 
     % Mean airway pressure — the same equation solved for the support pressure, the third reading of the law.
     formula mean_airway_pressure(oxygen_index, pao2, fio2) = oxygen_index * pao2 / (fio2 * 100)
         source "OI = MAP × FiO2 × 100 ÷ PaO2"
         locator "https://pmc.ncbi.nlm.nih.gov/articles/PMC7874290/"
-        trust authoritative
+        @trust(authoritative)
 }

@@ -76,17 +76,17 @@ formulabook respiratory_quotient_laws {
     formula respiratory_quotient(co2_production, o2_consumption) = co2_production / o2_consumption
         source "RQ = Vol CO2 released/Vol O2 absorbed"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK531494/"
-        trust authoritative
+        @trust(authoritative)
 
     % CO2 production — the same expression solved for VCO2. Defended by the SAME clause.
     formula co2_production(respiratory_quotient, o2_consumption) = respiratory_quotient * o2_consumption
         source "RQ = Vol CO2 released/Vol O2 absorbed"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK531494/"
-        trust authoritative
+        @trust(authoritative)
 
     % O2 consumption — the same expression solved for VO2, the third reading of the one law.
     formula o2_consumption(co2_production, respiratory_quotient) = co2_production / respiratory_quotient
         source "RQ = Vol CO2 released/Vol O2 absorbed"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK531494/"
-        trust authoritative
+        @trust(authoritative)
 }

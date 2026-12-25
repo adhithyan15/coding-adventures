@@ -64,5 +64,5 @@ table sentence_type {
 
     source "Bears don’t eat when they hibernate."
     locator "https://www.grammarly.com/blog/sentences/kinds-of-sentences/"
-    trust consensus
+    @trust(secondary)
 }

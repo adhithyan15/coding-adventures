@@ -51,35 +51,35 @@ rulebook pituitary_hormone_facts {
     relate targets(tsh, thyroid_gland)
         source "TSH stimulates receptors found in the follicular cells of the thyroid gland to produce thyroid hormones T4 and T3."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK499898/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- ACTH -> adrenal cortex ----------------------------------------------
     relate targets(acth, adrenal_cortex)
         source "ACTH then acts on the adrenal cortex to promote cortisol synthesis and release."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK500031/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- prolactin -> mammary gland ------------------------------------------
     relate targets(prolactin, mammary_gland)
         source "Prolactin promotes the growth of mammary alveoli, which are the components of the mammary gland, where the actual production of milk occurs."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK507829/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- ADH (vasopressin) -> kidney water reabsorption ----------------------
     relate targets(adh, promotes_water_reabsorption)
         source "ADH primarily affects the ability of the kidney to reabsorb water; when present, ADH induces expression of water transport proteins in the late distal tubule and collecting duct to increase water reabsorption."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK526069/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- LH -> Leydig cells (testosterone) -----------------------------------
     relate targets(lh, stimulates_leydig_cells)
         source "In men, LH causes the testes' Leydig cells to produce testosterone."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK539692/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- FSH -> ovarian follicle maturation ----------------------------------
     relate targets(fsh, stimulates_follicle_growth)
         source "During the follicular phase of the menstrual cycle, FSH stimulates the maturation of ovarian follicles."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK535442/"
-        trust authoritative
+        @trust(authoritative)
 }

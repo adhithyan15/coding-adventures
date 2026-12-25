@@ -49,5 +49,5 @@ table continent_size_rank {
 
     source "The continents are, from largest to smallest: Asia, Africa, North America, South America, Antarctica, Europe, and Australia."
     locator "https://education.nationalgeographic.org/resource/Continent/"
-    trust consensus
+    @trust(secondary)
 }

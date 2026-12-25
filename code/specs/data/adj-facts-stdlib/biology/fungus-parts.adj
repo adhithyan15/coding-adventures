@@ -107,5 +107,5 @@ table fungus_part_role {
 
     source "thread-like structure of very fine, colorless threads, that makes up the body of a fungus"
     locator "https://landau.faculty.unlv.edu/fungi.htm"
-    trust consensus
+    @trust(secondary)
 }

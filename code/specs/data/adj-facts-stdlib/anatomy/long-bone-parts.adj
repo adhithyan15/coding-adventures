@@ -153,5 +153,5 @@ table long_bone_part {
     % framing sentence names no part.
     source "Long bones evolve via endochondral ossification."
     locator "https://www.ncbi.nlm.nih.gov/books/NBK537199/"
-    trust authoritative
+    @trust(authoritative)
 }

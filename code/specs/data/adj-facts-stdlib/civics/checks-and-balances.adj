@@ -106,7 +106,7 @@ table checks_and_balances {
 
     source "The president can veto legislation created by Congress."
     locator "https://www.usa.gov/branches-of-government"
-    trust authoritative
+    @trust(authoritative)
 
     cites "He or she also nominates heads of federal agencies and high court appointees." locator "https://www.usa.gov/branches-of-government"
     cites "Congress confirms or rejects the president's nominees." locator "https://www.usa.gov/branches-of-government"

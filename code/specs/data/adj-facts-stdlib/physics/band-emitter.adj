@@ -103,5 +103,5 @@ table band_emitter {
     % emitter. Every row overrides it, so it reaches no answer.
     source "The electromagnetic (EM) spectrum is the range of all types of EM radiation."
     locator "https://imagine.gsfc.nasa.gov/science/toolbox/emspectrum1.html"
-    trust authoritative
+    @trust(authoritative)
 }

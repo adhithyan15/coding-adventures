@@ -37,7 +37,7 @@ functional rule_on(topic, ruling)
 relate more_specific(state, federal)
   source "The state statute addresses this specific situation; the federal provision is general."
   locator "statutory subject-matter comparison"
-  trust authoritative
+  @trust(authoritative)
 
 % The general federal reading (permitted), grounded in the federal context.
 rule { head: rule_on(matter, permitted)  when: federal_general  context: federal }

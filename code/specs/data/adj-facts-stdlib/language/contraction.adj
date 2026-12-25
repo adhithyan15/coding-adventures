@@ -103,5 +103,5 @@ table contraction {
 
     source "Contractions are a unique type of word that combines two or more other words in a shortened form, usually with an apostrophe."
     locator "https://www.grammarly.com/blog/grammar/contractions/"
-    trust consensus
+    @trust(secondary)
 }

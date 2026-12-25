@@ -131,5 +131,5 @@ table reaction_defining {
     % Every row overrides it, so it reaches no answer.
     source "The key to success is to find useful ways to categorize reactions."
     locator "https://chem.libretexts.org/Courses/Anoka-Ramsey_Community_College/Introduction_to_Chemistry/07:_Chemical_Reactions/7.05:_Classifying_Chemical_Reactions"
-    trust consensus
+    @trust(secondary)
 }

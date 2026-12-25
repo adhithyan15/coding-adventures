@@ -135,5 +135,5 @@ table diphthong_sound {
 
     source "A Diphthong is sound produced by combining two vowels, gliding the tongue from one position to another during articulation (e.g., /ow/, /oy/). These lessons are designed to build students’ accuracy and automaticity in recognizing diphthongs. The lessons also build students’ proficiency in reading and spelling words that contain diphthongs."
     locator "https://ufli.education.ufl.edu/foundations/toolbox/95-98/"
-    trust authoritative
+    @trust(authoritative)
 }

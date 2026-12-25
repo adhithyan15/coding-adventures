@@ -70,5 +70,5 @@ table radius_definition {
 
     source "The distance from the center of a circle to its perimeter, or from the center of a sphere to its surface."
     locator "https://mathworld.wolfram.com/Radius.html"
-    trust authoritative
+    @trust(authoritative)
 }

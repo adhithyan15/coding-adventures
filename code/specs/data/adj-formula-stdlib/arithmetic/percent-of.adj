@@ -69,5 +69,5 @@ formulabook percent_of_book {
         quote "n% of x items is (n/100)*x." at 0 snapshot "ac765615e8da33fba525925ae28f392d3c9343ac7539ea54fd0a103ca18fc718"
         source "n% of x items is (n/100)*x."
         locator "https://openstax.org/books/contemporary-mathematics/pages/3-4-rational-numbers"
-        trust authoritative
+        @trust(authoritative)
 }

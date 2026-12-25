@@ -104,7 +104,7 @@ table electoral_college_count {
 
     source "Including Washington, D.C.’s three electors, there are currently 538 electors in all."
     locator "https://www.usa.gov/electoral-college"
-    trust authoritative
+    @trust(authoritative)
 
     cites "A candidate needs the vote of at least 270 electors—more than half of all electors—to win the presidential election." locator "https://www.usa.gov/electoral-college"
     cites "In 48 states and Washington, D.C., the winner gets all the electoral votes for that state." locator "https://www.usa.gov/electoral-college"

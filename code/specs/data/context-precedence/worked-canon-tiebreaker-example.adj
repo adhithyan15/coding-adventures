@@ -45,19 +45,19 @@ functional rule_on(topic, ruling)
 relate outranks_context_by(federal, state, lex_superior)
   source "U.S. Const. art. VI, cl. 2 (Supremacy Clause): federal law is the supreme law of the land."
   locator "U.S. Const. art. VI, cl. 2"
-  trust authoritative
+  @trust(authoritative)
 
 % LEX SPECIALIS — the state statute is the more specific provision on this matter; the canon
 % derives state > federal, tagged.
 relate more_specific(state, federal)
   source "The state statute addresses this specific situation; the federal provision is general."
   locator "statutory subject-matter comparison"
-  trust authoritative
+  @trust(authoritative)
 rule {
   head: outranks_context_by($Specific, $General, lex_specialis)
   when: more_specific($Specific, $General)
   source "Lex specialis derogat legi generali: the specific provision governs the general."
-  trust authoritative
+  @trust(authoritative)
 }
 
 % --- the GROUNDED canon-ordering (the tiebreaker itself, byte-provenanced) ---
@@ -66,7 +66,7 @@ rule {
 relate canon_outranks(lex_specialis, lex_superior)
   source "Where a specific statutory provision conflicts with a general one on the same matter, the specific provision controls (lex specialis), even over a higher-authority general rule, for statutory interpretation in this jurisdiction."
   locator "jurisdiction interpretive canon-ordering"
-  trust authoritative
+  @trust(authoritative)
 
 % --- the resolution (in-language, negation-as-failure) ---
 % An edge holds unless its reverse comes from a higher-ranked canon.

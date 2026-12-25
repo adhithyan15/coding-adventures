@@ -63,35 +63,35 @@ rulebook organelle_facts {
     relate performs(mitochondria, atp_production)
         source "The majority of ATP synthesis occurs during cellular respiration in the mitochondrial matrix, generating approximately 32 ATP molecules per glucose molecule oxidized."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK553175/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- Golgi apparatus -> protein modification & sorting --------------------
     relate performs(golgi_apparatus, protein_modification_and_sorting)
         source "The Golgi apparatus, or Golgi complex, functions as a factory in which proteins received from the ER are further processed and sorted for transport to their eventual destinations: lysosomes, the plasma membrane, or secretion."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK9838/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- lysosome -> intracellular degradation / digestion --------------------
     relate performs(lysosome, intracellular_degradation)
         source "Lysosomes function as the digestive system of the cell, serving both to degrade material taken up from outside the cell and to digest obsolete components of the cell itself."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK9953/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- peroxisome -> fatty acid oxidation -----------------------------------
     relate performs(peroxisome, fatty_acid_oxidation)
         source "The peroxisomes are involved in beta-oxidation of very-long-chain fatty acids (VLCFA), alpha oxidation of branched-chain fatty acids, catabolism of amino acids and ethanol, biosynthesis of bile acids, steroid hormones, gluconeogenesis, and plasmalogen formation which are important constituents of the cell membrane and myelin."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK560676/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- ribosome -> protein synthesis ----------------------------------------
     relate performs(ribosome, protein_synthesis)
         source "Ribosomes are the sites of protein synthesis in both prokaryotic and eukaryotic cells."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK9849/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- nucleus -> genetic material storage ----------------------------------
     relate performs(nucleus, genetic_material_storage)
         source "By housing the cell's genome, the nucleus serves both as the repository of genetic information and as the cell's control center."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK9845/"
-        trust authoritative
+        @trust(authoritative)
 }

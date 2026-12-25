@@ -83,5 +83,5 @@ table hand_bone_region {
 
     source "The human hand is made up of a total of 27 individual bones: 8 carpal bones (in the base of the hand), 5 metacarpal bones (in the middle part of the hand) and 14 phalanges (finger bones) are connected by joints and ligaments."
     locator "https://www.ncbi.nlm.nih.gov/books/NBK279362/"
-    trust consensus
+    @trust(secondary)
 }

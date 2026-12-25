@@ -52,5 +52,5 @@ formulabook cardinality {
     formula total_cardinality(count_a, count_b) = sum(count_a, count_b)
         source "In common usage, a cardinal number is a number used in counting (a counting number), such as 1, 2, 3, ...."
         locator "https://mathworld.wolfram.com/CardinalNumber.html"
-        trust authoritative
+        @trust(authoritative)
 }

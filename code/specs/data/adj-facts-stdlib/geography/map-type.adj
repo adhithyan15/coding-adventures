@@ -56,5 +56,5 @@ table map_type {
 
     source "Political Maps show boundaries between countries, states, counties, and other political units."
     locator "https://geology.com/maps/types-of-maps/"
-    trust consensus
+    @trust(secondary)
 }

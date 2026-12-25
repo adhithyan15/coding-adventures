@@ -83,5 +83,5 @@ table traffic_light_meaning {
 
     source "Vehicular traffic facing a steady CIRCULAR RED signal indication, unless entering the intersection to make another movement permitted by another signal indication, shall stop at a clearly marked stop line"
     locator "https://mutcd.fhwa.dot.gov/htm/2009/part4/part4d.htm"
-    trust authoritative
+    @trust(authoritative)
 }

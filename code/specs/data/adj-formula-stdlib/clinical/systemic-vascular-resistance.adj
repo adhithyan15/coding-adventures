@@ -82,17 +82,17 @@ formulabook systemic_vascular_resistance_laws {
     formula systemic_vascular_resistance(mean_arterial_pressure, mean_venous_pressure, cardiac_output) = 80 * (mean_arterial_pressure - mean_venous_pressure) / cardiac_output
         source "Systemic vascular resistance = 80 × (Mean arterial pressure − Mean venous pressure) / Cardiac output"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK499961/"
-        trust authoritative
+        @trust(authoritative)
 
     % Cardiac output — the same equation solved for the flow. Defended by the SAME equation.
     formula cardiac_output(systemic_vascular_resistance, mean_arterial_pressure, mean_venous_pressure) = 80 * (mean_arterial_pressure - mean_venous_pressure) / systemic_vascular_resistance
         source "Systemic vascular resistance = 80 × (Mean arterial pressure − Mean venous pressure) / Cardiac output"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK499961/"
-        trust authoritative
+        @trust(authoritative)
 
     % Mean arterial pressure — the same equation solved for MAP, the third reading of the one law.
     formula mean_arterial_pressure(systemic_vascular_resistance, cardiac_output, mean_venous_pressure) = systemic_vascular_resistance * cardiac_output / 80 + mean_venous_pressure
         source "Systemic vascular resistance = 80 × (Mean arterial pressure − Mean venous pressure) / Cardiac output"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK499961/"
-        trust authoritative
+        @trust(authoritative)
 }

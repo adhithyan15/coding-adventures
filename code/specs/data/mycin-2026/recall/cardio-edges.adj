@@ -52,31 +52,31 @@ rulebook cardio_facts {
     relate murmur_indicates(holosystolic_apical, mitral_regurgitation)
         source "Mitral valve regurgitation causes a holosystolic murmur that is heard best at the apex of the heart, with the sound radiating to the left axilla"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK553135/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- mid-systolic crescendo-decrescendo, radiating to the neck -> aortic stenosis ---
     relate murmur_indicates(crescendo_decrescendo_systolic, aortic_stenosis)
         source "Aortic stenosis: a mid-systolic, crescendo-decrescendo murmur with radiation toward the neck"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK553135/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- late systolic murmur with a mid-systolic click -> mitral valve prolapse ------
     relate murmur_indicates(late_systolic_click, mitral_valve_prolapse)
         source "Mitral valve prolapse: a late systolic murmur heard best at the cardiac apex but with a mid-systolic click"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK553135/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- holosystolic at the lower-left sternal border, louder on inspiration -> TR ----
     relate murmur_indicates(holosystolic_left_lower_sternal, tricuspid_regurgitation)
         source "Tricuspid regurgitation: a high-pitched, blowing, holosystolic murmur heard best at the lower left sternal border, with radiation to the right lower sternal border; increases with inspiration"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK553135/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- high-frequency decrescendo diastolic at the left sternal border -> aortic regurg ---
     relate murmur_indicates(decrescendo_diastolic, aortic_regurgitation)
         source "Patients with chronic aortic insufficiency will have a widened pulse pressure, may likely have a laterally and inferiorly displaced apical impulse, a high-frequency decrescendo diastolic murmur best heard at the 3rd or 4th intercostal space at the left sternal border, Austin Flint murmur, diminished S1, soft S2."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK557428/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- diastolic murmur at the apex (left 5th midclavicular line) -> mitral stenosis -----
     % The two DIASTOLIC murmurs disambiguate by SITE, exactly as at the bedside: aortic
@@ -88,7 +88,7 @@ rulebook cardio_facts {
     relate murmur_indicates(diastolic_apical, mitral_stenosis)
         source "Mitral stenosis is a diastolic murmur, best heard at the left 5th midclavicular line."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK525958/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- EXPAND: continuous "machinery" murmur -> patent ductus arteriosus -----------
     % PDA = patent ductus arteriosus (page-defined abbreviation). One self-contained span
@@ -96,5 +96,5 @@ rulebook cardio_facts {
     relate murmur_indicates(continuous_machinery, patent_ductus_arteriosus)
         source "The classic PDA murmur is a continuous, \"machinery\" murmur below the clavicle, radiating to the back, although it can also manifest as a systolic or holosystolic murmur."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK430758/"
-        trust authoritative
+        @trust(authoritative)
 }

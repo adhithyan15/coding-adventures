@@ -104,5 +104,5 @@ table ear_structure_function {
     % and no function, and it is the primary source of every row.
     source "Hearing depends on a series of complex steps that change sound waves in the air into electrical signals."
     locator "https://www.nidcd.nih.gov/health/how-do-we-hear"
-    trust authoritative
+    @trust(authoritative)
 }

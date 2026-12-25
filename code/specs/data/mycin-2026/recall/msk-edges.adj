@@ -52,41 +52,41 @@ rulebook msk_facts {
     relate special_test_indicates(mcmurray_test, meniscal_tear)
         source "Regarding lateral meniscus tears, the McMurray test was the most sensitive (56.2%), while all other tests were equally specific."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK470549/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- Lachman test -> anterior cruciate ligament (ACL) tear -----------------
     relate special_test_indicates(lachman_test, acl_tear)
         source "The Lachman test is a physical examination maneuver used to assess the integrity of the anterior cruciate ligament in a suspected anterior cruciate ligament (ACL) injury."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK554415/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- Finkelstein test -> De Quervain tenosynovitis -------------------------
     relate special_test_indicates(finkelstein_test, de_quervain_tenosynovitis)
         source "Finkelstein's test is more reliable in diagnosing De Quervain tenosynovitis than the Eichhoff's test, but studies that have tested the reliability of the Finkelstein's test are currently very limited."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK539768/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- Phalen test -> carpal tunnel syndrome ---------------------------------
     relate special_test_indicates(phalen_test, carpal_tunnel_syndrome)
         source "Studies have also shown that Tinel's Sign is less useful in evaluating carpal tunnel syndrome compared to other provocative tests, such as Phalen's or Durkan's tests, which have a greater sensitivity and specificity."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK555934/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- Tinel sign -> carpal tunnel syndrome (distinct test, same diagnosis) ---
     relate special_test_indicates(tinel_sign, carpal_tunnel_syndrome)
         source "Although it is most associated with carpal tunnel syndrome, the Hoffman-Tinel sign is generalized, and an examiner can also elicit it in other known neuropathies such as tarsal tunnel syndrome, cubital tunnel syndrome, or Guyon canal syndrome."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK555934/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- Spurling test -> cervical radiculopathy -------------------------------
     relate special_test_indicates(spurling_test, cervical_radiculopathy)
         source "The Spurling test is a well-recognized provocative test that is routinely used in the evaluation of neck pain and cervical radiculopathy."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK493152/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- Trendelenburg sign -> hip abductor (gluteus medius) weakness ----------
     relate special_test_indicates(trendelenburg_sign, hip_abductor_weakness)
         source "A positive Trendelenburg sign usually indicates weakness in the hip abductor muscles, which consists of the gluteus medius and gluteus minimus."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK555987/"
-        trust authoritative
+        @trust(authoritative)
 }

@@ -101,5 +101,5 @@ table body_system_function {
 
     source "The esophagus, stomach, large and small intestine, aided by the liver, gallbladder and pancreas convert the nutritive components of food into energy and break down the non-nutritive components into waste to be excreted through the large intestine."
     locator "https://medlineplus.gov/ency/imagepages/1090.htm"
-    trust authoritative
+    @trust(authoritative)
 }

@@ -81,17 +81,17 @@ formulabook fractional_excretion_of_potassium_laws {
     formula fek(urine_k, serum_k, urine_creatinine, serum_creatinine) = (urine_k / serum_k) / (urine_creatinine / serum_creatinine) * 100
         source "FEK (%)=[(KU (mEq/L)/K+ (mEq/L))/(CrU (mg/dL)/SCr (mg/dL))]x100"
         locator "https://pmc.ncbi.nlm.nih.gov/articles/PMC4103940/"
-        trust authoritative
+        @trust(authoritative)
 
     % Urine potassium — the same equation solved for the urine potassium. Defended by the SAME equation.
     formula urine_k(fek, serum_k, urine_creatinine, serum_creatinine) = fek * serum_k * (urine_creatinine / serum_creatinine) / 100
         source "FEK (%)=[(KU (mEq/L)/K+ (mEq/L))/(CrU (mg/dL)/SCr (mg/dL))]x100"
         locator "https://pmc.ncbi.nlm.nih.gov/articles/PMC4103940/"
-        trust authoritative
+        @trust(authoritative)
 
     % Serum potassium — the same equation solved for the serum potassium, the third reading of the one ratio.
     formula serum_k(fek, urine_k, urine_creatinine, serum_creatinine) = urine_k / (urine_creatinine / serum_creatinine) / fek * 100
         source "FEK (%)=[(KU (mEq/L)/K+ (mEq/L))/(CrU (mg/dL)/SCr (mg/dL))]x100"
         locator "https://pmc.ncbi.nlm.nih.gov/articles/PMC4103940/"
-        trust authoritative
+        @trust(authoritative)
 }

@@ -99,5 +99,5 @@ table heat_transfer_mode {
 
     source "Conduction - the transfer of thermal energy by coming in direct contact with another object (e.g., holding a cup of hot chocolate, walking bare foot across a cold floor)"
     locator "https://www.nasa.gov/wp-content/uploads/2024/04/thermal-energy-transfer-classroom-connection-final-v508.pdf"
-    trust authoritative
+    @trust(authoritative)
 }

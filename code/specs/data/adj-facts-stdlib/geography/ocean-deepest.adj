@@ -63,5 +63,5 @@ table ocean_is_deepest {
 
     source "The Pacific Ocean is the largest and deepest of the world ocean basins."
     locator "https://oceanservice.noaa.gov/facts/biggestocean.html"
-    trust authoritative
+    @trust(authoritative)
 }

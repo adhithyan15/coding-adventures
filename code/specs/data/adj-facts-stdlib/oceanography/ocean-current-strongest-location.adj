@@ -76,5 +76,5 @@ table ocean_current_strongest_location {
 
     source "Tides create a current in the oceans, which are strongest near the shore, and in bays and estuaries along the coast."
     locator "https://oceanservice.noaa.gov/facts/current.html"
-    trust authoritative
+    @trust(authoritative)
 }

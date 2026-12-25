@@ -81,7 +81,7 @@ formulabook cardiac_index_laws {
     formula cardiac_index(cardiac_output, body_surface_area) = cardiac_output / body_surface_area
         source "Cardiac index = cardiac output/body surface area (BSA) = (heart rate x stroke volume)/BSA"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK539905/"
-        trust authoritative
+        @trust(authoritative)
 
     % Cardiac output — the same definition solved for the cardiac output an index implies for a
     % body surface area (CO = CI × BSA). Defended by the SAME defining equation, read the other
@@ -89,12 +89,12 @@ formulabook cardiac_index_laws {
     formula cardiac_output(cardiac_index, body_surface_area) = cardiac_index * body_surface_area
         source "Cardiac index = cardiac output/body surface area (BSA) = (heart rate x stroke volume)/BSA"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK539905/"
-        trust authoritative
+        @trust(authoritative)
 
     % Body surface area — the same definition solved for the body surface area the other two
     % imply (BSA = CO ÷ CI). Again the SAME defining equation, read the third way.
     formula body_surface_area(cardiac_output, cardiac_index) = cardiac_output / cardiac_index
         source "Cardiac index = cardiac output/body surface area (BSA) = (heart rate x stroke volume)/BSA"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK539905/"
-        trust authoritative
+        @trust(authoritative)
 }

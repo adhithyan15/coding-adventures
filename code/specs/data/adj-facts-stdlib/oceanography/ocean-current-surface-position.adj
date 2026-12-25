@@ -64,5 +64,5 @@ table ocean_current_surface_position {
 
     source "Winds drive currents that are at or near the ocean's surface."
     locator "https://oceanservice.noaa.gov/facts/current.html"
-    trust authoritative
+    @trust(authoritative)
 }

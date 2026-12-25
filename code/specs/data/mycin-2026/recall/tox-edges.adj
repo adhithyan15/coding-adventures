@@ -57,35 +57,35 @@ rulebook tox_facts {
     relate toxidrome_caused_by(cholinergic_toxidrome, organophosphates)
         source "The most common cause of cholinergic toxicity worldwide is exposure to organophosphate and carbamate insecticides."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK539783/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- anticholinergic toxidrome -> tricyclic antidepressants ----------------
     relate toxidrome_caused_by(anticholinergic_toxidrome, tricyclic_antidepressants)
         source "Pure anticholinergic toxicity versus mixed toxicity, as seen with tricyclic antidepressants and phenothiazines, should be considered."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK534798/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- sympathomimetic toxidrome -> cocaine / amphetamines -------------------
     relate toxidrome_caused_by(sympathomimetic_toxidrome, cocaine_amphetamines)
         source "The etiology of acute sympathomimetic toxicity is exposure to a stimulant, with the most commonly encountered being amphetamines, cocaine, arylcyclohexylamines such as phencyclidine, and cathinones."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK430757/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- opioid toxidrome -> opioids -------------------------------------------
     relate toxidrome_caused_by(opioid_toxidrome, opioids)
         source "Opiate overdose also leads to respiratory depression, generalized central nervous system (CNS) impairment, and miosis."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK470415/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- serotonin syndrome -> monoamine oxidase inhibitors --------------------
     relate toxidrome_caused_by(serotonin_syndrome, monoamine_oxidase_inhibitors)
         source "Monoamine oxidase inhibitors are a class of antidepressants that inhibit the metabolism of serotonin and, when implicated in serotonin syndrome, tend to cause the most severe cases."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK482377/"
-        trust authoritative
+        @trust(authoritative)
 
     % --- sedative-hypnotic toxidrome -> benzodiazepines ------------------------
     relate toxidrome_caused_by(sedative_hypnotic_toxidrome, benzodiazepines)
         source "Patients with benzodiazepine toxicity will primarily present with central nervous system depression ranging from mild drowsiness to a coma-like, stuporous state."
         locator "https://www.ncbi.nlm.nih.gov/books/NBK482238/"
-        trust authoritative
+        @trust(authoritative)
 }

@@ -55,5 +55,5 @@ table plural_s_sound {
 
     source "In all other cases we pronounce ‘s’ as /z/"
     locator "https://speakspeak.com/resources/pronunciation/pronunciation-of-s-and-es-endings"
-    trust consensus
+    @trust(secondary)
 }

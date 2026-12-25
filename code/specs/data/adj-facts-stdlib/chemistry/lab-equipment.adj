@@ -111,5 +111,5 @@ table equipment_use {
 
     source "Used to hold varying volumes of liquid"
     locator "https://chem.libretexts.org/Courses/BethuneCookman_University/B-CU:_CHL-141_General_Chemistry_1_Lab/Labs/Laboratory_1:_Basic_Lab_Techniques/Lab_Equipment"
-    trust consensus
+    @trust(secondary)
 }

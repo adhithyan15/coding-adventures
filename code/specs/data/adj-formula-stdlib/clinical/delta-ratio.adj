@@ -75,17 +75,17 @@ formulabook delta_ratio_laws {
     formula delta_ratio(anion_gap, bicarbonate) = (anion_gap - 12) / (24 - bicarbonate)
         source "Δanion gap / ΔHCO3 = (corrected anion gap − 12) / (24 − measured HCO3)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK448090/"
-        trust authoritative
+        @trust(authoritative)
 
     % Anion gap — the same equation solved for the anion gap. Defended by the SAME sentence.
     formula anion_gap(delta_ratio, bicarbonate) = delta_ratio * (24 - bicarbonate) + 12
         source "Δanion gap / ΔHCO3 = (corrected anion gap − 12) / (24 − measured HCO3)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK448090/"
-        trust authoritative
+        @trust(authoritative)
 
     % Bicarbonate — the same equation solved for the bicarbonate. The SAME sentence, read the third way.
     formula bicarbonate(delta_ratio, anion_gap) = 24 - (anion_gap - 12) / delta_ratio
         source "Δanion gap / ΔHCO3 = (corrected anion gap − 12) / (24 − measured HCO3)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK448090/"
-        trust authoritative
+        @trust(authoritative)
 }

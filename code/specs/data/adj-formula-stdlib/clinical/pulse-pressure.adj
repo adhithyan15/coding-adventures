@@ -81,7 +81,7 @@ formulabook pulse_pressure_laws {
     formula pulse_pressure(systolic_pressure, diastolic_pressure) = systolic_pressure - diastolic_pressure
         source "As shown in Figure 20.10, the difference between the systolic pressure and the diastolic pressure is the pulse pressure."
         locator "https://med.libretexts.org/Bookshelves/Anatomy_and_Physiology/Anatomy_and_Physiology_2e_(OpenStax)/04:_Fluids_and_Transport/20:_The_Cardiovascular_System_-_Blood_Vessels_and_Circulation/20.03:_Blood_Flow_Blood_Pressure_and_Resistance"
-        trust authoritative
+        @trust(authoritative)
 
     % Systolic pressure — the same definition solved for the systolic a pulse pressure
     % implies for a diastolic (SBP = PP + DBP). Defended by the SAME definitional
@@ -89,7 +89,7 @@ formulabook pulse_pressure_laws {
     formula systolic_pressure(pulse_pressure, diastolic_pressure) = pulse_pressure + diastolic_pressure
         source "As shown in Figure 20.10, the difference between the systolic pressure and the diastolic pressure is the pulse pressure."
         locator "https://med.libretexts.org/Bookshelves/Anatomy_and_Physiology/Anatomy_and_Physiology_2e_(OpenStax)/04:_Fluids_and_Transport/20:_The_Cardiovascular_System_-_Blood_Vessels_and_Circulation/20.03:_Blood_Flow_Blood_Pressure_and_Resistance"
-        trust authoritative
+        @trust(authoritative)
 
     % Diastolic pressure — the same definition solved for the diastolic a pulse pressure
     % implies for a systolic (DBP = SBP − PP). Again the SAME definitional sentence, read
@@ -97,5 +97,5 @@ formulabook pulse_pressure_laws {
     formula diastolic_pressure(systolic_pressure, pulse_pressure) = systolic_pressure - pulse_pressure
         source "As shown in Figure 20.10, the difference between the systolic pressure and the diastolic pressure is the pulse pressure."
         locator "https://med.libretexts.org/Bookshelves/Anatomy_and_Physiology/Anatomy_and_Physiology_2e_(OpenStax)/04:_Fluids_and_Transport/20:_The_Cardiovascular_System_-_Blood_Vessels_and_Circulation/20.03:_Blood_Flow_Blood_Pressure_and_Resistance"
-        trust authoritative
+        @trust(authoritative)
 }

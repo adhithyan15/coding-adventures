@@ -278,5 +278,5 @@ table element_group_family {
     % all six Wikipedia articles.
     source "In chemistry, a group (also known as a family)[1] is a column of elements in the periodic table of the chemical elements."
     locator "https://en.wikipedia.org/wiki/Group_(periodic_table)"
-    trust consensus
+    @trust(secondary)
 }

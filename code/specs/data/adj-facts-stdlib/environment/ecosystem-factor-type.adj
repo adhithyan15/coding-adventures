@@ -61,5 +61,5 @@ table ecosystem_factor_type {
 
     source "A biotic factor is a living organism that shapes its environment."
     locator "https://education.nationalgeographic.org/resource/resource-library-biotic-factors/"
-    trust consensus
+    @trust(secondary)
 }

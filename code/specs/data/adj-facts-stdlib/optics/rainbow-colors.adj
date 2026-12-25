@@ -37,5 +37,5 @@ table rainbow_color_order {
 
     source "the colors red, orange, yellow, green, blue, indigo, and violet"
     locator "https://imagine.gsfc.nasa.gov/educators/lessons/roygbiv/"
-    trust authoritative
+    @trust(authoritative)
 }

@@ -70,19 +70,19 @@ formulabook wave_speed_laws {
     formula wave_speed(frequency, wavelength) = frequency * wavelength
         source "The relationship of the speed of sound, its frequency, and wavelength is the same as for all waves:"
         locator "https://phys.libretexts.org/Bookshelves/College_Physics/College_Physics_1e_(OpenStax)/17:_Physics_of_Hearing/17.02:_Speed_of_Sound_Frequency_and_Wavelength"
-        trust authoritative
+        @trust(authoritative)
 
     % Frequency — the same relation solved for the frequency a speed implies for a
     % wavelength (f = v/λ). Defended by the SAME sentence, read the other way.
     formula frequency(wave_speed, wavelength) = wave_speed / wavelength
         source "The relationship of the speed of sound, its frequency, and wavelength is the same as for all waves:"
         locator "https://phys.libretexts.org/Bookshelves/College_Physics/College_Physics_1e_(OpenStax)/17:_Physics_of_Hearing/17.02:_Speed_of_Sound_Frequency_and_Wavelength"
-        trust authoritative
+        @trust(authoritative)
 
     % Wavelength — the same relation solved for the wavelength a speed implies for a
     % frequency (λ = v/f). Again the SAME sentence, read the third way.
     formula wavelength(wave_speed, frequency) = wave_speed / frequency
         source "The relationship of the speed of sound, its frequency, and wavelength is the same as for all waves:"
         locator "https://phys.libretexts.org/Bookshelves/College_Physics/College_Physics_1e_(OpenStax)/17:_Physics_of_Hearing/17.02:_Speed_of_Sound_Frequency_and_Wavelength"
-        trust authoritative
+        @trust(authoritative)
 }

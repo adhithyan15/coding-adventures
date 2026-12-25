@@ -45,5 +45,5 @@ table area_to_square_metres {
 
     source "Defined with respect to meter"
     locator "https://www.nist.gov/pml/us-surveyfoot/revised-unit-conversion-factors"
-    trust authoritative
+    @trust(authoritative)
 }

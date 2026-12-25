@@ -167,5 +167,5 @@ table flower_part_function {
     % checked, not assumed — so it warrants none of the seven rows.
     source "Flowers can be made up of different parts, but there are some parts that are basic equipment."
     locator "https://web.extension.illinois.edu/gpe/case4/c4facts1a.html"
-    trust authoritative
+    @trust(authoritative)
 }

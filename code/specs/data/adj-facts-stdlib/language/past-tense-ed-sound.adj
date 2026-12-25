@@ -56,5 +56,5 @@ table past_tense_ed_sound {
 
     source "Final -ed is pronounced /t/ after all voiceless sounds."
     locator "https://7esl.com/pronunciation-of-ed/"
-    trust consensus
+    @trust(secondary)
 }

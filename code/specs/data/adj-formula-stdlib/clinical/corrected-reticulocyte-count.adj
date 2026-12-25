@@ -83,17 +83,17 @@ formulabook corrected_reticulocyte_count_laws {
     formula corrected_reticulocyte_count(reticulocyte_percent, patient_hematocrit, normal_hematocrit) = reticulocyte_percent * patient_hematocrit / normal_hematocrit
         source "Corrected Reticulocyte Count (%) = Reticulocyte Count (%) × (Patient Hematocrit / Normal Hematocrit)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK499994/"
-        trust authoritative
+        @trust(authoritative)
 
     % Reticulocyte % — the same equation solved for the raw reticulocyte percentage. Defended by the SAME equation.
     formula reticulocyte_percent(corrected_reticulocyte_count, patient_hematocrit, normal_hematocrit) = corrected_reticulocyte_count * normal_hematocrit / patient_hematocrit
         source "Corrected Reticulocyte Count (%) = Reticulocyte Count (%) × (Patient Hematocrit / Normal Hematocrit)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK499994/"
-        trust authoritative
+        @trust(authoritative)
 
     % Patient haematocrit — the same equation solved for the patient Hct, the third reading of the one law.
     formula patient_hematocrit(corrected_reticulocyte_count, reticulocyte_percent, normal_hematocrit) = corrected_reticulocyte_count * normal_hematocrit / reticulocyte_percent
         source "Corrected Reticulocyte Count (%) = Reticulocyte Count (%) × (Patient Hematocrit / Normal Hematocrit)"
         locator "https://www.ncbi.nlm.nih.gov/books/NBK499994/"
-        trust authoritative
+        @trust(authoritative)
 }

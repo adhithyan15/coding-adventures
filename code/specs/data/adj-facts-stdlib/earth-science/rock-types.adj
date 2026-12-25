@@ -88,5 +88,5 @@ table rock_formation {
 
     source "Geologists: scientists who study rocks and recognize three major groups of rocks."
     locator "https://www.nps.gov/teachers/classrooms/olympic-geology-pt-2-rock-sorting.htm"
-    trust authoritative
+    @trust(authoritative)
 }
