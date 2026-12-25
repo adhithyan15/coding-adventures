@@ -2,7 +2,10 @@
 
 The proofs program of the brick kit (ING05, slice K3): `gen`, `check`, `conform`,
 `conform --chip` and `index`, plus the worked brick `ripple-adder` (`width=4` real instance,
-`width=2` twin).
+`width=2` twin) and the sequential brick `vga-timing` (B14: one real 640x480 instance and three
+enumerable twins, `6 x 3`, `5 x 5` and `8 x 5`), whose time-dependent pattern (ING05 2.10) is reported by
+`conform` as row 6b with the rung of each part (`tested`, `exhaustive`, `checked`) and the weakest. Part 2's `exhaustive` is
+over its stated domain only: the 11,664-set grid (totals up to 9) plus the registered sets.
 
 ## Commands
 

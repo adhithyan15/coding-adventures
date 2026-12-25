@@ -45,6 +45,9 @@
  *   [ARG...]   Description. Optional, repeatable.
  * ```
  *
+ * Every line is passed through `escapeText` (text-safety.ts) before it is
+ * returned.
+ *
  * === Formatting Rules ===
  *
  * - Required positional arguments: `<NAME>`
@@ -60,6 +63,7 @@
  * @module help-generator
  */
 
+import { escapeText } from "./text-safety.js";
 import type { ArgDef, CliSpec, CommandDef, FlagDef } from "./types.js";
 
 // ---------------------------------------------------------------------------
@@ -70,37 +74,79 @@ import type { ArgDef, CliSpec, CommandDef, FlagDef } from "./types.js";
 // The built-in flags
 // ---------------------------------------------------------------------------
 
-/** The fields the two built-ins share: a plain switch with no constraints. */
-const BUILTIN_SWITCH = {
-  type: "boolean",
-  required: false,
-  default: null,
-  enumValues: [],
-  conflictsWith: [],
-  requires: [],
-  requiredUnless: [],
-  repeatable: false,
-} satisfies Partial<FlagDef>;
+/**
+ * Freeze a built-in flag definition, its lists included.
+ *
+ * The two built-ins are module-level objects that every parse shares, and
+ * they are exported. `Object.freeze` alone is shallow, so each list is frozen
+ * first. A caller that tries to change one gets a TypeError (modules are
+ * strict mode) instead of silently changing --help for every other parser in
+ * the process.
+ *
+ *     BUILTIN_HELP.short = "x";           // TypeError
+ *     BUILTIN_HELP.requires.push("y");    // TypeError
+ */
+function frozenSwitch(
+  fields: Pick<FlagDef, "id" | "short" | "long" | "description">,
+): Readonly<FlagDef> {
+  return Object.freeze<FlagDef>({
+    type: "boolean",
+    required: false,
+    default: null,
+    enumValues: Object.freeze<string[]>([]) as string[],
+    conflictsWith: Object.freeze<string[]>([]) as string[],
+    requires: Object.freeze<string[]>([]) as string[],
+    requiredUnless: Object.freeze<string[]>([]) as string[],
+    repeatable: false,
+    ...fields,
+  });
+}
 
 /**
  * --help / -h and --version. Each is **one object**, shared by help text and by
  * the parser: the parser recognises a flag it has already seen by identity, so
  * a fresh copy per scope would look like a different flag.
  */
-export const BUILTIN_HELP: FlagDef = {
-  ...BUILTIN_SWITCH,
+export const BUILTIN_HELP: Readonly<FlagDef> = frozenSwitch({
   id: "__builtin_help",
   short: "h",
   long: "help",
   description: "Show this help message and exit.",
-};
+});
 
-export const BUILTIN_VERSION: FlagDef = {
-  ...BUILTIN_SWITCH,
+export const BUILTIN_VERSION: Readonly<FlagDef> = frozenSwitch({
   id: "__builtin_version",
+  short: undefined,
   long: "version",
   description: "Show version and exit.",
-};
+});
+
+/** The longest default help shows: a string, and anything else. */
+const MAX_DEFAULT_STRING = 1024;
+const MAX_DEFAULT_OTHER = 200;
+
+/**
+ * A flag's default as help prints it. A string is shown as it is; anything
+ * else as JSON, so a list reads `["a","b"]`. It never throws and never runs
+ * on without end, even for a spec built by hand, where the default could be
+ * anything: `String({toString: 1})` would be a TypeError.
+ */
+function shownDefault(value: unknown): string {
+  let text: string | undefined;
+  let max = MAX_DEFAULT_OTHER;
+  if (typeof value === "string") {
+    text = value;
+    max = MAX_DEFAULT_STRING;
+  } else {
+    try {
+      text = JSON.stringify(value); // undefined for a function or a symbol
+    } catch {
+      text = undefined; // a cycle or a BigInt
+    }
+  }
+  if (text === undefined) return "(cannot be shown)";
+  return text.length > max ? `${text.slice(0, max)}...` : text;
+}
 
 /**
  * Generates formatted help text for a program or subcommand.
@@ -213,7 +259,11 @@ export class HelpGenerator {
       lines.pop();
     }
 
-    return lines.join("\n");
+    // A loaded spec has no unsafe character except TAB, LF and CR in a
+    // default, which appear here as \t \n \r. A spec built by hand and the
+    // caller's command path were never checked, so every line is escaped: the
+    // only control character in help is the newline between lines (CWE-150).
+    return lines.map(escapeText).join("\n");
   }
 
   // ---------------------------------------------------------------------------
@@ -367,7 +417,7 @@ export class HelpGenerator {
   private _flagDescription(flag: FlagDef): string {
     let desc = flag.description;
     if (flag.default !== null && flag.default !== undefined && !flag.required) {
-      desc += ` [default: ${String(flag.default)}]`;
+      desc += ` [default: ${shownDefault(flag.default)}]`;
     }
     return desc;
   }

@@ -1,0 +1,1 @@
+- close callbacks that receive the final connection state exactly once
