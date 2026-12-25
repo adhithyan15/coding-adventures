@@ -45,7 +45,7 @@
 //! **negative** number, `-GcError::code()`, if the collector could not get the
 //! working memory it needed (`-1` worklist, `-2` remembered set, `-3` root
 //! list, `-4` promotion list, `-5` forwarding table, `-6` movable set, `-7`
-//! copy arena, `-8` arena list). Nothing was freed or moved, and a later call
+//! copy arena, `-8` arena list). Nothing observable changed, and a later call
 //! behaves normally. `__gc_collect_incremental_start` returns `0` or such a
 //! code; a failed `__gc_collect_incremental_finish` also abandons the cycle.
 //!
@@ -138,7 +138,7 @@ fn with_native_heap<R>(f: impl FnOnce(&mut NativeHeap) -> R) -> R {
 
 /// The C form of a collection's outcome: the number of objects freed (`>= 0`),
 /// or the negated [`GcError::code`] if the collector could not get working
-/// memory, in which case **nothing was freed or moved** and calling again later
+/// memory, in which case **nothing observable changed** and calling again later
 /// is safe.
 pub(crate) fn freed_or_error(result: Result<usize, GcError>) -> i64 {
     match result {

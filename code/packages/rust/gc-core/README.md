@@ -103,8 +103,7 @@ strictly additive over conservative fallback. **All rungs are implemented:**
 The collector needs working memory of its own (worklists, root lists, copy
 arenas). All of it is reserved with `try_reserve`, and a refusal is a typed
 `GcError`, never a process abort. Each phase reserves before it mutates, so an
-`Err` means nothing was freed, moved or rewritten and the next call behaves
-normally.
+`Err` means nothing observable changed and the next call behaves normally.
 
 ```rust
 use gc_core::{FlatHeap, GcError};
