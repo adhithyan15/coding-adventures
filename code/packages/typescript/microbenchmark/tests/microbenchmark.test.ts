@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "@coding-adventures/test-bootstrap";
-import { analyze, collect, defaults, parseLosslessJson, replayJson, replayReport, stringifyLosslessJson, validateConfig, type Config } from "../src/index.js";
+import { analyze, collect, defaults, monotonicClock, parseLosslessJson, replayJson, replayReport, stringifyLosslessJson, validateConfig, type Config } from "../src/index.js";
 import { expectedSum, indexedBatch, iteratorBatch, makeArray, parseArgs, WORKLOAD_ID } from "../src/array-driver.js";
 
 const packagedFixture = readFileSync(new URL("../testdata/microbenchmark-pairs-v1.json", import.meta.url), "utf8");
@@ -270,38 +270,25 @@ describe("paired microbenchmarks", () => {
   });
 });
 
-// The command as written in src/ (not the compiled copy), so that its own lines
-// are exercised: the argument handling, the revision labels and the report.
+// One run of the command from source, for the lines that wire it to the
+// process; everything it decides is tested in-process in cwe.test.ts.
 describe("the command, run from source", () => {
-  const sourceCli = fileURLToPath(new URL("../src/array-driver.ts", import.meta.url));
-  const hook = new URL("./resolve-ts.mjs", import.meta.url).href;
-  const run = (args: string[], environment: Record<string, string> = {}) =>
-    spawnSync(
-      process.execPath,
-      ["--experimental-transform-types", "--import", hook, sourceCli, "--pairs", "1", "--target-ns", "1", "--max-batch", "1", ...args],
-      { encoding: "utf8", env: { ...process.env, GIT_REVISION: "", GITHUB_SHA: "", ...environment } },
-    );
-
-  it("prints a replayable report with the revision it was given or found", () => {
-    for (const [args, environment, expected] of [
-      [["--revision", "given"], {}, "given"],
-      [[], { GIT_REVISION: "primary" }, "primary"],
-      [[], { GITHUB_SHA: "fallback" }, "fallback"],
-      [[], {}, "unknown"],
-    ] as const) {
-      const child = run([...args], { ...environment });
-      expect(child.status).toBe(0);
-      expect((parseLosslessJson(child.stdout) as Record<string, unknown>).revision).toBe(expected);
-    }
-  });
-
-  it("fails with a message and no report on a bad argument", () => {
-    for (const args of [["--mystery", "1"], ["--revision", "--pairs"], ["--revision"]]) {
-      const child = run(args);
-      expect(child.status).toBe(1);
-      expect(child.stdout).toBe("");
-      expect(child.stderr).toContain("invalid argument");
-    }
+  it("prints a replayable report, or one line of complaint", () => {
+    const sourceCli = fileURLToPath(new URL("../src/array-driver.ts", import.meta.url));
+    const hook = new URL("./resolve-ts.mjs", import.meta.url).href;
+    const run = (args: string[]) =>
+      spawnSync(
+        process.execPath,
+        ["--experimental-transform-types", "--import", hook, sourceCli, "--pairs", "1", "--target-ns", "1", "--max-batch", "1", ...args],
+        { encoding: "utf8" },
+      );
+    const good = run(["--revision", "given"]);
+    expect(good.status).toBe(0);
+    expect(replayJson(good.stdout).pairs).toHaveLength(1);
+    const bad = run(["--mystery"]);
+    expect(bad.status).toBe(1);
+    expect(bad.stdout).toBe("");
+    expect(bad.stderr).toContain("invalid argument");
   });
 });
 
@@ -313,12 +300,12 @@ describe("refusals at the edges", () => {
   const one: Config = { ...defaults(), pairs: 1, target_ns: 1n };
   const report = () => collect((n) => n, (n) => n, 1n, one, counting());
 
-  it("times with the monotonic clock unless told otherwise", () => {
+  it("times with the monotonic clock when given it", () => {
     const work = (n: bigint) => {
       for (let i = 0; i < 20_000; i += 1) Math.sqrt(i);
       return n;
     };
-    expect(collect(work, work, 1n, { ...one, max_batch: 1024n }).pairs).toHaveLength(1);
+    expect(collect(work, work, 1n, { ...one, max_batch: 1024n }, monotonicClock).pairs).toHaveLength(1);
   });
 
   it("gives each verdict", () => {
@@ -338,7 +325,7 @@ describe("refusals at the edges", () => {
     expect(() => validateConfig({ ...one, seed: 1n << 63n })).toThrow(RangeError);
     expect(() => analyze([])).toThrow("must not be empty");
     expect(() => analyze([null as never])).toThrow("invalid order");
-    expect(() => collect(1 as never, (n) => n, 1n, one)).toThrow("required functions");
+    expect(() => collect(1 as never, (n) => n, 1n, one, counting())).toThrow("required functions");
     const big = (n: bigint) => n * (1n << 62n);
     expect(() => collect(big, big, 1n << 62n, { ...one, target_ns: 1n << 62n }, counting())).toThrow(
       "batch checksum arithmetic",

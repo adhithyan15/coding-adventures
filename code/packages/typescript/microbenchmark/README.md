@@ -27,3 +27,10 @@ conformance tools can replay the same cases. The published manifest declares
 the semver dependency on `@coding-adventures/rank-statistics`; the repository
 lockfile resolves that version to the sibling source package for local builds.
 A registry release must publish rank-statistics first.
+
+## Injected host
+
+`collect(baseline, candidate, checksum, config, clock)` takes its clock from the
+caller (`monotonicClock` in an application). The command is
+`main(invocation, host)`: environment, output, runtime metadata and clock come
+from the `DriverHost` it is given.

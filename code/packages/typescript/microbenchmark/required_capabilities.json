@@ -7,7 +7,7 @@
       "category": "time",
       "action": "read",
       "target": "*",
-      "justification": "The public collector defaults to monotonicClock, which calls process.hrtime.bigint."
+      "justification": "The collector takes its clock as a parameter; the CLI entry point passes monotonicClock, which calls process.hrtime.bigint."
     },
     {
       "category": "env",
@@ -28,5 +28,5 @@
       "justification": "The CLI emits its JSON report through console.log and failures through console.error; the taxonomy unifies both streams under stdout.write."
     }
   ],
-  "justification": "Unsigned proposal for the existing TypeScript library-plus-driver package. process.argv is command-line input, not an environment read. process.version/platform/arch are runtime metadata, not an enumerated capability operation; no package-source filesystem access was found."
+  "justification": "Unsigned proposal for the existing TypeScript library-plus-driver package. process.argv is command-line input, not an environment read. process.version/platform/arch are runtime metadata, not an enumerated capability operation; no package-source filesystem access was found. The CLI receives environment, output, runtime metadata and clock through the DriverHost interface, wired by a hand-written bridge at its entry point (generation gap)."
 }

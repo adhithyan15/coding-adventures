@@ -191,8 +191,8 @@ export function collect(
   baseline: Batch,
   candidate: Batch,
   expectedChecksum: Int64,
-  config: Config = defaults(),
-  clock: Clock = monotonicClock,
+  config: Config,
+  clock: Clock,
 ): Report {
   validateConfig(config);
   if (typeof baseline !== "function" || typeof candidate !== "function" || typeof clock !== "function") throw new TypeError("baseline, candidate and clock are required functions");
@@ -256,6 +256,7 @@ export function collect(
   return { config: normalizedConfig, batch_size: batchSize, pairs: observations, analysis: analyze(observations, normalizedConfig.confidence_percent, normalizedConfig.minimum_factor) };
 }
 
+/** The host clock, for an application to pass to {@link collect}. */
 export function monotonicClock(): bigint {
   return process.hrtime.bigint();
 }

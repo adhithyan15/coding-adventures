@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /** The shared indexed traversal workload: indexed baseline vs native iterator. */
-import { collect, defaults, replayReport, stringifyLosslessJson, type Config } from "./index.js";
+import { collect, defaults, monotonicClock, replayReport, stringifyLosslessJson, type Clock, type Config } from "./index.js";
 
 declare const process: {
   argv: string[];
@@ -70,19 +70,39 @@ export function parseArgs(args: readonly string[]): Config {
   return config;
 }
 
-function revisionFrom(args: readonly string[]): string {
+/**
+ * Everything the command takes from its host. The entry point at the bottom of
+ * this file is the only place that builds one from the real process; a test
+ * passes a fake, well-behaved or faulty.
+ */
+export interface DriverHost {
+  readonly clock: Clock;
+  environment(name: "GIT_REVISION" | "GITHUB_SHA"): string | undefined;
+  readonly runtime: string;
+  readonly os: string;
+  readonly arch: string;
+  out(line: string): void;
+  err(line: string): void;
+}
+
+function revisionFrom(args: readonly string[], host: DriverHost): string {
   const index = args.indexOf("--revision");
   if (index >= 0) {
     if (index + 1 >= args.length || args[index + 1].startsWith("--")) throw new Error("invalid argument: --revision");
     return args[index + 1];
   }
-  const primary = process.env.GIT_REVISION;
+  const primary = host.environment("GIT_REVISION");
   if (primary !== undefined && primary.length > 0) return primary;
-  const fallback = process.env.GITHUB_SHA;
+  const fallback = host.environment("GITHUB_SHA");
   return fallback !== undefined && fallback.length > 0 ? fallback : "unknown";
 }
 
-export function runArrayBenchmark(config: Config, invocation: readonly string[], revision = "unknown") {
+export function runArrayBenchmark(
+  config: Config,
+  invocation: readonly string[],
+  host: Pick<DriverHost, "clock" | "runtime" | "os" | "arch">,
+  revision = "unknown",
+) {
   const values = makeArray();
   const perOperation = expectedSum(values);
   const report = collect(
@@ -90,25 +110,45 @@ export function runArrayBenchmark(config: Config, invocation: readonly string[],
     (n) => iteratorBatch(values, n),
     perOperation,
     config,
+    host.clock,
   );
   const result = {
     workload: WORKLOAD_ID,
     invocation: [...invocation],
     revision,
-    runtime: process.version,
-    os: process.platform,
-    arch: process.arch,
+    runtime: host.runtime,
+    os: host.os,
+    arch: host.arch,
     ...report,
   };
   replayReport(result);
   return result;
 }
 
-if (process.argv[1]?.endsWith("array-driver.js") || process.argv[1]?.endsWith("array-driver.ts")) {
+/**
+ * The command. `invocation` is the script path followed by its arguments; the
+ * result is the exit status. A failure prints one line and no report.
+ */
+export function main(invocation: readonly string[], host: DriverHost): number {
   try {
-    console.log(stringifyLosslessJson(runArrayBenchmark(parseArgs(process.argv.slice(2)), process.argv.slice(1), revisionFrom(process.argv.slice(2)))));
+    const args = invocation.slice(1);
+    const report = runArrayBenchmark(parseArgs(args), invocation, host, revisionFrom(args, host));
+    host.out(stringifyLosslessJson(report));
+    return 0;
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exitCode = 1;
+    host.err(error instanceof Error ? error.message : String(error));
+    return 1;
   }
+}
+
+if (process.argv[1]?.endsWith("array-driver.js") || process.argv[1]?.endsWith("array-driver.ts")) {
+  process.exitCode = main(process.argv.slice(1), {
+    clock: monotonicClock,
+    environment: (name) => process.env[name],
+    runtime: process.version,
+    os: process.platform,
+    arch: process.arch,
+    out: (line) => console.log(line),
+    err: (line) => console.error(line),
+  });
 }
