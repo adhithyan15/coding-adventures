@@ -93,7 +93,7 @@ discoveryRegistrySpec = describe "discovery/language-registry" $ do
 
     it "discovers package and program identities for all checked registry languages" $ do
         Registry _ languages <- loadFixture "language-source-input-registry.json"
-        length languages `shouldBe` 23
+        length languages `shouldBe` 24
         let files = concat [[build ("code/packages/" ++ language ++ "/demo")
                             ,build ("code/programs/" ++ language ++ "/demo")]
                            | language <- languages]

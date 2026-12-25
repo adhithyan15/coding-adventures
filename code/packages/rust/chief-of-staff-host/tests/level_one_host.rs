@@ -103,7 +103,7 @@ fn seatbelt_shim_lines() -> String {
     #[cfg(not(target_os = "macos"))]
     String::new()
 }
-const SKILL: &str = "---\nagent: weather-reporter\ndescription: Reports a forecast for a requested city.\nprivilege_tier: 0\nreads: [weather-requests]\nwrites: [weather-reports]\nmessage_schema_versions: [weather-requests=1, weather-reports=1]\n---\n# Weather Reporter\n\nReport a brief forecast for the requested city.\n\n## Capabilities needed\n- none\n\n## Tools needed\n- none\n\n## Tool capabilities needed\n- none\n";
+const SKILL: &str = "---\nagent: weather-reporter\ndescription: Reports a forecast for a requested city.\nprivilege_tier: 0\nreads: [weather-requests]\nwrites: [weather-reports]\nmessage_schema_versions: [weather-requests=1, weather-reports=1]\n---\n# Weather Reporter\n\nReport a brief forecast for the requested city.\n\n## Capabilities needed\n- none\n\n## Tools needed\n- smart_home.list_devices\n\n## Tool capabilities needed\n- smart_home:read\n";
 
 fn uuid_v7(last: u8) -> [u8; 16] {
     let mut bytes = [0; 16];
@@ -920,7 +920,7 @@ state_dir = "~/state"
 credential_path = "~/run/operator.credential"
 
 [keyring]
-trusted_keys = [{{ id = "dev", path = "~/keys/dev.pub", type = "developer" }}]
+trusted_keys = [{{ id = "{TEST_KEY_ID}", path = "~/keys/dev.pub", type = "developer" }}]
 
 [hosts.defaults]
 restart_policy = "on-failure"

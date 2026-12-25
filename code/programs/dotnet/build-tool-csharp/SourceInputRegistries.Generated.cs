@@ -16,6 +16,17 @@ internal static class SourceInputRegistryProjection
   },
   "languages": [
     {
+      "language": "adj",
+      "recursive_suffixes": [".adj"],
+      "recursive_exact_basenames": ["adj-lock.json", "adj-package.json"],
+      "root_exact_basenames": [],
+      "root_variable_suffixes": [],
+      "root_exact_relative_paths": [],
+      "package_exact_inputs": [],
+      "case_alias_groups": [],
+      "scoped_inputs": []
+    },
+    {
       "language": "c",
       "recursive_suffixes": [".S", ".c", ".h", ".s"],
       "recursive_exact_basenames": ["CMakeLists.txt", "meson.build"],
@@ -1042,7 +1053,7 @@ internal static class SourceInputRegistryProjection
     internal const string RepositoryBoundaryJson = """
 {
   "schema_version": 1,
-  "language_source_input_registry_sha256": "dd4c5c02625d1ee106222b28fd1c3f44468804e927d153902f6d77e04453928b",
+  "language_source_input_registry_sha256": "18d5d0d34389471f8830e93c6e9008b425e28eef6da3aaf885135c66c264ac25",
   "boundaries": [
     {
       "id": "dart-hash-map-v1-corpus-input",
@@ -2112,6 +2123,57 @@ internal static class SourceInputRegistryProjection
         }
       ],
       "reason": "These two TypeScript programs extend the exact package-workspace compiler configuration outside their program roots.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
+      "id": "typescript-snapshot-registry-fixture-inputs",
+      "input_origin": "typescript",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/typescript/capability-ts-generator"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/packages/typescript/capability-registry/package-lock.json",
+          "role": "cross_package_exact"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/package.json",
+          "role": "cross_package_exact"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/required_capabilities.json",
+          "role": "cross_package_exact"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/src/bytes.ts",
+          "role": "cross_package_exact"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/src/errors.ts",
+          "role": "cross_package_exact"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/src/host.ts",
+          "role": "cross_package_exact"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/src/index.ts",
+          "role": "cross_package_exact"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/src/internal.ts",
+          "role": "cross_package_exact"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/tsconfig.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The TypeScript generator fixed compiler fixture consumes these nine exact registry source/config/metadata files; this build boundary grants no runtime authority.",
       "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
     },
     {

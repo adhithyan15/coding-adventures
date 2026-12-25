@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "source-collection/repository-typescript-snapshot-catalog-inputs",
   "domain": "source_collection",
-  "summary": "The partial snapshot type generator collects exactly its two shared catalog/schema inputs; lookalikes and unrelated workspace data stay outside the boundary.",
+  "summary": "The snapshot generator collects its exact catalog/schema and nine registry fixture inputs; neighboring source/test/output files remain outside the boundary.",
   "platforms": [
     "darwin",
     "linux",
@@ -20,7 +20,7 @@
       "mode": "repository_boundary",
       "language": "typescript",
       "package_root": "code/packages/typescript/capability-ts-generator",
-      "boundary_sha256": "d16b1e8e4230a02419f7b1fb1ea14237d54153421730c5dc2b7ff84087674930",
+      "boundary_sha256": "3e4e53c8b7010b203799ad85ef1200ed6a0400d91ee9585a40bcb00cf2a9a6b9",
       "candidates": [
         {
           "path": "code/packages/typescript/.env",
@@ -57,6 +57,90 @@
           "kind": "file",
           "tracked": true,
           "content_hex": "696e6572742d756e726567697374657265640a"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/src/bytes.ts",
+          "kind": "file",
+          "tracked": true,
+          "content_hex": "72656769737472792d736f757263652d646174610a"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/src/errors.ts",
+          "kind": "file",
+          "tracked": true,
+          "content_hex": "72656769737472792d736f757263652d646174610a"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/src/host.ts",
+          "kind": "file",
+          "tracked": true,
+          "content_hex": "72656769737472792d736f757263652d646174610a"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/src/index.ts",
+          "kind": "file",
+          "tracked": true,
+          "content_hex": "72656769737472792d736f757263652d646174610a"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/src/internal.ts",
+          "kind": "file",
+          "tracked": true,
+          "content_hex": "72656769737472792d736f757263652d646174610a"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/package.json",
+          "kind": "file",
+          "tracked": true,
+          "content_hex": "72656769737472792d736f757263652d646174610a"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/package-lock.json",
+          "kind": "file",
+          "tracked": true,
+          "content_hex": "72656769737472792d736f757263652d646174610a"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/tsconfig.json",
+          "kind": "file",
+          "tracked": true,
+          "content_hex": "72656769737472792d736f757263652d646174610a"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/required_capabilities.json",
+          "kind": "file",
+          "tracked": true,
+          "content_hex": "72656769737472792d736f757263652d646174610a"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/src/internal.ts.bak",
+          "kind": "file",
+          "tracked": true,
+          "content_hex": "756e726567697374657265640a"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/tests/registry.test.ts",
+          "kind": "file",
+          "tracked": true,
+          "content_hex": "756e726567697374657265640a"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/dist/internal.js",
+          "kind": "file",
+          "tracked": true,
+          "content_hex": "756e726567697374657265640a"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/README.md",
+          "kind": "file",
+          "tracked": true,
+          "content_hex": "756e726567697374657265640a"
+        },
+        {
+          "path": "code/nested/code/packages/typescript/capability-registry/src/internal.ts",
+          "kind": "file",
+          "tracked": true,
+          "content_hex": "756e726567697374657265640a"
         }
       ]
     }
@@ -68,6 +152,42 @@
     "outcome": "ok",
     "result": {
       "files": [
+        {
+          "path": "code/packages/typescript/capability-registry/package-lock.json",
+          "digest": "582c7b1c0d71c7b890e2eab18528ac49cbe260ab47b7fdde7130a4221fe13633"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/package.json",
+          "digest": "582c7b1c0d71c7b890e2eab18528ac49cbe260ab47b7fdde7130a4221fe13633"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/required_capabilities.json",
+          "digest": "582c7b1c0d71c7b890e2eab18528ac49cbe260ab47b7fdde7130a4221fe13633"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/src/bytes.ts",
+          "digest": "582c7b1c0d71c7b890e2eab18528ac49cbe260ab47b7fdde7130a4221fe13633"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/src/errors.ts",
+          "digest": "582c7b1c0d71c7b890e2eab18528ac49cbe260ab47b7fdde7130a4221fe13633"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/src/host.ts",
+          "digest": "582c7b1c0d71c7b890e2eab18528ac49cbe260ab47b7fdde7130a4221fe13633"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/src/index.ts",
+          "digest": "582c7b1c0d71c7b890e2eab18528ac49cbe260ab47b7fdde7130a4221fe13633"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/src/internal.ts",
+          "digest": "582c7b1c0d71c7b890e2eab18528ac49cbe260ab47b7fdde7130a4221fe13633"
+        },
+        {
+          "path": "code/packages/typescript/capability-registry/tsconfig.json",
+          "digest": "582c7b1c0d71c7b890e2eab18528ac49cbe260ab47b7fdde7130a4221fe13633"
+        },
         {
           "path": "code/specs/schemas/capability_operations.schema.json",
           "digest": "15863bc82602d5376a195318f5b08d1c5f015c6b03b4f35ce1181059b69ac6d1"

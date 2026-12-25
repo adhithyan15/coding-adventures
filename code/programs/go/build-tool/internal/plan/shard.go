@@ -264,7 +264,7 @@ func usesTarpaulin(pkg PackageEntry) bool {
 
 func toolchainForLanguage(language string) string {
 	switch language {
-	case "wasm":
+	case "wasm", "adj":
 		return "rust"
 	case "csharp", "fsharp", "dotnet":
 		return "dotnet"

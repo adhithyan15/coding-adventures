@@ -1841,6 +1841,37 @@ fn a_silent_host_does_not_hold_the_supervisors_lock() {
     ));
 }
 
+/// A stop the operator asked for is not a failed launch, even when it lands
+/// before the handshake, where the host is killed at once.
+#[test]
+fn a_stop_before_the_handshake_is_not_a_launch_failure() {
+    let package = TestPackage::new("stop-early", Some("SILENT_BOOTSTRAP"));
+    let registration = package.registration("stop-early-host");
+    let mut supervisor = new_supervisor(
+        Arc::new(keyring()),
+        Arc::new(generate_identity_keypair()),
+        Duration::from_secs(60),
+        Duration::from_secs(1),
+    );
+    supervisor.start(&registration).unwrap();
+    let SupervisorObservation::Instance(instance) = supervisor.inspect(&registration).unwrap()
+    else {
+        panic!("the host is gone");
+    };
+    let pid = instance.process_id().unwrap();
+
+    supervisor.stop(registration.host_name()).unwrap();
+    assert!(!supervisor.launch_failed(registration.host_name()));
+    assert!(matches!(
+        supervisor.inspect(&registration).unwrap(),
+        SupervisorObservation::Instance(instance)
+            if matches!(instance.phase(), SupervisorPhase::Exited { .. })
+    ));
+    assert!(!supervisor.launch_failed(registration.host_name()));
+    assert_reaped(pid);
+    assert_no_pumps_soon(&supervisor);
+}
+
 #[test]
 fn stop_returns_at_once_and_a_later_inspect_kills_a_host_that_ignores_it() {
     let graceful = Duration::from_secs(2);
