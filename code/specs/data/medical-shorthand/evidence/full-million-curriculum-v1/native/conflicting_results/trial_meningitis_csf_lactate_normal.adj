@@ -1,0 +1,3 @@
+import "cas/objects/b587cfc1579500f5c4393b0d86d1588e3c7adc963d4d97287827c0e6ee5319a0"
+observe csf_lactate(normal)
+    quote "Counterfactual only: csf_lactate(normal)" at 0 snapshot "a4c43d1bbf8b9808219b54a1592e58ca805bc4825ecf8b8bca42fcf61f0bce16" source "Hypothetical branch, not patient evidence" trust inferred

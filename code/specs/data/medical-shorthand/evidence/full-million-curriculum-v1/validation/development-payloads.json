@@ -1,0 +1,34 @@
+{
+  "predictions": {
+    "development/new-raw-predictions.json.gz": {
+      "bytes": 187923,
+      "sha256": "0b22f33bc2840d80c57a1ac8ed1816e900d8140f94064969ca7663b131c6a0a6",
+      "decoded_bytes": 3030563,
+      "decoded_sha256": "d47e7d266c4d690a4a3e5b01ab3f86510939e56dee2daacf7f52d4840f0adce6"
+    },
+    "development/new-grounded-predictions.json.gz": {
+      "bytes": 388230,
+      "sha256": "2886fd70f74c0e0218c838cfbffb45046234b3dfa43ecdf3f0fe3d96ca19988c",
+      "decoded_bytes": 5757449,
+      "decoded_sha256": "a8c9853f2d8104569d14a9fbdd456b9b5634cab54a29326ddec6083d7990e8d6"
+    },
+    "development/parent-raw-predictions.json.gz": {
+      "bytes": 173895,
+      "sha256": "6a663cdba7616efc64a51736a3a015a237fccd3b7117e1562eadb147432b145b",
+      "decoded_bytes": 3165993,
+      "decoded_sha256": "84d4473cf827989fd8032dcdcffd5ce342e2029fe682ad39d27ee2f98081be7f"
+    },
+    "development/parent-grounded-predictions.json.gz": {
+      "bytes": 389987,
+      "sha256": "0e1ef1b6d4ae8aabba12f51ae237565e24806fb81610be15b3caa1d03f2df827",
+      "decoded_bytes": 5298564,
+      "decoded_sha256": "0d7c98f6875a741dde9d1d784e83d76d9f39fa6996e66af22ad8ec078f8b1735"
+    }
+  },
+  "diagnostic_archive": {
+    "path": "/workspace/medical-extractor-design/full-million-development-audit-v1.zip",
+    "bytes": 609515,
+    "sha256": "d9053dd51d79a5d1ae4447eefe5995f39386ab6203add9be1a26516f1f52d480"
+  },
+  "clinical_validation": false
+}

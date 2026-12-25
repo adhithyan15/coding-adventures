@@ -1,0 +1,61 @@
+{
+  "plan": {
+    "format": "complete_then_balanced_rehearsal_v1",
+    "original_count": 1000000,
+    "target_count": 100000,
+    "tail_count": 100000,
+    "batch_size": 32,
+    "seed": 7259,
+    "coverage_step": 34375,
+    "steps": 37500,
+    "order_sha256": "058ba0c3ca95c278e69df29cf23a670fa56bce73ef7ab3dda51cbb89216c111b"
+  },
+  "final_exposure": {
+    "draws": 1200000,
+    "original_draws": 1050000,
+    "target_draws": 150000,
+    "original_unique": 1000000,
+    "target_unique": 100000,
+    "complete_original_passes": 1,
+    "complete_target_passes": 1,
+    "eligible": true
+  },
+  "parent_weights_sha256": "0f791549be2444ef6b1477684de0c73caddd5e87592463bf9f279f09de562e03",
+  "base_manifest_sha256": "7a0d52f44b8df250cd7e415cbd3a7802ca885234481f2427728bbbf0e9681daa",
+  "target_manifest_sha256": "c0351f78682e4f824dab29f6f0a108de58b6e21aea8e4e9e17f24a6725ebf69c",
+  "base_cache": {
+    "report_sha256": "b63e65865073031a9d7c1a07bc80bf4eb6f2ce4f4510919553d56c390623bf78",
+    "files": {
+      "bio": "e57014f9d09d928dc0e5d107d2b8c1e927a773fa4f8d75c86e2031557afab236",
+      "certainty": "bdcea3cf7d986ee369cf380e09bbf898129d74f53ebecc3819879dd3bd91a2a4",
+      "kind": "32b78aa15c9fdf8755afea6342d38c1b7db67bf353cd6b34295b28463f346066",
+      "polarity": "d4436b8a3b8f2cf059b20c6cc6b2e485fac711d4221575f10fadaf6e140256b9",
+      "predicate": "f6c1042c7cea70830d88ac5e26b45369d27c8feffb712c0ece6f37f620f0f82b",
+      "subject": "34623a9c83c568b064001a596d01cd38bafa9883bf79935c154cbfc08e543a52",
+      "time": "37e599fbdb45f9242db8753239c9c56253c9f366d50c2276e226847f2da33b87",
+      "value": "186d8f1ca10cf2c6834852c98f313a7c91964ae2e177a2a8de5df957ddc90ef1",
+      "x": "ef17a492a7c7ae1650f6412261a2ac5b84cd85aeb4f0a890c85d2380a5674f3f"
+    }
+  },
+  "runtime": {
+    "python": "3.12.14",
+    "system": "Linux",
+    "machine": "x86_64",
+    "packages": {
+      "numpy": "2.2.6",
+      "jax": "0.4.38",
+      "jaxlib": "0.4.38",
+      "optax": "0.2.4",
+      "chex": "0.1.90"
+    },
+    "numeric_environment": {
+      "JAX_PLATFORMS": "cpu",
+      "XLA_FLAGS": "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=4",
+      "JAX_ENABLE_X64": null,
+      "JAX_DEFAULT_MATMUL_PRECISION": null,
+      "OMP_NUM_THREADS": "4",
+      "OPENBLAS_NUM_THREADS": "1"
+    }
+  },
+  "clinical_validation": false
+}

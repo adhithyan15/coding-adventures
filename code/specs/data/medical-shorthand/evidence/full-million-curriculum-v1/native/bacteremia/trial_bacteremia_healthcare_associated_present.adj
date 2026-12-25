@@ -1,0 +1,7 @@
+import "cas/objects/261b072e7e964881e90021c4a8777d4ad524698cc04076fa248e774c2752eb3d"
+observe infection_source(urinary)
+    quote "urinary source" at 7 snapshot "d41d8528d821f23001b63d82620f2878b1f3f052a4ac0557caccd04b1455bf38" source "Interpreted local source, unconfirmed" trust inferred
+observe neutropenia(absent)
+    quote "no neutropenia" at 23 snapshot "d41d8528d821f23001b63d82620f2878b1f3f052a4ac0557caccd04b1455bf38" source "Interpreted local source, unconfirmed" trust inferred
+observe healthcare_associated(present)
+    quote "Counterfactual only: healthcare_associated(present)" at 0 snapshot "1165ef6f56adde8523e721945e5b56b62f15234a93c85aec55f29bba2dfd5d68" source "Hypothetical branch, not patient evidence" trust inferred

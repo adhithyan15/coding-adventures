@@ -1,0 +1,16 @@
+Python dependency pins are stale or incomplete:
+
+  - code/specs/data/third-party-dependencies/python-constraints.txt: no pin for 'chex' (required by .github/workflows/mycin-session.yml).
+  - code/specs/data/third-party-dependencies/python-constraints.txt: no pin for 'jax' (required by .github/workflows/mycin-session.yml).
+  - code/specs/data/third-party-dependencies/python-constraints.txt: no pin for 'jaxlib' (required by .github/workflows/mycin-session.yml).
+  - code/specs/data/third-party-dependencies/python-constraints.txt: no pin for 'optax' (required by .github/workflows/mycin-session.yml).
+  - code/specs/data/third-party-dependencies/python-constraints.txt: would add absl-py==2.5.1.
+  - code/specs/data/third-party-dependencies/python-constraints.txt: would add chex==0.1.92.
+  - code/specs/data/third-party-dependencies/python-constraints.txt: would add jax==0.12.2.
+  - code/specs/data/third-party-dependencies/python-constraints.txt: would add jaxlib==0.12.2.
+  - code/specs/data/third-party-dependencies/python-constraints.txt: would add ml-dtypes==0.7.0.
+  - code/specs/data/third-party-dependencies/python-constraints.txt: would add opt-einsum==3.4.0.
+  - code/specs/data/third-party-dependencies/python-constraints.txt: would add optax==0.2.9.
+  - code/specs/data/third-party-dependencies/python-constraints.txt: would add toolz==1.2.0.
+
+Fix: run `python3 code/scripts/python_pins.py generate` and commit the result.

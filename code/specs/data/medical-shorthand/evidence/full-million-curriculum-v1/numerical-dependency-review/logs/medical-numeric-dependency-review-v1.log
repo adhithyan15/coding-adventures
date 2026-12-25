@@ -1,0 +1,14 @@
+{"captured_package": "absl-py", "version": "2.5.1", "wheel_bytes": 137673}
+{"captured_package": "chex", "version": "0.1.90", "wheel_bytes": 101047}
+{"captured_package": "etils", "version": "1.15.0", "wheel_bytes": 177402}
+{"captured_package": "jax", "version": "0.4.38", "wheel_bytes": 2236864}
+{"captured_package": "jaxlib", "version": "0.4.38", "wheel_bytes": 101792792}
+{"captured_package": "ml-dtypes", "version": "0.7.0", "wheel_bytes": 463670}
+{"captured_package": "numpy", "version": "2.2.6", "wheel_bytes": 16527618}
+{"captured_package": "opt-einsum", "version": "3.4.0", "wheel_bytes": 71932}
+{"captured_package": "optax", "version": "0.2.4", "wheel_bytes": 319212}
+{"captured_package": "scipy", "version": "1.18.1", "wheel_bytes": 35344199}
+Traceback (most recent call last):
+  File "/workspace/medical-extractor-design/prepare-medical-numeric-review-v1.py", line 232, in <module>
+    raise RuntimeError("wheel metadata identity differs")
+RuntimeError: wheel metadata identity differs

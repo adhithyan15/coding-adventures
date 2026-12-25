@@ -1,0 +1,14 @@
+{"captured_package": "absl-py", "version": "2.5.1", "wheel_bytes": 137673}
+{"captured_package": "chex", "version": "0.1.90", "wheel_bytes": 101047}
+{"captured_package": "etils", "version": "1.15.0", "wheel_bytes": 177402}
+{"captured_package": "jax", "version": "0.4.38", "wheel_bytes": 2236864}
+{"captured_package": "jaxlib", "version": "0.4.38", "wheel_bytes": 101792792}
+{"captured_package": "ml-dtypes", "version": "0.7.0", "wheel_bytes": 463670}
+{"captured_package": "numpy", "version": "2.2.6", "wheel_bytes": 16527618}
+{"captured_package": "opt-einsum", "version": "3.4.0", "wheel_bytes": 71932}
+{"captured_package": "optax", "version": "0.2.4", "wheel_bytes": 319212}
+{"captured_package": "scipy", "version": "1.18.1", "wheel_bytes": 35344199}
+{"captured_package": "setuptools", "version": "84.2.1", "wheel_bytes": 876263}
+{"captured_package": "toolz", "version": "1.2.0", "wheel_bytes": 60789}
+{"captured_package": "typing-extensions", "version": "4.16.0", "wheel_bytes": 45571}
+{"stage": "proposal_complete", "packages": 13, "download_bytes": 158155032, "proposal_sha256": "fe05b2fb1245a639be36cf71ca3dbb825c0d6523ce4db42c20ff53a6fb6138e6", "approval": "not_granted"}

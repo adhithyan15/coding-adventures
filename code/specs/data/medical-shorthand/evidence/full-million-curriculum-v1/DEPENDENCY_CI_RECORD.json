@@ -1,0 +1,19 @@
+{
+  "stage": "hosted_metadata_blocked",
+  "head": "069792b52f05f38368a4b84a37f178fb8dd61512",
+  "job_url": "https://github.com/adhithyan15/coding-adventures/actions/runs/50774678835/job/156697408790",
+  "hosted_error_excerpt": [
+    "2026-12-21T12:51:37.7598051Z toolchain_pins: every toolchain version is exact and agrees with mise.toml",
+    "2026-12-21T12:51:40.3471447Z error: cannot parse .github/workflows/mycin-session.yml: Python tool installs must declare packages inline, not by file",
+    "2026-12-21T12:51:40.3689239Z ##[error]Process completed with exit code 2."
+  ],
+  "inline_names_requiring_owner_review": [
+    "numpy",
+    "jax",
+    "jaxlib",
+    "optax",
+    "chex"
+  ],
+  "allowlist_or_gate_weakened": false,
+  "training_environment_changed": false
+}
