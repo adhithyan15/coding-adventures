@@ -35,7 +35,9 @@ A pack may also implement `Comparer`: the environment that makes a package's
 `BUILD` test runner write its report to files, and the reader of those files.
 `kiln pilot gate` uses it to compare Kiln with the `BUILD` (KILN22 section 9).
 `Description` also names the pack's test files and the repository paths that
-are part of the judge, which the gate serves from the base commit.
+are part of the judge, which the gate serves from the base commit. A pack that
+implements `LocalDependent` names the directories a manifest depends on, so the
+gate can hold the test tooling to those paths.
 
 ## Not built
 

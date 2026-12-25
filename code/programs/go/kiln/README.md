@@ -302,10 +302,14 @@ to the plugin or to the test library therefore does not judge itself.
    "CI gate" with no `if:`, no test file left unrun, no test name dropped
    without `removed_tests`.
 3. Each marked package's actions run, with `test-bootstrap`, `pbt`, `fuzz` and
-   the base compiler settings served from `base/`.
+   the base compiler settings served from `base/`. A change that spells one of
+   those paths differently, stages anything else from outside the package, or
+   takes a test tool from somewhere else is refused. Head's tests run here,
+   unsandboxed.
 4. Only then do the `BUILD` lines run, and their result is compared: overall,
    test names, line and branch coverage, compiled files. A difference is a
-   finding, listed in the job summary, and blocks a move past `shadow`.
+   finding, listed in the job summary, and blocks a move past `shadow`. The
+   summary file is replaced after those lines have run.
 
 `code/kiln/owners/<language>/<name>.json` marks a package:
 
