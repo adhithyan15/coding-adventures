@@ -126,8 +126,11 @@ impl BoundedToolWorkers {
                     // A panic must not cost the pool a worker.
                     let delivery = catch_unwind(AssertUnwindSafe(job));
                     idle.fetch_add(1, Ordering::SeqCst);
+                    // The delivery only hands the outcome to a channel, but
+                    // it runs after `idle` was given back, so a panic here
+                    // must not end the thread the pool still counts.
                     if let Ok(delivery) = delivery {
-                        delivery();
+                        let _ = catch_unwind(AssertUnwindSafe(delivery));
                     }
                 })?;
         }
