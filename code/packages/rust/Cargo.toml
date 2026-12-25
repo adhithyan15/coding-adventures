@@ -726,6 +726,7 @@ members = [
     "mosaic-lexer",
     "mosaic-package-artifact-builder",
     "mosaic-package-manifest",
+    "mosaic-warrant-gate",
     "mosaic-package-resolver",
     "mosaic-parser",
     "mosaic-vm",

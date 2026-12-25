@@ -1,0 +1,2 @@
+cargo test --locked -p mosaic-warrant-gate -- --nocapture
+cargo test --locked --release -p mosaic-warrant-gate --test typos -- --nocapture
