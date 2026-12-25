@@ -32,6 +32,7 @@
  */
 
 export { DFA } from "./dfa.js";
+export { SmError, StateMachineError } from "./errors.js";
 export { minimize } from "./minimize.js";
 export { ModalStateMachine } from "./modal.js";
 export type { ModeTransitionRecord } from "./modal.js";

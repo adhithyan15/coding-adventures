@@ -42,6 +42,7 @@
 
 import { LabeledDirectedGraph } from "@coding-adventures/directed-graph";
 import { DFA } from "./dfa.js";
+import { SmError, StateMachineError } from "./errors.js";
 import { assertNoNul, splitTransitionKey } from "./types.js";
 
 /**
@@ -114,12 +115,17 @@ export class ModalStateMachine {
     initialMode: string,
   ) {
     if (modes.size === 0) {
-      throw new Error("At least one mode must be provided");
+      throw new StateMachineError(
+        SmError.EMPTY_STATE_SET,
+        "At least one mode must be provided",
+      );
     }
     assertNoNul("Mode", modes.keys());
     if (!modes.has(initialMode)) {
-      throw new Error(
-        `Initial mode '${initialMode}' is not in the modes map`,
+      throw new StateMachineError(
+        SmError.UNKNOWN_MODE,
+        "Initial mode is not in the modes map",
+        initialMode,
       );
     }
 
@@ -127,13 +133,17 @@ export class ModalStateMachine {
     for (const [key, toMode] of modeTransitions) {
       const [fromMode] = splitTransitionKey(key);
       if (!modes.has(fromMode)) {
-        throw new Error(
-          `Mode transition source '${fromMode}' is not a valid mode`,
+        throw new StateMachineError(
+          SmError.UNKNOWN_MODE,
+          "Mode transition source is not a valid mode",
+          fromMode,
         );
       }
       if (!modes.has(toMode)) {
-        throw new Error(
-          `Mode transition target '${toMode}' is not a valid mode`,
+        throw new StateMachineError(
+          SmError.UNKNOWN_MODE,
+          "Mode transition target is not a valid mode",
+          toMode,
         );
       }
     }
@@ -210,13 +220,19 @@ export class ModalStateMachine {
   switchMode(trigger: string): string {
     // The key is built as text, so a non-string could pose as a trigger.
     if (typeof trigger !== "string") {
-      throw new Error("Mode triggers must be strings");
+      throw new StateMachineError(
+        SmError.INVALID_NAME,
+        "Mode triggers must be strings",
+        trigger,
+      );
     }
     const key = `${this._currentMode}\0${trigger}`;
     const newMode = this._modeTransitions.get(key);
     if (newMode === undefined) {
-      throw new Error(
-        `No mode transition for (mode='${this._currentMode}', trigger='${trigger}')`,
+      throw new StateMachineError(
+        SmError.NO_TRANSITION,
+        "No mode transition for the current mode and trigger",
+        trigger,
       );
     }
 

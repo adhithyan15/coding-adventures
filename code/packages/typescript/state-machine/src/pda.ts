@@ -45,6 +45,7 @@
  * @module pda
  */
 
+import { SmError, StateMachineError } from "./errors.js";
 import { assertNoNul } from "./types.js";
 
 /**
@@ -93,11 +94,11 @@ export const MAX_EPSILON_STEPS = 65_536;
  * verdict: a machine that is still moving has neither accepted nor rejected.
  * The message is fixed and repeats nothing from the input.
  */
-export class EpsilonLimitError extends Error {
+export class EpsilonLimitError extends StateMachineError {
   override name = "EpsilonLimitError";
 
   constructor(reason: string) {
-    super(`EPSILON_LIMIT_EXCEEDED: ${reason}`);
+    super(SmError.EPSILON_LIMIT_EXCEEDED, `EPSILON_LIMIT_EXCEEDED: ${reason}`);
   }
 }
 
@@ -192,26 +193,35 @@ export class PushdownAutomaton {
     accepting: Set<string>,
   ) {
     if (states.size === 0) {
-      throw new Error("States set must be non-empty");
+      throw new StateMachineError(
+        SmError.EMPTY_STATE_SET,
+        "States set must be non-empty",
+      );
     }
     // NUL is refused in every name, as in the other machines.
     assertNoNul("State", states);
     assertNoNul("Input symbol", inputAlphabet);
     assertNoNul("Stack symbol", stackAlphabet);
     if (!states.has(initial)) {
-      throw new Error(
-        `Initial state '${initial}' is not in the states set`,
+      throw new StateMachineError(
+        SmError.UNKNOWN_STATE,
+        "Initial state is not in the states set",
+        initial,
       );
     }
     if (!stackAlphabet.has(initialStackSymbol)) {
-      throw new Error(
-        `Initial stack symbol '${initialStackSymbol}' is not in the stack alphabet`,
+      throw new StateMachineError(
+        SmError.UNKNOWN_STACK_SYMBOL,
+        "Initial stack symbol is not in the stack alphabet",
+        initialStackSymbol,
       );
     }
     for (const s of accepting) {
       if (!states.has(s)) {
-        throw new Error(
-          `Accepting state '${s}' is not in the states set`,
+        throw new StateMachineError(
+          SmError.UNKNOWN_STATE,
+          "Accepting state is not in the states set",
+          s,
         );
       }
     }
@@ -237,24 +247,24 @@ export class PushdownAutomaton {
     // own definition: currentState could leave `states`. The messages name the
     // rule by its position, not by the text it holds.
     rules.forEach((t, index) => {
-      const refuse = (what: string): never => {
-        throw new Error(`PDA rule ${index} ${what}`);
+      const refuse = (code: SmError, what: string, value: string): never => {
+        throw new StateMachineError(code, `PDA rule ${index} ${what}`, value);
       };
       if (!states.has(t.source)) {
-        refuse("has a source state that is not in the states set");
+        refuse(SmError.UNKNOWN_STATE, "has a source state that is not in the states set", t.source);
       }
       if (!states.has(t.target)) {
-        refuse("has a target state that is not in the states set");
+        refuse(SmError.UNKNOWN_STATE, "has a target state that is not in the states set", t.target);
       }
       if (t.event !== null && !inputAlphabet.has(t.event)) {
-        refuse("reads an input symbol that is not in the input alphabet");
+        refuse(SmError.UNKNOWN_SYMBOL, "reads an input symbol that is not in the input alphabet", t.event);
       }
       if (!stackAlphabet.has(t.stackRead)) {
-        refuse("reads a stack symbol that is not in the stack alphabet");
+        refuse(SmError.UNKNOWN_STACK_SYMBOL, "reads a stack symbol that is not in the stack alphabet", t.stackRead);
       }
       for (const symbol of t.stackPush) {
         if (!stackAlphabet.has(symbol)) {
-          refuse("pushes a stack symbol that is not in the stack alphabet");
+          refuse(SmError.UNKNOWN_STACK_SYMBOL, "pushes a stack symbol that is not in the stack alphabet", symbol);
         }
       }
     });
@@ -269,8 +279,10 @@ export class PushdownAutomaton {
     for (const t of this._transitions) {
       const key = pdaTransitionKey(t.source, t.event, t.stackRead);
       if (this._transitionIndex.has(key)) {
-        throw new Error(
-          `Duplicate transition for (${t.source}, ${t.event === null ? "null" : `'${t.event}'`}, '${t.stackRead}') — this PDA must be deterministic`,
+        throw new StateMachineError(
+          SmError.DUPLICATE_TRANSITION,
+          "Duplicate transition: this PDA must be deterministic",
+          t,
         );
       }
       this._transitionIndex.set(key, t);
@@ -455,8 +467,10 @@ export class PushdownAutomaton {
     assertInputSymbols([event]);
     const t = this.findTransition(event);
     if (t === undefined) {
-      throw new Error(
-        `No transition for (state='${this._current}', event='${event}', stackTop='${this.stackTop}')`,
+      throw new StateMachineError(
+        SmError.NO_TRANSITION,
+        "No transition for the current state, input and stack top",
+        event,
       );
     }
     this.applyTransition(t);
@@ -555,7 +569,11 @@ export class PushdownAutomaton {
 function assertInputSymbols(events: readonly unknown[]): void {
   for (const event of events) {
     if (typeof event !== "string") {
-      throw new Error("Input symbols must be strings");
+      throw new StateMachineError(
+        SmError.INVALID_NAME,
+        "Input symbols must be strings",
+        event,
+      );
     }
   }
 }

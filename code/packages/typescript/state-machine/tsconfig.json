@@ -3,6 +3,7 @@
   "files": [
     "src/index.ts",
     "src/dfa.ts",
+    "src/errors.ts",
     "src/minimize.ts",
     "src/modal.ts",
     "src/nfa.ts",

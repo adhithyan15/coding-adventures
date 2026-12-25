@@ -58,6 +58,7 @@
  */
 
 import { DFA } from "./dfa.js";
+import { SmError, StateMachineError } from "./errors.js";
 import { stateSetName } from "./nfa.js";
 import { transitionKey } from "./types.js";
 
@@ -168,8 +169,10 @@ export function minimize(dfa: DFA): DFA {
     // A state that was left alone may already be called "{p,q}". The message
     // is fixed: it does not repeat names taken from the input.
     if (newStates.has(name)) {
-      throw new Error(
+      throw new StateMachineError(
+        SmError.NAME_COLLISION,
         "NAME_COLLISION: a merged state's name is already another state's name",
+        name,
       );
     }
     nameOf.set(id, name);

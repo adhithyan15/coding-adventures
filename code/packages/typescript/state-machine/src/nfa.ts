@@ -50,6 +50,7 @@
 
 import { LabeledDirectedGraph } from "@coding-adventures/directed-graph";
 import { DFA } from "./dfa.js";
+import { SmError, StateMachineError } from "./errors.js";
 import { assertNoNul, splitTransitionKey, transitionKey } from "./types.js";
 
 // === Epsilon Sentinel ===
@@ -141,24 +142,32 @@ export class NFA {
     accepting: Set<string>,
   ) {
     if (states.size === 0) {
-      throw new Error("States set must be non-empty");
+      throw new StateMachineError(
+        SmError.EMPTY_STATE_SET,
+        "States set must be non-empty",
+      );
     }
     assertNoNul("State", states);
     assertNoNul("Alphabet symbol", alphabet);
     if (alphabet.has(EPSILON)) {
-      throw new Error(
+      throw new StateMachineError(
+        SmError.INVALID_NAME,
         "Alphabet must not contain the empty string (reserved for epsilon)",
       );
     }
     if (!states.has(initial)) {
-      throw new Error(
-        `Initial state '${initial}' is not in the states set`,
+      throw new StateMachineError(
+        SmError.UNKNOWN_STATE,
+        "Initial state is not in the states set",
+        initial,
       );
     }
     for (const s of accepting) {
       if (!states.has(s)) {
-        throw new Error(
-          `Accepting state '${s}' is not in the states set`,
+        throw new StateMachineError(
+          SmError.UNKNOWN_STATE,
+          "Accepting state is not in the states set",
+          s,
         );
       }
     }
@@ -168,19 +177,25 @@ export class NFA {
       const [source, event] = splitTransitionKey(key);
 
       if (!states.has(source)) {
-        throw new Error(
-          `Transition source '${source}' is not in the states set`,
+        throw new StateMachineError(
+          SmError.UNKNOWN_STATE,
+          "Transition source is not in the states set",
+          source,
         );
       }
       if (event !== EPSILON && !alphabet.has(event)) {
-        throw new Error(
-          `Transition event '${event}' is not in the alphabet and is not epsilon`,
+        throw new StateMachineError(
+          SmError.UNKNOWN_SYMBOL,
+          "Transition event is not in the alphabet and is not epsilon",
+          event,
         );
       }
       for (const t of targets) {
         if (!states.has(t)) {
-          throw new Error(
-            `Transition target '${t}' (from (${source}, '${event}')) is not in the states set`,
+          throw new StateMachineError(
+            SmError.UNKNOWN_STATE,
+            "Transition target is not in the states set",
+            t,
           );
         }
       }
@@ -308,8 +323,10 @@ export class NFA {
    */
   process(event: string): ReadonlySet<string> {
     if (!this._alphabet.has(event)) {
-      throw new Error(
-        `Event '${event}' is not in the alphabet [${[...this._alphabet].sort().join(", ")}]`,
+      throw new StateMachineError(
+        SmError.UNKNOWN_SYMBOL,
+        "Event is not in the alphabet",
+        event,
       );
     }
 
@@ -366,8 +383,10 @@ export class NFA {
 
     for (const event of events) {
       if (!this._alphabet.has(event)) {
-        throw new Error(
-          `Event '${event}' is not in the alphabet [${[...this._alphabet].sort().join(", ")}]`,
+        throw new StateMachineError(
+          SmError.UNKNOWN_SYMBOL,
+          "Event is not in the alphabet",
+          event,
         );
       }
       const nextStates = new Set<string>();

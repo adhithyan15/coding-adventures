@@ -54,6 +54,7 @@
  */
 
 import { LabeledDirectedGraph } from "@coding-adventures/directed-graph";
+import { SmError, StateMachineError } from "./errors.js";
 import type { Action, TransitionRecord } from "./types.js";
 import { assertNoNul, splitTransitionKey, transitionKey } from "./types.js";
 
@@ -97,7 +98,12 @@ export class DFA {
   private readonly _transitions: Map<string, string>;
   private readonly _initial: string;
   private readonly _accepting: ReadonlySet<string>;
-  private readonly _actions: Map<string, Action>;
+  // An action is kept with the name it had at construction, or null if it had
+  // none. The name is what the trace records -- never the function itself.
+  private readonly _actions: Map<
+    string,
+    { readonly run: Action; readonly name: string | null }
+  >;
 
   // --- Internal graph representation ---
   //
@@ -148,7 +154,10 @@ export class DFA {
   ) {
     // --- Validate states ---
     if (states.size === 0) {
-      throw new Error("States set must be non-empty");
+      throw new StateMachineError(
+        SmError.EMPTY_STATE_SET,
+        "States set must be non-empty",
+      );
     }
 
     // --- Validate names ---
@@ -157,16 +166,20 @@ export class DFA {
 
     // --- Validate initial state ---
     if (!states.has(initial)) {
-      throw new Error(
-        `Initial state '${initial}' is not in the states set [${[...states].sort().join(", ")}]`,
+      throw new StateMachineError(
+        SmError.UNKNOWN_STATE,
+        "Initial state is not in the states set",
+        initial,
       );
     }
 
     // --- Validate accepting states ---
     for (const s of accepting) {
       if (!states.has(s)) {
-        throw new Error(
-          `Accepting state '${s}' is not in the states set [${[...states].sort().join(", ")}]`,
+        throw new StateMachineError(
+          SmError.UNKNOWN_STATE,
+          "Accepting state is not in the states set",
+          s,
         );
       }
     }
@@ -179,18 +192,24 @@ export class DFA {
       const [source, event] = splitTransitionKey(key);
 
       if (!states.has(source)) {
-        throw new Error(
-          `Transition source '${source}' is not in the states set`,
+        throw new StateMachineError(
+          SmError.UNKNOWN_STATE,
+          "Transition source is not in the states set",
+          source,
         );
       }
       if (!alphabet.has(event)) {
-        throw new Error(
-          `Transition event '${event}' is not in the alphabet [${[...alphabet].sort().join(", ")}]`,
+        throw new StateMachineError(
+          SmError.UNKNOWN_SYMBOL,
+          "Transition event is not in the alphabet",
+          event,
         );
       }
       if (!states.has(target)) {
-        throw new Error(
-          `Transition target '${target}' (from (${source}, ${event})) is not in the states set`,
+        throw new StateMachineError(
+          SmError.UNKNOWN_STATE,
+          "Transition target is not in the states set",
+          target,
         );
       }
     }
@@ -199,9 +218,10 @@ export class DFA {
     if (actions) {
       for (const key of actions.keys()) {
         if (!transitions.has(key)) {
-          const [source, event] = splitTransitionKey(key);
-          throw new Error(
-            `Action defined for (${source}, ${event}) but no transition exists for that pair`,
+          throw new StateMachineError(
+            SmError.NO_TRANSITION,
+            "Action defined for a pair that has no transition",
+            splitTransitionKey(key),
           );
         }
       }
@@ -213,7 +233,15 @@ export class DFA {
     this._transitions = new Map(transitions);
     this._initial = initial;
     this._accepting = new Set(accepting);
-    this._actions = new Map(actions ?? []);
+    this._actions = new Map(
+      [...(actions ?? [])].map(([key, run]) => {
+        const name = run.name;
+        return [
+          key,
+          { run, name: typeof name === "string" && name !== "" ? name : null },
+        ] as const;
+      }),
+    );
 
     // --- Build internal graph representation ---
     //
@@ -307,8 +335,10 @@ export class DFA {
   process(event: string): string {
     // Validate the event
     if (!this._alphabet.has(event)) {
-      throw new Error(
-        `Event '${event}' is not in the alphabet [${[...this._alphabet].sort().join(", ")}]`,
+      throw new StateMachineError(
+        SmError.UNKNOWN_SYMBOL,
+        "Event is not in the alphabet",
+        event,
       );
     }
 
@@ -316,8 +346,10 @@ export class DFA {
     const key = transitionKey(this._current, event);
     const target = this._transitions.get(key);
     if (target === undefined) {
-      throw new Error(
-        `No transition defined for (state='${this._current}', event='${event}')`,
+      throw new StateMachineError(
+        SmError.NO_TRANSITION,
+        "No transition defined for the current state and event",
+        event,
       );
     }
 
@@ -325,8 +357,8 @@ export class DFA {
     let actionName: string | null = null;
     const action = this._actions.get(key);
     if (action) {
-      action(this._current, event, target);
-      actionName = action.name || String(action);
+      action.run(this._current, event, target);
+      actionName = action.name;
     }
 
     // Log the transition
@@ -392,8 +424,10 @@ export class DFA {
     let state = this._initial;
     for (const event of events) {
       if (!this._alphabet.has(event)) {
-        throw new Error(
-          `Event '${event}' is not in the alphabet [${[...this._alphabet].sort().join(", ")}]`,
+        throw new StateMachineError(
+          SmError.UNKNOWN_SYMBOL,
+          "Event is not in the alphabet",
+          event,
         );
       }
       const key = transitionKey(state, event);

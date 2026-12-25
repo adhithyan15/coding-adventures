@@ -36,7 +36,7 @@ describe("PDA empty-stack and construction edges", () => {
           "$",
           new Set(["nowhere"]),
         ),
-    ).toThrow("Accepting state 'nowhere'");
+    ).toThrow(/^Accepting state is not in the states set$/);
   });
 
   it("exposes both alphabets", () => {
