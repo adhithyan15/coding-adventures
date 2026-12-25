@@ -6,15 +6,27 @@
     {
       "category": "fs",
       "action": "read",
-      "target": "mosaic-package.toml, src/*.mil and src/*.mll inside a package directory under a caller-named search root or the caller-named user package root",
-      "justification": "Reads package manifests and component sources. Each is read only if it resolves inside its own package directory, is a regular file, is at most 256 KiB (manifest) or 1 MiB (source), and fits the caller's total read limit (#22352, #22496). A link out of the package, or to nothing, is refused unread. Files are opened read-only with O_NOFOLLOW | O_NONBLOCK | O_NOCTTY | O_CLOEXEC on Unix (libc supplies only these constants; no libc function is called, so no ffi capability is used). canonicalize, lstat and metadata calls on the same paths are metadata reads."
+      "target": "*/mosaic-package.toml",
+      "justification": "Reads each package's manifest. Each is read only if it resolves inside its own package directory, is a regular file, is at most 256 KiB (manifest) or 1 MiB (source), and fits the caller's total read limit (#22352, #22496). A link out of the package, or to nothing, is refused unread. Files are opened read-only with O_NOFOLLOW | O_NONBLOCK | O_NOCTTY | O_CLOEXEC on Unix (libc supplies only these constants; no libc function is called, so no ffi capability is used). canonicalize, lstat and metadata calls on the same paths are metadata reads. The leading * is a package directory under a caller-named search root or the caller-named user package root."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "*/src/*.mil",
+      "justification": "Reads component interface sources named by a package manifest. Each is read only if it resolves inside its own package directory, is a regular file, is at most 256 KiB (manifest) or 1 MiB (source), and fits the caller's total read limit (#22352, #22496). A link out of the package, or to nothing, is refused unread. Files are opened read-only with O_NOFOLLOW | O_NONBLOCK | O_NOCTTY | O_CLOEXEC on Unix (libc supplies only these constants; no libc function is called, so no ffi capability is used). canonicalize, lstat and metadata calls on the same paths are metadata reads. The leading * is a package directory under a caller-named search root or the caller-named user package root."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "*/src/*.mll",
+      "justification": "Reads component layout sources named by a package manifest. Each is read only if it resolves inside its own package directory, is a regular file, is at most 256 KiB (manifest) or 1 MiB (source), and fits the caller's total read limit (#22352, #22496). A link out of the package, or to nothing, is refused unread. Files are opened read-only with O_NOFOLLOW | O_NONBLOCK | O_NOCTTY | O_CLOEXEC on Unix (libc supplies only these constants; no libc function is called, so no ffi capability is used). canonicalize, lstat and metadata calls on the same paths are metadata reads. The leading * is a package directory under a caller-named search root or the caller-named user package root."
     },
     {
       "category": "fs",
       "action": "list",
-      "target": "caller-named search roots, one level deep",
-      "justification": "Discovers candidate packages by listing the immediate entries of each caller-named search root. Nothing below a root's entries is listed."
+      "target": "*",
+      "justification": "Discovers candidate packages by listing the immediate entries of each caller-named search root, one level deep. Nothing below a root's entries is listed."
     }
   ],
-  "justification": "Package resolver library: read-only filesystem discovery over caller-named roots. No writes, creates, deletes, network, process, environment, clock, randomness, thread, FFI, stdin, or stdout access. Test fixture writes are not declared. The library still calls std::fs directly rather than through an injected capability; moving its reads behind a narrow PackageFs interface (CLAUDE.md rule 17) is a recorded follow-up, and until then these targets are enforced by the resolver's own checks, not by the interface."
+  "justification": "Package resolver library: read-only filesystem discovery over caller-named roots. No writes, creates, deletes, network, process, environment, clock, randomness, thread, FFI, stdin, or stdout access. Test fixture writes are not declared. The library still calls std::fs directly rather than through an injected capability; moving its reads behind a narrow PackageFs interface (CLAUDE.md rule 17) is a recorded follow-up, and until then these targets are enforced by the resolver's own checks, not by the interface. The Rust capability analyzer conservatively reports seven production sites in open_unfollowed and same_file: OpenOptions and the unix OpenOptionsExt/MetadataExt traits as fs:write, and the four libc open-flag constants as ffi:call. The file is opened with read(true) only and no libc function is called, so fs:write and ffi are deliberately not declared (CLAUDE.md rule 18); the analyzer has no reviewed false-positive record yet (#22274)."
 }
