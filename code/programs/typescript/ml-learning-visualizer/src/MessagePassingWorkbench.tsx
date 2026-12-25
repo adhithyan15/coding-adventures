@@ -37,7 +37,10 @@ export function MessagePassingWorkbench() {
           <div className="message-graph">
             {trace.nodeFeatures.map((feature, node) => (
               <button className={selectedNode === node ? "message-node message-node--selected" : "message-node"} type="button" onClick={() => setSelectedNode(node)} key={node}>
-                <small>node {node}</small><strong>{showOutput ? format(trace.outputFeatures[node]!) : format(feature)}</strong>
+                {/* Literal spaces separate the three inline parts in the
+                    button's accessible name ("node 2 0.25 new feature");
+                    the grid layout ignores them. */}
+                <small>node {node}</small>{" "}<strong>{showOutput ? format(trace.outputFeatures[node]!) : format(feature)}</strong>{" "}
                 <span>{showOutput ? "new feature" : "old feature"}</span>
               </button>
             ))}
