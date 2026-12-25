@@ -33,7 +33,7 @@ A lane provides an adapter that maps its API to the operations in the document:
 |---|---|---|
 | `encode` | `encode(data)` | |
 | `decode` | `decode(tokens, initialBuffer)` | value wrapped in `Ok` |
-| `serialise`, `deserialise` | `serialiseTokens`, `deserialiseTokens` | a lane may keep these private. `serialiseTokens` also refuses a list over the token budget, which `serialise -> Bytes` cannot express |
+| `serialise`, `deserialise` | `serialiseTokens`, `deserialiseTokens` | a lane may keep these private. `serialiseTokens` is both `serialise` and `serialise_with`: its optional `maxTokens` is the budget, and a longer list is `TOKEN_LIMIT_EXCEEDED` |
 | `compress`, `decompress` | `compress`, `decompress` | |
 | `encode_with`, `compress_with` | `encode`, `compress` with their optional arguments | CMP00's parameters and the input budget |
 | `decode_with`, `decompress_with` | `decode`, `decompress` with their optional arguments | the output and token budgets |

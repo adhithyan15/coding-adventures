@@ -4,6 +4,13 @@ All notable changes to the `task-app-web` host are documented here.
 
 ## [0.1.0] - Unreleased
 
+### Security
+
+- **Security:** the lockfile resolves `vite` 8.3.8 (was 8.3.4), clearing
+  GHSA-p4f5-76q4-ffq7 (critical: remote code execution through a dev server
+  exposed to the network). `rolldown` moves 1.2.14 to 1.2.18 with it.
+  Development dependency only; `package.json` is unchanged.
+
 ### Fixed — jsdom 31 clears GHSA-wp8c-jm64-5g84
 
 The test dependency moves from jsdom `^25.0.0` to `^31.1.0`, so the lockfile
