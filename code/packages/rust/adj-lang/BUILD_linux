@@ -3,7 +3,7 @@
 # slice 1, so no strict re-run exists. The build tool picks BUILD_linux first
 # on Linux, BUILD on macOS and BUILD_windows on Windows.
 # KEEP THIS FILE IN SYNC WITH BUILD.
-cargo test --locked -q -p adj-lang --lib --test formula_source_map
+cargo test --locked -q -p adj-lang --lib --test formula_source_map --test annotations
 # VER04h: the evidence harness is generated from code/specs/adj-lang.warrant.
 # Fail if the checked-in file drifted, rewrite the evidence manifest from a real
 # run, and prove each sabotage mode makes the exhaustive suites report `not ok`.

@@ -249,7 +249,7 @@ rule { head: contraindicated($D)  when: pregnant(present), pregnancy_excludes($D
 - Lowers to `logic_engine::Rule { head, body }` and resolves through the same
   SLD/unification machinery `relate` facts do — `? head($X)` enumerates every
   derivable answer, each with its proof.
-- Rules carry `source`/`locator`/`trust` like every grounded clause, so a rule
+- Rules carry `source`/`locator`/annotations like every grounded clause, so a rule
   extracted once from source text and gated into the CAS stays byte-traceable.
 - **Why it matters:** every domain (insurance, formulary, contraindications, …) is a
   `rulebook` of `rule`s — authored once, grounded into the CAS, and the engine
@@ -303,8 +303,40 @@ Every clause can carry annotations:
 
 - `source "<text>"` — citation string.
 - `locator "<text>"` — page / section / paragraph within the source.
-- `trust <tier>` — one of `consensus | authoritative | empirical |
-  inferred | unattributed`.
+- `@key(value)` — an **author annotation**; see below.
+- `trust <word>` — temporary sugar for `@trust(<word>)`.
+
+## Author annotations
+
+```adj
+relate part_of(cusp, tooth)
+  source "..." locator "https://..."
+  @trust(authoritative) @reviewed_by("Example Reviewer") @checked("2026-12-22")
+
+table planet_type {
+  columns planet, kind
+  row (mars, rocky)
+  row (mercury, rocky) { @trust(inferred) }   % overrides the table key by key
+  source "..."
+  @trust(authoritative)
+}
+```
+
+ADJ carries annotations into answers and proofs unchanged and **never reads
+them**: there is no list of keys or values, no default, no ranking, and nothing
+flows from a premise to a conclusion. Deleting them all changes no answer. They
+are the author's claim; nothing verifies them. A policy over them belongs to the
+program that reads the proof.
+
+- `@key` alone means `@key("true")`. A value is a word, a string or a number,
+  kept as text. A key may be qualified: `@er::grade(2)`.
+- A key appears once per element (`trust x` and `@trust(y)` together are a
+  duplicate). The premise slot `premise p : extracted ...` accepts any word and
+  is the annotation `kind`.
+- Bounds, enforced while lowering: key 64 bytes, value 4 KiB, 32 per element
+  (a row counts what it inherits), 16 MiB per program counted after table rows
+  and formula applications receive their copies.
+- Annotations on whole `rulebook` / `argument` blocks are not accepted yet.
 
 ## The ACS rulebook in Adj-Lang
 
@@ -407,7 +439,7 @@ contributes 2.5 from neutrophil_predominance to bacterial_meningitis
 ```
 
 `cites "<source>" locator "<locator>"` is repeatable (the primary
-`source`/`locator`/`trust` remain at-most-once); the `locator` keyword is reused
+`source`/`locator` and each annotation key remain at-most-once); the `locator` keyword is reused
 as the separator so no short keyword (`at`) is reserved. Corroborations are
 **documentary only** — they record extra spans an auditor can re-fetch and do
 **not** enter the LR arithmetic (double-counting the same fact would inflate

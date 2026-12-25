@@ -16,7 +16,7 @@ use logic_engine::{
     compute, enumerate_all, verify_derived, verify_proof, verify_quote, BodyLiteral,
     ComputationFailure, ComputationStatus, ComputeExpr, ComputeOp, DerivationNode,
     DerivationOrigin, Fact, FactId, LogicFailure, LogicStatus, MemorySnapshots, NoSnapshots, Proof,
-    ProofStep, Provenance, QuoteMiss, QuoteStatus, Rule, RuleId, TrustTier, UnverifiedReason,
+    ProofStep, Provenance, QuoteMiss, QuoteStatus, Rule, RuleId, UnverifiedReason,
 };
 
 /// The document every quoted fact in this file is grounded in. Short on
@@ -30,7 +30,7 @@ fn v(name: &str) -> Term {
 
 /// A `Provenance` quoting `DOC` at a real span.
 fn quoting(offset: usize, len: usize) -> Provenance {
-    Provenance::new("Pharmacology 101".to_string(), None, TrustTier::Authoritative)
+    Provenance::new("Pharmacology 101".to_string(), None)
         .with_quote_in(DOC, offset, len)
         .expect("the fixture span must be a real slice of DOC")
 }
@@ -43,7 +43,7 @@ fn snapshots() -> MemorySnapshots {
 
 fn quote_from(doc: &str, text: &str) -> Provenance {
     let offset = doc.find(text).expect("quoted test span must exist");
-    Provenance::new("computed-answer fixture", None, TrustTier::Authoritative)
+    Provenance::new("computed-answer fixture", None)
         .with_quote_in(doc, offset, text.len())
         .expect("fixture quote must be byte-addressable")
 }
@@ -132,8 +132,11 @@ fn an_unmigrated_quote_never_reads_as_verified() {
 
 #[test]
 fn a_quote_with_no_snapshot_is_unverified_not_searched_for() {
-    let prov = Provenance::new("Pharmacology 101".to_string(), None, TrustTier::Authoritative)
-        .with_quote("Aspirin inhibits cyclooxygenase.", Some(0), None);
+    let prov = Provenance::new("Pharmacology 101".to_string(), None).with_quote(
+        "Aspirin inhibits cyclooxygenase.",
+        Some(0),
+        None,
+    );
     assert_eq!(
         verify_quote(&prov, &snapshots()),
         QuoteStatus::Unverified(UnverifiedReason::NoSnapshotPinned)
@@ -147,8 +150,11 @@ fn a_quote_with_no_byte_offset_is_unverified_rather_than_matched_anywhere() {
     // confirm the words exist somewhere, not that they support this clause.
     let mut snaps = MemorySnapshots::new();
     let hash = snaps.insert(DOC.as_bytes().to_vec());
-    let prov = Provenance::new("Pharmacology 101".to_string(), None, TrustTier::Authoritative)
-        .with_quote("Warfarin inhibits VKORC1.", None, Some(hash));
+    let prov = Provenance::new("Pharmacology 101".to_string(), None).with_quote(
+        "Warfarin inhibits VKORC1.",
+        None,
+        Some(hash),
+    );
 
     assert_eq!(
         verify_quote(&prov, &snaps),
@@ -176,8 +182,11 @@ fn a_quote_that_is_not_at_its_offset_is_quote_missing() {
     // Real text, real document, in-bounds range — but the wrong anchor: the
     // sentence starts at 0, not 1. Off by a single byte and the check fails,
     // which is what "anchored" has to mean to be worth anything.
-    let prov = Provenance::new("Pharmacology 101".to_string(), None, TrustTier::Authoritative)
-        .with_quote("Aspirin inhibits cyclooxygenase.", Some(1), Some(hash));
+    let prov = Provenance::new("Pharmacology 101".to_string(), None).with_quote(
+        "Aspirin inhibits cyclooxygenase.",
+        Some(1),
+        Some(hash),
+    );
 
     assert_eq!(
         verify_quote(&prov, &snaps),
@@ -192,8 +201,11 @@ fn a_quote_that_is_not_at_its_offset_is_quote_missing() {
 fn a_span_running_past_the_end_reports_out_of_bounds_and_does_not_panic() {
     let mut snaps = MemorySnapshots::new();
     let hash = snaps.insert(DOC.as_bytes().to_vec());
-    let prov = Provenance::new("Pharmacology 101".to_string(), None, TrustTier::Authoritative)
-        .with_quote("Warfarin inhibits VKORC1.", Some(DOC.len() - 3), Some(hash));
+    let prov = Provenance::new("Pharmacology 101".to_string(), None).with_quote(
+        "Warfarin inhibits VKORC1.",
+        Some(DOC.len() - 3),
+        Some(hash),
+    );
 
     assert_eq!(
         verify_quote(&prov, &snaps),
@@ -215,8 +227,7 @@ fn an_offset_inside_a_utf8_character_reports_a_boundary_miss_and_does_not_panic(
 
     let mut snaps = MemorySnapshots::new();
     let hash = snaps.insert(doc.as_bytes().to_vec());
-    let prov = Provenance::new("Menu".to_string(), None, TrustTier::Authoritative)
-        .with_quote(" au", Some(4), Some(hash));
+    let prov = Provenance::new("Menu".to_string(), None).with_quote(" au", Some(4), Some(hash));
 
     assert_eq!(
         verify_quote(&prov, &snaps),
@@ -236,8 +247,11 @@ fn a_quote_missing_verdict_fails_the_step_and_the_trace() {
     // a perfectly valid derivation resting on an invented fact.
     kb.add_fact(
         Fact::certain(compound("inhibits", vec![atom("aspirin"), atom("vkorc1")])).with_provenance(
-            Provenance::new("Pharmacology 101".to_string(), None, TrustTier::Authoritative)
-                .with_quote("Aspirin inhibits VKORC1.", Some(0), Some(hash)),
+            Provenance::new("Pharmacology 101".to_string(), None).with_quote(
+                "Aspirin inhibits VKORC1.",
+                Some(0),
+                Some(hash),
+            ),
         ),
     );
 
@@ -623,8 +637,11 @@ fn a_bidi_only_span_does_not_count_as_a_confirmed_quote() {
     let doc = "\u{202A}\u{202C}filler";
     let mut snaps = MemorySnapshots::new();
     let hash = snaps.insert(doc.as_bytes().to_vec());
-    let prov = Provenance::new("Anywhere".to_string(), None, TrustTier::Authoritative)
-        .with_quote("\u{202A}\u{202C}", Some(0), Some(hash));
+    let prov = Provenance::new("Anywhere".to_string(), None).with_quote(
+        "\u{202A}\u{202C}",
+        Some(0),
+        Some(hash),
+    );
 
     assert!(
         !matches!(verify_quote(&prov, &snaps), QuoteStatus::Verified { .. }),

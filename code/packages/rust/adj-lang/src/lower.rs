@@ -14,8 +14,9 @@
 //!   atom is a [`LowerError::DuplicatePrior`] (mirroring the
 //!   engine's `KbError::ConflictingPriors`, but caught at lowering
 //!   time so the diagnostic carries surface line/col).
-//! - All three trust-tier names map to the engine's
-//!   [`logic_engine::TrustTier`] variants.
+//! - Author annotations (`@key(value)`, ADJ-ANNOTATIONS) are copied into
+//!   `Provenance::annotations` and never read: no default, ordering or
+//!   propagation. Their size is bounded before anything is stored.
 //! - `source` may appear at most once per statement; multiple
 //!   `source` annotations are a [`LowerError::DuplicateAnnotation`].
 
@@ -27,15 +28,15 @@ use logic_engine::{
     compute, BodyLiteral, Citation, CmpOp as EngineCmpOp, ComputationId, ComputationScope,
     ComputeExpr, ComputeOp, ContentHash, ContributionClause, DerivationNode, ExactRational, Fact,
     FactId, JointContributionClause, KbError, KnowledgeBase, PredicateContributionClause,
-    PriorClause, Priority, Provenance, Rule, TrustTier, UncertaintyMarker,
+    PriorClause, Priority, Provenance, Rule, UncertaintyMarker,
 };
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::ast::{
     AggOp, Annotation, ArithOp, BinFn, CmpOp, Define, DefineKind, Evidence, ExprAst, FormulaDef,
     FormulaPrecondition, NamedFn, NumLit, OptDir, Program, RelOp, SmAction, SmGuard, Statement,
-    SymbolicDef, Term as AstTerm, TrustTierName,
+    SymbolicDef, Term as AstTerm,
 };
 use crate::BindingOrigin;
 
@@ -88,7 +89,13 @@ pub enum LowerError {
         conclusion_name: String,
     },
     DuplicateAnnotation {
-        name: &'static str,
+        name: String,
+    },
+    /// An annotation broke a size bound (ADJ-ANNOTATIONS section 3). The
+    /// offending key or value is deliberately NOT carried: it is author text
+    /// that may hold sensitive input, and it may be very large.
+    AnnotationBound {
+        bound: AnnotationBound,
     },
     /// A `quote … at … snapshot …` pin (RS-4 PR-D4, §E.3.1) was malformed: the
     /// snapshot was not a 64-char SHA-256 hex, or the quoted text carried no
@@ -460,13 +467,6 @@ pub enum LowerError {
     /// world, so it may not enter a library unsourced. Carries the machine name.
     SmMissingProvenance {
         machine: String,
-    },
-    /// An `argument` premise declared a `kind` outside the closed set
-    /// `extracted | imported | inferred` (ADJ-ARGUMENT-IR §2.1). Carries the argument
-    /// name and the offending kind — never silently accepted.
-    ArgUnknownPremiseKind {
-        argument: String,
-        kind: String,
     },
     /// An `argument` inference's `from` list named a premise/inference that no earlier
     /// element in the same argument binds (ADJ-ARGUMENT-IR §2.3). A reference must
@@ -919,6 +919,8 @@ pub(crate) fn lower_with_binding_origins(
     let mut formula_abstentions = Vec::new();
     let mut gate_formula_sources = Vec::new();
     let mut formula_executions = Vec::new();
+    // ADJ-ANNOTATIONS: every provenance built below is charged here first.
+    let annotation_budget = AnnotationBudget::default();
     let mut binding_cursor = 0usize;
     let mut computation_bindings = HashMap::new();
     let mut unavailable_bindings: HashMap<String, FormulaAbstention> = HashMap::new();
@@ -1030,7 +1032,7 @@ pub(crate) fn lower_with_binding_origins(
                         value: *probability,
                     });
                 }
-                let prov = annotations_to_provenance(annotations)?;
+                let prov = annotations_to_provenance(annotations, &annotation_budget)?;
                 let clause = PriorClause::from_probability(lower_term(conclusion), *probability)
                     .with_provenance(prov);
                 kb.add_prior(clause).map_err(|e| match e {
@@ -1046,7 +1048,7 @@ pub(crate) fn lower_with_binding_origins(
                 annotations,
             } => {
                 check_lr(*lr)?;
-                let prov = annotations_to_provenance(annotations)?;
+                let prov = annotations_to_provenance(annotations, &annotation_budget)?;
                 match evidence {
                     // Ordinary term evidence → single-source LR contribution.
                     Evidence::Term(t) => {
@@ -1105,7 +1107,7 @@ pub(crate) fn lower_with_binding_origins(
                 annotations,
             } => {
                 check_lr(*lr)?;
-                let prov = annotations_to_provenance(annotations)?;
+                let prov = annotations_to_provenance(annotations, &annotation_budget)?;
                 let clause = JointContributionClause::from_lr(
                     lower_term(conclusion),
                     evidence_set.iter().map(lower_term).collect(),
@@ -1116,7 +1118,7 @@ pub(crate) fn lower_with_binding_origins(
             }
             Statement::Observe { term, annotations } => {
                 check_ground_fact(term)?;
-                let prov = annotations_to_provenance(annotations)?;
+                let prov = annotations_to_provenance(annotations, &annotation_budget)?;
                 if let AstTerm::Compound { functor, .. } = term {
                     unavailable_bindings.remove(functor);
                 }
@@ -1128,7 +1130,7 @@ pub(crate) fn lower_with_binding_origins(
                 // (and its source) as its proof. The edge term's functor is the
                 // relation; its arguments are the entities.
                 check_ground_fact(edge)?;
-                let prov = annotations_to_provenance(annotations)?;
+                let prov = annotations_to_provenance(annotations, &annotation_budget)?;
                 kb.add_fact(Fact::certain(lower_term(edge)).with_provenance(prov));
             }
             Statement::Functional { functor, arity } => {
@@ -1168,7 +1170,7 @@ pub(crate) fn lower_with_binding_origins(
                         }
                     })
                     .collect();
-                let prov = annotations_to_provenance(annotations)?;
+                let prov = annotations_to_provenance(annotations, &annotation_budget)?;
                 // ADJ73 PR-C: map the optional named tier → Priority (absent ⇒ Default).
                 let tier = match priority.as_deref() {
                     None | Some("default") => Priority::Default,
@@ -1199,7 +1201,7 @@ pub(crate) fn lower_with_binding_origins(
                 // named after the formula, carrying the formula's cited provenance so
                 // the computed answer is auditable back to WHY its formula is trusted.
                 if let Some(fd) = formula_for_query(conclusion, &formulas)? {
-                    let primary = annotations_to_provenance(&fd.annotations)?;
+                    let primary = annotations_to_provenance(&fd.annotations, &annotation_budget)?;
                     let mut applications = vec![FormulaApplicationTrace {
                         formula: fd.name.clone(),
                         provenance: primary.clone(),
@@ -1218,31 +1220,31 @@ pub(crate) fn lower_with_binding_origins(
                         formula_abstentions.push(abstention);
                         continue;
                     }
-                    let substituted =
-                        match apply_formula(
-                            fd,
-                            conclusion,
-                            &kb,
-                            &applications,
-                            &mut guards,
-                            &formulas,
-                        ) {
-                            Ok(value) => value,
-                            Err(LowerError::FormulaPreconditionAbstained { abstention }) => {
-                                let mut abstention = *abstention;
-                                abstention.name = fd.name.clone();
-                                formula_executions.push(FormulaExecutionTrace {
-                                    export: fd.name.clone(),
-                                    formula_sequence: abstention.formula_sequence.clone(),
-                                    guards: abstention.guards.clone(),
-                                    body: FormulaBodyTrace::WithheldPreconditionFailed,
-                                });
-                                unavailable_bindings.insert(fd.name.clone(), abstention.clone());
-                                formula_abstentions.push(abstention);
-                                continue;
-                            }
-                            Err(error) => return Err(error),
-                        };
+                    let substituted = match apply_formula(
+                        fd,
+                        conclusion,
+                        &kb,
+                        &applications,
+                        &mut guards,
+                        &formulas,
+                        &annotation_budget,
+                    ) {
+                        Ok(value) => value,
+                        Err(LowerError::FormulaPreconditionAbstained { abstention }) => {
+                            let mut abstention = *abstention;
+                            abstention.name = fd.name.clone();
+                            formula_executions.push(FormulaExecutionTrace {
+                                export: fd.name.clone(),
+                                formula_sequence: abstention.formula_sequence.clone(),
+                                guards: abstention.guards.clone(),
+                                body: FormulaBodyTrace::WithheldPreconditionFailed,
+                            });
+                            unavailable_bindings.insert(fd.name.clone(), abstention.clone());
+                            formula_abstentions.push(abstention);
+                            continue;
+                        }
+                        Err(error) => return Err(error),
+                    };
                     // RS-1 composition: the substituted body may ITSELF apply other
                     // formulas (`ratio(n, d) = quotient(n, d)`). Expand every nested
                     // application recursively — with the depth guard — collecting the
@@ -1256,6 +1258,7 @@ pub(crate) fn lower_with_binding_origins(
                         0,
                         &mut applications,
                         &mut guards,
+                        &annotation_budget,
                     ) {
                         Ok(value) => value,
                         Err(LowerError::FormulaPreconditionAbstained { abstention }) => {
@@ -1319,7 +1322,7 @@ pub(crate) fn lower_with_binding_origins(
                             detail: format!("{e:?}"),
                         }
                     })?;
-                    let prov = annotations_to_provenance(&sd.annotations)?;
+                    let prov = annotations_to_provenance(&sd.annotations, &annotation_budget)?;
                     kb.add_derived(derived.with_provenance(prov).as_query_answer());
                 } else {
                     // An ordinary query. Lower with a per-query variable scope so
@@ -1499,17 +1502,18 @@ pub(crate) fn lower_with_binding_origins(
                     formula_abstentions.push(abstention);
                     continue;
                 }
-                let (expanded, chain) = match expand_applies(expr, &formulas, &kb, 0) {
-                    Ok(value) => value,
-                    Err(LowerError::FormulaPreconditionAbstained { abstention }) => {
-                        let mut abstention = *abstention;
-                        abstention.name = name.clone();
-                        unavailable_bindings.insert(name.clone(), abstention.clone());
-                        formula_abstentions.push(abstention);
-                        continue;
-                    }
-                    Err(error) => return Err(error),
-                };
+                let (expanded, chain) =
+                    match expand_applies(expr, &formulas, &kb, 0, &annotation_budget) {
+                        Ok(value) => value,
+                        Err(LowerError::FormulaPreconditionAbstained { abstention }) => {
+                            let mut abstention = *abstention;
+                            abstention.name = name.clone();
+                            unavailable_bindings.insert(name.clone(), abstention.clone());
+                            formula_abstentions.push(abstention);
+                            continue;
+                        }
+                        Err(error) => return Err(error),
+                    };
                 let cexpr = lower_expr(&expanded, &formulas)?;
                 let derived = compute(name.clone(), &cexpr, &kb).map_err(|e| {
                     LowerError::ComputationFailed {
@@ -1544,7 +1548,7 @@ pub(crate) fn lower_with_binding_origins(
                 conclusion,
                 annotations,
             } => {
-                let prov = annotations_to_provenance(annotations)?;
+                let prov = annotations_to_provenance(annotations, &annotation_budget)?;
                 let marker = UncertaintyMarker::new(
                     lower_term(conclusion),
                     domain.iter().map(lower_term).collect(),
@@ -1615,7 +1619,7 @@ pub(crate) fn lower_with_binding_origins(
                         table: name.clone(),
                     });
                 }
-                let prov = annotations_to_provenance(annotations)?;
+                let prov = annotations_to_provenance(annotations, &annotation_budget)?;
                 if prov.source.trim().is_empty() {
                     return Err(LowerError::TableMissingProvenance {
                         table: name.clone(),
@@ -1638,7 +1642,7 @@ pub(crate) fn lower_with_binding_origins(
                     // renderer change. A row that wrote its own `{ … }` block
                     // overrides the envelope field-by-field; a row without one gets
                     // the envelope unchanged (pre-RS-5e behaviour).
-                    let row_prov = row_provenance(&prov, &row.annotations)?;
+                    let row_prov = row_provenance(&prov, &row.annotations, &annotation_budget)?;
                     kb.add_fact(Fact::certain(compound(name, args)).with_provenance(row_prov));
                 }
             }
@@ -1667,7 +1671,7 @@ pub(crate) fn lower_with_binding_origins(
                 budget,
                 annotations,
             } => {
-                let prov = annotations_to_provenance(annotations)?;
+                let prov = annotations_to_provenance(annotations, &annotation_budget)?;
                 if prov.source.trim().is_empty() {
                     return Err(LowerError::SmMissingProvenance {
                         machine: name.clone(),
@@ -1752,7 +1756,7 @@ pub(crate) fn lower_with_binding_origins(
             // object left in the KB — the engine derives the thesis from the facts +
             // rules, `--explain` renders that proof DAG as the argument, and `adj-verify`
             // re-checks it, all via the machinery `relate`/`rule` already feed. We
-            // validate three things the surface cannot: known premise kinds, unique
+            // validate two things the surface cannot: unique
             // element names, and that every `from` reference resolves to a prior name.
             Statement::Argument {
                 name,
@@ -1763,19 +1767,21 @@ pub(crate) fn lower_with_binding_origins(
                 // inference's conclusion), so a later `from` resolves to its term.
                 let mut bound: HashMap<&str, &AstTerm> = HashMap::new();
                 for p in premises {
-                    if !matches!(p.kind.as_str(), "extracted" | "imported" | "inferred") {
-                        return Err(LowerError::ArgUnknownPremiseKind {
-                            argument: name.clone(),
-                            kind: p.kind.clone(),
-                        });
-                    }
                     if bound.contains_key(p.name.as_str()) {
                         return Err(LowerError::ArgDuplicateName {
                             argument: name.clone(),
                             name: p.name.clone(),
                         });
                     }
-                    let prov = annotations_to_provenance(&p.annotations)?;
+                    // The `: <kind>` slot accepts any identifier and is carried
+                    // as the annotation `kind`, so writing `@kind` as well is a
+                    // duplicate. Like every annotation, nothing reads it.
+                    let mut authored = vec![Annotation::Meta {
+                        key: "kind".to_string(),
+                        value: p.kind.clone(),
+                    }];
+                    authored.extend(p.annotations.iter().cloned());
+                    let prov = annotations_to_provenance(&authored, &annotation_budget)?;
                     // Structural grounding gate (ADJ-ARGUMENT-IR §3, ADR-3): a shipped
                     // argument must be *sourced* — every premise cites the bytes it is
                     // read from, the same "must be sourced" lint `table`/`statemachine`/
@@ -1824,7 +1830,7 @@ pub(crate) fn lower_with_binding_origins(
                     for u in &inf.unless {
                         body_lits.push(BodyLiteral::Neg(lower_term_scoped(u, &mut vars)));
                     }
-                    let prov = annotations_to_provenance(&inf.annotations)?;
+                    let prov = annotations_to_provenance(&inf.annotations, &annotation_budget)?;
                     // Same structural grounding gate for the inference's WARRANT (§3): an
                     // inference step must cite why its antecedents entail its conclusion —
                     // an un-warranted step is exactly the un-grounded reasoning move this
@@ -1866,7 +1872,8 @@ pub(crate) fn lower_with_binding_origins(
     for d in &deferred_formula_predicates {
         // Expand the application (recursively; formula-calls-formula supported),
         // collecting its provenance chain, then compute it against the full KB.
-        let (expanded, chain) = match expand_applies(&d.lhs, &formulas, &kb, 0) {
+        let (expanded, chain) = match expand_applies(&d.lhs, &formulas, &kb, 0, &annotation_budget)
+        {
             Ok(value) => value,
             Err(LowerError::FormulaPreconditionAbstained { abstention }) => {
                 let mut abstention = *abstention;
@@ -1906,9 +1913,14 @@ pub(crate) fn lower_with_binding_origins(
         let mut rhs_refs = Vec::new();
         collect_refs(&d.rhs, &mut rhs_refs);
         let (derived, rhs_result) = if rhs_refs.iter().any(|name| name == &slot_name) {
-            kb.with_staged_derived(derived, |view| expand_applies(&d.rhs, &formulas, view, 0))
+            kb.with_staged_derived(derived, |view| {
+                expand_applies(&d.rhs, &formulas, view, 0, &annotation_budget)
+            })
         } else {
-            (derived, expand_applies(&d.rhs, &formulas, &kb, 0))
+            (
+                derived,
+                expand_applies(&d.rhs, &formulas, &kb, 0, &annotation_budget),
+            )
         };
         let (rhs_expanded, rhs_chain) = match rhs_result {
             Ok(value) => value,
@@ -2526,6 +2538,87 @@ fn lower_cmp_op(op: CmpOp) -> EngineCmpOp {
     }
 }
 
+/// The longest annotation key, in bytes (ADJ-ANNOTATIONS section 3).
+pub const MAX_ANNOTATION_KEY_BYTES: usize = 64;
+/// The longest annotation value, in bytes.
+pub const MAX_ANNOTATION_VALUE_BYTES: usize = 4 * 1024;
+/// The most annotations one element may end up with. A table row's count
+/// includes what it inherits from its table.
+pub const MAX_ANNOTATIONS_PER_ELEMENT: usize = 32;
+/// The most annotation bytes (keys plus values) one program may store, counted
+/// on every provenance the lowerer builds: after a table's annotations are
+/// copied onto each row, and once per formula application.
+pub const MAX_PROGRAM_ANNOTATION_BYTES: usize = 16 * 1024 * 1024;
+
+/// Which annotation bound was exceeded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AnnotationBound {
+    KeyBytes,
+    ValueBytes,
+    PerElement,
+    ProgramBytes,
+}
+
+/// The running total of stored annotation bytes for one program.
+///
+/// Why a running total: per-element limits alone do not stop a small file from
+/// expanding. A table may carry 32 values of 4 KiB and then ten thousand rows,
+/// each of which gets its own copy. So every copy is charged BEFORE it is
+/// stored. A `Cell` lets the one total be shared by reference through the
+/// recursive formula expansion.
+#[derive(Debug, Default)]
+pub(crate) struct AnnotationBudget {
+    used: std::cell::Cell<usize>,
+}
+
+impl AnnotationBudget {
+    fn charge(&self, provenance: &Provenance) -> Result<(), LowerError> {
+        let bytes: usize = provenance
+            .annotations
+            .iter()
+            .map(|(k, v)| k.len() + v.len())
+            .sum();
+        let total = self.used.get().saturating_add(bytes);
+        if total > MAX_PROGRAM_ANNOTATION_BYTES {
+            return Err(LowerError::AnnotationBound {
+                bound: AnnotationBound::ProgramBytes,
+            });
+        }
+        self.used.set(total);
+        Ok(())
+    }
+}
+
+/// Add one authored annotation to an element's map, fail-closed.
+///
+/// `written` is the set of keys THIS element (or row block) has written, so a
+/// repeat is an error while a row block may still override its table's key.
+fn add_annotation(
+    into: &mut BTreeMap<String, String>,
+    written: &mut BTreeSet<String>,
+    key: &str,
+    value: &str,
+) -> Result<(), LowerError> {
+    let bound = |bound| Err(LowerError::AnnotationBound { bound });
+    // Length first: everything after this may echo the key.
+    if key.len() > MAX_ANNOTATION_KEY_BYTES {
+        return bound(AnnotationBound::KeyBytes);
+    }
+    if value.len() > MAX_ANNOTATION_VALUE_BYTES {
+        return bound(AnnotationBound::ValueBytes);
+    }
+    if !written.insert(key.to_string()) {
+        return Err(LowerError::DuplicateAnnotation {
+            name: key.to_string(),
+        });
+    }
+    into.insert(key.to_string(), value.to_string());
+    if into.len() > MAX_ANNOTATIONS_PER_ELEMENT {
+        return bound(AnnotationBound::PerElement);
+    }
+    Ok(())
+}
+
 /// Fold a table row's OWN `{ … }` provenance block over the table's envelope
 /// (ADJ-TABLES RS-5e), producing the provenance stamped on *that row's* fact.
 ///
@@ -2576,40 +2669,39 @@ fn apply_quote_pin(
 fn row_provenance(
     table: &Provenance,
     row_annotations: &[Annotation],
+    budget: &AnnotationBudget,
 ) -> Result<Provenance, LowerError> {
     if row_annotations.is_empty() {
+        budget.charge(table)?;
         return Ok(table.clone());
     }
     let mut prov = table.clone();
-    let (mut saw_source, mut saw_locator, mut saw_trust) = (false, false, false);
+    let (mut saw_source, mut saw_locator) = (false, false);
+    let mut written = BTreeSet::new();
     for a in row_annotations {
         match a {
             Annotation::Source(s) => {
                 if saw_source {
-                    return Err(LowerError::DuplicateAnnotation { name: "source" });
+                    return Err(LowerError::DuplicateAnnotation {
+                        name: "source".to_string(),
+                    });
                 }
                 saw_source = true;
                 prov.source = s.clone();
             }
             Annotation::Locator(s) => {
                 if saw_locator {
-                    return Err(LowerError::DuplicateAnnotation { name: "locator" });
+                    return Err(LowerError::DuplicateAnnotation {
+                        name: "locator".to_string(),
+                    });
                 }
                 saw_locator = true;
                 prov.locator = Some(s.clone());
             }
-            Annotation::Trust(name) => {
-                if saw_trust {
-                    return Err(LowerError::DuplicateAnnotation { name: "trust" });
-                }
-                saw_trust = true;
-                prov.trust_tier = match name {
-                    TrustTierName::Consensus => TrustTier::Consensus,
-                    TrustTierName::Authoritative => TrustTier::Authoritative,
-                    TrustTierName::Empirical => TrustTier::Empirical,
-                    TrustTierName::Inferred => TrustTier::Inferred,
-                    TrustTierName::Unattributed => TrustTier::Unattributed,
-                };
+            // Key by key over the table's map: the row's `@trust` replaces
+            // the table's `@trust` and leaves its other keys alone.
+            Annotation::Meta { key, value } => {
+                add_annotation(&mut prov.annotations, &mut written, key, value)?;
             }
             Annotation::Cites { source, locator } => {
                 prov.corroborations
@@ -2627,13 +2719,27 @@ fn row_provenance(
             }
         }
     }
+    budget.charge(&prov)?;
     Ok(prov)
 }
 
-fn annotations_to_provenance(annotations: &[Annotation]) -> Result<Provenance, LowerError> {
+/// One element's authored envelope as a [`Provenance`], charged against the
+/// program's annotation budget.
+fn annotations_to_provenance(
+    annotations: &[Annotation],
+    budget: &AnnotationBudget,
+) -> Result<Provenance, LowerError> {
+    let prov = envelope_provenance(annotations)?;
+    budget.charge(&prov)?;
+    Ok(prov)
+}
+
+fn envelope_provenance(annotations: &[Annotation]) -> Result<Provenance, LowerError> {
     let mut source: Option<String> = None;
     let mut locator: Option<String> = None;
-    let mut trust: Option<TrustTier> = None;
+    // The author's own metadata. Nothing below this line reads it.
+    let mut meta = BTreeMap::new();
+    let mut written = BTreeSet::new();
     // ADJ-A9: corroborating citations are REPEATABLE — accumulate in source
     // order rather than rejecting duplicates.
     let mut corroborations: Vec<Citation> = Vec::new();
@@ -2645,27 +2751,22 @@ fn annotations_to_provenance(annotations: &[Annotation]) -> Result<Provenance, L
         match a {
             Annotation::Source(s) => {
                 if source.is_some() {
-                    return Err(LowerError::DuplicateAnnotation { name: "source" });
+                    return Err(LowerError::DuplicateAnnotation {
+                        name: "source".to_string(),
+                    });
                 }
                 source = Some(s.clone());
             }
             Annotation::Locator(s) => {
                 if locator.is_some() {
-                    return Err(LowerError::DuplicateAnnotation { name: "locator" });
+                    return Err(LowerError::DuplicateAnnotation {
+                        name: "locator".to_string(),
+                    });
                 }
                 locator = Some(s.clone());
             }
-            Annotation::Trust(name) => {
-                if trust.is_some() {
-                    return Err(LowerError::DuplicateAnnotation { name: "trust" });
-                }
-                trust = Some(match name {
-                    TrustTierName::Consensus => TrustTier::Consensus,
-                    TrustTierName::Authoritative => TrustTier::Authoritative,
-                    TrustTierName::Empirical => TrustTier::Empirical,
-                    TrustTierName::Inferred => TrustTier::Inferred,
-                    TrustTierName::Unattributed => TrustTier::Unattributed,
-                });
+            Annotation::Meta { key, value } => {
+                add_annotation(&mut meta, &mut written, key, value)?;
             }
             Annotation::Cites { source, locator } => {
                 corroborations.push(Citation::new(source.clone(), locator.clone()));
@@ -2676,25 +2777,17 @@ fn annotations_to_provenance(annotations: &[Annotation]) -> Result<Provenance, L
                 snapshot_hex,
             } => {
                 if quote_pin.is_some() {
-                    return Err(LowerError::DuplicateAnnotation { name: "quote" });
+                    return Err(LowerError::DuplicateAnnotation {
+                        name: "quote".to_string(),
+                    });
                 }
                 quote_pin = Some((text.clone(), *byte_offset, snapshot_hex.clone()));
             }
         }
     }
 
-    // If a source is present but no trust tier was specified, default
-    // to Authoritative — the common case for cited rulebooks.
-    // Otherwise (no source, no tier), default to Unattributed.
-    let trust_tier = trust.unwrap_or_else(|| {
-        if source.is_some() {
-            TrustTier::Authoritative
-        } else {
-            TrustTier::Unattributed
-        }
-    });
-
-    let mut prov = Provenance::new(source.unwrap_or_default(), locator, trust_tier);
+    let mut prov = Provenance::new(source.unwrap_or_default(), locator);
+    prov.annotations = meta;
     // ADJ-A9: attach any corroborating citations (documentary only — they do
     // not change the LR arithmetic, only what the audit trail can list).
     prov.corroborations = corroborations;
@@ -2720,7 +2813,7 @@ fn annotations_to_provenance(annotations: &[Annotation]) -> Result<Provenance, L
 /// shares the lowerer's validation path instead of reproducing annotation rules.
 pub(crate) fn formula_provenance(fd: &FormulaDef) -> Result<Provenance, LowerError> {
     validate_formula(fd)?;
-    annotations_to_provenance(&fd.annotations)
+    annotations_to_provenance(&fd.annotations, &AnnotationBudget::default())
 }
 
 // ---------------------------------------------------------------------------
@@ -2842,7 +2935,7 @@ fn validate_formula(fd: &FormulaDef) -> Result<(), LowerError> {
     }
     // Reuse the shared provenance path (the same relate/rule/prior use), then
     // enforce that the primary `source` span is non-empty.
-    let prov = annotations_to_provenance(&fd.annotations)?;
+    let prov = envelope_provenance(&fd.annotations)?;
     if prov.source.trim().is_empty() {
         return Err(LowerError::FormulaMissingProvenance {
             formula: fd.name.clone(),
@@ -2887,7 +2980,7 @@ fn validate_symbolic(sd: &SymbolicDef) -> Result<(), LowerError> {
             }
         }
     }
-    let prov = annotations_to_provenance(&sd.annotations)?;
+    let prov = envelope_provenance(&sd.annotations)?;
     if prov.source.trim().is_empty() {
         return Err(LowerError::SymbolicMissingProvenance {
             symbolic: sd.name.clone(),
@@ -3261,10 +3354,19 @@ fn expand_applies(
     formulas: &HashMap<&str, &FormulaDef>,
     kb: &KnowledgeBase,
     depth: usize,
+    annotation_budget: &AnnotationBudget,
 ) -> Result<(ExprAst, Vec<Provenance>), LowerError> {
     let mut applications = Vec::new();
     let mut guards = Vec::new();
-    expand_applies_traced(expr, formulas, kb, depth, &mut applications, &mut guards)
+    expand_applies_traced(
+        expr,
+        formulas,
+        kb,
+        depth,
+        &mut applications,
+        &mut guards,
+        annotation_budget,
+    )
 }
 
 fn expand_applies_traced(
@@ -3274,6 +3376,7 @@ fn expand_applies_traced(
     depth: usize,
     applications: &mut Vec<FormulaApplicationTrace>,
     guards: &mut Vec<FormulaGuardTrace>,
+    annotation_budget: &AnnotationBudget,
 ) -> Result<(ExprAst, Vec<Provenance>), LowerError> {
     let mut chain = Vec::new();
     // One shared node budget for the WHOLE expansion. The depth guard bounds
@@ -3288,7 +3391,11 @@ fn expand_applies_traced(
     // trips. This is path-scoped: a formula legitimately applied twice in SIBLING
     // positions (`f(x) = g(x) + g(x)`) is popped off the path between the two uses,
     // so reuse is never mistaken for recursion.
-    let context = FormulaExpansionContext { formulas, kb };
+    let context = FormulaExpansionContext {
+        formulas,
+        kb,
+        annotation_budget,
+    };
     let mut state = FormulaExpansionState {
         chain: &mut chain,
         applications,
@@ -3303,6 +3410,7 @@ fn expand_applies_traced(
 struct FormulaExpansionContext<'context, 'formula> {
     formulas: &'context HashMap<&'formula str, &'formula FormulaDef>,
     kb: &'context KnowledgeBase,
+    annotation_budget: &'context AnnotationBudget,
 }
 
 struct FormulaExpansionState<'state> {
@@ -3548,7 +3656,7 @@ fn expand_rec(
             for (param, arg) in fd.params.iter().zip(args.iter()) {
                 subst.insert(param.clone(), expand_rec(arg, context, depth, state, d)?);
             }
-            let provenance = annotations_to_provenance(&fd.annotations)?;
+            let provenance = annotations_to_provenance(&fd.annotations, context.annotation_budget)?;
             state.applications.push(FormulaApplicationTrace {
                 formula: fd.name.clone(),
                 provenance: provenance.clone(),
@@ -3560,6 +3668,7 @@ fn expand_rec(
                 state.applications,
                 state.guards,
                 context.formulas,
+                context.annotation_budget,
             )?;
             // The cycle guard: if this formula is already OPEN on the expansion path,
             // re-entering it is (directly or mutually) recursive. ADJ formulas have
@@ -3728,6 +3837,7 @@ fn apply_formula(
     applications: &[FormulaApplicationTrace],
     guards: &mut Vec<FormulaGuardTrace>,
     formulas: &HashMap<&str, &FormulaDef>,
+    annotation_budget: &AnnotationBudget,
 ) -> Result<ExprAst, LowerError> {
     let args: &[AstTerm] = match goal {
         AstTerm::Compound { args, .. } => args,
@@ -3749,7 +3859,15 @@ fn apply_formula(
         };
         subst.insert(param.clone(), bound);
     }
-    enforce_preconditions(fd, &subst, kb, applications, guards, formulas)?;
+    enforce_preconditions(
+        fd,
+        &subst,
+        kb,
+        applications,
+        guards,
+        formulas,
+        annotation_budget,
+    )?;
     // A shallow, one-level substitution of leaf bindings (a query's args are atoms
     // or numbers) — its own local budget guards a body that reuses a parameter; the
     // deeper formula-calls-formula expansion of the resulting body runs later, in
@@ -4030,6 +4148,7 @@ fn enforce_preconditions(
     applications: &[FormulaApplicationTrace],
     guards: &mut Vec<FormulaGuardTrace>,
     formulas: &HashMap<&str, &FormulaDef>,
+    annotation_budget: &AnnotationBudget,
 ) -> Result<(), LowerError> {
     for (
         precondition_index,
@@ -4039,7 +4158,7 @@ fn enforce_preconditions(
         },
     ) in fd.preconditions.iter().enumerate()
     {
-        let provenance = annotations_to_provenance(&fd.annotations)?;
+        let provenance = annotations_to_provenance(&fd.annotations, annotation_budget)?;
         let parameter = match &arguments[0] {
             ExprAst::Ref(name) => Some(name.clone()),
             _ => None,
@@ -4462,7 +4581,10 @@ mod tests {
             .as_ref()
             .expect("derivation carries provenance");
         assert!(!prov.source.is_empty(), "the WHO source span is attached");
-        assert_eq!(prov.trust_tier, TrustTier::Authoritative);
+        assert_eq!(
+            prov.annotations.get("trust").map(String::as_str),
+            Some("authoritative")
+        );
         assert_eq!(
             prov.locator.as_deref(),
             Some("https://www.who.int/health-topics/obesity")
@@ -4610,7 +4732,10 @@ mod tests {
             vec![
                 Annotation::Source("WHO".into()),
                 Annotation::Locator("loc".into()),
-                Annotation::Trust(TrustTierName::Authoritative),
+                Annotation::Meta {
+                    key: "trust".into(),
+                    value: "authoritative".into(),
+                },
             ]
         );
     }
@@ -4669,7 +4794,10 @@ mod tests {
             "WHO source span attached: {}",
             prov.source
         );
-        assert_eq!(prov.trust_tier, TrustTier::Authoritative);
+        assert_eq!(
+            prov.annotations.get("trust").map(String::as_str),
+            Some("authoritative")
+        );
     }
 
     #[test]
@@ -4696,7 +4824,10 @@ mod tests {
         assert_eq!(d.value, 1.0, "5 > 3 is true");
         let prov = d.provenance.as_ref().expect("carries the library citation");
         assert!(prov.source.contains("greater than"));
-        assert_eq!(prov.trust_tier, TrustTier::Authoritative);
+        assert_eq!(
+            prov.annotations.get("trust").map(String::as_str),
+            Some("authoritative")
+        );
 
         let src_false = r#"
             formulabook comparisons {
@@ -4781,7 +4912,10 @@ mod tests {
             .as_ref()
             .expect("derivation carries the symbolic clause's provenance");
         assert!(!prov.source.is_empty());
-        assert_eq!(prov.trust_tier, TrustTier::Authoritative);
+        assert_eq!(
+            prov.annotations.get("trust").map(String::as_str),
+            Some("authoritative")
+        );
         assert_eq!(
             prov.locator.as_deref(),
             Some("https://hyperphysics.gsu.edu/hbase/electric/ohmlaw.html")
@@ -5367,7 +5501,10 @@ mod tests {
         let fid = dag.proofs[0].via_facts[0];
         let prov = &lowered.kb.fact(fid).expect("row fact exists").provenance;
         assert_eq!(prov.source, "Defined with respect to meter");
-        assert_eq!(prov.trust_tier, TrustTier::Authoritative);
+        assert_eq!(
+            prov.annotations.get("trust").map(String::as_str),
+            Some("authoritative")
+        );
     }
 
     #[test]
@@ -5645,12 +5782,13 @@ mod tests {
         let err = compile(src).unwrap_err();
         assert!(matches!(
             err,
-            crate::CompileError::Lower(LowerError::DuplicateAnnotation { name: "source" })
+            crate::CompileError::Lower(LowerError::DuplicateAnnotation { name })
+                if name == "source"
         ));
     }
 
     #[test]
-    fn source_without_trust_defaults_to_authoritative() {
+    fn a_cited_clause_gets_no_default_annotation() {
         let src = r#"
             contributes 1.5 from x to y
               source "some paper"
@@ -5658,22 +5796,23 @@ mod tests {
         let lowered = compile(src).unwrap();
         let contribs = lowered.kb.contributions_for(&core_atom("y"));
         assert_eq!(contribs.len(), 1);
-        assert_eq!(contribs[0].provenance.trust_tier, TrustTier::Authoritative);
+        assert!(contribs[0].provenance.annotations.is_empty());
     }
 
     #[test]
-    fn no_source_and_no_trust_defaults_to_unattributed() {
+    fn an_uncited_clause_has_an_empty_source_and_no_annotation() {
         let src = "contributes 1.5 from x to y";
         let lowered = compile(src).unwrap();
         let contribs = lowered.kb.contributions_for(&core_atom("y"));
-        assert_eq!(contribs[0].provenance.trust_tier, TrustTier::Unattributed);
+        assert!(contribs[0].provenance.source.is_empty());
+        assert!(contribs[0].provenance.annotations.is_empty());
     }
 
     #[test]
     fn cites_lowers_to_corroborations_in_order() {
         // ADJ-A9: `cites "<src>" locator "<loc>"` is repeatable and accumulates
         // onto the clause's Provenance::corroborations without disturbing the
-        // primary source/locator/trust.
+        // primary source/locator/annotations.
         let src = r#"
             contributes 2.5 from neutrophilia to bacterial_meningitis
               source "Tunkel 2004"
@@ -5691,7 +5830,10 @@ mod tests {
         // Primary citation untouched.
         assert_eq!(p.source, "Tunkel 2004");
         assert_eq!(p.locator.as_deref(), Some("IDSA §3.2"));
-        assert_eq!(p.trust_tier, TrustTier::Authoritative);
+        assert_eq!(
+            p.annotations.get("trust").map(String::as_str),
+            Some("authoritative")
+        );
         // Corroborations accumulate in source order, each with its locator.
         assert_eq!(p.corroborations.len(), 2);
         assert_eq!(p.corroborations[0].source, "van de Beek 2006");
@@ -5712,7 +5854,8 @@ mod tests {
         let err = compile("prior 0.1 for y\n  source \"a\"\n  source \"b\"").unwrap_err();
         assert!(matches!(
             err,
-            crate::CompileError::Lower(LowerError::DuplicateAnnotation { name: "source" })
+            crate::CompileError::Lower(LowerError::DuplicateAnnotation { name })
+                if name == "source"
         ));
     }
 
@@ -7999,7 +8142,13 @@ rule { head: r(a) when: x(t) }";
             spine = ExprAst::Bin(ArithOp::Add, Box::new(spine), Box::new(ExprAst::Lit(0.0)));
         }
         let formulas: HashMap<&str, &FormulaDef> = HashMap::new();
-        let result = expand_applies(&spine, &formulas, &KnowledgeBase::new(), 0);
+        let result = expand_applies(
+            &spine,
+            &formulas,
+            &KnowledgeBase::new(),
+            0,
+            &AnnotationBudget::default(),
+        );
         assert!(
             matches!(result, Err(LowerError::FormulaNestingTooDeep { limit }) if limit == FORMULA_MAX_NODE_DEPTH),
             "a deep operator spine must trip the nesting guard, got {result:?}"
@@ -8549,7 +8698,10 @@ rule { head: r(a) when: x(t) }";
             }],
             annotations: vec![
                 Annotation::Source("identity domain".to_string()),
-                Annotation::Trust(TrustTierName::Authoritative),
+                Annotation::Meta {
+                    key: "trust".into(),
+                    value: "authoritative".into(),
+                },
             ],
         };
 

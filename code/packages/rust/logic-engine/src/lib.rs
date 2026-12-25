@@ -85,7 +85,7 @@ pub use lr_aggregate::{
     PriorClause, SourceDisagreementReport, SourceLogitDelta, UncertaintyMarker, UncertaintyReport,
 };
 pub use proof_dag::{DerivationOrigin, Proof, ProofDAG, ProofStep};
-pub use provenance::{Citation, ContentHash, Provenance, Quote, TrustTier, VerbatimSpan};
+pub use provenance::{Citation, ContentHash, Provenance, Quote, VerbatimSpan};
 pub use verify::{
     verify_derived, verify_proof, verify_quote, verify_step, ComputationFailure, ComputationStatus,
     DerivedVerification, InputQuoteVerification, LogicFailure, LogicStatus, MemorySnapshots,
@@ -2078,7 +2078,6 @@ mod tests {
         let prov = Provenance::new(
             "U.S. Const. art. VI, cl. 2 (Supremacy Clause)",
             Some("cl. 2".to_string()),
-            TrustTier::Authoritative,
         );
         let id =
             kb.add_fact(outranks_context_fact("federal", "state").with_provenance(prov.clone()));
@@ -2089,7 +2088,7 @@ mod tests {
             .fact(id)
             .expect("the grounded edge fact is stored and queryable");
         assert_eq!(f.provenance.source, prov.source);
-        assert_eq!(f.provenance.trust_tier, TrustTier::Authoritative);
+        assert_eq!(f.provenance.locator, prov.locator);
     }
 
     #[test]
