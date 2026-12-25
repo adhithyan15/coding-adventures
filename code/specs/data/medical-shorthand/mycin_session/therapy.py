@@ -57,7 +57,7 @@ def profile_check(profile, formulary):
     exclusions, risks = tokens(profile["exclusions"]), tokens(profile["risks"])
     known_exclusions = {v for d in formulary["drugs"].values() for v in d["contraindications"]}
     known_risks = {v for d in formulary["drugs"].values()
-                  for v in d.get("dose", {}).get("ceiling_penalty_mg_per_kg", {})}
+                  for v in (d.get("dose") or {}).get("ceiling_penalty_mg_per_kg", {})}
     if set(exclusions) - known_exclusions or set(risks) - known_risks:
         raise core.Invalid("unmodeled therapy context cannot be treated as absent")
     edges = profile["resistance"]

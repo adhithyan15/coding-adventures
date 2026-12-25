@@ -4,8 +4,8 @@
   "capabilities": [
     {"category":"fs","action":"read","target":"*","justification":"Application binds explicit argv note, profile, source root, reader, bundle and executable paths; code identity reads its fixed implementation files. Pure domain/knowledge/therapy/engine receive injected inputs only."},
     {"category":"fs","action":"list","target":"selected-session-cas","justification":"Inspect the selected private CAS inventory with fixed count/byte limits."},
-    {"category":"fs","action":"create","target":"*","justification":"Fresh argv-selected private session/corpus/showcase roots and owned replay scratch; existing outputs are not overwritten."},
-    {"category":"fs","action":"write","target":"*","justification":"Exclusive 0600 artifacts under selected 0700 output roots; no remote persistence."},
+    {"category":"fs","action":"create","target":"*","justification":"Fresh argv-selected private session/corpus/showcase roots and owned replay scratch; existing session outputs are not overwritten."},
+    {"category":"fs","action":"write","target":"*","justification":"Exclusive 0600 artifacts under selected 0700 output roots; no remote persistence. The explicitly invoked build_catalog.py maintenance script also overwrites the committed catalog.json in place."},
     {"category":"fs","action":"delete","target":"owned-replay-scratch","justification":"TemporaryDirectory removes only invocation-owned scratch."},
     {"category":"proc","action":"exec","target":"adj-lang-cli,adj-verify,python-supervisor,python-offline-replay","justification":"Hash-bound native CPU programs via bounded Runner and fixed showcase offline replay; no shell."},
     {"category":"proc","action":"signal","target":"owned-native-child","justification":"Runner terminates only its owned child on bounded execution failure."},

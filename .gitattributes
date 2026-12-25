@@ -112,46 +112,6 @@ code/specs/data/medical-shorthand/evidence/model-knowledge-v1/** -text
 code/specs/data/medical-shorthand/evidence/model-knowledge-v1/corroboration/*-excerpt.txt whitespace=-trailing-space
 code/specs/data/medical-shorthand/evidence/synthetic-bootstrap-v1/** -text
 
-# The full-corpus experiment preserves model/CAS bytes and third-party metadata
-# verbatim. Original licence/metadata whitespace is evidence, not source style.
-code/specs/data/medical-shorthand/evidence/full-million-curriculum-v1/** -text
-code/specs/data/medical-shorthand/evidence/full-million-curriculum-v1/numerical-dependency-review/installed-metadata/*.txt -whitespace
-code/specs/data/medical-shorthand/evidence/full-million-curriculum-v1/numerical-dependency-review/wheel-metadata/*.txt -whitespace
-code/specs/data/medical-shorthand/evidence/full-million-curriculum-v1/numerical-dependency-review/licenses/** -whitespace
-# Captured CSV uses standard CRLF; Matplotlib SVG and pinned source tables keep
-# their original spaces. These exact payloads are checked by the inventory.
-code/specs/data/medical-shorthand/evidence/full-million-curriculum-v1/figures/development.csv whitespace=cr-at-eol
-code/specs/data/medical-shorthand/evidence/full-million-curriculum-v1/figures/fresh-holdout.csv whitespace=cr-at-eol
-code/specs/data/medical-shorthand/evidence/full-million-curriculum-v1/figures/results.svg whitespace=-blank-at-eol
-code/specs/data/medical-shorthand/evidence/full-million-curriculum-v1/frozen-runtime/source_synth/basis/PMC10289492.txt whitespace=-blank-at-eol
-code/specs/data/medical-shorthand/evidence/full-million-curriculum-v1/frozen-runtime/source_synth/basis/PMC11975561.txt whitespace=-blank-at-eol
-code/specs/data/medical-shorthand/evidence/full-million-curriculum-v1/frozen-runtime/source_synth/basis/PMC9218361.txt whitespace=-blank-at-eol
-code/specs/data/medical-shorthand/evidence/layout-repair-v2/** -text
-# These are exact approved controller-source snapshots, including their EOF.
-code/specs/data/medical-shorthand/evidence/layout-repair-v2/preparatory-producers/worker_completion_v2.py whitespace=-blank-at-eof
-code/specs/data/medical-shorthand/evidence/layout-repair-v2/producers/worker_completion_v2.py whitespace=-blank-at-eof
-# Preserve original measured CSV, SVG and licensed source whitespace.
-code/specs/data/medical-shorthand/evidence/layout-repair-v2/figures/development.csv whitespace=cr-at-eol
-code/specs/data/medical-shorthand/evidence/layout-repair-v2/figures/fresh-holdout.csv whitespace=cr-at-eol
-code/specs/data/medical-shorthand/evidence/layout-repair-v2/figures/results.svg whitespace=-blank-at-eol
-code/specs/data/medical-shorthand/evidence/layout-repair-v2/figures/initial-build/development.csv whitespace=cr-at-eol
-code/specs/data/medical-shorthand/evidence/layout-repair-v2/figures/initial-build/fresh-holdout.csv whitespace=cr-at-eol
-code/specs/data/medical-shorthand/evidence/layout-repair-v2/figures/initial-build/results.svg whitespace=-blank-at-eol
-code/specs/data/medical-shorthand/evidence/layout-repair-v2/figures/intermediate-build2/development.csv whitespace=cr-at-eol
-code/specs/data/medical-shorthand/evidence/layout-repair-v2/figures/intermediate-build2/fresh-holdout.csv whitespace=cr-at-eol
-code/specs/data/medical-shorthand/evidence/layout-repair-v2/figures/intermediate-build2/results.svg whitespace=-blank-at-eol
-code/specs/data/medical-shorthand/evidence/layout-repair-v2/frozen-runtime/source_synth/basis/PMC10289492.txt whitespace=-blank-at-eol
-code/specs/data/medical-shorthand/evidence/layout-repair-v2/frozen-runtime/source_synth/basis/PMC11975561.txt whitespace=-blank-at-eol
-code/specs/data/medical-shorthand/evidence/layout-repair-v2/frozen-runtime/source_synth/basis/PMC9218361.txt whitespace=-blank-at-eol
-# Exact saved showcase runtime and execution evidence.
-code/specs/data/medical-shorthand/evidence/showcase-v2/** -text
-code/specs/data/medical-shorthand/evidence/showcase-v2/runtime/source_synth/basis/PMC10289492.txt whitespace=-blank-at-eol
-code/specs/data/medical-shorthand/evidence/showcase-v2/runtime/source_synth/basis/PMC11975561.txt whitespace=-blank-at-eol
-code/specs/data/medical-shorthand/evidence/showcase-v2/runtime/source_synth/basis/PMC9218361.txt whitespace=-blank-at-eol
-# Preserve the validated report PDF and its exact rendered-source bytes.
-code/specs/data/medical-shorthand/paper/TECHNICAL_REPORT_V0_1.pdf binary
-code/specs/data/medical-shorthand/paper/TECHNICAL_REPORT_V0_1.md whitespace=-blank-at-eof
-
 # D21l byte-preserving changelog shards and optional local views.
 code/specs/data/medical-shorthand/CHANGELOG.d/*.md whitespace=-blank-at-eof
 code/packages/typescript/capability-ts-generator/CHANGELOG.d/*.md whitespace=-blank-at-eof
