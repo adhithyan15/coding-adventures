@@ -46,6 +46,8 @@ mod memo;
 mod memo_tests;
 mod program;
 mod scan;
+mod skip;
+mod skip_scan;
 mod trie;
 #[cfg(test)]
 mod trie_tests;
