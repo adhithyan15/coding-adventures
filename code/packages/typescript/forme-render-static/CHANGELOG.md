@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Security (CWE-407, #22713):** the parse now has cumulative attribute
+  budgets: 1,000,000 attributes, and 16,777,216 code units of attribute names
+  and values, counted for every element parse5 creates. The adoption agency
+  clones formatting elements with all their attributes and re-sorts them each
+  time, so 146 KB of markup took seconds and 733 KB took minutes, inside both
+  the byte and node limits. Over budget throws `HtmlAttributeBudgetExceededError`
+  (exported). The walk's one-node-stricter check now throws
+  `HtmlNodeBudgetExceededError` instead of a plain `Error`.
+
 - **Security (CWE-407):** the walk over parsed HTML looks for `id` once per
   attribute list instead of once per node. Rebuilt formatting elements share one
   list, so a tag with very many attributes could make the walk quadratic.
