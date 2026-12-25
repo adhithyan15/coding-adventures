@@ -140,11 +140,23 @@ impl BoundedToolWorkers {
 
 impl ToolWorkers for BoundedToolWorkers {
     fn start(&self, job: Job) -> Result<(), NoFreeWorker> {
-        self.idle
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |idle| {
-                idle.checked_sub(1)
-            })
-            .map_err(|_| NoFreeWorker)?;
+        // Hand-written CAS loop, not `fetch_update`: Rust 1.100 CI rejects
+        // the deprecated name under `-D warnings`, and `try_update` does not
+        // exist on 1.97 (see lesson atomicu64-fetch-update-is-deprecated-on-
+        // the-ci-toolchain-and-try-update).
+        let mut idle = self.idle.load(Ordering::SeqCst);
+        loop {
+            let Some(taken) = idle.checked_sub(1) else {
+                return Err(NoFreeWorker);
+            };
+            match self
+                .idle
+                .compare_exchange_weak(idle, taken, Ordering::SeqCst, Ordering::SeqCst)
+            {
+                Ok(_) => break,
+                Err(seen) => idle = seen,
+            }
+        }
         self.jobs.send(job).map_err(|_| {
             self.idle.fetch_add(1, Ordering::SeqCst);
             NoFreeWorker
