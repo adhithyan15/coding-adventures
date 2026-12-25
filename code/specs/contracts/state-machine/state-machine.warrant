@@ -125,8 +125,8 @@
 -- set means no rule.  `states`, `alphabet` and `accepting` come back sorted, `edges` sorted by
 -- (source, symbol), with no actions.
 --
--- Minimisation.  Drop unreachable states.  If the input is partial, complete it with one private
--- dead state.  Merge equivalent states (Hopcroft).  If the input was partial, drop the class of
+-- Minimisation.  Drop unreachable states.  If what is left is partial (rules missing only from
+-- unreachable states do not count), complete it with one private dead state.  Merge equivalent states (Hopcroft).  If the input was partial, drop the class of
 -- the private dead state and every rule into it, unless the initial state is in that class.  A
 -- class of one keeps its name; a larger class takes its set name, over its real members.  If two
 -- classes would get one name, NAME_COLLISION.  Output is sorted as for determinisation.  So a
@@ -139,6 +139,9 @@
 -- acceptance.  A rule pops the top and pushes `stack_push` in order (the last is the new top).
 -- With an empty stack no rule applies.  pda_accepts is false when a needed rule is missing.
 -- A run that needs more than max_epsilon_steps moves is an error, never a verdict.
+-- A lane may PROVE that the moves never end (the same state and stack top again, with the stack
+-- never shorter in between) and report EPSILON_LIMIT_EXCEEDED at once, also where the growing
+-- stack would otherwise have met the stack limit first.
 --
 -- Modal.  modal_start is the initial mode at its machine's initial state.  modal_switch always
 -- enters the target at that machine's initial state, also when the target is the current mode.
