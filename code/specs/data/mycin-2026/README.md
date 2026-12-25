@@ -1,5 +1,12 @@
 # MYCIN-2026 — grounded, content-addressed reasoning libraries
 
+The current byte-grounded research consultation is in
+[`mycin_session`](../medical-shorthand/mycin_session/README.md). The historical
+results below are development demonstrations. Clinical rules and formularies
+remain unconfirmed; LR outputs are uncalibrated and dose windows illustrative.
+The new wrapper cites exact archived program statements at inferred trust;
+that verifies what was encoded, not primary medical truth.
+
 This directory is the MYCIN-2026 rebuild on the byte-provenance + constraint
 substrate. The thesis (see [SPEC.md](SPEC.md)): a rulebook is **derived once**
 (cold path, with the model + an adversarial gate), grounded in primary sources
@@ -101,7 +108,7 @@ declared trust tier) vs FLAG (downgrade to `inferred`, but **never delete** — 
 flagged clause stays runnable, so dropping a prior can't break the rulebook). A
 clause is accepted iff the spider's quote survived independent re-extraction
 **and** the rulebook's LR matches the magnitude the source's numbers entail
-(`computed_lr`) — i.e. the rulebook was calibrated to the evidence. Of 14
+(`computed_lr`) — i.e. a clause-level numeric consistency check, not clinical calibration. Of 14
 clauses, 12 accept; 2 flag: `csf_culture` (271 is definitional, not
 study-anchored) and `csf_neutrophilic_pleocytosis` (15 is a conservative value;
 the source supports a higher LR at extreme thresholds). The gate also consumes an
@@ -118,7 +125,7 @@ optional independent N-reader refute vote (`gate/votes.json`) when present.
   - `warm/voi.py <case>` ranks the **unobserved** findings by how much observing
     each would move the differential (pure CPU, re-decides). On the knife's-edge
     pre-culture case it flags that `csf_lactate(normal)` / `enteroviral_pcr(positive)`
-    would *flip* the diagnosis — i.e. the highest-value tests to order next, each
+    would *flip* the diagnosis — i.e. counterfactual model-sensitive findings; not validated test-order recommendations, each
     citing the rulebook clause that would fire.
   - `consistency/*.adj` encode a rulebook invariant (the two priors must partition
     to 1.0) as `constrain`/`check`. The real priors → SAT; a mis-authored prior
@@ -135,9 +142,9 @@ python3 proofs/audit_trail.py <case>   # verdict → clause → verbatim byte-qu
 
   1. **golden-rulebook** — cases decided twice, identical, 4/4 correct, 0 calls.
   2. **cost-to-correct** — the naïve correlated-CSF over-count (0.9995) localizes
-     from the proof DAG; **one** explaining-away `interacts` clause calibrates it
+     from the proof DAG; **one** explaining-away `interacts` clause changes its illustrative score
      to 0.7752 and propagates to every case at 0 model calls. (Honest sub-finding:
-     calibration drops bacterial below the aseptic base rate — pre-culture you
+     illustrative correction drops bacterial below the aseptic base rate — pre-culture you
      treat on cost, not probability.)
   3. **auditable** — every contribution cites its source + byte-quote.
   4. **error-localizable** — a wrong verdict is one clause (proof DAG + IIS).

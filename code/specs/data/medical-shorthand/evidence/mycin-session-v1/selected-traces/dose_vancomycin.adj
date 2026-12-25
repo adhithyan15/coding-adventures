@@ -1,0 +1,6 @@
+symbol dpk : scalar
+observe floor(15)
+observe ceiling(20)
+constrain dpk >= floor
+constrain dpk <= ceiling
+check
