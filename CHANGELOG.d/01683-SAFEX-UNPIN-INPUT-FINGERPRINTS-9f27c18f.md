@@ -7,4 +7,6 @@
   lockfile change no longer edits the script or conflicts with other PRs;
 - require all listed inputs to match the source commit's tree at preflight,
   and keep comparing the recorded identities again after Cargo has run;
+- refuse an input that is a symlink or sits under a symlinked directory, and
+  read Git objects with `--no-replace-objects`;
 - keep the two Cargo config SHA-256 pins and the toolchain version check.
