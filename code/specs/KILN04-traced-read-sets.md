@@ -3116,8 +3116,10 @@ version of this section led to these. Each is a decision, not a sketch.
 - **`--pidns-translation` is required.** The recorder and the real-strace test
   run strace with it, and the parser refuses an untranslated spawn inside the
   namespace (§4.5), so a missing flag fails closed. `TestSandboxStraceTraceSetNamesAreValid` checks the runner's strace accepts it.
-- **`clone3` in the helper's groups.** The Go runtime makes its threads with
-  `clone3`, which strace 6.8 prints as a struct with an output annotation:
+- **`clone3` in the helper's groups.** The Go runtime makes its own threads with
+  `clone` (D51), but a `clone3` can still reach the helper's groups from other
+  code, such as Go's `forkExec` when it asks for a pidfd or a cgroup, or a C
+  library's `pthread_create` or `posix_spawn`. strace 6.8 prints one as a struct with an output annotation:
   `clone3({flags=A|B, child_tid=0x.., ..., tls=0x..} => {parent_tid=[N]}, 88) = N`
   (inline, or split into `<unfinished ...>` and `<... clone3 resumed> => {...},
   88) = N`). The parser decodes the struct's leading `flags=` field and records

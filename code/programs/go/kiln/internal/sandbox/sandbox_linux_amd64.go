@@ -285,7 +285,7 @@ func inspectOutputFD(flag string, fd int) error {
 // block in a system call at once, which makes the scheduler start threads to
 // run the goroutines behind them; the threads then stay parked and are reused.
 // It is best effort: the runtime may still start a thread later, under load,
-// and the parser accepts that one clone (KILN04 D51).
+// and the parser accepts each such thread clone, judged one by one (KILN04 D51).
 func warmThreads() {
 	var p [2]int
 	if err := syscall.Pipe2(p[:], syscall.O_CLOEXEC); err != nil {

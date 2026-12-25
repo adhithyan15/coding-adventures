@@ -1037,7 +1037,8 @@ func (m *model) apply(rec *record) *Error {
 			if inWindow {
 				if c.name == "clone3" && c.ret.ok() {
 					// A clone3 of the init's window is tolerated like clone
-					// (the Go runtime makes its threads with it), and tracked
+					// (the Go runtime itself uses clone, but forkExec and C
+					// libraries may use clone3), and tracked
 					// like clone: threads only, never a second process.
 					child := c.ret.pid()
 					if !hasFlag(m.spawns[child].flags, "CLONE_THREAD") {
