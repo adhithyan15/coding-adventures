@@ -1,0 +1,658 @@
+{
+  "schema": "kiln-change/1",
+  "package": "typescript/lz77",
+  "note": "KILN22 slice 4: the property, fuzz and bounds actions, the dep: builds of pbt and fuzz, and the Warrant file's names in unit and property.",
+  "changes": [
+    {
+      "key": "@file:tests/bounds.test.ts",
+      "previous": [],
+      "value": {
+        "role": "test"
+      }
+    },
+    {
+      "key": "@file:tests/fuzz-corpus.ts",
+      "previous": [],
+      "value": {
+        "role": "test"
+      }
+    },
+    {
+      "key": "@file:tests/fuzz.test.ts",
+      "previous": [],
+      "value": {
+        "role": "test"
+      }
+    },
+    {
+      "key": "@file:tests/generators.ts",
+      "previous": [],
+      "value": {
+        "role": "test"
+      }
+    },
+    {
+      "key": "@file:tests/property.test.ts",
+      "previous": [],
+      "value": {
+        "role": "test"
+      }
+    },
+    {
+      "key": "@file:tests/warrant-support.ts",
+      "previous": [],
+      "value": {
+        "role": "test"
+      }
+    },
+    {
+      "key": "@file:tests/warrant_examples.test.ts",
+      "previous": [],
+      "value": {
+        "role": "test"
+      }
+    },
+    {
+      "key": "@file:tsconfig.bounds.json",
+      "previous": [],
+      "value": {
+        "role": "config"
+      }
+    },
+    {
+      "key": "@file:tsconfig.fuzz.json",
+      "previous": [],
+      "value": {
+        "role": "config"
+      }
+    },
+    {
+      "key": "@file:tsconfig.property.json",
+      "previous": [],
+      "value": {
+        "role": "config"
+      }
+    },
+    {
+      "key": "@file:WEAKNESSES.md",
+      "previous": [],
+      "value": {
+        "role": "doc"
+      }
+    },
+    {
+      "key": "@actions:action:install",
+      "previous": [
+        "cba4ee40489b6476b2391aa6870a68002c985e8243bfd0f36dc68828336a35c1"
+      ],
+      "value": {
+        "rule": "npm-ci",
+        "inputs": [
+          "package.json",
+          "package-lock.json",
+          "../fuzz/package.json",
+          "../pbt/package.json",
+          "../test-bootstrap/package.json"
+        ],
+        "uses": [],
+        "outputs": [
+          "node_modules/**"
+        ],
+        "tests": [],
+        "removed_tests": [],
+        "why": "Fetch the locked dev dependencies, without lifecycle scripts."
+      }
+    },
+    {
+      "key": "@actions:action:install:pbt",
+      "previous": [],
+      "value": {
+        "rule": "npm-ci",
+        "inputs": [
+          "../pbt/package.json",
+          "../pbt/package-lock.json"
+        ],
+        "uses": [],
+        "outputs": [
+          "../pbt/node_modules/**"
+        ],
+        "tests": [],
+        "removed_tests": [],
+        "why": "Fetch the locked dev dependencies of pbt, without lifecycle scripts."
+      }
+    },
+    {
+      "key": "@actions:action:dep:pbt",
+      "previous": [],
+      "value": {
+        "rule": "ts-build",
+        "inputs": [
+          "../pbt/tsconfig.json",
+          "../tsconfig.base.json",
+          "../pbt/package.json",
+          "../pbt/package-lock.json"
+        ],
+        "uses": [
+          "install:pbt"
+        ],
+        "outputs": [
+          "../pbt/dist/index.d.ts",
+          "../pbt/dist/index.d.ts.map",
+          "../pbt/dist/index.js",
+          "../pbt/dist/index.js.map",
+          "../pbt/dist/pbt.d.ts",
+          "../pbt/dist/pbt.d.ts.map",
+          "../pbt/dist/pbt.js",
+          "../pbt/dist/pbt.js.map"
+        ],
+        "tests": [],
+        "removed_tests": [],
+        "why": "Build pbt, which the property tests run on."
+      }
+    },
+    {
+      "key": "@actions:action:install:fuzz",
+      "previous": [],
+      "value": {
+        "rule": "npm-ci",
+        "inputs": [
+          "../fuzz/package.json",
+          "../fuzz/package-lock.json"
+        ],
+        "uses": [],
+        "outputs": [
+          "../fuzz/node_modules/**"
+        ],
+        "tests": [],
+        "removed_tests": [],
+        "why": "Fetch the locked dev dependencies of fuzz, without lifecycle scripts."
+      }
+    },
+    {
+      "key": "@actions:action:dep:fuzz",
+      "previous": [],
+      "value": {
+        "rule": "ts-build",
+        "inputs": [
+          "../fuzz/tsconfig.json",
+          "../tsconfig.base.json",
+          "../fuzz/package.json",
+          "../fuzz/package-lock.json"
+        ],
+        "uses": [
+          "install:fuzz"
+        ],
+        "outputs": [
+          "../fuzz/dist/fuzz.d.ts",
+          "../fuzz/dist/fuzz.d.ts.map",
+          "../fuzz/dist/fuzz.js",
+          "../fuzz/dist/fuzz.js.map",
+          "../fuzz/dist/index.d.ts",
+          "../fuzz/dist/index.d.ts.map",
+          "../fuzz/dist/index.js",
+          "../fuzz/dist/index.js.map"
+        ],
+        "tests": [],
+        "removed_tests": [],
+        "why": "Build fuzz, which the fuzz tests run on."
+      }
+    },
+    {
+      "key": "@actions:action:unit",
+      "previous": [
+        "754207b7e1e2e018a446c4d052dad79a0e0a2fcb42b7d8eba756f51de8cbe8a4"
+      ],
+      "value": {
+        "rule": "ts-node-test",
+        "inputs": [
+          "src/index.ts",
+          "src/lz77.ts",
+          "tests/hardening.test.ts",
+          "tests/hostile_headers.test.ts",
+          "tests/lz77.test.ts",
+          "tests/warrant-support.ts",
+          "tests/warrant_examples.test.ts",
+          "tsconfig.json",
+          "tsconfig.unit.json",
+          "package.json",
+          "package-lock.json",
+          "../fuzz/package.json",
+          "../pbt/package.json",
+          "../test-bootstrap/package.json",
+          "../../../specs/contracts/lz77/lz77.warrant"
+        ],
+        "uses": [
+          "install",
+          "dep:test-bootstrap"
+        ],
+        "outputs": [
+          "dist-unit/src/index.js",
+          "dist-unit/src/index.js.map",
+          "dist-unit/src/lz77.js",
+          "dist-unit/src/lz77.js.map",
+          "dist-unit/tests/hardening.test.js",
+          "dist-unit/tests/hardening.test.js.map",
+          "dist-unit/tests/hostile_headers.test.js",
+          "dist-unit/tests/hostile_headers.test.js.map",
+          "dist-unit/tests/lz77.test.js",
+          "dist-unit/tests/lz77.test.js.map",
+          "dist-unit/tests/warrant-support.js",
+          "dist-unit/tests/warrant-support.js.map",
+          "dist-unit/tests/warrant_examples.test.js",
+          "dist-unit/tests/warrant_examples.test.js.map"
+        ],
+        "tests": [
+          "Lz77Error > is a typed Error with a code and one fixed message per code",
+          "Lz77Error > says the same thing whatever the input held",
+          "Lz77Error > is exported by the package index, and the test seams are not",
+          "Framing > truncation at every byte is an error",
+          "Framing > any byte after the last declared token is an error",
+          "Framing > reads a stream that is a view into a larger buffer",
+          "Offsets > accepts a copy from 4096 back and refuses one from 4097",
+          "Offsets > accepts a copy from the first byte and refuses one from before it",
+          "Offsets > refuses a copy with offset 0",
+          "Offsets > refuses a literal with any offset but 0",
+          "Offsets > refuses a bad token at any position, after good ones",
+          "Offsets > decodes seeded valid tokens as an independent model does",
+          "Token fields > refuses a field that is not a non-negative integer",
+          "Token fields > refuses a length or nextChar wider than a byte, instead of truncating it",
+          "Token fields > refuses an offset too wide for the wire",
+          "Token fields > frames every offset the wire can hold, whatever the decoder thinks of it",
+          "Token fields > refuses a token that is not an object, and a hole in the list",
+          "Token fields > reports a bad field before a bad offset, and a bad offset before the budget",
+          "Parameters and arguments > encode and compress refuse every parameter outside its range",
+          "Parameters and arguments > every legal parameter round-trips and is respected",
+          "Parameters and arguments > an omitted or undefined argument takes its default",
+          "Parameters and arguments > refuses data that is not bytes",
+          "Parameters and arguments > refuses a token list that is not a list",
+          "Parameters and arguments > refuses a decoding budget that is not a count, before reading the input",
+          "Budgets > the input budget is exact, and by default 4 MiB",
+          "Budgets > the output budget is exact and covers the seed",
+          "Budgets > the default output budget is 64 MiB",
+          "Budgets > the token budget is judged on the declared count",
+          "Budgets > refused input never reaches the allocator",
+          "Budgets > accepted input is allocated once, at exactly its size",
+          "Budgets > the output never passes its budget",
+          "Working memory > the token store doubles from 64, and only when a token needs room",
+          "Working memory > the token store never outgrows the room left in the budget",
+          "Working memory > a huge budget costs nothing until the output needs it",
+          "Work > decoding does one step per token and one per copied byte",
+          "Work > encoding compares at most windowSize x n x minMatch bytes",
+          "Work > searches nothing when no match could be long enough",
+          "Work > refused input costs no work",
+          "decodedSize > is the seed plus length + 1 for each token",
+          "decodedSize > stays exact past 2^31 and 2^32",
+          "decodedSize > stops pulling lengths once the budget is passed",
+          "decodedSize > refuses arguments that are not counts",
+          "Output buffer > a buffer of the wrong size is a defect, not a shorter answer",
+          "Output buffer > the last write must land exactly at the end",
+          "Output buffer > a copy that would run past the end is a defect, refused before it starts",
+          "Objects that change between reads > a length that grows after its check is never read again",
+          "Objects that change between reads > an offset or nextChar that changes after its check is never read again",
+          "Objects that change between reads > the token list is iterated once",
+          "Objects that change between reads > serialising counts the list once",
+          "Objects that change between reads > serialising reads each field once",
+          "Objects that change between reads > the token count is checked before serialise allocates",
+          "Objects that change between reads > compress is not stopped by the token default when the input budget allows more",
+          "Objects that change between reads > a list length that is not a count is refused before it is used",
+          "Objects that change between reads > a list too long for the 32-bit count is refused, whatever the budget",
+          "Objects that change between reads > objects that only look like bytes are refused",
+          "Objects that change between reads > a subclass that lies about its length is read by its real length",
+          "Buffers that move > a view left out of bounds by a shrink is refused, not read as empty",
+          "Buffers that move > an empty view that is still in bounds is empty, and growing it back works",
+          "Buffers that move > a seed detached, shrunk or overwritten by a token getter is already copied",
+          "Buffers that move > a getter that takes the seed away cannot turn a refusal into another error",
+          "Buffers that move > globals replaced by a token getter do not change what is decoded",
+          "Buffers that move > a seed over the budget is refused before any token is read",
+          "Buffers that move > the private copy of the tokens keeps them all as it grows",
+          "Token shape > tokens built from input have exactly the three fields",
+          "lz77 hostile headers > max count header only",
+          "lz77 hostile headers > count larger than the tokens present is refused, never a prefix",
+          "lz77 hostile headers > count smaller than the bytes present is refused",
+          "lz77 hostile headers > invalid offsets are refused, never a prefix",
+          "lz77 round trips > round-trips every input of length <= 2",
+          "lz77 round trips > round-trips a seeded random sample",
+          "SpecVectors > empty input produces no tokens",
+          "SpecVectors > no repetition → all literal tokens",
+          "SpecVectors > all identical bytes exploit overlap mechanism",
+          "SpecVectors > repeated pair uses backreference",
+          "SpecVectors > AABCBBABC with min_match=3 → all literals",
+          "SpecVectors > AABCBBABC with min_match=2 → round-trip holds",
+          "RoundTrip > empty",
+          "RoundTrip > single bytes",
+          "RoundTrip > round-trip: \"hello world\"",
+          "RoundTrip > round-trip: \"the quick brown fox\"",
+          "RoundTrip > round-trip: \"ababababab\"",
+          "RoundTrip > round-trip: \"aaaaaaaaaa\"",
+          "RoundTrip > null bytes round-trip",
+          "RoundTrip > 0xFF bytes round-trip",
+          "RoundTrip > all 256 byte values round-trip",
+          "RoundTrip > compress/decompress round-trip",
+          "Parameters > offsets never exceed windowSize",
+          "Parameters > lengths never exceed maxMatch",
+          "Parameters > lengths below minMatch are not emitted as backreferences",
+          "EdgeCases > single byte encodes as literal",
+          "EdgeCases > exact window boundary match",
+          "EdgeCases > overlapping match decoded byte-by-byte",
+          "EdgeCases > binary data with nulls",
+          "EdgeCases > very long input round-trips correctly",
+          "EdgeCases > long run of identical bytes compresses well",
+          "EdgeCases > initial buffer seed is used in decode",
+          "Serialisation > serialised format is 4 + N*4 bytes",
+          "Serialisation > serialise/deserialise is a no-op",
+          "Serialisation > empty data has no header and is refused",
+          "Serialisation > compress/decompress all spec vectors",
+          "Behaviour > incompressible data does not expand beyond 4N+10 bytes",
+          "Behaviour > repetitive data compresses significantly",
+          "Behaviour > compression is deterministic",
+          "warrant examples > warrant example encode_empty",
+          "warrant examples > warrant example compress_empty",
+          "warrant examples > warrant example decompress_empty_stream",
+          "warrant examples > warrant example decode_no_tokens",
+          "warrant examples > warrant example encode_zero_byte",
+          "warrant examples > warrant example encode_ff_byte",
+          "warrant examples > warrant example compress_single_a",
+          "warrant examples > warrant example vector1_no_repetition",
+          "warrant examples > warrant example vector1_back",
+          "warrant examples > warrant example vector2_tokens",
+          "warrant examples > warrant example vector2_wire",
+          "warrant examples > warrant example vector3_tokens",
+          "warrant examples > warrant example vector3_wire",
+          "warrant examples > warrant example vector3_back",
+          "warrant examples > warrant example vector4_wire",
+          "warrant examples > warrant example vector5_min_match_two",
+          "warrant examples > warrant example longest_match_tie_takes_the_largest_offset",
+          "warrant examples > warrant example run_longer_than_the_window",
+          "warrant examples > warrant example match_just_outside_the_window",
+          "warrant examples > warrant example match_just_inside_the_window",
+          "warrant examples > warrant example nine_zero_bytes",
+          "warrant examples > warrant example nine_ff_bytes",
+          "warrant examples > warrant example maximum_length",
+          "warrant examples > warrant example long_run_round_trips",
+          "warrant examples > warrant example model_overlap_period_two",
+          "warrant examples > warrant example model_overlap_period_one",
+          "warrant examples > warrant example model_copy_without_overlap",
+          "warrant examples > warrant example model_literal_appends_one_byte",
+          "warrant examples > warrant example admit_literal_on_empty_output",
+          "warrant examples > warrant example admit_literal_with_offset_one",
+          "warrant examples > warrant example admit_literal_with_offset_at_the_window",
+          "warrant examples > warrant example admit_offset_zero_copy",
+          "warrant examples > warrant example admit_offset_one_past_the_start",
+          "warrant examples > warrant example admit_offset_exactly_at_the_start",
+          "warrant examples > warrant example admit_offset_at_the_window",
+          "warrant examples > warrant example admit_offset_beyond_the_window",
+          "warrant examples > warrant example admit_literal_offset_beyond_the_window",
+          "warrant examples > warrant example admit_maximum_length",
+          "warrant examples > warrant example admit_one_byte_over_the_budget",
+          "warrant examples > warrant example admit_length_above_the_wire_maximum",
+          "warrant examples > warrant example frame_empty_input",
+          "warrant examples > warrant example frame_empty_stream",
+          "warrant examples > warrant example frame_cut_stream",
+          "warrant examples > warrant example frame_trailing_bytes",
+          "warrant examples > warrant example frame_token_budget_before_truncation",
+          "warrant examples > warrant example decompress_empty_bytes",
+          "warrant examples > warrant example decompress_cut_header",
+          "warrant examples > warrant example deserialise_cut_header",
+          "warrant examples > warrant example decompress_huge_declared_count_and_no_tokens",
+          "warrant examples > warrant example decompress_huge_declared_count",
+          "warrant examples > warrant example decompress_declared_count_at_the_token_budget",
+          "warrant examples > warrant example decompress_cut_mid_token",
+          "warrant examples > warrant example decompress_cut_between_tokens",
+          "warrant examples > warrant example deserialise_cut_between_tokens",
+          "warrant examples > warrant example decompress_offset_zero_copy",
+          "warrant examples > warrant example decompress_offset_past_the_start",
+          "warrant examples > warrant example decompress_offset_past_the_start_after_output",
+          "warrant examples > warrant example decode_offset_past_the_start",
+          "warrant examples > warrant example decompress_offset_beyond_the_window",
+          "warrant examples > warrant example decompress_literal_offset_beyond_the_window",
+          "warrant examples > warrant example decode_offset_beyond_the_window_with_history",
+          "warrant examples > warrant example decode_offset_exactly_at_the_window",
+          "warrant examples > warrant example decompress_literal_with_offset_one",
+          "warrant examples > warrant example decompress_literal_with_offset_at_the_window",
+          "warrant examples > warrant example decode_literal_with_offset_one_and_history",
+          "warrant examples > warrant example decompress_literal_with_offset_zero",
+          "warrant examples > warrant example decompress_one_trailing_byte",
+          "warrant examples > warrant example decompress_count_smaller_than_the_body",
+          "warrant examples > warrant example decompress_bytes_after_an_empty_stream",
+          "warrant examples > warrant example deserialise_trailing_bytes",
+          "warrant examples > warrant example window_parameter_beyond_the_window",
+          "warrant examples > warrant example max_match_parameter_too_wide",
+          "warrant examples > warrant example compress_window_parameter_beyond_the_window",
+          "warrant examples > warrant example compress_max_match_parameter_too_wide",
+          "warrant examples > warrant example encode_window_parameter_zero",
+          "warrant examples > warrant example encode_min_match_parameter_zero",
+          "warrant examples > warrant example encode_min_match_parameter_too_wide",
+          "warrant examples > warrant example compress_window_parameter_zero",
+          "warrant examples > warrant example compress_min_match_parameter_zero",
+          "warrant examples > warrant example compress_min_match_parameter_too_wide",
+          "warrant examples > warrant example smallest_parameters_are_legal",
+          "warrant examples > warrant example output_exactly_at_the_budget",
+          "warrant examples > warrant example output_one_over_the_budget",
+          "warrant examples > warrant example maximum_expansion_is_stopped",
+          "warrant examples > warrant example seed_and_output_exactly_at_the_budget",
+          "warrant examples > warrant example seed_counts_against_the_budget",
+          "warrant examples > warrant example seed_alone_over_the_budget",
+          "warrant examples > warrant example default_output_budget_is_64_mib",
+          "warrant examples > warrant example tokens_exactly_at_the_budget",
+          "warrant examples > warrant example tokens_one_over_the_budget",
+          "warrant examples > warrant example default_token_budget_is_4194304",
+          "warrant examples > warrant example deserialise_over_the_token_budget",
+          "warrant examples > warrant example serialise_exactly_at_the_token_budget",
+          "warrant examples > warrant example serialise_over_the_token_budget",
+          "warrant examples > warrant example input_exactly_at_the_budget",
+          "warrant examples > warrant example encode_input_over_the_budget",
+          "warrant examples > warrant example compress_input_over_the_budget",
+          "warrant examples > warrant example default_encode_input_budget_is_4_mib",
+          "warrant examples > warrant example default_compress_input_budget_is_4_mib"
+        ],
+        "removed_tests": [],
+        "why": "Unit tests, the Warrant file's examples by name, and the 95% line and branch gate."
+      }
+    },
+    {
+      "key": "@actions:action:property",
+      "previous": [],
+      "value": {
+        "rule": "ts-node-test",
+        "inputs": [
+          "src/index.ts",
+          "src/lz77.ts",
+          "tests/generators.ts",
+          "tests/property.test.ts",
+          "tests/warrant-support.ts",
+          "tsconfig.json",
+          "tsconfig.property.json",
+          "package.json",
+          "package-lock.json",
+          "../fuzz/package.json",
+          "../pbt/package.json",
+          "../test-bootstrap/package.json",
+          "../../../specs/contracts/lz77/lz77.warrant"
+        ],
+        "uses": [
+          "install",
+          "dep:pbt",
+          "dep:test-bootstrap"
+        ],
+        "outputs": [
+          "dist-property/src/index.js",
+          "dist-property/src/index.js.map",
+          "dist-property/src/lz77.js",
+          "dist-property/src/lz77.js.map",
+          "dist-property/tests/generators.js",
+          "dist-property/tests/generators.js.map",
+          "dist-property/tests/property.test.js",
+          "dist-property/tests/property.test.js.map",
+          "dist-property/tests/warrant-support.js",
+          "dist-property/tests/warrant-support.js.map"
+        ],
+        "tests": [
+          "warrant claims > warrant claim token_round_trip",
+          "warrant claims > warrant claim byte_round_trip",
+          "warrant claims > warrant claim parameterised_round_trip",
+          "warrant claims > warrant claim round_trip_after_a_prefix",
+          "warrant claims > warrant claim wire_round_trip_of_one_token",
+          "warrant claims > warrant claim cut_after_the_header_is_truncated",
+          "warrant claims > warrant claim cut_inside_the_header_is_malformed",
+          "warrant claims > warrant claim header_without_tokens_is_truncated",
+          "warrant claims > warrant claim trailing_byte_is_rejected",
+          "warrant claims > warrant claim a_second_stream_is_rejected",
+          "warrant claims > warrant claim encode_is_deterministic",
+          "warrant claims > warrant claim compress_is_encode_then_serialise",
+          "warrant claims > warrant claim wire_image_of_one_token",
+          "warrant claims > warrant claim compress_with_is_encode_with_then_serialise",
+          "warrant claims > warrant claim wire_length",
+          "warrant claims > warrant claim compress_one_byte_image",
+          "warrant claims > warrant claim serialise_is_serialise_with_the_default",
+          "warrant claims > warrant claim serialise_refuses_a_list_over_budget",
+          "warrant claims > warrant claim encoded_offset_is_within_produced_output",
+          "warrant claims > warrant claim encoded_offset_is_within_window",
+          "warrant claims > warrant claim encoded_tokens_are_canonical",
+          "warrant claims > warrant claim encode_with_respects_its_parameters",
+          "warrant claims > warrant claim encode_is_encode_with_the_defaults",
+          "warrant claims > warrant claim encode_with_rejects_window_outside_its_range",
+          "warrant claims > warrant claim encode_with_rejects_unrepresentable_max_match",
+          "warrant claims > warrant claim encode_with_rejects_min_match_outside_its_range",
+          "warrant claims > warrant claim compress_with_rejects_window_outside_its_range",
+          "warrant claims > warrant claim compress_with_rejects_unrepresentable_max_match",
+          "warrant claims > warrant claim compress_with_rejects_min_match_outside_its_range",
+          "warrant claims > warrant claim encode_with_refuses_input_over_budget",
+          "warrant claims > warrant claim compress_with_refuses_input_over_budget",
+          "warrant claims > warrant claim decompress_refuses_a_count_over_the_token_budget",
+          "warrant claims > warrant claim decompress_output_within_budget",
+          "warrant claims > warrant claim decode_output_within_budget",
+          "warrant claims > warrant claim decode_is_decode_with_the_default",
+          "warrant claims > warrant claim decompress_is_decompress_with_the_defaults",
+          "warrant claims > warrant claim bad_offset_is_rejected",
+          "warrant claims > warrant claim offset_beyond_window_is_rejected",
+          "warrant claims > warrant claim literal_with_a_nonzero_offset_is_rejected",
+          "warrant claims > warrant claim literal_with_offset_zero_is_accepted",
+          "warrant claims > warrant claim decode_copy_matches_the_model",
+          "warrant claims > warrant claim decode_uses_the_initial_buffer",
+          "warrant claims > warrant claim decode_agrees_with_admit",
+          "warrant claims > warrant claim length_above_the_wire_maximum_is_refused",
+          "warrant claims > warrant claim expansion_is_below_64",
+          "weakness emulation > CWE-125 every offset used is in 1..produced, as the reference model says",
+          "weakness emulation > CWE-787 an allocator that is one byte short or long never yields output",
+          "weakness emulation > CWE-787 a token store that overruns the buffer is stopped, not ignored",
+          "weakness emulation > CWE-20 a damaged stream is refused, and an accepted one is exactly canonical",
+          "weakness emulation > CWE-409 refused input never reaches the output allocator",
+          "weakness emulation > CWE-190 sizes past 2^31 and 2^32 are summed exactly, never wrapped",
+          "weakness emulation > CWE-835 a length no loop can count to is refused before any copy",
+          "weakness emulation > CWE-704 a field or parameter too wide for the wire is refused, never truncated",
+          "weakness emulation > CWE-843 a value of the wrong type is refused at every argument",
+          "weakness emulation > CWE-502 a decoded token is plain data with exactly three fields",
+          "weakness emulation > CWE-209 an error says only the fixed sentence of its code",
+          "weakness emulation > CWE-704 a list whose length is not a count, or does not fit the wire, is refused",
+          "weakness emulation > CWE-843 a token that is not an object is refused, and so is a seed over its budget",
+          "weakness emulation > CWE-400 encode compares at most window x length x minMatch bytes"
+        ],
+        "removed_tests": [],
+        "why": "The Warrant file's claims by name and CWE properties, 1,000 cases each."
+      }
+    },
+    {
+      "key": "@actions:action:fuzz",
+      "previous": [],
+      "value": {
+        "rule": "ts-node-test",
+        "inputs": [
+          "src/index.ts",
+          "src/lz77.ts",
+          "tests/fuzz-corpus.ts",
+          "tests/fuzz.test.ts",
+          "tsconfig.json",
+          "tsconfig.fuzz.json",
+          "package.json",
+          "package-lock.json",
+          "../fuzz/package.json",
+          "../pbt/package.json",
+          "../test-bootstrap/package.json"
+        ],
+        "uses": [
+          "install",
+          "dep:fuzz",
+          "dep:test-bootstrap"
+        ],
+        "outputs": [
+          "dist-fuzz/src/index.js",
+          "dist-fuzz/src/index.js.map",
+          "dist-fuzz/src/lz77.js",
+          "dist-fuzz/src/lz77.js.map",
+          "dist-fuzz/tests/fuzz-corpus.js",
+          "dist-fuzz/tests/fuzz-corpus.js.map",
+          "dist-fuzz/tests/fuzz.test.js",
+          "dist-fuzz/tests/fuzz.test.js.map"
+        ],
+        "tests": [
+          "fuzz campaigns > CWE-20 decompress: every mutated stream is refused by code or decoded canonically",
+          "fuzz campaigns > CWE-409 decode: no mutated token list allocates for a refusal or passes the budget",
+          "fuzz campaigns > CWE-704 compress: every mutated input and parameter is refused by code or round-trips",
+          "fuzz campaigns > CWE-755 together the campaigns reach every error code the Warrant file names",
+          "fuzz campaigns > CWE-843 what is not bytes, not a token or not a list is refused by code",
+          "fuzz campaigns > CWE-20 an offset too wide for the wire is refused, never masked",
+          "fuzz campaigns > CWE-400 budgets and list lengths out of reach of the mutator are enforced",
+          "fuzz campaigns > CWE-787 a token that would overrun its buffer is stopped before the copy",
+          "fuzz campaigns > CWE-787 an allocator one byte short is a defect, never output"
+        ],
+        "removed_tests": [],
+        "why": "Three mutation campaigns of 20,000 calls each from the committed corpus."
+      }
+    },
+    {
+      "key": "@actions:action:bounds",
+      "previous": [],
+      "value": {
+        "rule": "ts-node-test",
+        "inputs": [
+          "src/index.ts",
+          "src/lz77.ts",
+          "tests/bounds.test.ts",
+          "tsconfig.json",
+          "tsconfig.bounds.json",
+          "package.json",
+          "package-lock.json",
+          "../fuzz/package.json",
+          "../pbt/package.json",
+          "../test-bootstrap/package.json"
+        ],
+        "uses": [
+          "install",
+          "dep:test-bootstrap"
+        ],
+        "outputs": [
+          "dist-bounds/src/index.js",
+          "dist-bounds/src/index.js.map",
+          "dist-bounds/src/lz77.js",
+          "dist-bounds/src/lz77.js.map",
+          "dist-bounds/tests/bounds.test.js",
+          "dist-bounds/tests/bounds.test.js.map"
+        ],
+        "tests": [
+          "bounds on work > CWE-400 decoding does at most one step per token and one per copied byte",
+          "bounds on work > CWE-407 encoding compares at most window x length x minMatch bytes, on adversarial input",
+          "bounds on work > CWE-835 a longest match shorter than minMatch searches nothing at all",
+          "bounds on work > CWE-400 input over its budget is refused before a single comparison",
+          "bounds on work > CWE-674 a long stream decodes without the stack growing with it",
+          "bounds on allocation > CWE-409 a bomb is refused before any output buffer exists",
+          "bounds on allocation > CWE-409 an accepted stream allocates its output once, at exactly its size",
+          "bounds on allocation > CWE-409 the token store never grows past what the output budget allows",
+          "bounds on allocation > CWE-400 a seed over the budget is never copied",
+          "bounds on allocation > CWE-400 a declared count over the token budget is refused from the header alone",
+          "bounds on allocation > CWE-400 a list over the token budget is refused before a buffer is asked for",
+          "bounds on allocation > CWE-704 a list length that lies is refused before a buffer is asked for",
+          "bounds on allocation > CWE-787 a token that would overrun its buffer is stopped before any byte is copied",
+          "bounds on allocation > CWE-190 a running sum past 2^31 and 2^32 does not wrap under the budget",
+          "faults in collaborators > CWE-787 an allocator that fails, or lies about its size, yields no output",
+          "faults in collaborators > CWE-400 working memory that fails stops the decode, and no output is allocated",
+          "faults in collaborators > CWE-704 a parameter or field outside its range is refused before any work",
+          "faults in collaborators > CWE-843 what is not bytes, a list or a token asks for no memory",
+          "faults in collaborators > CWE-20 a stream cut short or run long is refused, never read in part",
+          "faults in collaborators > CWE-416 a view whose buffer was taken away is refused, not read as empty"
+        ],
+        "removed_tests": [],
+        "why": "Counted work and allocations held to their bounds, with failing collaborators injected."
+      }
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "rootDir": ".",
+    "outDir": "dist-bounds",
+    "sourceMap": true,
+    "declaration": false,
+    "noEmitOnError": true
+  },
+  "files": ["src/index.ts", "src/lz77.ts", "tests/bounds.test.ts"],
+  "include": []
+}

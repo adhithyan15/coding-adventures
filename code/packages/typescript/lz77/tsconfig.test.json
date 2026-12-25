@@ -1,7 +1,9 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "types": ["node"],
+    "types": [
+      "node"
+    ],
     "rootDir": ".",
     "outDir": "dist-test",
     "sourceMap": true
@@ -9,9 +11,16 @@
   "files": [
     "src/index.ts",
     "src/lz77.ts",
+    "tests/bounds.test.ts",
+    "tests/fuzz-corpus.ts",
+    "tests/fuzz.test.ts",
+    "tests/generators.ts",
     "tests/hardening.test.ts",
     "tests/hostile_headers.test.ts",
-    "tests/lz77.test.ts"
+    "tests/lz77.test.ts",
+    "tests/property.test.ts",
+    "tests/warrant-support.ts",
+    "tests/warrant_examples.test.ts"
   ],
   "include": []
 }

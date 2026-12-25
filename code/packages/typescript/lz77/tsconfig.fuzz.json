@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "rootDir": ".",
+    "outDir": "dist-fuzz",
+    "sourceMap": true,
+    "declaration": false,
+    "noEmitOnError": true
+  },
+  "files": ["src/index.ts", "src/lz77.ts", "tests/fuzz-corpus.ts", "tests/fuzz.test.ts"],
+  "include": []
+}

@@ -128,9 +128,22 @@ first (the `BUILD` file does exactly this):
 ```bash
 npm ci --prefix ../test-bootstrap
 npm run build --prefix ../test-bootstrap
+npm ci --prefix ../pbt && npm run build --prefix ../pbt
+npm ci --prefix ../fuzz && npm run build --prefix ../fuzz
 npm ci
 npm test                 # the tests plus the coverage thresholds
 ```
+
+### Evidence
+
+Under Kiln the tests are four actions, each with its own `tsconfig.<action>.json`
+and its own coverage gate: `unit`, `property` (`typescript/pbt`), `fuzz`
+(`typescript/fuzz`) and `bounds` (counted work and allocations). `BUILD` runs
+all of them in one `npm test`; the fuzz campaigns take most of its minute.
+[WEAKNESSES.md](WEAKNESSES.md) says which weakness class each gives evidence
+for. The tests named `warrant example ...` and `warrant claim ...` follow
+[`lz77.warrant`](../../../specs/contracts/lz77/lz77.warrant) by hand; they are
+not generated from it.
 
 ### Coverage thresholds
 
@@ -142,7 +155,7 @@ the filter to the compiled file and again to its source-mapped path, so
 `src/**/*.ts` alone gives an **empty report that passes at 100%**. If you change
 the patterns, check that the coverage table still lists `src/lz77.ts`.
 
-The expected test names are declared in the `tests` list of the `unit` action in
+The expected test names are declared in the `tests` list of each test action in
 the package's Kiln declaration shard (`CHANGELOG.d/kiln-*.json`). The Kiln npm
 plugin's Judge compares the TAP results with that list. To add or rename a test,
 append a new declaration shard; do not edit a text file.

@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "rootDir": ".",
+    "outDir": "dist-property",
+    "sourceMap": true,
+    "declaration": false,
+    "noEmitOnError": true
+  },
+  "files": ["src/index.ts", "src/lz77.ts", "tests/generators.ts", "tests/property.test.ts", "tests/warrant-support.ts"],
+  "include": []
+}

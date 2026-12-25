@@ -7,7 +7,7 @@
   "scripts": {
     "build": "node node_modules/typescript/bin/tsc",
     "test": "npm run test:coverage",
-    "test:coverage": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --enable-source-maps --experimental-test-coverage --test-coverage-lines=95 --test-coverage-branches=95 --test-coverage-include=dist-test/src/** --test-coverage-include=src/**/*.ts --test-coverage-exclude=tests/** --test dist-test/tests/hardening.test.js dist-test/tests/lz77.test.js dist-test/tests/hostile_headers.test.js"
+    "test:coverage": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --enable-source-maps --experimental-test-coverage --test-coverage-lines=95 --test-coverage-branches=95 --test-coverage-include=dist-test/src/** --test-coverage-include=src/**/*.ts --test-coverage-exclude=tests/** --test dist-test/tests/bounds.test.js dist-test/tests/fuzz.test.js dist-test/tests/hardening.test.js dist-test/tests/hostile_headers.test.js dist-test/tests/lz77.test.js dist-test/tests/property.test.js dist-test/tests/warrant_examples.test.js"
   },
   "author": "Adhithya Rajasekaran",
   "license": "MIT",
@@ -15,6 +15,8 @@
 
   },
   "devDependencies": {
+    "@coding-adventures/fuzz": "file:../fuzz",
+    "@coding-adventures/pbt": "file:../pbt",
     "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
     "@types/node": "^24.0.0",
     "typescript": "^5.0.0"
