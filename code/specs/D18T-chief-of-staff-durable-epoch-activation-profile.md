@@ -376,6 +376,28 @@ The publish reservation and activation both revision-CAS the same D18S record:
 Encryption never falls back to E, invents a missing E+1 CMK, or accepts a
 prepared-but-unactivated epoch.
 
+### Recovering a publish reservation
+
+A failed commit does not say how far it got. The publisher MAY retry the commit
+with the same reservation, plaintext, and signing key. To give the publish up,
+it MUST use `abandon_pending_at(sequence)` with the sequence of the header it
+reserved:
+
+- it clears the pending header only if that header is at `sequence`, and
+  reports whether it did;
+- it revision-CASes under the same sixteen-attempt bound, and re-reads and
+  re-checks the sequence after every lost race;
+- it never changes `next_sequence`;
+- a message already stored for that sequence is not removed.
+
+The unconditional `abandon_pending` clears whatever is pending. It MUST NOT be
+used for recovery, because it can clear another writer's newer reservation,
+consume that writer's sequence, and make its commit fail. It is only safe when
+no other writer can exist.
+
+The Rust implementation provides `abandon_pending_at`. The TypeScript, Python,
+Go, Ruby, and Elixir ports do not yet; that work is tracked in issue #22754.
+
 ---
 
 ## Crash and concurrency outcomes
@@ -498,6 +520,8 @@ activate_prepared_epoch(definition, new_epoch, custody, store)
   -> activated | idempotent
 reserve_publish_using_active_epoch(request_without_epoch, custody, store)
   -> exact D18H reservation plus redacted CMK handle
+abandon_pending_at(sequence, store) -> true if that reservation was cleared
+abandon_pending(store) -> abandoned header or absent (never for recovery)
 activation_plan(new_epoch) -> immutable public D18T plan or absent
 ```
 
