@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"strings"
 	"testing"
 
@@ -173,3 +174,36 @@ func TestLogGuardZeroValuePassesTextThrough(t *testing.T) {
 		t.Fatalf("wrap = %q, %v", got, ok)
 	}
 }
+
+// Block keeps a diagnostic's line breaks inside the quote, and falls back to
+// one inert line, never to silence, when no token can be had.
+func TestLogGuardBlockAndWriter(t *testing.T) {
+	const message = "failed:\n::error::x\n##[error]y"
+	if got := (LogGuard{}).Block(message); got != message+"\n" {
+		t.Errorf("off Actions: %q", got)
+	}
+	var out strings.Builder
+	guard := LogGuard{Actions: true, Random: strings.NewReader(strings.Repeat("k", 16))}
+	n, err := guard.Writer(&out).Write([]byte(message))
+	if err != nil || n != len(message) {
+		t.Fatalf("Write = %d, %v", n, err)
+	}
+	token := strings.Repeat("6b", 16)
+	if want := "::stop-commands::" + token + "\n" + message + "\n::" + token + "::\n"; out.String() != want {
+		t.Errorf("quoted = %q, want %q", out.String(), want)
+	}
+	got := LogGuard{Actions: true}.Block(message)
+	if want := `failed:\n:\:error:\:x\n##\[error]y` + "\n"; got != want {
+		t.Errorf("without randomness = %q, want %q", got, want)
+	}
+}
+
+func TestBlockWriterReportsAFailedWrite(t *testing.T) {
+	if _, err := (LogGuard{}).Writer(brokenWriter{}).Write([]byte("x")); err == nil {
+		t.Error("the write error was swallowed")
+	}
+}
+
+type brokenWriter struct{}
+
+func (brokenWriter) Write([]byte) (int, error) { return 0, errors.New("broken") }

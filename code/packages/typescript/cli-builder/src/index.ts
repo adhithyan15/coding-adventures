@@ -32,7 +32,11 @@
  *
  * The library is built from five components:
  *
- * 1. **SpecLoader** — reads and validates the JSON spec file, building
+ * The core takes the spec as text and judges paths through an injected
+ * `pathKind`; only the `*.host.ts` files touch the operating system. The
+ * `Parser` exported here reads a spec file and looks at paths for you.
+ *
+ * 1. **SpecLoader** — validates the JSON spec, building
  *    the internal `CliSpec` type. Uses `DirectedGraph.hasCycle()` to
  *    detect circular `requires` dependencies.
  *
@@ -52,20 +56,17 @@
  * @module cli-builder
  */
 
-// The type exports come first: they vanish when the types are stripped, and
-// Node's coverage report counts stripped lines at the end of a file as missed.
-export type { ValidationResult } from "./validate.js";
-export type { ParseError } from "./errors.js";
-// Every type these two modules declare is public. `export type *` says so in
-// one line each, so a new type cannot be forgotten here.
-export type * from "./types.js";
-export type * from "./token-classifier.js";
-
-export { Parser } from "./parser.js";
-export { SpecLoader } from "./spec-loader.js";
-export { TokenClassifier } from "./token-classifier.js";
-export { PositionalResolver, coerceValue } from "./positional-resolver.js";
-export { FlagValidator } from "./flag-validator.js";
-export { HelpGenerator } from "./help-generator.js";
-export { validateSpec, validateSpecObject } from "./validate.js";
-export { CliBuilderError, SpecError, ParseErrors } from "./errors.js";
+// Everything pure, then the Node conveniences. An explicit export wins over
+// `export *`, so `Parser`, `SpecLoader`, `PositionalResolver` and
+// `coerceValue` here are the path-aware ones from api.host.ts, as they have
+// always behaved; the pure classes are also here as `CoreParser` and
+// `CoreSpecLoader`.
+export * from "./core.js";
+export {
+  Parser,
+  SpecLoader,
+  PositionalResolver,
+  coerceValue,
+  validateSpec,
+} from "./api.host.js";
+export { nodePathKind, readSpecFile } from "./node.host.js";

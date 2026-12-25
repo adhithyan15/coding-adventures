@@ -62,6 +62,30 @@ B1 to B8 were fixed in `typescript/state-machine` (issue #22603), each with a re
 `state-machine-test-cli`. Line numbers elsewhere in this file, and the 74-example table below,
 still describe the package before those fixes.
 
+A second slice of #22603 then closed the items below. The B, U and L tables are
+kept as the record of what was found; this table and the "still differs" column
+say where the package is now.
+
+| Item | Now in `typescript/state-machine` | Still differs from the contract |
+|---|---|---|
+| U1 | `toDfa` stops at 4,096 states and 16,777,216 units of work; `toDfa(options)` may lower both | work counts 1 per rule looked at plus 1 per target, so it is stricter than "rules examined"; `nfa_run` has no work or trace budget |
+| U2 | documented as Moore refinement, with its cost (F01 too); refused past a work budget of states x symbols per round | not Hopcroft, so some machines inside the size limits (long chains) exceed the budget |
+| U3 | a PDA trace entry keeps one node of a shared stack; `stackAfter` is built when read | the trace still grows for the life of the object |
+| U4 | names (4 KiB, 4 MiB together), states (4,096), alphabets (256) and PDA stack depth (65,536) are limited | no limit on rules, modes, push length, input length or retained traces |
+| U5 | 65,536 cells and 4 MiB of output: `TABLE_LIMIT_EXCEEDED` | |
+| U6 | `validate` lists at most 100 names or pairs per warning, escaped | it returns strings, not the structured diagnosis |
+| L1 | `StateMachineError`: an `SmError` code and a fixed message | the offending value is kept in a non-enumerable `value` field, which the contract's bare cases do not have |
+| L2 | an unnamed action is recorded as `null` | callbacks still exist |
+| L4, L5 | getters return read-only copies; trace entries and rules are frozen | L6 (modal machines share the caller's `DFA` objects) is open |
+| L7 | `""` and lone surrogates are refused in every name | an empty alphabet is still accepted |
+| L12 | DOT quotes and escapes, other control characters as `\\x` escapes; the ASCII table also escapes bidi marks, line separators, `U+2502` and the backslash | `toTable` still uses `\u2014` for a missing rule |
+| L14 | returned order is by UTF-8 bytes | |
+
+Also open: L3, L8 to L11, L13 (`ACTIONS_NOT_PRESERVED`) and U7. The order
+in which two faults of one definition are reported is not yet the contract's in
+every case. B1's sort order and B2's error type are now as specified, and B7's
+name checks are complete.
+
 | # | Was | Now | What still differs from the contract |
 |---|---|---|---|
 | B1 | `toDfa` fused `{"a,b"}` and `{"a","b"}` | set names are escaped as specified | names still sort by UTF-16 units (L14) |
