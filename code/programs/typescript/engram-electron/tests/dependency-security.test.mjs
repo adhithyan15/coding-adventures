@@ -5,6 +5,7 @@
 // future lockfile regeneration cannot silently restore:
 //   - minimatch >=7.0.0 <11.0.1 (GHSA-g3hv-75wg-m249)
 //   - electron <43.8.1 on the reviewed 43.x line (GHSA-jr5w-w6x2-84p9)
+//   - tar <8.2.1: every older major has advisories with no fix in that major
 
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -93,5 +94,31 @@ test("package-lock.json only downloads external packages from registry.npmjs.org
     } else {
       assert.ok(!entry.resolved.includes("://"), `${key} resolves to non-registry URL ${entry.resolved}`);
     }
+  }
+});
+
+// node-tar below 8 carries extraction and denial-of-service advisories that are
+// fixed only in 8.x, so the override crosses a major on purpose (CWE-1395,
+// dependency on a vulnerable third-party component).
+const MIN_SAFE_TAR = [8, 2, 1];
+
+function isSafeTar(value) {
+  return atLeast(parseSemverTuple(value), MIN_SAFE_TAR);
+}
+
+test("CWE-1395: package.json and every locked tar exclude tar <8.2.1", () => {
+  // Negative controls: what this lock used to carry, and the last bad 8.x.
+  assert.equal(isSafeTar("7.5.24"), false);
+  assert.equal(isSafeTar("8.0.1"), false);
+  assert.equal(isSafeTar("8.2.0"), false);
+  assert.equal(isSafeTar("8.2.1"), true);
+
+  assert.equal(packageJson.overrides?.tar, "^8.2.1");
+
+  const tarEntries = Object.entries(packageLock.packages ?? {})
+    .filter(([key]) => key === "node_modules/tar" || key.endsWith("/node_modules/tar"));
+  assert.ok(tarEntries.length > 0, "expected at least one tar entry in lockfile");
+  for (const [key, entry] of tarEntries) {
+    assert.ok(isSafeTar(entry.version), `${key} resolved vulnerable tar@${entry.version}`);
   }
 });
