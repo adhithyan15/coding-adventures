@@ -7,50 +7,50 @@
       "category": "fs",
       "action": "read",
       "target": "*",
-      "justification": "check, check-cpu, check-cpu-frame and check-mutation read the one receipt file the caller names (check-mutation --sample also receipts/mutation.txt); gen-adequacy-evidence reads receipts/mutation.txt, and check-adequacy-evidence that and the manifest it checks; gen-evidence, check-evidence, gen-boundary and check-boundary read both committed proof receipts, check-boundary also the boundary receipt, and check-evidence also the claim manifest evidence/hw-claims.json; check-flatten reads the six committed receipts and nothing else. Each is a regular file, never a symlink, at most 1 MiB. A path containing .. is refused; any other path, absolute ones included, is the caller's choice (no directory confinement)."
+      "justification": "Read by check, check-cpu, check-cpu-frame, check-mutation, gen-evidence, check-evidence, gen-adequacy-evidence, check-adequacy-evidence, gen-boundary, check-boundary and check-flatten. check, check-cpu, check-cpu-frame and check-mutation read the one receipt the caller names (check-mutation --sample also receipts/mutation.txt). gen-evidence and check-evidence read receipts/blocks.txt and receipts/cpu.txt, check-evidence also the claim manifest the caller names. gen-adequacy-evidence and check-adequacy-evidence read receipts/mutation.txt, check-adequacy-evidence also the adequacy manifest the caller names. gen-boundary and check-boundary read receipts/blocks.txt and receipts/cpu.txt, check-boundary also the boundary receipt the caller names. check-flatten reads the six committed receipts. Each is a regular file, never a symlink, at most 1 MiB. A path containing .. is refused; any other path, absolute ones included, is the caller's choice (no directory confinement)."
     },
     {
       "category": "fs",
       "action": "list",
       "target": "*",
-      "justification": "The analyzer reports symlink_metadata and is_file as list: the reader checks that the receipt is a regular file and not a symlink before the single open; nothing is enumerated."
+      "justification": "Used by check, check-cpu, check-cpu-frame, check-mutation, gen-evidence, check-evidence, gen-adequacy-evidence, check-adequacy-evidence, gen-boundary, check-boundary and check-flatten: the analyzer reports symlink_metadata and is_file as list. Each checks that a file it is about to read is a regular file and not a symlink before the single open; nothing is enumerated."
     },
     {
       "category": "fs",
       "action": "create",
       "target": "*",
-      "justification": "Every gen verb creates the directory that holds its receipt or manifest (create_dir_all) when it does not exist yet."
+      "justification": "Used by gen, gen-cpu, gen-cpu-frame, gen-mutation, gen-evidence, gen-adequacy-evidence and gen-boundary: each creates the directory that holds its receipt or manifest (create_dir_all) when it does not exist yet, and a new temporary file beside the target."
     },
     {
       "category": "fs",
       "action": "write",
       "target": "*",
-      "justification": "Every gen verb writes its receipt or manifest into a create_new temporary beside the target and renames it over the target, so a link planted at the target is replaced and never written through; no check verb writes."
+      "justification": "Used by gen, gen-cpu, gen-cpu-frame, gen-mutation, gen-evidence, gen-adequacy-evidence and gen-boundary: each writes its receipt or manifest into a create_new temporary beside the target and renames it over the target, so a link planted at the target is replaced and never written through. No check verb writes a file."
     },
     {
       "category": "fs",
       "action": "delete",
       "target": "*",
-      "justification": "The gen verbs remove only their own temporary file (created with create_new in the same call) when a write or the rename fails; it deletes no other file."
+      "justification": "Used by gen, gen-cpu, gen-cpu-frame, gen-mutation, gen-evidence, gen-adequacy-evidence and gen-boundary: each removes only its own temporary file (created with create_new in the same call) when a write or the rename fails; no other file is deleted."
     },
     {
       "category": "env",
       "action": "read",
       "target": "*",
-      "justification": "Reads the command-line arguments (gen, check, gen-cpu, check-cpu, gen-cpu-frame, check-cpu-frame, gen-mutation, check-mutation, gen-evidence, check-evidence, gen-adequacy-evidence, check-adequacy-evidence, gen-boundary, check-boundary or check-flatten, and --receipt, --manifest or --sample); no environment variable is read."
+      "justification": "Every verb (gen, check, gen-cpu, check-cpu, gen-cpu-frame, check-cpu-frame, gen-mutation, check-mutation, gen-evidence, check-evidence, gen-adequacy-evidence, check-adequacy-evidence, gen-boundary, check-boundary and check-flatten) reads the command-line arguments (the verb, and --receipt, --manifest or --sample); no environment variable is read."
     },
     {
       "category": "stdout",
       "action": "write",
       "target": "*",
-      "justification": "Prints the per-row report to standard output and findings and usage to standard error."
+      "justification": "Every verb (gen, check, gen-cpu, check-cpu, gen-cpu-frame, check-cpu-frame, gen-mutation, check-mutation, gen-evidence, check-evidence, gen-adequacy-evidence, check-adequacy-evidence, gen-boundary, check-boundary and check-flatten) prints its report to standard output and findings and usage to standard error."
     },
     {
       "category": "proc",
       "action": "exec",
       "target": "*",
-      "justification": "Reported by the analyzer for std::process::ExitCode (sets the exit status) and std::process::id (the number in the temporary file name); the program spawns no process."
+      "justification": "Reported by the analyzer for std::process::ExitCode (every verb sets the exit status with it) and std::process::id (the number in the temporary file name of gen, gen-cpu, gen-cpu-frame, gen-mutation, gen-evidence, gen-adequacy-evidence and gen-boundary); the program spawns no process."
     }
   ],
-  "justification": "A host gen/check program: runs the hardware-proof engine in process on in-memory netlists and reads or writes one receipt or manifest file the caller names, and translates the committed receipts into assurance claim rows. No network, no subprocess."
+  "justification": "A host gen/check program: runs the hardware-proof engine and structural checks in process on in-memory netlists, reads the committed receipts and manifests, writes one receipt or manifest per gen verb, and translates receipts into assurance claim rows. No network, no subprocess."
 }
