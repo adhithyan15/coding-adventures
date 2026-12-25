@@ -7,6 +7,9 @@ Ingot-G1; every cell count, flip-flop count and area figure below is an
 `tested` yet; section 7 says which rung each plan can reach and only that.
 **Issue:** #21023 (milestone M5 of epic #20816). Package follow-up: #21022
 shape (Tiny Tapeout), see section 5.
+**Source language:** [HED00](HED00-heddle.md) (Heddle) specifies the language
+and compiler that target this chip from IIR. It changes nothing in this
+hardware spec; the instruction set and validity rule here remain the contract.
 **Parents:** [ING00](ING00-ingot-cpu-family.md) section 2.1 (the GPU branch),
 [ING01](ING01-ingot-scaling-roadmap.md) sections 2.3, 4 and 4.5 (bricks).
 **Reuses:** [PF46](PF46-ingot-4-cpu.md) and [PF46d](PF46d-ingot-4-top-level.md)

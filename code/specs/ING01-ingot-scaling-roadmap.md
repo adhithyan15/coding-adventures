@@ -185,6 +185,10 @@ mask unit and a VGA timing brick, and its follow-on (an SIMT compute core with
 external RAM, "Ingot-G2") reuses the Ingot-8 bus interface and, later, the
 rung-7 cache bricks. Section 4.5 lists which bricks each branch takes.
 
+The GPU branch's source language is **Heddle**, specified in
+[HED00](HED00-heddle.md). Its level 0 targets Ingot-G1; its higher levels state
+requirements for later chips and do not change the plan above.
+
 ---
 
 ## 3. Ingot-8 in detail
