@@ -13,7 +13,8 @@
 //! ```
 //!
 //! and commit both. (The skeleton module was once copied by hand. It drifted:
-//! it declared an alphabet its definition did not have.)
+//! it declared an alphabet its definition lacked, so the TOML alone did not
+//! build a machine.)
 
 use state_machine_markup_deserializer::from_states_toml;
 use state_machine_source_compiler::to_rust_source;

@@ -7,6 +7,9 @@ runtime_min = "state-machine-tokenizer/0.1"
 initial = "data"
 done = "done"
 includes = []
+# Each `literal` matcher below is a transducer event, and the runtime refuses
+# an event that is not declared here.
+alphabet = ["<", "/", ">"]
 
 [[tokens]]
 name = "Text"
