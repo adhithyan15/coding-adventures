@@ -3,7 +3,7 @@ import {
   openAuthoringSession,
   type AuthoringStorage,
 } from "@coding-adventures/forme-authoring-core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 
 interface ParityCase {
   readonly name: string;

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { createDesktopHost, type DesktopBridge } from "../src/desktop-host.js";
 
 function bridge(): DesktopBridge & { readonly calls: Array<{ command: string; arguments_: unknown }> } {

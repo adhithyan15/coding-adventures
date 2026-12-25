@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { validateAuthoringProject } from "@coding-adventures/forme-authoring-core";
 import type { DeployArtifact } from "@coding-adventures/forme-types";
 import { buildAuthoringProduct, previewAuthoringProduct } from "../src/product.js";

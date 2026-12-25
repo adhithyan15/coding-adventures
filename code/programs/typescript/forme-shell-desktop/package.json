@@ -12,8 +12,8 @@
     "dev": "vite --host 127.0.0.1 --port 1420",
     "ui:build": "vite build",
     "build": "npm run typecheck && npm run worker:bundle && npm run ui:build",
-    "test": "npm run worker:bundle && vitest run",
-    "test:coverage": "npm run worker:bundle && vitest run --coverage",
+    "test": "npm run worker:bundle && node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --test-timeout=120000 --experimental-test-coverage --test-coverage-include=src/** --test-coverage-exclude=src/worker-main.ts --test-coverage-lines=80 --test-coverage-branches=80 --test-coverage-functions=80 tests/*.test.ts tests/*.test.mjs",
+    "test:coverage": "npm run worker:bundle && node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --test-timeout=120000 --experimental-test-coverage --test-coverage-include=src/** --test-coverage-exclude=src/worker-main.ts --test-coverage-lines=80 --test-coverage-branches=80 --test-coverage-functions=80 tests/*.test.ts tests/*.test.mjs",
     "native:test": "cargo test --manifest-path src-tauri/Cargo.toml --tests",
     "native:check": "cargo check --manifest-path src-tauri/Cargo.toml --features desktop --bin forme-shell-desktop-native",
     "tauri:build": "tauri build --features desktop --bundles app --ci"
@@ -42,17 +42,16 @@
     "react-dom": "19.3.0"
   },
   "devDependencies": {
+    "@coding-adventures/test-bootstrap": "file:../../../packages/typescript/test-bootstrap",
     "@tauri-apps/cli": "2.12.1",
     "@types/node": "^22.20.1",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.1",
-    "@vitest/coverage-v8": "^4.1.11",
     "esbuild": "^0.28.2",
     "postject": "^1.0.0-alpha.6",
     "typescript": "^5.9.3",
-    "vite": "^8.0.0",
-    "vitest": "^4.1.11"
+    "vite": "^8.0.0"
   },
   "repository": {
     "type": "git",

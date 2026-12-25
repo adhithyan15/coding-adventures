@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { validateAuthoringProject } from "@coding-adventures/forme-authoring-core";
 import { canonicalDeployManifest } from "@coding-adventures/forme-deploy-runner-core";
 import type { DeployArtifact } from "@coding-adventures/forme-types";
