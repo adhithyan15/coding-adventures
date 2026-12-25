@@ -103,15 +103,18 @@ const PRIVATE_NAME = new RegExp(
 );
 
 /**
- * Whether something other than the platform chose what the tag says: the value
- * itself, or a user class above it, has an own `Symbol.toStringTag`.
+ * Whether something other than the platform chose what the tag says: the nearest
+ * own `Symbol.toStringTag` is on the value itself, or on a prototype that is not
+ * the platform's (a user class, or a bare object).
  */
 function choseItsTag(value: object): boolean {
   for (let at: object | null = value; at !== null; at = Object.getPrototypeOf(at)) {
     if (!Object.hasOwn(at, Symbol.toStringTag)) continue;
     if (at === value) return true;
     const ctor: unknown = Object.getOwnPropertyDescriptor(at, "constructor")?.value;
-    return typeof ctor === "function" && !isNative(ctor) && Reflect.get(globalThis, ctor.name) !== ctor;
+    const platform =
+      typeof ctor === "function" && ctor.prototype === at && (isNative(ctor) || Reflect.get(globalThis, ctor.name) === ctor);
+    return !platform;
   }
   return false;
 }
@@ -276,10 +279,9 @@ function sameContents(a: object, e: object, tag: string, run: Run): boolean | un
   // Holes: `length` counts them, `Object.keys` skips them, so checking both
   // tells `[, 1]` from `[undefined, 1]`.
   if (tag === "Array") return (a as unknown[]).length === (e as unknown[]).length && sameKeys(a, e, run);
-  // Keys alone decide only when the keys are the whole value.  A real arguments
-  // object has `Object.prototype` directly.
-  const isArguments = tag === "Arguments" && isRoot(Object.getPrototypeOf(a));
-  return isArguments || isDataObject(a) ? sameKeys(a, e, run) : undefined;
+  // Keys alone decide only when the keys are the whole value.  ("Arguments" is
+  // believed only because `tagOf` refuses a chosen tag.)
+  return tag === "Arguments" || isDataObject(a) ? sameKeys(a, e, run) : undefined;
 }
 
 function sameKeys(a: object, e: object, run: Run, aKeys = ownKeys(a), eKeys = ownKeys(e)): boolean {

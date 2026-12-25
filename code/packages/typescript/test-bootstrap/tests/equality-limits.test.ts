@@ -133,6 +133,12 @@ describe("a comparison that cannot know says so", () => {
       }
     }
     expect(() => expect(new Posing()).toStrictEqual(new Posing())).toThrow("uncomparable");
+    // A tag inherited from a bare object, with or without a borrowed constructor.
+    for (const extra of [{}, { constructor: WeakSet }]) {
+      const proto = { ...extra, [Symbol.toStringTag]: "Arguments" };
+      const posing = () => Object.setPrototypeOf(new WeakSet(), proto);
+      expect(() => expect(posing()).toStrictEqual(posing())).toThrow("uncomparable");
+    }
     // An array is an array, and a plain object is its keys, whatever they say.
     const list = () => Object.defineProperty([1], Symbol.toStringTag, { value: "Date" });
     expect(list()).toStrictEqual(list());
@@ -141,15 +147,16 @@ describe("a comparison that cannot know says so", () => {
   });
 
   it("the private-name scan reads past comments and space", () => {
+    // Each keeps its `#` off the start of a line and away from `{` and `;`.
     // prettier-ignore
-    class Commented{/* c */#v; constructor(v: number){this. #v=v}}
+    class Commented{/* c */#v = 1}
     // prettier-ignore
-    class Lined{// c
-      static /* d */ make() { return new Lined(); }
-      // e
-      #v = 1; }
-    expect(() => expect(new Commented(1)).not.toStrictEqual(new Commented(2))).toThrow("uncomparable");
-    expect(() => expect(new Lined()).not.toStrictEqual(new Lined())).toThrow("uncomparable");
+    class Modified{static/* d */#v = 1}
+    // prettier-ignore
+    class Both{/* c */ /* d */ #v = 1; read() { return this. #v; }}
+    for (const Hidden of [Commented, Modified, Both]) {
+      expect(() => expect(new Hidden()).not.toStrictEqual(new Hidden())).toThrow("uncomparable");
+    }
   });
 
   it("an expected {} is not a Set, a Map or bytes", () => {

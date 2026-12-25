@@ -324,8 +324,8 @@ throws, so that neither a matcher nor its `.not` passes on it.
   pairing is found whenever one exists, whatever the matchers accept. Matcher
   search also looks into an error's `name`, `message`, `cause` and `errors`.
 - **A tag is not a brand.** An object whose `Symbol.toStringTag` was chosen by
-  its owner (or a user class) is not treated as the built-in it names. Arrays are
-  recognised by `Array.isArray`.
+  its owner, a user class or a bare prototype object is not treated as the
+  built-in it names. Arrays are recognised by `Array.isArray`.
 - **A plain object is not a collection.** Where a comparison walks values (a
   matcher is involved), an expected `{}` matches no `Set`, `Map` or bytes.
 
