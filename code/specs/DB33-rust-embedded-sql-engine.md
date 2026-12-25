@@ -494,7 +494,8 @@ torn inside the C3 sync that fails §6.2, a partly zeroed or torn magic, and an
 empty database beside a journal with a non-zero original size or any record are
 all still refused. Crash enumeration has a case for that very first
 transaction, crashing at every call, and asserts that from the completed C3 sync
-to C7 the database reopens empty.
+to C7 the database reopens empty, except when the C6 magic write is torn, which
+is `Corrupt` with the journal kept.
 
 | Step | Action |
 |---|---|
