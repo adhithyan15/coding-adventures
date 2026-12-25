@@ -130,7 +130,7 @@ export function describeHostCallable(value: { name?: unknown }): string {
  */
 export function toText(value: unknown, seen: Set<unknown> = new Set()): string {
   if (Array.isArray(value)) {
-    if (seen.has(value)) return "";
+    if (seen.has(value)) return "[...]";
     seen.add(value);
     const text = value
       .map((item) =>

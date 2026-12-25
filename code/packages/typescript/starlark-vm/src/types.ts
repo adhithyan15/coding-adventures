@@ -431,21 +431,31 @@ export function starlarkTypeName(value: VMValue): string {
  * - Lists print as ``[1, 2, 3]``
  * - Dicts print as ``{"a": 1}``
  */
-export function starlarkRepr(value: VMValue): string {
+export function starlarkRepr(
+  value: VMValue,
+  // The lists and dicts being shown, to stop at one that contains itself.
+  seen: Set<unknown> = new Set(),
+): string {
   if (value === null || value === undefined) return "None";
   if (typeof value === "boolean") return value ? "True" : "False";
   if (typeof value === "string") return value; // print() shows strings without quotes
   if (typeof value === "number") return String(value);
   if (Array.isArray(value)) {
-    const items = value.map((v) => starlarkValueRepr(v));
+    if (seen.has(value)) return "[...]";
+    seen.add(value);
+    const items = value.map((v) => starlarkValueRepr(v, seen));
+    seen.delete(value);
     return `[${items.join(", ")}]`;
   }
   if (typeof value === "object" && value !== null) {
     // Only a dict shows its entries: anything else is opaque.
     if (!isDict(value)) return toText(value);
+    if (seen.has(value)) return "{...}";
+    seen.add(value);
     const entries = Object.entries(value as Record<string, unknown>).map(
-      ([k, v]) => `${starlarkValueRepr(k)}: ${starlarkValueRepr(v)}`,
+      ([k, v]) => `${starlarkValueRepr(k)}: ${starlarkValueRepr(v, seen)}`,
     );
+    seen.delete(value);
     return `{${entries.join(", ")}}`;
   }
   return toText(value);
@@ -457,20 +467,30 @@ export function starlarkRepr(value: VMValue): string {
  * Unlike ``starlarkRepr()`` which formats for ``print()`` (no quotes on strings),
  * this formats for ``repr()`` and for values inside containers (strings get quotes).
  */
-export function starlarkValueRepr(value: VMValue): string {
+export function starlarkValueRepr(
+  value: VMValue,
+  // The lists and dicts being shown, to stop at one that contains itself.
+  seen: Set<unknown> = new Set(),
+): string {
   if (value === null || value === undefined) return "None";
   if (typeof value === "boolean") return value ? "True" : "False";
   if (typeof value === "string") return `"${value}"`;
   if (typeof value === "number") return String(value);
   if (Array.isArray(value)) {
-    const items = value.map((v) => starlarkValueRepr(v));
+    if (seen.has(value)) return "[...]";
+    seen.add(value);
+    const items = value.map((v) => starlarkValueRepr(v, seen));
+    seen.delete(value);
     return `[${items.join(", ")}]`;
   }
   if (typeof value === "object" && value !== null) {
     if (!isDict(value)) return toText(value);
+    if (seen.has(value)) return "{...}";
+    seen.add(value);
     const entries = Object.entries(value as Record<string, unknown>).map(
-      ([k, v]) => `${starlarkValueRepr(k)}: ${starlarkValueRepr(v)}`,
+      ([k, v]) => `${starlarkValueRepr(k)}: ${starlarkValueRepr(v, seen)}`,
     );
+    seen.delete(value);
     return `{${entries.join(", ")}}`;
   }
   return toText(value);

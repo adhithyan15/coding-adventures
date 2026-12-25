@@ -155,7 +155,9 @@ The VM executes bytecode. In starlark mode, it adds three behaviors:
 A Starlark program is untrusted input. The VM is written in a host language, so
 it must not let the host language's object model show through (CWE-1321
 prototype pollution, CWE-913 improper control of dynamically-managed code
-resources). These rules bind every implementation:
+resources). These rules bind every implementation.
+The TypeScript `starlark-interpreter` package's mini VM is not yet covered and
+is being fixed separately.
 
 - Names, attributes, dict keys, keyword arguments and `load()` symbols resolve
   only against the **own** entries of the store being searched. Writes create

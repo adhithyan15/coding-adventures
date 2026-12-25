@@ -81,6 +81,7 @@ import {
   toKey,
   toText,
 } from "./isolation.js";
+import { requireInt, requireList, requireSequence } from "./arguments.js";
 
 // =========================================================================
 // Numeric type check helper
@@ -1663,15 +1664,28 @@ function toSliceBound(value: VMValue): number | undefined {
  * Needed because JavaScript's ``===`` only compares references for arrays
  * and objects, but Starlark's ``==`` compares by value.
  */
-function deepEqual(a: VMValue, b: VMValue): boolean {
+function deepEqual(
+  a: VMValue,
+  b: VMValue,
+  // Pairs already being compared. Meeting one again means we have gone round a
+  // cycle without finding a difference. A difference anywhere makes the whole
+  // comparison false at once, so the entries never need removing.
+  assumed: Map<VMValue, Set<VMValue>> = new Map(),
+): boolean {
   if (a === b) return true;
   if (a === null || b === null) return a === b;
   if (typeof a !== typeof b) return false;
 
+  if (typeof a === "object") {
+    const partners = assumed.get(a) ?? new Set<VMValue>();
+    if (partners.has(b)) return true;
+    assumed.set(a, partners.add(b));
+  }
+
   if (Array.isArray(a) && Array.isArray(b)) {
     if (a.length !== b.length) return false;
     for (let i = 0; i < a.length; i++) {
-      if (!deepEqual(a[i], b[i])) return false;
+      if (!deepEqual(a[i], b[i], assumed)) return false;
     }
     return true;
   }
@@ -1688,7 +1702,7 @@ function deepEqual(a: VMValue, b: VMValue): boolean {
     const bKeys = Object.keys(bObj);
     if (aKeys.length !== bKeys.length) return false;
     for (const key of aKeys) {
-      if (!hasOwn(bObj, key) || !deepEqual(aObj[key], bObj[key])) return false;
+      if (!hasOwn(bObj, key) || !deepEqual(aObj[key], bObj[key], assumed)) return false;
     }
     return true;
   }
@@ -1828,7 +1842,7 @@ function getStringAttr(s: string, name: string): VMValue | undefined {
     join: {
       name: "join",
       implementation: (...args: VMValue[]) => {
-        const items = args[0] as VMValue[];
+        const items = requireList("join", args[0]);
         return items.map((item) => toText(item)).join(s);
       },
     } as unknown as VMValue,
@@ -1903,15 +1917,19 @@ function getListAttr(list: VMValue[], name: string): VMValue | undefined {
     extend: {
       name: "extend",
       implementation: (...args: VMValue[]) => {
-        const items = args[0] as VMValue[];
-        list.push(...items);
+        // Copied first, so ``l.extend(l)`` ends. One push per item: spreading
+        // a long list into a call overflows the host stack.
+        for (const item of [...requireSequence("extend", args[0])]) list.push(item);
         return null;
       },
     } as unknown as VMValue,
     insert: {
       name: "insert",
       implementation: (...args: VMValue[]) => {
-        list.splice(args[0] as number, 0, args[1]);
+        if (args.length !== 2) {
+          throw new VMTypeError(`insert() takes exactly 2 arguments (${args.length} given)`);
+        }
+        list.splice(requireInt("insert", args[0]), 0, args[1]);
         return null;
       },
     } as unknown as VMValue,
@@ -1919,7 +1937,7 @@ function getListAttr(list: VMValue[], name: string): VMValue | undefined {
       name: "pop",
       implementation: (...args: VMValue[]) => {
         if (args.length === 0) return list.pop() ?? null;
-        const idx = args[0] as number;
+        const idx = requireInt("pop", args[0]);
         const [removed] = list.splice(idx, 1);
         return removed ?? null;
       },

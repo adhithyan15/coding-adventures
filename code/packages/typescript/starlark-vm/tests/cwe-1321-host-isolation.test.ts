@@ -384,7 +384,7 @@ describe("CWE-913: built-ins, functions and host objects are opaque", () => {
       a.load("l").attr("append").load("l").op(Op.CALL_FUNCTION, 1).op(Op.POP);
       a.const("%s").load("l").op(Op.BUILD_LIST, 1).op(Op.MOD).store("m");
     });
-    expect(vm.variables["m"]).toBe("");
+    expect(vm.variables["m"]).toBe("[...]");
   });
 
   it("CWE-20: tuples are hashable, functions are not", () => {

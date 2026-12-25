@@ -35,6 +35,15 @@ import { VMTypeError } from "@coding-adventures/virtual-machine";
 
 import { starlarkTypeName, isTruthy, starlarkValueRepr } from "./types.js";
 import { hasOwn, isDict, setOwn, toKey, toText } from "./isolation.js";
+import {
+  orderKey,
+  requireInt,
+  requireList,
+  requireNumber,
+  requireSequence,
+  requireString,
+  wrongType,
+} from "./arguments.js";
 
 // =========================================================================
 // Type functions
@@ -82,7 +91,7 @@ export function builtinInt(...args: VMValue[]): VMValue {
   }
   const value = args[0];
   if (args.length === 2) {
-    const base = args[1] as number;
+    const base = requireInt("int", args[1]);
     if (typeof value !== "string") {
       throw new VMTypeError("int() can't convert non-string with explicit base");
     }
@@ -97,9 +106,7 @@ export function builtinInt(...args: VMValue[]): VMValue {
     }
     return parsed;
   }
-  throw new VMTypeError(
-    `int() argument must be a string or a number, not '${typeof value}'`,
-  );
+  throw wrongType("int", "a string or a number", value);
 }
 
 /**
@@ -118,9 +125,7 @@ export function builtinFloat(...args: VMValue[]): VMValue {
     }
     return parsed;
   }
-  throw new VMTypeError(
-    `float() argument must be a string or a number, not '${typeof value}'`,
-  );
+  throw wrongType("float", "a string or a number", value);
 }
 
 /**
@@ -136,7 +141,7 @@ export function builtinStr(...args: VMValue[]): VMValue {
   if (typeof value === "string") return value;
   if (typeof value === "number") return String(value);
   if (Array.isArray(value)) {
-    return `[${value.map((v) => starlarkValueRepr(v)).join(", ")}]`;
+    return starlarkValueRepr(value);
   }
   return toText(value);
 }
@@ -158,7 +163,7 @@ export function builtinLen(...args: VMValue[]): VMValue {
   if (isDict(value)) {
     return Object.keys(value).length;
   }
-  throw new VMTypeError(`object of type '${typeof value}' has no len()`);
+  throw wrongType("len", "a list, string or dict", value);
 }
 
 /**
@@ -172,7 +177,7 @@ export function builtinList(...args: VMValue[]): VMValue {
   const value = args[0];
   if (Array.isArray(value)) return [...value];
   if (typeof value === "string") return [...value];
-  throw new VMTypeError(`cannot convert '${typeof value}' to list`);
+  throw wrongType("list", "a list or string", value);
 }
 
 /**
@@ -188,7 +193,10 @@ export function builtinDict(...args: VMValue[]): VMValue {
     if (Array.isArray(value)) {
       const dict: Record<string, VMValue> = {};
       for (const pair of value) {
-        const [k, v] = pair as [VMValue, VMValue];
+        if (!Array.isArray(pair) || pair.length !== 2) {
+          throw new VMTypeError("dict() entries must be [key, value] pairs");
+        }
+        const [k, v] = pair as VMValue[];
         setOwn(dict, toKey(k), v);
       }
       return dict as unknown as VMValue;
@@ -215,7 +223,7 @@ export function builtinTuple(...args: VMValue[]): VMValue {
   const value = args[0];
   if (Array.isArray(value)) return [...value];
   if (typeof value === "string") return [...value];
-  throw new VMTypeError(`cannot convert '${typeof value}' to tuple`);
+  throw wrongType("tuple", "a list or string", value);
 }
 
 /**
@@ -229,16 +237,16 @@ export function builtinRange(...args: VMValue[]): VMValue {
 
   if (args.length === 1) {
     start = 0;
-    stop = args[0] as number;
+    stop = requireInt("range", args[0]);
     step = 1;
   } else if (args.length === 2) {
-    start = args[0] as number;
-    stop = args[1] as number;
+    start = requireInt("range", args[0]);
+    stop = requireInt("range", args[1]);
     step = 1;
   } else if (args.length === 3) {
-    start = args[0] as number;
-    stop = args[1] as number;
-    step = args[2] as number;
+    start = requireInt("range", args[0]);
+    stop = requireInt("range", args[1]);
+    step = requireInt("range", args[2]);
   } else {
     throw new VMTypeError(`range() takes 1 to 3 arguments (${args.length} given)`);
   }
@@ -263,7 +271,7 @@ export function builtinSorted(...args: VMValue[]): VMValue {
   if (args.length < 1 || args.length > 2) {
     throw new VMTypeError(`sorted() takes 1 or 2 arguments (${args.length} given)`);
   }
-  const iterable = args[0] as VMValue[];
+  const iterable = requireSequence("sorted", args[0]);
   const reverse = args.length > 1 ? isTruthy(args[1]) : false;
 
   const result = [...iterable].sort((a, b) => {
@@ -285,7 +293,7 @@ export function builtinReversed(...args: VMValue[]): VMValue {
   const value = args[0];
   if (Array.isArray(value)) return [...value].reverse();
   if (typeof value === "string") return [...value].reverse().join("");
-  throw new VMTypeError(`cannot reverse '${typeof value}'`);
+  throw wrongType("reversed", "a list or string", value);
 }
 
 /**
@@ -295,8 +303,8 @@ export function builtinEnumerate(...args: VMValue[]): VMValue {
   if (args.length < 1 || args.length > 2) {
     throw new VMTypeError(`enumerate() takes 1 or 2 arguments (${args.length} given)`);
   }
-  const iterable = args[0] as VMValue[];
-  const start = args.length > 1 ? (args[1] as number) : 0;
+  const iterable = requireList("enumerate", args[0]);
+  const start = args.length > 1 ? requireInt("enumerate", args[1]) : 0;
   return iterable.map((v, i) => [start + i, v]);
 }
 
@@ -305,7 +313,7 @@ export function builtinEnumerate(...args: VMValue[]): VMValue {
  */
 export function builtinZip(...args: VMValue[]): VMValue {
   if (args.length === 0) return [];
-  const iterables = args.map((a) => a as VMValue[]);
+  const iterables = args.map((a) => requireSequence("zip", a));
   const minLen = Math.min(...iterables.map((a) => a.length));
   const result: VMValue[][] = [];
   for (let i = 0; i < minLen; i++) {
@@ -322,26 +330,42 @@ export function builtinZip(...args: VMValue[]): VMValue {
  * min(x, y, ...) or min(iterable) -- Return the smallest element.
  */
 export function builtinMin(...args: VMValue[]): VMValue {
-  if (args.length === 1 && Array.isArray(args[0])) {
-    const arr = args[0] as VMValue[];
-    if (arr.length === 0) throw new VMTypeError("min() arg is an empty sequence");
-    return arr.reduce((a, b) => ((a as number) < (b as number) ? a : b));
-  }
-  if (args.length === 0) throw new VMTypeError("min expected at least 1 argument, got 0");
-  return args.reduce((a, b) => ((a as number) < (b as number) ? a : b));
+  return extreme("min", args, (a, b) => a < b);
 }
 
 /**
  * max(x, y, ...) or max(iterable) -- Return the largest element.
  */
 export function builtinMax(...args: VMValue[]): VMValue {
-  if (args.length === 1 && Array.isArray(args[0])) {
-    const arr = args[0] as VMValue[];
-    if (arr.length === 0) throw new VMTypeError("max() arg is an empty sequence");
-    return arr.reduce((a, b) => ((a as number) > (b as number) ? a : b));
+  return extreme("max", args, (a, b) => a > b);
+}
+
+/**
+ * The shared body of ``min`` and ``max``: one list argument, or two or more
+ * values. ``wins(a, b)`` says whether ``a`` should be kept over ``b``.
+ */
+function extreme(
+  fn: string,
+  args: VMValue[],
+  wins: (a: number | string, b: number | string) => boolean,
+): VMValue {
+  if (args.length === 0) {
+    throw new VMTypeError(`${fn} expected at least 1 argument, got 0`);
   }
-  if (args.length === 0) throw new VMTypeError("max expected at least 1 argument, got 0");
-  return args.reduce((a, b) => ((a as number) > (b as number) ? a : b));
+  const values = args.length === 1 ? requireList(fn, args[0]) : args;
+  if (values.length === 0) {
+    throw new VMTypeError(`${fn}() arg is an empty sequence`);
+  }
+  let best = values[0];
+  let bestKey = orderKey(fn, best);
+  for (const value of values.slice(1)) {
+    const key = orderKey(fn, value);
+    if (!wins(bestKey, key)) {
+      best = value;
+      bestKey = key;
+    }
+  }
+  return best;
 }
 
 /**
@@ -351,7 +375,7 @@ export function builtinAbs(...args: VMValue[]): VMValue {
   if (args.length !== 1) {
     throw new VMTypeError(`abs() takes exactly 1 argument (${args.length} given)`);
   }
-  return Math.abs(args[0] as number);
+  return Math.abs(requireNumber("abs", args[0]));
 }
 
 /**
@@ -361,7 +385,7 @@ export function builtinAll(...args: VMValue[]): VMValue {
   if (args.length !== 1) {
     throw new VMTypeError(`all() takes exactly 1 argument (${args.length} given)`);
   }
-  const iterable = args[0] as VMValue[];
+  const iterable = requireList("all", args[0]);
   return iterable.every((v) => isTruthy(v));
 }
 
@@ -372,7 +396,7 @@ export function builtinAny(...args: VMValue[]): VMValue {
   if (args.length !== 1) {
     throw new VMTypeError(`any() takes exactly 1 argument (${args.length} given)`);
   }
-  const iterable = args[0] as VMValue[];
+  const iterable = requireList("any", args[0]);
   return iterable.some((v) => isTruthy(v));
 }
 
@@ -398,8 +422,9 @@ export function builtinHasattr(...args: VMValue[]): VMValue {
     throw new VMTypeError(`hasattr() takes exactly 2 arguments (${args.length} given)`);
   }
   const obj = args[0];
+  const name = requireString("hasattr", args[1]);
   if (isDict(obj)) {
-    return hasOwn(obj, toKey(args[1]));
+    return hasOwn(obj, name);
   }
   return false;
 }
@@ -412,7 +437,7 @@ export function builtinGetattr(...args: VMValue[]): VMValue {
     throw new VMTypeError(`getattr() takes 2 or 3 arguments (${args.length} given)`);
   }
   const obj = args[0];
-  const name = toKey(args[1]);
+  const name = requireString("getattr", args[1]);
   if (isDict(obj) && hasOwn(obj, name)) return obj[name];
   if (args.length === 3) return args[2];
   throw new VMTypeError(`object has no attribute '${name}'`);

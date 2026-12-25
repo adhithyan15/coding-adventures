@@ -11,6 +11,11 @@
 - Printing a built-in or an injected host object no longer shows host source
   code or fields.
 - `"...".count(5)` no longer loops forever.
+- Wrong argument types to built-ins and list methods raise `VMTypeError`
+  instead of a host `TypeError`, and lists or dicts that contain themselves
+  print as `[...]` or `{...}` and compare without overflowing the stack.
+- `starlark-interpreter`'s mini VM is not covered by this change and is being
+  fixed separately.
 
 ### Changed
 
@@ -20,6 +25,9 @@
 - A dict or function used as a dict key is a `VMTypeError` (unhashable).
 - Built-ins, functions and iterators can no longer be subscripted or iterated.
 - `dict.update()` accepts only a dict.
+- `min()` and `max()` of one argument require a list; `abs`, `range` and
+  `enumerate` require numbers or ints (not bools); `hasattr` and `getattr`
+  require a string name; `insert()` requires two arguments.
 - `type(len)` is `"builtin_function_or_method"`, not `"dict"`.
 
 ### Added
