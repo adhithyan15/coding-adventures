@@ -6,12 +6,18 @@
   },
   "files": [
     "src/index.ts",
+    "src/limits.ts",
+    "src/spec-guard.ts",
+    "src/api.host.ts",
+    "src/core.ts",
+    "src/node.host.ts",
     "src/errors.ts",
     "src/flag-validator.ts",
     "src/help-generator.ts",
     "src/parser.ts",
     "src/positional-resolver.ts",
     "src/spec-loader.ts",
+    "src/text-safety.ts",
     "src/token-classifier.ts",
     "src/types.ts",
     "src/validate.ts"

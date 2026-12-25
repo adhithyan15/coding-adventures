@@ -48,21 +48,21 @@ describe("NUL is refused in names", () => {
 });
 
 describe("a key that is not one (state, symbol) pair is refused", () => {
-  // With no NUL at all, the old split gave source "" and the whole key as event.
+  // A key with no NUL at all has one part, and a key with two has three.
   it("DFA", () => {
-    expect(() => new DFA(new Set(["", "q"]), one("x"), new Map([["x", "q"]]), "q", new Set()))
+    expect(() => new DFA(new Set(["p", "q"]), one("x"), new Map([["x", "q"]]), "q", new Set()))
       .toThrow(MALFORMED);
     expect(() => dfa("a", "c", [["a\0c\0d", "a"]])).toThrow(MALFORMED);
   });
 
   it("NFA", () => {
     expect(
-      () => new NFA(new Set(["", "q"]), one("x"), new Map([["x", one("q")]]), "q", new Set()),
+      () => new NFA(new Set(["p", "q"]), one("x"), new Map([["x", one("q")]]), "q", new Set()),
     ).toThrow(MALFORMED);
   });
 
   it("modal switches", () => {
-    const modes = new Map([["", dfa("a", "c")], ["m", dfa("a", "c")]]);
+    const modes = new Map([["go", dfa("a", "c")], ["m", dfa("a", "c")]]);
     expect(() => new ModalStateMachine(modes, new Map([["go", "m"]]), "m")).toThrow(MALFORMED);
     expect(() => new ModalStateMachine(modes, new Map([["m\0g\0h", "m"]]), "m"))
       .toThrow(MALFORMED);

@@ -18,7 +18,8 @@
 
 import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { fileURLToPath } from "node:url";
-import { validateSpec, validateSpecObject } from "@coding-adventures/cli-builder/src/validate.js";
+import { validateSpec } from "@coding-adventures/cli-builder/src/api.host.js";
+import { validateSpecObject } from "@coding-adventures/cli-builder/src/validate.js";
 
 // ---------------------------------------------------------------------------
 // Helper: minimal valid spec object

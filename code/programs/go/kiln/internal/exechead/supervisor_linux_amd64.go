@@ -932,6 +932,7 @@ func (s *Supervisor) groupFor(tgid int, id uint64, first bool, tid int) (*group,
 		// has been alive throughout, so the pidfd names that very process.
 		if !s.valid(id) {
 			syscall.Close(pfd)
+			s.dropped.Add(1)
 			return nil, false
 		}
 	}
@@ -962,6 +963,7 @@ func (s *Supervisor) groupFor(tgid int, id uint64, first bool, tid int) (*group,
 		stillValid := s.valid(id)
 		s.mu.Lock()
 		if !stillValid {
+			s.dropped.Add(1)
 			return nil, false
 		}
 		g = &group{tgid: tgid, pidfd: -1, tainted: true}

@@ -79,7 +79,17 @@ describe("accepts and processSequence use one rule", () => {
 
   it("allows exactly 65,536 end-of-input moves, and no more", () => {
     expect(drain().accepts(aTimes(65_535))).toBe(true);
-    expect(() => drain().accepts(aTimes(65_536))).toThrow(DIVERGES);
+    // One move more, without a deeper stack (which has its own limit): the
+    // bottom symbol takes two hops to reach the accepting state.
+    const oneMore = machine(["A"], [
+      { source: "q", event: "a", stackRead: "$", target: "q", stackPush: ["$", "A"] },
+      { source: "q", event: "a", stackRead: "A", target: "q", stackPush: ["A", "A"] },
+      free("q", "A", "q", []),
+      free("q", "$", "p", ["$"]),
+      free("p", "$", "f", ["$"]),
+    ]);
+    expect(oneMore.accepts(aTimes(65_534))).toBe(true);
+    expect(() => oneMore.accepts(aTimes(65_535))).toThrow(DIVERGES);
   });
 
   it("does not mistake a finite, repetitive expansion for a loop", () => {

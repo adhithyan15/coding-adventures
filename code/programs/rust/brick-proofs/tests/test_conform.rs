@@ -13,7 +13,9 @@ use common::*;
 
 #[test]
 fn the_worked_brick_is_validated() {
-    let r = conform(&Brick, &real_ctx());
+    // the committed lock pins every registered brick, so the worked brick is judged among them
+    let vga = brick_proofs::bricks::vga_timing::Brick;
+    let r = brick_proofs::conform::conform_among(&Brick, &[&Brick, &vga], &real_ctx());
     assert!(r.validated(), "{:?}", r.failures);
     assert_eq!(r.passed.len(), 10, "{:?}", r.passed);
     // K4, K5 and the repository gates are reported, and never as a pass.
@@ -349,6 +351,9 @@ fn row_4_prove_failed_and_a_claim_that_differs_from_the_registration() {
     // receipt (a claim for every registered set), and conform says so
     struct Short(Dummy);
     impl BrickProof for Short {
+        fn time_dependent(&self) -> bool {
+            false
+        }
         fn name(&self) -> &str {
             self.0.name()
         }
@@ -527,6 +532,9 @@ impl<B: BrickProof> Wrap<B> {
 }
 
 impl<B: BrickProof> BrickProof for Wrap<B> {
+    fn time_dependent(&self) -> bool {
+        false
+    }
     fn name(&self) -> &str {
         self.inner.name()
     }
@@ -689,6 +697,9 @@ fn blocker_2_an_error_that_is_not_a_counterexample_is_not_a_rejection() {
     // (a structural finding), which says nothing about whether the model has teeth.
     struct WrongWidth(Dummy);
     impl BrickProof for WrongWidth {
+        fn time_dependent(&self) -> bool {
+            false
+        }
         fn name(&self) -> &str {
             self.0.name()
         }
@@ -925,6 +936,9 @@ use hnl_flat::FlatNetlist;
 struct Miswired(Dummy);
 
 impl BrickProof for Miswired {
+    fn time_dependent(&self) -> bool {
+        false
+    }
     fn name(&self) -> &str {
         self.0.name()
     }
@@ -1032,6 +1046,9 @@ fn b2_a_sabotage_claim_must_name_a_registered_parameter_set() {
     // sabotage claims whose ids belong to no registered parameter set
     struct WrongId(Dummy);
     impl BrickProof for WrongId {
+        fn time_dependent(&self) -> bool {
+            false
+        }
         fn name(&self) -> &str {
             self.0.name()
         }
@@ -1269,6 +1286,9 @@ fn n_the_receipt_is_the_engines_text_not_the_bricks() {
     // never calls the engine and returns text of its own
     struct Writes(Dummy, bool);
     impl BrickProof for Writes {
+        fn time_dependent(&self) -> bool {
+            false
+        }
         fn name(&self) -> &str {
             self.0.name()
         }
