@@ -362,7 +362,7 @@ super-journal trailer (read only in order to refuse it):
 ```
 
 A segment is created with **magic and nRec zero**. They are written only after
-the records are synced, and each segment gets its own nonce. A zero first byte
+the records are synced, and each segment gets its own nonce. A zeroed magic
 alone does **not** make a journal harmless: §6.5 says what proves that.
 
 Every field is hostile until checked, and **all checks finish before any
@@ -441,43 +441,47 @@ this very file in between, and a live writer's journal is left alone.
 | First 8 bytes of the candidate | `Strict` (default) |
 |---|---|
 | the magic | **hot**: validate and replay |
-| zero, and the database is *proved untouched* | **not hot**: may be deleted, reported |
+| zero, and the database is *proved untouched* | **not hot**: may be deleted (rule below), reported |
 | zero, without that proof | `Corrupt`; journal kept |
 | anything else, including a torn magic | `Corrupt`; journal kept |
 
 `Strict` never discards a journal it cannot prove unneeded.
 
+**The one deletion rule.** The engine never deletes or truncates a leftover
+journal unless it holds RESERVED (or EXCLUSIVE) **and** has re-read and
+reclassified the journal from its current bytes under that lock. A verdict
+reached before the lock counts for nothing. If the lock cannot be had, or
+anything is uncertain, the file is kept and the result is `Busy` or `Corrupt`.
+
 **The proof.** A writer syncs the magic (C7) before it changes the database
 (C9). So a zeroed magic on an untouched database is an unfinished journal, and
 a zeroed magic on a changed database is damage to a journal that is still
-needed. "Proved untouched" means one of:
+needed. The proof does not use journal checksums, because the nonce they start
+from may be damaged too. "Proved untouched" means one of:
 
-- the journal is no longer than one sector (it holds no record), or
+- the journal holds no record: its header passes §6.2 and it is no longer than
+  that sector size, or its header does not pass and it is shorter than 552
+  bytes (the smallest header, 32, plus the smallest record, 520), or
 - its header fields pass §6.2, the database length equals the original size,
-  and every complete record that passes its checksum is identical to the
-  database page it names.
+  and **every** complete record slot has an in-range page number (§6.2) and an
+  image byte-identical to that database page.
 
-So a journal complete after C9 whose magic is later zeroed is kept: its images
-differ from the changed pages. Some honest crashes before C7 are also
-undecidable (a header torn inside the C3 sync, a torn record that still passes
-the sampled checksum, a foreign writer that did not sync its header). They are
-refused, which costs availability and never data; the database bytes are the
-old ones. Crash enumeration asserts that every refusal is one of these cases
-or a torn magic at C6 (of any segment).
+Anything else is `Corrupt`. So a journal complete after C9 whose magic, nRec
+and nonce are later zeroed is kept: its images differ from the changed pages.
+Some honest crashes before C7 are also undecidable (a header torn inside the
+C3 sync, a torn or never-filled record slot, a foreign writer that did not sync
+its header). They are refused, which costs availability and never data; the
+database bytes are the old ones. Crash enumeration asserts that every refusal
+is one of these cases, an empty database (below), or a torn magic at C6 (of any
+segment).
 
-**PERSIST peers.** A `journal_mode=PERSIST` writer commits by zeroing the
-28-byte header and leaving the records, which looks exactly like a damaged
-header sector on a changed database. `Strict` therefore refuses it. A caller
-who knows its peers use `PERSIST` says so with the `persist_peer` open option:
-then, and only then, an all-zero 28-byte header is not hot, and stale bytes in
-the padding after counted records are allowed. The stated gap: under that
-option a zeroed header sector is indistinguishable from a commit.
-
-**Empty database.** A journal beside an empty database is deleted, under
-RESERVED, only when `len` *succeeded* and returned zero, and the journal either
-records an original size of zero or is proved unfinished (no whole magic, no
-record that passes its checksum). Otherwise nothing is deleted and the finding
-is reported: an error from `len` as itself, a disagreement as `Corrupt`.
+**Empty database.** A journal beside an empty database is deleted, under the
+rule above, only when `len` *succeeded* and returned zero, the journal has the
+whole magic and a header passing §6.2, and that header records an original size
+of zero. Otherwise nothing is deleted and the finding is reported: an error
+from `len` as itself, anything else as `Corrupt`. This also refuses a crash
+before C7 in the very first transaction of a new database; that costs
+availability only.
 
 | Step | Action |
 |---|---|
@@ -514,8 +518,8 @@ the journal when:
   smaller), or
 - what starts on that boundary is neither a finished segment nor an unfinished
   one proved untouched: magic and nRec zero, other fields passing §6.2, and
-  every complete record that passes its checksum identical to its database
-  page. A torn or damaged magic on a later segment is therefore refused too,
+  every complete record slot holding an in-range page number and an image
+  byte-identical to that database page. A torn or damaged magic on a later segment is therefore refused too,
   never skipped, or
 - page 1 is among the images, its size field is valid, and it disagrees with
   the original size in the journal header.
@@ -531,9 +535,11 @@ does not hold. It never drops the report:
 
 - `recover` returns `Recovery::Partial { restored, counted, first_bad_record }`
   (`counted` absent for `0xffffffff`), never an ordinary success;
-- open hands back that report and **no connection**. The journal stays, so a
-  crash or a restart reports it again. Only an explicit `accept_partial` call
-  runs R8 and yields a connection.
+- open hands back a partial-report object and **no connection**. The object
+  owns the EXCLUSIVE lock and the journal handle. Dropping it releases the lock
+  and keeps the journal, so a crash or a restart reports it again. Only its
+  `accept_partial` method, which follows the one deletion rule, runs R8 and
+  yields a connection.
 
 The policy changes only how bad records are treated. Field checks, the proof
 for a zeroed magic and the super-journal refusal are unchanged, and a torn
@@ -588,24 +594,24 @@ s1 and s2 are stored little-endian
 ```
 
 The mode comes from the **caller**, never from the file, because the file is
-the thing that may be damaged.
+the thing that may be damaged. It is a **required** open parameter with no
+default, so no caller gets or loses verification by omission.
 
 | Mode at open | Database has reserved = 8 | Otherwise |
 |---|---|---|
 | `Require`: what enabling checksums means | verify every page read, seal every page written | refuse `ChecksumsExpected`, before any row |
-| `Off`: the default for a caller that never enabled checksums | refuse: choose a mode that says what to do with them | no checksums; reserved bytes preserved |
-| `Auto`: explicit opt-in, **no integrity guarantee** | as `Require` | no checksums; reserved bytes preserved |
+| `Off` | refuse: choose a mode that says what to do with them | no checksums; reserved bytes preserved |
+| `Auto`: **no integrity guarantee** | as `Require` | no checksums; reserved bytes preserved |
 | `ReadUnverified` (salvage) | no verification, **read only** | no verification, **read only** |
 
-New databases have 0 reserved bytes unless the caller enables checksums, which
-creates them with 8 under `Require`; checksums can only be chosen at creation in
-v1. One flipped bit in header byte 20 turns 8 into 0 or another value:
-`Require` refuses such a file, while `Auto` silently accepts a 0 and checks
-nothing. Both are tested: the flip must be refused under `Require`, and under
-`Auto` a negative control shows the undetected damage, pinned as a documented
-gap. During hot recovery under `Require`, journal images are seal-checked
-whatever byte 20 currently says, and byte 20 is judged after replay (page 1 may
-be torn until then).
+`Require` creates a new database with 8 reserved bytes; `Off` and `Auto` create
+it with 0. Checksums can only be chosen at creation in v1. One flipped bit in
+header byte 20 turns 8 into 0 or another value: `Require` refuses such a file,
+while `Auto` silently accepts a 0 and checks nothing. Both are tested: the flip
+must be refused under `Require`, and under `Auto` a negative control shows the
+undetected damage, pinned as a documented gap. During hot recovery under
+`Require`, journal images are seal-checked whatever byte 20 currently says, and
+byte 20 is judged after replay (page 1 may be torn until then).
 
 Limits, stated plainly:
 
@@ -643,7 +649,8 @@ other name. Core crates aim for `no_std + alloc`.
 | torn magic write, any segment | never discarded or skipped under `Strict` | `Corrupt`; journal kept |
 | magic zeroed by damage after C9 | untouched proof fails | `Corrupt`; journal kept; never deleted |
 | bad counted record under `ReplayPrefix` | replay the prefix; **not atomic** | `Recovery::Partial`, journal kept until `accept_partial` |
-| `PERSIST` leftover | refused unless `persist_peer` | `Corrupt`, or ignored with the stated gap |
+| zeroed magic, nRec and nonce after C9 | proof compares bytes, not checksums | `Corrupt`; journal kept |
+| `PERSIST` leftover | not supported in v1 | `Corrupt`; journal kept |
 | journal field out of range, overflow, page 0, lock page, huge original size | checked before any effect | `Corrupt` or `TooLarge`; database untouched |
 | writer starts while a reader checks for a hot journal | RESERVED checked again; R3 | the writer's journal is left alone; reader retries or gets `Busy` |
 | empty database beside a journal; `len` fails | delete only on a proved zero | error or `Corrupt`; journal kept |
@@ -663,7 +670,7 @@ other name. Core crates aim for `no_std + alloc`.
 | bit flip in unsampled journal byte | seal check, if checksums on | on: `Corrupt`; off: undetectable, documented |
 | bit flip reducing journal `nRec` | `Strict` sees the records that follow | `Corrupt`; journal kept. **Residual risk, documented** and pinned by a test: the omitted records are also lost or damaged, or the policy is `ReplayPrefix` |
 | bit flip in the original-size field | range check; cross-check with the page 1 image | `Corrupt`; residual where page 1 gives no valid size, documented |
-| journal header invalid, first byte zero | not hot only if the database is proved untouched | deleted and reported, else `Corrupt` |
+| journal header invalid, first 8 bytes zero | not hot only if the database is proved untouched | deleted and reported, else `Corrupt` |
 | hostile name in a super-journal trailer | never used as a path | refused; no VFS call with that name |
 | any failure with secret-looking data in scope | errors carry codes, page numbers, roles | a sentinel planted in rows, SQL and pages appears in no message |
 | cycles, huge counts, hostile schema text | visited sets, checked arithmetic, limits | `Corrupt` or `ResourceLimit` |
@@ -788,8 +795,8 @@ M1, M13 and M14+ can run alongside the storage line.
 WAL mode (the `Atomicity` port is designed for it; separate spec); more than
 one connection from this engine, shared cache, busy handlers beyond a timeout;
 `ATTACH` and super-journals; `TRUNCATE`, `PERSIST`, `MEMORY` and `OFF` journal
-modes for writing (their leftovers are handled as §6.5 says: `PERSIST` needs
-`persist_peer`); UTF-16; writing
+modes for writing (their leftovers are handled as §6.5 says; interoperating
+with `PERSIST`-mode peers, whose leftovers v1 refuses, is future work); UTF-16; writing
 auto-vacuum databases; changing page or reserved size of an existing database;
 virtual tables and loadable extensions; encryption; network file systems;
 any engine in §13 other than the SQLite profile; other language ports.
