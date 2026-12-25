@@ -498,16 +498,18 @@ nothing may be allocated from the count before it has been checked against the b
 | LZ77-003 | `OFFSET_OUT_OF_RANGE`   | a copy with offset 0 or reaching before the first byte; a literal with a non-zero offset; any offset above 4096 |
 | LZ77-004 | `TRAILING_BYTES`        | bytes after the last declared token                         |
 | LZ77-005 | `INVALID_TOKEN`         | a token field that is not an integer, is negative, or a length or next_char above 255 |
-| LZ77-006 | `INVALID_PARAMETER`     | an encoder parameter or budget outside its range            |
+| LZ77-006 | `INVALID_PARAMETER`     | an encoder parameter or budget outside its range; an argument of the wrong type; a token list whose length is not a count |
 | LZ77-007 | `OUTPUT_LIMIT_EXCEEDED` | seed plus output would exceed `max_output_bytes`            |
-| LZ77-008 | `TOKEN_LIMIT_EXCEEDED`  | the header declares more than `max_tokens`, or the list given to `serialise` is longer |
+| LZ77-008 | `TOKEN_LIMIT_EXCEEDED`  | the header declares more than `max_tokens`, or the list given to `serialise` is longer than it, or longer than 4294967295 |
 | LZ77-009 | `INPUT_LIMIT_EXCEEDED`  | the data to encode is longer than `max_input_bytes`         |
 
 Decoding a stream checks 001, then 008, 002 and 004; then the seed against the output budget,
 then the tokens in order, and for one token 005, then 003, then 007. Encoding checks the
 parameters, then the input budget. Serialising checks the budget argument (006), then the length of
 the list (006 if it is not a count, then 008), then the tokens in order, and for one token 005,
-then 003.
+then 003. The wire's count field is 32 bits, so a list longer than 4294967295 is 008 even when
+`max_tokens` is larger: a budget may be raised, a field may not, and a count must never be wrapped
+to fit. `max_tokens` itself may be any non-negative integer.
 
 An error has a fixed message per code and carries no byte, offset, length or count taken from the input (CWE-209), and
 no operation returns part of the output with or instead of an error.
@@ -549,7 +551,9 @@ The "Invariants" below describe what an *encoder* writes. They promise nothing a
    code, so `decode` checks the seed against the output budget and copies it before it reads the
    first token. What that code then does to the seed buffer does not change the result. The copy is
    the library's own memory, at most `max_output_bytes`, and is made only after the seed has passed
-   that budget.
+   that budget. Working memory for the token list is bounded too: only a token that passed the size
+   check is stored, so it never holds, or has room for, more than `max_output_bytes` minus the seed's
+   length.
 10. **The caller's own code can fail.** A getter, iterator or proxy in the caller's list may throw.
     That is not bad lz77 input, so it is not one of the nine errors: the caller's exception reaches
     the caller unchanged, and there is no output.
@@ -562,11 +566,16 @@ reported as something the caller cannot mistake for bad input.
 code. `decode` makes two passes: it checks every token and adds up the size, then allocates one
 `Uint8Array` of exactly that size, and refuses to return unless it was filled exactly. Two seams,
 exported from `src/lz77.ts` and not from the package index, let tests check the bounds:
-`decodedSize(lengths, seedLength, max)` and a decoder that is given its allocator. Both the
-encoder and that decoder can also be given a counter of the work they do. A JavaScript property
+`decodedSize(lengths, seedLength, max)` and a decoder that is given its allocator and the source of
+its working memory. `serialise` has a seam that is given its allocator too. Both the encoder and
+that decoder can also be given a counter of the work they do. A JavaScript property
 can answer differently each time it is read, so the caller's token list is iterated once, each
 field is read once, and `decode` writes its output from its own copy of what it checked: one
-number per token in a `Uint32Array` that doubles as it fills, and the copy of the seed. A failed
+number per token in a `Uint32Array` that doubles as it fills (4 bytes a token, never more room
+than the budget leaves after the seed), and the copy of the seed. Code run by a token getter may
+replace globals and prototype methods, so from the first token on the decoder uses only operators
+and the intrinsics it kept when it was loaded. This is not a sandbox: code that ran before lz77
+was loaded can have replaced them already. A failed
 self-check is a plain `Error` whose message starts `lz77 internal error`, never an `Lz77Error`. A
 getter or iterator that throws passes its own error through, and a revoked `Proxy` given as the
 token list throws the engine's `TypeError` (item 10). A view of a detached buffer, or one left out

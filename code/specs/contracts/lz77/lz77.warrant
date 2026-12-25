@@ -85,13 +85,15 @@
 --                                      is not a non-negative integer
 --     LZ77-007  OUTPUT_LIMIT_EXCEEDED  seed plus output would exceed max_output_bytes
 --     LZ77-008  TOKEN_LIMIT_EXCEEDED   the header declares more than max_tokens, or the list given
---                                      to serialise is longer than max_tokens
+--                                      to serialise is longer than max_tokens or than 4294967295
+--                                      (the wire's count is 32 bits; max_tokens may be larger)
 --     LZ77-009  INPUT_LIMIT_EXCEEDED   the data to encode is longer than max_input_bytes
 --
 -- Which error wins.  Decoding a stream: 001, then 008, then 002, then 004; then the seed against
 -- the output budget, then the tokens in order, and for one token 005, then 003, then 007.
 -- Encoding: the parameters (006), then the input budget (009).  Serialising: the budget argument
--- (006), then the length of the list (006 if it is not a count, then 008), then the tokens in
+-- (006), then the length of the list (006 if it is not a count, then 008: over 4294967295 or
+-- over max_tokens), then the tokens in
 -- order, and for one token 005, then 003 (an offset too wide for the wire).
 --
 -- An error is a bare case of this enum.  It carries NO message, byte, offset, length or count
@@ -286,9 +288,11 @@ warrant lz77 v1
     ensures no_panic, terminates
   input serialise.tokens:
     hostile
+    rejects len(tokens) > 4294967295 with Lz77Error.TOKEN_LIMIT_EXCEEDED
     ensures no_panic, terminates
   input serialise_with.tokens:
     hostile
+    rejects len(tokens) > 4294967295 with Lz77Error.TOKEN_LIMIT_EXCEEDED
     ensures no_panic, terminates
   input serialise_with.max_tokens:
     hostile
