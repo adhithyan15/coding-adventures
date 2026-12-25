@@ -63,7 +63,7 @@ interface Token {
 | minMatch       | 3         | 1..255  | Minimum match length for backreference. |
 | maxInputBytes  | 4 MiB     | integer ≥ 0 | Longest data `encode` and `compress` accept. |
 | maxOutputBytes | 64 MiB    | integer ≥ 0 | Largest output, seed included, of `decode` and `decompress`. |
-| maxTokens      | 4,194,304 | integer ≥ 0 | Largest declared token count, or list to serialise. |
+| maxTokens      | 4,194,304 | integer ≥ 0 | Largest declared token count, or list to serialise. A list over 4294967295 is refused at any budget. |
 
 ## Untrusted input
 

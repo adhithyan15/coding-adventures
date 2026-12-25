@@ -134,6 +134,52 @@ export function token(offset: number, length: number, nextChar: number): Token {
   return { offset, length, nextChar };
 }
 
+// ---- Intrinsics -------------------------------------------------------------
+
+// Reading a token can run the caller's code, and that code can replace globals
+// and prototype methods while a decode is under way.  So what the decoder needs
+// from then on is taken once, when this module loads, and kept.  (This is not a
+// sandbox: code that ran before lz77 was loaded can have replaced them already.)
+const apply = Reflect.apply;
+const isInteger = Number.isInteger;
+const Bytes = Uint8Array;
+const Words = Uint32Array;
+
+// `value instanceof Uint8Array` and `value.length` can both be made to lie: a
+// Proxy or `Object.create(Uint8Array.prototype)` passes the first, and a
+// subclass may override the second.  The getters on the hidden %TypedArray%
+// prototype read the engine's own slots and cannot be overridden.
+const typedArray: object = Object.getPrototypeOf(Uint8Array.prototype) as object;
+const intrinsic = (name: PropertyKey): ((this: unknown) => unknown) =>
+  Object.getOwnPropertyDescriptor(typedArray, name)!.get!;
+const kindOf = intrinsic(Symbol.toStringTag);
+const bufferOf = intrinsic("buffer");
+const byteOffsetOf = intrinsic("byteOffset");
+const lengthGetter = intrinsic("length");
+const lengthOf = (view: Uint8Array | Uint32Array): number =>
+  apply(lengthGetter, view, []) as number;
+
+const method = (name: string): ((...args: unknown[]) => unknown) =>
+  Object.getOwnPropertyDescriptor(typedArray, name)!.value as (...args: unknown[]) => unknown;
+/** `target.set(source)`, whatever `set` means by now. */
+const setMethod = method("set");
+const copyInto = (target: Uint8Array | Uint32Array, source: Uint8Array | Uint32Array): void => {
+  apply(setMethod, target, [source]);
+};
+
+// A view can outlive its bytes: its buffer can be detached (transferred away),
+// or, if it is resizable, shrunk until the view reaches past its end.  The
+// getters above do not complain about either.  They answer 0, so such a view
+// would pass for a valid empty one.  Any %TypedArray% method does complain,
+// and `values` is the cheapest: it makes an iterator object, reads no element
+// and runs none of the caller's code.
+//
+//   view over an 8-byte resizable buffer   length   values()
+//   (2, 4), buffer still 8                      4   ok
+//   (2, 4), buffer shrunk to 2                  0   TypeError  <- out of bounds
+//   (2, length-tracking), shrunk to 2           0   ok         <- truly empty
+const requireInBounds = method("values");
+
 // ---- Limits -----------------------------------------------------------------
 
 // The furthest back a copy may reach.  The wire's offset field is 16 bits wide,
@@ -142,6 +188,8 @@ const MAX_OFFSET = 4096;
 // The widest values the wire fields hold: offset is a u16, the others a u8.
 const MAX_WIRE_OFFSET = 0xffff;
 const MAX_BYTE = 0xff;
+// The token count's field is a u32.  Unlike a budget, nobody can raise it.
+const MAX_WIRE_COUNT = 0xffffffff;
 
 // Budgets.  Each token stands for at least one input byte, so these three keep
 // every default round trip legal.
@@ -153,7 +201,7 @@ const DEFAULT_MAX_TOKENS = 4 * 1024 * 1024;
 function isCount(value: unknown): value is number {
   // Number.isInteger is false for anything that is not already a number, so
   // no caller-supplied valueOf ever runs.
-  return Number.isInteger(value) && (value as number) >= 0;
+  return isInteger(value) && (value as number) >= 0;
 }
 
 /** Refuses an encoder parameter or budget outside `low..high`. */
@@ -168,33 +216,6 @@ function requireBudget(value: unknown): void {
   if (!isCount(value)) throw new Lz77Error("INVALID_PARAMETER");
 }
 
-// `value instanceof Uint8Array` and `value.length` can both be made to lie: a
-// Proxy or `Object.create(Uint8Array.prototype)` passes the first, and a
-// subclass may override the second.  The getters on the hidden %TypedArray%
-// prototype read the engine's own slots and cannot be overridden.
-const typedArray: object = Object.getPrototypeOf(Uint8Array.prototype) as object;
-const intrinsic = (name: PropertyKey): ((this: unknown) => unknown) =>
-  Object.getOwnPropertyDescriptor(typedArray, name)!.get!;
-const kindOf = intrinsic(Symbol.toStringTag);
-const bufferOf = intrinsic("buffer");
-const byteOffsetOf = intrinsic("byteOffset");
-const lengthOf = intrinsic("length");
-
-// A view can outlive its bytes: its buffer can be detached (transferred away),
-// or, if it is resizable, shrunk until the view reaches past its end.  The
-// getters above do not complain about either.  They answer 0, so such a view
-// would pass for a valid empty one.  Any %TypedArray% method does complain,
-// and `values` is the cheapest: it makes an iterator object, reads no element
-// and runs none of the caller's code.
-//
-//   view over an 8-byte resizable buffer   length   values()
-//   (2, 4), buffer still 8                      4   ok
-//   (2, 4), buffer shrunk to 2                  0   TypeError  <- out of bounds
-//   (2, length-tracking), shrunk to 2           0   ok         <- truly empty
-const requireInBounds = Object.getOwnPropertyDescriptor(typedArray, "values")!.value as (
-  this: unknown,
-) => unknown;
-
 /**
  * Returns the caller's bytes as a plain Uint8Array over the same memory (no
  * copy), or refuses them.  Everything after this reads the plain view, so the
@@ -202,17 +223,17 @@ const requireInBounds = Object.getOwnPropertyDescriptor(typedArray, "values")!.v
  */
 function bytesOf(value: unknown): Uint8Array {
   // For anything that is not a real typed array the tag is undefined.
-  if (kindOf.call(value) !== "Uint8Array") throw new Lz77Error("INVALID_PARAMETER");
+  if (apply(kindOf, value, []) !== "Uint8Array") throw new Lz77Error("INVALID_PARAMETER");
   try {
-    requireInBounds.call(value);
+    apply(requireInBounds, value, []);
   } catch {
     // Detached, or out of bounds.
     throw new Lz77Error("INVALID_PARAMETER");
   }
-  return new Uint8Array(
-    bufferOf.call(value) as ArrayBuffer,
-    byteOffsetOf.call(value) as number,
-    lengthOf.call(value) as number,
+  return new Bytes(
+    apply(bufferOf, value, []) as ArrayBuffer,
+    apply(byteOffsetOf, value, []) as number,
+    lengthOf(value as Uint8Array),
   );
 }
 
@@ -452,36 +473,75 @@ function pack(offset: number, length: number, nextChar: number): number {
   return offset * 0x10000 + length * 0x100 + nextChar;
 }
 
+/**
+ * Where the decoder's own working memory comes from. Both calls are injected,
+ * so that a test can see every one of them and how big it was.
+ */
+export interface Scratch {
+  /** The library's own copy of a seed that has passed the output budget. */
+  copySeed(seed: Uint8Array): Uint8Array;
+  /** Room for `capacity` packed tokens, all zero. */
+  words(capacity: number): Uint32Array;
+}
+
+const plainScratch: Scratch = {
+  copySeed: (seed) => new Bytes(seed),
+  words: (capacity) => new Words(capacity),
+};
+
 // The decoder's copy of the stream: those numbers, 4 bytes each, in a typed
 // array that doubles when it is full.  A plain number[] takes at least 8 bytes
 // per entry, and more while it grows.
 //
-// How big can it get?  Every token adds at least one byte of output, and the
-// size check stops the first pass at the first token over the budget.  So it
-// holds at most maxOutputBytes + 1 numbers, and its capacity is under twice
-// what it holds (or the starting 64).
+// How big can it get?  Only an accepted token is pushed, and every accepted
+// token adds at least one byte of output.  So there are never more than
+//
+//     bound = maxOutputBytes - seedLength
+//
+// of them, and the capacity is never more than `bound` either (nor more than
+// twice the number held, once past the first 64).  While it grows, the old and
+// the new array together are at most 2 x bound words, 8 x bound bytes: within
+// the warrant's `heap <= 8 * max_output_bytes + ...` for decode.
+//
+//     bound 1000:  64, 128, 256, 512, 1000      not 1024
+//     bound 10:    10                           not 64
 class Snapshot {
-  private words = new Uint32Array(64);
+  private words: Uint32Array = new Words(0); // no room is asked for until needed
   private count = 0;
 
+  constructor(
+    private readonly scratch: Scratch,
+    private readonly bound: number,
+  ) {}
+
   push(word: number): void {
-    if (this.count === this.words.length) {
-      const bigger = new Uint32Array(this.words.length * 2);
-      bigger.set(this.words);
+    const capacity = lengthOf(this.words);
+    if (this.count === capacity) {
+      const doubled = capacity === 0 ? 64 : capacity * 2;
+      const bigger = this.scratch.words(doubled < this.bound ? doubled : this.bound);
+      copyInto(bigger, this.words);
       this.words = bigger;
     }
     this.words[this.count++] = word;
   }
 
-  /** The numbers pushed so far, in order (a view, not a copy). */
+  /**
+   * The numbers pushed so far, in order (a view, not a copy).  Built with the
+   * constructor kept at load: `subarray` would ask the array which constructor
+   * to use, and the caller's code may have changed the answer.
+   */
   filled(): Uint32Array {
-    return this.words.subarray(0, this.count);
+    return new Words(apply(bufferOf, this.words, []) as ArrayBuffer, 0, this.count);
   }
 }
 
 /**
  * First pass: judges each token against the output as it will be at that
- * point, appends it to `snapshot`, and yields its length.
+ * point, yields its length, and then appends it to `snapshot`.
+ *
+ * The order of the last two matters. A generator stops at `yield` until the
+ * next token is asked for, and {@link decodedSize} asks only after the yielded
+ * length has passed the budget. So a token over the budget is never stored.
  *
  * This is the only place the caller's list is iterated, and {@link checkToken}
  * reads each field once. The second pass sees only `snapshot`: a list or a
@@ -509,8 +569,9 @@ function* checkedLengths(
     ) {
       throw new Lz77Error("OFFSET_OUT_OF_RANGE");
     }
-    snapshot.push(pack(offset, length, nextChar));
     yield length;
+    // Reached only if the size check accepted this token.
+    snapshot.push(pack(offset, length, nextChar));
     produced += length + 1;
   }
 }
@@ -532,16 +593,22 @@ function* checkedLengths(
 export function fillOutput(
   output: Uint8Array,
   seed: Uint8Array,
-  snapshot: Iterable<number>,
+  snapshot: Uint32Array,
   countStep: CountStep = uncounted,
 ): void {
-  output.set(seed);
-  let cursor = seed.length;
-  for (const packed of snapshot) {
-    const offset = Math.floor(packed / 0x10000);
-    const length = Math.floor(packed / 0x100) % 0x100;
+  // Lengths, `set` and the digits are all read without looking anything up
+  // that the caller's code could have replaced: see "Intrinsics" above.
+  const size = lengthOf(output);
+  const tokens = lengthOf(snapshot);
+  copyInto(output, seed);
+  let cursor = lengthOf(seed);
+  // By index: `for...of` would call whatever the array iterator is by now.
+  for (let at = 0; at < tokens; at++) {
+    const packed = snapshot[at]!;
+    const offset = packed >>> 16;
+    const length = (packed >>> 8) & 0xff;
     // Checked before the copy starts, so a bad length costs no time.
-    if (cursor + length + 1 > output.length) throw internalError("a token would overrun the output");
+    if (cursor + length + 1 > size) throw internalError("a token would overrun the output");
     countStep();
     const start = cursor - offset;
     // Copy byte by byte: when offset < length the copy reads bytes that this
@@ -551,15 +618,15 @@ export function fillOutput(
       output[cursor + i] = output[start + i]!;
     }
     cursor += length;
-    output[cursor++] = packed % 0x100;
+    output[cursor++] = packed & 0xff;
   }
-  requireExactly(cursor, output.length);
+  requireExactly(cursor, size);
 }
 
 /** Supplies the output buffer: exactly `size` bytes, all zero. */
 export type Allocator = (size: number) => Uint8Array;
 
-const allocateBytes: Allocator = (size) => new Uint8Array(size);
+const allocateBytes: Allocator = (size) => new Bytes(size);
 
 // A typed array ignores a write past its end without a word, so a buffer of the
 // wrong size would give back truncated output that looks fine.  This is a
@@ -593,6 +660,8 @@ function requireExactly(actual: number, expected: number): void {
  * @param initialBuffer - Seed for the search buffer.
  * @param maxOutputBytes - Budget for seed plus output.
  * @param countStep - Called once per token and once per copied byte.
+ * @param scratch - Supplies the seed copy and the token store. Nothing is
+ *   asked of it until the arguments and the seed's budget have passed.
  */
 export function decodeWithAllocator(
   allocate: Allocator,
@@ -600,21 +669,23 @@ export function decodeWithAllocator(
   initialBuffer: Uint8Array,
   maxOutputBytes: number,
   countStep: CountStep = uncounted,
+  scratch: Scratch = plainScratch,
 ): Uint8Array {
   requireList(tokens);
   const view = bytesOf(initialBuffer);
   requireBudget(maxOutputBytes);
-  if (view.length > maxOutputBytes) throw new Lz77Error("OUTPUT_LIMIT_EXCEEDED");
-  const seed = new Uint8Array(view); // the library's own bytes
-  const snapshot = new Snapshot();
+  const seedLength = lengthOf(view);
+  if (seedLength > maxOutputBytes) throw new Lz77Error("OUTPUT_LIMIT_EXCEEDED");
+  const seed = scratch.copySeed(view); // the library's own bytes
+  const snapshot = new Snapshot(scratch, maxOutputBytes - seedLength);
   const size = decodedSize(
-    checkedLengths(tokens, seed.length, snapshot),
-    seed.length,
+    checkedLengths(tokens, seedLength, snapshot),
+    seedLength,
     maxOutputBytes,
   );
 
   const output = allocate(size);
-  requireExactly(output.length, size);
+  requireExactly(lengthOf(output), size);
   fillOutput(output, seed, snapshot.filled(), countStep);
 
   return output;
@@ -668,6 +739,11 @@ export function decode(
  * length is always a count, but a `Proxy` over one can answer anything, so it
  * is checked before it is compared or used.
  *
+ * The count's field on the wire is 32 bits, and `setUint32` keeps only the low
+ * 32: a count of 2^32 would be written as 0. So a list longer than 2^32 - 1 is
+ * `TOKEN_LIMIT_EXCEEDED` whatever `maxTokens` says. (The budget itself may be
+ * any count: {@link compress} passes its input budget here.)
+ *
  * @param tokens - Token list to serialise.
  * @param maxTokens - Largest list accepted, checked before anything is
  *   allocated (default 4,194,304, what {@link deserialiseTokens} accepts).
@@ -677,13 +753,26 @@ export function decode(
  *   16 bits.
  */
 export function serialiseTokens(tokens: Token[], maxTokens = DEFAULT_MAX_TOKENS): Uint8Array {
+  return serialiseWithAllocator(allocateBytes, tokens, maxTokens);
+}
+
+/**
+ * {@link serialiseTokens} with its allocator given to it. A test seam: exported
+ * from this module and not from the package index.
+ */
+export function serialiseWithAllocator(
+  allocate: Allocator,
+  tokens: Token[],
+  maxTokens: number,
+): Uint8Array {
   requireList(tokens);
   requireBudget(maxTokens);
   const count: unknown = tokens.length;
   if (!isCount(count)) throw new Lz77Error("INVALID_PARAMETER");
+  if (count > MAX_WIRE_COUNT) throw new Lz77Error("TOKEN_LIMIT_EXCEEDED");
   if (count > maxTokens) throw new Lz77Error("TOKEN_LIMIT_EXCEEDED");
-  const buf = new ArrayBuffer(4 + count * 4);
-  const view = new DataView(buf);
+  const buf = allocate(4 + count * 4);
+  const view = new DataView(buf.buffer);
 
   // Write token count as big-endian uint32.
   view.setUint32(0, count, false);
@@ -698,7 +787,7 @@ export function serialiseTokens(tokens: Token[], maxTokens = DEFAULT_MAX_TOKENS)
     view.setUint8(base + 3, nextChar); //   1 byte:  nextChar
   }
 
-  return new Uint8Array(buf);
+  return buf;
 }
 
 /**
