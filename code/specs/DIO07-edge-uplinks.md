@@ -379,10 +379,18 @@ An unconfigured bearer is `Untrusted` and has no listener.
 
 | Zone | Typical | Listeners | Authentication | Transport |
 |---|---|---|---|---|
-| `DirectCable` | USB gadget, UART | allowed | token required by default: the PC on the cable may be compromised | plain allowed |
-| `LocalNetwork` | own Ethernet or Wi-Fi, own access point | allowed | PRN15 token; PRN24 routes as PRN24 says | plain HTTP allowed (the PRN15 exception) |
+| `DirectCable` | USB gadget, UART | allowed | LAN client credential required by default: the PC on the cable may be compromised | plain allowed |
+| `LocalNetwork` | own Ethernet or Wi-Fi, own access point | allowed | LAN client credential; PRN24 routes as PRN24 says | plain HTTP allowed (the LAN exception) |
 | `Untrusted` | LTE, internet, unknown or public network | **none** | box and server authenticate each other | TLS, or DIO08's encrypted datagrams; never plain |
 
+- **The LAN client credential** is a secret of its own for the `DirectCable`
+  and `LocalNetwork` paths, one per client, distinct from the PRN15 API token,
+  which is never accepted over plain transport, and from every PRN24 print
+  credential. It can submit jobs, read the state of its own jobs and cancel its
+  own jobs that have not started. It cannot administer or configure the box,
+  pair, read another client's jobs, names or content, resolve or confirm a job,
+  or release a hold. Anyone who can watch the link can read it and do those
+  same things until it is revoked; that is the accepted risk.
 - The plain-HTTP exception exists because old clients cannot do modern TLS. It
   covers inbound connections from a `DirectCable` or `LocalNetwork` bearer and
   nothing else.

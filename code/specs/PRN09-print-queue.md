@@ -126,6 +126,8 @@ impl<M: LogMedium> PrintQueue<M> {
     pub fn list(&self, filter: &JobFilter) -> Vec<JobView>;
     pub fn reprioritize(&mut self, job: JobKey, p: Priority, d: Option<WallSecs>) -> Result<(), ..>;
     pub fn cancel(&mut self, job: JobKey) -> Result<(), ..>;               // Ready only
+    /// A person's decision to let a job held after a torn or salvaged log run.
+    pub fn release_torn_hold(&mut self, job: JobKey) -> Result<(), ..>;
     /// An operator's decision on an InDoubt job; any other state is an error.
     pub fn resolve(&mut self, job: JobKey, r: Resolution, sink: &mut dyn ConfirmedSink)
         -> Result<ConfirmResult, ..>;
@@ -141,7 +143,9 @@ impl<M: LogMedium> PrintQueue<M> {
 is told first); `Retry` and `Abandon` are DQ02 `resolve`. Terminal jobs stay
 visible to `get` and `list` only within DQ02's `history`, with `ticket`,
 `requirements`, `affinity` and `app_ref` as recorded there. At open the queue
-`unhold`s every held job: a back-off does not survive a restart.
+`unhold`s every job held for **back-off** (`HoldReason::Backoff`): a back-off
+does not survive a restart. It never lifts a `Torn` hold, and neither does
+`return_to_shared` or anything else automatic.
 
 ### Pool operations
 
@@ -175,12 +179,14 @@ pub trait PoolLane {
 
 ## Recovery after a torn log, and file modes
 
-If `open` reports `Tail::Torn` ([DQ00](DQ00-record-log.md)), the newest record
-was discarded and it may have been a `begin_effect`. So every job replayed as
-`Claimed` becomes `InDoubt`, not `Ready`. This is recorded in the queue's one
-`TornHold` record (DQ02), the first record appended, so a crash cannot lose it,
-and before the worker can claim anything. A person resolves it; it is never run
-again by itself.
+If `open` reports `Tail::Torn` or `salvaged` ([DQ00](DQ00-record-log.md)),
+records were discarded, among them perhaps a `begin_effect` or a `cancel`. So,
+before the worker can claim anything, every job replayed as `Claimed` becomes
+`InDoubt`, not `Ready`, and every other unfinished job is held with reason
+`Torn` ([DQ02](DQ02-durable-queue.md)). Both are written as the queue's one
+`TornDoubt` record, which takes the place of DQ02's `TornHold` as the first
+record appended, so a crash cannot lose it. A person resolves each
+(`resolve`, or `release_torn_hold`); nothing is run again by itself.
 
 The host adapters that hold the queue log and the blob store create their
 directories with mode 0700 and their files with mode 0600, whatever the umask,

@@ -106,6 +106,7 @@ pub fn subscribe(topic, name);                         // durable, idempotent
 pub fn claim_next(topic, name, &ClaimOptions) -> Claim; // lease length per claim
 pub fn renew(token);  pub fn ack(token);  pub fn release(token, hold);
 pub fn unhold(id, name);  pub fn complete(id, name);
+pub enum HoldReason { Backoff, Torn }     // recorded with the hold, shown to callers
 pub struct ClaimToken { pub id: MessageId, pub subscription: SubscriptionId, pub fence: u64 }
 pub enum Claim { Message(Claimed), Empty, NoneEligible { scan_limited: bool }, AtCapacity }
 ```
@@ -197,16 +198,20 @@ priority; ties by publish order. A signed priority maps to
 `priority + 32768`. `Q::order_matches_the_frozen_scenario` checks the order of a scenario frozen here, before and after a forward jump of the wall
 clock. Within one run the queue's ordering time never goes backwards.
 
-## After a torn log
+## After a torn or salvaged log
 
-`open` returns the log's `Tail` to the caller. After `Tail::Torn`
-([DQ00](DQ00-record-log.md)) the newest record is gone, so every delivery that
-the replayed log shows as `Leased` or `Owned` is returned **on hold**: it is not
-offered again until someone calls `unhold`. A consumer that guards an effect
-must not unhold it automatically; its own ledger decides
-([DQ05](DQ05-effect-ledger.md)). The holds are **one** `TornHold` record,
-appended before `Open` or any other record (DQ00); if it cannot be appended,
-`open` fails.
+`open` returns the log's `Recovery` to the caller. After `Tail::Torn` or
+`salvaged` ([DQ00](DQ00-record-log.md)) records are gone, and a lost `Cancel`,
+`Discard` or `Ack` would bring a finished message back as ready. So **every
+unsettled delivery** (waiting, leased, owned or dead) is put on hold with reason
+`Torn`: it is not offered or replayed until someone calls `unhold`. A consumer
+that guards an effect must not unhold it automatically; a person, or its own
+ledger ([DQ05](DQ05-effect-ledger.md)), decides. Code that lifts back-off holds
+at open lifts `Backoff` only, never `Torn`. The holds are **one** `TornHold`
+record, appended before `Open` or any other record (DQ00), and kept by
+snapshots; if it cannot be appended, `open` fails. After a salvage, publish keys
+may also be missing, so a publisher's retry can arrive as a new message: the
+consumer's ledger takes its own salvage hold.
 
 ## Crash testing
 

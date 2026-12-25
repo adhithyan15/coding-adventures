@@ -158,6 +158,15 @@ reported as `rejected`. An older held job is never evicted to make room.
 Discarded and released entries give up their bytes at once; what remains of
 them follows IDM00 retention.
 
+**The intake log after a torn or salvaged open.** A receipt or a decision is
+written as two appends, the record and then a commit record, and the job is
+submitted or acknowledged only after both (DQ00), so a lost last record is never
+an acknowledged one. A surviving receipt without its commit is a suspected
+duplicate and is held. After a **salvage** any receipt may be gone, so every
+incoming job is held, whatever `DuplicatePolicy` says, and nothing held is
+released automatically, until a person clears the salvage hold, recorded as the
+log's first append.
+
 After submission, everything is [PRN09](PRN09-print-queue.md): once bytes reach
 the printer, ambiguity is `InDoubt` and nothing retries automatically. These
 jobs use `ConfirmationPolicy::Required`; a virtual printer may opt in to
@@ -172,9 +181,13 @@ per client address and 32 per listener**. The connection limits apply to the
 raw, LPD and IPP listeners alike; a connection over either limit is closed at
 once.
 
-A `Text` job whose first line is an HTTP request line (an upper-case method, a
-space, a target, a space, `HTTP/` and a version) is rejected and nothing of it
-is printed. A web page can make a browser send such a request to port 9100.
+A raw 9100 job of **any** format whose first line is an HTTP request line (an
+upper-case method, a space, a target, a space, `HTTP/` and a version) is
+rejected and nothing of it is printed. A web page can make a browser send such a
+request to port 9100. Decoders also refuse **leading unknown bytes**: a
+`ZplRaster` job may have only spaces, tabs, CR and LF before `^XA`, and a
+`QlRaster` job only the commands PRN04 defines from its first byte. A decoder
+never skips ahead to find a start marker.
 
 ## LPD (RFC 1179)
 
@@ -182,7 +195,7 @@ is printed. A web page can make a browser send such a request to port 9100.
 |---|---|
 | 01 print waiting jobs | acknowledge; the queue runs anyway |
 | 02 receive job (subcommands 01 abort, 02 control file, 03 data file) | as above; control and data files accepted in either order |
-| 03, 04 queue state, short and long | text listing from the queue |
+| 03, 04 queue state, short and long | text listing from the queue; another client's jobs show number and state only, no user, host or job name |
 | 05 remove jobs | only jobs from the same address and user, only while not yet started |
 
 The queue name selects the virtual printer. Port 515. The server does not
@@ -202,13 +215,19 @@ mean copies, bounded. File names from the client are never used as paths.
 | auth | optional HTTP Basic with the virtual printer's own print credential (below); never the PRN15 API token |
 | TLS | required when HTTP Basic is on, unless the virtual printer names the LAN-only cleartext exception (below) |
 
+`Cancel-Job` is accepted only from the address that submitted the job, with the
+print credential too if one is configured, and only for a job **not yet
+started**; otherwise `client-error-not-authorized` or
+`client-error-not-possible`. `Get-Jobs` and `Get-Job-Attributes` show no other
+client's user names or job titles (`job-name`, `job-originating-user-name` and
+similar are omitted).
+
 ### Print credential
 
 `PrintCredential` is a secret of its own, one per virtual printer. It can do one
 thing: submit jobs to **that** virtual printer (`Validate-Job`, `Print-Job`,
-`Create-Job`, `Send-Document`). It grants no API access, nothing on another
-virtual printer, and nothing on a job beyond what an unauthenticated client
-from the same address already has. The PRN15 API token **is never accepted by
+`Create-Job`, `Send-Document`) and cancel its own unstarted ones (below). It
+grants no API access and nothing on another virtual printer. The PRN15 API token **is never accepted by
 this listener**: the listener holds no verifier for it, and configuring the API
 token (or another virtual printer's credential) as a print credential is
 refused at start.
@@ -271,7 +290,9 @@ bounded, escaped, and not logged by default.
 | NP-P7 | `completed` implies `Done` | maps `AwaitingConfirmation` to completed |
 | NP-P8 | the API token is refused by the IPP listener, and Basic without TLS is refused unless the exception is set | shares one verifier with the API |
 | NP-P9 | an empty `allow` accepts no connection; no connection limit or held-store bound is ever passed | treats empty as any |
-| NP-P10 | a `Text` job starting with an HTTP request line prints nothing | lays it out as text |
+| NP-P10 | a raw job of any format starting with an HTTP request line or unknown bytes prints nothing | skips ahead to `^XA` |
+| NP-P11 | a client cancels only its own unstarted job and sees no other client's names or titles | cancels by job id alone |
+| NP-P12 | damage to the intake log's last record, or a salvage, never prints a job twice without a person | submits before the commit record |
 
 Fakes: scripted connections that split, stall, reset and re-send; `FaultyMedium`;
 `ScriptedDevice`. Fuzz (E4): LPD commands and control files, IPP requests, the

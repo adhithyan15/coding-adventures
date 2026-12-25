@@ -48,7 +48,7 @@ pub struct LogLimits { pub max_record: u32, pub reserve_segments: u16 }
 pub struct Lsn(pub u64);                      // strictly increasing, never reused
 pub struct Position { pub lsn: Lsn, pub segment: u16, pub offset: u32 }
 pub enum Entry<'a> { Snapshot(&'a [u8]), Record(&'a [u8]) }
-pub struct Recovery { pub records: u64, pub tail: Tail, pub discarded_bytes: u32 }
+pub struct Recovery { pub records: u64, pub tail: Tail, pub discarded_bytes: u32, pub salvaged: bool }
 pub enum Tail { Clean, Torn, AbandonedSnapshot }
 
 pub trait RecordReader<E> {
@@ -134,7 +134,8 @@ crate and none is on the allowlist).
 ```text
 segment header (32 bytes)
    0  magic "RLG1"          4  version u16 = 1      6  flags u16 (bit 0 SNAPSHOT,
-                                                       bit 1 FIRST of a snapshot)
+                                                       bit 1 FIRST of a snapshot,
+                                                       bit 2 SALVAGED)
    8  generation u64       16  prev_generation u64 (0 = none)
   24  prev_valid_end u32   28  header_crc u32 over bytes 0..28
 record
@@ -210,17 +211,27 @@ acknowledged record cannot be told from a torn write and is discarded with
 `Tail::Torn`; a payload crafted to look like a record can turn a torn tail into
 `Corrupt` (fail closed, never applied). CRC-32 detects accidents, not tampering.
 
+**What `Tail::Torn` relies on.** One assumption: **at most the last record is
+lost**. At most one append is unsynced, each record starts on a fresh write
+unit, a write that was never acknowledged does not damage synced ones, and
+damage followed by a valid record is `Corrupt`. A medium that silently loses
+more than its newest acknowledged record (a lying flush, a rolled-back image,
+or a sector rewrite that destroys its neighbour) is outside it.
+
 **What a user must do with `Tail::Torn`.** The discarded record may have been
-acknowledged. A user that guards an irreversible effect must treat whatever the
-newest record could have concerned as **in doubt**: hold it for a decision and
-never run it again on the strength of the replayed state
-([DQ05](DQ05-effect-ledger.md), [DQ02](DQ02-durable-queue.md) and
-[PRN09](PRN09-print-queue.md) say how). So that a crash cannot lose the warning
-before the user has made its hold durable, `open` keeps reporting `Tail::Torn`
-until a record has been appended after the discard: a newest segment with no
-record, whose predecessor holds bytes beyond `prev_valid_end`, is still torn.
-So the user's **first** append after a torn open, before any run marker or other
-record, is one single record that holds everything it needs to hold.
+acknowledged. A user that guards an irreversible effect must never run it again
+on the strength of the replayed state. It does so in one of two ways: it follows
+every record that permits or forbids an effect with a **commit record** and
+acknowledges only after both, so that the record lost is never an acknowledged
+decision on its own ([DQ05](DQ05-effect-ledger.md),
+[IDM00](IDM00-idempotency-store.md), PRN24's intake log); or it holds, for a
+person, everything the lost record could have concerned
+([DQ02](DQ02-durable-queue.md), [PRN09](PRN09-print-queue.md)). So that a crash
+cannot lose the warning before a holding user has made its hold durable, `open`
+keeps reporting `Tail::Torn` until a record has been appended after the discard:
+a newest segment with no record, whose predecessor holds bytes beyond
+`prev_valid_end`, is still torn. Such a user's **first** append after a torn
+open is one single record that holds everything it needs to hold.
 
 `open_salvage` cuts the log at the first damage, erases what follows, and if
 damaged bytes remain in the last kept segment fences them off with a new
@@ -229,6 +240,20 @@ no older state behind it keeps its readable part, closed with a new
 `SNAP_END`. A log whose beginning is lost has an empty valid prefix.
 `Recovery::discarded_bytes` reports what was dropped. `Unformatted` and
 `VersionUnsupported` media are never salvaged.
+
+**A salvaged log counts as torn, or worse, for every guarding user**: any
+number of records may be gone, so commit records prove nothing about the ones
+that are missing. Before it erases or discards anything, `open_salvage` writes
+and syncs a new segment header flagged `SALVAGED` (header flags bit 2; needing a
+free segment, else `Full` with the medium unchanged). `Recovery::salvaged` is
+true from `open_salvage` and from every later `open` until a record has been
+appended after that header, so a crash cannot turn a salvaged log into a clean
+one. A guarding user that sees `salvaged` takes its **salvage hold** as its
+first append, however the log was opened: [DQ05](DQ05-effect-ledger.md),
+[DQ02](DQ02-durable-queue.md), [PRN09](PRN09-print-queue.md),
+[IDM00](IDM00-idempotency-store.md) and PRN24's intake log. No guarding user
+opens through salvage without that hold. A test crashes salvage at every medium
+call and checks that no reopen is both successful and unflagged.
 
 ## Append, poison, compaction
 

@@ -29,7 +29,7 @@ pub struct Key(/* 1..=64 bytes */);
 pub struct Fingerprint(pub [u8; 32]);       // caller's digest of the request; the crate never hashes
 pub struct Note(/* 0..=64 bytes */);        // caller's handle to the work, e.g. an item id
 pub struct Outcome(/* 0..=256 bytes */);
-pub enum Begin { Fresh, InProgress(Note), Replay(Outcome), Conflict }
+pub enum Begin { Fresh, InProgress(Note), Replay(Outcome), Conflict, Held }
 pub struct Retention { pub max_entries: u32, pub max_completed: u32, pub max_age: Option<u64> }
 
 pub enum Op {
@@ -37,6 +37,8 @@ pub enum Op {
     Complete { key: Key, fp: Fingerprint, outcome: Outcome, at: Option<u64> },
     Abandon  { key: Key },                  // in progress only: forget it
     Expire   { key: Key },                  // completed only
+    Commit   { key: Key },                  // Store only: follows Begin or a first Complete
+    Hold     { set: bool },                 // salvage hold, below
 }
 
 impl Table {
@@ -73,8 +75,9 @@ pub enum StoreError<E> { Log(LogError<E>), Idem(IdemError), BadRecord(OpError), 
 
 ## Encoding
 
-`version u8 = 1 | tag u8 (1 Begin, 2 Complete, 3 Abandon, 4 Expire) |
-key_len u8 | key |` then by tag: Begin `fp[32] | note_len u8 | note`; Complete
+`version u8 = 1 | tag u8 (1 Begin, 2 Complete, 3 Abandon, 4 Expire, 5 Commit, 6 Hold) |
+key_len u8 | key |` (tag 5 Commit has nothing more; tag 6 Hold has `key_len` 0
+and `set u8`) then by tag: Begin `fp[32] | note_len u8 | note`; Complete
 `fp[32] | has_at u8 | at u64 (if has_at) | outcome_len u16 | outcome`.
 Little-endian. Decoding is strict: no trailing bytes, no unknown tag or version,
 `has_at` is 0 or 1, lengths within bounds.
@@ -102,6 +105,26 @@ Little-endian. Decoding is strict: no trailing bytes, no unknown tag or version,
   on an absent key is `Unknown`.
 - Recovery uses `replay`, which does not enforce `max_entries`: a limit lowered
   between runs must not make an acknowledged entry unreadable.
+
+## Torn and salvaged logs
+
+**A key whose `Begin` may have been the discarded record is in doubt; it is
+never silently `Fresh` again.** `Store` keeps this rule as follows.
+
+* A new entry is two appends: `Begin` (or the first `Complete` of an absent
+  key), then `Commit`, each synced. `Fresh` or `Ok` is returned only after both.
+  With DQ00's assumption that at most the last record is lost, an acknowledged
+  entry therefore survives a torn open. A surviving `Begin` without `Commit` is
+  `InProgress`, which is already the in-doubt answer. Losing a later `Complete`
+  leaves `InProgress`, never `Fresh`.
+* After a **salvage** (`Recovery::salvaged`) any entry may be gone. The store's
+  first append is `Hold { set: true }`; `decide` and `begin` answer `Held`, not
+  `Fresh`, for every absent key until a person calls `clear_salvage_hold()`.
+  The hold survives reopen and compaction.
+
+A composite user that writes `Table` ops inside its own record inherits its own
+log's rules instead ([DQ02](DQ02-durable-queue.md)), and must not use a lost
+entry to permit an effect.
 
 ## Retention
 
@@ -153,6 +176,8 @@ medium, so every later call answers `Poisoned` until a reopen.
 | ID-P5 | `decode_op(encode_op(x)) == x`, and decode rejects every strict prefix | missing length check |
 | ID-P6 | after a crash at any medium call, an acknowledged `begin` or `complete` is present | the medium's `sync` does nothing |
 | ID-P7 | size never exceeds the limits | evicts in-progress to admit |
+| ID-P8 | damage to the last record never turns an acknowledged key `Fresh` | returns before `Commit` |
+| ID-P9 | after a salvage no absent key is `Fresh` until a person clears the hold | ignores `salvaged` |
 
 E3 compares against a `BTreeMap` model; ID-P6 is exhaustive over crash points.
 E4: `decode_op` on arbitrary bytes (1,000,000), `Store::open` on arbitrary

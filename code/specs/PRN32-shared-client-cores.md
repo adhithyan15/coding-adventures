@@ -241,9 +241,11 @@ pub trait HardwareFacts {
 this. It attaches the `PairedServer` token only to a URL whose scheme is `https`
 and whose host and port are exactly those of the paired server; it refuses a URL
 with user information, and there are no redirects. Every other request goes
-without it. There is **no LAN or cleartext exception**. If one is ever added it
-must be a named mode (`LanCleartext`) with its own, narrower credential in its
-own slot, never the paired-server token. A test offers `http`, another host,
+without it. The only cleartext exception is the named mode `LanCleartext`, for a
+box on a `DirectCable` or `LocalNetwork` bearer
+([DIO07](DIO07-edge-uplinks.md)). It uses DIO07's narrow LAN client credential,
+kept in its own slot, never the paired-server token; the API token itself never
+travels in cleartext. A PRN24 print credential is separate again. A test offers `http`, another host,
 another port and a look-alike host, and checks that no token is sent.
 
 `Secret` has a hidden `Debug` and one `expose()`. `UsbFacts` has no field for
