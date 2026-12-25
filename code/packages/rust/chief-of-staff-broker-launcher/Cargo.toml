@@ -16,6 +16,9 @@ chief-of-staff-host-control-protocol = { path = "../chief-of-staff-host-control-
 chief-of-staff-pipeline-bindings = { path = "../chief-of-staff-pipeline-bindings" }
 chief-of-staff-spawn-isolation = { path = "../chief-of-staff-spawn-isolation" }
 storage-core = { path = "../storage-core" }
+# On every platform: its grant ledger's decisions are portable, and are
+# tested wherever the launcher is.
+chief-of-staff-windows-sandbox = { path = "../chief-of-staff-windows-sandbox" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 capability-os-sandbox = { path = "../capability-os-sandbox" }
@@ -27,7 +30,6 @@ chief-of-staff-macos-sandbox = { path = "../chief-of-staff-macos-sandbox" }
 
 [target.'cfg(windows)'.dependencies]
 capability-os-sandbox = { path = "../capability-os-sandbox" }
-chief-of-staff-windows-sandbox = { path = "../chief-of-staff-windows-sandbox" }
 
 [dev-dependencies]
 chief-of-staff-service-registry = { path = "../chief-of-staff-service-registry" }

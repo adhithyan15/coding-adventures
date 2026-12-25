@@ -13,7 +13,7 @@ use capability_os_sandbox::{plan_from_json, OsFamily, SandboxPlan};
 use chief_of_staff_spawn_isolation::VerifiedExecutable;
 use chief_of_staff_windows_sandbox::{
     broker_container_name, container_name, explicit_entries, ConfinementError, GrantLedgerStore,
-    SpawnRequest, WindowsConfinement,
+    SaveError, SpawnRequest, StoredRecord, WindowsConfinement,
 };
 use std::collections::BTreeMap;
 use std::fs;
@@ -58,14 +58,36 @@ fn plan() -> SandboxPlan {
 struct Ledger(Mutex<BTreeMap<String, Vec<u8>>>);
 
 impl GrantLedgerStore for Ledger {
-    fn load(&self, container: &str) -> Result<Option<Vec<u8>>, String> {
-        Ok(self.0.lock().unwrap().get(container).cloned())
+    fn load(&self, container: &str) -> Result<Option<StoredRecord>, String> {
+        let records = self.0.lock().unwrap();
+        Ok(records.get(container).map(|record| stored(record.clone())))
     }
 
-    fn save(&self, container: &str, record: &[u8]) -> Result<(), String> {
+    fn save(
+        &self,
+        container: &str,
+        record: &[u8],
+        replacing: Option<&str>,
+    ) -> Result<String, SaveError> {
         let mut records = self.0.lock().unwrap();
+        let current = records.get(container).map(|record| revision(record));
+        if current.as_deref() != replacing {
+            return Err(SaveError::Conflict);
+        }
         records.insert(container.to_string(), record.to_vec());
-        Ok(())
+        Ok(revision(record))
+    }
+}
+
+/// A record's revision here: its whole text, which changes when it does.
+fn revision(record: &[u8]) -> String {
+    String::from_utf8_lossy(record).into_owned()
+}
+
+fn stored(bytes: Vec<u8>) -> StoredRecord {
+    StoredRecord {
+        revision: revision(&bytes),
+        bytes,
     }
 }
 
@@ -77,16 +99,29 @@ fn ledger() -> Arc<dyn GrantLedgerStore> {
 struct DirectoryLedger(PathBuf);
 
 impl GrantLedgerStore for DirectoryLedger {
-    fn load(&self, container: &str) -> Result<Option<Vec<u8>>, String> {
+    fn load(&self, container: &str) -> Result<Option<StoredRecord>, String> {
         match fs::read(self.0.join(container)) {
-            Ok(record) => Ok(Some(record)),
+            Ok(record) => Ok(Some(stored(record))),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(error.to_string()),
         }
     }
 
-    fn save(&self, container: &str, record: &[u8]) -> Result<(), String> {
-        fs::write(self.0.join(container), record).map_err(|error| error.to_string())
+    fn save(
+        &self,
+        container: &str,
+        record: &[u8],
+        replacing: Option<&str>,
+    ) -> Result<String, SaveError> {
+        // One test process writes at a time, so the check need not be
+        // atomic with the write.
+        let current = self.load(container).map_err(SaveError::Failed)?;
+        if current.map(|record| record.revision).as_deref() != replacing {
+            return Err(SaveError::Conflict);
+        }
+        fs::write(self.0.join(container), record)
+            .map_err(|error| SaveError::Failed(error.to_string()))?;
+        Ok(revision(record))
     }
 }
 

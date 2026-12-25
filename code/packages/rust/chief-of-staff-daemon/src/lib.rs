@@ -9,6 +9,8 @@ mod reconcile_log;
 pub use reconcile_log::LineReconcileObserver;
 
 use actor::{ActorError, ActorSystem};
+#[cfg(windows)]
+use chief_of_staff_broker_launcher::StorageGrantLedger;
 use chief_of_staff_broker_launcher::{
     BrokerKeyFiles, BrokerProgram, KeyFileDeclaration, RelayConfig,
 };
@@ -1274,7 +1276,8 @@ fn verify_broker_program(
 }
 
 /// The daemon's state storage also records the broker's access grants, so
-/// what a crash leaves behind is removed by the next run (issue 22162).
+/// what a crash leaves behind is removed by the next run (issue 22162). The
+/// launcher is given a ledger over one namespace of it, not the storage.
 #[cfg(windows)]
 fn verify_broker_program(
     broker: &HostBrokerConfig,
@@ -1283,7 +1286,10 @@ fn verify_broker_program(
     storage: &Arc<dyn StorageBackend>,
 ) -> Result<Arc<BrokerProgram>, ChiefDaemonError> {
     VerifiedExecutable::open(executable, broker.sha256())
-        .map(|broker| Arc::new(BrokerProgram::new(broker, Arc::clone(storage))))
+        .map(|broker| {
+            let grants = Arc::new(StorageGrantLedger::new(Arc::clone(storage)));
+            Arc::new(BrokerProgram::new(broker, grants))
+        })
         .map_err(ChiefDaemonError::BrokerExecutable)
 }
 

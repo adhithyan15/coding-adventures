@@ -118,13 +118,33 @@ end 2
 ```
 
 - A path is saved before its entry is added, and dropped only once the entry
-  is gone.
+  is gone, or the file is (its directory is there and it is not). A path
+  whose directory or volume is missing is kept.
 - Preparation removes the SID's entries from every recorded and planned path,
   then grants anew. It claims the agent first, so a running instance is never
   stripped.
 - A corrupt record, or an entry that cannot be removed, refuses the launch.
+- A store writes only over the revision it was given (`StoredRecord`); a
+  record someone else changed is never overwritten.
+- Only plain drive paths are recorded, and a path on a network drive is not
+  opened.
 - Dropping is best effort; a failed path stays in the record and is retried.
 - Limit: a file renamed while no supervisor holds it keeps its entry.
+
+### Recovering a corrupt or oversized record
+
+The record is in the store you injected. In the Chief daemon that is its
+state storage, namespace `chief-of-staff/windows-grants`, key the container's
+name; the file storage hex-encodes both, giving
+`<state dir>\63686965662d6f662d73746166662f77696e646f77732d6772616e7473\<hex of the name>`.
+
+1. Stop the daemon.
+2. Keep a copy of that file, then remove it, and only it.
+3. Check by hand (`icacls <path>`) every file it named, and remove any entry
+   for the container's SID. A removed record is read as "nothing recorded",
+   so nothing else will look at those files.
+
+D18S has the full steps.
 
 The decisions are in `src/ledger.rs`, behind the `AccessList` and
 `GrantLedgerStore` traits, and are tested on every platform.

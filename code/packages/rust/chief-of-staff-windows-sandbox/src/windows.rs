@@ -22,12 +22,14 @@ use std::os::windows::io::{
     AsHandle, AsRawHandle, BorrowedHandle, FromRawHandle, OwnedHandle, RawHandle,
 };
 use std::os::windows::process::ExitStatusExt;
+use std::path::Path;
 use std::process::ExitStatus;
 use std::sync::Arc;
 use windows_sys::core::PWSTR;
 use windows_sys::Win32::Foundation::{
-    LocalFree, SetHandleInformation, ERROR_INVALID_PARAMETER, HANDLE, HANDLE_FLAG_INHERIT,
-    INVALID_HANDLE_VALUE, PSID, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    LocalFree, SetHandleInformation, ERROR_FILE_NOT_FOUND, ERROR_INVALID_PARAMETER,
+    ERROR_PATH_NOT_FOUND, HANDLE, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, PSID, WAIT_OBJECT_0,
+    WAIT_TIMEOUT,
 };
 use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
 use windows_sys::Win32::Security::Authorization::{
@@ -49,7 +51,7 @@ use windows_sys::Win32::Security::{
     TOKEN_MANDATORY_LABEL, TOKEN_QUERY, UNPROTECTED_DACL_SECURITY_INFORMATION,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    CreateFileW, GetFileInformationByHandle, GetFinalPathNameByHandleW, ReOpenFile,
+    CreateFileW, GetDriveTypeW, GetFileInformationByHandle, GetFinalPathNameByHandleW, ReOpenFile,
     BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
     FILE_GENERIC_EXECUTE, FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_SHARE_DELETE,
     FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING, READ_CONTROL, WRITE_DAC,
@@ -85,7 +87,8 @@ use windows_sys::Win32::System::Threading::{
     STARTUPINFOW,
 };
 use windows_sys::Win32::System::WindowsProgramming::{
-    PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT, PROCESS_CREATION_CHILD_PROCESS_RESTRICTED,
+    DRIVE_REMOTE, PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT,
+    PROCESS_CREATION_CHILD_PROCESS_RESTRICTED,
 };
 
 /// `SECURITY_MANDATORY_LOW_RID`: the integrity level of an AppContainer.
@@ -1144,9 +1147,23 @@ fn open_recorded(path: &str, access: u32) -> Result<File, AccessError> {
         .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
         .open(path)
-        .map_err(|error| match error.kind() {
-            io::ErrorKind::NotFound => AccessError::Missing,
-            _ => AccessError::Failed(format!("open: {error}")),
+        .map_err(|error| {
+            // Windows says which part was not there. "File not found": the
+            // directory was reached and holds no such file. "Path not
+            // found" (and the rest of `NotFound`): a directory is missing or
+            // the drive is, and the file may well exist.
+            let code = error.raw_os_error();
+            if code == Some(ERROR_FILE_NOT_FOUND as i32)
+                && Path::new(path).parent().is_some_and(Path::is_dir)
+            {
+                AccessError::Missing
+            } else if code == Some(ERROR_PATH_NOT_FOUND as i32)
+                || error.kind() == io::ErrorKind::NotFound
+            {
+                AccessError::Unreachable
+            } else {
+                AccessError::Failed(format!("open: {error}"))
+            }
         })
 }
 
@@ -1236,6 +1253,16 @@ impl WindowsAccessList {
 }
 
 impl AccessList for WindowsAccessList {
+    fn is_remote(&self, path: &str) -> bool {
+        // The drive's root, `X:\`: the ledger holds only drive paths.
+        let Some(root) = path.get(..3) else {
+            return false;
+        };
+        let root = wide(root);
+        // SAFETY: a NUL-terminated string that lives through the call.
+        unsafe { GetDriveTypeW(root.as_ptr()) == DRIVE_REMOTE }
+    }
+
     fn entries(&self, path: &str) -> Result<Vec<AccessEntry>, AccessError> {
         match self.held.get(path) {
             Some(file) => self.entries_of(file),

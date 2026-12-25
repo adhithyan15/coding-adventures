@@ -23,6 +23,8 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+#[cfg(windows)]
+use chief_of_staff_broker_launcher::StorageGrantLedger;
 use chief_of_staff_broker_launcher::{
     spawn, start_relay_launching, BrokerKeyFiles, BrokerProgram, HostGone, KeyFileDeclaration,
     PinnedBindingResolver, ReadGate, RelayConfig, ResponseSink, VerifiedExecutable,
@@ -120,14 +122,16 @@ fn broker_program(_scratch: &Scratch, broker: &str) -> BrokerProgram {
 fn broker_program(scratch: &Scratch, broker: &str) -> BrokerProgram {
     let copy = scratch.0.join("broker-e2e-broker.exe");
     fs::copy(broker, &copy).unwrap();
-    BrokerProgram::new(pinned(copy.to_str().unwrap()), grant_storage())
+    BrokerProgram::new(pinned(copy.to_str().unwrap()), grant_ledger())
 }
 
 /// Where a Windows broker's access grants are recorded: per program, as no
 /// test here carries them across runs.
 #[cfg(windows)]
-fn grant_storage() -> Arc<dyn StorageBackend> {
-    Arc::new(InMemoryStorageBackend::new())
+fn grant_ledger() -> Arc<StorageGrantLedger> {
+    Arc::new(StorageGrantLedger::new(Arc::new(
+        InMemoryStorageBackend::new(),
+    )))
 }
 
 // ---- a scratch area: the package, the key files, results -----------------
@@ -900,7 +904,7 @@ fn gated_program(scratch: &Scratch, reads: Arc<StalledReads>) -> BrokerProgram {
     #[cfg(target_os = "linux")]
     return BrokerProgram::new(broker);
     #[cfg(windows)]
-    BrokerProgram::new(broker, grant_storage())
+    BrokerProgram::new(broker, grant_ledger())
 }
 
 /// The daemon calls the supervisor under its control-plane lock, so hashing
@@ -1039,7 +1043,7 @@ fn a_broker_that_starts_after_its_slot_was_ended_is_killed() {
     .unwrap();
     let broker = spawned.recv_timeout(Duration::from_secs(30)).unwrap();
     assert!(alive(broker));
-    assert!(!slot.end(), "nothing was in the slot yet");
+    assert_eq!(slot.end(), Ok(false), "nothing was in the slot yet");
     release.send(()).unwrap();
     let deadline = Instant::now() + Duration::from_secs(30);
     while !relay.is_finished() {

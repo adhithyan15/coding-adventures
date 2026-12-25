@@ -2679,34 +2679,78 @@ through S-I3 before two weeks are spent on Windows.
    - **Where.** One record per AppContainer name, in storage the
      supervisor injects (`GrantLedgerStore`); the applier opens no file for
      it. The daemon uses its state storage: namespace
-     `chief-of-staff/windows-grants`, key the container's name.
+     `chief-of-staff/windows-grants`, key the container's name. It builds
+     the store itself (`StorageGrantLedger`) and gives the launcher only
+     that, which reaches no other namespace.
    - **Format.** UTF-8 text: the line `chief-of-staff-grants 1`, one drive
-     path per line (sorted, no repeats), then `end <number of paths>`; at
-     most 64 KiB.
+     path per line (sorted, no repeats, both checked on reading), then
+     `end <number of paths>`; at most 64 KiB. A path is `X:\` and names: no
+     `.` or `..` component, no `/`, no other `:` (so no alternate data
+     stream).
+   - **Network drives.** A drive letter may name a share, so a path's drive
+     type is asked (`GetDriveTypeW`) before it is opened; a remote one is
+     not opened and counts as a removal that failed.
    - **Order.** A path is saved before its ACE is added, and leaves the
-     record only once the SID has no entry there, read back. So the record
-     is always a superset of the files that carry one.
+     record only once the SID has no entry there, read back, or once no file
+     is there. So the record is always a superset of the files that carry
+     one.
+   - **One writer.** Every save is conditional on the revision last read or
+     written (`if_revision`, or `if_absent` for a first record). A record
+     someone else changed or removed is read again, reported, and never
+     written over; the launch is refused.
    - **Reconcile at preparation.** After claiming the agent, and before
      granting anything, the applier removes the SID's explicit allow
      entries from every recorded path and every path the plan grants (the
      image included), so the SID then holds exactly what this launch adds,
      with exactly those rights.
-   - **A corrupt record**, or one of another version, refuses the launch
-     and is left as it is. It is never read as empty. An operator must
-     look at the named files and remove the record.
+   - **A corrupt record**, one of another version, or one over 64 KiB,
+     refuses the launch and is left as it is. It is never read as empty.
+     The operator recovers it (below).
    - **A removal that fails** keeps its path in the record.
      `ConfinedChild::release` returns the failure; a drop cannot, so the
      next preparation retries, and refuses the launch (`Revoke`) while it
-     still fails: an agent never starts with more than its plan.
-   - **A recorded path with nothing at it** stays recorded and does not
-     block: the file may have been renamed or be on a volume that is away.
+     still fails: an agent never starts with more than its plan. The
+     broker launcher releases every broker it ends, and the supervisor
+     reports a failure (`BrokerRevoke`); a refused launch is `BrokerLedger`
+     or `BrokerStaleAccess`, and `LaunchError::Confinement` names the
+     container, and the path or namespace.
+   - **A file known to be gone** (its directory is there and it is not,
+     Windows' "file not found") has no list and so no ACE: its path is
+     dropped, so replaced broker images do not fill the record.
+   - **A path that cannot be reached** (a directory or the drive is missing,
+     "path not found") stays recorded and does not block: the volume may be
+     away.
    - A recorded path no longer held is opened for its access list alone,
      with a reparse point not followed. Only this SID's entries are ever
      removed, so a record that was tampered with can only take access away.
 
+   *Recovering a ledger record.* Needed when a launch is refused for the
+   ledger (corrupt, too many paths, or unreadable):
+   1. Stop the daemon.
+   2. Find the record. It is under the daemon's state directory, in the
+      storage namespace `chief-of-staff/windows-grants`, key the container's
+      name (`chief-of-staff-broker.<32 hex>`, named in the refusal). The
+      file storage hex-encodes both: the file is
+      `<state dir>\63686965662d6f662d73746166662f77696e646f77732d6772616e7473\<hex of the container name's bytes>`.
+   3. Read it (a short binary header, then the text above) and keep a copy.
+   4. Remove that one file, and no other.
+   5. **Check by hand the access list of every file it named**
+      (`icacls <path>`), and remove any entry for the container's SID. A
+      removed record is read as "nothing recorded", so nothing else will.
+      If the record was too damaged to read, check the broker image and
+      every file any agent was granted.
+   6. Start the daemon.
+
    *Residuals.*
    - A granted file, or a broker image, renamed after its supervisor died
-     keeps its ACE: the record names paths, not file identities.
+     keeps its ACE: the record names paths, not file identities. Once the
+     old path is seen empty it is dropped, so the file is not swept even if
+     it is renamed back.
+   - A link or junction above a recorded path is followed. One that leads to
+     a network share is not seen by the drive-type check.
+   - The conditional write is atomic only as far as the storage backend
+     makes it: the file storage serializes within one process, not across
+     two. One supervisor per state directory is assumed.
    - An agent that is never prepared again keeps what a crash left, until
      a sweep at daemon start exists. So do image ACEs added before the
      ledger, on agents not launched since.

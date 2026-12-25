@@ -71,9 +71,13 @@ name only the user, SYSTEM and Administrators. The handles' values reach
 the broker in `CHIEF_OF_STAFF_HANDLES`.
 
 The applier adds an access entry to the broker's image, and records it in
-the storage given to `BrokerProgram::new`, under
-`chief-of-staff/windows-grants`, so that an entry left by a crash is removed
-at the next launch (issue 22162). That storage must be durable.
+the ledger given to `BrokerProgram::new`, so that an entry left by a crash is
+removed at the next launch (issue 22162). The application builds that ledger
+(`StorageGrantLedger`, one namespace of its durable storage,
+`chief-of-staff/windows-grants`); the program sees no more of the storage.
+Ending a broker returns an error if its entry could not be removed, and a
+refused sandbox is `LaunchError::Confinement`, naming the container and the
+path or namespace. To recover a corrupt record, see D18S, grant ledger.
 
 The running broker is a `BrokerChild` on every platform: std's `Child` on
 Unix, the applier's `ConfinedChild` on Windows. The supervisor holds it

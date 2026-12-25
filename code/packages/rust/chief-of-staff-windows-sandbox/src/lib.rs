@@ -167,6 +167,7 @@ use std::fmt;
 mod ledger;
 pub use ledger::{
     Access, AccessEntry, AccessError, AccessList, GrantError, GrantLedgerStore, GrantSession,
+    SaveError, StoredRecord,
 };
 
 #[cfg(windows)]

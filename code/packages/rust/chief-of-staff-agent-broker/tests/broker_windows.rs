@@ -27,7 +27,7 @@ use chief_of_staff_pipeline_bindings::{HostPipelineBinding, PipelineId};
 use chief_of_staff_service_registry::{HostName, HostRegistration, PackagePath, RestartPolicy};
 use chief_of_staff_spawn_isolation::VerifiedExecutable;
 use chief_of_staff_windows_sandbox::{
-    ConfinedChild, GrantLedgerStore, SpawnRequest, WindowsConfinement,
+    ConfinedChild, GrantLedgerStore, SaveError, SpawnRequest, StoredRecord, WindowsConfinement,
 };
 
 const BROKER: &str = env!("CARGO_BIN_EXE_chief-of-staff-agent-broker");
@@ -139,14 +139,36 @@ impl Drop for Scratch {
 struct Ledger(Mutex<BTreeMap<String, Vec<u8>>>);
 
 impl GrantLedgerStore for Ledger {
-    fn load(&self, container: &str) -> Result<Option<Vec<u8>>, String> {
-        Ok(self.0.lock().unwrap().get(container).cloned())
+    fn load(&self, container: &str) -> Result<Option<StoredRecord>, String> {
+        let records = self.0.lock().unwrap();
+        Ok(records.get(container).map(|record| stored(record.clone())))
     }
 
-    fn save(&self, container: &str, record: &[u8]) -> Result<(), String> {
+    fn save(
+        &self,
+        container: &str,
+        record: &[u8],
+        replacing: Option<&str>,
+    ) -> Result<String, SaveError> {
         let mut records = self.0.lock().unwrap();
+        let current = records.get(container).map(|record| revision(record));
+        if current.as_deref() != replacing {
+            return Err(SaveError::Conflict);
+        }
         records.insert(container.to_string(), record.to_vec());
-        Ok(())
+        Ok(revision(record))
+    }
+}
+
+/// A record's revision here: its whole text, which changes when it does.
+fn revision(record: &[u8]) -> String {
+    String::from_utf8_lossy(record).into_owned()
+}
+
+fn stored(bytes: Vec<u8>) -> StoredRecord {
+    StoredRecord {
+        revision: revision(&bytes),
+        bytes,
     }
 }
 

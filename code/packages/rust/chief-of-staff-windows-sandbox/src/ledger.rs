@@ -11,7 +11,8 @@
 //!   prepare      load the ledger (corrupt: refuse the launch)
 //!                revoke the SID's entry on every recorded and planned path
 //!   each grant   record the path, save, THEN add the entry
-//!   release      revoke; a path leaves the ledger only once its entry is gone
+//!   release      revoke; a path leaves the ledger only once its entry is gone,
+//!                or once it is known that no file is there
 //! ```
 //!
 //! So at every instant the ledger names a superset of the files that carry an
@@ -21,6 +22,12 @@
 //! This module decides; it touches no operating system. The access lists are
 //! behind [`AccessList`], the durable record behind [`GrantLedgerStore`], and
 //! both are passed in, so every rule here is tested on any host.
+//!
+//! ## One writer
+//!
+//! A record is rewritten whole, so every save names the revision it is
+//! replacing. If someone else wrote in between, the save is refused and
+//! their record is left as it is.
 //!
 //! ## The record
 //!
@@ -45,16 +52,44 @@ const HEADER: &str = "chief-of-staff-grants 1";
 /// granted files, so a larger record is not one this module wrote.
 const MAX_LEDGER_BYTES: usize = 64 * 1024;
 
+/// A record as a store holds it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StoredRecord {
+    /// The record's bytes.
+    pub bytes: Vec<u8>,
+    /// The store's token for this version of them. Opaque: it is only ever
+    /// handed back to [`GrantLedgerStore::save`].
+    pub revision: String,
+}
+
+/// Why a record was not saved.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SaveError {
+    /// The record is no longer the one the caller named: someone else wrote
+    /// it, or removed it. Nothing was written.
+    Conflict,
+    /// Anything else.
+    Failed(String),
+}
+
 /// Where ledger records are kept: one per container name. The supervisor
 /// supplies it over its own durable storage; this crate opens no file for it.
 pub trait GrantLedgerStore: Send + Sync {
     /// The container's record, or `None` if none was ever saved. Any failure
     /// to tell is an error, never `None`.
-    fn load(&self, container: &str) -> Result<Option<Vec<u8>>, String>;
+    fn load(&self, container: &str) -> Result<Option<StoredRecord>, String>;
 
-    /// Replace the container's record. It must be durable when this returns:
-    /// an access entry is added on the strength of it.
-    fn save(&self, container: &str, record: &[u8]) -> Result<(), String>;
+    /// Write the container's record, only if the stored one still has the
+    /// revision `replacing` (`None`: only if there is none), and return the
+    /// new revision. Otherwise [`SaveError::Conflict`], writing nothing. The
+    /// record must be durable when this returns: an access entry is added on
+    /// the strength of it.
+    fn save(
+        &self,
+        container: &str,
+        record: &[u8],
+        replacing: Option<&str>,
+    ) -> Result<String, SaveError>;
 }
 
 /// What a grant lets the SID do.
@@ -76,8 +111,12 @@ pub struct AccessEntry {
 /// Why an access list could not be read or changed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AccessError {
-    /// Nothing is at the path.
+    /// No file is at the path, and the directory that would hold it is
+    /// there: the file is known to be gone.
     Missing,
+    /// The path does not lead anywhere now: a directory above it is absent,
+    /// or its volume is away. The file may still exist.
+    Unreachable,
     /// Anything else.
     Failed(String),
 }
@@ -86,6 +125,7 @@ impl fmt::Display for AccessError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Missing => f.write_str("no file at the path"),
+            Self::Unreachable => f.write_str("the path cannot be reached"),
             Self::Failed(why) => f.write_str(why),
         }
     }
@@ -95,6 +135,9 @@ impl fmt::Display for AccessError {
 /// bound to its SID when built, so this interface cannot touch another's
 /// entries.
 pub trait AccessList {
+    /// Whether `path` is on a drive served over a network. A drive letter
+    /// can name a network share, so the path's shape does not tell.
+    fn is_remote(&self, path: &str) -> bool;
     /// The explicit allow entries naming the SID on `path`.
     fn entries(&self, path: &str) -> Result<Vec<AccessEntry>, AccessError>;
     /// Add the SID's entry on `path`.
@@ -129,16 +172,39 @@ impl fmt::Display for GrantError {
 
 impl std::error::Error for GrantError {}
 
-/// A path the ledger may hold: a drive path with no control character (a
-/// Windows file name has none, so a line break can only separate records).
-/// A UNC or relative path is refused: opening it could reach a network share
-/// or whatever the working directory happens to be.
+/// A path the ledger may hold: `X:\` and then names, with no control
+/// character (a Windows file name has none, so a line break can only
+/// separate records).
+///
+/// ```text
+///   refused            why
+///   \\server\share\x    opening it reaches a network share
+///   in.txt, \x, C:x    means whatever the working directory makes it
+///   C:\a\..\b, C:\.\b   not the file it appears to name
+///   C:/a/b             not the spelling a final path has
+///   C:\a.txt:stream    an alternate data stream, or a second drive
+/// ```
+///
+/// The shape says nothing of where the drive is: a letter mapped to a share
+/// looks like any other. [`AccessList::is_remote`] is asked before a path
+/// is opened.
 fn recordable(path: &str) -> bool {
     let bytes = path.as_bytes();
-    bytes.len() > 3
-        && bytes[0].is_ascii_alphabetic()
-        && &bytes[1..3] == b":\\"
-        && !path.chars().any(char::is_control)
+    if !(bytes.len() > 3 && bytes[0].is_ascii_alphabetic() && &bytes[1..3] == b":\\") {
+        return false;
+    }
+    let below = &path[3..];
+    !path.chars().any(char::is_control)
+        && !below.contains([':', '/'])
+        && !below.split('\\').any(|name| name == "." || name == "..")
+}
+
+/// What an operator is told to do with a record that cannot be used.
+fn recovery(container: &str) -> String {
+    format!(
+        "record of {container}: stop the supervisor, check the access list \
+         of each file the record names, then remove the record (D18S, grant ledger)"
+    )
 }
 
 fn encode(paths: &BTreeSet<String>) -> Result<Vec<u8>, GrantError> {
@@ -170,10 +236,17 @@ fn decode(record: &[u8]) -> Result<BTreeSet<String>, GrantError> {
         return Err(refuse("unknown format or version"));
     }
     let mut paths = BTreeSet::new();
-    for line in &lines[1..] {
-        if !recordable(line) || !paths.insert(line.to_string()) {
-            return Err(refuse("a line is not a new drive path"));
+    let mut previous = "";
+    for &line in &lines[1..] {
+        if !recordable(line) {
+            return Err(refuse("a line is not a drive path"));
         }
+        // Strictly ascending: sorted, with no repeats.
+        if line <= previous {
+            return Err(refuse("the paths are not in order, or repeat"));
+        }
+        previous = line;
+        paths.insert(line.to_string());
     }
     if footer != format!("end {}", paths.len()) {
         return Err(refuse("the path count does not match"));
@@ -185,9 +258,9 @@ fn decode(record: &[u8]) -> Result<BTreeSet<String>, GrantError> {
 enum Cleared {
     /// No entry names the SID there now.
     Gone,
-    /// Nothing is at the path. The file may have been renamed with its entry,
-    /// so the path is remembered and looked at again next time.
-    Missing,
+    /// The path cannot be reached just now, so nobody knows. It is
+    /// remembered and looked at again next time.
+    Unknown,
 }
 
 /// One container's grants, from preparation until release. Dropping it
@@ -198,6 +271,8 @@ pub struct GrantSession<A: AccessList> {
     access: A,
     /// The ledger's paths, as last saved or about to be.
     paths: BTreeSet<String>,
+    /// The revision of the record as this session last read or wrote it.
+    revision: Option<String>,
 }
 
 impl<A: AccessList> fmt::Debug for GrantSession<A> {
@@ -225,9 +300,19 @@ impl<A: AccessList> GrantSession<A> {
         access: A,
         planned: &[&str],
     ) -> Result<Self, GrantError> {
-        let recorded = match store.load(&container).map_err(GrantError::Ledger)? {
-            Some(record) => decode(&record)?,
-            None => BTreeSet::new(),
+        let refused = |why: String| format!("{why}; {}", recovery(&container));
+        let (recorded, revision) = match store
+            .load(&container)
+            .map_err(|why| GrantError::Ledger(refused(why)))?
+        {
+            Some(record) => {
+                let paths = decode(&record.bytes).map_err(|error| match error {
+                    GrantError::Ledger(why) => GrantError::Ledger(refused(why)),
+                    other => other,
+                })?;
+                (paths, Some(record.revision))
+            }
+            None => (BTreeSet::new(), None),
         };
         let mut every = recorded.clone();
         every.extend(planned.iter().map(|path| path.to_string()));
@@ -236,6 +321,7 @@ impl<A: AccessList> GrantSession<A> {
             container,
             access,
             paths: recorded,
+            revision,
         };
         let failures = session.clear(every);
         session.save()?;
@@ -287,7 +373,7 @@ impl<A: AccessList> GrantSession<A> {
                 Ok(Cleared::Gone) => {
                     self.paths.remove(&path);
                 }
-                Ok(Cleared::Missing) => {}
+                Ok(Cleared::Unknown) => {}
                 Err(why) => {
                     failures.push(format!("{path}: {why}"));
                     self.paths.insert(path);
@@ -298,8 +384,14 @@ impl<A: AccessList> GrantSession<A> {
     }
 
     fn clear_one(&self, path: &str) -> Result<Cleared, AccessError> {
+        // Before anything opens it.
+        if self.access.is_remote(path) {
+            return Err(AccessError::Failed("on a network drive".to_string()));
+        }
         let entries = match self.access.entries(path) {
-            Err(AccessError::Missing) => return Ok(Cleared::Missing),
+            // A file that is not there has no access list, so no entry.
+            Err(AccessError::Missing) => return Ok(Cleared::Gone),
+            Err(AccessError::Unreachable) => return Ok(Cleared::Unknown),
             other => other?,
         };
         if entries.is_empty() {
@@ -315,11 +407,44 @@ impl<A: AccessList> GrantSession<A> {
         }
     }
 
-    fn save(&self) -> Result<(), GrantError> {
-        let record = encode(&self.paths)?;
-        self.store
-            .save(&self.container, &record)
-            .map_err(GrantError::Ledger)
+    /// Write the record over the one this session last saw, and no other.
+    fn save(&mut self) -> Result<(), GrantError> {
+        let record = encode(&self.paths).map_err(|error| match error {
+            GrantError::Ledger(why) => {
+                GrantError::Ledger(format!("{why}; {}", recovery(&self.container)))
+            }
+            other => other,
+        })?;
+        match self
+            .store
+            .save(&self.container, &record, self.revision.as_deref())
+        {
+            Ok(revision) => {
+                self.revision = Some(revision);
+                Ok(())
+            }
+            Err(SaveError::Conflict) => Err(GrantError::Ledger(self.conflict())),
+            Err(SaveError::Failed(why)) => Err(GrantError::Ledger(why)),
+        }
+    }
+
+    /// What to say of a refused save: the record is read again, to report
+    /// what is there now. It is never written over: this session keeps its
+    /// old revision, so its later saves are refused as well.
+    fn conflict(&self) -> String {
+        let now = match self.store.load(&self.container) {
+            Ok(Some(record)) => match decode(&record.bytes) {
+                Ok(paths) => format!("it now names {} path(s)", paths.len()),
+                Err(_) => "it is now corrupt".to_string(),
+            },
+            Ok(None) => "it has been removed".to_string(),
+            Err(why) => format!("it cannot be read again: {why}"),
+        };
+        format!(
+            "the record of {} was changed by another writer and was not \
+             overwritten ({now}); only one supervisor may run",
+            self.container
+        )
     }
 }
 
@@ -353,6 +478,8 @@ mod tests {
         entries: BTreeMap<String, Vec<AccessEntry>>,
         stuck: BTreeSet<String>,
         missing: BTreeSet<String>,
+        unreachable: BTreeSet<String>,
+        remote: BTreeSet<String>,
     }
 
     impl FakeDisk {
@@ -372,6 +499,17 @@ mod tests {
                 files.stuck.remove(path);
             }
         }
+        fn set_unreachable(&self, path: &str, unreachable: bool) {
+            let mut files = self.0.lock().unwrap();
+            if unreachable {
+                files.unreachable.insert(path.to_string());
+            } else {
+                files.unreachable.remove(path);
+            }
+        }
+        fn set_remote(&self, path: &str) {
+            self.0.lock().unwrap().remote.insert(path.to_string());
+        }
         fn set_missing(&self, path: &str, missing: bool) {
             let mut files = self.0.lock().unwrap();
             if missing {
@@ -383,8 +521,15 @@ mod tests {
     }
 
     impl AccessList for FakeDisk {
+        fn is_remote(&self, path: &str) -> bool {
+            self.0.lock().unwrap().remote.contains(path)
+        }
         fn entries(&self, path: &str) -> Result<Vec<AccessEntry>, AccessError> {
             let files = self.0.lock().unwrap();
+            assert!(!files.remote.contains(path), "a remote path was opened");
+            if files.unreachable.contains(path) {
+                return Err(AccessError::Unreachable);
+            }
             if files.missing.contains(path) {
                 return Err(AccessError::Missing);
             }
@@ -412,37 +557,53 @@ mod tests {
         }
     }
 
+    /// Records with a revision each, counted up on every write.
     #[derive(Default)]
     struct FakeStore {
-        records: Mutex<BTreeMap<String, Vec<u8>>>,
+        records: Mutex<BTreeMap<String, (Vec<u8>, u64)>>,
         full: Mutex<bool>,
     }
 
     impl FakeStore {
-        fn text(&self) -> String {
-            String::from_utf8(self.records.lock().unwrap()[CONTAINER].clone()).unwrap()
+        fn record(&self) -> Vec<u8> {
+            self.records.lock().unwrap()[CONTAINER].0.clone()
         }
+        fn text(&self) -> String {
+            String::from_utf8(self.record()).unwrap()
+        }
+        /// Another writer replaces the record.
         fn put(&self, record: &[u8]) {
-            self.records
-                .lock()
-                .unwrap()
-                .insert(CONTAINER.to_string(), record.to_vec());
+            let mut records = self.records.lock().unwrap();
+            let next = records.get(CONTAINER).map_or(1, |(_, at)| at + 1);
+            records.insert(CONTAINER.to_string(), (record.to_vec(), next));
         }
     }
 
     impl GrantLedgerStore for FakeStore {
-        fn load(&self, container: &str) -> Result<Option<Vec<u8>>, String> {
-            Ok(self.records.lock().unwrap().get(container).cloned())
+        fn load(&self, container: &str) -> Result<Option<StoredRecord>, String> {
+            let records = self.records.lock().unwrap();
+            Ok(records.get(container).map(|(bytes, at)| StoredRecord {
+                bytes: bytes.clone(),
+                revision: at.to_string(),
+            }))
         }
-        fn save(&self, container: &str, record: &[u8]) -> Result<(), String> {
+        fn save(
+            &self,
+            container: &str,
+            record: &[u8],
+            replacing: Option<&str>,
+        ) -> Result<String, SaveError> {
             if *self.full.lock().unwrap() {
-                return Err("disk full".to_string());
+                return Err(SaveError::Failed("disk full".to_string()));
             }
-            self.records
-                .lock()
-                .unwrap()
-                .insert(container.to_string(), record.to_vec());
-            Ok(())
+            let mut records = self.records.lock().unwrap();
+            let current = records.get(container).map(|(_, at)| *at);
+            if current.map(|at| at.to_string()).as_deref() != replacing {
+                return Err(SaveError::Conflict);
+            }
+            let next = current.unwrap_or(0) + 1;
+            records.insert(container.to_string(), (record.to_vec(), next));
+            Ok(next.to_string())
         }
     }
 
@@ -532,17 +693,97 @@ mod tests {
     }
 
     #[test]
-    fn a_path_with_nothing_at_it_stays_recorded() {
+    fn a_file_known_to_be_gone_leaves_the_record() {
         let (store, disk) = (Arc::new(FakeStore::default()), FakeDisk::default());
         killed_holding_both(&store, &disk);
         disk.set_missing(DATA, true);
+        let session = prepare(&store, &disk, &[IMAGE]).unwrap();
+        assert!(!store.text().contains(DATA), "{}", store.text());
+        drop(session);
+    }
+
+    #[test]
+    fn many_replaced_images_do_not_fill_the_record() {
+        let (store, disk) = (Arc::new(FakeStore::default()), FakeDisk::default());
+        // Far more than 64 KiB of paths, were none of them dropped.
+        for version in 0..400 {
+            let image = format!(r"C:\agents\{}\broker-{version}.exe", "v".repeat(200));
+            let mut session = prepare(&store, &disk, &[&image]).unwrap();
+            session.grant(&image, Access::Image).unwrap();
+            std::mem::forget(session);
+            disk.set_missing(&image, true);
+        }
+        assert!(store.record().len() < 1024, "{}", store.record().len());
+    }
+
+    #[test]
+    fn a_path_that_cannot_be_reached_stays_recorded() {
+        let (store, disk) = (Arc::new(FakeStore::default()), FakeDisk::default());
+        killed_holding_both(&store, &disk);
+        disk.set_unreachable(DATA, true);
         drop(prepare(&store, &disk, &[IMAGE]).unwrap());
         assert!(store.text().contains(DATA), "{}", store.text());
-        // The file comes back, entry and all, and is swept.
-        disk.set_missing(DATA, false);
+        // The volume comes back, entry and all, and is swept.
+        disk.set_unreachable(DATA, false);
         drop(prepare(&store, &disk, &[IMAGE]).unwrap());
         assert_eq!(disk.rights(DATA), [0u32; 0]);
         assert!(!store.text().contains(DATA), "{}", store.text());
+    }
+
+    #[test]
+    fn a_full_record_is_refused_with_its_name_and_what_to_do() {
+        let (store, disk) = (Arc::new(FakeStore::default()), FakeDisk::default());
+        let paths: Vec<String> = (0..400)
+            .map(|i| format!(r"C:\away\{}\{i:03}", "x".repeat(200)))
+            .collect();
+        for path in &paths {
+            disk.set_unreachable(path, true);
+        }
+        let planned: Vec<&str> = paths.iter().map(String::as_str).collect();
+        let mut session = prepare(&store, &disk, &[]).unwrap();
+        let refused = planned
+            .iter()
+            .find_map(|path| session.grant(path, Access::Read).err())
+            .expect("the record fills up");
+        let text = refused.to_string();
+        for part in [
+            "too many paths",
+            CONTAINER,
+            "remove the record",
+            "access list",
+        ] {
+            assert!(text.contains(part), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_path_on_a_network_drive_is_not_opened_and_refuses_the_launch() {
+        let (store, disk) = (Arc::new(FakeStore::default()), FakeDisk::default());
+        killed_holding_both(&store, &disk);
+        disk.set_remote(DATA);
+        assert_eq!(
+            prepare(&store, &disk, &[IMAGE]).err(),
+            Some(GrantError::Revoke(vec![format!(
+                "{DATA}: on a network drive"
+            )]))
+        );
+        assert!(store.text().contains(DATA), "{}", store.text());
+    }
+
+    #[test]
+    fn a_record_changed_since_it_was_read_is_not_overwritten() {
+        let (store, disk) = (Arc::new(FakeStore::default()), FakeDisk::default());
+        let mut session = prepare(&store, &disk, &[DATA]).unwrap();
+        let theirs = b"chief-of-staff-grants 1\nC:\\other\nend 1\n";
+        store.put(theirs);
+
+        let refused = session.grant(DATA, Access::Read).unwrap_err().to_string();
+        assert!(refused.contains("another writer"), "{refused}");
+        assert!(refused.contains("1 path(s)"), "{refused}");
+        assert_eq!(disk.rights(DATA), [0u32; 0], "nothing unrecorded");
+        assert!(session.release().is_err(), "nor later");
+        drop(session);
+        assert_eq!(store.record(), theirs);
     }
 
     #[test]
@@ -573,6 +814,14 @@ mod tests {
             b"chief-of-staff-grants 1\nin.txt\nend 1\n",
             b"chief-of-staff-grants 1\nC:\\a.txt\nC:\\a.txt\nend 2\n",
             b"chief-of-staff-grants 1\nC:\\a.txt\r\nend 1\n",
+            b"chief-of-staff-grants 1\nC:\\b\nC:\\a\nend 2\n",
+            b"chief-of-staff-grants 1\nC:\\a\\..\\b\nend 1\n",
+            b"chief-of-staff-grants 1\nC:\\a\\.\\b\nend 1\n",
+            b"chief-of-staff-grants 1\nC:\\..\nend 1\n",
+            b"chief-of-staff-grants 1\nC:/data/in.txt\nend 1\n",
+            b"chief-of-staff-grants 1\nC:\\data/in.txt\nend 1\n",
+            b"chief-of-staff-grants 1\nC:\\in.txt:stream\nend 1\n",
+            b"chief-of-staff-grants 1\nC:\\D:\\x\nend 1\n",
             b"\xff\n",
         ] {
             let store = Arc::new(FakeStore::default());
@@ -583,7 +832,7 @@ mod tests {
                 "{}",
                 String::from_utf8_lossy(record)
             );
-            assert_eq!(store.records.lock().unwrap()[CONTAINER], record);
+            assert_eq!(store.record(), record);
             assert_eq!(disk.rights(DATA), [0b01], "nothing was touched");
         }
     }
@@ -597,6 +846,17 @@ mod tests {
             b"chief-of-staff-grants 1\nC:\\agents\\broker.exe\nC:\\data\\in.txt\nend 2\n"
         );
         assert_eq!(decode(&record), Ok(paths));
-        assert!(encode(&BTreeSet::from(["C:\\a\nb".to_string()])).is_err());
+        for refused in ["C:\\a\nb", r"C:\a\..\b", r"C:\.\b", "C:/a", r"C:\a:b"] {
+            assert!(
+                encode(&BTreeSet::from([refused.to_string()])).is_err(),
+                "{refused}"
+            );
+        }
+        for allowed in [r"C:\a\.hidden", r"C:\a..b\c"] {
+            assert!(
+                encode(&BTreeSet::from([allowed.to_string()])).is_ok(),
+                "{allowed}"
+            );
+        }
     }
 }
