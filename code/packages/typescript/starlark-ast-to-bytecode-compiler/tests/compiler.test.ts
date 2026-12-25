@@ -677,6 +677,18 @@ describe("Break/Continue outside loop", () => {
     expect(() => compileStarlark("break\n")).toThrow("'break' outside of a for loop");
   });
 
+  for (const statement of ["break", "continue"]) {
+    it(`CWE-691: throws on ${statement} in a def inside a loop`, () => {
+      const source = `for x in items:\n  def f():\n    ${statement}\n`;
+      expect(() => compileStarlark(source)).toThrow(`'${statement}' outside of a for loop`);
+    });
+  }
+
+  it("CWE-691: a loop around a def, and one inside it, still take break and continue", () => {
+    const source = "for x in items:\n  def f():\n    for y in items:\n      break\n  break\n  continue\n";
+    expect(() => compileStarlark(source)).not.toThrow();
+  });
+
   it("throws on continue outside loop", () => {
     expect(() => compileStarlark("continue\n")).toThrow("'continue' outside of a for loop");
   });

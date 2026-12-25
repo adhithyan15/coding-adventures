@@ -388,6 +388,31 @@ function compileBreakStmt(compiler: GenericCompiler, _node: ASTNode): void {
 }
 
 /**
+ * Compile the body of a `def` or `lambda` as its own code object.
+ *
+ * Jump targets are offsets into one code object, so the body must not see the
+ * loops around it: a `break` or `continue` there has no loop to leave, and
+ * letting it use the outer one patches or jumps to an unrelated offset in a
+ * different list of instructions.
+ */
+function compileBody(compiler: GenericCompiler, node: ASTNode): ReturnType<GenericCompiler["compileNested"]> {
+  const c = compiler as GenericCompiler & {
+    _breakJumps?: number[][];
+    _continueTargets?: number[];
+  };
+  const breakJumps = c._breakJumps;
+  const continueTargets = c._continueTargets;
+  c._breakJumps = [];
+  c._continueTargets = [];
+  try {
+    return compiler.compileNested(node);
+  } finally {
+    c._breakJumps = breakJumps;
+    c._continueTargets = continueTargets;
+  }
+}
+
+/**
  * Compile a continue statement.
  *
  * Grammar: continue_stmt = "continue" ;
@@ -795,7 +820,7 @@ function compileDefStmt(compiler: GenericCompiler, node: ASTNode): void {
   const cleanParamNames = paramNames.map((n) => n.replace(/^\*+/, ""));
   compiler.enterScope(cleanParamNames);
 
-  const bodyCode = compiler.compileNested(suiteNode);
+  const bodyCode = compileBody(compiler, suiteNode);
 
   compiler.exitScope();
 
@@ -2037,7 +2062,7 @@ function compileLambdaExpr(compiler: GenericCompiler, node: ASTNode): void {
 
   // Compile body as nested CodeObject
   compiler.enterScope(paramNames);
-  const bodyCode = compiler.compileNested(bodyNode);
+  const bodyCode = compileBody(compiler, bodyNode);
   compiler.exitScope();
 
   const codeIdx = compiler.addConstant(bodyCode as unknown as string);

@@ -1420,15 +1420,15 @@ describe("Function call mechanism", () => {
     };
 
     const vm = createMiniStarlarkVM();
-    // Push the function code object, then MAKE_FUNCTION
-    vm.push(funcCode as never);
+    // MAKE_FUNCTION only takes a code object from its own constant pool.
     const code: CodeObject = {
       instructions: [
+        { opcode: Op.LOAD_CONST, operand: 0 },
         { opcode: Op.MAKE_FUNCTION, operand: 0 },   // flags=0 (no defaults)
         { opcode: Op.STORE_NAME, operand: 0 },       // store as "f"
         { opcode: Op.HALT },
       ],
-      constants: [],
+      constants: [funcCode as never],
       names: ["f"],
     };
     vm.execute(code);
