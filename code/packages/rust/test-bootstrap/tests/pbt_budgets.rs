@@ -1,0 +1,270 @@
+//! # Property budgets (VER05 §5.3, #22650 §6)
+//!
+//! `check_property_with` honours `max_retries` and `max_shrink_steps` and
+//! produces `property-timeout`; `check_property` behaves as it did.
+
+use std::cell::Cell;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::time::Duration;
+
+use coding_adventures_test_bootstrap::pbt::{
+    check_property, check_property_with, gen_bounded_int, shrink_int, PbtOptions,
+    FID_COUNTEREXAMPLE, FID_EXHAUSTED, FID_PANIC, FID_TIMEOUT,
+};
+use coding_adventures_test_bootstrap::{Deadline, ExecBudget, Limits, Verdict};
+
+const ESCAPE: u32 = 100_000;
+
+fn options(max_retries: usize, max_shrink_steps: usize) -> PbtOptions {
+    PbtOptions {
+        num_tests: 50,
+        max_retries,
+        max_shrink_steps,
+        is_ci: false,
+    }
+}
+
+fn failure(verdict: Verdict) -> (String, String) {
+    match verdict {
+        Verdict::Fail {
+            failure_id,
+            message,
+        } => (failure_id.to_string(), message),
+        Verdict::Pass => panic!("expected a failure"),
+    }
+}
+
+/// Loops one tick per unit of `value` above `limit`, far past any budget.
+fn slow_above(value: i128, limit: i128, budget: &ExecBudget<'_>) -> bool {
+    if value > limit {
+        for _ in 0..ESCAPE {
+            budget.tick();
+        }
+    }
+    true
+}
+
+fn shrink(value: i128, holds: &dyn Fn(&i128) -> bool) -> (i128, usize) {
+    shrink_int(value, 0, 0, 1000, |v| holds(&v), 1000)
+}
+
+#[test]
+fn a_hanging_property_is_a_minimized_property_timeout() {
+    let (id, message) = failure(check_property_with(
+        1,
+        &options(0, 1000),
+        Limits::default().max_steps(10),
+        |rng| Ok(gen_bounded_int(rng, 0, 1000)),
+        |&v, budget| slow_above(v, 300, budget),
+        shrink,
+    ));
+    assert_eq!(id, FID_TIMEOUT);
+    assert!(message.contains("minimal=301"), "{message}");
+}
+
+/// The engine tested with its own property engine: whatever the threshold, the
+/// timeout is found and shrunk to exactly the first hanging input.
+#[test]
+fn property_every_hanging_property_times_out_at_its_threshold() {
+    let outer = PbtOptions {
+        num_tests: 40,
+        ..options(0, 1000)
+    };
+    let verdict = check_property(
+        14,
+        &outer,
+        |rng| Ok(gen_bounded_int(rng, 0, 500)),
+        |&threshold| {
+            let verdict = check_property_with(
+                2,
+                &options(0, 1000),
+                Limits::default().max_steps(5),
+                |rng| Ok(gen_bounded_int(rng, 501, 1000)),
+                |&v, budget| slow_above(v, threshold, budget),
+                shrink,
+            );
+            matches!(verdict, Verdict::Fail { failure_id, message }
+                if failure_id == FID_TIMEOUT
+                    && message.contains(&format!("minimal={}", threshold + 1)))
+        },
+        |c, _| (c, 0),
+    );
+    assert_eq!(verdict, Verdict::Pass);
+}
+
+#[test]
+fn a_property_within_budget_passes() {
+    let verdict = check_property_with(
+        3,
+        &options(0, 0),
+        Limits::default().max_steps(10),
+        |rng| Ok(gen_bounded_int(rng, 0, 10)),
+        |&v, budget| {
+            (0..v).for_each(|_| budget.tick());
+            true
+        },
+        |c, _| (c, 0),
+    );
+    assert_eq!(verdict, Verdict::Pass);
+}
+
+#[test]
+fn an_injected_clock_produces_property_timeout_and_ci_redacts_it() {
+    let now = Cell::new(Duration::ZERO);
+    let clock = || now.get();
+    let limits = Limits::default().deadline(Deadline::new(Duration::from_secs(1), &clock));
+    let ci = PbtOptions {
+        is_ci: true,
+        ..options(0, 0)
+    };
+    let (id, message) = failure(check_property_with(
+        4,
+        &ci,
+        limits,
+        |rng| Ok(gen_bounded_int(rng, 700, 700)),
+        |_, _| {
+            now.set(now.get() + Duration::from_secs(2));
+            true
+        },
+        |c, _| (c, 0),
+    ));
+    assert_eq!(id, FID_TIMEOUT);
+    assert!(!message.contains("700"), "{message}");
+    assert!(message.contains("property timed out") && message.contains("repro-fnv:"));
+}
+
+/// Draws that are rejected `rejections` times and then succeed.
+fn attempts_needed(max_retries: usize, rejections: usize, legacy: bool) -> Verdict {
+    let calls = Cell::new(0);
+    let gen = |_: &mut _| {
+        calls.set(calls.get() + 1);
+        if calls.get() <= rejections {
+            Err(FID_EXHAUSTED.to_string())
+        } else {
+            Ok(1)
+        }
+    };
+    let opts = PbtOptions {
+        num_tests: 1,
+        ..options(max_retries, 0)
+    };
+    if legacy {
+        check_property(1, &opts, gen, |_: &i32| true, |c, _| (c, 0))
+    } else {
+        check_property_with(1, &opts, Limits::default(), gen, |_, _| true, |c, _| (c, 0))
+    }
+}
+
+#[test]
+fn max_retries_is_honoured_exactly() {
+    assert_eq!(attempts_needed(3, 3, false), Verdict::Pass);
+    assert_eq!(failure(attempts_needed(3, 4, false)).0, FID_EXHAUSTED);
+    assert_eq!(failure(attempts_needed(0, 1, false)).0, FID_EXHAUSTED);
+    // The original entry point still fails on the first rejection.
+    assert_eq!(failure(attempts_needed(100, 1, true)).0, FID_EXHAUSTED);
+}
+
+fn falsified_with(max_shrink_steps: usize) -> String {
+    failure(check_property_with(
+        42,
+        &options(0, max_shrink_steps),
+        Limits::default(),
+        |rng| Ok(gen_bounded_int(rng, 0, 200)),
+        |&v, _| v <= 50,
+        shrink,
+    ))
+    .1
+}
+
+#[test]
+fn max_shrink_steps_is_honoured() {
+    assert!(falsified_with(0).contains("initial=55, minimal=55 after 0 shrink steps"));
+    assert!(falsified_with(1).contains("minimal=54 after 1 shrink steps"));
+    assert!(falsified_with(1000).contains("minimal=51 after 4 shrink steps"));
+    // The original entry point ignores the option, as before.
+    let (_, message) = failure(check_property(
+        42,
+        &options(0, 0),
+        |rng| Ok(gen_bounded_int(rng, 0, 200)),
+        |&v| v <= 50,
+        shrink,
+    ));
+    assert!(
+        message.contains("minimal=51 after 4 shrink steps"),
+        "{message}"
+    );
+}
+
+/// Fault: candidates time out while a counterexample is being shrunk. A
+/// timeout is not the same failure, so the witness stays a real counterexample.
+#[test]
+fn fault_budget_exhaustion_during_shrinking_keeps_a_counterexample() {
+    let (id, message) = failure(check_property_with(
+        5,
+        &options(0, 1000),
+        Limits::default().max_steps(5),
+        |rng| Ok(gen_bounded_int(rng, 900, 1000)),
+        |&v, budget| {
+            if v < 500 {
+                for _ in 0..ESCAPE {
+                    budget.tick();
+                }
+            }
+            false
+        },
+        shrink,
+    ));
+    assert_eq!(id, FID_COUNTEREXAMPLE);
+    assert!(message.contains("minimal=500"), "{message}");
+}
+
+#[test]
+fn fault_a_swallowed_trip_is_still_property_timeout() {
+    let (id, _) = failure(check_property_with(
+        6,
+        &options(0, 0),
+        Limits::default().max_steps(0),
+        |_| Ok(1),
+        |_: &i32, budget| {
+            let _ = catch_unwind(AssertUnwindSafe(|| budget.tick()));
+            true
+        },
+        |c, _| (c, 0),
+    ));
+    assert_eq!(id, FID_TIMEOUT);
+}
+
+/// Fault: hostile panic payloads from the property and from the shrinker.
+#[test]
+fn fault_hostile_panic_payloads_give_typed_verdicts() {
+    struct Bomb;
+    impl Drop for Bomb {
+        fn drop(&mut self) {
+            if !std::thread::panicking() {
+                panic!("payload destructor");
+            }
+        }
+    }
+    let (id, _) = failure(check_property_with(
+        7,
+        &options(0, 10),
+        Limits::default(),
+        |_| Ok(1),
+        |_: &i32, _| std::panic::panic_any(Bomb),
+        |c, _| (c, 0),
+    ));
+    assert_eq!(id, FID_PANIC);
+    let (id, message) = failure(check_property_with(
+        8,
+        &options(0, 10),
+        Limits::default(),
+        |_| Ok(9),
+        |_: &i32, _| false,
+        |_, _| std::panic::panic_any(Bomb),
+    ));
+    assert_eq!(id, FID_COUNTEREXAMPLE);
+    assert!(
+        message.contains("minimal=9 after 0 shrink steps"),
+        "{message}"
+    );
+}

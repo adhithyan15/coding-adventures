@@ -293,7 +293,9 @@ hung it, and nothing measured memory.
 ### 10.1 Panic capture (always on)
 
 Every target execution (triage, mutation and minimization) runs under
-`catch_unwind`. A panic is a `Crash` with kind `panic`.
+`catch_unwind`, in `fuzz_target` as well as `fuzz_target_with`. A panic is a
+`Crash` with kind `panic`. The limits of §10.2 and §10.3 exist only through
+`fuzz_target_with`, so `FuzzOptions` is unchanged.
 
 - **Signature.** The only frame is `msg-<8 hex>`: the low 32 bits of FNV-1a 64
   of the *normalized* message (digit runs become `#`; the contents of `"…"`,

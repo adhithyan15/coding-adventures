@@ -187,15 +187,20 @@ Extending the TF01 failure schema (§6), property testing registers four closed 
 
 ### 5.3 Budgets (`max_retries`, `max_shrink_steps`, timeouts)
 
+In the Rust lane these hold for `check_property_with`. `check_property` keeps
+its earlier behaviour (no redraw, shrinker not bounded by the engine) because
+existing suites set these fields to values they were never held to.
+
 - **`max_retries`.** When a generator returns `property-exhausted` for a case,
   the engine draws again up to `max_retries` more times before failing with
   `property-exhausted`. Any other generator error fails at once.
 - **`max_shrink_steps`.** The shrinker is caller code, so the engine bounds it
   through the predicate it is given: after `max_shrink_steps` candidates have
   been accepted (predicate answered "still fails"), every further candidate is
-  answered "passes". `0` means the shrinker is not called. The reported step
+  answered "passes". Asking again about the original candidate is not a step.
+  `0` means the shrinker is not called. The reported step
   count never exceeds the budget.
-- **`property-timeout`.** The limited entry point gives the property a
+- **`property-timeout`.** `check_property_with` gives the property a
   cooperative `Budget` (steps and, with an injected clock, a deadline; same
   semantics as VER06 §10.2). An evaluation that trips it fails with
   `property-timeout`, and the input is shrunk while it still times out. A
@@ -326,5 +331,5 @@ guarantees a **local minimum**, which is the contract:
 | 2 | §5.1 / §4.4 witness is a counterexample | shrinker result was trusted; `num_tests == 0` passed | Fixed (7.1) |
 | 3 | §5.2 SHA-256 digest of the reproducer bundle | CI message carries `repro-fnv`, a 64-bit FNV-1a of `iter;steps;shrunk` and also prints `iteration` and `steps`; the digest preimage space is tiny, so it is **brute-forceable**, which a SHA-256 of the same low-entropy string would also be | Open caveat: a keyed digest (HMAC with a private key) is the only real fix; not implemented. CI output must still be treated as potentially revealing for small input domains |
 | 4 | §3.1 lists `gen_nat`, `gen_ascii` | Not implemented (`Gen::bounded` covers `gen_nat`) | Open: spec lists them, nothing consumes them |
-| 5 | §5.1 `property-timeout` | Was registered but never produced; `PbtOptions.max_retries` and `max_shrink_steps` were not read by `check_property` | Fixed (§5.3; `check_property_limited`) |
+| 5 | §5.1 `property-timeout` | Was registered but never produced; `PbtOptions.max_retries` and `max_shrink_steps` were not read by `check_property` | Fixed in `check_property_with` (§5.3); `check_property` unchanged |
 | 6 | §4.3 chunk removal by powers of two | Bisection then single-element deletion | Equivalent guarantee (1-minimal), recorded |
