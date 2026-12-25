@@ -308,6 +308,12 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     headingLevel: 2,
     newestFirst: true,
   },
+  // Sharded before the WASM alloc_array bounds fix (#23007).
+  {
+    path: "code/packages/rust/iir-to-wasm/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
   {
     // 275 newest-first `## <version> — <date> — <title>` sections, the same
     // shape as the plan above. 41 close touches of 89 over 21 days, measured
