@@ -685,7 +685,9 @@ fn read_source_file(src: &Path) -> std::io::Result<String> {
 }
 
 impl From<PortsUnsupported> for LangAotError {
-    fn from(e: PortsUnsupported) -> Self { LangAotError::PortsUnsupported(e) }
+    fn from(e: PortsUnsupported) -> Self {
+        LangAotError::PortsUnsupported(e)
+    }
 }
 
 impl From<UnsupportedOps> for LangAotError {
@@ -1963,7 +1965,10 @@ pub fn compile_file_to_jvm(
 ) -> Result<(), LangAotError> {
     let source = read_source_file(src)?;
     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("Main");
-    let class = compile_iir_to_jvm_class(compile_request_to_iir("jvm", language, &source, stem)?, stem)?;
+    let class = compile_iir_to_jvm_class(
+        compile_request_to_iir("jvm", language, &source, stem)?,
+        stem,
+    )?;
     let bytes = iir_to_jvm_class_file::serialize_jvm_class_file(&class);
     std::fs::write(out, bytes)?;
     Ok(())

@@ -52,8 +52,8 @@
 
 use intel4004_encoder::{
     encode_add, encode_clc, encode_dcl, encode_fim, encode_jun, encode_ld, encode_ldm,
-    encode_rd_status, encode_rdm, encode_rdr, encode_src, encode_wmp, encode_wr_status,
-    encode_wrm, encode_wrr, encode_xch, HALT_LOOP,
+    encode_rd_status, encode_rdm, encode_rdr, encode_src, encode_wmp, encode_wr_status, encode_wrm,
+    encode_wrr, encode_xch, HALT_LOOP,
 };
 use jit_core::backend::{Backend, FunctionContext};
 use jit_core::cir::{CIRInstr, CIROperand};
@@ -168,7 +168,11 @@ fn compile_single_function(
     let mut env: HashMap<String, u8> = HashMap::new();
     // NIB00 N18: see "Port functions" in the module docs.
     let ports = cir.iter().any(|i| is_port_op(&i.op));
-    let last_use = if ports { last_uses(cir) } else { HashMap::new() };
+    let last_use = if ports {
+        last_uses(cir)
+    } else {
+        HashMap::new()
+    };
     let mut free: Vec<u8> = Vec::new();
 
     // Preserve the original 16-register allocator for functions without RAM
@@ -186,13 +190,7 @@ fn compile_single_function(
 
         if ports {
             // Before this instruction, forget the values nobody reads again.
-            release_dead(
-                &last_use,
-                index,
-                &mut env,
-                &mut acc_owner,
-                &mut free,
-            );
+            release_dead(&last_use, index, &mut env, &mut acc_owner, &mut free);
             // Port functions have their own forms of the instructions that
             // would otherwise lose a live accumulator value or a register.
             if lower_port_function_instr(
@@ -230,7 +228,13 @@ fn compile_single_function(
         if op.strip_prefix("const_").is_some() {
             let dest = require_dest(instr, op)?;
             let nibble = encode_immediate_nibble(instr.srcs.first())?;
-            evict_acc(&mut bytes, &mut env, &mut acc_owner, &mut next_reg, &mut free)?;
+            evict_acc(
+                &mut bytes,
+                &mut env,
+                &mut acc_owner,
+                &mut next_reg,
+                &mut free,
+            )?;
             bytes.push(encode_ldm(nibble));
             env.insert(dest.to_string(), ACC_MARKER);
             acc_owner = Some(dest.to_string());
@@ -245,7 +249,13 @@ fn compile_single_function(
                 return Err(BackendError::UndefinedVariable(src_name));
             }
             if matches!(env.get(&src_name), Some(&ACC_MARKER)) {
-                evict_acc(&mut bytes, &mut env, &mut acc_owner, &mut next_reg, &mut free)?;
+                evict_acc(
+                    &mut bytes,
+                    &mut env,
+                    &mut acc_owner,
+                    &mut next_reg,
+                    &mut free,
+                )?;
             }
             let src_reg = env[&src_name];
             bytes.push(encode_ld(src_reg));
@@ -275,7 +285,13 @@ fn compile_single_function(
                 return Err(BackendError::UndefinedVariable(rhs));
             }
 
-            evict_acc(&mut bytes, &mut env, &mut acc_owner, &mut next_reg, &mut free)?;
+            evict_acc(
+                &mut bytes,
+                &mut env,
+                &mut acc_owner,
+                &mut next_reg,
+                &mut free,
+            )?;
             // The operands may have been released just above if this is
             // their last use; `release_dead` runs before an instruction, so
             // both are still bound here.
@@ -302,13 +318,25 @@ fn compile_single_function(
                 return Err(BackendError::UndefinedVariable(value));
             }
             if matches!(env.get(&value), Some(&ACC_MARKER)) {
-                evict_acc(&mut bytes, &mut env, &mut acc_owner, &mut next_reg, &mut free)?;
+                evict_acc(
+                    &mut bytes,
+                    &mut env,
+                    &mut acc_owner,
+                    &mut next_reg,
+                    &mut free,
+                )?;
             }
             let value_reg = env[&value];
             let slot = global_slot(global_slots, &name)?;
             if ports {
                 // RAM selection loads ACC: keep a live value.
-                evict_acc(&mut bytes, &mut env, &mut acc_owner, &mut next_reg, &mut free)?;
+                evict_acc(
+                    &mut bytes,
+                    &mut env,
+                    &mut acc_owner,
+                    &mut next_reg,
+                    &mut free,
+                )?;
             }
             let address = emit_ram_select(&mut bytes, slot);
             bytes.push(encode_ld(value_reg));
@@ -325,7 +353,13 @@ fn compile_single_function(
             let name = parse_var_src(instr, 0, op)?;
             let dest = require_dest(instr, op)?;
             let slot = global_slot(global_slots, &name)?;
-            evict_acc(&mut bytes, &mut env, &mut acc_owner, &mut next_reg, &mut free)?;
+            evict_acc(
+                &mut bytes,
+                &mut env,
+                &mut acc_owner,
+                &mut next_reg,
+                &mut free,
+            )?;
             let address = emit_ram_select(&mut bytes, slot);
             bytes.push(match address {
                 RamAddress::Main => encode_rdm(),
