@@ -89,6 +89,10 @@ pub enum RuntimeError {
         entity_id: EntityId,
         capability_id: CapabilityId,
     },
+    DuplicateDesiredCapability {
+        entity_id: EntityId,
+        capability_id: CapabilityId,
+    },
     UnauthorizedCommand {
         command_id: CommandId,
         principal_id: AgentId,
@@ -183,6 +187,13 @@ impl fmt::Display for RuntimeError {
             } => write!(
                 f,
                 "entity {entity_id} desired state for capability {capability_id} cannot be mapped to a command"
+            ),
+            Self::DuplicateDesiredCapability {
+                entity_id,
+                capability_id,
+            } => write!(
+                f,
+                "entity {entity_id} desired state names capability {capability_id} more than once"
             ),
             Self::UnauthorizedCommand {
                 command_id,
@@ -5830,6 +5841,20 @@ impl SmartHomeRuntime {
         }
 
         let desired_state = request.desired_state;
+        // Refused here, where new targets enter, and not in
+        // `validate_desired_state`: that also runs on restore, and a snapshot
+        // already holding duplicates must still load.
+        let mut named = BTreeSet::new();
+        if let Some(repeated) = desired_state
+            .desired
+            .iter()
+            .find(|delta| !named.insert(&delta.capability_id))
+        {
+            return Err(RuntimeError::DuplicateDesiredCapability {
+                entity_id: desired_state.entity_id.clone(),
+                capability_id: repeated.capability_id.clone(),
+            });
+        }
         let previous = self.upsert_desired_state(desired_state.clone())?;
         Ok(RuntimeSetDesiredStateToolOutput {
             desired_state,
@@ -6665,7 +6690,7 @@ impl SmartHomeRuntime {
                 .ok_or_else(|| RuntimeError::UnknownDevice(entity.device_id.clone()))?;
             let snapshot = self.registry.state(&desired_state.entity_id).cloned();
 
-            for desired in &desired_state.desired {
+            for desired in effective_deltas(desired_state) {
                 let Some(reason) = desired_state_reason(snapshot.as_ref(), desired, now_ms) else {
                     continue;
                 };
@@ -6773,7 +6798,7 @@ impl SmartHomeRuntime {
                 .ok_or_else(|| RuntimeError::UnknownDevice(entity.device_id.clone()))?;
             let snapshot = self.registry.state(&desired_state.entity_id).cloned();
 
-            for desired in &desired_state.desired {
+            for desired in effective_deltas(desired_state) {
                 let Some(reason) = desired_state_reason(snapshot.as_ref(), desired, now_ms) else {
                     continue;
                 };
@@ -7182,6 +7207,20 @@ fn validate_desired_state(
         }
     }
     Ok(())
+}
+
+/// The deltas reconciliation acts on: one per capability.
+///
+/// The first occurrence wins and later ones are skipped. New targets with
+/// duplicates are refused, but retained ones may still hold them, and two
+/// deltas that disagree could never both be met: each would replace the
+/// other's once-only `not_dispatched` record on every tick.
+fn effective_deltas(desired_state: &DesiredEntityState) -> impl Iterator<Item = &StateDelta> {
+    let mut named = BTreeSet::new();
+    desired_state
+        .desired
+        .iter()
+        .filter(move |delta| named.insert(&delta.capability_id))
 }
 
 fn desired_state_reason(
@@ -12151,6 +12190,68 @@ mod tests {
                 )
             })
             .count()
+    }
+
+    /// Two deltas for one capability that disagree.
+    fn contradictory_target() -> DesiredEntityState {
+        let delta = |on| StateDelta {
+            capability_id: CapabilityId::trusted("light.on_off"),
+            value: Value::Bool(on),
+        };
+        DesiredEntityState::new(
+            EntityId::trusted("entity-1"),
+            vec![delta(true), delta(false)],
+        )
+    }
+
+    #[test]
+    fn set_desired_state_tool_refuses_a_capability_named_twice() {
+        let mut runtime = runtime_with_entity(vec![Capability::light_on_off()]);
+        let principal = AgentId::trusted("agent:test");
+        runtime
+            .registry_mut()
+            .upsert_capability_grant(CapabilityGrant::for_all_smart_home(
+                CapabilityGrantId::trusted("grant-test"),
+                principal.clone(),
+                PrivilegeTier::HumanApproval,
+                "test",
+                0,
+            ));
+
+        let error = runtime
+            .execute_set_desired_state_tool(
+                principal,
+                RuntimeSetDesiredStateToolRequest::new(contradictory_target()),
+                1_000,
+            )
+            .expect_err("a contradictory target must be refused");
+
+        assert!(
+            error.to_string().contains("light.on_off more than once"),
+            "{error}"
+        );
+        assert_eq!(runtime.desired_state_count(), 0);
+    }
+
+    /// Snapshots written before the refusal may hold duplicates. They must
+    /// still load, and must not defeat the once-only record.
+    #[test]
+    fn retained_duplicate_deltas_are_recorded_once_across_ticks() {
+        let mut runtime = runtime_with_entity(vec![Capability::light_on_off()]);
+        runtime
+            .upsert_desired_state(contradictory_target())
+            .unwrap();
+        let mut runtime =
+            SmartHomeRuntime::restore_durable_snapshot(runtime.durable_snapshot()).unwrap();
+
+        assert_eq!(runtime.desired_state_drift_plan_at(2_000).unwrap().len(), 1);
+        for now_ms in [2_000, 3_000, 4_000, 5_000] {
+            let actions = runtime.reconcile_desired_states(now_ms).unwrap();
+            assert_eq!(actions.len(), 1);
+        }
+
+        assert_eq!(undispatched_results(&runtime), 1);
+        assert_eq!(runtime.event_bus().published().len(), 2);
     }
 
     #[test]

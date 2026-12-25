@@ -443,6 +443,10 @@ target is cleared and set again, it is met and later drifts, or a dispatcher
 accepts it. This record is part of the durable runtime snapshot, so a restart
 does not publish it again, and the event and audit logs do not grow per tick.
 
+A new desired state that names a capability more than once is refused. A
+retained one that already does still loads, and reconciliation and drift plans
+use only the first delta for each capability.
+
 ### Integration Supervisor
 
 Each integration runs under a supervisor tree.

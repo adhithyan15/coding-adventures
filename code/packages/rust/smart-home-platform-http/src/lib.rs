@@ -10701,7 +10701,10 @@ fn runtime_error_to_api_error(error: RuntimeError) -> ApiError {
         }
         RuntimeError::UnsupportedCapability { .. }
         | RuntimeError::ReadOnlyCapability { .. }
-        | RuntimeError::UnsupportedDesiredState { .. } => ApiError::bad_request(error.to_string()),
+        | RuntimeError::UnsupportedDesiredState { .. }
+        | RuntimeError::DuplicateDesiredCapability { .. } => {
+            ApiError::bad_request(error.to_string())
+        }
         _ => ApiError::new(500, error.to_string()),
     }
 }
