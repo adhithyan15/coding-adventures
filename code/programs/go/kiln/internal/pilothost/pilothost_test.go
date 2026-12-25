@@ -386,3 +386,31 @@ func TestReadTmpDir(t *testing.T) {
 		}
 	}
 }
+
+func TestTheScratchDirectoryIsNotFollowedAsALink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("making a link needs a privilege")
+	}
+	_, d := newDir(t)
+	elsewhere := t.TempDir()
+	if err := os.WriteFile(filepath.Join(elsewhere, "x.json"), []byte("1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(d.Tmp()); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{elsewhere, "root"} {
+		if err := os.Symlink(target, d.Tmp()); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := d.ReadTmp("x.json"); err == nil {
+			t.Error(target, got)
+		}
+		if got, err := d.ReadTmpDir("."); err == nil {
+			t.Error(target, got)
+		}
+		if err := os.Remove(d.Tmp()); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

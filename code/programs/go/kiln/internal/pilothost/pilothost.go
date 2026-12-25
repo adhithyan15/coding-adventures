@@ -163,10 +163,29 @@ func (d dir) Read(rel string) (data []byte, err error) {
 	return data, err
 }
 
+// openTmp opens the scratch directory from its parent.  The commands that ran
+// know its path and could have put a link in its place; a link is refused.
+func (d dir) openTmp() (*os.Root, error) {
+	parent, err := os.OpenRoot(filepath.Dir(d.tmp))
+	if err != nil {
+		return nil, err
+	}
+	defer parent.Close()
+	name := filepath.Base(d.tmp)
+	info, err := parent.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, errors.New("the scratch directory is no longer a directory")
+	}
+	return parent.OpenRoot(name)
+}
+
 // ReadTmp returns a regular file of the scratch directory; a link or an
 // absent file is nil.
 func (d dir) ReadTmp(name string) ([]byte, error) {
-	root, err := os.OpenRoot(d.tmp)
+	root, err := d.openTmp()
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +208,7 @@ func (d dir) ReadTmp(name string) ([]byte, error) {
 // name order.  It follows no link, and reads at most TmpFiles files and
 // TmpBytes bytes: what is there was written by the command that ran.
 func (d dir) ReadTmpDir(name string) ([][]byte, error) {
-	root, err := os.OpenRoot(d.tmp)
+	root, err := d.openTmp()
 	if err != nil {
 		return nil, err
 	}

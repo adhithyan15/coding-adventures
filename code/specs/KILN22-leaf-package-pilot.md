@@ -625,8 +625,10 @@ rewrites a map does not change what is judged.
 
 **Intervals.** Within one process, ranges nest: a range's count replaces its
 parent's over its own extent. Ranges that overlap without nesting are refused.
-A code unit is **executed** if, in at least one process, the innermost range
-holding it has a non-zero count. Two ranges with the same extent take the
+A code unit is **executed**, meaning **V8 reports it as executed**, if in at
+least one process the innermost range holding it has a non-zero count. That is
+not the same as having run: V8 gives no range of its own to some skipped code,
+which then takes the enclosing count (see the end of this section). Two ranges with the same extent take the
 smaller count. A function is **uncalled** if no process gives its first range a
 non-zero count.
 
@@ -640,7 +642,8 @@ the declared source; no `sections`; every position inside its file; and the
 `.js` ending with the `sourceMappingURL` of its own map.
 
 **The metric: source positions.** A *position* is a distinct (line, column) of
-the TypeScript source that the map names. A segment covers the generated text
+the TypeScript source that the map names. ("Covered" and "not run" are V8's report,
+as above.) A segment covers the generated text
 from its column to the next segment's column on the same line, or to the end of
 the line. A segment whose text is blank, only `{ } ( ) ; ,`, or a comment
 carries no code and is ignored. A position is **covered** only if every code
@@ -674,14 +677,16 @@ The barrel stays exempt because it may hold only re-exports.
 | What | Limit |
 |---|---|
 | raw coverage files; bytes, all together | 256; 64 MiB |
-| ranges, all files together | 2,000,000 |
+| scripts; functions; ranges, all files together | 100,000; 1,000,000; 2,000,000 |
 | one built `.js` or map | 4 MiB |
 | map segments, one file | 500,000 |
 
 The interval work sorts the ranges and sweeps them once per function list, so
 it is `O(n log n)` and never `ranges × file length`. The directory is read
 without following links, and anything in it that is not a regular `.json` file
-is refused.
+is refused.  Raw coverage is decoded token by token, so a limit applies before
+what it limits is held in memory, and as strictly as configurations are: a key
+is spelled exactly, appears once, and is one the runtime writes.
 
 **Trust.** The raw coverage directory is written by the processes under test,
 so it has exactly the standing of the `lcov` file, which Node derives from the
@@ -691,10 +696,45 @@ run-time forgery limit of §5.4, unchanged, until the tracer and sandbox slices.
 Because the range rules are additive, a forgery can at worst bring the verdict
 back to what §4.3 alone would give.
 
-**What it still does not show.** Positions are a proxy for amount of code: one
-long literal is one position. Code under 5% of a file can stay unexecuted, and
-covered code added to a file raises the share. As in §5.4, the gate finds code
-that was not run, not tests that assert too little.
+**What it still does not show.**
+
+*Skipped code that V8 reports as executed.* V8 block coverage counts at certain
+constructs only (conditionals, loops, `switch`, `try`, `return`, `throw`,
+`await`, `yield`, `&&`, `||`, `??`, `?:`, optional chaining). Where skipped
+code has no counter, it inherits the enclosing count and reads as covered. The
+amount is **not bounded** by the 95% threshold or by anything else: a whole
+function body can read as covered. Observed on Node 22.23.5 with `tsc` ES2022
+output, each pinned by the `gaps` fixture:
+
+| Skipped, and reported as executed | Example |
+|---|---|
+| the rest of a block after a call (or any expression) that throws, also inside `try` | `boom(); a(); b();` |
+| the right side of `??=`, `\|\|=`, `&&=` when not needed | `c.v ??= [a(), b()]` |
+| a parameter default when the argument is supplied | `f(x = a() + b())` |
+| a destructuring default when the value is there | `const { x = a() } = o` |
+| the arguments after one that throws | `g(boom(), a())` |
+| the update of a loop that always leaves from its body | `for (;; i += a()) { return i; }` |
+
+The list is what was looked for and found, not a proof that there is nothing
+else. Code after an `if` or a loop that an exception leaves, code after
+`yield` or an `await` that does not return, and optional-call arguments are
+reported correctly.
+
+No mode of the runtime closes this: the runner and `NODE_V8_COVERAGE` already
+collect block-granularity ("detailed") coverage, which is where these ranges
+come from. A rewrite of the compiled output before the run could make most of
+it observable: an empty block `{}` after each expression statement gets a
+continuation count of 0 when the statement threw (observed, also with
+`if (0);`); `a ??= e` written as `a ?? (a = e)` counts its right side
+(observed for `||`); a default written as `if (a === undefined) a = e` counts
+it. That changes what runs, needs the maps rewritten with it, and does not help
+with a throw inside one expression, so it is not done here. The **tracer slice**
+is where execution is to be observed independently of these counters.
+
+*Other limits.* Positions are a proxy for amount of code: one long literal is
+one position. Code under 5% of a file can stay unexecuted, and covered code
+added to a file raises the share. As in §5.4, the gate finds code that was not
+run, not tests that assert too little.
 
 ## 5. Who judges a pull request (P13)
 

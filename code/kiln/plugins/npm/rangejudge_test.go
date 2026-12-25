@@ -147,6 +147,39 @@ func TestUncalledFunctionOnOneLine(t *testing.T) {
 	}
 }
 
+// The known blind spot, pinned (section 4.5, "What it still does not show"):
+// none of the code gaps.ts skips is reported as skipped by V8, so every
+// position reads as executed.  If a runtime or a judge change starts to see
+// one, this fails, and the specification's list is to be updated.
+func TestCodeV8ReportsAsExecutedThoughItDidNotRun(t *testing.T) {
+	p := fixture(t, "gaps")
+	source := compiledSource{source: "src/lz77.ts", js: "dist-unit/src/lz77.js", sourceMap: "dist-unit/src/lz77.js.map",
+		script: "/work/dist-unit/src/lz77.js"}
+	scripts, err := readRanges(p.result.Ranges, map[string]bool{source.script: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := measure(source, scripts[source.script], builtReader{p.result.Built}, p.host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.total == 0 || m.covered != m.total || len(m.uncalled) != 0 {
+		t.Fatal(m.covered, m.total, m.missed, m.uncalled)
+	}
+	// Each case is there, as the compiler wrote it, and was not rewritten.
+	for _, shape := range []string{"boom(); eat(1)", "??=", "||=", "&&=", "a = eat(1) + eat(1)) {",
+		"{ a = eat(1) + eat(1) } = o", "eat(boom() + eat(1))", "i += eat(1) + eat(1)"} {
+		if !strings.Contains(strings.Join(strings.Fields(string(p.result.Built[source.js])), " "), shape) {
+			t.Error("the compiled file has no " + shape)
+		}
+	}
+	// The whole judge sees full range coverage too.  (The fixture misses the
+	// branch floor for its own reasons.)
+	if v := p.judge(t); codes(v) != "branch-coverage" || v.Coverage[0].Range != 10000 {
+		t.Fatalf("%+v", v)
+	}
+}
+
 // Every input the range judge needs, missing or wrong, is a failure.
 func TestRangeJudgeFailsClosed(t *testing.T) {
 	const js, sourceMap = "dist-unit/src/lz77.js", "dist-unit/src/lz77.js.map"

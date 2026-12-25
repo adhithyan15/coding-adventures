@@ -74,11 +74,12 @@ NODE_V8_COVERAGE     the runtime's raw block ranges       v8ranges.go
 
 A *position* is a distinct line and column of the source that the map names,
 one for each piece of syntax, so layout, comments and types do not change the
-count. For every source but `src/index.ts`:
+count. "Covered" means **V8 reports it as executed**, which is not always that
+it ran. For every source but `src/index.ts`:
 
-- at least 95% of positions ran (`range-coverage`), where unexecuted generated
-  code with no mapping counts as positions that did not;
-- every function ran (`range-uncalled-function`);
+- at least 95% of positions are covered (`range-coverage`), where unexecuted
+  generated code with no mapping counts as positions that are not;
+- every function was called (`range-uncalled-function`);
 - it was loaded, and has code to measure (`range-not-measured`);
 - the raw coverage, the compiled file and its map are there, consistent and
   within their limits (`range-unreadable`).
@@ -172,6 +173,12 @@ rule runs it yet: the test library's preload is not on the main branch.
 - Code started by a test could overwrite the coverage file after the runner
   writes it, or forge a raw coverage file. The range judge only adds failures,
   so that brings the verdict no lower than the line and branch floors give.
+- V8 has no counter for some skipped code, so it reads as covered: the rest of
+  a block after anything that throws, the unneeded right side of `??=`, `||=`
+  and `&&=`, an unused default of a parameter or destructuring, arguments after
+  one that throws, and the update of a loop that always leaves from its body.
+  The amount is **not bounded** by the 95% threshold. The tracer slice is the
+  place to close it; the `gaps` fixture pins it.
 - Under 5% of a file may stay unexecuted, and added covered code raises the
   share. A long literal is one position.
 - The checks on sources are textual. A directive or loader name assembled at

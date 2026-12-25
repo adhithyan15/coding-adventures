@@ -29,9 +29,11 @@ package npm
 // error.
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/url"
 	"path"
 	"slices"
@@ -43,23 +45,218 @@ import (
 const (
 	maxRangeFiles = 256
 	maxRangeBytes = 64 << 20
+	maxScripts    = 100_000
+	maxFunctions  = 1_000_000
 	maxRanges     = 2_000_000
 )
 
-type v8Range struct {
-	Start int `json:"startOffset"`
-	End   int `json:"endOffset"`
-	Count int `json:"count"`
-}
+type v8Range struct{ Start, End, Count int }
 
 type v8Function struct {
-	Name   string    `json:"functionName"`
-	Ranges []v8Range `json:"ranges"`
+	Name   string
+	Ranges []v8Range
 }
 
 type v8Script struct {
-	URL       string       `json:"url"`
-	Functions []v8Function `json:"functions"`
+	URL       string
+	Functions []v8Function
+}
+
+// coverageReader walks one raw coverage file token by token, so that every
+// limit is applied before what it limits is held in memory.  Decoding a file
+// into structures first would let 64 MiB of "{}," allocate gigabytes before
+// anything was counted.
+//
+// It reads as strictly as strict.go does: a key is spelled exactly, appears
+// once, and is one the runtime writes.
+type coverageReader struct {
+	d    *json.Decoder
+	want map[string]bool
+	out  map[string][]v8Script
+	// What has been met so far, in all files.
+	scripts, functions, ranges int
+}
+
+var errShape = errors.New("an unexpected token")
+
+// open reads the opening bracket of a list or an object.
+func (c *coverageReader) open(bracket json.Delim) error {
+	t, err := c.d.Token()
+	if err == nil && t != bracket {
+		err = errShape
+	}
+	return err
+}
+
+// object reads an object whose keys are among known, calling value for each.
+// Each known key has one bit, so a repeated one is seen without keeping them.
+func (c *coverageReader) object(known []string, value func(key string) error) error {
+	if err := c.open('{'); err != nil {
+		return err
+	}
+	seen := 0
+	for c.d.More() {
+		t, err := c.d.Token()
+		if err != nil {
+			return err
+		}
+		key, ok := t.(string)
+		at := slices.Index(known, key)
+		if !ok || at < 0 {
+			return errors.New("the key " + clip(key) + " is not one the runtime writes")
+		}
+		if seen&(1<<at) != 0 {
+			return errors.New("the key " + key + " appears twice")
+		}
+		seen |= 1 << at
+		if err := value(key); err != nil {
+			return err
+		}
+	}
+	_, err := c.d.Token()
+	return err
+}
+
+// list reads a list, calling item for each element, and counts the elements
+// against a limit on the way.
+func (c *coverageReader) list(count *int, limit int, what string, item func() error) error {
+	if err := c.open('['); err != nil {
+		return err
+	}
+	for c.d.More() {
+		if *count++; *count > limit {
+			return errors.New("there are more than " + strconv.Itoa(limit) + " " + what)
+		}
+		if err := item(); err != nil {
+			return err
+		}
+	}
+	_, err := c.d.Token()
+	return err
+}
+
+// skip reads past one value of any shape, keeping none of it.
+func (c *coverageReader) skip() error {
+	depth := 0
+	for {
+		t, err := c.d.Token()
+		if err != nil {
+			return err
+		}
+		switch t {
+		case json.Delim('['), json.Delim('{'):
+			depth++
+		case json.Delim(']'), json.Delim('}'):
+			depth--
+		}
+		if depth == 0 {
+			return nil
+		}
+	}
+}
+
+func (c *coverageReader) text(into *string) error {
+	t, err := c.d.Token()
+	s, ok := t.(string)
+	if err == nil && !ok {
+		err = errShape
+	}
+	*into = s
+	return err
+}
+
+func (c *coverageReader) number(into *int) error {
+	t, err := c.d.Token()
+	if err != nil {
+		return err
+	}
+	n, ok := t.(json.Number)
+	if !ok {
+		return errShape
+	}
+	*into, err = strconv.Atoi(n.String())
+	return err
+}
+
+var (
+	fileKeys     = []string{"result", "timestamp", "source-map-cache"}
+	scriptKeys   = []string{"scriptId", "url", "functions"}
+	functionKeys = []string{"functionName", "ranges", "isBlockCoverage"}
+	rangeKeys    = []string{"startOffset", "endOffset", "count"}
+)
+
+func (c *coverageReader) function() (v8Function, error) {
+	var f v8Function
+	err := c.object(functionKeys, func(key string) error {
+		switch key {
+		case "functionName":
+			return c.text(&f.Name)
+		case "ranges":
+			return c.list(&c.ranges, maxRanges, "ranges", func() error {
+				var r v8Range
+				err := c.object(rangeKeys, func(key string) error {
+					switch key {
+					case "startOffset":
+						return c.number(&r.Start)
+					case "endOffset":
+						return c.number(&r.End)
+					}
+					return c.number(&r.Count)
+				})
+				f.Ranges = append(f.Ranges, r)
+				return err
+			})
+		}
+		return c.skip()
+	})
+	return f, err
+}
+
+// script reads one script, and keeps it only if it is wanted.
+func (c *coverageReader) script() error {
+	var s v8Script
+	err := c.object(scriptKeys, func(key string) error {
+		switch key {
+		case "url":
+			return c.text(&s.URL)
+		case "functions":
+			return c.list(&c.functions, maxFunctions, "functions", func() error {
+				f, err := c.function()
+				s.Functions = append(s.Functions, f)
+				return err
+			})
+		}
+		return c.skip()
+	})
+	if at, ok := filePath(s.URL); err == nil && ok && c.want[at] {
+		c.out[at] = append(c.out[at], s)
+	}
+	return err
+}
+
+func (c *coverageReader) file(data []byte) error {
+	c.d = json.NewDecoder(bytes.NewReader(data))
+	c.d.UseNumber()
+	result := false
+	err := c.object(fileKeys, func(key string) error {
+		if key != "result" {
+			return c.skip()
+		}
+		result = true
+		return c.list(&c.scripts, maxScripts, "scripts", c.script)
+	})
+	if err == nil && !result {
+		return errors.New("a raw coverage file has no result list")
+	}
+	if err == nil {
+		if _, more := c.d.Token(); more != io.EOF {
+			err = errors.New("data after the document")
+		}
+	}
+	if err != nil {
+		return errors.New("a raw coverage file is not JSON of the expected shape: " + clip(err.Error()))
+	}
+	return nil
 }
 
 // readRanges decodes every coverage file and keeps the entries whose script is
@@ -78,31 +275,13 @@ func readRanges(files [][]byte, want map[string]bool) (map[string][]v8Script, er
 	if size > maxRangeBytes {
 		return nil, errors.New("the raw coverage is larger than " + strconv.Itoa(maxRangeBytes) + " bytes")
 	}
-	out := map[string][]v8Script{}
-	ranges := 0
+	c := coverageReader{want: want, out: map[string][]v8Script{}}
 	for _, data := range files {
-		var doc struct {
-			Result []v8Script `json:"result"`
-		}
-		if err := json.Unmarshal(data, &doc); err != nil {
-			return nil, errors.New("a raw coverage file is not JSON of the expected shape: " + clip(err.Error()))
-		}
-		if doc.Result == nil {
-			return nil, errors.New("a raw coverage file has no result list")
-		}
-		for _, s := range doc.Result {
-			for _, f := range s.Functions {
-				ranges += len(f.Ranges)
-			}
-			if ranges > maxRanges {
-				return nil, errors.New("there are more than " + strconv.Itoa(maxRanges) + " ranges")
-			}
-			if at, ok := filePath(s.URL); ok && want[at] {
-				out[at] = append(out[at], s)
-			}
+		if err := c.file(data); err != nil {
+			return nil, err
 		}
 	}
-	return out, nil
+	return c.out, nil
 }
 
 // filePath is the path a file: URL names.

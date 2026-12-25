@@ -3,6 +3,7 @@ package npm
 // The interval work and the mapping back, on small hand-made shapes.
 
 import (
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -64,11 +65,91 @@ func TestNestedRanges(t *testing.T) {
 	}
 }
 
-func TestTooManyRanges(t *testing.T) {
-	ranges := strings.Repeat(`{},`, maxRanges) + `{}`
-	_, err := readRanges([][]byte{[]byte(`{"result":[{"url":"x","functions":[{"ranges":[` + ranges + `]}]}]}`)}, nil)
-	if err == nil || !strings.Contains(err.Error(), "ranges") {
-		t.Fatal(err)
+// The limits are applied while a file is read, so a file of very many small
+// objects is refused without first being held: decoding 24 MiB of "{}," into
+// structures costs gigabytes.
+func TestTooManyOfAnythingFailsEarly(t *testing.T) {
+	many := func(n int, one string) string { return strings.Repeat(one+",", n-1) + one }
+	for what, file := range map[string]string{
+		"scripts":   `{"result":[` + many(8_000_000, `{}`) + `]}`,
+		"functions": `{"result":[{"functions":[` + many(8_000_000, `{}`) + `]}]}`,
+		"ranges":    `{"result":[{"functions":[{"ranges":[` + many(8_000_000, `{}`) + `]}]}]}`,
+	} {
+		data := [][]byte{[]byte(file)}
+		var before, after runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+		_, err := readRanges(data, nil)
+		runtime.ReadMemStats(&after)
+		if err == nil || !strings.Contains(err.Error(), what) {
+			t.Fatal(what, err)
+		}
+		// Everything ever allocated on the way, not only what was kept.
+		if spent := after.TotalAlloc - before.TotalAlloc; spent > 768<<20 {
+			t.Error(what, "allocated", spent>>20, "MiB")
+		}
+	}
+}
+
+func TestRawCoverageIsReadStrictly(t *testing.T) {
+	const good = `{"result":[{"scriptId":"1","url":"file:///a.js","functions":[{"functionName":"","ranges":` +
+		`[{"startOffset":0,"endOffset":1,"count":1}],"isBlockCoverage":true}]}],"timestamp":1.5,` +
+		`"source-map-cache":{"file:///a.js":{"lineLengths":[1],"data":null}}}`
+	got, err := readRanges([][]byte{[]byte(good)}, map[string]bool{"/a.js": true})
+	if err != nil || len(got["/a.js"]) != 1 || got["/a.js"][0].Functions[0].Ranges[0] != (v8Range{0, 1, 1}) {
+		t.Fatal(got, err)
+	}
+	for name, c := range map[string][2]string{
+		"a result twice":     {`"result":[`, `"result":[],"result":[`},
+		"a url twice":        {`"url":`, `"url":"file:///b.js","url":`},
+		"ranges twice":       {`"ranges":`, `"ranges":[],"ranges":`},
+		"a count twice":      {`"count":1`, `"count":0,"count":1`},
+		"Result":             {`"result":[`, `"Result":[`},
+		"URL":                {`"url"`, `"URL"`},
+		"Count":              {`"count"`, `"Count"`},
+		"an unknown key":     {`"count":1`, `"count":1,"extra":1`},
+		"a fraction":         {`"count":1`, `"count":1.5`},
+		"a string count":     {`"count":1`, `"count":"1"`},
+		"a number url":       {`"url":"file:///a.js"`, `"url":1`},
+		"an object for list": {`"ranges":[`, `"ranges":{`},
+		"data after":         {`"data":null}}}`, `"data":null}}}{}`},
+		"cut short":          {`"data":null}}}`, `"data":null}`},
+	} {
+		text := strings.Replace(good, c[0], c[1], 1)
+		if _, err := readRanges([][]byte{[]byte(text)}, nil); text == good || err == nil {
+			t.Error(name, err)
+		}
+	}
+}
+
+// A source is matched to its own built file, not to one whose path merely ends
+// the same way.
+func TestBuiltFilesAreMatchedExactly(t *testing.T) {
+	host := newHost()
+	host.files["src/a.ts"], host.files["src/src/a.ts"] = "export {};\n", "export {};\n"
+	a := kp.Action{Name: "unit", Inputs: []string{"src/a.ts", "src/src/a.ts"}}
+	var r kp.TestRunResult
+	compiledEmpty(&a, &r)
+	v := kp.Verdict{Passed: true}
+	judgeRanges(&v, a, r, host)
+	if !v.Passed {
+		t.Fatal(v.Failures)
+	}
+	// Without src/a.ts's own files, "dist-unit/src/src/a.js" is not its build.
+	a.BuiltFiles = a.BuiltFiles[2:]
+	judgeRanges(&v, a, r, host)
+	if len(v.Failures) != 1 || v.Failures[0].Detail != "src/a.ts has no built file to measure" {
+		t.Fatal(v.Failures)
+	}
+}
+
+// Text in a string that looks like a comment hides nothing that follows it.
+func TestAStringIsNotAComment(t *testing.T) {
+	for _, js := range []string{"a();\nx = \" //\"; evil();\n", "a();\nx = / //; evil();\n"} {
+		m := measured(t, js, "AAAA", 5, len(js))
+		if m.total != 6 || m.covered != 1 {
+			t.Errorf("%q: %+v", js, m)
+		}
 	}
 }
 

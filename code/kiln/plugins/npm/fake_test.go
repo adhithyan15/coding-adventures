@@ -221,7 +221,7 @@ func compiledEmpty(a *kp.Action, r *kp.TestRunResult) {
 		a.BuiltFiles = append(a.BuiltFiles, js, sourceMap)
 		text := "export {};\n" + mapDirective + path.Base(sourceMap) + "\n"
 		r.Built[js] = []byte(text)
-		r.Built[sourceMap] = []byte(`{"version":3,"sources":["../../` + f + `"],"mappings":""}`)
+		r.Built[sourceMap] = []byte(`{"version":3,"sources":["` + strings.Repeat("../", strings.Count(sourceMap, "/")) + f + `"],"mappings":""}`)
 		scripts = append(scripts, `{"url":"file:///work/`+js+`","functions":[{"functionName":"","ranges":[{"startOffset":0,"endOffset":`+
 			strconv.Itoa(len(text))+`,"count":1}]}]}`)
 	}

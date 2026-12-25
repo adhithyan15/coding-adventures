@@ -18,14 +18,19 @@ package npm
 //	positions   ^   ^   ^    ^    ^    ^           ^      ^
 //	ran?        yes yes yes  no   no   no          yes    yes   -> 5 of 8
 //
-// A position is covered only if everything generated from it ran.  Generated
-// code that the map does not account for counts against the file.
+// A position is covered only if V8 reports everything generated from it as
+// executed.  That is not always the same as having run: skipped code with no
+// counter of its own, such as what follows a call that throws, takes the
+// enclosing count and reads as covered, however much of it there is (KILN22
+// section 4.5, "What it still does not show").  Generated code that the map
+// does not account for counts against the file.
 //
 // It only ever adds failures: the other floors are judged as before.
 
 import (
 	"errors"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -75,19 +80,22 @@ type compiledSource struct{ source, js, sourceMap, script string }
 // judgeRanges holds every declared source but the barrel to the range rules.
 func judgeRanges(v *kp.Verdict, a kp.Action, r kp.TestRunResult, read kp.Reader) {
 	unreadable := func(detail string) { v.Fail("range-unreadable", detail) }
+	// The output directory the run compiled with (npm.go, test), so that a
+	// source is matched to exactly its own built file.
+	cfg, err := parseConfig(read, "tsconfig."+a.Name+".json")
+	if err != nil {
+		unreadable(err.Error())
+		return
+	}
 	var sources []compiledSource
 	want := map[string]bool{}
 	for _, f := range a.Inputs {
 		if !strings.HasPrefix(f, "src/") || !isSource(f) || f == barrel {
 			continue
 		}
-		s := compiledSource{source: f}
-		for _, built := range a.BuiltFiles {
-			if strings.HasSuffix(built, "/"+strings.TrimSuffix(f, ".ts")+".js") {
-				s.js, s.sourceMap = built, built+".map"
-			}
-		}
-		if s.js == "" || r.WorkDir == "" {
+		js, sourceMap := builtPaths(cfg.OutDir, f)
+		s := compiledSource{source: f, js: js, sourceMap: sourceMap}
+		if !contains(a.BuiltFiles, js) || !contains(a.BuiltFiles, sourceMap) || r.WorkDir == "" {
 			unreadable(f + " has no built file to measure")
 			continue
 		}
@@ -209,6 +217,12 @@ func onlyPunctuation(line []uint16, from, to int) bool {
 	return true
 }
 
+// mayQuote reports whether text holds a character that could open a string or
+// a regular expression.
+func mayQuote(text []uint16) bool {
+	return slices.ContainsFunc(text, func(u uint16) bool { return strings.ContainsRune("\"'`/", rune(u)) })
+}
+
 // allRan reports whether every unit of [from, to) that is not white space ran.
 func allRan(line []uint16, ran []bool, start, from, to int) bool {
 	for i := from; i < to; i++ {
@@ -286,10 +300,14 @@ func measure(s compiledSource, entries []v8Script, built, read kp.Reader) (measu
 					m.missed = append(m.missed, s.js+":"+strconv.Itoa(n+1)+":"+strconv.Itoa(at+1)+" (unmapped)")
 				}
 			}
-			// A comment that starts a run of its own is not code either.
 			for at = end; at < to && isSpace(line[at]); at++ {
 			}
-			at, _ = code(line, at, to)
+			// A comment after code is dropped only where the text before it
+			// cannot hold a string or a pattern that merely looks like one.
+			// Otherwise it counts, which can only add uncovered text.
+			if !mayQuote(line[:at]) {
+				at, _ = code(line, at, to)
+			}
 		}
 	}
 	for n, line := range lines {
