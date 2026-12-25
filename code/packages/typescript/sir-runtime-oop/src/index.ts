@@ -797,13 +797,36 @@ function respondsTo(recv: Val, name: string): boolean {
   return false;
 }
 
+// An explicit stack, not recursion, and elements appended one at a time: both
+// the nesting depth and the sizes come from the running program (CWE-674).
 function flattenArray(seq: Val[]): Val[] {
   const out: Val[] = [];
-  for (const item of seq) {
-    if (Array.isArray(item)) out.push(...flattenArray(item));
-    else out.push(item);
+  const open = new Set<Val[]>([seq]);
+  const stack = [{ array: seq, next: 0 }];
+  while (stack.length > 0) {
+    const frame = stack[stack.length - 1]!;
+    if (frame.next >= frame.array.length) {
+      open.delete(frame.array);
+      stack.pop();
+      continue;
+    }
+    const item = frame.array[frame.next++];
+    if (!Array.isArray(item)) {
+      out.push(item);
+    } else if (open.has(item)) {
+      // What Ruby raises for `a = []; a << a; a.flatten`.
+      raiseError("ArgumentError", "tried to flatten recursive array");
+    } else {
+      open.add(item);
+      stack.push({ array: item, next: 0 });
+    }
   }
   return out;
+}
+
+/** `out.push(...items)` without putting every item on the call stack. */
+function appendAll(out: Val[], items: readonly Val[]): void {
+  for (const item of items) out.push(item);
 }
 
 function uniqArray(seq: Val[]): Val[] {
@@ -1146,7 +1169,7 @@ function arrayBlockMethod(
       const out: Val[] = [];
       for (const item of recv) {
         const mapped = apply(block, [item]);
-        if (Array.isArray(mapped)) out.push(...mapped);
+        if (Array.isArray(mapped)) appendAll(out, mapped);
         else out.push(mapped);
       }
       return out;
@@ -1472,7 +1495,7 @@ function hashBlockMethod(
       const out: Val[] = [];
       for (const [k, v] of [...recv]) {
         const mapped = yieldHashPair(block, k, v);
-        if (Array.isArray(mapped)) out.push(...mapped);
+        if (Array.isArray(mapped)) appendAll(out, mapped);
         else out.push(mapped);
       }
       return out;
@@ -1678,11 +1701,10 @@ function stringMethod(recv: string, name: string, args: Val[]): Val | typeof MIS
       const deficit = Math.min(width - cps.length, MAX_REPEAT_LEN);
       if (deficit <= 0) return recv;
       const pr = [...pad];
-      const buildPad = (n: number): string => {
-        let out = "";
-        for (let i = 0; i < n; i++) out += pr[i % pr.length];
-        return out;
-      };
+      // Whole copies of the pad, then the first few of its code points. Not one
+      // concatenation per character: at the clamp that exhausts the heap.
+      const buildPad = (n: number): string =>
+        pad.repeat(Math.floor(n / pr.length)) + pr.slice(0, n % pr.length).join("");
       if (name === "ljust") return recv + buildPad(deficit);
       if (name === "rjust") return buildPad(deficit) + recv;
       const left = Math.floor(deficit / 2);

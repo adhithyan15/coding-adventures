@@ -2,6 +2,16 @@
 
 All notable changes to `@coding-adventures/sir-runtime-oop` are documented here.
 
+## [Unreleased] - hostile input
+
+### Security
+
+- `flatten` no longer overflows the stack on deep or large arrays; a
+  self-containing array raises `ArgumentError`, as in Ruby (CWE-674).
+- `flat_map` handles large block results (CWE-400).
+- `ljust`, `rjust` and `center` with a huge width exhausted the heap even
+  though the width was clamped; padding is now built with `repeat` (CWE-770).
+
 ## Unreleased
 
 ### Changed: test runner
