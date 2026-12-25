@@ -70,3 +70,4 @@ jobs:
           # This fixture suite does not claim a neural extraction or gradient test.
           python -S -m unittest test_medical_adj.CoreTests test_medical_adj.NativeTests test_medical_adj.ModelAdapterTests mycin_session.test_domain mycin_session.test_engine source_synth.test_source source_synth.test_refine test_evidence_storage -v
           python -S evidence_storage.py --evidence evidence --epoch source-million-v1
+          python -S evidence_storage.py --evidence evidence --epoch full-million-curriculum-v1

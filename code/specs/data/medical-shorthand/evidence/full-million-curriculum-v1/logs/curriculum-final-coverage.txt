@@ -1,0 +1,11 @@
+Name                                 Stmts   Miss  Cover
+--------------------------------------------------------
+source_curriculum/__init__.py            0      0   100%
+source_curriculum/app.py               146     28    81%
+source_curriculum/render.py             70      4    94%
+source_curriculum/schedule.py           18      0   100%
+source_curriculum/test_data.py          78      0   100%
+source_curriculum/test_training.py      87      3    97%
+source_curriculum/train.py             288     36    88%
+--------------------------------------------------------
+TOTAL                                  687     71    90%

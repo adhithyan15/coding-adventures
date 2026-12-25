@@ -1,0 +1,11 @@
+symbol x_cefepime : bool
+symbol x_ceftriaxone : bool
+symbol x_daptomycin : bool
+symbol x_meropenem : bool
+symbol x_metronidazole : bool
+symbol x_micafungin : bool
+symbol x_piperacillin_tazobactam : bool
+symbol x_vancomycin : bool
+constrain x_cefepime + x_ceftriaxone + x_meropenem + x_piperacillin_tazobactam >= 1
+constrain x_daptomycin + x_meropenem + x_piperacillin_tazobactam + x_vancomycin >= 1
+minimize 2 * x_cefepime + 1 * x_ceftriaxone + 3 * x_daptomycin + 3 * x_meropenem + 1 * x_metronidazole + 2 * x_micafungin + 1 * x_piperacillin_tazobactam + 1 * x_vancomycin

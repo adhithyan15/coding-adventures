@@ -1,0 +1,3 @@
+import "cas/objects/b587cfc1579500f5c4393b0d86d1588e3c7adc963d4d97287827c0e6ee5319a0"
+observe csf_glucose(low)
+    quote "Counterfactual only: csf_glucose(low)" at 0 snapshot "46db2c69afeba57650f93c6c2694d081425b1aead4498b51dfd50b76284bb394" source "Hypothetical branch, not patient evidence" trust inferred
