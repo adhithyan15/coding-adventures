@@ -27,6 +27,26 @@ describe("the per-file coverage gate", () => {
     expect(judge("SF:dist/a.js\n", [source])).toEqual(["src/a.ts: no line counts", "src/a.ts: no branch counts"]);
   });
 
+  it("negative control: zero measured lines for a file with code fails", () => {
+    expect(judge(report(0, 0, 0, 0), [source])).toEqual(["src/a.ts: no lines were measured"]);
+    const empty = { ...source, javascript: "export {};" };
+    expect(judge(report(0, 0, 0, 0), [empty])).toEqual([]);
+  });
+
+  it("negative control: a blank or non-integer count fails", () => {
+    const counts = (key: string, value: string): string => report(1, 1, 1, 1).replace(`${key}:1`, `${key}:${value}`);
+    for (const value of ["", " ", "1.5", "-1", "1e3", "x"]) {
+      for (const [key, label] of [["LF", "line"], ["LH", "line"], ["BRF", "branch"], ["BRH", "branch"]]) {
+        expect(judge(counts(key, value), [source])).toEqual([`src/a.ts: no ${label} counts`]);
+      }
+    }
+  });
+
+  it("negative control: a file reported twice fails", () => {
+    const twice = report(100, 1, 1, 1) + report(1, 1, 1, 1);
+    expect(judge(twice, [source])).toEqual(["dist/a.js: reported twice"]);
+  });
+
   it("negative control: an ignore comment fails", () => {
     const hidden = { ...source, text: "/* node:coverage disable */" };
     expect(judge(report(1, 1, 1, 1), [hidden])).toEqual(["src/a.ts: a coverage-ignore comment"]);
