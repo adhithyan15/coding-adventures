@@ -431,6 +431,46 @@ This is not the literal-prefix prefilter of other engines. A prefix skip passes
 positions where a thread would have advanced, whose cost is not a constant, so
 it cannot be charged exactly.
 
+**The scan behind the skip.** Looking for the next byte of the set is one
+interface, `StartScan`: given the text up to the window's end, an offset, a
+limit on the bytes to pass and the set of lead bytes, it answers where to
+resume and how many characters lie between. The built-in implementation is safe
+code (fixed-size chunk loops the compiler can vectorise, checked against the
+exact set), so `safex-vm` keeps `forbid(unsafe_code)` and needs no dependency
+and no host authority. An application may inject another one.
+
+The contract of an implementation:
+- the landing is at or after the offset, at most the limit beyond it, not past
+  the text, and a character boundary;
+- it is **never past** the first character whose lead byte is in the set. It
+  may stop early, which only costs time; it may not stop late;
+- the count is exactly the characters between the offset and the landing.
+
+What the VM checks, by the way the scanner was injected:
+
+| A broken scanner that… | `with_start_scan` (checked) | `with_trusted_start_scan` |
+|---|---|---|
+| answers outside the limit, or inside a character | rejected | rejected |
+| miscounts | rejected: the VM counts again | rejected: the VM counts again |
+| lands late, past a possible match | rejected: the VM reads the passed bytes | **not detected: answers can be wrong** |
+
+A rejected answer is dropped and the rest of the call walks, so it costs time
+and changes nothing. Whatever an injected scanner answers, the VM never passes
+or charges more than the budget pays for. A panic in one is not caught.
+
+The check that nothing was passed reads the passed bytes again, so a checked
+scanner is no faster than the built-in one; it is for testing an
+implementation. Speed needs the trusted route, where one clause, "never past",
+rests on the implementation. Evidence for it is the conformance suite
+(`safex_vm::conformance::check_start_scan`, which any implementation can run)
+and, for `unsafe` code, Miri and a security review.
+
+**Two configurations are reported, and each figure says which it is.** (1) No
+`unsafe` anywhere: the built-in scan. This is SafeX as specified. (2) An
+optional SIMD backend using `unsafe` behind this interface, injected by the
+application through the trusted route. It would be a separate crate and is not
+built.
+
 **Iteration (modelled).** Under `leftmost-longest`, `find all`, `split` and
 `replace` may read past a match in search of a longer one, and repeating that
 for every match is quadratic in `N`. The VM therefore remembers failures
