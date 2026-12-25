@@ -2,4 +2,5 @@
 name = "dom-core"
 version = "0.1.0"
 edition = "2021"
+build = false
 description = "Small DOM tree model for Venture browser packages"

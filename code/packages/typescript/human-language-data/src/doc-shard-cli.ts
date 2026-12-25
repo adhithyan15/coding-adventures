@@ -400,6 +400,15 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     entryShape: "bullet",
   },
   {
+    // 111 top-level bullets under `## [Unreleased]` and two released
+    // versions whose `###` groups ride along with the bullet above them.
+    // Sharded before the jsdom 31 upgrade adds its entry (#22437).
+    path: "code/programs/mosaic/venture-browser/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+    entryShape: "bullet",
+  },
+  {
     // 31 bullet entries under 1 `##` heading.
     path: "code/packages/rust/oauth-broker/CHANGELOG.md",
     headingLevel: 2,
@@ -493,10 +502,43 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: true,
   },
   {
+    // 15 `###` entries under `## Unreleased` above one released
+    // `## [0.1.0]`; the last 8 commits each insert a `###` entry at line 5.
+    // Phase 0 of UI92 adds one per security brick (#22352-#22355).
+    path: "code/packages/rust/mosaic-package-resolver/CHANGELOG.md",
+    headingLevel: 3,
+    newestFirst: true,
+  },
+  {
+    // 13 `###` entries under `## [Unreleased]` above one released
+    // `## [0.1.0]`, newest first. Phase 0 of UI92 adds one per security
+    // brick that touches manifest parsing (#22373).
+    path: "code/packages/rust/mosaic-package-manifest/CHANGELOG.md",
+    headingLevel: 3,
+    newestFirst: true,
+  },
+  {
+    // 15 `###` entries under `## [Unreleased]` above the released
+    // `## [0.1.1]` and `## [0.1.0]`, newest first. Phase 0 of UI92 adds one
+    // per security brick that touches the layout analyzer (#22424).
+    path: "code/packages/rust/moslayout-compiler/CHANGELOG.md",
+    headingLevel: 3,
+    newestFirst: true,
+  },
+  {
     // 196 top-level bullets; the last 8 commits each insert one at line 8,
     // under `## Unreleased` and above the frozen `### Added` / `### Fixed`
     // groups. 15 touches.
     path: "code/packages/rust/html-parser/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+    entryShape: "bullet",
+  },
+  {
+    // 2 bullet entries under 2 `##` version headings. Sharded before BR04
+    // (#22450) adds its audit and hardening entries: BR04 queues several
+    // dom-core bricks that would otherwise all append under `## Unreleased`.
+    path: "code/packages/rust/dom-core/CHANGELOG.md",
     headingLevel: 2,
     newestFirst: true,
     entryShape: "bullet",

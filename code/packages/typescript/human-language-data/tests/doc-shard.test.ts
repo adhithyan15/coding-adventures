@@ -177,6 +177,9 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/rust/chief-of-staff-broker-roots/CHANGELOG.md": 2,
   "code/packages/rust/chief-of-staff-channel-endpoints/CHANGELOG.md": 6,
   "code/packages/rust/chief-of-staff-channel-epoch-activation/CHANGELOG.md": 4,
+  // dom-core (BR04, #22450): two entries when sharded; it must keep clearing
+  // its entry count minus one, so a lost shard still fails.
+  "code/packages/rust/dom-core/CHANGELOG.md": 1,
   "code/packages/rust/chief-of-staff-channel-store/CHANGELOG.md": 7,
   "code/packages/rust/chief-of-staff-daemon-authority-provisioning/CHANGELOG.md": 3,
   "code/packages/rust/chief-of-staff-daemon-credential/CHANGELOG.md": 4,
