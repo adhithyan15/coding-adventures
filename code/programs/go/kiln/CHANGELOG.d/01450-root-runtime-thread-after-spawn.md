@@ -11,7 +11,7 @@ Reproduced with `kiln sandbox-exec -- true` under `strace` on a loaded 4-CPU
 machine (3 refusals in 9,900 runs; the captured trace is now
 `internal/trace/testdata/root-thread-after-spawn.strace`).
 
-- The root group may now make a successful `clone`/`clone3` after the spawn
+- The root group may now make a successful `clone` (not `clone3`) after the spawn
   whose flags include `CLONE_VM`, `CLONE_SIGHAND` and `CLONE_THREAD` and are
   all ones the Go runtime uses (those three, `CLONE_FS`, `CLONE_FILES`,
   `CLONE_SYSVSEM`, `CLONE_SETTLS`; KILN04 D51). Every other call after the spawn is still

@@ -523,7 +523,7 @@ tr, err := trace.Parse(file, "/work/repo", trace.Limits{})
   init child's setup are discarded (failed execs of other paths are kept);
   `unshare`, `mount`, `pivot_root` and the like are tolerated there only. The
   step's cwd must equal `cwd`. After the spawn the root may only wait, or
-  create a runtime thread (a successful clone with `CLONE_VM`,
+  create a runtime thread (a successful `clone`, not `clone3`, with `CLONE_VM`,
   `CLONE_SIGHAND`, `CLONE_THREAD` and nothing the Go runtime does not use,
   D51). `Trace.StepExit` and `Trace.InitPid` give the
   init child's status and pid. Violations are `helper-spawn`,

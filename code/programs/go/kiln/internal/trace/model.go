@@ -287,8 +287,8 @@ type Options struct {
 	// execs successfully, the first exec must be of HelperExe (else
 	// helper-exe) and a later one is helper-activity.  It may make exactly one
 	// non-thread spawn (a second is helper-spawn); after that only ignored-class
-	// calls and the Go runtime's own thread creation (D51, isRuntimeThread) are
-	// allowed (else helper-activity).  Before the spawn its calls are setup and
+	// calls and the Go runtime's own thread creation (a clone, never a clone3:
+	// D51, isRuntimeThread) are allowed (else helper-activity).  Before the spawn its calls are setup and
 	// are discarded.
 	//
 	// Init group: the setup window lasts until the init child's first successful
@@ -1176,24 +1176,18 @@ func (m *model) applyHelperRoot(p *proc, rec *record) *Error {
 // The exception is exactly as wide as that needs:
 //
 //	call                          verdict
-//	clone/clone3, runtime flags   allowed: a task in the same process, and every
+//	clone, runtime flags          allowed: a task in the same process, and every
 //	                              later call of it is judged by the root rule
+//	clone3                        refused: the runtime never uses it
 //	fork, vfork, any other name   refused: a second process, or not a creation
 //	flags: see runtimeThreadFlags
 //	failed, or result unknown     refused: nothing healthy fails to make a thread
 func isRuntimeThread(c *rawCall) bool {
-	if !c.ret.ok() {
+	if c.name != "clone" || !c.ret.ok() {
 		return false
 	}
-	switch c.name {
-	case "clone":
-		flags, _, reason := analyzeClone(c.args)
-		return runtimeThreadFlags(flags, reason)
-	case "clone3":
-		flags, _, reason := analyzeClone3(c.args)
-		return runtimeThreadFlags(flags, reason)
-	}
-	return false
+	flags, _, reason := analyzeClone(c.args)
+	return runtimeThreadFlags(flags, reason)
 }
 
 // runtimeThreadTokens is the closed set of flags the Go runtime makes a thread
