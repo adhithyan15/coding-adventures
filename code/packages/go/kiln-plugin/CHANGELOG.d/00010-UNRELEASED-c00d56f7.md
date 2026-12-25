@@ -1,5 +1,3 @@
-# Changelog
-
 ## Unreleased
 
 - For a judge that reads raw coverage: `Action.LastEnv`, `Action.RangeDir` and

@@ -196,3 +196,14 @@ rule runs it yet: the test library's preload is not on the main branch.
 `Reader`, `Lister` and `TestRunResult` are hand-written mirrors of the planned
 VER38 Warrant host contracts `host-text-read`, `host-entry-list` and the result
 of `host-test-run`, to be replaced by generated interfaces.
+
+## Several test actions, and Warrant names
+
+A package may split its tests over several `ts-node-test` actions (unit,
+property, fuzz, bounds). Each is judged on its own coverage. A `*.test.ts` file
+on disk that no action runs is still `test-file-undeclared`.
+
+An action that declares a `.warrant` file is held to it (`warrant-names`):
+`unit` has one test `warrant example <name>` per `example` block, `property`
+one `warrant claim <name>` per `claim`, and no others. The check compares
+names only; it cannot tell whether a test's body says what its block says.

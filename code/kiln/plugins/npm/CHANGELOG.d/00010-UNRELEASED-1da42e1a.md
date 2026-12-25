@@ -1,5 +1,3 @@
-# Changelog
-
 ## [Unreleased]
 
 - Range judge follow-ups (#22706). Looking for a quote before a comment now
