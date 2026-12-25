@@ -2014,7 +2014,7 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 		// so ask where the manifests are. Not behind -validate-build-files:
 		// a plan made without them would silently test fewer rulebooks.
 		if err := adjpkg.CheckLocations(repoRoot, adjManifestLister(hostGit, repoRoot)); err != nil {
-			fmt.Fprintln(os.Stderr, logtext.Inert(err.Error()))
+			_, _ = io.WriteString(os.Stderr, logtext.Inert(err.Error())+"\n")
 			return 2
 		}
 		if len(packages) == 0 {

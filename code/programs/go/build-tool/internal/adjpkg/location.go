@@ -19,11 +19,11 @@ package adjpkg
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
@@ -113,7 +113,7 @@ func walk(repoRoot, from string, manifests map[string]bool, problems map[string]
 	}
 	return filepath.WalkDir(start, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
-			return fmt.Errorf("looking for %s: %w", ManifestName, err)
+			return errors.New("looking for " + ManifestName + ": " + err.Error())
 		}
 		relative, err := filepath.Rel(repoRoot, path)
 		if err != nil {
@@ -139,6 +139,10 @@ func walk(repoRoot, from string, manifests map[string]bool, problems map[string]
 	})
 }
 
+func skipped(segment string) string {
+	return "discovery skips " + strconv.Quote(segment) + " directories"
+}
+
 // unbuildable says why the manifest at the repository path name is not that of
 // a package the tool builds, or returns "" when it is.
 func unbuildable(repoRoot, name string) string {
@@ -151,17 +155,17 @@ func unbuildable(repoRoot, name string) string {
 	if len(directories) < 4 || strings.Join(directories[:3], "/") != adjRoot {
 		for _, segment := range directories {
 			if discovery.IsSkippedDirectory(segment) {
-				return fmt.Sprintf("discovery skips %q directories", segment)
+				return skipped(segment)
 			}
 		}
 		return "ADJ packages are built only below " + adjRoot
 	}
 	for _, segment := range directories[3:] {
 		if discovery.IsSkippedDirectory(segment) {
-			return fmt.Sprintf("discovery skips %q directories", segment)
+			return skipped(segment)
 		}
 		if segment == "packages" || segment == "programs" {
-			return fmt.Sprintf("%q is read as a bucket boundary", segment)
+			return strconv.Quote(segment) + " is read as a bucket boundary"
 		}
 	}
 	// From code/ down to the parent: a BUILD there makes that directory the

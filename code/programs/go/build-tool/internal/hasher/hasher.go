@@ -36,12 +36,14 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -177,10 +179,10 @@ func appendAdjListedFiles(files []string, packagePath string) ([]string, error) 
 			continue
 		}
 		if err := ensureUnlinkedComponents(root, path); err != nil {
-			return nil, fmt.Errorf("listed file %q: %w", name, err)
+			return nil, errors.New("listed file " + strconv.Quote(name) + ": " + err.Error())
 		}
 		if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
-			return nil, fmt.Errorf("listed file %q is not a regular file", name)
+			return nil, errors.New("listed file " + strconv.Quote(name) + " is not a regular file")
 		}
 		collected[path] = true
 		files = append(files, path)

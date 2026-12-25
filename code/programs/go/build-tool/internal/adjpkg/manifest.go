@@ -10,10 +10,11 @@ package adjpkg
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -40,20 +41,20 @@ func ReadManifest(dir string) (manifest Manifest, present bool, err error) {
 		return Manifest{}, false, nil
 	}
 	if err != nil {
-		return Manifest{}, false, fmt.Errorf("%s cannot be inspected", ManifestName)
+		return Manifest{}, false, errors.New(ManifestName + " cannot be inspected")
 	}
 	// A link or a device is refused before it is opened.
 	if !info.Mode().IsRegular() {
-		return Manifest{}, true, fmt.Errorf("%s is not a regular file", ManifestName)
+		return Manifest{}, true, errors.New(ManifestName + " is not a regular file")
 	}
 	file, err := os.Open(path)
 	if err != nil {
-		return Manifest{}, true, fmt.Errorf("%s cannot be read", ManifestName)
+		return Manifest{}, true, errors.New(ManifestName + " cannot be read")
 	}
 	defer file.Close()
 	data, err := io.ReadAll(io.LimitReader(file, maxManifestBytes+1))
 	if err != nil || len(data) > maxManifestBytes {
-		return Manifest{}, true, fmt.Errorf("%s cannot be read within %d bytes", ManifestName, maxManifestBytes)
+		return Manifest{}, true, errors.New(ManifestName + " cannot be read within " + strconv.Itoa(maxManifestBytes) + " bytes")
 	}
 	manifest, err = parseManifest(data)
 	return manifest, true, err
@@ -63,22 +64,22 @@ func parseManifest(data []byte) (Manifest, error) {
 	var manifest Manifest
 	fields, err := object(data)
 	if err != nil {
-		return manifest, fmt.Errorf("%s: %w", ManifestName, err)
+		return manifest, errors.New(ManifestName + ": " + err.Error())
 	}
 	if raw, ok := fields["files"]; ok {
 		if err := json.Unmarshal(raw, &manifest.Files); err != nil {
-			return manifest, fmt.Errorf("%s: files is not a list of strings", ManifestName)
+			return manifest, errors.New(ManifestName + ": files is not a list of strings")
 		}
 		for _, name := range manifest.Files {
 			if !safeRelativePath(name) {
-				return manifest, fmt.Errorf("%s: files entry %q is not a relative path inside the package", ManifestName, name)
+				return manifest, errors.New(ManifestName + ": files entry " + strconv.Quote(name) + " is not a relative path inside the package")
 			}
 		}
 	}
 	if raw, ok := fields["dependencies"]; ok {
 		dependencies, err := object(raw)
 		if err != nil {
-			return manifest, fmt.Errorf("%s: dependencies: %w", ManifestName, err)
+			return manifest, errors.New(ManifestName + ": dependencies: " + err.Error())
 		}
 		for name := range dependencies {
 			manifest.Dependencies = append(manifest.Dependencies, name)
@@ -93,29 +94,29 @@ func parseManifest(data []byte) (Manifest, error) {
 func object(data []byte) (map[string]json.RawMessage, error) {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
-		return nil, fmt.Errorf("not a JSON object")
+		return nil, errors.New("not a JSON object")
 	}
 	fields := make(map[string]json.RawMessage)
 	for decoder.More() {
 		token, err := decoder.Token()
 		key, isString := token.(string)
 		if err != nil || !isString {
-			return nil, fmt.Errorf("malformed JSON")
+			return nil, errors.New("malformed JSON")
 		}
 		if _, repeated := fields[key]; repeated {
-			return nil, fmt.Errorf("duplicate key %q", key)
+			return nil, errors.New("duplicate key " + strconv.Quote(key))
 		}
 		var value json.RawMessage
 		if err := decoder.Decode(&value); err != nil {
-			return nil, fmt.Errorf("malformed JSON")
+			return nil, errors.New("malformed JSON")
 		}
 		fields[key] = value
 	}
 	if token, err := decoder.Token(); err != nil || token != json.Delim('}') {
-		return nil, fmt.Errorf("malformed JSON")
+		return nil, errors.New("malformed JSON")
 	}
 	if _, err := decoder.Token(); err != io.EOF {
-		return nil, fmt.Errorf("data after the JSON object")
+		return nil, errors.New("data after the JSON object")
 	}
 	return fields, nil
 }

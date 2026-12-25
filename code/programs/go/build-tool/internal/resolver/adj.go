@@ -22,7 +22,6 @@ package resolver
 //     rulebook untested.
 
 import (
-	"fmt"
 	"regexp"
 	"sort"
 	"strings"
@@ -52,7 +51,7 @@ type AdjDependencyError struct {
 }
 
 func (e *AdjDependencyError) Error() string {
-	return fmt.Sprintf("%s: package=%s entry=%s: %s", e.Code, e.Package, e.Entry, e.Reason)
+	return e.Code + ": package=" + e.Package + " entry=" + e.Entry + ": " + e.Reason
 }
 
 // checkAdjDeps validates one ADJ package. universe is every discovered
