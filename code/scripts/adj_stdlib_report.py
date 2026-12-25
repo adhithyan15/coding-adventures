@@ -28,7 +28,7 @@ CLAUSE_PATTERNS = {
 }
 SOURCE_RE = re.compile(r'(?m)^\s*source\s+"')
 LOCATOR_RE = re.compile(r'(?m)^\s*locator\s+"')
-TRUST_RE = re.compile(r"(?m)^\s*trust\s+[a-zA-Z_]")
+TRUST_RE = re.compile(r"(?m)^\s*(?:trust\s+[a-zA-Z_]|@trust\s*\()")
 IMPORT_RE = re.compile(r'(?m)^\s*import\s+"([^"]+)"')
 PINNED_QUOTE_RE = re.compile(
     r'(?m)^\s*quote\s+"(?P<quote>(?:\\.|[^"\\])*)"\s+'

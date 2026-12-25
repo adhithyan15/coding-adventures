@@ -1,10 +1,10 @@
 //! Slice a shipped `.adj` file down to its table's ENVELOPE.
 //!
 //! The `the_framing_envelope_never_reaches_an_answer*` tests pin the wording of
-//! a table's envelope: the `source` / `locator` / `trust` triple that the table
+//! a table's envelope: the `source` / `locator` / `@trust` triple that the table
 //! itself carries, as opposed to the one each `row` may carry for itself.
 //! They used to do it with `adj.contains("    source ...\n    locator ...\n
-//!     trust ...")` over the WHOLE file, which is only a substring search, so
+//!     @trust(...)")` over the WHOLE file, which is only a substring search, so
 //! it passed whenever those bytes appeared ANYWHERE: inside a row block that
 //! happened to be indented four spaces, inside a second `table`, or inside a
 //! `%` comment. The pin said "the table's envelope reads X" and proved only
@@ -21,11 +21,11 @@
 //!     }                                 depth 2 -> 1
 //!     source "the framing sentence"     depth 1  <- the ENVELOPE
 //!     locator "https://..."             depth 1  <- the ENVELOPE
-//!     trust authoritative               depth 1  <- the ENVELOPE
+//!     @trust(authoritative)             depth 1  <- the ENVELOPE
 //! }                                     depth 1 -> 0
 //! ```
 //!
-//! The envelope is therefore the `source` / `locator` / `trust` lines that sit
+//! The envelope is therefore the `source` / `locator` / `@trust` lines that sit
 //! at brace depth 1 inside the single `table` block. Indentation is not what
 //! decides it (a mis-indented row field is still at depth 2); the exact
 //! indentation is left in the returned text so a test can still pin the house
@@ -79,7 +79,7 @@ struct Line {
 /// line's original indentation kept and trailing whitespace trimmed.
 ///
 /// ```text
-/// "    source \"A.\"\n    locator \"https://x\"\n    trust authoritative"
+/// "    source \"A.\"\n    locator \"https://x\"\n    @trust(authoritative)"
 /// ```
 ///
 /// Panics (with a message naming the problem) if `adj` has zero or more than
@@ -149,17 +149,18 @@ pub fn table_envelope(adj: &str) -> String {
             continue;
         }
         let first = l.text.split_whitespace().next().unwrap_or("");
-        let which = ["source", "locator", "trust"]
-            .iter()
-            .position(|w| *w == first);
-        keeping = l.depth_at_start == d.body_depth && which.is_some();
+        // `@trust(x)` is the author annotation; `trust x` is the sugar for it
+        // that a few files still use.
+        let envelope_word = matches!(first, "source" | "locator" | "trust")
+            || first.split('(').next() == Some("@trust");
+        keeping = l.depth_at_start == d.body_depth && envelope_word;
         if keeping {
             out.push(l.text.trim_end().to_string());
         }
     }
     assert!(
         !out.is_empty(),
-        "the `table` block has no envelope (`source`/`locator`/`trust` at table level)"
+        "the `table` block has no envelope (`source`/`locator`/`@trust` at table level)"
     );
     // Count by TOKEN, not by line-leading word, so `source "A" source "B"` on
     // one line is caught too. Only words at the table body's own depth count;
@@ -325,6 +326,19 @@ table t {
     #[test]
     fn percent_inside_a_string_is_not_a_comment() {
         assert!(table_envelope(GOOD).contains("Frame % one."));
+    }
+
+    #[test]
+    fn the_annotation_spelling_is_part_of_the_envelope() {
+        let adj = "table t {\n    columns a\n    row (x) {\n    @trust(inferred)\n    }\n    source \"E\"\n    @trust(secondary)\n}\n";
+        assert_eq!(table_envelope(adj), "    source \"E\"\n    @trust(secondary)");
+    }
+
+    #[test]
+    #[should_panic(expected = "2 `trust` lines")]
+    fn a_repeated_annotation_in_the_envelope_panics() {
+        let adj = "table t {\n    columns a\n    source \"E\"\n    @trust(secondary)\n    trust inferred\n}\n";
+        table_envelope(adj);
     }
 
     #[test]

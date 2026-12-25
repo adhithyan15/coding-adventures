@@ -57,8 +57,8 @@ def build(check: bool = False) -> int:
         rec = recs.get(cid)
         status = rec["spider_status"] if rec else "missing"
         verdict, _ = oid.gate(status)
-        # The association is grounded; the LR magnitude is structural → consensus when ACCEPT.
-        trust = "consensus" if verdict == "ACCEPT" else "inferred"
+        # The association is grounded; the LR magnitude is structural → secondary when ACCEPT.
+        trust = "secondary" if verdict == "ACCEPT" else "inferred"
         g = (rec or {}).get("grounded") or {}
         clauses[cid] = {
             "evidence": evidence, "organism": org, "lr": lr,

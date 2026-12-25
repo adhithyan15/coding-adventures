@@ -49,7 +49,7 @@ INTERACTS_FIX = """
                      and csf_protein(high) and csf_lactate(high)
                      for bacterial_meningitis
         source "[explaining-away] CSF pleocytosis/glucose/protein/lactate are joint effects of one inflammatory process; this joint term corrects the independence over-count (ADJ56)"
-        trust empirical
+        @trust(empirical)
 """
 
 

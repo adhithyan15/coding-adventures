@@ -48,7 +48,7 @@ def test_grounded_record_lifts_an_edge_to_authoritative() -> None:
         "deficiency_causes", "thiamine", "beriberi",
         "authored fallback", rec,
     )
-    assert "trust authoritative" in block
+    assert "@trust(authoritative)" in block
     assert "Thiamine deficiency causes beriberi." in block
     assert entry["verdict"] == "ACCEPT" and entry["trust"] == "authoritative"
 

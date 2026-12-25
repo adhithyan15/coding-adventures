@@ -87,10 +87,10 @@ def _run(program: Path) -> dict:
 
 def test_library_is_pure_adj_and_fully_grounded() -> None:
     text = ADJ.read_text()
-    assert "trust consensus" not in text, "PHARM ships no authored-debt; ground or omit"
+    assert "@trust(secondary)" not in text, "PHARM ships no authored-debt; ground or omit"
     assert "[FLAG:" not in text
     relate_count = text.count("    relate ")
-    assert text.count("trust authoritative") == relate_count == len(EXPECTED)
+    assert text.count("@trust(authoritative)") == relate_count == len(EXPECTED)
     assert text.count('\n        locator "') == relate_count
     assert text.count('\n        source "') == relate_count
     # No sibling generator / JSON / manifest for this domain (ADJ-only).

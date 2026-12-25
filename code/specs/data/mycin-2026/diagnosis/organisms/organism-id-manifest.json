@@ -60,7 +60,7 @@
     "morph_gpd_pneumococcus": {
       "status": "grounded",
       "verdict": "ACCEPT",
-      "trust": "consensus",
+      "trust": "secondary",
       "value": 50,
       "byte_quote": "Cells of S pneumoniae are elongated (\"lancet-shaped\") cocci that are surrounded by a polysaccharide capsule and predominantly organized in pairs (diplococci).",
       "url": "https://academic.oup.com/ofid/article/3/4/ofw206/2593338"
@@ -68,7 +68,7 @@
     "morph_gnd_meningococcus": {
       "status": "grounded",
       "verdict": "ACCEPT",
-      "trust": "consensus",
+      "trust": "secondary",
       "value": 50,
       "byte_quote": "Intracellular gram-negative diplococci and leukocytes in the CSF from a patient with meningococcal meningitis. The arrow denotes diplococci in proximity and within leukocytes.",
       "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4349422/"
@@ -108,7 +108,7 @@
     "host_neonate_gbs": {
       "status": "grounded",
       "verdict": "ACCEPT",
-      "trust": "consensus",
+      "trust": "secondary",
       "value": 12,
       "byte_quote": "Streptococcus agalactiae or group B Streptococcus (GBS) is the leading cause of neonatal sepsis and meningitis.",
       "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC6508726/"
@@ -116,7 +116,7 @@
     "host_neonate_gnb": {
       "status": "grounded",
       "verdict": "ACCEPT",
-      "trust": "consensus",
+      "trust": "secondary",
       "value": 8,
       "byte_quote": "The **predominant pathogens** are the following: [Group B streptococcus](/professional/infectious-diseases/gram-positive-cocci/streptococcal-infections) (GBS) [_Escherichia coli_](/professional/infectious-diseases/gram-negative-bacilli/escherichia-coli-infections) (particularly those strains contain",
       "url": "https://www.merckmanuals.com/professional/pediatrics/infections-in-neonates/neonatal-bacterial-meningitis"
@@ -124,7 +124,7 @@
     "host_neonate_listeria": {
       "status": "grounded",
       "verdict": "ACCEPT",
-      "trust": "consensus",
+      "trust": "secondary",
       "value": 4,
       "byte_quote": "Those most at risk for severe disease are pregnant women, infants <2 months of age, the elderly, and those with immunodeficiencies, particularly with impairment of T-cell function such as in HIV/AIDS. ... L. monocytogenes is a relatively rare yet clinically significant cause of meningitis, affecting 0.5 to 3 per 100,000 live births.",
       "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC5121369/"
@@ -140,7 +140,7 @@
     "host_olderadult_gnb": {
       "status": "grounded",
       "verdict": "ACCEPT",
-      "trust": "consensus",
+      "trust": "secondary",
       "value": 2,
       "byte_quote": "Meningococcal meningitis was less frequent in elderly patients (P < 0.0001), whereas listerial (P = 0.0196), gram-negative bacillary (P = 0.0065), and meningitis of unknown origin (P = 0.0076) were more frequent.",
       "url": "https://pubmed.ncbi.nlm.nih.gov/23446215/"
@@ -148,7 +148,7 @@
     "host_infantchild_nmen": {
       "status": "grounded",
       "verdict": "ACCEPT",
-      "trust": "consensus",
+      "trust": "secondary",
       "value": 2,
       "byte_quote": "This condition primarily affects children and young adults, ranking as the leading cause of bacterial meningitis in these groups and the second-leading cause in adults.",
       "url": "https://www.ncbi.nlm.nih.gov/books/NBK549849/"
@@ -164,7 +164,7 @@
     "host_immuno_listeria": {
       "status": "grounded",
       "verdict": "ACCEPT",
-      "trust": "consensus",
+      "trust": "secondary",
       "value": 6,
       "byte_quote": "The use of immunosuppressive medication has been reported to be an important predisposing factor for infections with Listeria monocytogenes ... whilst listerial meningitis was encountered more frequently (35 of 87 [40 %] vs. 43 of 1348 [3 %], P < 0.0001)",
       "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC5405091/"
@@ -180,7 +180,7 @@
     "host_listeriaexp_listeria": {
       "status": "grounded",
       "verdict": "ACCEPT",
-      "trust": "consensus",
+      "trust": "secondary",
       "value": 9,
       "byte_quote": "High risk foods include deli meat and ready-to-eat meat products (such as cooked, cured and/or fermented meats and sausages), soft cheeses and cold smoked fishery products.",
       "url": "https://www.who.int/news-room/fact-sheets/detail/listeriosis"
@@ -188,7 +188,7 @@
     "host_neurosurg_saureus": {
       "status": "grounded",
       "verdict": "ACCEPT",
-      "trust": "consensus",
+      "trust": "secondary",
       "value": 8,
       "byte_quote": "They reported that the most common organisms by rank were coagulase-negative staphylococci, Acinetobacter species, and Staphylococcus aureus. Most (78/91, 86%) of the infections were related to the placement of an external ventricular drain (EVD).",
       "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC3372798/"
@@ -196,7 +196,7 @@
     "host_neurosurg_gnb": {
       "status": "grounded",
       "verdict": "ACCEPT",
-      "trust": "consensus",
+      "trust": "secondary",
       "value": 6,
       "byte_quote": "a different spectrum of microorganisms (ie, resistant gram-negative bacilli and staphylococci) is the more likely the etiologic agents",
       "url": "https://academic.oup.com/cid/article/64/6/e34/2996079"
@@ -204,7 +204,7 @@
     "host_crowding_nmen": {
       "status": "grounded",
       "verdict": "ACCEPT",
-      "trust": "consensus",
+      "trust": "secondary",
       "value": 4,
       "byte_quote": "cases of meningococcal disease occurred 9\u201323 times more frequently in students residing in dormitories than in those residing in other types of accommodations ... rates of disease were elevated among students living in dormitories compared with students living off-campus (3.2/100,000 vs. 0.96/100,000, p=0.05)",
       "url": "https://www.cdc.gov/mmwr/preview/mmwrhtml/rr4907a2.htm"
@@ -212,11 +212,11 @@
     "host_petechial_nmen": {
       "status": "grounded",
       "verdict": "ACCEPT",
-      "trust": "consensus",
+      "trust": "secondary",
       "value": 7,
       "byte_quote": "Meningococcal rash is similar, an erythematous macular and petechial rash on the legs that quickly disseminates, becoming purpuric and even necrotic if meningococcemia remains untreated",
       "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC3719428/"
     }
   },
-  "hash": "47e70b44fdb64b8c"
+  "hash": "0c93e2a4ed72ac19"
 }

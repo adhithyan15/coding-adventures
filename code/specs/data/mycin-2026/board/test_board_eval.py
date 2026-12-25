@@ -178,7 +178,7 @@ def test_grounded_coverage_is_the_live_grounding_number() -> None:
     # HISTO (3 scored histology) edges — all spider-grounded to NCBI StatPearls byte-stable
     # spans — add 45 more authoritative recall answers. 97 of the 98 recall answers across
     # all TWELVE domains now cite an authoritative edge: grounded-coverage 99%. ONE holdout
-    # stays consensus + FLAG (direction_only) — the adversarial verify could not pin it
+    # stays secondary + FLAG (direction_only) — the adversarial verify could not pin it
     # verbatim, so the framework declines to claim grounding it cannot defend, by design:
     # cortisol_def (endocrine, deficiency_syndrome__cortisol — the only verbatim spans frame
     # cortisol deficiency as a consequence/feature of Addison disease, not the named-syndrome identity).
@@ -193,7 +193,7 @@ def test_grounded_coverage_is_the_live_grounding_number() -> None:
     assert by_id["cortisol_gland"].trust == "authoritative"        # endocrine, grounded (REL-12b)
     assert by_id["hemophilia_a_factor"].trust == "authoritative"   # coagulation, grounded (REL-13b)
     assert by_id["factor7_def_factor"].trust == "authoritative"    # coagulation, re-grounded (REL-14)
-    assert by_id["cortisol_def"].trust == "consensus"              # endocrine direction_only holdout
+    assert by_id["cortisol_def"].trust == "secondary"              # endocrine direction_only holdout
 
 
 def test_gate_exit_code_zero_when_no_fabrication() -> None:

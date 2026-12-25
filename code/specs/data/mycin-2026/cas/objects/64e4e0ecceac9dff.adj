@@ -18,8 +18,8 @@
 % This file is the unit the CAS content-addresses (M5): its sha256 names the
 % object, and its manifest records the grounding + gate verdict of every clause
 % reachable through the import graph.
-import "08b1777d124b9dce.adj"
-import "e7ccec85df7a92d9.adj"
+import "55fff1f69e4faf1f.adj"
+import "3de154e5f98f72cf.adj"
 % The differential: rank these competing hypotheses by posterior. A multi-`?`
 % program is read as the set of competing hypotheses (adj-lang differential).
 ? bacterial_meningitis

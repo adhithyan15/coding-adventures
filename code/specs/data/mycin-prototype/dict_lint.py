@@ -30,6 +30,7 @@ KEYWORDS = {
     "prior", "for", "contributes", "from", "to", "interacts", "when", "and",
     "uncertain", "observe", "source", "locator", "trust",
     "consensus", "authoritative", "empirical", "inferred", "unattributed",
+    "secondary",
 }
 
 
@@ -46,6 +47,8 @@ def _strip(text):
     (citations, prose) never trip the term scanner."""
     text = re.sub(r'"(?:[^"\\]|\\.)*"', " ", text)        # string literals
     text = re.sub(r"(?m)%.*$", " ", text)                 # line comments
+    # Author annotations are not terms: `@trust(inferred)` is not a finding.
+    text = re.sub(r"@[a-z_][a-z0-9_:]*(?:\s*\([^()]*\))?", " ", text)
     return text
 
 

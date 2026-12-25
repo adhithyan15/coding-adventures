@@ -38,7 +38,7 @@ def test_generated_rulebook_is_grounded_and_parseable():
     # Every contraindication fact carries a grounded byte-quote at authoritative trust.
     assert "class_contraindicated_in(fluoroquinolone, pregnancy)" in text
     assert "drug_contraindicated_in(tmp_smx, pregnancy)" in text
-    assert "trust authoritative" in text and "dailymed" in text
+    assert "@trust(authoritative)" in text and "dailymed" in text
     # The two GENERIC, context-scoped derivation rules are present (not drug-specific Python).
     assert text.count("rule {") == 2 and "active_context($C)" in text
 

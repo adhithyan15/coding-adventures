@@ -64,7 +64,11 @@ VAR_RE = re.compile(r"^\$[A-Za-z_][A-Za-z0-9_]*$")
 # reads the SAME surface the REL-2 grammar will lower, so the prototype and the
 # native engine never diverge on what an edge looks like.
 RELATE_RE = re.compile(r"^\s*relate\s+([a-z_][a-z0-9_]*)\s*\(([^)]*)\)\s*$")
-ANNOT_RE = re.compile(r'^\s*(source|locator|trust)\s+(.*)$')
+ANNOT_RE = re.compile(r'^\s*(source|locator)\s+(.*)$')
+# The author's `@trust(x)` annotation on its own line, optionally with a comment.
+TRUST_RE = re.compile(r'^\s*@trust\(\s*([a-z_][a-z0-9_]*)\s*\)\s*(?:%.*)?$')
+# Any other spelling of trust is refused, so an edge never loses its label silently.
+STRAY_TRUST_RE = re.compile(r'^\s*@?trust\b')
 
 
 def is_var(tok: str) -> bool:
@@ -174,13 +178,17 @@ def parse_edges(path: Path) -> RelationStore:
             args = tuple(a.strip() for a in m.group(2).split(",") if a.strip())
             pending = Edge(relation=rel, args=args)
             continue
+        t = TRUST_RE.match(line)
+        if t and pending is not None:
+            trust = t.group(1)
+            continue
+        if STRAY_TRUST_RE.match(line):
+            raise ValueError(f"{path.name}: unreadable trust annotation: {line.strip()!r}")
         a = ANNOT_RE.match(line)
         if a and pending is not None:
             kind, rest = a.group(1), a.group(2).strip()
             if kind == "source":
                 src = rest.strip().strip('"')
-            elif kind == "trust":
-                trust = rest.split()[0] if rest else None
             continue
         # Any other line (dictionary/rulebook/use/braces) ends the current edge block.
         flush()

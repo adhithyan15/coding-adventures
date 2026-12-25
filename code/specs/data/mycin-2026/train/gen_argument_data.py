@@ -258,7 +258,7 @@ def build_argument_adj(spec: dict, source_bytes: bytes) -> tuple[str, str]:
         lines.append(
             f'    premise {p["name"]} : {p["kind"]} {p["term"]} '
             f'quote "{p["quote"]}" at {off} snapshot "{hexhash}" '
-            f'source "{doc}" trust {trust}'
+            f'source "{doc}" @trust({trust})'
         )
     for inf in spec["inferences"]:
         off = _offset(source_bytes, inf["quote"])
@@ -273,7 +273,7 @@ def build_argument_adj(spec: dict, source_bytes: bytes) -> tuple[str, str]:
         lines.append(
             f'    infer {inf["name"]} : {inf["connective"]} conclude {inf["conclusion"]} '
             f'from {refs}{unless} quote "{inf["quote"]}" at {off} snapshot "{hexhash}" '
-            f'source "{doc}" trust {trust}{context}'
+            f'source "{doc}" @trust({trust}){context}'
         )
     lines.append("}")
     # A REBUT attack needs the two conclusions to share a `functional` head (so they conflict on

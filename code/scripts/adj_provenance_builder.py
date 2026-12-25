@@ -190,7 +190,7 @@ def build_query_bundle(
     query_ranges = []
     for name, value in facts:
         start = query_bytes.index(spec.observe_pattern(name, value))
-        trust = query_bytes.index(b"    trust authoritative", start)
+        trust = query_bytes.index(b"    @trust(authoritative)", start)
         end = query_bytes.index(b"\n", trust) + 1
         query_ranges.append((spec.input_claim_id(name, value), start, end))
 

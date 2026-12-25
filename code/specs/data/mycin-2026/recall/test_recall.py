@@ -12,6 +12,7 @@ Run:  python3 test_recall.py
 from __future__ import annotations
 
 import sys
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -89,6 +90,21 @@ def test_repeated_variable_must_bind_consistently() -> None:
     )
     hits = store.query("same", ["$A", "$A"])
     assert len(hits) == 1 and hits[0].bindings["$A"] == "x"
+
+
+def test_trust_annotation_is_read_and_other_spellings_are_refused() -> None:
+    head = 'relate r(a, b)\n    source "s"\n'
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "edges.adj"
+        path.write_text(head + "    @trust(secondary)   % [FLAG: pending]\n")
+        assert recall.parse_edges(path).edges[0].trust == "secondary"
+        for bad in ("trust consensus", "@trust", '@trust("authoritative")'):
+            path.write_text(head + f"    {bad}\n")
+            try:
+                recall.parse_edges(path)
+            except ValueError:
+                continue
+            raise AssertionError(f"{bad!r} was read silently")
 
 
 def _run() -> int:

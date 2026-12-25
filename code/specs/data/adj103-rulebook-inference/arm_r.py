@@ -27,22 +27,22 @@ HERE = __import__("os").path.dirname(__import__("os").path.abspath(__file__))
 RULES = {
     "grandparent": """rule { head: grandparent($X, $Z)
        when: parent_of($Y, $X), parent_of($Z, $Y)
-       source "grandparent = parent of a parent" locator "rulebook.adj" trust consensus }""",
+       source "grandparent = parent of a parent" locator "rulebook.adj" @trust(secondary) }""",
     "great_grandparent": """rule { head: great_grandparent($X, $Z)
        when: parent_of($Y, $X), parent_of($W, $Y), parent_of($Z, $W)
-       source "great-grandparent = parent of a grandparent" locator "rulebook.adj" trust consensus }""",
+       source "great-grandparent = parent of a grandparent" locator "rulebook.adj" @trust(secondary) }""",
     "same": """rule { head: same($A, $A)
        when: person($A)
-       source "identity" locator "rulebook.adj" trust consensus }""",
+       source "identity" locator "rulebook.adj" @trust(secondary) }""",
     "sibling_buggy": """rule { head: sibling($X, $Y)
        when: parent_of($P, $X), parent_of($P, $Y)
-       source "siblings share a parent" locator "rulebook.adj" trust consensus }""",
+       source "siblings share a parent" locator "rulebook.adj" @trust(secondary) }""",
     "sibling": """rule { head: sibling($X, $Y)
        when: parent_of($P, $X), parent_of($P, $Y), not same($X, $Y)
-       source "siblings share a parent (and are different people)" locator "rulebook.adj" trust consensus }""",
+       source "siblings share a parent (and are different people)" locator "rulebook.adj" @trust(secondary) }""",
     "aunt_or_uncle": """rule { head: aunt_or_uncle($A, $Y)
        when: sibling($A, $P), parent_of($P, $Y)
-       source "an aunt/uncle is a sibling of a parent" locator "rulebook.adj" trust consensus }""",
+       source "an aunt/uncle is a sibling of a parent" locator "rulebook.adj" @trust(secondary) }""",
 }
 VERSIONS = {  # the ratchet: each version only ADDS or FIXES one rule
     "v0": ["grandparent"],
@@ -69,14 +69,14 @@ def program(doc, sha, rules, queries):
             rows.append(f'    row ({atom(pf[0])}, {atom(pf[1])}) {{ source "{esc(doc[s:e])}" '
                         f'locator "doc:{sha}#bytes={s}-{e}" }}')
     out = ["table parent_of {\n    columns parent, child\n" + "\n".join(rows)
-           + f'\n    source "extracted facts"\n    locator "doc:{sha}"\n    trust inferred\n}}'
+           + f'\n    source "extracted facts"\n    locator "doc:{sha}"\n    @trust(inferred)\n}}'
            if rows else
            'table parent_of {\n    columns parent, child\n    row (p_none, p_none)\n'
-           f'    source "empty"\n    locator "doc:{sha}"\n    trust inferred\n}}']
+           f'    source "empty"\n    locator "doc:{sha}"\n    @trust(inferred)\n}}']
     out.append("table person {\n    columns name\n" + "\n".join(
         f'    row ({atom(n)}) {{ source "{n}" locator "doc:{sha}" }}'
         for n in sorted(people) or ["none"]) +
-        f'\n    source "names"\n    locator "doc:{sha}"\n    trust inferred\n}}')
+        f'\n    source "names"\n    locator "doc:{sha}"\n    @trust(inferred)\n}}')
     out += [RULES[r] for r in rules]
     out += queries
     return "\n".join(out) + "\n"

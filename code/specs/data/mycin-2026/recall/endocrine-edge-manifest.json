@@ -37,7 +37,7 @@
       "object": "addison_disease",
       "status": "direction_only",
       "verdict": "FLAG",
-      "trust": "consensus",
+      "trust": "secondary",
       "source": "Cortisol deficiency (primary adrenal insufficiency) causes Addison disease.",
       "url": null
     },
@@ -122,5 +122,5 @@
       "url": "https://www.ncbi.nlm.nih.gov/medgen/8506"
     }
   },
-  "hash": "be4069dd18eddbea"
+  "hash": "abdf0d8ea34acb84"
 }

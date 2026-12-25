@@ -1,5 +1,5 @@
 {
-  "hash": "08b1777d124b9dce",
+  "hash": "55fff1f69e4faf1f",
   "kind": "rulebook",
   "source_name": "bacterial-arm.adj",
   "imports": [
@@ -29,7 +29,7 @@
     {
       "key": "bacterial_meningitis::csf_culture(positive)",
       "lr": 271.0,
-      "declared_trust": "consensus",
+      "declared_trust": "secondary",
       "accepted_trust": "inferred",
       "verdict": "FLAG",
       "grounding_id": "csf_culture_positive",

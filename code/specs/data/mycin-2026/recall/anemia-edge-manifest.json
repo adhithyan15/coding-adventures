@@ -47,7 +47,7 @@
       "object": "microcytic",
       "status": "direction_only",
       "verdict": "FLAG",
-      "trust": "consensus",
+      "trust": "secondary",
       "source": "Sideroblastic anemia is typically a microcytic anemia.",
       "url": null
     },
@@ -107,7 +107,7 @@
       "object": "normocytic",
       "status": "direction_only",
       "verdict": "FLAG",
-      "trust": "consensus",
+      "trust": "secondary",
       "source": "G6PD deficiency causes an episodic normocytic hemolytic anemia.",
       "url": null
     },
@@ -122,5 +122,5 @@
       "url": "https://www.ncbi.nlm.nih.gov/books/NBK470315/"
     }
   },
-  "hash": "cd7c8cb98dbb0110"
+  "hash": "8a799f11f95f7df0"
 }

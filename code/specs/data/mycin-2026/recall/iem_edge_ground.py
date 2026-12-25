@@ -202,14 +202,14 @@ def _edge_block(rel: str, subj: str, obj: str, authored: str, rec: dict | None) 
                  f'        source "{_esc(source)}"']
         if url:
             lines.append(f'        locator "{_esc(url)}"')
-        lines.append("        trust authoritative")
+        lines.append("        @trust(authoritative)")
     else:
         source = authored
-        trust = "consensus"
+        trust = "secondary"
         url = None
         lines = [f"    relate {rel}({subj}, {obj})",
                  f'        source "{_esc(authored)}"',
-                 f"        trust consensus   % [FLAG: {oid.safe_status(status)}]"]
+                 f"        @trust(secondary)   % [FLAG: {oid.safe_status(status)}]"]
     entry = {"relation": rel, "subject": subj, "object": obj,
              "status": oid.safe_status(status), "verdict": verdict,
              "trust": trust, "source": source, "url": url}

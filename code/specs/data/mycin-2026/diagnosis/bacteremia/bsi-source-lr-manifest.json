@@ -17,7 +17,7 @@
       "lr": 12,
       "status": "grounded",
       "verdict": "ACCEPT",
-      "trust": "consensus",
+      "trust": "secondary",
       "byte_quote": "Gram-positive organisms (coagulase-negative staphylococci, 34.1%; enterococci, 16%; and Staphylococcus aureus, 9.9%) are the most common, followed by gram-negatives...",
       "url": "https://www.ncbi.nlm.nih.gov/books/NBK430891/"
     },
@@ -87,7 +87,7 @@
       "lr": 6,
       "status": "grounded",
       "verdict": "ACCEPT",
-      "trust": "consensus",
+      "trust": "secondary",
       "byte_quote": "Factors associated with P. aeruginosa bacteremia in the multivariate analysis included presentation with neutropenia, presentation with septic shock, indwelling central venous catheter, and health-care-associated infection (all P <.05).",
       "url": "https://pubmed.ncbi.nlm.nih.gov/18691485/"
     },
@@ -97,10 +97,10 @@
       "lr": 8,
       "status": "grounded",
       "verdict": "ACCEPT",
-      "trust": "consensus",
+      "trust": "secondary",
       "byte_quote": "Endocarditis was more common in SAB among drug abusers (46%) than in nonaddicts (14%) (odds ratio [OR], 5.12; 95% confidence interval [CI], 2.65–9.91; P < 0.001). [...] Right-sided endocarditis was observed in 60% of IDUs whereas 93% of nonaddicts had left-sided involvement (P < 0.001).",
       "url": "https://www.ebi.ac.uk/europepmc/webservices/rest/PMC1584240/fullTextXML"
     }
   },
-  "hash": "56a32840e1840f41"
+  "hash": "e7cfab0821f9b3f9"
 }

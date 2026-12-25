@@ -44,7 +44,7 @@ def test_grounded_record_lifts_an_edge_to_authoritative() -> None:
     block, entry = endo.iem._edge_block(
         "secreted_by", "cortisol", "adrenal_cortex", "authored fallback", rec,
     )
-    assert "trust authoritative" in block
+    assert "@trust(authoritative)" in block
     assert "adrenal cortex" in block
     assert entry["verdict"] == "ACCEPT" and entry["trust"] == "authoritative"
 

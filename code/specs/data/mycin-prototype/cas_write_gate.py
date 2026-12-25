@@ -45,7 +45,8 @@ def parse_declared_tiers():
     for m in re.finditer(r"(?m)^(prior|contributes)\b(.*?)(?=^(?:prior|contributes|\?|%)|\Z)",
                           text, re.S):
         kind, body = m.group(1), m.group(2)
-        tier_m = re.search(r"trust\s+(\w+)", body)
+        # `@trust(x)`, or the `trust x` sugar the held clauses still use.
+        tier_m = re.search(r"(?:@trust\(\s*|(?<![@\w])trust\s+)(\w+)", body)
         tier = tier_m.group(1) if tier_m else "unattributed"
         hyp_m = re.search(r"\b(?:for|to)\s+([a-z_]+)\b", body)
         ev_m = re.search(r"from\s+([a-z_]+\([a-z_]+\))", body)

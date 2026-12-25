@@ -147,12 +147,12 @@ def _gate(rec: dict | None) -> tuple[str, str]:
     OR `direction_only` verdict WITH a byte-quote grounds it authoritatively; any other state
     is authored-debt at consensus trust."""
     if not rec:
-        return "FLAG:pending", "consensus"
+        return "FLAG:pending", "secondary"
     g = rec.get("grounded") or {}
     verdict = g.get("verdict")
     if verdict in ("grounded", "direction_only") and g.get("byte_quote"):
         return "ACCEPT", "authoritative"
-    return f"FLAG:{re.sub(r'[^a-z_]', '', (verdict or 'pending').lower())[:24] or 'pending'}", "consensus"
+    return f"FLAG:{re.sub(r'[^a-z_]', '', (verdict or 'pending').lower())[:24] or 'pending'}", "secondary"
 
 
 def _cap_block(drug: str, risk: str, gid: str, authored: str,
@@ -167,12 +167,12 @@ def _cap_block(drug: str, risk: str, gid: str, authored: str,
                  f'        source "{_esc(source)}"']
         if url:
             lines.append(f'        locator "{_esc(url)}"')
-        lines.append("        trust authoritative")
+        lines.append("        @trust(authoritative)")
     else:
         source, url = authored, None
         lines = [f"    relate dose_capped_under({drug}, {risk})",
                  f'        source "{_esc(authored)}"',
-                 f"        trust consensus   % [{verdict}]"]
+                 f"        @trust(secondary)   % [{verdict}]"]
     entry = {"relation": "dose_capped_under", "subject": drug, "risk": risk,
              "grounding_id": gid, "verdict": verdict, "trust": trust,
              "source": source, "url": url}

@@ -117,13 +117,13 @@ def build(check: bool = False) -> int:
         if c and c["verdict"] == "ACCEPT":
             lines += [f"    prior {c['value']} for {org}",
                       f'        source "{_esc(c.get("url") or "grounded")}"',
-                      "        trust authoritative"]
+                      "        @trust(authoritative)"]
             record(f"prior_{org}", "ACCEPT")
         else:
             tag = "   % [FLAG: " + oid.safe_status(c["status"]) + "]" if c else "   % [authored — pending grounding]"
             lines += [f"    prior {fallback} for {org}",
                       f'        source "{_esc(authored)}"',
-                      f"        trust consensus{tag}"]
+                      f"        @trust(secondary){tag}"]
             record(f"prior_{org}", "FLAG" if c else "PENDING")
 
     prev_group = None
@@ -135,13 +135,13 @@ def build(check: bool = False) -> int:
         if c and c["verdict"] == "ACCEPT":
             lines += [f"    contributes {lr} from {evidence} to {org}",
                       f'        source "{_esc(c.get("url") or "grounded")}"',
-                      "        trust consensus"]
+                      "        @trust(secondary)"]
             record(f"lr_{gid}", "ACCEPT")
         else:
             tag = "   % [FLAG: " + oid.safe_status(c["status"]) + "]" if c else "   % [authored — pending grounding]"
             lines += [f"    contributes {lr} from {evidence} to {org}",
                       f'        source "{_esc(authored)}"',
-                      f"        trust empirical{tag}"]
+                      f"        @trust(empirical){tag}"]
             if gid:
                 record(f"lr_{gid}", "FLAG" if c else "PENDING")
 

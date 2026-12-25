@@ -83,7 +83,7 @@ def test_grounded_record_lifts_an_edge_to_authoritative() -> None:
     block, entry = coag.iem._edge_block(
         "factor_deficiency", "hemophilia_a", "factor_viii", "authored fallback", rec,
     )
-    assert "trust authoritative" in block
+    assert "@trust(authoritative)" in block
     assert "factor VIII" in block
     assert entry["verdict"] == "ACCEPT" and entry["trust"] == "authoritative"
 

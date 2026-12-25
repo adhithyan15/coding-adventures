@@ -36,19 +36,19 @@ TIER_ORDER = [("registry", "diary"), ("registry", "plain"), ("registry", "rumor"
 
 COMMON = """rule { head: beaten($X)
        when: beats($Y, $X)
-       source "a claim is beaten when another claim outranks it" locator "policy.adj" trust consensus }
+       source "a claim is beaten when another claim outranks it" locator "policy.adj" @trust(secondary) }
 rule { head: maximal($X, $V)
        when: claim($X, $V, $S, $C), not beaten($X)
-       source "the unbeaten claims" locator "policy.adj" trust consensus }
+       source "the unbeaten claims" locator "policy.adj" @trust(secondary) }
 rule { head: same($A, $A)
        when: value($A)
-       source "identity" locator "policy.adj" trust consensus }
+       source "identity" locator "policy.adj" @trust(secondary) }
 rule { head: rival($V)
        when: maximal($X, $V), maximal($Y, $W), not same($V, $W)
-       source "two unbeaten claims with different values" locator "policy.adj" trust consensus }
+       source "two unbeaten claims with different values" locator "policy.adj" @trust(secondary) }
 rule { head: answer($V)
        when: maximal($X, $V), not rival($V)
-       source "the unbeaten value is the answer" locator "policy.adj" trust consensus }
+       source "the unbeaten value is the answer" locator "policy.adj" @trust(secondary) }
 """
 P1_RULES = """table tier_gt {
     columns hi, lo
@@ -56,25 +56,25 @@ P1_RULES = """table tier_gt {
                  f'locator "policy:P1_reliability" }}' for a, b in TIER_ORDER) + """
     source "source-tier order"
     locator "policy:P1_reliability"
-    trust consensus
+    @trust(secondary)
 }
 table corr_gt {
     columns hi, lo
     row (corr, base) { source "policy P1: a correction outranks a non-correction" locator "policy:P1_reliability" }
     source "correction order"
     locator "policy:P1_reliability"
-    trust consensus
+    @trust(secondary)
 }
 rule { head: beats($X, $Y)
        when: claim($X, $V, $S1, $C1), claim($Y, $W, $S2, $C2), tier_gt($S1, $S2)
-       source "P1: a higher source tier outranks" locator "policy.adj" trust consensus }
+       source "P1: a higher source tier outranks" locator "policy.adj" @trust(secondary) }
 rule { head: beats($X, $Y)
        when: claim($X, $V, $S, $C1), claim($Y, $W, $S, $C2), corr_gt($C1, $C2)
-       source "P1: at equal tier a correction outranks" locator "policy.adj" trust consensus }
+       source "P1: at equal tier a correction outranks" locator "policy.adj" @trust(secondary) }
 """
 P2_RULES = """rule { head: beats($X, $Y)
        when: later($X, $Y)
-       source "P2: the later claim outranks" locator "policy.adj" trust consensus }
+       source "P2: the later claim outranks" locator "policy.adj" @trust(secondary) }
 """
 
 
@@ -93,11 +93,11 @@ def program(doc, sha, claims, policy):
         f' {{ source "{esc(doc[c["bs"]:c["be"]])}" locator "doc:{sha}#bytes={c["bs"]}-{c["be"]}" }}'
         for c in claims)
     out = [f'table claim {{\n    columns id, value, src, corr\n{cl}\n    source "extracted claims"'
-           f'\n    locator "doc:{sha}"\n    trust inferred\n}}']
+           f'\n    locator "doc:{sha}"\n    @trust(inferred)\n}}']
     vals = sorted({c["value"] for c in claims})
     out.append("table value {\n    columns name\n" + "\n".join(
         f'    row ({atom(v)}) {{ source "{v}" locator "doc:{sha}" }}' for v in vals)
-        + f'\n    source "names"\n    locator "doc:{sha}"\n    trust inferred\n}}')
+        + f'\n    source "names"\n    locator "doc:{sha}"\n    @trust(inferred)\n}}')
     if policy == "P1_reliability":
         out.append(P1_RULES)
     else:
@@ -106,7 +106,7 @@ def program(doc, sha, claims, policy):
                          f'locator "doc:{sha}" }}' for a, b in later) or \
             f'    row (c_none, c_none) {{ source "no order" locator "doc:{sha}" }}'
         out.append(f'table later {{\n    columns hi, lo\n{rows}\n    source "document order"'
-                   f'\n    locator "doc:{sha}"\n    trust inferred\n}}')
+                   f'\n    locator "doc:{sha}"\n    @trust(inferred)\n}}')
         out.append(P2_RULES)
     out.append(COMMON)
     out += ["? answer($V)", "? rival($V)"]

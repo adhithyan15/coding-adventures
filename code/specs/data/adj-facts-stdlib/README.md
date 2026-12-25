@@ -14,8 +14,10 @@ biology, and math the way a medical student builds on them from the start. Recal
 **zero answer-time model calls**: the engine resolves a binding query against the grounded
 rows and returns the answer **with its citation**, on the CPU. Every value is byte-provenanced
 from a citable source (see [feedback: nothing human-authored]); nothing is asserted "from
-memory," and the trust tier honestly reflects the source (`authoritative` for a primary/official
-source — NIST, NASA, IUPAC, PubChem, a standards body; `consensus` for a secondary reference).
+memory," and the `@trust` annotation honestly reflects the source (`@trust(authoritative)` for a primary/official
+source — NIST, NASA, IUPAC, PubChem, a standards body; `@trust(secondary)` for a secondary reference).
+This is how these packages were written; ADJ does not act on it. File headers and the table below may
+still say `consensus`, the old word for `secondary`.
 
 ## Known overlapping tables (discovered 2026-08-11)
 
@@ -479,7 +481,7 @@ this directory does not trigger that test in CI, so run `cargo test -p adj-lang-
 
 ## When one sentence does not cover every row: add `cites`, do NOT drop the evidence
 
-A `table` carries one `source`/`locator`/`trust` envelope. **That does not mean a table can carry
+A `table` carries one `source`/`locator`/`@trust` envelope. **That does not mean a table can carry
 only one piece of evidence**, and reading it that way has been the single most expensive mistake in
 this library's history.
 
@@ -498,7 +500,7 @@ table government_branch_member {
 
     source "The president, the vice president, and the president's cabinet are the members of the executive branch."
     locator "https://www.usa.gov/branches-of-government"
-    trust authoritative
+    @trust(authoritative)
     cites "The legislative branch is made up of Congress:" locator "https://www.usa.gov/branches-of-government"
     cites "The judicial branch includes the Supreme Court and other federal courts." locator "https://www.usa.gov/branches-of-government"
 }
@@ -517,7 +519,7 @@ were verified across several NIH fact sheets should carry each fact sheet.
 own page.** A `row` may carry its own block — `row (k, v) { source "..." }` — and that row's answer
 is then evidenced by the sentence naming *that* row, instead of by one table-level sentence about a
 different row plus a pile of corroborations every answer drags along. Per `ADJ-TABLES.md` §4 a row
-whose page is the envelope's restates no `locator` and no `trust`. Reserve `cites` for evidence that
+whose page is the envelope's restates no `locator` and no `@trust`. Reserve `cites` for evidence that
 genuinely belongs to a *different* page, or for a sentence that corroborates a row across a document
 boundary — and note that a row block may carry both (`source` plus its own `cites`). The envelope
 then becomes a framing sentence that names no row key or value, so every row overrides it.
@@ -544,7 +546,7 @@ Measured on 2026-09-02, and the reason this section exists:
   twelve SEER endocrine pages and ships with one.
 - `anatomy/brain-parts.adj` documented five sentences across three NIH/NCI pages and encoded one.
   Verified against the raw HTML of that one page: the terms in **13 of its 15 rows appear zero
-  times**. Those rows were returned to a learner with a `trust authoritative` citation to a page
+  times**. Those rows were returned to a learner with a `@trust(authoritative)` citation to a page
   that never mentions them.
 - `biology/vitamins.adj` documented a per-vitamin NIH fact sheet with a verbatim quote for each of
   its seven rows, and encoded only the Vitamin C sheet — so `vitamin_b12 -> megaloblastic_anemia`
@@ -586,7 +588,7 @@ rule { head: triangle_decomposition_count($Shape, 2)
        when: quadrilateral_property($Shape, $Property)
        source "…the TRIANGULATION definition…"
        locator "https://mathworld.wolfram.com/Triangulation.html"
-       trust consensus
+       @trust(secondary)
        cites "…the POLYGON DIAGONAL definition…" locator "https://mathworld.wolfram.com/PolygonDiagonal.html" }
 ```
 

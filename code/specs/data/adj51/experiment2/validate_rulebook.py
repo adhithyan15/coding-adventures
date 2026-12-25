@@ -26,7 +26,7 @@ import sys
 
 
 CLAUSE_RE = re.compile(r"^\s*(prior|contributes|interacts)\b")
-CONTINUATION_RE = re.compile(r"^\s+(source|trust|for|when|from|to|and)\b")
+CONTINUATION_RE = re.compile(r"^\s+(source|trust|@trust|for|when|from|to|and)\b")
 COMMENT_RE = re.compile(r"^\s*%")
 BLANK_RE = re.compile(r"^\s*$")
 

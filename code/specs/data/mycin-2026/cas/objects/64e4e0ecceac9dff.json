@@ -1,10 +1,10 @@
 {
-  "hash": "ad2f3e63f38b9f9b",
+  "hash": "64e4e0ecceac9dff",
   "kind": "rulebook",
   "source_name": "meningitis.adj",
   "imports": [
-    "08b1777d124b9dce",
-    "e7ccec85df7a92d9"
+    "55fff1f69e4faf1f",
+    "3de154e5f98f72cf"
   ],
   "clauses": [],
   "gate": {

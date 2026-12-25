@@ -53,9 +53,12 @@ CONTRIB_RE = re.compile(
     r"^\s*contributes\s+([0-9.]+)\s+from\s+([a-z_]+)\(([a-z_]+)\)\s+to\s+([a-z_]+)",
     re.MULTILINE,
 )
-TRUST_RE = re.compile(r"trust\s+(consensus|authoritative|empirical|inferred|unattributed)")
+TRUST_RE = re.compile(r"@trust\(\s*([a-z_][a-z0-9_]*)\s*\)")
+# The pre-codemod spelling. Reading past it would record a labelled clause as
+# unattributed, so it is an error instead.
+SUGAR_RE = re.compile(r'(?m)^(?:[^%"\n]|"(?:[^"\\\n]|\\.)*")*?(?<![@\w])trust[ \t]+[a-z_]')
 
-TRUST_ORDER = ["unattributed", "inferred", "empirical", "authoritative", "consensus"]
+TRUST_ORDER = ["unattributed", "inferred", "empirical", "authoritative", "secondary"]
 
 
 def sha(text: str) -> str:
@@ -162,6 +165,8 @@ def parse_clauses(src: str) -> list[dict]:
     """Extract the gated clauses of a library (priors + contributions) with their
     declared trust tiers. Trust is read from the block following each clause head
     (the next `trust <tier>` on or after the clause line)."""
+    if SUGAR_RE.search(src):
+        raise ValueError("`trust X` sugar found; rewrite it with codemod_adj_trust.py")
     clauses: list[dict] = []
     # Walk line ranges between clause heads so each clause picks up its own trust.
     heads: list[tuple[int, dict]] = []
@@ -176,6 +181,8 @@ def parse_clauses(src: str) -> list[dict]:
         end = heads[i + 1][0] if i + 1 < len(heads) else len(src)
         tm = TRUST_RE.search(src, pos, end)
         c["declared_trust"] = tm.group(1) if tm else "unattributed"
+        if c["declared_trust"] not in TRUST_ORDER:
+            raise ValueError(f"unknown trust value: {c['declared_trust']!r}")
         if c["kind"] == "prior":
             c["key"] = f"{c['hyp']}::prior"
         else:

@@ -207,7 +207,7 @@
       "object": "x_linked_recessive",
       "status": "direction_only",
       "verdict": "FLAG",
-      "trust": "consensus",
+      "trust": "secondary",
       "source": "Fabry disease is inherited in an X-linked recessive manner.",
       "url": null
     },
@@ -362,5 +362,5 @@
       "url": "https://www.ncbi.nlm.nih.gov/books/NBK1518/"
     }
   },
-  "hash": "9a604f2a718165aa"
+  "hash": "382607db2e2563dc"
 }

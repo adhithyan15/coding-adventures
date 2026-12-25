@@ -289,7 +289,7 @@ def build(
     input_claims = {}
     for item in SOURCES:
         start = input_bytes.index(f"    formula {item['name']}(".encode())
-        trust = input_bytes.index(b"        trust authoritative", start)
+        trust = input_bytes.index(b"        @trust(authoritative)", start)
         end = input_bytes.index(b"\n", trust) + 1
         if cursor < start:
             input_segments.append(
@@ -408,7 +408,7 @@ def build(
         fixture_start = fixture_bytes.index(sentence)
         fixture_ranges.append((claim_id, fixture_start, fixture_start + len(sentence)))
         query_start = query_bytes.index(f"observe {name}(".encode())
-        trust = query_bytes.index(b"    trust authoritative", query_start)
+        trust = query_bytes.index(b"    @trust(authoritative)", query_start)
         query_end = query_bytes.index(b"\n", trust) + 1
         query_ranges.append((claim_id, query_start, query_end))
     import_start = query_bytes.index(b'import "arithmetic.adj"')

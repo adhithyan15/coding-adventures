@@ -377,7 +377,7 @@
       "gold": "addison_disease",
       "answer": "addison_disease",
       "outcome": "correct",
-      "trust": "consensus"
+      "trust": "secondary"
     },
     {
       "id": "thyroxine_def",

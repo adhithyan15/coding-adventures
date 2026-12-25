@@ -268,7 +268,7 @@ def build(
     use_start = library_bytes.index(b"    use ratio_vocab")
     use_end = library_bytes.index(b"\n", use_start) + 1
     formula_start = library_bytes.index(b"    formula ratio(")
-    trust_start = library_bytes.index(b"        trust authoritative", formula_start)
+    trust_start = library_bytes.index(b"        @trust(authoritative)", formula_start)
     formula_end = library_bytes.index(b"\n", trust_start) + 1
     input_source, input_claims = local_source(
         cas,

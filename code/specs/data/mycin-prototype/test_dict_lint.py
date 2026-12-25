@@ -29,6 +29,12 @@ interacts 0.3 when csf_glucose(low) and csf_lactate(elevated) for bacterial_meni
 ? viral_meningitis
 ''', expect_clean=True)
 
+# author annotations are not findings or hypotheses, in either spelling of trust
+check("annotations_ignored",
+      'observe csf_glucose(low)\n  @trust(secondary) @reviewed_by("x(y)") @er::grade(2)\n'
+      "? bacterial_meningitis",
+      expect_clean=True)
+
 # a valid case-style snippet (observe + query)
 check("valid_case", '''
 observe csf_neutrophilic_pleocytosis(high)

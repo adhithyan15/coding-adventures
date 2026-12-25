@@ -39,7 +39,7 @@ def test_generated_rulebook_is_grounded_and_parseable():
     # The grounded cap fact carries the FDA byte-quote at authoritative trust + a DailyMed URL.
     assert "dose_capped_under(ceftriaxone, hepatorenal)" in text
     assert "hepatic impairment and significant renal impairment" in text
-    assert "trust authoritative" in text and "dailymed" in text
+    assert "@trust(authoritative)" in text and "dailymed" in text
     # The compound is defined structurally as TWO distinct component categories.
     assert "compound_first(hepatorenal, hepatic)" in text
     assert "compound_second(hepatorenal, renal)" in text

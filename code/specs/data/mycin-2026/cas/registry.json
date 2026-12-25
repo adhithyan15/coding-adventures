@@ -3,11 +3,11 @@
   "domain": "bacterial_vs_viral_meningitis",
   "names": {
     "meningitis-vocab.adj": "9bb5d9645e2edb7e",
-    "bacterial-arm.adj": "08b1777d124b9dce",
-    "viral-arm.adj": "e7ccec85df7a92d9",
-    "meningitis.adj": "ad2f3e63f38b9f9b"
+    "bacterial-arm.adj": "55fff1f69e4faf1f",
+    "viral-arm.adj": "3de154e5f98f72cf",
+    "meningitis.adj": "64e4e0ecceac9dff"
   },
-  "root": "ad2f3e63f38b9f9b",
+  "root": "64e4e0ecceac9dff",
   "objects": {
     "9bb5d9645e2edb7e": {
       "kind": "dictionary",
@@ -15,7 +15,7 @@
       "imports": [],
       "flagged": []
     },
-    "08b1777d124b9dce": {
+    "55fff1f69e4faf1f": {
       "kind": "rulebook",
       "source_name": "bacterial-arm.adj",
       "imports": [
@@ -26,7 +26,7 @@
         "bacterial_meningitis::csf_neutrophilic_pleocytosis(high)"
       ]
     },
-    "e7ccec85df7a92d9": {
+    "3de154e5f98f72cf": {
       "kind": "rulebook",
       "source_name": "viral-arm.adj",
       "imports": [
@@ -34,12 +34,12 @@
       ],
       "flagged": []
     },
-    "ad2f3e63f38b9f9b": {
+    "64e4e0ecceac9dff": {
       "kind": "rulebook",
       "source_name": "meningitis.adj",
       "imports": [
-        "08b1777d124b9dce",
-        "e7ccec85df7a92d9"
+        "55fff1f69e4faf1f",
+        "3de154e5f98f72cf"
       ],
       "flagged": []
     }

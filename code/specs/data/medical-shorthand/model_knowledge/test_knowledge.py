@@ -25,14 +25,14 @@ class KnowledgeTests(unittest.TestCase):
         for group in self.groups.values():
             assets.validate_tests(group["spec"], group["tests"])
             program = rulebook.compile_spec(group["spec"], {"model_draft": self.raw})
-            self.assertIn(b"trust inferred", program)
-            self.assertNotIn(b"trust authoritative", program)
+            self.assertIn(b"@trust(inferred)", program)
+            self.assertNotIn(b"@trust(authoritative)", program)
             self.assertIn(b"hypothetical_review_flag", program)
 
     def test_legacy_source_defaults_and_invalid_trust_are_explicit(self):
         spec = copy.deepcopy(self.groups["interactions"]["spec"])
         spec.pop("source_trust")
-        self.assertIn(b"trust authoritative", rulebook.compile_spec(spec, {"model_draft": self.raw}))
+        self.assertIn(b"@trust(authoritative)", rulebook.compile_spec(spec, {"model_draft": self.raw}))
         for trust in ({"missing": "inferred"}, {"model_draft": "clinically_validated"}):
             spec["source_trust"] = trust
             with self.assertRaises(core.Invalid):

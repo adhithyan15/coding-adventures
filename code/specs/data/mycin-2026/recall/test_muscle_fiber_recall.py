@@ -58,10 +58,10 @@ def _run(program: Path) -> dict:
 
 def test_library_is_pure_adj_and_fully_grounded() -> None:
     text = ADJ.read_text()
-    assert "trust consensus" not in text, "MUSCLEFIBER ships no authored-debt; ground or omit"
+    assert "@trust(secondary)" not in text, "MUSCLEFIBER ships no authored-debt; ground or omit"
     assert "[FLAG:" not in text
     assert text.count("    relate ") == EDGE_COUNT
-    assert text.count("trust authoritative") == EDGE_COUNT
+    assert text.count("@trust(authoritative)") == EDGE_COUNT
     assert text.count('\n        locator "') == EDGE_COUNT
     assert text.count('\n        source "') == EDGE_COUNT
     for line in text.splitlines():

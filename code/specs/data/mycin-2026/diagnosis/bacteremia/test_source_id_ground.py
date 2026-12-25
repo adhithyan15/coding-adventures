@@ -14,7 +14,7 @@ def test_regen():
     adj = (HERE / "source-id.adj").read_text()
     # The grounded prior VALUES now appear in the rulebook at trust authoritative.
     assert "prior 0.2 for s_aureus" in adj and "prior 0.291 for enteric_gnb" in adj
-    assert "trust authoritative" in adj
+    assert "@trust(authoritative)" in adj
     # No conflict markers / well-formed; closed vocab queries present for all 9 organisms.
     assert adj.count("? ") >= 9 and "rulebook source_id {" in adj
     # Flagged/pending clauses are carried + marked, not dropped.

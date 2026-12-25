@@ -94,7 +94,7 @@ def build(check: bool = False) -> int:
         tag = "" if verdict == "ACCEPT" else "   % [FLAG: " + oid.safe_status(status) + "]"
         lines += [f"    prior {value} for {org}",
                   f'        source "{oid.cite(rec)}"',
-                  f"        trust {trust}{tag}"]
+                  f"        @trust({trust}){tag}"]
         record(cid, status, verdict, trust, value, rec)
 
     lines += ["", "    % ===================== Urinalysis findings (spider-grounded mapping) ====================="]
@@ -102,12 +102,12 @@ def build(check: bool = False) -> int:
         rec = recs.get(cid)
         status = rec["spider_status"] if rec else "missing"
         verdict, _ = oid.gate(status)
-        trust = "consensus" if verdict == "ACCEPT" else "inferred"
+        trust = "secondary" if verdict == "ACCEPT" else "inferred"
         tag = "" if verdict == "ACCEPT" else "   % [FLAG: " + oid.safe_status(status) + "]"
         for org in orgs:
             lines += [f"    contributes {lr} from {finding}({fval}) to {org}",
                       f'        source "{oid.cite(rec)}"',
-                      f"        trust {trust}{tag}"]
+                      f"        @trust({trust}){tag}"]
         record(cid, status, verdict, trust, lr, rec)
 
     lines += ["}", ""]

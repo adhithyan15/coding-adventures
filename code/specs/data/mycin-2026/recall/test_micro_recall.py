@@ -101,11 +101,11 @@ def _run(program: Path) -> dict:
 def test_library_is_pure_adj_and_fully_grounded() -> None:
     text = ADJ.read_text()
     # No legacy authored-debt markers: every edge is grounded or omitted.
-    assert "trust consensus" not in text, "MICRO ships no authored-debt; ground or omit"
+    assert "@trust(secondary)" not in text, "MICRO ships no authored-debt; ground or omit"
     assert "[FLAG:" not in text
     # Every relate clause carries a source + locator + authoritative trust inline.
     relate_count = text.count("    relate ")
-    assert text.count("trust authoritative") == relate_count == len(EXPECTED)
+    assert text.count("@trust(authoritative)") == relate_count == len(EXPECTED)
     # Count the clause attribute (8-space indented), not the prose mention in the header.
     assert text.count('\n        locator "') == relate_count
     assert text.count('\n        source "') == relate_count

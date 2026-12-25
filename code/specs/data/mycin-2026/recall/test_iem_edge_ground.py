@@ -25,11 +25,11 @@ AUTHORED = "Tay-Sachs disease results from deficiency of the enzyme hexosaminida
 
 def test_ungrounded_edge_is_consensus_flagged() -> None:
     block, entry = g._edge_block("deficient_in", "tay_sachs", "hexosaminidase_a", AUTHORED, None)
-    assert "trust consensus" in block
+    assert "@trust(secondary)" in block
     assert "% [FLAG: pending]" in block
     assert AUTHORED in block          # the authored source is preserved, not dropped
     assert entry["verdict"] == "FLAG"
-    assert entry["trust"] == "consensus"
+    assert entry["trust"] == "secondary"
 
 
 def test_grounded_edge_is_authoritative_with_quote_and_locator() -> None:
@@ -41,7 +41,7 @@ def test_grounded_edge_is_authoritative_with_quote_and_locator() -> None:
         },
     }
     block, entry = g._edge_block("deficient_in", "tay_sachs", "hexosaminidase_a", AUTHORED, rec)
-    assert "trust authoritative" in block
+    assert "@trust(authoritative)" in block
     assert "OMIM #272800" in block                  # the GROUNDED quote, not the authored one
     assert 'locator "https://omim.org/entry/272800"' in block
     assert "% [FLAG" not in block                    # grounded → no flag
@@ -53,7 +53,7 @@ def test_refuted_edge_stays_consensus_flagged() -> None:
     rec = {"spider_status": "refuted", "grounded": {"byte_quote": "x", "resolved_url": "u"}}
     block, entry = g._edge_block("deficient_in", "tay_sachs", "hexosaminidase_a", AUTHORED, rec)
     # A refuted grounding never silently replaces the authored value — kept + flagged.
-    assert "trust consensus" in block
+    assert "@trust(secondary)" in block
     assert "% [FLAG: refuted]" in block
     assert entry["verdict"] == "FLAG"
 

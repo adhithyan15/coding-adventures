@@ -68,11 +68,11 @@
     "uti_finding_urease_proteus": {
       "status": "grounded",
       "verdict": "ACCEPT",
-      "trust": "consensus",
+      "trust": "secondary",
       "value": 20,
       "byte_quote": "Proteus mirabilis, a Gram-negative rod-shaped bacterium, is well-known for its urease production and distinctive ability to differentiate into elongated swarm cells and characteristic bull's-eye pattern of motility on agar plates.",
       "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC5880328/"
     }
   },
-  "hash": "de86775748c5f0ba"
+  "hash": "76f9df96a44baf9f"
 }

@@ -139,7 +139,7 @@ def citation(span: dict, label: str, trust: str = "inferred") -> str:
     # JSON quoting matches the ADJ string escape syntax for the quotes,
     # backslashes and control characters a source can contain.
     quote = json.dumps(span["quote"], ensure_ascii=False)
-    return f'quote {quote} at {span["start"]} snapshot "{span["snapshot"]}" source "{label}" trust {trust}'
+    return f'quote {quote} at {span["start"]} snapshot "{span["snapshot"]}" source "{label}" @trust({trust})'
 
 
 def finding(item: dict) -> str:

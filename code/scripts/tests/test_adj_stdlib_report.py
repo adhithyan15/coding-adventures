@@ -23,6 +23,10 @@ class AdjStdlibReportTests(unittest.TestCase):
         )
         return root
 
+    def test_both_spellings_of_trust_are_counted(self) -> None:
+        text = '  trust secondary\n  @trust(authoritative)\n% @trust(x)\n  trustworthy\n'
+        self.assertEqual(len(stdlib.TRUST_RE.findall(text)), 2)
+
     def test_measures_source_envelope_query_test_and_byte_pin(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = self.make_root(directory)

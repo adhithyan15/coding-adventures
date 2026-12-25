@@ -188,7 +188,7 @@ def build(check: bool = False) -> int:
         tag = "" if verdict == "ACCEPT" else "   % [FLAG: " + safe_status(status) + "]"
         lines += [f"    prior {value} for {org}",
                   f'        source "{cite(rec)}"',
-                  f"        trust {trust}{tag}"]
+                  f"        @trust({trust}){tag}"]
         record_clause(cid, status, verdict, trust, value, rec)
 
     lines += ["", "    % ===================== Gram-stain morphology (spider-grounded mapping) ====================="]
@@ -197,13 +197,13 @@ def build(check: bool = False) -> int:
         status = rec["spider_status"] if rec else "missing"
         verdict, trust = gate(status)
         # The mapping is what the spider grounds; the LR magnitude is a definitional
-        # near-certainty (like csf_culture in the meningitis arm), so trust consensus
+        # near-certainty (like csf_culture in the meningitis arm), so trust secondary
         # when the mapping is grounded.
-        trust = "consensus" if verdict == "ACCEPT" else "inferred"
+        trust = "secondary" if verdict == "ACCEPT" else "inferred"
         tag = "" if verdict == "ACCEPT" else "   % [FLAG: " + safe_status(status) + "]"
         lines += [f"    contributes {lr} from csf_gram_morphology({morph}) to {org}",
                   f'        source "{cite(rec)}"',
-                  f"        trust {trust}{tag}"]
+                  f"        @trust({trust}){tag}"]
         record_clause(cid, status, verdict, trust, lr, rec)
 
     lines += ["", "    % ===================== Host factors (spider-grounded associations) ====================="]
@@ -215,7 +215,7 @@ def build(check: bool = False) -> int:
             pending_host += 1
             lines += [f"    contributes {lr} from {evidence} to {org}",
                       '        source "authored — PENDING GROUNDING (provenance ledger)"',
-                      "        trust inferred"]
+                      "        @trust(inferred)"]
             manifest["clauses"][cid] = {"status": "missing", "verdict": "PENDING",
                                         "trust": "inferred", "value": lr,
                                         "byte_quote": None, "url": None}
@@ -223,12 +223,12 @@ def build(check: bool = False) -> int:
         status = rec["spider_status"]
         verdict, _ = gate(status)
         # The ASSOCIATION is grounded; the LR magnitude is structural (a risk-multiplier),
-        # so a grounded host factor is consensus-level — like the morphology mappings.
-        trust = "consensus" if verdict == "ACCEPT" else "inferred"
+        # so a grounded host factor is secondary-level — like the morphology mappings.
+        trust = "secondary" if verdict == "ACCEPT" else "inferred"
         tag = "" if verdict == "ACCEPT" else "   % [FLAG: " + safe_status(status) + "]"
         lines += [f"    contributes {lr} from {evidence} to {org}",
                   f'        source "{cite(rec)}"',
-                  f"        trust {trust}{tag}"]
+                  f"        @trust({trust}){tag}"]
         record_clause(cid, status, verdict, trust, lr, rec)
 
     lines += ["}", ""]
