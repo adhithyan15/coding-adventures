@@ -96,8 +96,8 @@ fn the_core_is_the_committed_hnl_verilog_golden() {
 
 #[test]
 fn the_wrapper_has_the_template_port_list_and_the_pin_map() {
-    let w = text("src/tt_um_ingot4.v");
-    assert!(w.contains("module tt_um_ingot4 ("));
+    let w = text("src/tt_um_adhithyan15_ingot4.v");
+    assert!(w.contains("module tt_um_adhithyan15_ingot4 ("));
     for p in [
         "input  wire [7:0] ui_in",
         "output wire [7:0] uo_out",
@@ -129,7 +129,11 @@ fn info_yaml_is_version_6_with_all_24_pins_and_existing_sources() {
     let y = text("info.yaml");
     assert!(y.contains("yaml_version: 6"));
     assert!(y.contains("language: \"Verilog\""));
-    assert!(y.contains("top_module: \"tt_um_ingot4\""));
+    assert!(y.contains("top_module: \"tt_um_adhithyan15_ingot4\""));
+    assert_eq!(
+        ingot4_tt_package::wrapper::TOP_MODULE,
+        "tt_um_adhithyan15_ingot4"
+    );
     assert!(y.contains("tiles: \"1x1\""));
     assert!(y.contains("clock_hz: 1000"));
     for bank in ["ui", "uo", "uio"] {
@@ -138,7 +142,7 @@ fn info_yaml_is_version_6_with_all_24_pins_and_existing_sources() {
         }
     }
     let files = package(&default_golden()).unwrap();
-    for src in ["ingot4_top_w8.v", "tt_um_ingot4.v"] {
+    for src in ["ingot4_top_w8.v", "tt_um_adhithyan15_ingot4.v"] {
         assert!(y.contains(&format!("- \"{src}\"")));
         assert!(files.iter().any(|(n, _)| *n == format!("src/{src}")));
     }
@@ -155,7 +159,9 @@ fn the_owner_is_named_only_as_author_and_copyright_holder() {
         let t = String::from_utf8(b).unwrap();
         assert!(!t.contains("@users.noreply"), "{n}");
         if n != "info.yaml" && n != "LICENSE" {
-            assert!(!t.to_lowercase().contains("adhithya"), "{n}");
+            // the top module's name carries the GitHub username; nothing else may
+            let rest = t.replace(ingot4_tt_package::wrapper::TOP_MODULE, "");
+            assert!(!rest.to_lowercase().contains("adhithya"), "{n}");
         }
     }
     let y = text("info.yaml");

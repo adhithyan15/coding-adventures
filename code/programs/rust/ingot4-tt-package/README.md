@@ -10,7 +10,7 @@ committed file is not byte for byte what `gen` writes now.
             |                                                       hnl-flat -> hnl-verilog
             v                                                              v
    test/<prog>.hex, <prog>.exp, tb.v                              src/ingot4_top_w8.v
-                                                src/tt_um_ingot4.v  (template, hand-written)
+                                                src/tt_um_adhithyan15_ingot4.v  (template, hand-written)
    info.yaml  docs/info.md  LICENSE  test/Makefile  .github/workflows/test.yaml
             \_________________________  package/  ___________________________/
 ```
@@ -31,7 +31,7 @@ cd package/test && GATES=yes PDK_ROOT=... make   # gate-level, needs the hardene
 | Path | What | Made by |
 |---|---|---|
 | `src/ingot4_top_w8.v` | the W=8 core, escaped identifiers and all | `hnl-verilog`, from `ingot4_netlist::build_top(8)` |
-| `src/tt_um_ingot4.v` | top module: pin map (PF46 7.3), `uio_oe = 8'b0111_1111`, reset synchronizer | fixed template in `src/wrapper.rs` |
+| `src/tt_um_adhithyan15_ingot4.v` | top module: pin map (PF46 7.3), `uio_oe = 8'b0111_1111`, reset synchronizer | fixed template in `src/wrapper.rs` |
 | `info.yaml` | yaml_version 6, 24 pins, `tiles: "1x1"` (provisional), `clock_hz: 1000` | `src/files.rs` |
 | `docs/info.md` | how it works, pins, how to run, evidence words, owner actions | `src/files.rs` |
 | `LICENSE` | MIT; `Copyright (c) 2026 Adhithya Rajasekaran` | `src/files.rs` |
@@ -91,6 +91,10 @@ the votes recorded for that file apply to it, and a test here asserts the identi
 
 ## Local runs (2026-12-21; Icarus 12.0, Verilator 5.020, Yosys 0.33; CI has none, see `quirks.d/`)
 
+On 2026-12-25, after the top module was renamed, `make` (RTL, 12 of 12), the Verilator lint (the same two warnings)
+and the Yosys `check` and `stat` (619 cells) were re-run with the same results. The mutation rows and the
+`GATES=yes` mock run are from 2026-12-21 and were not re-run.
+
 | Run | Result |
 |---|---|
 | `make` (RTL) | 12 of 12 pass: `reset_synchronizer`, G1 (14 cycles), G2 (34), G3 (19), G4 (10), G5 (26), G5e (24), G6 (114), G7 (198), U1 (17), T1a (8), T1b (8) |
@@ -104,9 +108,9 @@ the votes recorded for that file apply to it, and a test here asserts the identi
 | Mutation: an `.exp` file one line short, or missing | fails (`expected` is X) |
 | Mutation: syntax error in `src/` | `make` exits 2, `results.xml` still holds the failure |
 | `GATES=yes make` with a mock PDK and a Yosys-generic netlist wrapped with power pins | 12 of 12 pass: this exercises the Makefile and the `GL_TEST` power-pin plumbing only; **the real sky130 run has not been done** (no PDK here) |
-| `verilator --lint-only -Wall --top-module tt_um_ingot4` | 2 warnings, both `UNUSEDSIGNAL` on two generated wires of the core (`\#712`, `\#767`), the two the `hnl-verilog` votes already record; wrapper clean |
+| `verilator --lint-only -Wall --top-module tt_um_adhithyan15_ingot4` | 2 warnings, both `UNUSEDSIGNAL` on two generated wires of the core (`\#712`, `\#767`), the two the `hnl-verilog` votes already record; wrapper clean |
 | `yosys: hierarchy -check; proc; check -assert` | clean |
-| `yosys: synth -flatten -top tt_um_ingot4; stat` | 619 generic cells: 115 flops (103 `$_DFFE_PN0P_`, 12 `$_DFF_PN0_`), 153 `$_MUX_`, 120 `$_ANDNOT_`, 122 `$_OR_`, 26 `$_ORNOT_`, 19 `$_NOR_`, 18 `$_XOR_`, 15 `$_NOT_`, 14 `$_AND_`, 12 `$_NAND_`, 5 `$_XNOR_` |
+| `yosys: synth -flatten -top tt_um_adhithyan15_ingot4; stat` | 619 generic cells: 115 flops (103 `$_DFFE_PN0P_`, 12 `$_DFF_PN0_`), 153 `$_MUX_`, 120 `$_ANDNOT_`, 122 `$_OR_`, 26 `$_ORNOT_`, 19 `$_NOR_`, 18 `$_XOR_`, 15 `$_NOT_`, 14 `$_AND_`, 12 `$_NAND_`, 5 `$_XNOR_` |
 | sky130 liberty / technology mapping | not available here; the core's own mapping vote (113 `dfrtp_1`) is in `hnl-verilog-votes/results/ingot4_top_w8.json` |
 
 115 flops = the core's 113 plus the 2 synchronizer flops. The tile count is therefore a guess until a
@@ -125,11 +129,12 @@ Verilog text, the synchronizer or the board. Nothing here is "proved".
 * **ROM condition** (`gate.rom.latency-zero`, still open): the board's microcontroller must put the byte for
   `uo_out` on `ui_in` before the next rising edge, so the chip runs at a slow clock. The testbench ROM is
   combinational, so it satisfies the condition by construction; a real board is untested.
+* Top module: `tt_um_adhithyan15_ingot4`. It carries the owner's GitHub username, so a clash is very unlikely; it
+  has not been checked against the Tiny Tapeout registry.
 * Owner values filled in: `author` is "Adhithya Rajasekaran" and `discord` is `""` (the owner has no Discord
   account; the template allows it to be empty) in `info.yaml`; `LICENSE` stays MIT with that name as copyright
-  holder. The name appears in those two files only.
-* Still open (`grep -r OWNER-TODO package`): a unique `tt_um_` name (rename the module, `top_module`,
-  `source_files` and the file together), the real `tiles`, and confirming the ROM condition (`clock_hz`).
+  holder. The full name appears in those two files only.
+* Still open (`grep -r OWNER-TODO package`): the real `tiles`, and confirming the ROM condition (`clock_hz`).
 * Copying `package/` over a fresh template leaves three template files to delete: `src/project.v`, `test/test.py` and
   `test/requirements.txt`.
 * Watch the escaped net names (`#` and `@` in the flattened core): untested through hardening and the gate-level netlist.

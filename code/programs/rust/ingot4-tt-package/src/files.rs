@@ -72,14 +72,13 @@ project:
   # the hardening run reports the real area.  OWNER-TODO: set the real size.
   tiles: "1x1"
 
-  # OWNER-TODO: the name must start with tt_um_ and should be unique; if
-  # tt_um_ingot4 is taken rename it here, in src/ and in test/Makefile's
-  # sources together.
-  top_module: "tt_um_ingot4"
+  # The name carries the owner's GitHub username, so a clash is very unlikely;
+  # it has not been checked against the Tiny Tapeout registry.
+  top_module: "tt_um_adhithyan15_ingot4"
 
   source_files:
     - "ingot4_top_w8.v"
-    - "tt_um_ingot4.v"
+    - "tt_um_adhithyan15_ingot4.v"
 
 pinout:
   # Inputs
@@ -199,7 +198,7 @@ SIM_BUILD := sim_build
 
 ifneq ($(GATES),yes)
 IVFLAGS := -g2001
-SOURCES := ../src/ingot4_top_w8.v ../src/tt_um_ingot4.v
+SOURCES := ../src/ingot4_top_w8.v ../src/tt_um_adhithyan15_ingot4.v
 else
 IVFLAGS := -g2012 -DGL_TEST -DFUNCTIONAL -DUSE_POWER_PINS -DSIM -DUNIT_DELAY=\#1
 SOURCES := $(PDK_ROOT)/sky130A/libs.ref/sky130_fd_sc_hd/verilog/primitives.v \
@@ -241,7 +240,7 @@ accumulator `ACC`, a carry flag `CY`, a 3-deep return stack and an 8-bit
 program counter. It is built from gate-level netlists (AND, OR, XOR, MUX and D
 flip-flops with asynchronous reset), and the Verilog of the core in `src/` is
 written from that netlist by a program, not by hand. Only the thin wrapper
-`tt_um_ingot4.v` (pin map and reset synchronizer) is a fixed hand-written template.
+`tt_um_adhithyan15_ingot4.v` (pin map and reset synchronizer) is a fixed hand-written template.
 
 **The program memory is outside the chip.** Every clock the chip puts its
 program counter on `uo_out[7:0]` and reads one byte from `ui_in[7:0]`. One byte
@@ -251,14 +250,14 @@ while the byte on `ui_in` is the second one. `HLT` stops the CPU; `HALTED`
 (`uio[5]`) goes high and stays high until reset.
 
 ```
-   board microcontroller (serves the ROM)          Ingot-4 chip
-   +------------------------------+  uo_out[7:0] = PC   +-------------+
-   | rom[256]  <program.hex>      |<--------------------|             |
-   |                              |  ui_in[7:0] = rom[PC]|  tt_um_    |
-   |                              |-------------------->|  ingot4     |
-   | clock + reset                |  clk, rst_n         |             |
-   | reads results (peek)         |<--------------------|  uio[7:0]   |
-   +------------------------------+                     +-------------+
+   board microcontroller (serves the ROM)             Ingot-4 chip
+   +------------------------------+  uo_out[7:0] = PC     +----------------------------+
+   | rom[256]  <program.hex>      |<----------------------|                            |
+   |                              |  ui_in[7:0] = rom[PC] |  tt_um_adhithyan15_ingot4  |
+   |                              |---------------------->|                            |
+   | clock + reset                |  clk, rst_n           |                            |
+   | reads results (peek)         |<----------------------|  uio[7:0]                  |
+   +------------------------------+                       +----------------------------+
 ```
 
 ### Pins

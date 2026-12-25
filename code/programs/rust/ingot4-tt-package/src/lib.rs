@@ -11,7 +11,7 @@
 //!   ├── docs/info.md                how it works, pin table, how to run, evidence words
 //!   ├── src/
 //!   │   ├── ingot4_top_w8.v         the core, written by hnl-verilog (== the committed golden)
-//!   │   └── tt_um_ingot4.v          the Tiny Tapeout top: pin map + reset synchronizer
+//!   │   └── tt_um_adhithyan15_ingot4.v          the Tiny Tapeout top: pin map + reset synchronizer
 //!   ├── test/
 //!   │   ├── Makefile                iverilog + vvp; RTL by default, GATES=yes for the netlist
 //!   │   ├── tb.v                    the Verilog-2001 testbench (writes results.xml itself)
@@ -32,7 +32,7 @@
 //! |---|---|
 //! | [`corpus`] | read the golden programs and their expected final states |
 //! | [`testpin`] | the two `TEST`-pin programs, expectation from the ISA model |
-//! | [`wrapper`] | the core's Verilog and the `tt_um_ingot4` wrapper |
+//! | [`wrapper`] | the core's Verilog and the `tt_um_adhithyan15_ingot4` wrapper |
 //! | [`tb`] | the testbench |
 //! | [`files`] | the fixed files: `info.yaml`, `docs/info.md`, `LICENSE`, Makefile, workflow |
 //!
@@ -85,7 +85,10 @@ pub fn package(golden: &Path) -> Result<Vec<(String, Vec<u8>)>, Failed> {
         ("LICENSE".into(), files::LICENSE.into()),
         ("docs/info.md".into(), files::INFO_MD.into()),
         ("src/ingot4_top_w8.v".into(), wrapper::core_verilog()?),
-        ("src/tt_um_ingot4.v".into(), wrapper::wrapper_verilog()),
+        (
+            "src/tt_um_adhithyan15_ingot4.v".into(),
+            wrapper::wrapper_verilog(),
+        ),
         ("test/Makefile".into(), files::makefile()),
         ("test/tb.v".into(), tb::testbench(&programs)),
         (
