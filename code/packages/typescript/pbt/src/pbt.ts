@@ -564,7 +564,13 @@ function safeStringify(val: unknown): string {
       typeof v === "bigint" ? v.toString() : v,
     );
   } catch {
-    return String(val);
+    // A cycle lands here.  String() can throw too (an object with no
+    // prototype has no toString), and a report must never throw.
+    try {
+      return String(val);
+    } catch {
+      return "[unserializable]";
+    }
   }
 }
 
@@ -581,6 +587,21 @@ export function checkProperty<T>(
     .process?.env?.CI;
   const isCi = options.isCi ?? Boolean(envCi);
 
+  // What was thrown may quote the input (a failed assertion does), so in CI its
+  // text is redacted along with the counterexample (VER05 §5.2).
+  const thrown = (err: unknown): string =>
+    isCi ? "" : `: ${err instanceof Error ? err.message : String(err)}`;
+
+  // A property that evaluated nothing proved nothing (VER05 §7.1).  Written as
+  // a negation so that NaN is refused too.
+  if (!(numTests >= 1)) {
+    return {
+      status: "fail",
+      failureId: FID_EXHAUSTED,
+      message: `no cases were evaluated: numTests is ${numTests}`,
+    };
+  }
+
   for (let iteration = 1; iteration <= numTests; iteration++) {
     let candidate: T;
     try {
@@ -596,7 +617,7 @@ export function checkProperty<T>(
       return {
         status: "fail",
         failureId: FID_EXHAUSTED,
-        message: `generator error at iteration ${iteration}: ${err instanceof Error ? err.message : String(err)}`,
+        message: `generator error at iteration ${iteration}${thrown(err)}`,
       };
     }
 
@@ -607,7 +628,7 @@ export function checkProperty<T>(
       return {
         status: "fail",
         failureId: FID_PANIC,
-        message: `property evaluation panicked at iteration ${iteration}: ${err instanceof Error ? err.message : String(err)}`,
+        message: `property evaluation panicked at iteration ${iteration}${thrown(err)}`,
       };
     }
 
@@ -616,13 +637,20 @@ export function checkProperty<T>(
       let steps = 0;
       if (shrink) {
         try {
-          [minimal, steps] = shrink(
+          const [shrunk, shrunkSteps] = shrink(
             candidate,
             prop,
             options.maxShrinkSteps ?? 1000,
           );
+          // Never trust a shrinker: its result is the witness only if the
+          // property still fails on it (VER05 §7.1).
+          if (!prop(shrunk)) {
+            minimal = shrunk;
+            steps = shrunkSteps;
+          }
         } catch {
-          // Shrink error fallback
+          // The shrinker (or the property on its result) threw: keep the
+          // original counterexample, which is known to fail.
         }
       }
 

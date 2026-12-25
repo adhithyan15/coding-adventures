@@ -639,6 +639,21 @@ export function fuzzTarget(
   const corpus: CorpusSeed[] = [];
   const crashes: CrashRecord[] = [];
 
+  // One record per signature (VER06 §5.2), whether the crash came from an
+  // initial seed or a mutant.  The shortest input seen is the one kept.
+  const recordCrash = (kind: string, frames: string[], input: Uint8Array): void => {
+    const signature = crashSignature(kind, frames);
+    const existing = crashes.find((c) => c.signature === signature);
+    if (existing === undefined) {
+      crashes.push({ signature, kind, frames, minimalInput: new Uint8Array(input), hits: 1 });
+      return;
+    }
+    existing.hits++;
+    if (input.length < existing.minimalInput.length) {
+      existing.minimalInput = new Uint8Array(input);
+    }
+  };
+
   // 1. Initial corpus triage
   const seeds = initialCorpus.length === 0 ? [new Uint8Array(1)] : initialCorpus;
 
@@ -661,14 +676,7 @@ export function fuzzTarget(
         });
       }
     } else if (outcome.status === "crash") {
-      const sig = crashSignature(outcome.kind, outcome.frames);
-      crashes.push({
-        signature: sig,
-        kind: outcome.kind,
-        frames: outcome.frames,
-        minimalInput: new Uint8Array(s),
-        hits: 1,
-      });
+      recordCrash(outcome.kind, outcome.frames, s);
     }
   }
 
@@ -722,22 +730,7 @@ export function fuzzTarget(
           });
         }
       } else if (outcome.status === "crash") {
-        const sig = crashSignature(outcome.kind, outcome.frames);
-        const existing = crashes.find((c) => c.signature === sig);
-        if (existing) {
-          existing.hits++;
-          if (candidate.length < existing.minimalInput.length) {
-            existing.minimalInput = candidate;
-          }
-        } else {
-          crashes.push({
-            signature: sig,
-            kind: outcome.kind,
-            frames: outcome.frames,
-            minimalInput: candidate,
-            hits: 1,
-          });
-        }
+        recordCrash(outcome.kind, outcome.frames, candidate);
       }
     }
   }

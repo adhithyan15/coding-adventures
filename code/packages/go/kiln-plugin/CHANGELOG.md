@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- For a judge that reads raw coverage: `Action.LastEnv`, `Action.RangeDir` and
+  `Action.BuiltFiles`; `TestRunResult.Ranges`, `Built` and `WorkDir`; and
+  `Coverage.Range`.
 - First slice of the plugin boundary: `Pack`, `Action`, `Verdict` and the neutral
   `tools`, `tool roots` and `dependency roots` fields (KILN22 section 3).
 - `Reader.List` with entry kinds, `Action.Reports`, `Result.Reports`, and

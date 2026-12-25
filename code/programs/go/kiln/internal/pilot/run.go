@@ -134,7 +134,8 @@ func Run(ctx context.Context, c Config) (Report, error) {
 func tell(r HostReport, a ActionReport, steps []Output) {
 	_ = r.Info("action " + a.Name + ": " + a.Status + " (" + strconv.Itoa(len(a.Tests)) + " tests)")
 	for _, c := range a.Coverage {
-		_ = r.Info("  coverage " + c.File + ": line " + percent(c.Line) + " branch " + percent(c.Branch))
+		_ = r.Info("  coverage " + c.File + ": line " + percent(c.Line) + " branch " + percent(c.Branch) +
+			" range " + percent(c.Range))
 	}
 	if a.Status == Passed {
 		return

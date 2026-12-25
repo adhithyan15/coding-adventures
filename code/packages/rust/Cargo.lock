@@ -123,6 +123,8 @@ dependencies = [
 name = "adjudication-audit-trail"
 version = "0.3.0"
 dependencies = [
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
  "serde",
  "serde_json",
 ]

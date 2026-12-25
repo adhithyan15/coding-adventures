@@ -445,7 +445,7 @@ describe("Verification, Shrinking, and Error Handling", () => {
   it("checkProperty captures property evaluation panic with FID_PANIC", () => {
     const verdict = checkProperty(
       1n,
-      { numTests: 10 },
+      { numTests: 10, isCi: false },
       () => 42,
       () => {
         throw new Error("simulated property crash");
@@ -461,7 +461,7 @@ describe("Verification, Shrinking, and Error Handling", () => {
   it("checkProperty captures sampling errors with FID_EXHAUSTED", () => {
     const verdict = checkProperty(
       1n,
-      { numTests: 10 },
+      { numTests: 10, isCi: false },
       () => {
         throw new Error("generator sampling exploded");
       },

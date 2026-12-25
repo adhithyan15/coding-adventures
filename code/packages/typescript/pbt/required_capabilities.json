@@ -3,5 +3,5 @@
   "version": 1,
   "package": "typescript/pbt",
   "capabilities": [],
-  "justification": "Pure computation. No filesystem, network, process, or environment access needed."
+  "justification": "Pure computation. The library needs no filesystem, network or process access. Except: checkProperty reads the CI environment variable through globalThis.process when the caller passes no isCi. The test-only gate entry tests/coverage_gate.mjs reads src/ and the lcov report."
 }

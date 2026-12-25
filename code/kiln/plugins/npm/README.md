@@ -53,12 +53,41 @@ A `ts-node-test` action passes only if all of this holds:
   uses `.skip` or `.todo` or asks which mode it is in.
 
 The 95/95 gate counts lines, branches and functions as Node reports them (every
-function must be called), so it catches missing tests but not code deliberately
-hidden on a line inside a called function; a range-based judge using raw V8
-coverage is tracked as follow-up work.
+function must be called). Those counts do not grow with the amount of code, so
+the range judge below stands beside it.
 
 `controls_test.go` plants each fault; `../../../programs/go/kiln/pilotcmd_test.go`
 plants the main ones against the real runtime.
+
+## The range judge
+
+A large block that never runs, written on one line of a called function, is one
+covered line and one branch. So a `ts-node-test` action must also pass the
+range judge (KILN22 section 4.5), which only ever adds failures:
+
+```text
+NODE_V8_COVERAGE     the runtime's raw block ranges       v8ranges.go
+  -> offsets in the compiled .js (UTF-16 code units)
+  -> the compiler's .js.map                               sourcemap.go
+  -> positions in the .ts source, and the verdict         rangejudge.go
+```
+
+A *position* is a distinct line and column of the source that the map names,
+one for each piece of syntax, so layout, comments and types do not change the
+count. "Covered" means **V8 reports it as executed**, which is not always that
+it ran. For every source but `src/index.ts`:
+
+- at least 95% of positions are covered (`range-coverage`), where unexecuted
+  generated code with no mapping counts as positions that are not;
+- every function was called (`range-uncalled-function`);
+- it was loaded, and has code to measure (`range-not-measured`);
+- the raw coverage, the compiled file and its map are there, consistent and
+  within their limits (`range-unreadable`).
+
+The compiled files and maps are captured after the compile and before the
+tests, and may not change after (`built-file-changed`).
+`rangejudge_test.go` holds the planted controls, over output of the real
+compiler and runtime in `testdata/range/` (`generate.sh` there remakes it).
 
 ## What is shipped is what is measured
 
@@ -95,8 +124,9 @@ The runtime credits coverage through a script's source map, so only the
 compiler may write one. Every configuration a test action compiles with has
 `sourceMap: true`, itself or by what it extends (the nearest setting wins), and
 no file under `src/` or `tests/` contains `sourceMappingURL` or `sourceURL`
-anywhere (`source-map-comment`). The pack does not read the compiled output, so
-it does not check the map comment the compiler wrote.
+anywhere (`source-map-comment`). The range judge reads the compiled output and
+its map: the map is version 3, of exactly the one source, and the output ends by
+naming it.
 
 ## Configurations and manifests
 
@@ -141,7 +171,16 @@ rule runs it yet: the test library's preload is not on the main branch.
 - A test can print an asserted marker itself, detect the sabotage mode from
   error messages, or assert something trivial.
 - Code started by a test could overwrite the coverage file after the runner
-  writes it.
+  writes it, or forge a raw coverage file. The range judge only adds failures,
+  so that brings the verdict no lower than the line and branch floors give.
+- V8 has no counter for some skipped code, so it reads as covered: the rest of
+  a block after anything that throws, the unneeded right side of `??=`, `||=`
+  and `&&=`, an unused default of a parameter or destructuring, arguments after
+  one that throws, and the update of a loop that always leaves from its body.
+  The amount is **not bounded** by the 95% threshold. The tracer slice is the
+  place to close it; the `gaps` fixture pins it.
+- Under 5% of a file may stay unexecuted, and added covered code raises the
+  share. A long literal is one position.
 - The checks on sources are textual. A directive or loader name assembled at
   run time (for instance a `sourceURL` inside a string given to `eval`) is not
   seen: coverage is reported by the process under test.

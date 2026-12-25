@@ -14,7 +14,7 @@
   },
   "scripts": {
     "build": "tsc",
-    "test": "node --experimental-strip-types --test tests/fuzz.test.ts"
+    "test": "node --experimental-strip-types --test tests/fuzz.test.ts tests/edges.test.ts tests/coverage-gate.test.ts"
   },
   "license": "MIT",
   "author": "Adhithya Rajasekaran",

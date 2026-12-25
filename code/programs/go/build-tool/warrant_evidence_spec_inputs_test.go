@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -116,7 +118,7 @@ func TestWarrantSpecEditSelectsTheCrateThatChecksEvidenceAgainstIt(t *testing.T)
 	// Each row's declared paths are exactly its predicate (the Kiln export keys on them).
 	for _, crate := range crates {
 		row := warrantEvidenceRow(crate)
-		if !reflect.DeepEqual(row.paths, []string{"code/specs/" + crate + ".warrant"}) || !row.matches(row.paths[0]) || row.matches(row.paths[0]+"x") {
+		if !reflect.DeepEqual(row.paths, warrantSpecCandidates(crate)) || !row.matches(row.paths[0]) || !row.matches(row.paths[1]) || row.matches(row.paths[0]+"x") {
 			t.Errorf("row %s: paths %v do not match its predicate", row.name, row.paths)
 		}
 	}
@@ -148,6 +150,11 @@ func TestWarrantEvidenceRowsCoverEveryEvidenceCrate(t *testing.T) {
 	repoRoot := filepath.Clean(filepath.Join(filepath.Dir(sourceFile), "..", "..", "..", ".."))
 	rustRoot := filepath.Join(repoRoot, "code", "packages", "rust")
 	check := regexp.MustCompile(`gen_evidence\b[^\n]*--check`)
+	read := checkoutReader(repoRoot)
+	rows, err := bindWarrantEvidenceRows(repositoryInputConsumers, read)
+	if err != nil {
+		t.Fatal(err)
+	}
 	covered := map[string]bool{}
 	scanned := 0
 	bindings, err := filepath.Glob(filepath.Join(rustRoot, "*", "evidence.bindings"))
@@ -177,9 +184,19 @@ func TestWarrantEvidenceRowsCoverEveryEvidenceCrate(t *testing.T) {
 	}
 	t.Logf("scanned %d BUILD and evidence.bindings files, %d evidence crates", scanned, len(covered))
 	for dir := range covered {
-		spec := "code/specs/" + dir + ".warrant"
+		// The watched file is the one the bindings name; a crate with only a
+		// BUILD line has nothing naming one, so the top-level document stands.
+		spec := warrantSpecCandidates(dir)[0]
+		data, err := read("code/packages/rust/" + dir + "/evidence.bindings")
+		if err == nil {
+			spec, err = warrantSpecFromBindings(dir, data)
+		}
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("rust/%s: %v", dir, err)
+			continue
+		}
 		found := false
-		for _, row := range repositoryInputConsumers {
+		for _, row := range rows {
 			if row.name == "rust/"+dir && row.language == "rust" && row.matches(spec) {
 				found = true
 			}
@@ -192,6 +209,86 @@ func TestWarrantEvidenceRowsCoverEveryEvidenceCrate(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(rustRoot, dir)); err == nil && !covered[dir] {
 			t.Errorf("warrantEvidenceRow(%q) is stale: code/packages/rust/%s has no evidence.bindings and no gen_evidence --check", dir, dir)
 		}
+	}
+}
+
+// memoryReader is the in-memory stand-in for the checkout.
+func memoryReader(files map[string]string) repositoryReader {
+	return func(path string) ([]byte, error) {
+		if data, ok := files[path]; ok {
+			return []byte(data), nil
+		}
+		return nil, fs.ErrNotExist
+	}
+}
+
+// A crate bound to a contract document is selected by an edit of that document,
+// and no longer by the top-level file it does not name (and the reverse for a
+// top-level binding).
+func TestWarrantEvidenceRowFollowsTheBindingsSpecLine(t *testing.T) {
+	packages := []discovery.Package{
+		{Name: "rust/sha1", Language: "rust"},
+		{Name: "rust/warrant-grammar", Language: "rust"},
+	}
+	top, contract := "code/specs/sha1.warrant", "code/specs/contracts/sha1/sha1.warrant"
+	for _, tc := range []struct{ bound, other string }{{contract, top}, {top, contract}} {
+		read := memoryReader(map[string]string{
+			"code/packages/rust/sha1/evidence.bindings": "# comment\r\npackage sha1\r\nspec  " + tc.bound + "\r\n",
+		})
+		got, err := repositoryInputConsumersForCheckout(read, []string{tc.bound}, packages, "all")
+		if err != nil || !got["rust/sha1"] {
+			t.Errorf("edit of bound %s selected %v (err %v)", tc.bound, got, err)
+		}
+		got, err = repositoryInputConsumersForCheckout(read, []string{tc.other}, packages, "all")
+		if err != nil || got["rust/sha1"] {
+			t.Errorf("bound to %s, edit of %s selected %v (err %v)", tc.bound, tc.other, got, err)
+		}
+		// The Kiln export keys the crate on the same single file.
+		rows, err := bindWarrantEvidenceRows(repositoryInputConsumers, read)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range rows {
+			if row.name == "rust/sha1" && strings.HasPrefix(row.inputs, warrantEvidenceInputsPrefix) &&
+				!reflect.DeepEqual(row.paths, []string{tc.bound}) {
+				t.Errorf("bound row paths %v, want %s", row.paths, tc.bound)
+			}
+		}
+	}
+	// Binding leaves the shared static table alone.
+	if row := warrantEvidenceRow("sha1"); !row.matches(top) || !row.matches(contract) {
+		t.Error("the unbound row must watch both documents")
+	}
+}
+
+// Negative control: anything that is not one of the two shapes stops selection,
+// whatever changed, and so does an unreadable bindings file.
+func TestWarrantEvidenceRowFailsClosedOnABadSpecLine(t *testing.T) {
+	packages := []discovery.Package{{Name: "rust/sha1", Language: "rust"}}
+	for _, lines := range []string{
+		"spec code/specs/other.warrant",
+		"spec code/specs/contracts/sha1/other.warrant",
+		"spec code/specs/contracts/other/other.warrant",
+		"spec code/specs/contracts/sha1.warrant",
+		"spec code/specs/contracts/sha1/sub/sha1.warrant",
+		"spec code/specs/contracts/sha1/../sha1/sha1.warrant",
+		"spec ../code/specs/sha1.warrant",
+		"spec /code/specs/sha1.warrant",
+		`spec code\specs\sha1.warrant`,
+		"spec code/specs/sha1.warrant trailing",
+		"spec",
+		"",
+		"spec code/specs/sha1.warrant\nspec code/specs/sha1.warrant",
+	} {
+		read := memoryReader(map[string]string{"code/packages/rust/sha1/evidence.bindings": lines + "\n"})
+		got, err := repositoryInputConsumersForCheckout(read, []string{"README.md"}, packages, "all")
+		if err == nil || got != nil || !strings.Contains(err.Error(), "code/packages/rust/sha1/evidence.bindings") {
+			t.Errorf("%q: selected %v, err %v; want a closed failure naming the file", lines, got, err)
+		}
+	}
+	denied := func(string) ([]byte, error) { return nil, fs.ErrPermission }
+	if _, err := repositoryInputConsumersForCheckout(denied, []string{"README.md"}, packages, "all"); !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("an unreadable bindings file must fail closed, got %v", err)
 	}
 }
 

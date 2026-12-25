@@ -4,6 +4,12 @@ All notable changes to the `task-app-web` host are documented here.
 
 ## [0.1.0] - Unreleased
 
+### Fixed — jsdom 31 clears GHSA-wp8c-jm64-5g84
+
+The test dependency moves from jsdom `^25.0.0` to `^31.1.0`, so the lockfile
+resolves `parse5` 8.1.1 instead of the vulnerable 7.3.0. Test-only; the shipped
+bundle is unchanged.
+
 ### Changed — IndexedDB factory injected at the boundary
 
 - `openWorkspaceStorage` in `src/persistence.ts` now passes `globalThis.indexedDB` as the second argument to

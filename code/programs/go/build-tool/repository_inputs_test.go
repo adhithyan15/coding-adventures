@@ -3493,6 +3493,11 @@ func TestHashFunctionsV1GraphExportsExactRepositoryInputs(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// The export keys the Rust crate on the document its bindings name (#22593).
+	bindings := filepath.Join(packages[0].Path, "evidence.bindings")
+	if err := os.WriteFile(bindings, []byte("spec code/specs/hash-functions.warrant\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	graph, err := buildKilnLegacyGraph(packages, root)
 	if err != nil {
 		t.Fatal(err)

@@ -193,6 +193,16 @@ type Action struct {
 	// CoverageFile names the file the argv write in the run's private scratch
 	// directory, which argv spell "{tmp}".  The core reads it for Judge.
 	CoverageFile string
+	// LastEnv is added to the environment of the last argv only; "{tmp}" in a
+	// value is the scratch directory, as in argv.
+	LastEnv []Env
+	// RangeDir names a directory in the scratch directory that the last argv
+	// writes raw coverage files into.  The core reads them for Judge.
+	RangeDir string
+	// BuiltFiles are files the earlier argv write that Judge needs as they
+	// were before the last one ran.  The core reads them in between, and fails
+	// the action if the last argv changes one.
+	BuiltFiles []string
 }
 
 // Fragment is what one package expands to.
@@ -215,6 +225,14 @@ type TestRunResult struct {
 	TAP []byte
 	// LCOV is the coverage file, or nil if none was asked for or written.
 	LCOV []byte
+	// Ranges are the files found in Action.RangeDir.
+	Ranges [][]byte
+	// Built holds each of Action.BuiltFiles that could be read before the last
+	// argv, by the name the action gave it.
+	Built map[string][]byte
+	// WorkDir is the host's path of the directory the argv ran in, for a Judge
+	// that must match what a tool reports by full path.
+	WorkDir string
 }
 
 // Test is one leaf test result, named "suite > test".
@@ -229,6 +247,8 @@ type Coverage struct {
 	File   string
 	Line   int
 	Branch int
+	// Range is the share of the file's code that ran, where it is measured.
+	Range int
 }
 
 // Failure is one reason an action did not pass.

@@ -2002,7 +2002,6 @@ internal static class SourceInputRegistryProjection
         "exact_roots": [
           "code/packages/rust/adj-constraint-solver",
           "code/packages/rust/adjudication-adversarial",
-          "code/packages/rust/adjudication-audit-trail",
           "code/packages/rust/adjudication-clarification",
           "code/packages/rust/adjudication-clinical-demo",
           "code/packages/rust/adjudication-connector",
