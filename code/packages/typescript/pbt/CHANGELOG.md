@@ -20,7 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A throwing `maxShrinkSteps` getter no longer makes `checkProperty` throw;
   shrinking runs with 1000.
 - All options, `maxShrinkSteps` included, are read before the property runs,
-  and the own-property check uses `Object.hasOwn` captured at load.
+  and the own-property check uses `Object.hasOwn` captured at load. Tests
+  inject a fake record instead of patching globals (CI-S16).
 - Documented the step-count channel and that `verdict.message` holds raw thrown
   text with `isCi: false` (VER05a §6.7, §6.8).
 

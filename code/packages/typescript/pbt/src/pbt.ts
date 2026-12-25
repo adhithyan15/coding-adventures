@@ -588,20 +588,36 @@ function safeStringify(val: unknown): string {
 }
 
 // Looked up once, when the module loads: a property runs in this process and
-// may replace `Object.hasOwn` before a later call reads its options.
-const hasOwn = Object.hasOwn;
+// may replace `Object.hasOwn` before a later call reads its options.  The
+// option reader receives this record as a parameter, so a test can pass a fake
+// one instead of patching `Object` (CI-S16 R2).
+
+/** Exported for the tests; the package index does not re-export it. */
+export const INTRINSICS = Object.freeze({
+  hasOwn: Object.hasOwn as (target: object, name: PropertyKey) => boolean,
+});
 
 /**
- * Read an option only if the caller's object carries it itself.
+ * Build the reader that returns an option only if the caller's object carries
+ * it itself:
  *
  *   { numTests: 5 }                  -> 5
  *   {}  inheriting numTests: 0       -> undefined, so the default
  *
- * An inherited value is not the caller's decision (VER05a §6.5).
+ * An inherited value is not the caller's decision (VER05a §6.5).  Exported for
+ * the tests; the package index does not re-export it.
  */
-function ownOption<K extends keyof PbtOptions>(options: PbtOptions, name: K): PbtOptions[K] | undefined {
-  return hasOwn(options, name) ? options[name] : undefined;
+export function createOptionReader(intr: typeof INTRINSICS = INTRINSICS) {
+  const { hasOwn } = intr;
+  return function ownOption<K extends keyof PbtOptions>(
+    options: PbtOptions,
+    name: K,
+  ): PbtOptions[K] | undefined {
+    return hasOwn(options, name) ? options[name] : undefined;
+  };
 }
+
+const ownOption = createOptionReader();
 
 /** `instanceof` that answers "no" when asking the question throws. */
 function isExhausted(err: unknown): boolean {

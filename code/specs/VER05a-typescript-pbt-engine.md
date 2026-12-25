@@ -153,6 +153,11 @@ All four are read before the property first runs, each exactly once, so a
 property cannot change the limits of its own run. The own-property check uses
 `Object.hasOwn` as captured when the module loads.
 
+Tests cover the capture without patching a global (CI-S16 R2): the option
+reader is built by `createOptionReader` over a frozen record, so a fake
+`hasOwn` can be passed in, and the production record is compared with the
+original.
+
 ### 6.6 The CI report carries no digest (#22723)
 
 In CI mode the counterexample message is exactly:
