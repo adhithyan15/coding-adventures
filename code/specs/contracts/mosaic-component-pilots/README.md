@@ -20,7 +20,7 @@ them to `src/<Export>.warrant` in their package.
 |---|---|---|
 | Parse and type-check (Warrant v1) | `warrant-grammar` sweep, in CI | checked |
 | Every model example ground-evaluates true | a scratch driver (UI95 Appendix A.2) | run, not in CI |
-| Names match the component's `.mil`/`.mll`/`.msl` both ways, text twins, stories, prelude identity | `prototype/check_pilots.py`, 23 negative controls | run, not in CI |
+| Names match the component's `.mil`/`.mll`/`.msl` both ways, text twins, stories, prelude identity, checklist | `mosaic-warrant-gate` (brick W1), in its own `BUILD` | checked |
 | Claims and subject examples against a backend | needs a node adapter (UI95 §5.3) | **not run** |
 
 ## Regenerating
@@ -34,10 +34,11 @@ python3 code/specs/contracts/mosaic-component-pilots/prototype/build_pilots.py
 
 It writes each `<<text>>` as a `b"hex"` literal followed by its `t"…"` twin
 comment (VER04l text literals are specified but not implemented). Then run the
-prototype gate from the repository root:
+gate from the repository root (it replaces `prototype/check_pilots.py`, which is
+kept as the record of the original 23 negative controls):
 
 ```bash
-python3 code/specs/contracts/mosaic-component-pilots/prototype/check_pilots.py . code/specs/contracts
+cargo run --manifest-path code/packages/rust/Cargo.toml -p mosaic-warrant-gate -- --pilots .
 ```
 
 Lines that start `--| [VER04aa]` are proposed syntax from

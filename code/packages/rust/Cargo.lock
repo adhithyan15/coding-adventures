@@ -10957,6 +10957,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaic-warrant-gate"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_bounded_json",
+ "coding_adventures_test_bootstrap",
+ "coding_adventures_warrant_grammar",
+ "mosaic-package-manifest",
+ "moslayout-compiler",
+ "mosmodel-compiler",
+ "mosstyle-compiler",
+]
+
+[[package]]
 name = "mosfet-models"
 version = "0.1.0"
 dependencies = [

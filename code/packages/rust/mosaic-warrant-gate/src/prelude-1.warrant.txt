@@ -1,0 +1,9 @@
+  -- >>> UI95 prelude 1 (byte-identical in every component file; the gate compares it) >>>
+  error MosaicError = SLOT_LIMIT_EXCEEDED | LIST_LIMIT_EXCEEDED | NODE_LIMIT_EXCEEDED | UNKNOWN_NODE
+  --| [VER04aa] variant Role of mosaic.role = n"none" | n"button" | n"text" | n"group"
+  variant Role = Role_none | Role_button | Role_text | Role_group
+  record Paint(background: U32, color: U32, border_color: U32, opacity_permille: Int)
+  model max_text_bytes() -> Nat = 16384
+  model max_list_items() -> Nat = 1024
+  model max_nodes() -> Nat = 4096
+  -- <<< UI95 prelude 1 <<<
