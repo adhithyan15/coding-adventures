@@ -48,6 +48,8 @@ mod program;
 mod scan;
 mod skip;
 mod skip_scan;
+#[cfg(test)]
+mod skip_tests;
 mod trie;
 #[cfg(test)]
 mod trie_tests;

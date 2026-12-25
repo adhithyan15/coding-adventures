@@ -40,6 +40,14 @@
 //! started after the recorded start can no longer win and are dropped. The
 //! search ends when no thread is left.
 //!
+//! ## Passing over what cannot begin a match
+//!
+//! When no thread is alive, the only thing a position can do is start one, and
+//! for many patterns the character there cannot begin a match. The VM then
+//! jumps to the next one that can, and **charges the meters exactly what
+//! walking there would have** ([`crate::skip`] says when the cost of a
+//! position is a constant, so that this is possible).
+//!
 //! ## Iteration
 //!
 //! `find_all`, `split` and `replace` also remember the states that led nowhere
@@ -69,6 +77,8 @@ use crate::ir::MatchPolicy;
 use crate::limits::Limits;
 use crate::memo::{Memo, Rule};
 use crate::program::{is_word, Assertion, Inst, Program};
+use crate::skip::{SkipMode, StartSkip};
+use crate::skip_scan;
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
 use std::hash::BuildHasherDefault;
@@ -157,6 +167,10 @@ pub(crate) struct Meters {
     step_resource: MatchResource,
     step_limit: u64,
     decode_limit: u64,
+    /// Positions passed without being run, so that tests can tell that the
+    /// start skip did something.
+    #[cfg(test)]
+    pub(crate) skipped: u64,
     /// One byte of [`did`] bits per instruction, when a trace was asked for.
     #[cfg(feature = "trace")]
     pub(crate) trace: Vec<u8>,
@@ -180,6 +194,8 @@ impl Meters {
             step_resource,
             step_limit,
             decode_limit: limits.max_decode_steps,
+            #[cfg(test)]
+            skipped: 0,
             #[cfg(feature = "trace")]
             trace: Vec::new(),
         }
@@ -295,6 +311,8 @@ pub(crate) struct Vm<'a> {
     cut: bool,
     /// Only during an iteration that may search more than once.
     memo: Option<Memo>,
+    /// Set for an unanchored search that may pass over positions.
+    skip: Option<(&'a StartSkip, SkipMode)>,
     /// One per `text up to` table.
     scanners: Vec<Scanner>,
     /// What `after` / `before` windows are run in.
@@ -405,6 +423,7 @@ impl<'a> Vm<'a> {
             best: None,
             cut: false,
             memo: None,
+            skip: None,
             scanners,
             looks: crate::look::Scratch::new(program)?,
             from: 0,
@@ -468,6 +487,104 @@ impl<'a> Vm<'a> {
         }
         let room = limits.max_vm_workspace_bytes.saturating_sub(self.workspace);
         self.memo = (rule != Rule::Off).then(|| Memo::new(rule, room));
+    }
+
+    /// Let the searches of this call pass over positions where no match can
+    /// begin. Only for unanchored searches; `skip` must be of this program.
+    pub(crate) fn skip_starts(&mut self, skip: &'a StartSkip, mode: SkipMode) {
+        self.skip = (mode != SkipMode::Off).then_some((skip, mode));
+    }
+
+    /// Is the skip one of the variants a test broke on purpose? Those may
+    /// break what [`Self::search`] asserts.
+    fn broken_on_purpose(&self) -> bool {
+        self.skip.is_some_and(|(_, mode)| mode != SkipMode::Exact)
+    }
+
+    /// Called where a thread is about to be started at `at`, with `seen` clean,
+    /// no thread waiting and no match recorded. Pass over the positions from
+    /// `at` whose character no thread of the start closure accepts, charging
+    /// each what running it would have cost. Returns where to start the thread
+    /// and how many positions were passed.
+    ///
+    /// Running one such position would have done, in order: start the
+    /// closure (part of `q`, leaving `W` threads waiting), read the character
+    /// (one decode step), test the `W` threads (the rest of `q`), none going
+    /// on. The state after it is the state before it, one character on. So
+    /// `k` of them are `k x q` steps and `k` decode steps.
+    ///
+    /// Only whole positions that **both** budgets can pay for are passed, so
+    /// this never raises an error itself: the charge that fails is the same
+    /// one, at the same counts, as when every position is run. The budget
+    /// also bounds the bytes read here before they are charged.
+    fn skip_ahead(&mut self, meters: &mut Meters, at: usize, to: usize) -> (usize, u64) {
+        let stay = (at, 0);
+        let Some((skip, mode)) = self.skip else {
+            return stay;
+        };
+        // The seed would fail: let it.
+        if skip.threads > self.max_threads {
+            return stay;
+        }
+        #[cfg(not(test))]
+        let _ = mode;
+        // A dead state is dropped without charge, so where the memo can prune
+        // a position does not cost `q`.
+        let prunes = self.memo.as_ref().is_some_and(|m| m.may_prune_from(at));
+        #[cfg(test)]
+        let prunes = prunes && mode != SkipMode::IgnoresMemo;
+        if prunes {
+            return stay;
+        }
+        // A trace records what each position did.
+        #[cfg(feature = "trace")]
+        if !meters.trace.is_empty() {
+            return stay;
+        }
+        // The common case on dense text: one bit test, before any division.
+        let bytes = self.text.as_bytes();
+        match bytes.get(at) {
+            Some(&byte) if at < to && !skip.lead.contains(byte) => {}
+            _ => return stay,
+        }
+        let q = skip.per_position;
+        let budget = || {
+            // A count never passes its limit.
+            ((meters.step_limit - meters.usage.steps) / q)
+                .min(meters.decode_limit - meters.usage.decode_steps)
+        };
+        #[cfg(not(test))]
+        let budget = budget();
+        #[cfg(test)]
+        let budget = if mode == SkipMode::Unbounded {
+            u64::MAX
+        } else {
+            budget()
+        };
+        let max_bytes = usize::try_from(budget).unwrap_or(usize::MAX);
+        let window = bytes.get(..to).unwrap_or(bytes);
+        let (landing, passed) = skip_scan::scan(window, at, max_bytes, &skip.lead);
+        if passed == 0 {
+            return stay;
+        }
+        // `passed <= budget`, so neither sum passes its limit.
+        let steps = passed.saturating_mul(q);
+        #[cfg(test)]
+        let steps = if mode == SkipMode::OneStepShort {
+            steps - 1
+        } else {
+            steps
+        };
+        meters.usage.steps = meters.usage.steps.saturating_add(steps);
+        meters.usage.decode_steps = meters.usage.decode_steps.saturating_add(passed);
+        // What the first passed position's seed would have reached.
+        meters.usage.peak_threads = meters.usage.peak_threads.max(skip.threads);
+        #[cfg(test)]
+        {
+            meters.skipped += passed;
+        }
+        self.advance();
+        (landing, passed)
     }
 
     /// Begin the thread list of a new position.
@@ -747,6 +864,11 @@ impl<'a> Vm<'a> {
         let mut positions = 1_u64;
         let mut at = window.from;
         self.advance();
+        if window.unanchored {
+            let (landing, passed) = self.skip_ahead(meters, at, window.to);
+            at = landing;
+            positions += passed;
+        }
         self.add(meters, 0, at, None, at)?;
 
         loop {
@@ -770,6 +892,9 @@ impl<'a> Vm<'a> {
             let after = at + c.len_utf8();
             positions += 1;
             self.advance();
+            // Did any thread read `c` and go on? If so `seen` and `next` are
+            // not clean, and nothing may be skipped at the next position.
+            let mut advanced = false;
 
             let mut threads = std::mem::take(&mut self.current);
             for thread in threads.drain(..) {
@@ -821,6 +946,7 @@ impl<'a> Vm<'a> {
                     },
                 );
                 if let Some(pc) = on {
+                    advanced = true;
                     if progress > 0 {
                         // Still comparing: it waits at the same instruction.
                         if self.first(meters, pc, progress)? {
@@ -837,6 +963,15 @@ impl<'a> Vm<'a> {
             self.current = threads;
             at = after;
             if window.unanchored && self.best.is_none() {
+                #[cfg(test)]
+                let advanced =
+                    advanced && !matches!(self.skip, Some((_, SkipMode::IgnoresAdvance)));
+                if !advanced {
+                    debug_assert!(self.broken_on_purpose() || self.next.is_empty());
+                    let (landing, passed) = self.skip_ahead(meters, at, window.to);
+                    at = landing;
+                    positions += passed;
+                }
                 self.add(meters, 0, at, None, at)?;
             }
         }
@@ -845,8 +980,9 @@ impl<'a> Vm<'a> {
         // Reading ahead for `text up to` belongs to the call, not to one
         // search, and is left out here.
         debug_assert!(
-            meters.usage.steps - meters.scan_steps - before
-                <= self.per_position.saturating_mul(positions),
+            self.broken_on_purpose()
+                || meters.usage.steps - meters.scan_steps - before
+                    <= self.per_position.saturating_mul(positions),
             "metered steps exceeded the modelled P x (N + 1) bound"
         );
         if let Some(memo) = &mut self.memo {

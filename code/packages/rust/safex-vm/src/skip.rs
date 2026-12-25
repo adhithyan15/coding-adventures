@@ -215,18 +215,30 @@ mod tests {
         ] {
             let c = char::from_u32(value).unwrap();
             let mut buffer = [0; 4];
-            assert_eq!(lead(value), c.encode_utf8(&mut buffer).as_bytes()[0], "{c:?}");
+            assert_eq!(
+                lead(value),
+                c.encode_utf8(&mut buffer).as_bytes()[0],
+                "{c:?}"
+            );
         }
     }
 
     /// Every scalar of a range has its lead byte in the set.
     #[test]
     fn a_range_holds_every_lead_byte_of_its_scalars() {
-        for (low, high) in [(0x61, 0x62), (0x7E, 0xE9), (0x7FF, 0x800), (0xFFFF, 0x1_0001)] {
+        for (low, high) in [
+            (0x61, 0x62),
+            (0x7E, 0xE9),
+            (0x7FF, 0x800),
+            (0xFFFF, 0x1_0001),
+        ] {
             let mut set = LeadSet::default();
             insert_range(&mut set, low, high);
             for c in (low..=high).filter_map(char::from_u32) {
-                assert!(set.contains(lead(u32::from(c))), "{c:?} of {low:x}..{high:x}");
+                assert!(
+                    set.contains(lead(u32::from(c))),
+                    "{c:?} of {low:x}..{high:x}"
+                );
             }
         }
     }

@@ -188,8 +188,14 @@ mod tests {
     #[test]
     fn a_landing_on_the_last_byte() {
         let text = "éééz";
-        assert_eq!(check(text, 0, usize::MAX, &set_of("z")), (text.len() - 1, 3));
-        assert_eq!(check(text, 0, text.len(), &set_of("z")), (text.len() - 1, 3));
+        assert_eq!(
+            check(text, 0, usize::MAX, &set_of("z")),
+            (text.len() - 1, 3)
+        );
+        assert_eq!(
+            check(text, 0, text.len(), &set_of("z")),
+            (text.len() - 1, 3)
+        );
     }
 
     #[test]
