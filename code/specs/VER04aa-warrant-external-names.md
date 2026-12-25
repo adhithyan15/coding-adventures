@@ -1,10 +1,6 @@
 # VER04aa — Warrant external names (WX-XN): name literals, rosters and two-way conformance
 
-**Status:** Specification only. Nothing here is implemented and no code changes
-with it. The Warrant fragments are **sketches**: none has been run through a
-checker, because the syntax does not exist yet. What *was* run is recorded in
-section 15: the v1 stand-in form of three real documents, and a prototype of
-the conformance check with 23 negative controls.
+**Status:** Accepted as a design (2026-12-25, UI95 decision Q1 and Q11). Not implemented; slices X0 to X6 do that, and acceptance of the implementation still requires the second, non-Mosaic adopter.
 
 **Naming.** `VER04a` to `VER04z` are used on `main`, except `VER04q`, which no
 branch, commit or text mentions (checked with `git log --all` and a grep of

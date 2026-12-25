@@ -1,6 +1,7 @@
 # UI95 — Mosaic component warrants: one contract file per component
 
-**Status:** Proposed. The owner's answers to section 11 decide acceptance.
+**Status:** Accepted (2026-12-25). The owner approved every recommendation in
+section 11, which records them as decisions.
 Every command in Appendix A was run; everything else is design.
 
 **Where the pilots live until brick W1.** The final home of a component
@@ -676,9 +677,11 @@ component **as it is** and marks the finding (Q3).
 | A-F4 | Accordion | the one story has empty fixtures | the gate: 1 story in the JSON, 6 in the contract |
 | B-F1, B-F2 | Button | recorded in the file's section 9 | read |
 
-## 11. Owner questions
+## 11. Decisions
 
-| # | Question | Recommendation |
+The owner approved every recommendation below on 2026-12-25.
+
+| # | Question | Decision |
 |---|---|---|
 | Q1 | Name the extension `VER04aa`, or use the unused `VER04q`? | `VER04aa`. `q` may be held; the rename is mechanical. |
 | Q2 | Contract inside the package (`src/<Export>.warrant`), or under `code/specs/contracts/` as VER37 D18 says? | Inside the package: it must ship in the archive, and an outside publisher has no `code/specs`. Amend D18 to allow "the package that owns the subject". |
