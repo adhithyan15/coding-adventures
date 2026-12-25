@@ -101,6 +101,11 @@ Sketches, not final signatures. All ports return typed errors, never panic on
 input, and are object safe. Implementations arrive by constructor parameter;
 no reusable crate builds a concrete backend or reads an ambient service.
 
+Errors travel up into logs, so **error messages MUST carry only codes, page
+numbers and role names** (other plain numbers, such as a source offset, count
+as codes): no row values, no SQL text, no page bytes, and no text read from a
+file. This binds every port and every wrapper around one.
+
 ### 3.1 B6: the relation port
 
 The `Backend` trait **may break**. The revised contract:
@@ -172,7 +177,7 @@ pub trait PageStore {
 }
 
 pub trait Atomicity {
-    fn recover(&mut self, main: &mut dyn VfsFile) -> Result<Recovery, TxnError>;
+    fn recover(&mut self, main: &mut dyn VfsFile) -> Result<Recovery, TxnError>;  // says what happened, §6.5
     fn current(&mut self, page: PageNo) -> Option<PageImage>;  // newest committed copy (WAL); journals: None
     fn before_change(&mut self, page: PageNo, old: &[u8]) -> Result<(), TxnError>;
     fn spill(&mut self, main: &mut dyn VfsFile, dirty: &mut dyn DirtyPages) -> Result<(), TxnError>;
@@ -217,7 +222,10 @@ pub enum VfsError { NotFound, Exists, NoSpace, Io(i64), Denied, Unsupported, Too
 ```
 
 One `Vfs` value **is** one database: its authority covers that main file and
-its sidecars and nothing else. Core code cannot name another file.
+its sidecars and nothing else. Core code cannot name another file. A name read
+from file contents (a super-journal name, say) is **never** used as a path,
+under any recovery policy or checksum mode: it is not opened, probed, synced or
+deleted.
 
 ### 3.5 Clocks and randomness
 
@@ -290,21 +298,23 @@ Each gets a test and a named mutant that the test must catch.
 
 | Id | Invariant | Mutant |
 |---|---|---|
-| I1 atomicity | after any crash and recovery, the database equals the state before the transaction or after it | delete journal before database sync |
+| I1 atomicity | after any crash and recovery under `Strict`, the database equals the state before the transaction or after it, or the open is refused with the journal kept (§6.5 lists when) | delete journal before database sync |
 | I2 durability | a commit that returned `Ok` survives any later crash on honest media | skip `sync_namespace` after delete |
 | I3 order | no byte of the main file changes before the images that undo it are durable | write page before journal sync |
 | I4 hot recovery | no read is served while a hot journal is unapplied | skip the hot check |
 | I5 recovery is repeatable | crashing during recovery any number of times reaches the same state | delete journal before database sync in recovery |
-| I6 never destroy evidence | a journal that could still be needed is never truncated, overwritten or deleted | create journal with truncate before the hot check |
+| I6 never destroy evidence | a journal that could still be needed is never truncated, overwritten or deleted; without the whole magic, "not needed" must be proved (§6.5) | create journal with truncate before the hot check |
 | I7 statement atomicity | a failed statement changes nothing | no statement scope |
 | I8 scope exactness | `rollback_to(s)` undoes exactly the work since `s` | roll back the whole transaction |
 | I9 isolation (v1) | while one writer is active no other client reads uncommitted bytes | write under RESERVED |
-| I10 no silent corruption | with page checksums on, a damaged page yields `Corrupt`, never rows | verify only page 1 |
+| I10 no silent corruption | under `Require`, a damaged page yields `Corrupt`, never rows, and no damage to the file turns verification off | verify only page 1 |
 | I11 fail closed | an unsupported file feature, journal, statement or clause is refused before any effect | parse the first statement, ignore the rest |
 | I12 bounded | memory, recursion and work have limits that yield `ResourceLimit`, not an abort | unbounded expression chain |
 | I13 honest state | after an outcome that cannot be known (failed sync, failed undo) the connection refuses all work until reopened and recovered | retry the sync |
 | I14 names tell the truth | a file under a SQLite sidecar name is in SQLite's format | private journal format |
 | I15 layering | no crate above B7 depends on a profile crate; no core crate uses a host API | add the dependency (caught by a manifest check) |
+| I16 errors leak nothing | no error message carries row values, SQL text, page bytes or file-supplied text | format the offending value into the error |
+| I17 contents name nothing | no name read from a file is ever used as a path | probe the super-journal by its name |
 
 ## 6. The SQLite profile
 
@@ -327,7 +337,7 @@ Checked at open, before anything is written.
 | UTF-16 text encoding, unknown schema format | refuse |
 | auto-vacuum | read only (writing without pointer maps corrupts) |
 | a table with a dependent object we cannot maintain (trigger, partial or expression index, unknown collation, generated column) | read only for that table |
-| journal naming a super-journal (multi-database commit) | refuse; the journal is left for real SQLite |
+| journal naming a super-journal (multi-database commit) | refuse under every policy; the journal is left for real SQLite; the name is never used as a path |
 
 ### 6.2 Rollback journal, byte exact
 
@@ -352,7 +362,22 @@ super-journal trailer (read only in order to refuse it):
 ```
 
 A segment is created with **magic and nRec zero**. They are written only after
-the records are synced. A journal whose first byte is zero is not hot.
+the records are synced, and each segment gets its own nonce. A zero first byte
+alone does **not** make a journal harmless: §6.5 says what proves that.
+
+Every field is hostile until checked, and **all checks finish before any
+effect**, under every policy:
+
+| Field | Rule | Otherwise |
+|---|---|---|
+| sector size, page size | power of two in the ranges above; every segment agrees with the first | `Corrupt` |
+| nRec | `0xffffffff`, or `nRec * (page_size + 8)` fits in the bytes left in the file | `Corrupt` |
+| every offset and length | checked `u64` arithmetic | `Corrupt` |
+| record page number | not 0, not the lock page (§6.6), not beyond the original size | a bad record |
+| original size in pages | at most the configured page limit and SQLite's maximum; times page size without overflow | `TooLarge` |
+
+A "bad record" is handled by the recovery policy of §6.5. A test drives each
+row to its boundary and asserts that the database file was not touched.
 
 The checksum samples one byte in 200. It detects torn and stale data; it
 **cannot** detect most bit flips. §7 and §9 say what does.
@@ -366,10 +391,10 @@ one or more VFS calls, and every call boundary is a crash point.
 |---|---|---|
 | C1 | take SHARED; check for a hot journal (§6.5) | old |
 | C2 | take RESERVED; read pages; change them in cache only | old |
-| C3 | create the journal; write header (magic, nRec zero) | old (not hot) |
+| C3 | create the journal (never over an existing one); write header (magic, nRec zero); sync journal | old (not hot) |
 | C4 | before first change of a page, append its old image; also every page sharing its sector | old (not hot) |
 | C5 | sync journal; dir | old (not hot) |
-| C6 | write magic and nRec | old (not hot, or hot and replay is a no-op) |
+| C6 | write magic and nRec | old (not hot; or hot and replay is a no-op; or a torn magic, refused) |
 | C7 | sync journal | old |
 | C8 | take PENDING, then EXCLUSIVE (waits for readers, with deadline) | old |
 | C9 | write dirty pages; `set_len` if the database shrank (cut pages are journaled first) | old (replayed) |
@@ -377,6 +402,10 @@ one or more VFS calls, and every call boundary is a crash point.
 | C11 | delete journal | old or new |
 | C12 | dir: **commit point is durable**; acknowledge | new |
 | C13 | release locks | new |
+
+The "not hot" outcomes rest on the proof of §6.5. The sync in C3 is one more
+than the protocol strictly needs: it means that, on honest media, a journal
+holding records also holds the nonce and sizes needed to check them.
 
 **Spill.** When the cache fills before commit, run C5 to C9 for the dirty
 pages, then start a new segment (as in C3) for later images. EXCLUSIVE is then
@@ -403,41 +432,117 @@ pages whose original image is already durable in the main journal.
 
 ### 6.5 Hot journals and recovery
 
-A journal is **hot** when all hold: it exists; no client holds RESERVED; the
-database is not empty (if it is, delete the journal under RESERVED); its first
-byte is not zero.
+A journal is a **candidate** when all hold: it exists and is not empty (length
+zero is how a `TRUNCATE`-mode writer commits); no client holds RESERVED; the
+database is not empty. A candidate is then classified. RESERVED is checked
+**again after the journal has been read**: a writer may have taken it and begun
+this very file in between, and a live writer's journal is left alone.
+
+| First 8 bytes of the candidate | `Strict` (default) |
+|---|---|
+| the magic | **hot**: validate and replay |
+| zero, and the database is *proved untouched* | **not hot**: may be deleted, reported |
+| zero, without that proof | `Corrupt`; journal kept |
+| anything else, including a torn magic | `Corrupt`; journal kept |
+
+`Strict` never discards a journal it cannot prove unneeded.
+
+**The proof.** A writer syncs the magic (C7) before it changes the database
+(C9). So a zeroed magic on an untouched database is an unfinished journal, and
+a zeroed magic on a changed database is damage to a journal that is still
+needed. "Proved untouched" means one of:
+
+- the journal is no longer than one sector (it holds no record), or
+- its header fields pass §6.2, the database length equals the original size,
+  and every complete record that passes its checksum is identical to the
+  database page it names.
+
+So a journal complete after C9 whose magic is later zeroed is kept: its images
+differ from the changed pages. Some honest crashes before C7 are also
+undecidable (a header torn inside the C3 sync, a torn record that still passes
+the sampled checksum, a foreign writer that did not sync its header). They are
+refused, which costs availability and never data; the database bytes are the
+old ones. Crash enumeration asserts that every refusal is one of these cases
+or a torn magic at C6 (of any segment).
+
+**PERSIST peers.** A `journal_mode=PERSIST` writer commits by zeroing the
+28-byte header and leaving the records, which looks exactly like a damaged
+header sector on a changed database. `Strict` therefore refuses it. A caller
+who knows its peers use `PERSIST` says so with the `persist_peer` open option:
+then, and only then, an all-zero 28-byte header is not hot, and stale bytes in
+the padding after counted records are allowed. The stated gap: under that
+option a zeroed header sector is indistinguishable from a commit.
+
+**Empty database.** A journal beside an empty database is deleted, under
+RESERVED, only when `len` *succeeded* and returned zero, and the journal either
+records an original size of zero or is proved unfinished (no whole magic, no
+record that passes its checksum). Otherwise nothing is deleted and the finding
+is reported: an error from `len` as itself, a disagreement as `Corrupt`.
 
 | Step | Action |
 |---|---|
-| R1 | holding SHARED, detect a hot journal |
-| R2 | take PENDING then EXCLUSIVE, not through RESERVED |
-| R3 | check again that the journal exists and is hot |
-| R4 | **validate**: headers, every counted record's page number and checksum, page seals |
+| R1 | holding SHARED, find a candidate, read it, check RESERVED again, classify it |
+| R2 | take PENDING (not through RESERVED); **release our own SHARED**; take EXCLUSIVE on the SHARED range |
+| R3 | check again that no other client holds RESERVED, and classify the journal again from its current bytes |
+| R4 | **validate**: headers and fields (§6.2), every counted record, what follows them, page seals |
 | R5 | `set_len` the database to the original size |
-| R6 | write each image (skip page numbers beyond the original size) |
+| R6 | write each image (a bad record never gets this far under `Strict`) |
 | R7 | sync database |
 | R8 | delete journal; dir |
 | R9 | downgrade to SHARED |
 
-A crash anywhere in R1–R9 leaves either the journal (replay again, I5) or an
-already synced database.
+If PENDING or EXCLUSIVE cannot be had in R2, release **everything**, our SHARED
+included, wait with the `Pacer` and restart at R1 (two recoverers that each
+keep SHARED would wait on each other until the deadline). PENDING keeps new
+readers out while our SHARED is released. A crash anywhere in R1 to R9 leaves
+either the journal (replay again, I5) or an already synced database.
+
+The race test runs a second writer from C3 to C6 and injects it between every
+two VFS calls of a recovering reader; the reader must never replay, delete or
+change the live writer's journal or database.
 
 **Validation policy.** Records counted by `nRec` were synced before `nRec` was
 written, so on honest media with a fully syncing writer they are intact. The
 default policy, `Strict`, returns `Corrupt` without writing anything and keeps
 the journal when:
 
-- a counted record is missing or has a wrong checksum, or
+- a counted record is missing, has a wrong checksum or breaks a rule of §6.2, or
 - a page seal in an image fails, or
-- the first byte is non-zero but the first 8 bytes are neither the magic nor a
-  prefix of it followed by zeros (a torn magic write).
+- after the counted records of the last finished segment, any byte up to the
+  next sector boundary is not zero, or a complete record that passes this
+  segment's checksum follows (this catches an `nRec` that damage made
+  smaller), or
+- what starts on that boundary is neither a finished segment nor an unfinished
+  one proved untouched: magic and nRec zero, other fields passing §6.2, and
+  every complete record that passes its checksum identical to its database
+  page. A torn or damaged magic on a later segment is therefore refused too,
+  never skipped, or
+- page 1 is among the images, its size field is valid, and it disagrees with
+  the original size in the journal header.
 
-SQLite instead replays up to the first bad record. A writer running with
-`synchronous=NORMAL` or `OFF` can leave such a journal legitimately, so a
-caller may choose the `SqliteCompatible` policy at open. A torn magic means the
-database was never touched: discard and report it. `nRec = 0xffffffff` has no
-sync promise, so both policies stop at the first bad record. Every recovery
-returns a `Recovery` report (pages restored, or why discarded).
+With `nRec = 0xffffffff` there is no count: `Strict` requires the rest of the
+segment to be a whole number of good records.
+
+**`ReplayPrefix`, an explicit opt-in.** SQLite replays up to the first bad
+record, and a writer running with `synchronous=NORMAL` or `OFF` can leave such
+a journal legitimately. A caller may choose the same at open. **This policy is
+not atomic**: the database may be left with some pages old and some new, and I1
+does not hold. It never drops the report:
+
+- `recover` returns `Recovery::Partial { restored, counted, first_bad_record }`
+  (`counted` absent for `0xffffffff`), never an ordinary success;
+- open hands back that report and **no connection**. The journal stays, so a
+  crash or a restart reports it again. Only an explicit `accept_partial` call
+  runs R8 and yields a connection.
+
+The policy changes only how bad records are treated. Field checks, the proof
+for a zeroed magic and the super-journal refusal are unchanged, and a torn
+magic is discarded only with the same proof (else `Corrupt`). A test builds a
+journal with a bad middle record, asserts the file is in a mixed state, and
+asserts that every open says `Partial` until it is accepted.
+
+Every recovery returns a `Recovery` report: nothing to do, pages restored,
+discarded as proved unneeded, or partial.
 
 ### 6.6 Locks
 
@@ -482,16 +587,25 @@ for each pair of little-endian u32 (a, b) in the content:
 s1 and s2 are stored little-endian
 ```
 
-| Option at open | Database has reserved = 8 | Otherwise |
-|---|---|---|
-| `Auto` (default) | verify every page read, seal every page written | no checksums; reserved bytes preserved |
-| `Require` | as above | refuse: the caller expected checksums |
-| `ReadUnverified` (salvage) | no verification, **read only** | — |
+The mode comes from the **caller**, never from the file, because the file is
+the thing that may be damaged.
 
-Off by default: new databases have 0 reserved bytes unless the caller asks, and
-checksums can only be chosen at creation in v1. On, they fail closed.
-`Require` matters because one flipped bit in header byte 20 would otherwise
-turn verification off.
+| Mode at open | Database has reserved = 8 | Otherwise |
+|---|---|---|
+| `Require`: what enabling checksums means | verify every page read, seal every page written | refuse `ChecksumsExpected`, before any row |
+| `Off`: the default for a caller that never enabled checksums | refuse: choose a mode that says what to do with them | no checksums; reserved bytes preserved |
+| `Auto`: explicit opt-in, **no integrity guarantee** | as `Require` | no checksums; reserved bytes preserved |
+| `ReadUnverified` (salvage) | no verification, **read only** | no verification, **read only** |
+
+New databases have 0 reserved bytes unless the caller enables checksums, which
+creates them with 8 under `Require`; checksums can only be chosen at creation in
+v1. One flipped bit in header byte 20 turns 8 into 0 or another value:
+`Require` refuses such a file, while `Auto` silently accepts a 0 and checks
+nothing. Both are tested: the flip must be refused under `Require`, and under
+`Auto` a negative control shows the undetected damage, pinned as a documented
+gap. During hot recovery under `Require`, journal images are seal-checked
+whatever byte 20 currently says, and byte 20 is judged after replay (page 1 may
+be torn until then).
 
 Limits, stated plainly:
 
@@ -513,7 +627,9 @@ exactly one statement and refuses trailing text before running anything.
 Every crate is `#![forbid(unsafe_code)]` and declares `[]` in
 `required_capabilities.json`, except the std adapter, whose manifest names
 file read, write, create, delete and directory sync, **scoped to one database
-path and its sidecars**. Core crates aim for `no_std + alloc`.
+path and its sidecars**. The directory-sync grant is `fsync` on a handle to the
+parent directory only: that handle is used to open, list, create or remove no
+other name. Core crates aim for `no_std + alloc`.
 
 ## 9. Fault matrix
 
@@ -523,7 +639,14 @@ path and its sidecars**. Core crates aim for `no_std + alloc`.
 |---|---|---|
 | power cut at any call in commit, spill, rollback, recovery | none possible | reopen gives old or new; an acknowledged commit is present |
 | unsynced writes lost or reordered | protocol ordering | same |
-| torn journal record or header | record checksum, magic rule | database untouched or replayed; no garbage applied |
+| torn journal record or header | record checksum, magic rule, untouched proof | under `Strict`: database untouched or fully replayed, or `Corrupt` with journal kept; no garbage applied |
+| torn magic write, any segment | never discarded or skipped under `Strict` | `Corrupt`; journal kept |
+| magic zeroed by damage after C9 | untouched proof fails | `Corrupt`; journal kept; never deleted |
+| bad counted record under `ReplayPrefix` | replay the prefix; **not atomic** | `Recovery::Partial`, journal kept until `accept_partial` |
+| `PERSIST` leftover | refused unless `persist_peer` | `Corrupt`, or ignored with the stated gap |
+| journal field out of range, overflow, page 0, lock page, huge original size | checked before any effect | `Corrupt` or `TooLarge`; database untouched |
+| writer starts while a reader checks for a hot journal | RESERVED checked again; R3 | the writer's journal is left alone; reader retries or gets `Busy` |
+| empty database beside a journal; `len` fails | delete only on a proved zero | error or `Corrupt`; journal kept |
 | torn database page | journal image replaces it | old |
 | torn page under a shared sector | whole sector journaled | old |
 | lying sync | **undetectable** | documented assumption; a test must show the loss being observed (negative control); seals catch damaged pages |
@@ -534,11 +657,15 @@ path and its sidecars**. Core crates aim for `no_std + alloc`.
 | disk full while journaling, allocating or writing | abort statement or transaction, roll back | database intact; succeeds after space returns |
 | disk full or error during rollback or recovery | keep journal, poison | `RollbackFailed`; a later open completes it |
 | bit flip in database page, checksums on | seal fails | `Corrupt { page }`; never rows |
+| bit flip in header byte 20 | `Require` refuses | `ChecksumsExpected`; under `Auto`, **undetected, documented** |
 | bit flip in database page, checksums off | structural checks only | no panic, no hang, bounded memory; `Corrupt` if structural; **silent data change possible, documented** |
 | bit flip in journal nonce, magic or sampled byte | Strict validation | `Corrupt`; journal kept |
 | bit flip in unsampled journal byte | seal check, if checksums on | on: `Corrupt`; off: undetectable, documented |
-| bit flip reducing journal `nRec` | none in the format | **residual risk, documented**, pinned by a test |
-| journal header invalid, first byte zero | not hot | ignored |
+| bit flip reducing journal `nRec` | `Strict` sees the records that follow | `Corrupt`; journal kept. **Residual risk, documented** and pinned by a test: the omitted records are also lost or damaged, or the policy is `ReplayPrefix` |
+| bit flip in the original-size field | range check; cross-check with the page 1 image | `Corrupt`; residual where page 1 gives no valid size, documented |
+| journal header invalid, first byte zero | not hot only if the database is proved untouched | deleted and reported, else `Corrupt` |
+| hostile name in a super-journal trailer | never used as a path | refused; no VFS call with that name |
+| any failure with secret-looking data in scope | errors carry codes, page numbers, roles | a sentinel planted in rows, SQL and pages appears in no message |
 | cycles, huge counts, hostile schema text | visited sets, checked arithmetic, limits | `Corrupt` or `ResourceLimit` |
 | hot journal or WAL present at open | recover, or refuse | never a dirty read |
 | lock held by another client | retry with deadline | `Busy`; succeeds when released |
@@ -582,6 +709,9 @@ It is a temporary exception to the from-scratch testing goal of VER00.
 | we crash, SQLite recovers | our crash images, journal replayed by SQLite, give old or new |
 | SQLite crashes, we recover | journals it leaves at spill points and between syncs |
 | checksums | `cksumvfs` verifies our pages and we verify its pages |
+
+`Strict` refusing a journal that SQLite would have replayed or ignored is such a
+divergence, and goes in the ledger.
 
 Divergences live in an explicit ledger with a reason, never in a silent skip.
 The fixtures in `mini-sqlite-conformance/` grow by level: statement atomicity,
@@ -658,7 +788,8 @@ M1, M13 and M14+ can run alongside the storage line.
 WAL mode (the `Atomicity` port is designed for it; separate spec); more than
 one connection from this engine, shared cache, busy handlers beyond a timeout;
 `ATTACH` and super-journals; `TRUNCATE`, `PERSIST`, `MEMORY` and `OFF` journal
-modes for writing (their leftovers are read correctly); UTF-16; writing
+modes for writing (their leftovers are handled as §6.5 says: `PERSIST` needs
+`persist_peer`); UTF-16; writing
 auto-vacuum databases; changing page or reserved size of an existing database;
 virtual tables and loadable extensions; encryption; network file systems;
 any engine in §13 other than the SQLite profile; other language ports.
