@@ -583,13 +583,22 @@ pub fn str_to_js(env: napi_env, s: &str) -> napi_value {
 }
 
 pub fn str_from_js(env: napi_env, val: napi_value) -> Option<String> {
+    try_str_from_js(env, val).ok().flatten()
+}
+
+/// [`str_from_js`], keeping "not a string" (`Ok(None)`) apart from running out
+/// of memory (`Err`), so that array conversions can throw for the latter rather
+/// than silently skip an element.
+fn try_str_from_js(env: napi_env, val: napi_value) -> Result<Option<String>, &'static str> {
     let mut len: usize = 0;
     let status = unsafe { napi_get_value_string_utf8(env, val, ptr::null_mut(), 0, &mut len) };
     if status != NAPI_OK {
-        return None;
+        return Ok(None);
     }
     // Fallible: a huge JS string must not abort the process.
-    let mut buf = bounded::string_buffer(len)?;
+    let Some(mut buf) = bounded::string_buffer(len) else {
+        return Err("out of memory copying a string");
+    };
     let mut actual_len: usize = 0;
     let status = unsafe {
         napi_get_value_string_utf8(
@@ -601,10 +610,10 @@ pub fn str_from_js(env: napi_env, val: napi_value) -> Option<String> {
         )
     };
     if status != NAPI_OK {
-        return None;
+        return Ok(None);
     }
     buf.truncate(actual_len);
-    String::from_utf8(buf).ok()
+    Ok(String::from_utf8(buf).ok())
 }
 
 // ---------------------------------------------------------------------------
@@ -703,13 +712,13 @@ fn vec_from_js<T>(
 /// Read a JS array of strings, skipping elements that are not strings.
 ///
 /// Returns `None`, with a JS exception pending, if `val` is not an array, is
-/// longer than [`MAX_JS_ARRAY_LEN`], or cannot be read.
+/// longer than [`MAX_JS_ARRAY_LEN`], cannot be read, or memory runs out.
 pub fn vec_str_from_js(env: napi_env, val: napi_value) -> Option<Vec<String>> {
     if !is_array(env, val) {
         throw_error(env, "expected an array");
         return None;
     }
-    vec_from_js(env, val, MAX_JS_ARRAY_LEN, |item| Ok(str_from_js(env, item)))
+    vec_from_js(env, val, MAX_JS_ARRAY_LEN, |item| try_str_from_js(env, item))
 }
 
 /// Like [`vec_str_from_js`] with a tighter cap, and every element must be a
@@ -720,7 +729,7 @@ pub fn strict_vec_str_from_js(env: napi_env, val: napi_value, max: u32) -> Optio
         return None;
     }
     vec_from_js(env, val, max, |item| {
-        str_from_js(env, item)
+        try_str_from_js(env, item)?
             .map(Some)
             .ok_or("every array element must be a string")
     })
