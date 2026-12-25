@@ -28,9 +28,9 @@ repository in many ways, so in the `setcheck`, `full` and `reconcile` modes
 built) over every workspace that holds a gated crate, run in the crate's own
 directory so that the same `.cargo` configuration applies, with all features.
 Every package on a normal or build edge whose files are inside the repository
-joins the set. This covers `[patch]` in a manifest or a cargo config, for
-direct and transitive dependencies, `[replace]`, `package.workspace`, and
-source replacement by a directory in the repository. A path dependency that
+joins the set. This covers `[patch]` in a manifest, for direct and transitive
+dependencies, `[replace]` and `package.workspace`. Redirections in cargo
+configuration are refused outright (see below). A path dependency that
 leaves the repository is an error, and so is one `cargo metadata` cannot
 resolve. The script's own reading of manifests only picks the named crates and
 dependents, and gives `select` a first view; its result is added to cargo's,
@@ -131,19 +131,25 @@ forget it.
 A later redirection is only seen if the file that makes it is one of those
 above. So:
 
-- **Links.** A tracked symbolic link anywhere in the repository is refused if
-  it is named `.cargo`, `Cargo.toml` or `Cargo.lock`, lies under a `.cargo`
-  directory, or leads to a directory.
+- **Links and submodules.** No tracked symbolic link (mode 120000) or
+  submodule (160000) is allowed anywhere in the repository. It has neither.
 - **Configuration is an allowlist.** Every `.cargo/config[.toml]` at or above a
-  gated crate, and the root's, may set only `patch`, `source` (`replace-with`,
-  `directory`), `paths` and `target.<triple>.linker` (`rust-lld`, `lld-link`)
-  or `rustflags` (`-C link-arg=--...`). `include`, `build`, wrappers,
-  credential providers, `alias`, `env`, `net` and anything unknown are refused.
+  gated crate, and the root's, may set only what the tree's files use:
+  `target.<triple>.linker` (`rust-lld`, `lld-link`) and `rustflags`
+  (`-C link-arg=--...`). Everything else is refused, `patch`, `source` and
+  `paths` included. Allowing one of those later must also extend
+  `can_redirect` to the paths it names, or a change there goes unseen.
+- **Scripts.** Both CI steps run `python3 -I`, the gate appends (never
+  prepends) its directory to the import path, and `select` answers `full` for a
+  changed file or package under `code/scripts` named like a standard-library
+  module.
 - **Programs.** `cargo metadata`, `cargo fetch` and the analyzer build get
   `RUSTC` set to the pinned compiler and empty wrapper variables, which beat
   any configuration. The analyzer is built from a private directory, so the
   repository's configuration does not apply to it.
-- **The tree.** `check` fails if `git status` differs after it ran.
+- **The tree.** `check` fails if `git status --untracked-files=all` or
+  `git diff HEAD` differs after it ran, and, when `CI` is set, if the tree was
+  changed before it started.
 
 Each of these makes `select` answer `full` and `check` exit 2.
 
@@ -203,7 +209,7 @@ Cargo reads to resolve a crate:
 | --- | --- |
 | a new or removed path dependency | the depending crate's manifest; it is in the set, or the manifests now put it there |
 | `[workspace.dependencies]`, `[patch]`, `[replace]` in a manifest | the workspace root's manifest, or the crate's own |
-| `[patch]` or source replacement in cargo configuration | a `.cargo` file at or above the crate |
+| `[patch]` or source replacement in cargo configuration (refused) | a `.cargo` file at or above the crate |
 | `package.workspace` | the crate's manifest, then the named root's |
 | another workspace member enabling a feature of a shared dependency | the workspace lockfile, which records each package's edges |
 
@@ -243,18 +249,20 @@ run turns green again once the total is back down.
   a seed.
 - The closure is what `cargo metadata` says when run in a gated crate's
   directory. A build given other configuration (`--config`, environment
-  variables, `CARGO_HOME`, another working directory) is not seen, nor is
-  source replacement by a packed local registry or a git source.
+  variables, `CARGO_HOME`, another working directory) is not seen.
 - A pull request that adds a redirection without updating the lockfile Cargo
   would need, in a file not listed above, is left to reconciliation.
 
 - A base data file may disappear with its crate's directory (a deletion, or a
   rename out of the gate). Requiring `moved_from` or an exclusion there would
   leave a real deletion no way through, so it is not required.
+- The workspace `Cargo.toml` and `Cargo.lock` are not gate paths: adding any
+  crate would then be a full run. The analyzer has no dependencies and no build
+  script, so only `[profile]` could reach it.
 - The allowlist covers configuration inside the repository. `CARGO_HOME` and
   files above the checkout belong to the machine and are trusted.
 - Dependents are found by reading manifests only. A crate that reaches a seed
-  only through a cargo redirection (a config `patch`, `[replace]`, and so on)
+  only through a cargo redirection (`[replace]`, a `[patch]`, and so on)
   is not pulled in, even in `full`, because `cargo_reached` starts from the
   manifest-read set. Follow-up: take reverse edges (normal and build) from the
   `cargo metadata` resolve graph. That is cheap for other members of a
@@ -262,7 +270,7 @@ run turns green again once the total is back down.
   workspace in the repository, not only those that hold a gated crate.
 - A `git =` dependency on this repository's own URL counts as external, like a
   registry crate, so in-repository code reached that way is not in the set.
-  The configuration allowlist stops a `source` being replaced by git, but a
+  The configuration allowlist refuses `source` replacement altogether, but a
   plain `git =` dependency in a manifest is not refused. Follow-up: refuse
   every git dependency in every tracked manifest under `code/packages` and
   `code/programs`. There are none today, and refusing all of them avoids

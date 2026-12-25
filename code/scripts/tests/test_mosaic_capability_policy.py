@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import ClassVar
 
 REPO = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(REPO / "code" / "scripts"))
+sys.path.append(str(REPO / "code" / "scripts"))
 
 import mosaic_capability_policy as policy
 
@@ -693,11 +693,16 @@ CLEAN_STUB = f"print({report([])[1]!r}, end='')"
 class Repository(unittest.TestCase):
     """A throwaway git repository holding one Mosaic crate and its baseline."""
 
+    #: Where the repository sits in its temporary directory.
+    INSIDE = "."
+
     def setUp(self) -> None:
         holder = tempfile.TemporaryDirectory()
         self.addCleanup(holder.cleanup)
-        self.root = Path(holder.name)
+        self.root = Path(holder.name) / self.INSIDE
+        self.root.mkdir(exist_ok=True)
         self.git("init", "-q")
+        self.git("commit", "-qm", "start", "--allow-empty")
         self.write(FIXTURE + "/Cargo.toml", '[package]\nname = "mosaic-fixture"\nversion = "0.1.0"\nedition = "2021"\n')
         self.write(FIXTURE + "/src/lib.rs", CLEAN_SOURCE)
         self.write(FIXTURE + "/required_capabilities.json", declaring("mosaic-fixture"))
@@ -734,10 +739,14 @@ class Repository(unittest.TestCase):
         self.git("add", "-A")
         self.git("commit", "-qm", "base")
 
-    def gate(self, analyzer: Path, *extra: str, command: str = "check") -> tuple[int, str]:
+    def gate(
+        self, analyzer: Path, *extra: str, command: str = "check", environ: dict[str, str] | None = None
+    ) -> tuple[int, str]:
         sink = io.StringIO()
         with redirect_stdout(sink), redirect_stderr(sink):
-            code = policy.main([command, "--root", str(self.root), "--analyzer", str(analyzer), *extra])
+            code = policy.main(
+                [command, "--root", str(self.root), "--analyzer", str(analyzer), *extra], environ=environ or {}
+            )
         return code, sink.getvalue()
 
 
@@ -1011,12 +1020,12 @@ class StandingIndirections(Repository):
     def test_a_linked_cargo_directory(self) -> None:
         self.write("code/elsewhere/config.toml", "[build]\n")
         self.link("code/packages/rust/.cargo", "../../elsewhere")
-        self.assert_refused("symbolic link that cargo could follow")
+        self.assert_refused("is a symbolic link")
 
     def test_a_linked_workspace_manifest(self) -> None:
         self.write("code/elsewhere/workspace.toml", '[workspace]\nmembers = ["mosaic-fixture"]\n')
         self.link("code/packages/rust/Cargo.toml", "../../elsewhere/workspace.toml")
-        self.assert_refused("symbolic link that cargo could follow")
+        self.assert_refused("is a symbolic link")
 
     def test_a_linked_lockfile_config_or_crate_anywhere(self) -> None:
         self.write("code/elsewhere/file", "")
@@ -1029,12 +1038,23 @@ class StandingIndirections(Repository):
 
     def test_a_link_to_a_directory_above_crates(self) -> None:
         self.link("code/elsewhere-rust", "packages/rust")
-        self.assert_refused("symbolic link that cargo could follow")
+        self.assert_refused("is a symbolic link")
 
-    def test_an_ordinary_link_is_fine(self) -> None:
+    def test_any_link_at_all_is_refused(self) -> None:
         self.write("code/elsewhere/file", "")
         self.link("code/elsewhere/other", "file")
-        policy.refuse_links(self.root)
+        self.assert_refused("is a symbolic link")
+
+    def test_a_submodule_is_refused(self) -> None:
+        self.git("update-index", "--add", "--cacheinfo", f"160000,{'1' * 40},code/elsewhere/module")
+        (self.root / "code/elsewhere/module").mkdir(parents=True)
+        self.git("commit", "-qm", "module")
+        self.write("code/notes.txt", "x")
+        self.git("commit", "-qm", "more")
+        self.assertEqual(run_select(self.root), (0, "mode=full\ncrates="))
+        code, out = self.gate(self.fake(CLEAN_STUB))
+        self.assertEqual(code, 2, out)
+        self.assertIn("is a submodule", out)
 
     def test_a_config_include(self) -> None:
         self.write("code/packages/rust/.cargo/config.toml", 'include = ["../../x.toml"]\n')
@@ -1055,11 +1075,11 @@ class StandingIndirections(Repository):
         def check(text: str) -> None:
             policy.check_cargo_config("config", policy.parse_toml("config", text))
 
-        check('paths = ["a"]\n[patch.crates-io]\nx = { path = "x" }\n[source.crates-io]\n'
-              'replace-with = "v"\n[source.v]\ndirectory = "v"\n[target.t]\nlinker = "rust-lld"\n'
+        check('[target.t]\nlinker = "rust-lld"\n'
               'rustflags = ["-C", "link-arg=--export-memory"]\n')
         for text in (
-            "include = []", "[alias]\nx = 'y'", "[env]\nA = 'b'", "[net]\ngit-fetch-with-cli = true",
+            "paths = []", "[patch.crates-io]\nx = { path = 'x' }", "[source.v]\ndirectory = 'v'",
+            "[source.crates-io]\nreplace-with = 'v'", "include = []", "[alias]\nx = 'y'", "[env]\nA = 'b'", "[net]\ngit-fetch-with-cli = true",
             "[registry]\ncredential-provider = ['x']", "[registries.a]\ncredential-provider = 'x'",
             "[credential-alias]\na = 'x'", "[unstable]\nx = true", "[resolver]\nx = 'y'",
             "[source.a]\ngit = 'x'", "[source.a]\nlocal-registry = 'x'", "[patch.a]\nx = { git = 'y' }",
@@ -1140,9 +1160,66 @@ class LockfilesAndTheTree(Repository):
         sink = io.StringIO()
         stub = str(self.fake(CLEAN_STUB))
         with redirect_stdout(sink), redirect_stderr(sink):
-            code = policy.main(["check", "--root", str(self.root), "--analyzer", stub], metadata=metadata)
+            code = policy.main(
+                ["check", "--root", str(self.root), "--analyzer", stub], metadata=metadata, environ={}
+            )
         self.assertEqual(code, 2, sink.getvalue())
         self.assertIn("changed the working tree", sink.getvalue())
+
+
+class ShadowsAndDirtyTrees(Repository):
+    def test_a_script_named_like_a_standard_module_checks_everything(self) -> None:
+        for name in (
+            "code/scripts/selectors.py", "code/scripts/json/__init__.py", "code/scripts/tests/re.py",
+            "code/scripts/subprocess.cpython-313-x86_64-linux-gnu.so",
+        ):
+            with self.subTest(name):
+                self.assertEqual(policy.select_crates([], [name]), ("full", []))
+        for name in ("code/scripts/mos_helper.py", "code/scripts/json.md", "code/other/selectors.py"):
+            with self.subTest(name):
+                self.assertEqual(policy.select_crates([], [name]), ("none", []))
+
+    def test_select_sees_a_new_shadowing_script(self) -> None:
+        self.commit()
+        self.write("code/scripts/selectors.py", "")
+        self.commit()
+        self.assertEqual(run_select(self.root), (0, "mode=full\ncrates="))
+
+    def test_in_ci_a_tree_that_was_already_changed_fails(self) -> None:
+        stub = self.fake(CLEAN_STUB)
+        self.commit()
+        self.assertEqual(self.gate(stub, environ={"CI": "true"})[0], 0)
+        self.write("code/notes.txt", "x")
+        code, out = self.gate(stub, environ={"CI": "true"})
+        self.assertEqual(code, 2, out)
+        self.assertIn("already changed before the check", out)
+        self.assertEqual(self.gate(stub)[0], 0)  # a developer's tree may be
+
+    def test_more_of_an_existing_change_is_seen(self) -> None:
+        """``git status`` alone reads the same before and after these."""
+
+        self.commit()
+        source = self.root / FIXTURE / "src/lib.rs"
+        for name, path in (("modified", source), ("untracked", self.root / "new/one")):
+            with self.subTest(name):
+                path.parent.mkdir(exist_ok=True)
+                path.write_text("// 1\n")
+
+                def metadata(
+                    root: Path, cargo: list[str], crate: str, timeout: object, name: str = name, path: Path = path
+                ) -> dict:
+                    if name == "modified":
+                        path.write_text("// 2\n")
+                    else:
+                        (path.parent / "two").write_text("")
+                    return policy.cargo_metadata(root, cargo, crate, timeout)
+
+                sink = io.StringIO()
+                argv = ["check", "--root", str(self.root), "--analyzer", str(self.fake(CLEAN_STUB))]
+                with redirect_stdout(sink), redirect_stderr(sink):
+                    code = policy.main(argv, metadata=metadata, environ={})
+                self.assertEqual(code, 2, sink.getvalue())
+                self.assertIn("changed the working tree", sink.getvalue())
 
 
 class CargoDecides(Repository):
@@ -1152,6 +1229,7 @@ class CargoDecides(Repository):
     ``leaf`` and ``mid`` are real registry packages with no network.
     """
 
+    INSIDE = "repo"
     LEAF = R + "leaf"
     SOURCE = '[source.crates-io]\nreplace-with = "vendored"\n[source.vendored]\ndirectory = "{}"\n'
 
@@ -1165,7 +1243,10 @@ class CargoDecides(Repository):
             (directory / "src/lib.rs").write_text(CLEAN_SOURCE)
             (directory / "Cargo.toml").write_text(package(name, dependencies))
             (directory / ".cargo-checksum.json").write_text(json.dumps({"files": {}, "package": "0" * 64}))
-        self.write(".cargo/config.toml", self.SOURCE.format(vendor.name))
+        # Above the repository: the machine's configuration, which is trusted.
+        machine = self.root.parent / ".cargo"
+        machine.mkdir()
+        (machine / "config.toml").write_text(self.SOURCE.format(vendor.name))
         self.write(self.LEAF + "/Cargo.toml", package("leaf"))
         self.write(self.LEAF + "/src/lib.rs", TCP_SOURCE)
 
@@ -1182,6 +1263,12 @@ class CargoDecides(Repository):
             self.assertEqual(code, 1, out)
             self.assertIn(f"{self.LEAF}: in the Mosaic set but has no", out)
 
+    def assert_config_refused(self) -> None:
+        for extra in ((), ("--setcheck", "--crates=")):
+            code, out = self.gate(self.fake(CLEAN_STUB), *extra)
+            self.assertEqual(code, 2, out)
+            self.assertIn("is not an allowed cargo setting", out)
+
     def test_without_a_redirection_the_registry_crate_is_not_ours(self) -> None:
         self.depends('mid = "1"')
         code, out = self.gate(self.fake(CLEAN_STUB))
@@ -1190,12 +1277,12 @@ class CargoDecides(Repository):
     def test_patch_in_a_cargo_config(self) -> None:
         self.depends('leaf = "1"')
         self.write("code/packages/rust/.cargo/config.toml", '[patch.crates-io]\nleaf = { path = "leaf" }\n')
-        self.assert_reached()
+        self.assert_config_refused()
 
     def test_patch_in_the_crates_own_cargo_config(self) -> None:
         self.depends('leaf = "1"')
         self.write(FIXTURE + "/.cargo/config.toml", '[patch.crates-io]\nleaf = { path = "../leaf" }\n')
-        self.assert_reached()
+        self.assert_config_refused()
 
     def test_workspace_patch_of_a_transitive_registry_dependency(self) -> None:
         self.depends('mid = "1"')
@@ -1220,7 +1307,7 @@ class CargoDecides(Repository):
         self.write(".cargo/config.toml", self.SOURCE.format("code/packages/rust"))
         self.write(self.LEAF + "/.cargo-checksum.json", json.dumps({"files": {}, "package": "0" * 64}))
         self.write(FIXTURE + "/.cargo-checksum.json", json.dumps({"files": {}, "package": "0" * 64}))
-        self.assert_reached()
+        self.assert_config_refused()
 
     def test_each_redirection_is_edited_where_select_looks(self) -> None:
         crates, roots = {FIXTURE}, {R + "elsewhere"}
@@ -1375,7 +1462,7 @@ class NoCargoInCratesMode(Repository):
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             code = policy.main(
                 ["check", "--root", str(self.root), "--analyzer", str(self.fake(CLEAN_STUB)), *arguments],
-                toolchain=toolchain, metadata=metadata,
+                environ={}, toolchain=toolchain, metadata=metadata,
             )
         return code, calls
 

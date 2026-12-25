@@ -674,7 +674,7 @@ jobs:
           set -euo pipefail
           extra=()
           if [ "$RECONCILE" = "true" ]; then extra=(--reconcile); fi
-          verdict="$(python3 code/scripts/mosaic_capability_policy.py select \
+          verdict="$(python3 -I code/scripts/mosaic_capability_policy.py select \
             --diff-base="$DIFF_BASE" "${extra[@]}")"
           # A missing verdict would skip the gate and read as green, and an
           # extra line would override one already written. Exactly two lines.
@@ -1495,16 +1495,16 @@ jobs:
           case "$MODE" in
             crates)
               # One argument: the gate splits it, so the shell never does.
-              python3 "$gate" check --crates="$CRATES" --base-ref origin/main ;;
+              python3 -I "$gate" check --crates="$CRATES" --base-ref origin/main ;;
             setcheck)
               # cargo recomputes the set; only what disagrees is analysed.
-              python3 "$gate" check --setcheck --crates="$CRATES" --base-ref origin/main ;;
+              python3 -I "$gate" check --setcheck --crates="$CRATES" --base-ref origin/main ;;
             full)
-              python3 "$gate" check --base-ref origin/main
-              python3 -m unittest discover -s code/scripts/tests -p 'test_mosaic_capability_policy.py' ;;
+              python3 -I "$gate" check --base-ref origin/main
+              python3 -I -m unittest discover -s code/scripts/tests -p 'test_mosaic_capability_policy.py' ;;
             reconcile)
-              python3 "$gate" check --reconcile
-              python3 -m unittest discover -s code/scripts/tests -p 'test_mosaic_capability_policy.py' ;;
+              python3 -I "$gate" check --reconcile
+              python3 -I -m unittest discover -s code/scripts/tests -p 'test_mosaic_capability_policy.py' ;;
             *)
               echo "::error::the Mosaic capability selector gave no verdict ('$MODE')"
               exit 1 ;;

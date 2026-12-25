@@ -107,7 +107,7 @@ import tomllib
 
 # The runner starts scripts with ``-I``, which leaves this directory off the
 # path; the toolchain installer is shared with the lockfile check, not copied.
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.append(str(Path(__file__).resolve().parent))  # never ahead of the standard library
 
 import cargo_lockfiles
 
@@ -436,39 +436,26 @@ _LINKERS = ("rust-lld", "lld-link")
 
 
 def check_cargo_config(where: str, config: dict) -> None:
-    """Allow only the settings this repository uses and the gate can follow.
+    """Allow only the keys this repository's configuration files use.
 
     Cargo configuration can name programs for cargo to run (``build.rustc``,
-    wrappers, credential providers, aliases, ``env``) and files to read more
-    configuration from (``include``).  Listing what is bad cannot keep up, so
-    this lists what is allowed: the redirections ``cargo metadata`` resolves,
-    and the linker settings the tree has.  Anything else is refused.
+    wrappers, credential providers, aliases, ``env``), files to read more
+    configuration from (``include``) and other places to take code from
+    (``patch``, ``source``, ``paths``).  Listing what is bad cannot keep up,
+    so this lists what is used: ``target.<triple>.linker`` and ``rustflags``.
+    Anything else is refused.  Allowing a redirection later means extending
+    ``can_redirect`` to the paths it names.
     """
 
     def refuse(what: str) -> None:
         raise PolicyError(f"{where}: {what} is not an allowed cargo setting")
 
-    def tables(key: str) -> list[tuple[str, dict]]:
-        found = _table(f"{where}: {key}", config.get(key, {}))
-        return [(name, _table(f"{where}: {key}.{name}", value)) for name, value in found.items()]
-
     for key in config:
-        if key not in ("patch", "source", "paths", "target"):
+        if key != "target":
             refuse(repr(key))
-    paths = config.get("paths", [])
-    if not isinstance(paths, list) or not all(isinstance(p, str) for p in paths):
-        refuse("'paths' that is not a list of strings")
-    for name, entries in tables("patch"):
-        for dependency, spec in entries.items():
-            extra = set(_table(f"{where}: patch.{name}.{dependency}", spec))
-            for key in extra - {"path", "version", "package", "features", "default-features"}:
-                refuse(f"patch.{name}.{dependency}.{key}")
-    for name, source in tables("source"):
-        for key, value in source.items():
-            if key not in ("replace-with", "directory") or not isinstance(value, str):
-                refuse(f"source.{name}.{key}")
-    for triple, target in tables("target"):
-        for key, value in target.items():
+    targets = _table(f"{where}: target", config.get("target", {}))
+    for triple, target in targets.items():
+        for key, value in _table(f"{where}: target.{triple}", target).items():
             if key == "linker" and value in _LINKERS:
                 continue
             if key == "rustflags" and isinstance(value, list) and all(
@@ -928,6 +915,22 @@ def workspace_roots(crates: set[str], manifests: dict[str, dict]) -> set[str]:
     return roots
 
 
+def shadows_stdlib(path: str) -> bool:
+    """Whether ``path`` could be imported in place of a standard-library module.
+
+    The gate runs from ``code/scripts``; a ``selectors.py`` there, or a package
+    directory of that name, must not decide what the gate does.
+    """
+
+    if not path.startswith("code/scripts/"):
+        return False
+    *directories, name = path.split("/")[2:]
+    names = set(directories)
+    if name.endswith((".py", ".pyc", ".pyd", ".so")):
+        names.add(name.split(".")[0])
+    return bool(names & sys.stdlib_module_names)
+
+
 def select_crates(
     gated: list[str],
     changed: list[str],
@@ -947,7 +950,8 @@ def select_crates(
     """
 
     for path in changed:
-        if any(path == p or (p.endswith("/") and path.startswith(p)) for p in GATE_PATHS):
+        gate = any(path == p or (p.endswith("/") and path.startswith(p)) for p in GATE_PATHS)
+        if gate or shadows_stdlib(path):
             return "full", []
     chosen = {c for c in gated if any(path.startswith(c + "/") for path in changed)}
     # A data file that changed or went away: check its crate, gated or not.
@@ -1071,7 +1075,7 @@ WIRED_STEPS = {
           set -euo pipefail
           extra=()
           if [ "$RECONCILE" = "true" ]; then extra=(--reconcile); fi
-          verdict="$(python3 code/scripts/mosaic_capability_policy.py select \
+          verdict="$(python3 -I code/scripts/mosaic_capability_policy.py select \
             --diff-base="$DIFF_BASE" "${extra[@]}")"
           # A missing verdict would skip the gate and read as green, and an
           # extra line would override one already written. Exactly two lines.
@@ -1093,16 +1097,16 @@ WIRED_STEPS = {
           case "$MODE" in
             crates)
               # One argument: the gate splits it, so the shell never does.
-              python3 "$gate" check --crates="$CRATES" --base-ref origin/main ;;
+              python3 -I "$gate" check --crates="$CRATES" --base-ref origin/main ;;
             setcheck)
               # cargo recomputes the set; only what disagrees is analysed.
-              python3 "$gate" check --setcheck --crates="$CRATES" --base-ref origin/main ;;
+              python3 -I "$gate" check --setcheck --crates="$CRATES" --base-ref origin/main ;;
             full)
-              python3 "$gate" check --base-ref origin/main
-              python3 -m unittest discover -s code/scripts/tests -p 'test_mosaic_capability_policy.py' ;;
+              python3 -I "$gate" check --base-ref origin/main
+              python3 -I -m unittest discover -s code/scripts/tests -p 'test_mosaic_capability_policy.py' ;;
             reconcile)
-              python3 "$gate" check --reconcile
-              python3 -m unittest discover -s code/scripts/tests -p 'test_mosaic_capability_policy.py' ;;
+              python3 -I "$gate" check --reconcile
+              python3 -I -m unittest discover -s code/scripts/tests -p 'test_mosaic_capability_policy.py' ;;
             *)
               echo "::error::the Mosaic capability selector gave no verdict ('$MODE')"
               exit 1 ;;
@@ -1251,39 +1255,40 @@ def read_text(path: Path, limit: int = MAX_INPUT_BYTES) -> str:
         raise PolicyError(f"cannot read {path}: {error}") from error
 
 
-def git(root: Path, *args: str) -> str:
+def git(root: Path, *args: str, errors: str = "strict") -> str:
     """git's output.  Any failure is a PolicyError: no answer is not "no"."""
 
     done = subprocess.run(["git", "-C", str(root), *args], capture_output=True, check=False, timeout=120)
     if done.returncode != 0:
         raise PolicyError(f"git {' '.join(args)} failed: {done.stderr.decode('utf-8', 'replace').strip()[:300]}")
     try:
-        return done.stdout.decode("utf-8")
+        return done.stdout.decode("utf-8", errors)
     except UnicodeDecodeError as error:
         raise PolicyError(f"git {args[0]} listed a name that is not UTF-8") from error
 
 
-#: A link with one of these names stands for a file cargo reads.
-_CARGO_NAMES = frozenset({".cargo", "Cargo.toml", "Cargo.lock"})
-
-
 def refuse_links(root: Path) -> None:
-    """No tracked symbolic link may stand between cargo and what it reads.
+    """The index may hold only files: no symbolic link and no submodule.
 
-    A link is followed by cargo but not by a diff: the file it leads to can
-    change, and redirect a dependency, with no path this script recognises.
-    Refused anywhere in the repository: a link named as cargo's files are, or
-    under a ``.cargo`` directory, or leading to a directory (crates or their
-    configuration may be anywhere beneath it, under a second name).
+    Cargo follows a link, and reads what a submodule checks out, but a diff of
+    this repository does not show the files behind either changing.  The tree
+    has neither, so every one of them, anywhere, is refused.
     """
 
     for line in git(root, "ls-files", "-s", "-z").split("\0"):
-        if not line.startswith("120000 "):
-            continue
-        link = line.split("\t", 1)[1]
-        parts = link.split("/")
-        if parts[-1] in _CARGO_NAMES or ".cargo" in parts[:-1] or (root / link).is_dir():
-            raise PolicyError(f"{link!r} is a symbolic link that cargo could follow")
+        mode = line[:6]
+        if mode in ("120000", "160000"):
+            kind = "a symbolic link" if mode == "120000" else "a submodule"
+            raise PolicyError(f"{line.split(chr(9), 1)[1]!r} is {kind}, which the gate does not allow")
+
+
+def tree_state(root: Path) -> tuple[str, str]:
+    """What differs from ``HEAD``: every path, and the content of tracked ones."""
+
+    return (
+        git(root, "status", "--porcelain", "-z", "--untracked-files=all", errors="surrogateescape"),
+        git(root, "diff", "--no-ext-diff", "--no-textconv", "--binary", "HEAD", errors="surrogateescape"),
+    )
 
 
 def load_manifests(root: Path) -> dict[str, dict]:
@@ -1490,6 +1495,7 @@ def main(
     *,
     toolchain: Callable[[Path], list[str]] = cargo_command,
     metadata: Callable[[Path, list[str], str, Callable[[], float]], dict] = cargo_metadata,
+    environ: Mapping[str, str] = os.environ,
 ) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("command", choices=("check", "inventory", "select"))
@@ -1525,7 +1531,11 @@ def main(
     only = asked if asked or args.setcheck else None
     try:
         deadline = Deadline(args.deadline)
-        before = git(root, "status", "--porcelain", "-z")
+        before = tree_state(root)
+        # On a CI checkout anything already there was put there by someone.
+        if environ.get("CI") and any(before):
+            changed = before[0].split("\0")[:5]
+            raise PolicyError(f"the working tree was already changed before the check: {changed}")
         baseline = read_data(root)
         manifests = load_manifests(root)
         cargo = functools.cache(lambda: toolchain(root))
@@ -1579,7 +1589,7 @@ def main(
         if args.reconcile:
             floor = lowest_totals(history_totals(root))
             errors += compare_totals(baseline.totals(), floor, "an earlier commit on main")
-        if git(root, "status", "--porcelain", "-z") != before:
+        if tree_state(root) != before:
             raise PolicyError("checking changed the working tree; the gate must not modify it")
     except (PolicyError, subprocess.TimeoutExpired, OSError, RecursionError) as error:
         print(f"mosaic capability gate: FAIL: {log_safe(str(error))}", file=sys.stderr)
