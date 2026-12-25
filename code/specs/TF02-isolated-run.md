@@ -34,10 +34,16 @@ only. The parent's own environment is never modified.
 ```
 
 The request carries the protocol version, a per-run nonce, the stack size, a
-child-side watchdog, the case name, the case input and the arguments the child
+child-side watchdog, the run depth, the runner's process id, the case name, the case input and the arguments the child
 was started with. A child whose arguments differ from those in the request
 refuses to run (a stale exported variable must fail loudly, never select a case
 and exit 0 in the middle of an ordinary test run).
+
+A process the case starts inherits the request. On Unix a child also refuses
+unless its parent is the runner named in the request, so a case that runs the
+test binary again does not start a chain. A case may not use the runner itself:
+a run at depth above 1 is `LaunchFailed`. Case authors remove the variable from
+the `Command`s they build.
 
 The record is one complete line:
 
@@ -67,10 +73,19 @@ Classification is a pure function, decided in this order:
 
 ## 4. Bounds
 
+**Trust boundary.** The case runs in the process that holds the request, so
+hostile code in the child can write a valid `ok` record and exit 0, and it is
+believed. Code in the child is trusted not to forge; the nonce only defeats
+stale or echoed records. The bounds below protect the parent's memory and time
+and catch accidents. They do not authenticate the verdict.
+
 The child's output is untrusted. The parent keeps at most `output_cap` bytes of
 stdout, discards stderr, accepts at most one record line carrying its nonce, and
-never waits for end-of-file longer than a short grace period after the child
-exits (a grandchild may hold the pipe open). Payloads are limited to 64 KiB; a
+waits for end-of-file only a short grace period after the child exits (a
+grandchild may hold the pipe open), except that after a clean exit with no
+record yet it listens until the run's time limit. An abandoned pipe keeps a
+reader thread and a descriptor alive until its last holder exits. A killed
+child not reaped within the grace period is reported as not reaped. Payloads are limited to 64 KiB; a
 longer case result is reported as `Aborted` (too big), not truncated. Panic
 messages are truncated to 4 KiB and marked. Case inputs are limited to 32 KiB.
 
@@ -79,7 +94,7 @@ whose parent was killed does not spin for ever.
 
 ## 5. Platforms
 
-Signals are reported on Unix. Elsewhere only the exit code exists (a Windows
+Signals are reported on Unix, and only there can a child check its parent. Elsewhere only the exit code exists (a Windows
 stack overflow is exit code `0xC00000FD`). Processes a case itself starts are not
 killed by the runner.
 
@@ -87,8 +102,10 @@ killed by the runner.
 
 A case recursing without bound gives `Aborted`; an endless loop gives
 `TimedOut` and leaves no child; a panic gives `Panicked`; a normal case gives
-`Ok`. Launch failure, garbage, oversized and forged output, exit 0 without a
-record and death by another signal are each typed results. A property over stack
+`Ok`. Launch failure, garbage, oversized, stale, repeated and truncated output,
+exit 0 without a record and death by another signal are each typed results. A
+forged but complete record followed by exit 0 is `Ok`: a known limit, pinned by
+a test. A property over stack
 sizes and depths separates `Ok` from `Aborted` around a measured threshold; the
 classification table is checked exhaustively; the record and request parsers are
 fuzzed.
