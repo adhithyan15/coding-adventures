@@ -64,6 +64,8 @@
 //! | Variant                 | Triggered by                                          |
 //! |-------------------------|--------------------------------------------------------|
 //! | `TomlSyntax`            | `toml::de::Error` — file is not even valid TOML       |
+//! | `UnknownKey`            | a table or key the schema does not list (UI29 §4.2.1) |
+//! | `NotATable`             | a table written as some other kind of value           |
 //! | `MissingField`          | a required `[section].field` is absent                |
 //! | `InvalidPackageName`    | `package.name` or a dependency key not kebab-case, or over 214 bytes |
 //! | `InvalidComponentName`  | an entry in `components.exports` not PascalCase       |
@@ -85,6 +87,12 @@
 //! collection.  The first thing wrong with the manifest is the only thing
 //! the caller hears about; fixing it and re-running is the workflow.
 //!
+//! ## The schema is closed
+//!
+//! An unknown table or key is an error, with the closest valid name when one
+//! is close: `` `[package]` has no key `licence`; did you mean `license`? ``
+//! The list of what exists, and the rule, are in `schema.rs`.
+//!
 //! ## Versions are the one place the parser interprets
 //!
 //! A `[dependencies]` value is a *requirement*, and a requirement the
@@ -96,6 +104,7 @@
 //! mosaic-package-publishing-v1 §7.4.
 
 pub mod layouts;
+mod schema;
 pub mod version;
 
 pub use version::{PreReleaseId, Version, VersionReq, VersionReqError};
@@ -324,6 +333,18 @@ pub struct KernelSection {
 pub enum ManifestError {
     /// The TOML did not even parse.  Payload is `toml::de::Error::to_string()`.
     TomlSyntax(String),
+    /// A table or key the closed schema does not list (UI29 §4.2.1). `table`
+    /// is the dotted path of the table it was written in (empty for the top
+    /// level), `key` the whole key as written, and `suggestion` the valid key
+    /// it was probably meant to be.
+    UnknownKey {
+        table: String,
+        key: String,
+        suggestion: Option<String>,
+    },
+    /// A table was written as some other kind of value, such as
+    /// `kernel = ["1"]`. `array` says whether it should be `[[table]]`.
+    NotATable { table: String, array: bool },
     /// A required field was absent.  E.g. `[package]` table missing entirely,
     /// or `version` missing from `[package]`.
     MissingField { section: String, field: String },
@@ -438,17 +459,118 @@ pub enum ManifestRegexMatchResource {
     Allocation,
 }
 
+/// The longest message an error prints, in bytes. Errors quote what the
+/// author wrote, and what the author wrote can be any size.
+const MAX_ERROR_MESSAGE_BYTES: usize = 1024;
+
+/// Of a message that is too long, how much of its end to keep. A TOML syntax
+/// error quotes the offending line first and gives the reason last.
+const KEPT_TAIL_BYTES: usize = 200;
+
+/// `message`, with its middle left out if it is over the limit.
+fn bounded(mut message: String) -> String {
+    const GAP: &str = " [...] ";
+    if message.len() <= MAX_ERROR_MESSAGE_BYTES {
+        return message;
+    }
+    let mut head = MAX_ERROR_MESSAGE_BYTES - KEPT_TAIL_BYTES - GAP.len();
+    while !message.is_char_boundary(head) {
+        head -= 1;
+    }
+    let mut tail = message.len() - KEPT_TAIL_BYTES;
+    while !message.is_char_boundary(tail) {
+        tail += 1;
+    }
+    message.replace_range(head..tail, GAP);
+    message
+}
+
+/// A key as an error message shows it: escaped, and cut after 64 characters.
+fn shown(key: &str) -> String {
+    let mut text: String = key.chars().take(64).flat_map(char::escape_debug).collect();
+    if key.chars().nth(64).is_some() {
+        text.push_str("...");
+    }
+    text
+}
+
+/// `[table]` or `[[table]]`.
+fn header(table: &str, array: bool) -> String {
+    if array {
+        format!("[[{table}]]")
+    } else {
+        format!("[{table}]")
+    }
+}
+
+/// The message for [`ManifestError::UnknownKey`].
+fn unknown_key_message(table: &str, key: &str, suggestion: Option<&str>) -> String {
+    let top = table.is_empty();
+    let schema = schema::lookup(table);
+    let array = schema.is_some_and(|s| s.shape == schema::Shape::ArrayOfTables);
+    // At the top level every valid key is a table, so show names as tables.
+    let name = |key: &str| {
+        if top {
+            format!("`[{key}]`")
+        } else {
+            format!("`{key}`")
+        }
+    };
+    let subject = if top {
+        format!(
+            "the manifest's top level has no table {}",
+            name(&shown(key))
+        )
+    } else {
+        format!(
+            "`{}` has no key {}",
+            header(table, array),
+            name(&shown(key))
+        )
+    };
+    match suggestion {
+        Some(meant) => format!("{subject}; did you mean {}?", name(meant)),
+        None => {
+            let keys: Vec<String> = schema
+                .map(|s| s.keys.iter().map(|key| name(key)).collect())
+                .unwrap_or_default();
+            format!("{subject}; its keys are {}", keys.join(", "))
+        }
+    }
+}
+
 impl std::fmt::Display for ManifestError {
-    // The `Display` impl exists so consumers can `?` errors up to a CLI
-    // top-level handler that just prints them.  We keep messages short and
-    // diagnostic — they tell you *which* field broke, not how to fix it.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::TomlSyntax(e) => write!(f, "TOML syntax error: {e}"),
-            Self::MissingField { section, field } => {
+        f.write_str(&bounded(Unbounded(self).to_string()))
+    }
+}
+
+/// Each variant's message in full; [`ManifestError`]'s own `Display` bounds it.
+struct Unbounded<'a>(&'a ManifestError);
+
+impl std::fmt::Display for Unbounded<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.0 {
+            ManifestError::UnknownKey {
+                table,
+                key,
+                suggestion,
+            } => f.write_str(&unknown_key_message(table, key, suggestion.as_deref())),
+            ManifestError::NotATable { table, array } => write!(
+                f,
+                "`{}` must be {}",
+                header(table, *array),
+                if *array {
+                    "an array of tables"
+                } else {
+                    "a table"
+                }
+            ),
+            ManifestError::TomlSyntax(e) => write!(f, "TOML syntax error: {e}"),
+            ManifestError::MissingField { section, field } => {
                 write!(f, "missing required field [{section}].{field}")
             }
-            Self::InvalidPackageName(n) if n.len() > MAX_PACKAGE_NAME_BYTES => {
+            ManifestError::InvalidPackageName(n) if n.len() > MAX_PACKAGE_NAME_BYTES => {
                 // A name past the cap can be up to 1 MiB: print the first
                 // 64 characters (on a character boundary) and the length.
                 let prefix: String = n.chars().take(64).collect();
@@ -459,26 +581,26 @@ impl std::fmt::Display for ManifestError {
                     n.len()
                 )
             }
-            Self::InvalidPackageName(n) => {
+            ManifestError::InvalidPackageName(n) => {
                 write!(
                     f,
                     "invalid package name `{n}` (must be kebab-case starting with a letter)"
                 )
             }
-            Self::InvalidComponentName(n) => {
+            ManifestError::InvalidComponentName(n) => {
                 write!(f, "invalid component name `{n}` (must be PascalCase)")
             }
-            Self::InvalidKernelVersion(v) => {
+            ManifestError::InvalidKernelVersion(v) => {
                 write!(
                     f,
                     "invalid kernel version `{v}` (only \"1\" is currently supported)"
                 )
             }
-            Self::InvalidSemverString(v) => write!(
+            ManifestError::InvalidSemverString(v) => write!(
                 f,
                 "invalid version string `{v}` (must be strict SemVer, e.g. `0.16.0` or `1.0.0-rc.1`)"
             ),
-            Self::UnsupportedVersionRequirement {
+            ManifestError::UnsupportedVersionRequirement {
                 dependency,
                 requirement,
             } => write!(
@@ -488,83 +610,83 @@ impl std::fmt::Display for ManifestError {
                  \"=0.16.0\" (exactly that release); operators, wildcards and \
                  ranges are not supported"
             ),
-            Self::InvalidInitialWindowSize { width, height } => write!(
+            ManifestError::InvalidInitialWindowSize { width, height } => write!(
                 f,
                 "invalid `[app]` initial window size {width}x{height} (both dimensions must be between 1 and 2147483647)"
             ),
-            Self::InvalidDisplayName(name) => write!(
+            ManifestError::InvalidDisplayName(name) => write!(
                 f,
                 "invalid `[app]` display-name {name:?} (1 to 64 characters, no control characters)"
             ),
-            Self::InvalidBundleIdentifier(identifier) => write!(
+            ManifestError::InvalidBundleIdentifier(identifier) => write!(
                 f,
                 "invalid `[app]` bundle-identifier {identifier:?} (reverse DNS: two or more dot-separated parts of letters, digits and `-`)"
             ),
-            Self::InvalidLayoutRule(detail) => {
+            ManifestError::InvalidLayoutRule(detail) => {
                 write!(f, "invalid `[[app.layouts]]` rule: {detail}")
             }
-            Self::InvalidStylePath(path) => write!(
+            ManifestError::InvalidStylePath(path) => write!(
                 f,
                 "invalid style resource path `{path}` (must be a package-relative .json path without `.` or `..` components)"
             ),
-            Self::InvalidStyleVersion(version) => write!(
+            ManifestError::InvalidStyleVersion(version) => write!(
                 f,
                 "invalid [styles] version `{version}` (mosstyle versions are 1 and 2)"
             ),
-            Self::InvalidHostEffectKind(value) => write!(
+            ManifestError::InvalidHostEffectKind(value) => write!(
                 f,
                 "invalid `[host_effects]` handler kind `{value}` (kinds are dotted \
                  names such as `files.save`, listed once each, and the list may not \
                  be empty)"
             ),
-            Self::InvalidHostEffectSymbol(value) => write!(
+            ManifestError::InvalidHostEffectSymbol(value) => write!(
                 f,
                 "invalid `[host_effects]` install symbol `{value}` (must be an \
                  identifier, optionally qualified with `.` or `::`)"
             ),
-            Self::InvalidHostEffectInclude(value) => write!(
+            ManifestError::InvalidHostEffectInclude(value) => write!(
                 f,
                 "invalid `[host_effects]` include `{value}` (must be a relative \
                  header path or an import name, with no `..` component)"
             ),
-            Self::InvalidHostAssetPath { field, value } => write!(
+            ManifestError::InvalidHostAssetPath { field, value } => write!(
                 f,
                 "invalid `[host_assets]` {field} `{value}` (must be a relative \
                  file path of plain name segments, with no `..` component)"
             ),
-            Self::InvalidHostEffectTarget(value) => write!(
+            ManifestError::InvalidHostEffectTarget(value) => write!(
                 f,
                 "invalid `[host_effects]` target `{value}` (must be a relative \
                  file path of plain name segments, with no `..` component)"
             ),
-            Self::RegexCompileError { rule, message } => {
+            ManifestError::RegexCompileError { rule, message } => {
                 write!(f, "could not compile checked manifest pattern `{rule}`: {message}")
             }
-            Self::RegexMatchError {
+            ManifestError::RegexMatchError {
                 rule,
                 resource,
                 message,
             } => {
                 write!(f, "checked manifest pattern `{rule}` hit {resource:?}: {message}")
             }
-            Self::HostEffectWildcardBackend { section } => write!(
+            ManifestError::HostEffectWildcardBackend { section } => write!(
                 f,
                 "`[host_effects].{section}` used `*` as a backend; one handler \
                  cannot serve every backend, because what `install` receives \
                  differs per backend"
             ),
-            Self::DuplicateHostEffectFile { backend, target } => write!(
+            ManifestError::DuplicateHostEffectFile { backend, target } => write!(
                 f,
                 "two `[host_effects].files` entries write `{target}` for backend \
                  `{backend}`; the later copy would silently win"
             ),
-            Self::DuplicateHostEffectHandler { backend } => write!(
+            ManifestError::DuplicateHostEffectHandler { backend } => write!(
                 f,
                 "two `[host_effects].handlers` entries for backend `{backend}`; \
                  one backend installs one handler, and a second would overwrite \
                  the first's registration"
             ),
-            Self::HostEffectFileWithoutHandler { backend, source } => write!(
+            ManifestError::HostEffectFileWithoutHandler { backend, source } => write!(
                 f,
                 "`[host_effects].files` entry `{source}` targets backend `{backend}`, \
                  which declares no handler; the file would be copied and compiled \
@@ -584,8 +706,14 @@ impl std::error::Error for ManifestError {}
 // optional at the serde layer so that *missing-section* is reported by our
 // own `MissingField` variant rather than by serde's generic
 // "missing field `package`" message — that way the error model is uniform.
+//
+// Unknown keys are refused by `schema::check_document` before these structs
+// are filled. `deny_unknown_fields` stays on each as a backstop: if the
+// schema ever lists a key a struct lacks, serde refuses it instead of
+// dropping it.
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RawManifest {
     package: Option<RawPackage>,
     components: Option<RawComponents>,
@@ -619,6 +747,7 @@ struct RawApp {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RawPackage {
     name: Option<String>,
     version: Option<String>,
@@ -627,6 +756,7 @@ struct RawPackage {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RawComponents {
     exports: Option<Vec<String>>,
 }
@@ -663,6 +793,7 @@ struct RawHostAssets {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RawHostAsset {
     backend: Option<String>,
     source: Option<String>,
@@ -670,12 +801,14 @@ struct RawHostAsset {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RawHostAssetDependency {
     backend: Option<String>,
     coordinate: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RawKernel {
     version: Option<String>,
 }
@@ -889,12 +1022,18 @@ fn manifest_target_path_re() -> Result<&'static CheckedPattern, ManifestError> {
 /// Returns `Err` on the first structural problem encountered; see
 /// [`ManifestError`] for the exhaustive list of possible failures.
 pub fn parse(toml_source: &str) -> Result<MosaicPackage, ManifestError> {
-    // Step 1: turn raw bytes into TOML.  Any failure here is purely syntactic
-    // and we wrap it as `TomlSyntax(message)`.
+    // Step 1: read the TOML and refuse any table or key the schema does not
+    // list, before anything else: a misspelled `[componnents]` should be
+    // reported as that, not as a missing `[components]`.
+    let document: toml::Table =
+        toml::from_str(toml_source).map_err(|e| ManifestError::TomlSyntax(e.to_string()))?;
+    schema::check_document(&document)?;
+
+    // Step 2: fill the typed shape. A value of the wrong type fails here.
     let raw: RawManifest =
         toml::from_str(toml_source).map_err(|e| ManifestError::TomlSyntax(e.to_string()))?;
 
-    // Step 2: every required section must exist.
+    // Step 3: every required section must exist.
     let raw_pkg = raw.package.ok_or(ManifestError::MissingField {
         section: "package".into(),
         field: "<section>".into(),
@@ -914,27 +1053,27 @@ pub fn parse(toml_source: &str) -> Result<MosaicPackage, ManifestError> {
     let raw_host_assets = raw.host_assets;
     let raw_host_effects = raw.host_effects;
 
-    // Step 3: validate the `[package]` section field by field.
+    // Step 4: validate the `[package]` section field by field.
     let package = validate_package(raw_pkg)?;
 
-    // Step 4: validate `[components]`.
+    // Step 5: validate `[components]`.
     let components = validate_components(raw_components)?;
 
-    // Step 5: validate `[dependencies]` — each (name, version) pair must
+    // Step 6: validate `[dependencies]` — each (name, version) pair must
     // satisfy the same kebab/semver rules as `[package]`.
     let dependencies = validate_dependencies(raw_deps)?;
 
-    // Step 6: validate optional package-owned style resources.
+    // Step 7: validate optional package-owned style resources.
     let styles = validate_styles(raw.styles)?;
 
-    // Step 7: validate optional generated-application metadata.
+    // Step 8: validate optional generated-application metadata.
     let app = validate_app(raw.app)?;
 
-    // Step 8: validate optional host asset declarations.
+    // Step 9: validate optional host asset declarations.
     let host_assets = validate_host_assets(raw_host_assets)?;
     let host_effects = validate_host_effects(raw_host_effects)?;
 
-    // Step 9: validate `[kernel]`.
+    // Step 10: validate `[kernel]`.
     let kernel = validate_kernel(raw_kernel)?;
 
     Ok(MosaicPackage {
@@ -1872,9 +2011,13 @@ version = "1"
             "[styles]\ntoken_pallete = \"tokens/theme.json\"\n[kernel]",
         );
         let err = parse(&src).unwrap_err();
-        assert!(
-            matches!(err, ManifestError::TomlSyntax(ref message) if message.contains("unknown field `token_pallete`")),
-            "got {err:?}"
+        assert_eq!(
+            err,
+            ManifestError::UnknownKey {
+                table: "styles".into(),
+                key: "token_pallete".into(),
+                suggestion: Some("token_palette".into()),
+            }
         );
     }
 
@@ -2438,7 +2581,7 @@ handlers = [
         ))
         .expect_err("an unknown key must be refused");
         assert!(
-            matches!(err, ManifestError::TomlSyntax(_)),
+            matches!(err, ManifestError::UnknownKey { ref key, .. } if key == "instal"),
             "unexpected error: {err}"
         );
     }
@@ -2633,7 +2776,7 @@ handlers = [
         ))
         .expect_err("a misspelled section key must be refused");
         assert!(
-            matches!(err, ManifestError::TomlSyntax(_)),
+            matches!(err, ManifestError::UnknownKey { ref key, .. } if key == "fils"),
             "unexpected error: {err}"
         );
     }
