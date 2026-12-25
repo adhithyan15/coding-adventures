@@ -56,6 +56,9 @@
       "claim_id": "adj.input.arithmetic.minuend",
       "identity": {
         "provenance": {
+          "annotations": {
+            "trust": "authoritative"
+          },
           "corroborations": [],
           "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/arithmetic-inputs.txt",
           "quote": {
@@ -64,8 +67,7 @@
             "snapshot_sha256": "594d7c13fb82094d612ad0eb22d6b5d0de6e94921929ff9767376949a7b4b5ba",
             "text_sha256": "e9f54e2839bb7c80fa51d2cbefed070ad7075ff8de1b1d5007413d35c4e829bd"
           },
-          "source": "arithmetic input fixture",
-          "trust": "authoritative"
+          "source": "arithmetic input fixture"
         },
         "term": "minuend(7)"
       },
@@ -83,6 +85,9 @@
       "claim_id": "adj.input.arithmetic.subtrahend",
       "identity": {
         "provenance": {
+          "annotations": {
+            "trust": "authoritative"
+          },
           "corroborations": [],
           "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/arithmetic-inputs.txt",
           "quote": {
@@ -91,8 +96,7 @@
             "snapshot_sha256": "594d7c13fb82094d612ad0eb22d6b5d0de6e94921929ff9767376949a7b4b5ba",
             "text_sha256": "e728ef2c3a03768f21d83fa007e57f309a9f1be9e1f70966f6fe5562285b3bf6"
           },
-          "source": "arithmetic input fixture",
-          "trust": "authoritative"
+          "source": "arithmetic input fixture"
         },
         "term": "subtrahend(5)"
       },
@@ -136,6 +140,9 @@
         "f64_bits": "401c000000000000",
         "fact": {
           "provenance": {
+            "annotations": {
+              "trust": "authoritative"
+            },
             "corroborations": [],
             "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/arithmetic-inputs.txt",
             "quote": {
@@ -144,8 +151,7 @@
               "snapshot_sha256": "594d7c13fb82094d612ad0eb22d6b5d0de6e94921929ff9767376949a7b4b5ba",
               "text_sha256": "e9f54e2839bb7c80fa51d2cbefed070ad7075ff8de1b1d5007413d35c4e829bd"
             },
-            "source": "arithmetic input fixture",
-            "trust": "authoritative"
+            "source": "arithmetic input fixture"
           },
           "term": "minuend(7)"
         },
@@ -156,6 +162,9 @@
         "f64_bits": "4014000000000000",
         "fact": {
           "provenance": {
+            "annotations": {
+              "trust": "authoritative"
+            },
             "corroborations": [],
             "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/arithmetic-inputs.txt",
             "quote": {
@@ -164,8 +173,7 @@
               "snapshot_sha256": "594d7c13fb82094d612ad0eb22d6b5d0de6e94921929ff9767376949a7b4b5ba",
               "text_sha256": "e728ef2c3a03768f21d83fa007e57f309a9f1be9e1f70966f6fe5562285b3bf6"
             },
-            "source": "arithmetic input fixture",
-            "trust": "authoritative"
+            "source": "arithmetic input fixture"
           },
           "term": "subtrahend(5)"
         },
@@ -209,6 +217,9 @@
           "source_sha256": "08c1c54bc51c2a73e3bc9880125bbda2d3c89e558c3e8f3aa08e696a1218edd0"
         },
         "provenance": {
+          "annotations": {
+            "trust": "authoritative"
+          },
           "corroborations": [],
           "locator": "https://mathworld.wolfram.com/Difference.html",
           "quote": {
@@ -217,8 +228,7 @@
             "snapshot_sha256": "f6afa42fffdc2433453ebedd515e6c771e14359b07dff9cf7fb74372f99c819a",
             "text_sha256": "f6afa42fffdc2433453ebedd515e6c771e14359b07dff9cf7fb74372f99c819a"
           },
-          "source": "The difference of two numbers n_1 and n_2 is n_1-n_2, where the minus sign denotes subtraction.",
-          "trust": "authoritative"
+          "source": "The difference of two numbers n_1 and n_2 is n_1-n_2, where the minus sign denotes subtraction."
         },
         "quote": {
           "byte_len": 95,
@@ -235,6 +245,9 @@
           "claim_id": "adj.input.arithmetic.minuend",
           "identity": {
             "provenance": {
+              "annotations": {
+                "trust": "authoritative"
+              },
               "corroborations": [],
               "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/arithmetic-inputs.txt",
               "quote": {
@@ -243,8 +256,7 @@
                 "snapshot_sha256": "594d7c13fb82094d612ad0eb22d6b5d0de6e94921929ff9767376949a7b4b5ba",
                 "text_sha256": "e9f54e2839bb7c80fa51d2cbefed070ad7075ff8de1b1d5007413d35c4e829bd"
               },
-              "source": "arithmetic input fixture",
-              "trust": "authoritative"
+              "source": "arithmetic input fixture"
             },
             "term": "minuend(7)"
           },
@@ -270,6 +282,9 @@
           "claim_id": "adj.input.arithmetic.subtrahend",
           "identity": {
             "provenance": {
+              "annotations": {
+                "trust": "authoritative"
+              },
               "corroborations": [],
               "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/arithmetic-inputs.txt",
               "quote": {
@@ -278,8 +293,7 @@
                 "snapshot_sha256": "594d7c13fb82094d612ad0eb22d6b5d0de6e94921929ff9767376949a7b4b5ba",
                 "text_sha256": "e728ef2c3a03768f21d83fa007e57f309a9f1be9e1f70966f6fe5562285b3bf6"
               },
-              "source": "arithmetic input fixture",
-              "trust": "authoritative"
+              "source": "arithmetic input fixture"
             },
             "term": "subtrahend(5)"
           },

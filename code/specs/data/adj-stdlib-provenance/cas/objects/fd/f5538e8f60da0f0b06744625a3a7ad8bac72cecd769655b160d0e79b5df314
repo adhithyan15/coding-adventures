@@ -56,6 +56,9 @@
       "claim_id": "adj.input.arithmetic.factor_one",
       "identity": {
         "provenance": {
+          "annotations": {
+            "trust": "authoritative"
+          },
           "corroborations": [],
           "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/arithmetic-inputs.txt",
           "quote": {
@@ -64,8 +67,7 @@
             "snapshot_sha256": "594d7c13fb82094d612ad0eb22d6b5d0de6e94921929ff9767376949a7b4b5ba",
             "text_sha256": "9115f76426eb8aaeea1006a1263b83ef62928340236cd7c871f5f2139f4fb69d"
           },
-          "source": "arithmetic input fixture",
-          "trust": "authoritative"
+          "source": "arithmetic input fixture"
         },
         "term": "factor_one(6)"
       },
@@ -83,6 +85,9 @@
       "claim_id": "adj.input.arithmetic.factor_two",
       "identity": {
         "provenance": {
+          "annotations": {
+            "trust": "authoritative"
+          },
           "corroborations": [],
           "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/arithmetic-inputs.txt",
           "quote": {
@@ -91,8 +96,7 @@
             "snapshot_sha256": "594d7c13fb82094d612ad0eb22d6b5d0de6e94921929ff9767376949a7b4b5ba",
             "text_sha256": "9bed8956ef838f37f71d65d8a0d2e343baa0978d6f586097c8f9507b036f758e"
           },
-          "source": "arithmetic input fixture",
-          "trust": "authoritative"
+          "source": "arithmetic input fixture"
         },
         "term": "factor_two(7)"
       },
@@ -136,6 +140,9 @@
         "f64_bits": "4018000000000000",
         "fact": {
           "provenance": {
+            "annotations": {
+              "trust": "authoritative"
+            },
             "corroborations": [],
             "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/arithmetic-inputs.txt",
             "quote": {
@@ -144,8 +151,7 @@
               "snapshot_sha256": "594d7c13fb82094d612ad0eb22d6b5d0de6e94921929ff9767376949a7b4b5ba",
               "text_sha256": "9115f76426eb8aaeea1006a1263b83ef62928340236cd7c871f5f2139f4fb69d"
             },
-            "source": "arithmetic input fixture",
-            "trust": "authoritative"
+            "source": "arithmetic input fixture"
           },
           "term": "factor_one(6)"
         },
@@ -156,6 +162,9 @@
         "f64_bits": "401c000000000000",
         "fact": {
           "provenance": {
+            "annotations": {
+              "trust": "authoritative"
+            },
             "corroborations": [],
             "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/arithmetic-inputs.txt",
             "quote": {
@@ -164,8 +173,7 @@
               "snapshot_sha256": "594d7c13fb82094d612ad0eb22d6b5d0de6e94921929ff9767376949a7b4b5ba",
               "text_sha256": "9bed8956ef838f37f71d65d8a0d2e343baa0978d6f586097c8f9507b036f758e"
             },
-            "source": "arithmetic input fixture",
-            "trust": "authoritative"
+            "source": "arithmetic input fixture"
           },
           "term": "factor_two(7)"
         },
@@ -209,6 +217,9 @@
           "source_sha256": "08c1c54bc51c2a73e3bc9880125bbda2d3c89e558c3e8f3aa08e696a1218edd0"
         },
         "provenance": {
+          "annotations": {
+            "trust": "authoritative"
+          },
           "corroborations": [],
           "locator": "https://mathworld.wolfram.com/Product.html",
           "quote": {
@@ -217,8 +228,7 @@
             "snapshot_sha256": "d1debfa5f08a42e046eaf3313d5dea0812a98a7e9fe595f7979bf060d379ad6b",
             "text_sha256": "d1debfa5f08a42e046eaf3313d5dea0812a98a7e9fe595f7979bf060d379ad6b"
           },
-          "source": "The term \"product\" refers to the result of one or more multiplications.",
-          "trust": "authoritative"
+          "source": "The term \"product\" refers to the result of one or more multiplications."
         },
         "quote": {
           "byte_len": 71,
@@ -235,6 +245,9 @@
           "claim_id": "adj.input.arithmetic.factor_one",
           "identity": {
             "provenance": {
+              "annotations": {
+                "trust": "authoritative"
+              },
               "corroborations": [],
               "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/arithmetic-inputs.txt",
               "quote": {
@@ -243,8 +256,7 @@
                 "snapshot_sha256": "594d7c13fb82094d612ad0eb22d6b5d0de6e94921929ff9767376949a7b4b5ba",
                 "text_sha256": "9115f76426eb8aaeea1006a1263b83ef62928340236cd7c871f5f2139f4fb69d"
               },
-              "source": "arithmetic input fixture",
-              "trust": "authoritative"
+              "source": "arithmetic input fixture"
             },
             "term": "factor_one(6)"
           },
@@ -270,6 +282,9 @@
           "claim_id": "adj.input.arithmetic.factor_two",
           "identity": {
             "provenance": {
+              "annotations": {
+                "trust": "authoritative"
+              },
               "corroborations": [],
               "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/arithmetic-inputs.txt",
               "quote": {
@@ -278,8 +293,7 @@
                 "snapshot_sha256": "594d7c13fb82094d612ad0eb22d6b5d0de6e94921929ff9767376949a7b4b5ba",
                 "text_sha256": "9bed8956ef838f37f71d65d8a0d2e343baa0978d6f586097c8f9507b036f758e"
               },
-              "source": "arithmetic input fixture",
-              "trust": "authoritative"
+              "source": "arithmetic input fixture"
             },
             "term": "factor_two(7)"
           },

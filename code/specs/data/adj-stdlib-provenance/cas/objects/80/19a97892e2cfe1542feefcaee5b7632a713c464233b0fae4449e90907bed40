@@ -224,6 +224,9 @@
           "claim_id": "adj.input.arithmetic.proportion.first_term.2",
           "identity": {
             "provenance": {
+              "annotations": {
+                "trust": "authoritative"
+              },
               "corroborations": [],
               "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/proportion-inputs.txt",
               "quote": {
@@ -232,8 +235,7 @@
                 "snapshot_sha256": "b68d08d0f11dc65522ec6f32c02a535a82bb8ce548596b839e259979208d0638",
                 "text_sha256": "1e9023fc7049f1f3baf70ace6b2466cf2cdb3a60e064ab22aa77c10f62a0f245"
               },
-              "source": "proportion input fixture",
-              "trust": "authoritative"
+              "source": "proportion input fixture"
             },
             "term": "first_term(2)"
           },
@@ -259,6 +261,9 @@
           "claim_id": "adj.input.arithmetic.proportion.second_term.3",
           "identity": {
             "provenance": {
+              "annotations": {
+                "trust": "authoritative"
+              },
               "corroborations": [],
               "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/proportion-inputs.txt",
               "quote": {
@@ -267,8 +272,7 @@
                 "snapshot_sha256": "b68d08d0f11dc65522ec6f32c02a535a82bb8ce548596b839e259979208d0638",
                 "text_sha256": "ab3820a90085619b85f0c85d11efecab08c501a09936a5a7404a722ec4c94a66"
               },
-              "source": "proportion input fixture",
-              "trust": "authoritative"
+              "source": "proportion input fixture"
             },
             "term": "second_term(3)"
           },
@@ -294,6 +298,9 @@
           "claim_id": "adj.input.arithmetic.proportion.third_term.4",
           "identity": {
             "provenance": {
+              "annotations": {
+                "trust": "authoritative"
+              },
               "corroborations": [],
               "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/proportion-inputs.txt",
               "quote": {
@@ -302,8 +309,7 @@
                 "snapshot_sha256": "b68d08d0f11dc65522ec6f32c02a535a82bb8ce548596b839e259979208d0638",
                 "text_sha256": "6758cb9682cd020068713d99e320b094806fb4caaee549300401e8bdb68bf296"
               },
-              "source": "proportion input fixture",
-              "trust": "authoritative"
+              "source": "proportion input fixture"
             },
             "term": "third_term(4)"
           },
@@ -384,6 +390,9 @@
                 "f64_bits": "4008000000000000",
                 "fact": {
                   "provenance": {
+                    "annotations": {
+                      "trust": "authoritative"
+                    },
                     "corroborations": [],
                     "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/proportion-inputs.txt",
                     "quote": {
@@ -392,8 +401,7 @@
                       "snapshot_sha256": "b68d08d0f11dc65522ec6f32c02a535a82bb8ce548596b839e259979208d0638",
                       "text_sha256": "ab3820a90085619b85f0c85d11efecab08c501a09936a5a7404a722ec4c94a66"
                     },
-                    "source": "proportion input fixture",
-                    "trust": "authoritative"
+                    "source": "proportion input fixture"
                   },
                   "term": "second_term(3)"
                 },
@@ -412,6 +420,9 @@
             "f64_bits": "4000000000000000",
             "fact": {
               "provenance": {
+                "annotations": {
+                  "trust": "authoritative"
+                },
                 "corroborations": [],
                 "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/proportion-inputs.txt",
                 "quote": {
@@ -420,8 +431,7 @@
                   "snapshot_sha256": "b68d08d0f11dc65522ec6f32c02a535a82bb8ce548596b839e259979208d0638",
                   "text_sha256": "1e9023fc7049f1f3baf70ace6b2466cf2cdb3a60e064ab22aa77c10f62a0f245"
                 },
-                "source": "proportion input fixture",
-                "trust": "authoritative"
+                "source": "proportion input fixture"
               },
               "term": "first_term(2)"
             },
@@ -513,6 +523,9 @@
               "source_sha256": "240a6770f12f43035b9ba1f9118df50cb66d10b9d10a157524a4f03d65c64a76"
             },
             "provenance": {
+              "annotations": {
+                "trust": "inferred"
+              },
               "corroborations": [],
               "locator": "https://openstax.org/books/prealgebra-2e/pages/6-5-solve-proportions-and-their-applications",
               "quote": {
@@ -521,8 +534,7 @@
                 "snapshot_sha256": "6460a9d15d0fdf0c4b8022a55924257838aede6fbb470adb38af8e4ab836a851",
                 "text_sha256": "6460a9d15d0fdf0c4b8022a55924257838aede6fbb470adb38af8e4ab836a851"
               },
-              "source": "For any proportion of the form (a/b)=(c/d), where b\u22600,d\u22600, its cross products are equal.",
-              "trust": "inferred"
+              "source": "For any proportion of the form (a/b)=(c/d), where b\u22600,d\u22600, its cross products are equal."
             },
             "quote": {
               "byte_len": 92,
@@ -557,6 +569,9 @@
               "source_sha256": "08c1c54bc51c2a73e3bc9880125bbda2d3c89e558c3e8f3aa08e696a1218edd0"
             },
             "provenance": {
+              "annotations": {
+                "trust": "authoritative"
+              },
               "corroborations": [],
               "locator": "https://mathworld.wolfram.com/Product.html",
               "quote": {
@@ -565,8 +580,7 @@
                 "snapshot_sha256": "d1debfa5f08a42e046eaf3313d5dea0812a98a7e9fe595f7979bf060d379ad6b",
                 "text_sha256": "d1debfa5f08a42e046eaf3313d5dea0812a98a7e9fe595f7979bf060d379ad6b"
               },
-              "source": "The term \"product\" refers to the result of one or more multiplications.",
-              "trust": "authoritative"
+              "source": "The term \"product\" refers to the result of one or more multiplications."
             },
             "quote": {
               "byte_len": 71,
@@ -601,6 +615,9 @@
               "source_sha256": "08c1c54bc51c2a73e3bc9880125bbda2d3c89e558c3e8f3aa08e696a1218edd0"
             },
             "provenance": {
+              "annotations": {
+                "trust": "authoritative"
+              },
               "corroborations": [],
               "locator": "https://mathworld.wolfram.com/Quotient.html",
               "quote": {
@@ -609,8 +626,7 @@
                 "snapshot_sha256": "b1c165c30eaebb36248353c43ab0d04999ac70dc2c9ec9fbe2056cb0c2a07f29",
                 "text_sha256": "b1c165c30eaebb36248353c43ab0d04999ac70dc2c9ec9fbe2056cb0c2a07f29"
               },
-              "source": "The term \"quotient\" is most commonly used to refer to the ratio q=r/s of two quantities r and s, where s!=0.",
-              "trust": "authoritative"
+              "source": "The term \"quotient\" is most commonly used to refer to the ratio q=r/s of two quantities r and s, where s!=0."
             },
             "quote": {
               "byte_len": 108,
@@ -645,6 +661,9 @@
               "source_sha256": "08c1c54bc51c2a73e3bc9880125bbda2d3c89e558c3e8f3aa08e696a1218edd0"
             },
             "provenance": {
+              "annotations": {
+                "trust": "authoritative"
+              },
               "corroborations": [],
               "locator": "https://mathworld.wolfram.com/Product.html",
               "quote": {
@@ -653,8 +672,7 @@
                 "snapshot_sha256": "d1debfa5f08a42e046eaf3313d5dea0812a98a7e9fe595f7979bf060d379ad6b",
                 "text_sha256": "d1debfa5f08a42e046eaf3313d5dea0812a98a7e9fe595f7979bf060d379ad6b"
               },
-              "source": "The term \"product\" refers to the result of one or more multiplications.",
-              "trust": "authoritative"
+              "source": "The term \"product\" refers to the result of one or more multiplications."
             },
             "quote": {
               "byte_len": 71,
@@ -671,6 +689,9 @@
               "claim_id": "adj.input.arithmetic.proportion.first_term.2",
               "identity": {
                 "provenance": {
+                  "annotations": {
+                    "trust": "authoritative"
+                  },
                   "corroborations": [],
                   "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/proportion-inputs.txt",
                   "quote": {
@@ -679,8 +700,7 @@
                     "snapshot_sha256": "b68d08d0f11dc65522ec6f32c02a535a82bb8ce548596b839e259979208d0638",
                     "text_sha256": "1e9023fc7049f1f3baf70ace6b2466cf2cdb3a60e064ab22aa77c10f62a0f245"
                   },
-                  "source": "proportion input fixture",
-                  "trust": "authoritative"
+                  "source": "proportion input fixture"
                 },
                 "term": "first_term(2)"
               },
@@ -714,6 +734,9 @@
               "claim_id": "adj.input.arithmetic.proportion.second_term.3",
               "identity": {
                 "provenance": {
+                  "annotations": {
+                    "trust": "authoritative"
+                  },
                   "corroborations": [],
                   "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/proportion-inputs.txt",
                   "quote": {
@@ -722,8 +745,7 @@
                     "snapshot_sha256": "b68d08d0f11dc65522ec6f32c02a535a82bb8ce548596b839e259979208d0638",
                     "text_sha256": "ab3820a90085619b85f0c85d11efecab08c501a09936a5a7404a722ec4c94a66"
                   },
-                  "source": "proportion input fixture",
-                  "trust": "authoritative"
+                  "source": "proportion input fixture"
                 },
                 "term": "second_term(3)"
               },
@@ -757,6 +779,9 @@
               "claim_id": "adj.input.arithmetic.proportion.third_term.4",
               "identity": {
                 "provenance": {
+                  "annotations": {
+                    "trust": "authoritative"
+                  },
                   "corroborations": [],
                   "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/proportion-inputs.txt",
                   "quote": {
@@ -765,8 +790,7 @@
                     "snapshot_sha256": "b68d08d0f11dc65522ec6f32c02a535a82bb8ce548596b839e259979208d0638",
                     "text_sha256": "6758cb9682cd020068713d99e320b094806fb4caaee549300401e8bdb68bf296"
                   },
-                  "source": "proportion input fixture",
-                  "trust": "authoritative"
+                  "source": "proportion input fixture"
                 },
                 "term": "third_term(4)"
               },
@@ -1094,6 +1118,9 @@
           "claim_id": "adj.input.arithmetic.proportion.first_term.2",
           "identity": {
             "provenance": {
+              "annotations": {
+                "trust": "authoritative"
+              },
               "corroborations": [],
               "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/proportion-inputs.txt",
               "quote": {
@@ -1102,8 +1129,7 @@
                 "snapshot_sha256": "b68d08d0f11dc65522ec6f32c02a535a82bb8ce548596b839e259979208d0638",
                 "text_sha256": "1e9023fc7049f1f3baf70ace6b2466cf2cdb3a60e064ab22aa77c10f62a0f245"
               },
-              "source": "proportion input fixture",
-              "trust": "authoritative"
+              "source": "proportion input fixture"
             },
             "term": "first_term(2)"
           },
@@ -1159,6 +1185,9 @@
         "f64_bits": "4000000000000000",
         "fact": {
           "provenance": {
+            "annotations": {
+              "trust": "authoritative"
+            },
             "corroborations": [],
             "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/proportion-inputs.txt",
             "quote": {
@@ -1167,8 +1196,7 @@
               "snapshot_sha256": "b68d08d0f11dc65522ec6f32c02a535a82bb8ce548596b839e259979208d0638",
               "text_sha256": "1e9023fc7049f1f3baf70ace6b2466cf2cdb3a60e064ab22aa77c10f62a0f245"
             },
-            "source": "proportion input fixture",
-            "trust": "authoritative"
+            "source": "proportion input fixture"
           },
           "term": "first_term(2)"
         },
@@ -1256,6 +1284,9 @@
             "source_sha256": "240a6770f12f43035b9ba1f9118df50cb66d10b9d10a157524a4f03d65c64a76"
           },
           "provenance": {
+            "annotations": {
+              "trust": "inferred"
+            },
             "corroborations": [],
             "locator": "https://openstax.org/books/prealgebra-2e/pages/6-5-solve-proportions-and-their-applications",
             "quote": {
@@ -1264,8 +1295,7 @@
               "snapshot_sha256": "6460a9d15d0fdf0c4b8022a55924257838aede6fbb470adb38af8e4ab836a851",
               "text_sha256": "6460a9d15d0fdf0c4b8022a55924257838aede6fbb470adb38af8e4ab836a851"
             },
-            "source": "For any proportion of the form (a/b)=(c/d), where b\u22600,d\u22600, its cross products are equal.",
-            "trust": "inferred"
+            "source": "For any proportion of the form (a/b)=(c/d), where b\u22600,d\u22600, its cross products are equal."
           },
           "quote": {
             "byte_len": 92,
@@ -1281,6 +1311,9 @@
               "claim_id": "adj.input.arithmetic.proportion.first_term.2",
               "identity": {
                 "provenance": {
+                  "annotations": {
+                    "trust": "authoritative"
+                  },
                   "corroborations": [],
                   "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/proportion-inputs.txt",
                   "quote": {
@@ -1289,8 +1322,7 @@
                     "snapshot_sha256": "b68d08d0f11dc65522ec6f32c02a535a82bb8ce548596b839e259979208d0638",
                     "text_sha256": "1e9023fc7049f1f3baf70ace6b2466cf2cdb3a60e064ab22aa77c10f62a0f245"
                   },
-                  "source": "proportion input fixture",
-                  "trust": "authoritative"
+                  "source": "proportion input fixture"
                 },
                 "term": "first_term(2)"
               },
@@ -1418,6 +1450,9 @@
           "claim_id": "adj.input.arithmetic.proportion.second_term.3",
           "identity": {
             "provenance": {
+              "annotations": {
+                "trust": "authoritative"
+              },
               "corroborations": [],
               "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/proportion-inputs.txt",
               "quote": {
@@ -1426,8 +1461,7 @@
                 "snapshot_sha256": "b68d08d0f11dc65522ec6f32c02a535a82bb8ce548596b839e259979208d0638",
                 "text_sha256": "ab3820a90085619b85f0c85d11efecab08c501a09936a5a7404a722ec4c94a66"
               },
-              "source": "proportion input fixture",
-              "trust": "authoritative"
+              "source": "proportion input fixture"
             },
             "term": "second_term(3)"
           },
@@ -1483,6 +1517,9 @@
         "f64_bits": "4008000000000000",
         "fact": {
           "provenance": {
+            "annotations": {
+              "trust": "authoritative"
+            },
             "corroborations": [],
             "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/proportion-inputs.txt",
             "quote": {
@@ -1491,8 +1528,7 @@
               "snapshot_sha256": "b68d08d0f11dc65522ec6f32c02a535a82bb8ce548596b839e259979208d0638",
               "text_sha256": "ab3820a90085619b85f0c85d11efecab08c501a09936a5a7404a722ec4c94a66"
             },
-            "source": "proportion input fixture",
-            "trust": "authoritative"
+            "source": "proportion input fixture"
           },
           "term": "second_term(3)"
         },
@@ -1580,6 +1616,9 @@
             "source_sha256": "240a6770f12f43035b9ba1f9118df50cb66d10b9d10a157524a4f03d65c64a76"
           },
           "provenance": {
+            "annotations": {
+              "trust": "inferred"
+            },
             "corroborations": [],
             "locator": "https://openstax.org/books/prealgebra-2e/pages/6-5-solve-proportions-and-their-applications",
             "quote": {
@@ -1588,8 +1627,7 @@
               "snapshot_sha256": "6460a9d15d0fdf0c4b8022a55924257838aede6fbb470adb38af8e4ab836a851",
               "text_sha256": "6460a9d15d0fdf0c4b8022a55924257838aede6fbb470adb38af8e4ab836a851"
             },
-            "source": "For any proportion of the form (a/b)=(c/d), where b\u22600,d\u22600, its cross products are equal.",
-            "trust": "inferred"
+            "source": "For any proportion of the form (a/b)=(c/d), where b\u22600,d\u22600, its cross products are equal."
           },
           "quote": {
             "byte_len": 92,
@@ -1605,6 +1643,9 @@
               "claim_id": "adj.input.arithmetic.proportion.second_term.3",
               "identity": {
                 "provenance": {
+                  "annotations": {
+                    "trust": "authoritative"
+                  },
                   "corroborations": [],
                   "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/proportion-inputs.txt",
                   "quote": {
@@ -1613,8 +1654,7 @@
                     "snapshot_sha256": "b68d08d0f11dc65522ec6f32c02a535a82bb8ce548596b839e259979208d0638",
                     "text_sha256": "ab3820a90085619b85f0c85d11efecab08c501a09936a5a7404a722ec4c94a66"
                   },
-                  "source": "proportion input fixture",
-                  "trust": "authoritative"
+                  "source": "proportion input fixture"
                 },
                 "term": "second_term(3)"
               },
@@ -1743,6 +1783,9 @@
                   "f64_bits": "4010000000000000",
                   "fact": {
                     "provenance": {
+                      "annotations": {
+                        "trust": "authoritative"
+                      },
                       "corroborations": [],
                       "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/proportion-inputs.txt",
                       "quote": {
@@ -1751,8 +1794,7 @@
                         "snapshot_sha256": "b68d08d0f11dc65522ec6f32c02a535a82bb8ce548596b839e259979208d0638",
                         "text_sha256": "6758cb9682cd020068713d99e320b094806fb4caaee549300401e8bdb68bf296"
                       },
-                      "source": "proportion input fixture",
-                      "trust": "authoritative"
+                      "source": "proportion input fixture"
                     },
                     "term": "third_term(4)"
                   },
@@ -1799,6 +1841,9 @@
             "claim_id": "adj.input.arithmetic.proportion.third_term.4",
             "identity": {
               "provenance": {
+                "annotations": {
+                  "trust": "authoritative"
+                },
                 "corroborations": [],
                 "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/proportion-inputs.txt",
                 "quote": {
@@ -1807,8 +1852,7 @@
                   "snapshot_sha256": "b68d08d0f11dc65522ec6f32c02a535a82bb8ce548596b839e259979208d0638",
                   "text_sha256": "6758cb9682cd020068713d99e320b094806fb4caaee549300401e8bdb68bf296"
                 },
-                "source": "proportion input fixture",
-                "trust": "authoritative"
+                "source": "proportion input fixture"
               },
               "term": "third_term(4)"
             },
@@ -1866,6 +1910,9 @@
                 "source_sha256": "08c1c54bc51c2a73e3bc9880125bbda2d3c89e558c3e8f3aa08e696a1218edd0"
               },
               "provenance": {
+                "annotations": {
+                  "trust": "authoritative"
+                },
                 "corroborations": [],
                 "locator": "https://mathworld.wolfram.com/Product.html",
                 "quote": {
@@ -1874,8 +1921,7 @@
                   "snapshot_sha256": "d1debfa5f08a42e046eaf3313d5dea0812a98a7e9fe595f7979bf060d379ad6b",
                   "text_sha256": "d1debfa5f08a42e046eaf3313d5dea0812a98a7e9fe595f7979bf060d379ad6b"
                 },
-                "source": "The term \"product\" refers to the result of one or more multiplications.",
-                "trust": "authoritative"
+                "source": "The term \"product\" refers to the result of one or more multiplications."
               },
               "quote": {
                 "byte_len": 71,
@@ -1892,6 +1938,9 @@
                 "claim_id": "adj.input.arithmetic.proportion.third_term.4",
                 "identity": {
                   "provenance": {
+                    "annotations": {
+                      "trust": "authoritative"
+                    },
                     "corroborations": [],
                     "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/proportion-inputs.txt",
                     "quote": {
@@ -1900,8 +1949,7 @@
                       "snapshot_sha256": "b68d08d0f11dc65522ec6f32c02a535a82bb8ce548596b839e259979208d0638",
                       "text_sha256": "6758cb9682cd020068713d99e320b094806fb4caaee549300401e8bdb68bf296"
                     },
-                    "source": "proportion input fixture",
-                    "trust": "authoritative"
+                    "source": "proportion input fixture"
                   },
                   "term": "third_term(4)"
                 },
@@ -2012,6 +2060,9 @@
           "claim_id": "adj.input.arithmetic.proportion.third_term.4",
           "identity": {
             "provenance": {
+              "annotations": {
+                "trust": "authoritative"
+              },
               "corroborations": [],
               "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/proportion-inputs.txt",
               "quote": {
@@ -2020,8 +2071,7 @@
                 "snapshot_sha256": "b68d08d0f11dc65522ec6f32c02a535a82bb8ce548596b839e259979208d0638",
                 "text_sha256": "6758cb9682cd020068713d99e320b094806fb4caaee549300401e8bdb68bf296"
               },
-              "source": "proportion input fixture",
-              "trust": "authoritative"
+              "source": "proportion input fixture"
             },
             "term": "third_term(4)"
           },
@@ -2159,6 +2209,9 @@
             "source_sha256": "240a6770f12f43035b9ba1f9118df50cb66d10b9d10a157524a4f03d65c64a76"
           },
           "provenance": {
+            "annotations": {
+              "trust": "inferred"
+            },
             "corroborations": [],
             "locator": "https://openstax.org/books/prealgebra-2e/pages/6-5-solve-proportions-and-their-applications",
             "quote": {
@@ -2167,8 +2220,7 @@
               "snapshot_sha256": "6460a9d15d0fdf0c4b8022a55924257838aede6fbb470adb38af8e4ab836a851",
               "text_sha256": "6460a9d15d0fdf0c4b8022a55924257838aede6fbb470adb38af8e4ab836a851"
             },
-            "source": "For any proportion of the form (a/b)=(c/d), where b\u22600,d\u22600, its cross products are equal.",
-            "trust": "inferred"
+            "source": "For any proportion of the form (a/b)=(c/d), where b\u22600,d\u22600, its cross products are equal."
           },
           "quote": {
             "byte_len": 92,
@@ -2184,6 +2236,9 @@
               "claim_id": "adj.input.arithmetic.proportion.third_term.4",
               "identity": {
                 "provenance": {
+                  "annotations": {
+                    "trust": "authoritative"
+                  },
                   "corroborations": [],
                   "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/proportion-inputs.txt",
                   "quote": {
@@ -2192,8 +2247,7 @@
                     "snapshot_sha256": "b68d08d0f11dc65522ec6f32c02a535a82bb8ce548596b839e259979208d0638",
                     "text_sha256": "6758cb9682cd020068713d99e320b094806fb4caaee549300401e8bdb68bf296"
                   },
-                  "source": "proportion input fixture",
-                  "trust": "authoritative"
+                  "source": "proportion input fixture"
                 },
                 "term": "third_term(4)"
               },

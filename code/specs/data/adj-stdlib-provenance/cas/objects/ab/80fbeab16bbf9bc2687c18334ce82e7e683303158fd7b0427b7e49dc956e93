@@ -56,6 +56,9 @@
       "claim_id": "adj.input.arithmetic.dividend",
       "identity": {
         "provenance": {
+          "annotations": {
+            "trust": "authoritative"
+          },
           "corroborations": [],
           "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/arithmetic-inputs.txt",
           "quote": {
@@ -64,8 +67,7 @@
             "snapshot_sha256": "594d7c13fb82094d612ad0eb22d6b5d0de6e94921929ff9767376949a7b4b5ba",
             "text_sha256": "2058e458a31ce8088f354176979d18d2473255a360413e66519b1662676ef7d9"
           },
-          "source": "arithmetic input fixture",
-          "trust": "authoritative"
+          "source": "arithmetic input fixture"
         },
         "term": "dividend(20)"
       },
@@ -83,6 +85,9 @@
       "claim_id": "adj.input.arithmetic.divisor",
       "identity": {
         "provenance": {
+          "annotations": {
+            "trust": "authoritative"
+          },
           "corroborations": [],
           "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/arithmetic-inputs.txt",
           "quote": {
@@ -91,8 +96,7 @@
             "snapshot_sha256": "594d7c13fb82094d612ad0eb22d6b5d0de6e94921929ff9767376949a7b4b5ba",
             "text_sha256": "8fc94d5df57f41a91e70596d3c389b56138c89b92e9555e69025b36cbd3e6b03"
           },
-          "source": "arithmetic input fixture",
-          "trust": "authoritative"
+          "source": "arithmetic input fixture"
         },
         "term": "divisor(5)"
       },
@@ -136,6 +140,9 @@
         "f64_bits": "4034000000000000",
         "fact": {
           "provenance": {
+            "annotations": {
+              "trust": "authoritative"
+            },
             "corroborations": [],
             "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/arithmetic-inputs.txt",
             "quote": {
@@ -144,8 +151,7 @@
               "snapshot_sha256": "594d7c13fb82094d612ad0eb22d6b5d0de6e94921929ff9767376949a7b4b5ba",
               "text_sha256": "2058e458a31ce8088f354176979d18d2473255a360413e66519b1662676ef7d9"
             },
-            "source": "arithmetic input fixture",
-            "trust": "authoritative"
+            "source": "arithmetic input fixture"
           },
           "term": "dividend(20)"
         },
@@ -156,6 +162,9 @@
         "f64_bits": "4014000000000000",
         "fact": {
           "provenance": {
+            "annotations": {
+              "trust": "authoritative"
+            },
             "corroborations": [],
             "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/arithmetic-inputs.txt",
             "quote": {
@@ -164,8 +173,7 @@
               "snapshot_sha256": "594d7c13fb82094d612ad0eb22d6b5d0de6e94921929ff9767376949a7b4b5ba",
               "text_sha256": "8fc94d5df57f41a91e70596d3c389b56138c89b92e9555e69025b36cbd3e6b03"
             },
-            "source": "arithmetic input fixture",
-            "trust": "authoritative"
+            "source": "arithmetic input fixture"
           },
           "term": "divisor(5)"
         },
@@ -209,6 +217,9 @@
           "source_sha256": "08c1c54bc51c2a73e3bc9880125bbda2d3c89e558c3e8f3aa08e696a1218edd0"
         },
         "provenance": {
+          "annotations": {
+            "trust": "authoritative"
+          },
           "corroborations": [],
           "locator": "https://mathworld.wolfram.com/Quotient.html",
           "quote": {
@@ -217,8 +228,7 @@
             "snapshot_sha256": "b1c165c30eaebb36248353c43ab0d04999ac70dc2c9ec9fbe2056cb0c2a07f29",
             "text_sha256": "b1c165c30eaebb36248353c43ab0d04999ac70dc2c9ec9fbe2056cb0c2a07f29"
           },
-          "source": "The term \"quotient\" is most commonly used to refer to the ratio q=r/s of two quantities r and s, where s!=0.",
-          "trust": "authoritative"
+          "source": "The term \"quotient\" is most commonly used to refer to the ratio q=r/s of two quantities r and s, where s!=0."
         },
         "quote": {
           "byte_len": 108,
@@ -235,6 +245,9 @@
           "claim_id": "adj.input.arithmetic.dividend",
           "identity": {
             "provenance": {
+              "annotations": {
+                "trust": "authoritative"
+              },
               "corroborations": [],
               "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/arithmetic-inputs.txt",
               "quote": {
@@ -243,8 +256,7 @@
                 "snapshot_sha256": "594d7c13fb82094d612ad0eb22d6b5d0de6e94921929ff9767376949a7b4b5ba",
                 "text_sha256": "2058e458a31ce8088f354176979d18d2473255a360413e66519b1662676ef7d9"
               },
-              "source": "arithmetic input fixture",
-              "trust": "authoritative"
+              "source": "arithmetic input fixture"
             },
             "term": "dividend(20)"
           },
@@ -270,6 +282,9 @@
           "claim_id": "adj.input.arithmetic.divisor",
           "identity": {
             "provenance": {
+              "annotations": {
+                "trust": "authoritative"
+              },
               "corroborations": [],
               "locator": "repo://code/specs/data/adj-stdlib-provenance/fixtures/arithmetic-inputs.txt",
               "quote": {
@@ -278,8 +293,7 @@
                 "snapshot_sha256": "594d7c13fb82094d612ad0eb22d6b5d0de6e94921929ff9767376949a7b4b5ba",
                 "text_sha256": "8fc94d5df57f41a91e70596d3c389b56138c89b92e9555e69025b36cbd3e6b03"
               },
-              "source": "arithmetic input fixture",
-              "trust": "authoritative"
+              "source": "arithmetic input fixture"
             },
             "term": "divisor(5)"
           },
