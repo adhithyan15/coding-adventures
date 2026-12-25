@@ -16412,6 +16412,7 @@ dependencies = [
  "iir-refinement-pass",
  "interpreter-ir",
  "jit-core",
+ "jit-loader-macos",
  "libc",
  "tempfile",
  "twig-ir-compiler",

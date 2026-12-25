@@ -718,20 +718,21 @@ pub fn pre_lower_aot_builtins_on_module(module: &mut IIRModule) {
 ///
 /// ## How it works
 ///
-/// macOS does not allow `mmap` of file-backed pages with `PROT_EXEC` from
-/// user code — that path requires the `com.apple.security.cs.allow-jit`
-/// entitlement and fails with `EPERM` otherwise.  The simpler approach:
-///
-/// 1. Allocate an anonymous `PROT_READ | PROT_WRITE` page via `mmap`.
-/// 2. `memcpy` the ARM64 bytes into the mapping.
-/// 3. Call `mprotect` to change protection to `PROT_READ | PROT_EXEC`.
-///    This is permitted on macOS without any special entitlement.
-/// 4. Cast the byte at `fn_name`'s offset to `extern "C" fn(i64) -> i64`
+/// 1. Check that `fn_name` has an offset inside `code`.
+/// 2. Install the bytes with [`jit_loader_macos::CodePage`].
+/// 3. Cast the byte at `fn_name`'s offset to `extern "C" fn(i64) -> i64`
 ///    and call it.
-/// 5. `munmap` the region.
+/// 4. Drop the page, which unmaps it.
 ///
-/// The two-step write-then-protect pattern is the standard JIT technique
-/// on hardened macOS without `MAP_JIT`.
+/// ## Why the installer matters
+///
+/// AArch64 has separate instruction and data caches that the hardware does
+/// not keep in step.  Freshly copied code sits on the data side, so the CPU
+/// can fetch stale instructions unless the instruction cache is invalidated
+/// **after the write and before the call**.  `CodePage` does that with
+/// `sys_icache_invalidate`, and follows Apple's W^X rules (`MAP_JIT` and
+/// `pthread_jit_write_protect_np`).  This function used to carry its own
+/// `mmap`/`mprotect` copy without the flush (#22843); keep one installer.
 ///
 /// ## Calling convention
 ///
@@ -748,85 +749,34 @@ pub fn call_arm64_function_in_process(
     fn_name: &str,
     arg: i64,
 ) -> Result<i64, AotError> {
-    extern "C" {
-        fn mmap(
-            addr: *mut std::ffi::c_void,
-            len: usize,
-            prot: i32,
-            flags: i32,
-            fd: i32,
-            offset: i64,
-        ) -> *mut std::ffi::c_void;
-        fn munmap(addr: *mut std::ffi::c_void, len: usize) -> i32;
-        fn mprotect(addr: *mut std::ffi::c_void, len: usize, prot: i32) -> i32;
-    }
-    const PROT_READ:  i32 = 0x01;
-    const PROT_WRITE: i32 = 0x02;
-    const PROT_EXEC:  i32 = 0x04;
-    const MAP_PRIVATE: i32 = 0x0002;
-    const MAP_ANON:    i32 = 0x1000; // macOS anonymous mapping flag
-
     let fn_offset = offsets.get(fn_name).copied().ok_or_else(|| AotError::BackendRefused {
         function: fn_name.to_string(),
     })?;
 
-    // Round length up to a multiple of the page size (4096 on ARM64).
-    let len = (code.len() + 4095) & !4095;
-
-    // Step 1: allocate a writable anonymous mapping.
-    let ptr = unsafe {
-        mmap(
-            std::ptr::null_mut(),
-            len,
-            PROT_READ | PROT_WRITE,
-            MAP_PRIVATE | MAP_ANON,
-            -1,
-            0,
-        )
-    };
-    // mmap returns MAP_FAILED = (void*)-1 = usize::MAX on failure.
-    if ptr as usize == usize::MAX {
-        return Err(AotError::Linker {
-            status: None,
-            stderr: "mmap(PROT_WRITE) failed for in-process ARM64 execution".into(),
-        });
-    }
-
-    // Step 2: copy code bytes into the mapping.
-    unsafe {
-        std::ptr::copy_nonoverlapping(code.as_ptr(), ptr as *mut u8, code.len());
-    }
-
-    // Step 3: make the mapping executable (read + exec, no write).
-    // This is permitted on macOS without MAP_JIT or any entitlement.
-    let rc = unsafe { mprotect(ptr, len, PROT_READ | PROT_EXEC) };
-    if rc != 0 {
-        unsafe { munmap(ptr, len) };
-        return Err(AotError::Linker {
-            status: None,
-            stderr: "mprotect(PROT_EXEC) failed for in-process ARM64 execution".into(),
-        });
-    }
-
-    // Step 4: validate fn_offset is within the code buffer before pointer
-    // arithmetic, then jump to it and call the function.
-    // AAPCS64: argument in x0, result in x0.
+    // An out-of-range offset means a compiler bug or a mismatched
+    // (code, offsets) pair.  It is refused before anything is mapped.
     if fn_offset >= code.len() {
-        // Offset out of range — compiler bug or mismatched (code, offsets) pair.
-        // munmap before returning to avoid leaking the executable mapping.
-        unsafe { munmap(ptr, len) };
         return Err(AotError::BackendRefused {
-            function: format!(
-                "{fn_name}: offset {fn_offset} >= code length {}",
-                code.len()
-            ),
+            function: format!("{fn_name}: offset {fn_offset} >= code length {}", code.len()),
         });
     }
-    let fn_ptr = (ptr as *const u8).wrapping_add(fn_offset);
+
+    // Write, make executable, flush the instruction cache.  The planned
+    // `CodeMemory` contract (#22850) is expected to replace this direct
+    // dependency on the macOS loader.
+    let page = jit_loader_macos::CodePage::new(code).map_err(|e| AotError::Linker {
+        status: None,
+        stderr: format!("installing code for in-process ARM64 execution: {e}"),
+    })?;
+
+    // SAFETY: `fn_offset < code.len()`, and the page holds all of `code`.
+    let fn_ptr = unsafe { page.entry().add(fn_offset) };
+    // SAFETY: the twig AOT backend emits AAPCS64 functions taking and
+    // returning one 64-bit word; `page` stays mapped until after the call.
     let f: extern "C" fn(i64) -> i64 = unsafe { std::mem::transmute(fn_ptr) };
     let result = f(arg);
 
-    unsafe { munmap(ptr, len) };
+    drop(page);
     Ok(result)
 }
 
