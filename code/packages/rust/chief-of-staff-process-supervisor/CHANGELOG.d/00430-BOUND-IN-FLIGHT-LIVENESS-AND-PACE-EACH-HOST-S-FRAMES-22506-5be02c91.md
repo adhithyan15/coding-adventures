@@ -1,7 +1,3 @@
-# Changelog
-
-## Unreleased
-
 - Two bounds on the host-request pump (#22506). An unanswered request now
   counts as proof of life for at most `max_in_flight` (15 minutes by default,
   `with_max_in_flight`), so a wedged dispatch lets its host go stale instead of
