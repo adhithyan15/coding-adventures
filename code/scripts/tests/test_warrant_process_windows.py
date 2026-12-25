@@ -80,6 +80,9 @@ class Kernel:
         self.host_waits = []
         self.events = []
         self._rows = iter(())
+        self.opened = False
+        self.closed_snapshots = []
+        self.lock_states = []  # Was the launch lock held at each identity step?
         self.error = 122
 
     def check(self, success, operation):
@@ -93,10 +96,14 @@ class Kernel:
         assert flags == wp._TH32CS_SNAPPROCESS and pid == 0
         if self.fail == "snapshot":
             return wp._INVALID_HANDLE_VALUE
+        self.lock_states.append(wp._CONSOLE_HOST_LOCK.locked())
         # An unrelated process's console host must never be chosen.
+        parent = os.getpid()
+        if self.fail == "stale" and self.opened:
+            parent = 1  # The PID now belongs to somebody else's process.
         self._rows = iter(
             [(7, 1, "conhost.exe")]
-            + [(host, os.getpid(), "Conhost.exe") for host in self.hosts]
+            + [(host, parent, "Conhost.exe") for host in self.hosts]
         )
         return 90
 
@@ -114,8 +121,27 @@ class Kernel:
         return True
 
     def OpenProcess(self, access, inherit, pid):
-        assert access == wp._SYNCHRONIZE and not inherit and pid == 71
+        assert access == wp._SYNCHRONIZE | wp._PROCESS_QUERY_LIMITED_INFORMATION
+        assert not inherit and pid == 71
+        self.lock_states.append(wp._CONSOLE_HOST_LOCK.locked())
+        self.opened = True
         return None if self.fail == "openhost" else 80
+
+    def GetSystemDirectoryW(self, buffer, size):
+        if self.fail == "systemdir":
+            return 0
+        buffer.value = r"C:\Windows\system32"
+        return len(buffer.value)
+
+    def QueryFullProcessImageNameW(self, handle, flags, buffer, length):
+        assert handle == 80 and flags == 0
+        self.lock_states.append(wp._CONSOLE_HOST_LOCK.locked())
+        if self.fail == "imagequery":
+            return False
+        folder = r"C:\Temp" if self.fail == "wrongimage" else r"C:\WINDOWS\System32"
+        buffer.value = folder + r"\conhost.exe"
+        length._obj.value = len(buffer.value)
+        return True
 
     def GetHandleInformation(self, handle, flags):
         assert handle == 900
@@ -143,6 +169,7 @@ class Kernel:
         assert h_input == 60 and h_output == 62 and flags == 0
         if self.fail == "pseudoconsole":
             return -2147467259  # E_FAIL
+        self.lock_states.append(wp._CONSOLE_HOST_LOCK.locked())
         pseudo_console._obj.value = 70
         if self.fail != "nohost":
             self.hosts = [71]
@@ -210,8 +237,12 @@ class Kernel:
         return True
 
     def CloseHandle(self, handle):
-        if handle != 90:  # Snapshot handles are incidental to these contracts.
-            self.closed.append(handle)
+        # Snapshot handles are recorded apart, so that the launch-handle order
+        # stays readable in the ownership contracts.
+        if handle == 90:
+            self.closed_snapshots.append(handle)
+            return self.fail != "closesnapshot"
+        self.closed.append(handle)
         return True
 
     def WaitForSingleObject(self, handle, milliseconds):
@@ -390,6 +421,40 @@ class CreationContract(unittest.TestCase):
         self.assertEqual(kernel.host_waits, [5000])  # one bounded wait, no retry
         self.assertEqual(kernel.closed, [62, 60, 30, 40, 61, 80])
         self.assertTrue(process.stdout.closed and process.stderr.closed)
+
+    def test_unverified_console_host_is_refused_and_its_handle_closed(self):
+        for stage, message in (
+            ("stale", "no longer names our conhost.exe child"),
+            ("wrongimage", "not the system conhost.exe"),
+            ("imagequery", "QueryFullProcessImageNameW"),
+            ("systemdir", "GetSystemDirectoryW"),
+        ):
+            with self.subTest(stage=stage):
+                kernel = Kernel(stage)
+                with self.assertRaisesRegex(OSError, message):
+                    self.launch(kernel)
+                self.assertEqual(kernel.launches, [])
+                # Host handle first, then the ConPTY's own setup endpoints.
+                self.assertEqual(kernel.closed, [80, 62, 60, 61])
+                self.assertEqual(kernel.closed_pseudo_consoles, [70])
+                self.assertEqual(kernel.host_waits, [])
+                self.assertFalse(wp._CONSOLE_HOST_LOCK.locked())
+
+    def test_launch_lock_spans_the_snapshot_to_checked_handle_window(self):
+        kernel = Kernel()
+        self.launch(kernel)
+        # before-snapshot, create, after-snapshot, open, re-check, image query
+        self.assertEqual(kernel.lock_states, [True] * 6)
+        self.assertFalse(wp._CONSOLE_HOST_LOCK.locked())
+
+    def test_process_snapshot_close_failure_is_surfaced(self):
+        kernel = Kernel("closesnapshot")
+        with self.assertRaisesRegex(OSError, r"CloseHandle\(process snapshot\)"):
+            self.launch(kernel)
+        self.assertEqual(kernel.closed_snapshots, [90])
+        self.assertEqual(kernel.launches, [])
+        self.assertEqual(kernel.closed, [62, 60, 61])
+        self.assertFalse(wp._CONSOLE_HOST_LOCK.locked())
 
     def test_respects_native_env_order_and_utf16_limit(self):
         block = lambda env: wp._environment_block(env, compare_ascii)

@@ -2482,7 +2482,7 @@ class WindowsJobCompletion(unittest.TestCase):
             if query_calls == late_after_query:
                 clock["late"] = True
             job.query_calls = query_calls
-            job.query_release_states.append(getattr(process, "released", False))
+            job.query_release_states.append(process.released)
             return result
 
         def monotonic():
@@ -2646,7 +2646,7 @@ class WindowsJobCompletion(unittest.TestCase):
         """Run the inner supervisor over the real launcher and its real teardown.
 
         Only the Win32 calls are modelled. The console host outlives
-        ``ClosePseudoConsole`` until it is waited for, as ``conhost.exe`` can.
+        ``ClosePseudoConsole`` until it is waited for, as ``conhost.exe`` may.
         In the nested layout it belongs to the outer Job, not the inner one, so
         the inner counts are a quiescent ``(1, 0)`` either way (issue #22888).
         """
@@ -2663,6 +2663,7 @@ class WindowsJobCompletion(unittest.TestCase):
         kernel = Kernel()
         kernel.host_exits = host_exits
         inner = wp._Process(kernel, [r"C:\test.exe"], Stream(), Stream())
+        inner.released = False  # The helper records this on every process.
         wp._create_in_job(
             kernel, 900, [10, 11, 12], inner, "test.exe", "C:\\", b"env"
         )
