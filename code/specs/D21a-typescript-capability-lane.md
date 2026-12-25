@@ -18,6 +18,10 @@ the lesson
 section 2 were measured with `grep` over `src/` trees on the commit this branch
 is based on; they are inventory estimates, not analyzer output (see §13).
 
+**Revised 2026-12-25 (§15.1):** the `ui` interface and its simulation are
+[BR04](BR04-repo-owned-dom.md)'s `DomPort`. The `SimUi` design this document
+carried is superseded.
+
 ---
 
 ## 0. Why this document exists
@@ -33,7 +37,8 @@ The owner's directive, which this spec implements:
 and: reusable code does not talk to the filesystem, DOM, clock and so on
 directly. It talks to **interfaces**; a test passes a **simulation** of the
 host (including a simulated DOM), and only the application's entry point wires
-the real thing.
+the real thing. (For the DOM, both the interface and the simulation are BR04's
+`DomPort`; §5.9.)
 
 VER00 and D21 already describe the destination for every language. They do not
 say how the **TypeScript** lane gets there, and TypeScript is where the pressure
@@ -69,7 +74,7 @@ existing package continuing to work unchanged until its own migration slice.
 | `capability-runtime-conformance` / VER08b | Rust runtime gate under seccomp/Landlock | The runtime layer this spec does not replace (§13) |
 | `ca-capability-analyzer` (TypeScript) | Detects ambient fs/net/proc/env/time/random in TS source; `--strict` cross-checks the manifest | The static layer; extended with a "host-escape" rule set (§10) |
 | `pbt`, `fuzz`, `test-bootstrap` (TS) | Exist | Engines the generated suites run on (§8, §9) |
-| `dom-core` | Rust/C/C++ tree model, **no TypeScript or wasm binding**, ~180 lines in Rust | The eventual DOM backend; see §7.3 for why it is not the first one |
+| `dom-core` | Rust/C/C++ tree model, **no TypeScript or wasm binding**, ~180 lines in Rust | A later DOM backend behind `DomPort` (BR04 C6); see §7.3 |
 | TS Warrant compiler | v0 surface (`warrant-compiler`, VER04g) | §12 |
 
 ---
@@ -98,12 +103,15 @@ required_capabilities.json            (one per package; shared schema)
    TEST ─────────────────────────────┐        PROGRAM main ─────────────────┐
    imports                           ▼        imports                       ▼
    @coding-adventures/capability-sim  (test-only: in-memory fs, clock, rand,   capability-host-node
-                                       env, stdio, net, proc, ui; fault plans)  (node:fs etc.; real handles)
+                                       env, stdio, net, proc; fault plans)  (node:fs etc.; real handles)
    @coding-adventures/capability-testkit (matrix runner, hostile generators)
 ```
 
 The same library code runs against both columns. The only difference is which
 backend the **entry point or test** hands it.
+
+The DOM is the one category whose interface and fakes are not in these two
+columns: they are `@coding-adventures/dom-port` (BR04, §5.9).
 
 ---
 
@@ -610,7 +618,7 @@ manifest justification.
 | G8 | `process.argv`, `exit`, `cwd` | 25 packages | Not host *effects* a library should have: argv is a parameter, exit code is a return value, `cwd` is an ambient root and is replaced by an explicit directory handle. Document in D21 that these are program-boundary values, not capabilities. |
 | G9 | stdout is a TTY / terminal width | CLI help formatting | Add to `stdout` port as `info(): { isTty: boolean; columns?: number }` (read-only, no new category) pending review. |
 | G10 | `time:read` monotonic vs wall; timers | 34 / 22 packages | Both under `time:read`/`time:sleep` as in §5.2; D21 prose should state it. |
-| G11 | Layout reads, canvas, `requestAnimationFrame` | visualizers | `ui:read` covers DOM state, not layout geometry; a separate `UiMeasure` port is deferred to the UI tier (E6). rAF is `time:sleep`-like (`FrameClock`). Deferred. |
+| G11 | Layout reads, canvas, `requestAnimationFrame` | visualizers | Layout reads are `DomPort`'s `geometry` sub-port (BR04 §5.1; the fake returns what the test sets, real layout stays E6); this replaces the deferred `UiMeasure` port. Canvas has no port yet (a gap in BR04 too). rAF is `time:sleep`-like (`FrameClock`). Canvas and rAF deferred. |
 | G12 | `net` HTTP vs raw sockets | 11 fetch users | `net:connect` target is `host:port`; `fetch` is a use of it. The port is HTTP-shaped (§5.7); URL-path scoping is not in the taxonomy. |
 | G13 | `env:write` as a per-instance overlay; `proc` program profiles (`proc-profiles/<program>.json`) | §5.5, §5.7 | Not in the taxonomy as such. Propose profiles as a reviewed artifact next to the manifest and an overlay-valued env; no global `process.env` writes. |
 
@@ -731,39 +739,42 @@ no TS consumer today.
 | `proc:exec/signal` | §5.7 | one pinned program | `SimProc` (scripted programs) |
 | `net:connect/listen/dns` | §5.7 | one `host:port` | `SimNet` (loopback graph) |
 | `thread:spawn/message` | slice 5 | role | `SimWorkers` (deterministic scheduler) |
-| `ui:read/write/event` | §5.9 | subtree root | `SimUi` |
+| `ui:read/write/event` | §5.9 (BR04 `DomPort`) | sub-ports; subtree root not yet (§5.9) | `dom-port` recording and hostile fakes |
 
 ### 5.9 `ui` (the DOM), without the DOM
 
-The owner's direction is to wrap DOM elements so they can be simulated. The
-`ui` port is a **handle onto a subtree** and a small set of node wrappers. No
-`Element`, `Document`, `Event`, `window` or `ownerDocument` ever crosses it.
+> **Superseded by BR04 (2026-12-25, owner decision "BR04 DomPort").** This
+> section used to define its own `UiViewReadOps`, `UiViewWriteOps`,
+> `UiViewEventOps` and `UiNode`, to be simulated by a `SimUi`. BR04 has since
+> specified, and `typescript/dom-port` implements, a port measured from what
+> the generated runtimes call. Two DOM contracts would mean two sets of fakes
+> and a choice for every migrating package, so the older design is removed.
 
-```ts
-export interface UiViewReadOps {                            // ui:read, rooted at the declared subtree
-  query(selector: string): UiNode | null;                   // selector subset: #id, .class, tag, [attr], descendant, child
-  queryAll(selector: string): ReadonlyArray<UiNode>;
-}
-export interface UiNode {                                   // a WRAPPER; identity is stable per underlying node
-  readonly tag: string;
-  text(): string;  attr(name: string): string | null;  hasClass(c: string): boolean;
-  children(): ReadonlyArray<UiNode>;                        // never exposes the parent above the view root
-}
-export interface UiViewWriteOps {                           // ui:write
-  create(tag: string): UiNode;  append(parent: UiNode, child: UiNode): void;  remove(n: UiNode): void;
-  setText(n: UiNode, t: string): void;  setAttr(n: UiNode, name: string, v: string | null): void;
-  toggleClass(n: UiNode, c: string, on: boolean): void;  setStyleProp(n: UiNode, name: string, v: string | null): void;
-  dispatch(n: UiNode, ev: { type: string; detail?: unknown; key?: string; bubbles?: boolean }): void; // synthetic = write
-}
-export interface UiViewEventOps {                           // ui:event
-  on(n: UiNode, type: string, h: (ev: UiEvent) => void, o?: { capture?: boolean }): { off(): void };
-}
-```
+The owner's direction, to wrap DOM elements so they can be simulated, stands.
+The split between the two specs is:
 
-The real adapter (`capability-host-node` does not apply; a `capability-host-dom`
-package, program-boundary only) keeps a `WeakMap<Element, UiNode>` and maps
-operations to DOM calls; the `Element` never leaves it. A node wrapper from a
-different view is rejected. Layout geometry is out of scope (G11).
+| Question | Answer |
+|---|---|
+| What does `required_capabilities.json` declare? | The `ui` category with `read`, `write`, `event` ([D21](D21-capability-cage.md), already in the schema). Unchanged. |
+| What is the TypeScript interface? | [BR04 §5](BR04-repo-owned-dom.md#5-layer-1--the-domport-contract) `DomPort`, in [`typescript/dom-port`](../packages/typescript/dom-port/README.md): seven sub-ports (`tree`, `attributes`, `forms`, `focus`, `events`, `geometry`, `components`). |
+| What do tests pass in? | `createRecordingDom` and `createHostileDom` from the same package. |
+| What runs in a real page? | A thin browser adapter at the application boundary (BR04 B6, #22466; not built). |
+
+Three things this lane asks of every port that BR04 does **not** give `ui`
+today. They are recorded here as gaps; nothing below designs them.
+
+1. **Action split.** No mapping from `ui:read`, `ui:write` and `ui:event` to
+   `DomPort` methods is defined. The narrowing that exists is by sub-port: a
+   consumer is handed only the sub-ports it uses (BR04 §5.1).
+2. **Subtree scope.** The `ui` target names a subtree (`#editor`), but a
+   `DomPort` offers `documentRoot()` and `parent()`, so it is not scoped to
+   one. A manifest target is therefore not enforced at run time.
+3. **Seal.** `DomPort` checks its own node handles. The port itself is not a
+   `capability-registry` grant (§4.3), so `verify` does not apply to it.
+
+The other rules of §5 meet it like this: no `Element` crosses the port; its
+calls are synchronous, as the DOM is, with no `AbortSignal`; and its failures
+are typed `Dom*Error` exceptions rather than error values.
 
 ---
 
@@ -787,7 +798,7 @@ export interface FaultRule {
 export type Matcher =
   | { cap: "fs"; op: string; path?: string /* glob over RelPath */ }
   | { cap: "time"; op: string } | { cap: "net"; op: string; target?: string }
-  | { cap: "proc"; op: string; program?: string } | { cap: "ui"; op: string; selector?: string }
+  | { cap: "proc"; op: string; program?: string }   // `ui` faults are BR04 §6, not this matcher
   | { cap: "env" | "rand" | "stdio"; op: string };
 ```
 
@@ -826,7 +837,7 @@ every PR. Randomness is `SplitMix64` from `pbt`/`test-bootstrap`; no
 | stdio | `epipe`, `shortWrite(n)`, `eofImmediate`, `partialLine` | |
 | proc | `kill(sig)`, `exit(code)`, `timeout`, `stderrFlood(bytes)`, `notFound` | |
 | net | `reset`, `partialResponse(bytes)`, `latency(ms)`, `dnsFail`, `refused`, `slowBody(bytesPerMs)`, `status(code)` | |
-| ui | `missingElement(selector)`, `detach(node)`, `eventStorm(type, n)`, `eventReorder`, `handlerThrows`, `staleNode` (node removed while a reference is held) | |
+| ui | See [BR04 §6](BR04-repo-owned-dom.md#6-fault-plans-for-the-hostile-fake); the hostile fake in `dom-port` takes its own `FaultPlan` (superseded 2026-12-25) | That plan's `rewriteText` is a function, so it is not the JSON data this section requires; recorded, not resolved |
 
 ### 6.2 Determinism and the scheduler
 
@@ -848,10 +859,16 @@ Packages (all new, all under `code/packages/typescript/`):
 | `capability-ports` | Types of §5 plus pure helpers (`statOrNull`, `randomUUID` over `fill`, `relPath`/`validateRelPath`/`component`) | Yes (types and pure code; zero host access; does not import the registry) |
 | `capability-registry` | The seal `WeakMap`, grant records, `verify` (library-visible), and `/host` subpath: `defineHost`, issuer-only mint and attenuation | `verify` yes; `/host` subpath only from `capability-host-*` and `capability-sim`; **closure-checked from slice 1a** |
 | `capability-host-node` | Real adapters over `node:*` | Programs' `src/boundary/` only |
-| `capability-host-dom` | Real `ui` adapter | Programs' `src/boundary/` only |
-| `capability-sim` | In-memory implementations of every port, `SimScheduler`, fault-plan engine | **Never** (test-only) |
+| `capability-sim` | In-memory implementations of every port except `ui` (see `dom-port`), `SimScheduler`, fault-plan engine | **Never** (test-only) |
 | `capability-testkit` | Generated-suite runtime: matrix runner, verdicts, hostile generators, negative-control library, fuzz/pbt adapters | **Never** (test-only) |
 | `capability-ts-generator` (+ program `required-capabilities-ts`) | §3 | Build tool only |
+
+`ui` has no package in this table: contract and fakes are
+`@coding-adventures/dom-port` (BR04 §5.4), and the real adapter is BR04 B6.
+That package ships contract and fakes together, so §7.5's `testOnly` rule
+cannot be applied to it as written. This is an open point, not a solved one:
+the fakes grant no host authority and nothing selects them at run time, but no
+gate yet stops production code from constructing one.
 
 For incrementality, slice 1 creates only what it needs and may start with
 `capability-ports`, `capability-registry`, `capability-sim` and the generator in
@@ -900,42 +917,28 @@ async functions; latency, partitions, resets); `SimProc` (programs are async
 functions registered by pinned name; no real process is ever started);
 `SimWorkers` (slice 5). Each exposes an `observed()` log the verdicts read.
 
-### 7.3 `SimUi`: start with a TypeScript implementation, not dom-core over WebAssembly
+### 7.3 The simulated DOM: `dom-port`'s fakes first, dom-core over WebAssembly later
 
-VER00 §6.5 says the simulated host backs `ui` with `dom-core` exposed through
-WebAssembly. Honest assessment of that path today:
+> **Superseded by BR04 (2026-12-25, owner decision "BR04 DomPort").** This
+> section recommended writing a TypeScript `SimUi` with its own
+> `ui-conformance-v1.json` vectors. The interim TypeScript DOM now exists as
+> `dom-port`'s recording fake, so there is no `SimUi` to write.
 
-| Question | Finding |
-|---|---|
-| Does `dom-core` have what `ui` needs? | `code/packages/rust/dom-core` is ~180 lines: an immutable-ish node tree (elements, text, comments, processing instructions, attributes). It has **no** events, no selector engine, no style/class API, no mutation observers. Everything §5.9 needs beyond the tree is new work in Rust. |
-| Is there a TypeScript or wasm binding? | No. The repo has a `wasm-runtime` TypeScript package, but a Rust-to-wasm build step in every TS package's CI is new infrastructure. |
-| Cost of getting there | Extend `dom-core` (events with capture/bubble, selector subset, class/style), add a wasm build target and a binding, add a TS loader, and add the toolchain to TS CI. Several PRs, none of which exercise a single consumer. |
-
-**Recommendation: ship a small TypeScript `SimUi` first, behind the `ui`
-contract, and migrate to dom-core-over-wasm when it can pass the same tests.**
-
-| | TS interim `SimUi` (recommended first) | dom-core over wasm first |
-|---|---|---|
-| Time to first consumer (a visualizer or `mosaic-flux-html`) | one slice | many slices of infrastructure first |
-| Fidelity | Only the §5.9 subset; behaviors written by us | Same subset once dom-core grows it; nothing is "closer to a browser" because dom-core is not a browser either |
-| Divergence risk | Two DOM implementations (TS and Rust) | One |
-| Reversibility | Consumers depend only on the `ui` port; swapping the backend changes no library | Same |
-| Cost if wasm slips | None | The whole UI migration waits |
-
-The divergence risk is controlled by a **shared conformance vector set**
-(`code/specs/schemas/ui-conformance-v1.json`: operations + expected
-observations for selectors, event order, removal during dispatch, handler
-errors) that both backends must pass, plus differential testing between them
-once both exist. Neither replaces the UI tier (E6): layout, real input and
-rendering still need a real browser (VER00 §6.5). Everything in the spec about
-`ui` is therefore "logic against a simulated view", not "this works in a
-browser".
+The reasoning that chose TypeScript first still holds and BR04 takes the same
+order: a TypeScript model now, the Rust `dom-core` exposed through WebAssembly
+as a second `DomPort` later (BR04 C6, #22473). The divergence risk between the
+two is controlled by BR04's differential test: the TypeScript fake and the Rust
+DOM run one scenario corpus and must produce the same trees and dispatches
+(BR04 §7), which replaces the separate vector set. Neither replaces the UI tier
+(E6): layout, real input and rendering still need a real browser (VER00 §6.5).
+Everything said about `ui` here is "logic against a simulated view", not "this
+works in a browser".
 
 ### 7.4 React and web components
 
 `ui-components` (and similar) renders through `react-dom`, which owns the DOM.
 Their DOM access is the framework's, not the package's own `document.*` calls,
-so the `ui` port does not apply to JSX.
+so the `ui` port does not apply to JSX (nor does `DomPort`).
 
 **Superseded 2026-12-25 for React tests, including Q5:** the owner keeps React
 and its interaction tests, which move to the repo-owned DOM of
@@ -1067,7 +1070,7 @@ trailing newline, a BOM, truncated UTF-8. For `env`: names with `=` and NUL,
 empty and enormous values, invalid UTF-8. For `net`: oversized headers, response
 without a status line, chunk boundaries inside a header, gzip bombs by
 declared length. For `proc`: arguments starting with `-`, containing `;`,
-newline, NUL, or equal to `--`. For `ui`: selectors with unbalanced brackets,
+newline, NUL, or equal to `--`. For `ui` (BR04 §6): selectors with unbalanced brackets,
 very deep trees (stack depth), 10,000-node lists, attributes containing markup,
 event handlers that throw or remove their own node.
 
@@ -1237,10 +1240,10 @@ touching the pilot, and the pilot adoption (1b) follows when it merges.
 | **3** | **Generated failure suite** for the pilot: scenario format, matrix runner, verdicts, `interpose` fault, leak/hang/escape checks, independent-instances test, tripwires; negative controls for slice 1–2 bugs | The headline feature; pilot gains generated cells | 1c |
 | **4** | **Fuzz and hostile inputs**: hostile corpora (§8.3), byte-driven scenario decoder on `fuzz`, pbt properties with shrinking, regression corpus replay in CI; nightly budget | Finds what hand-listed faults miss | 3 |
 | **5** | Remaining categories: `SimNet`, `SimProc`, `SimWorkers`; generated types, hosts, faults, hostile corpora for each; Windows and macOS `SimFs` profiles if not already earlier | Covers `cli`-style and network packages | 2, 3 |
-| **6** | **`ui`**: port and TS `SimUi`; `capability-host-dom`; `ui-conformance-v1.json`; one program (a visualizer) and `mosaic-flux-html` migrated off jsdom; React guidance (§7.4) | Lets DOM packages leave jsdom; no wasm needed | 2 |
+| **6** | **`ui`**: generate/bind the `ui` category to BR04's `DomPort` (including the action and subtree gaps of §5.9); React guidance (§7.4). The port, fakes, adapter and package migrations are BR04 bricks (B1, B6, E5-E8), not this slice | Lets a `ui` manifest entry mean something; package migrations off jsdom do not wait for it | 1a, BR04 B1 |
 | **7** | **Gate enforcement**: host-escape allowlist rule set blocking in CI for opted-in packages; ratchet baseline enforced; built-bundle reachability check on final program bundles (the tarball check and `testOnly` closure already exist from 1b) | Prevents regression; turns the inventory into policy | 1c |
-| **8…** | **Migration waves**, one PR per package, ordered by cost/benefit: (i) stdout-only packages (return values instead of printing); (ii) read-only fs consumers (`cli-builder` spec loader, grammar loaders); (iii) read/write fs and process packages; (iv) DOM packages after slice 6. Each wave also removes Vitest where the package is still on it | Per-package, reversible | relevant slice |
-| **9 (optional)** | `dom-core` over wasm as a second `ui` backend; differential test against `SimUi` | Retires the TS DOM if wasm path proves out | 6 |
+| **8…** | **Migration waves**, one PR per package, ordered by cost/benefit: (i) stdout-only packages (return values instead of printing); (ii) read-only fs consumers (`cli-builder` spec loader, grammar loaders); (iii) read/write fs and process packages; (iv) DOM packages follow BR04's waves E5-E8 (#22483-#22486), which do not wait for slice 6. Each wave also removes Vitest where the package is still on it | Per-package, reversible | relevant slice |
+| **9** | Moved to BR04 C6 (#22473): `dom-core` over wasm as a second `DomPort`, with a differential test against the TypeScript fake | Tracked in BR04, not here | BR04 |
 
 Slice 0 and 1a can start immediately and in parallel with everything else.
 The inventory in 1c and the gate in 7 can be reordered if the owner prefers
@@ -1285,7 +1288,7 @@ and swaps in claims as the features land):
 | W2 | Opaque types (VER04n) | `RelPath` (validated), `FileId`, sealed `Handle`s: the type-level counterpart of §4.3. |
 | W3 | Text (VER04l) | Path and name claims: normalisation, length, forbidden characters, the hostile-path predicates of §8.3. |
 | W4 | Stateful objects (VER04m) | Handle lifecycles and the `SimFs` model as an explicit state machine in claims. |
-| W5 | Recursive types (VER04s) | `UiNode` trees for `ui` claims. |
+| W5 | Recursive types (VER04s) | DOM trees (behind BR04's `NodeHandle`) for `ui` claims. |
 | W6 | `machine` and `refines` (VER04y) | Crash-consistency: "the publish protocol refines atomic-replace" under `crashAfter`. |
 | — | Floats (VER04p), bits (VER04w) | Not needed by this lane. |
 
@@ -1334,9 +1337,10 @@ that they be ordered as above if the capability lane is the driver.
 * **Invariants are only as good as the author's.** The generated suite catches
   crashes, leaks, hangs, escapes and *stated* invariants. A package with weak
   invariants gets weak evidence; `UNSPECIFIED` is surfaced, not hidden.
-* **`SimUi` is not a browser.** Layout, real focus, IME, real event timing and
-  rendering are out of scope (E6). `SimUi` and dom-core may diverge until the
-  conformance vectors cover enough.
+* **The recording DOM is not a browser.** Layout, real focus, IME, real event
+  timing and rendering are out of scope (E6). It and dom-core may diverge until
+  BR04's differential corpus (C6) exists and covers enough. BR04 and the
+  `dom-port` README list what the port does not check.
 * **Counts in §2 are heuristic** and the 118/123 and 35/43 discrepancy is a
   counting-method difference not yet reconciled.
 * **The pilot's in-flight bridge was not inspected** (it was not on `origin`
@@ -1355,7 +1359,8 @@ Decisions (short):
    `capability_bindings.json` pairing that ties each bound arg to a concrete
    target in the *program's* manifest (§4.2). Alternative: keep prose targets and
    bind by a sidecar file only (weaker: the manifest stops being the bound).
-2. **Q2.** Approve **TS interim `SimUi` first, dom-core-over-wasm later** (§7.3).
+2. **Q2.** *Decided 2026-12-25:* BR04's `DomPort` is the contract; its
+   TypeScript fakes come first and dom-core over wasm later (§7.3). No `SimUi`.
 3. **Q3.** Async-only ports in v1 (no synchronous `fs:read`), with sync call
    sites moving to async or to byte-taking APIs? A sync variant is cheap to add
    later for program startup code only.
@@ -1363,7 +1368,9 @@ Decisions (short):
    handles (publication root, transaction root) instead of deriving siblings
    from the parent? The adapter's current design assumes parent access, which
    the descriptor model forbids.
-5. **Q5.** React/`ui-components` and other framework-owned DOM: accept
+5. **Q5.** *Decided 2026-12-25 for React tests:* the owner keeps React, and
+   its tests move to BR05's `dom-env` (§7.4). The question as asked:
+   React/`ui-components` and other framework-owned DOM: accept
    documented exceptions on the ratchet until slice 6 guidance, or require a
    specific replacement (SSR assertions plus E6)?
 6. **Q6.** Which TypeScript Warrant implementation is the base for the W-slices
@@ -1403,3 +1410,19 @@ profile needs reparse-point modelling beyond junction listing (slice 5).
 | R2-L5/L6 | LOW | Sentinel scope; adapter mode and path leakage | Sentinel per realm, reload patterns documented, throw not weakened (§4.3); adapter mode explicit with no default and reported by the conformance cell; host paths scrubbed from `FsError` (§4.4) |
 | R2-INFO | INFO | `net` limits; guard coverage; naming | Response size/header caps (§5.7); gate asserts entry points call the guard (§8.4); `FsDir` used consistently (§5.7) |
 | 10 | INFO | Overclaims | Compile-time wording softened (§4.1); string-prefix claim limited to sim/descriptors, Node adapter qualified (§4.4); `FAIL: escape` limited to sim op log with cross-reference (§8.2, §13) |
+
+### 15.1 2026-12-25: the `ui` design is superseded by BR04
+
+Owner decision (verbatim choice): "BR04 DomPort (Recommended): DomPort is the
+contract. I amend D21a's `ui` section and TF00's 'CDP client replaces jsdom'
+line to point to BR04, so the specs stop disagreeing."
+
+| Changed | From | To | Why |
+|---|---|---|---|
+| §5.9 interface | `UiViewReadOps`/`WriteOps`/`EventOps`, `UiNode` | BR04 `DomPort` | One contract; it is measured from the runtimes and implemented |
+| §7.2/§7.3 simulation | `SimUi` in `capability-sim`, `ui-conformance-v1.json` | `dom-port` recording and hostile fakes; BR04 differential corpus | No second TypeScript DOM |
+| §7 adapter | `capability-host-dom` | BR04 B6 browser adapter | Same role, one owner |
+| §6 `ui` faults | own matcher and fault names | BR04 §6 | The hostile fake defines them |
+| §11 slices 6, 8, 9 | port, sim, adapter, migrations here | bind `ui` to `DomPort`; the rest are BR04 bricks | Migrations should not wait for the generator |
+
+`ui` itself is unchanged as the capability category.

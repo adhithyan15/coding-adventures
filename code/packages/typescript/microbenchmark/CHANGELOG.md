@@ -1,5 +1,10 @@
 # Changelog
 
+- **Security:** the lockfile resolves `vite` 8.3.8 (was 8.3.6), clearing
+  GHSA-p4f5-76q4-ffq7 (critical: remote code execution through a dev server
+  exposed to the network). `rolldown` moves 1.2.16 to 1.2.18 with it.
+  Development dependency only; `package.json` is unchanged. npm also dropped
+  stale lock metadata for the linked `../rank-statistics` tree.
 - BUILD and BUILD_windows install and build test-bootstrap before
   rank-statistics, which now has a `file:` devDependency on it after its
   Vitest exit. Standalone builds need it, and the BUILD validator requires the
