@@ -122,3 +122,14 @@ implemented here, and not yet by the production frontend (`nib-type-checker` /
   1 MiB sources; none may panic.
 
 Run them with `cargo test -p nib-semantics`.
+
+## Port I/O (NIB00 N18)
+
+`run_with_ports(&program, fuel)` returns the outcome and the port event log. A
+`port_read` returns what was last written to that port (0 before any write).
+
+```rust
+let program = nib_semantics::check("fn main() { port_write(0, 1); }").unwrap();
+let (_, log) = nib_semantics::run_with_ports(&program, 1000);
+assert_eq!(log, [nib_semantics::PortEvent::RomWrite { port: 0, value: 1 }]);
+```

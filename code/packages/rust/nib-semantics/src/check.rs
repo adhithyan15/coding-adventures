@@ -300,7 +300,10 @@ pub(crate) fn check_program(prog: crate::ast::Program) -> CResult<TypedProgram> 
         };
         // N17-14A: the built-ins occupy the global function namespace, so a
         // user declaration of any kind with one of their names is E11.
-        if Builtin::from_name(&name).is_some() || taken.insert(name.clone(), ()).is_some() {
+        if Builtin::from_name(&name).is_some()
+            || PortOp::from_name(&name).is_some()
+            || taken.insert(name.clone(), ()).is_some()
+        {
             return Err(err(
                 E11DuplicateGlobal,
                 pos,
@@ -413,7 +416,10 @@ impl Checker {
     fn declare_local(&mut self, name: &str, ty: Ty, kind: LocalKind, pos: u32) -> CResult<u32> {
         // N7: a local may not take the name of a function, built-ins included
         // (N17-14A), nor repeat a name of its own scope.
-        if self.fn_by_name.contains_key(name) || Builtin::from_name(name).is_some() {
+        if self.fn_by_name.contains_key(name)
+            || Builtin::from_name(name).is_some()
+            || PortOp::from_name(name).is_some()
+        {
             return Err(err(
                 E12DuplicateLocal,
                 pos,
@@ -897,6 +903,37 @@ impl Checker {
             }
             return Ok(vec![(args[0], b.param())]);
         }
+        // N18: the port built-ins.  Arity (E07), then the selector (E29): it
+        // names a port, so only an in-range literal will do.  The arguments are
+        // then typed `u4`, which the checked selector always satisfies.
+        if let Some(port) = PortOp::from_name(&name) {
+            if args.len() != port.arity() {
+                return Err(err(
+                    E07Arity,
+                    pos,
+                    format!(
+                        "`{name}` takes {} arguments, got {}",
+                        port.arity(),
+                        args.len()
+                    ),
+                ));
+            }
+            let selector = &self.exprs[args[0] as usize];
+            if !matches!(selector.kind, ExprKind::Int(n) if n <= port.max_selector()) {
+                return Err(err(
+                    E29PortSelector,
+                    selector.pos,
+                    format!(
+                        "the port of `{name}` must be an integer literal from 0 to {}",
+                        port.max_selector()
+                    ),
+                ));
+            }
+            if let ExprKind::Call { callee, .. } = &mut self.exprs[id as usize].kind {
+                *callee = port.callee_code();
+            }
+            return Ok(args.into_iter().map(|a| (a, Ty::U4)).collect());
+        }
         // Functions only: a const or static called like a function is E10 (N7).
         let Some(&fi) = self.fn_by_name.get(&name) else {
             return Err(err(
@@ -935,6 +972,9 @@ impl Checker {
             _ => unreachable!("CallFinish is only scheduled for calls"),
         };
         results.truncate(results.len() - nargs);
+        if let Some(port) = PortOp::from_callee(callee) {
+            return (None, port.ret());
+        }
         match Builtin::from_callee(callee) {
             Some(b) => (None, Some(b.ret())),
             None => (Some(callee as usize), self.sigs[callee as usize].ret),

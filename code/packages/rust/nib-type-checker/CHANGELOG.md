@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased - Nib port I/O built-ins (#22963)
+
+- NIB00 N18: check `port_read(P)`, `port_write(P, v)` and `ram_port_write(P, v)`. The selector must be an in-range integer literal (`nib.E29-port-selector`, new); arity E07, value type `u4` (E08 / E01); the three names cannot be declared (E11 / E12).
+- New public `PortBuiltin` and `port_selector`, shared with `nib-iir-compiler`.
+- Tests: `tests/ports.rs`.
+
 ## Unreleased
 
 - Tests only (NIB00 N1, N5, S8, #21479): `a_comparison_of_u4_or_u8_operands_is_typed_bool`

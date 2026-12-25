@@ -103,6 +103,22 @@ pub enum CallOutcome {
     BadCall(String),
 }
 
+/// One observable port operation (NIB00 N18), in program order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PortEvent {
+    /// `port_write(port, value)`.
+    RomWrite { port: u8, value: u8 },
+    /// `ram_port_write(port, value)`.
+    RamWrite { port: u8, value: u8 },
+    /// `port_read(port)` and the value it returned.
+    Read { port: u8, value: u8 },
+}
+
+/// The most port events a run records.  A program can loop for up to the
+/// whole step budget, so an unbounded log could exhaust memory; past this the
+/// run is reported as [`Outcome::OutOfFuel`] (no verdict).
+pub const MAX_PORT_EVENTS: usize = 1 << 20;
+
 /// Marker error: the step budget is exhausted.
 struct Halt;
 
@@ -120,21 +136,36 @@ struct Machine<'p> {
     /// Pending expression jobs and finished sub-results (see `eval_maybe_void`).
     jobs: Vec<Job>,
     vals: Vec<Value>,
+    /// ROM port latches of the loop-back environment (N18): a read returns the
+    /// value last written, 0 before any write.
+    latches: [u8; 16],
+    /// The port event log `P`.
+    events: Vec<PortEvent>,
 }
 
 /// Run `program`: initialise statics, run `main`, report `(r, S)`.
 pub fn run(program: &TypedProgram, fuel: u64) -> Outcome {
+    run_with_ports(program, fuel).0
+}
+
+/// [`run`], also returning the port event log `P` (NIB00 N18), in the
+/// loop-back environment.  The log is empty unless the outcome is
+/// [`Outcome::Finished`].
+pub fn run_with_ports(program: &TypedProgram, fuel: u64) -> (Outcome, Vec<PortEvent>) {
     let mut m = Machine::new(program, fuel);
     if m.init_globals().is_err() {
-        return Outcome::OutOfFuel;
+        return (Outcome::OutOfFuel, Vec::new());
     }
     match m.call_fn(program.main, Vec::new()) {
-        Err(Halt) => Outcome::OutOfFuel,
-        Ok(v) => Outcome::Finished {
-            // N11: a void `main` returns 0 to the harness.
-            r: v.unwrap_or(Value::unchecked(Ty::U8, 0)),
-            statics: m.statics(),
-        },
+        Err(Halt) => (Outcome::OutOfFuel, Vec::new()),
+        Ok(v) => {
+            let outcome = Outcome::Finished {
+                // N11: a void `main` returns 0 to the harness.
+                r: v.unwrap_or(Value::unchecked(Ty::U8, 0)),
+                statics: m.statics(),
+            };
+            (outcome, m.events)
+        }
     }
 }
 
@@ -193,7 +224,38 @@ impl<'p> Machine<'p> {
             globals: Vec::new(),
             jobs: Vec::new(),
             vals: Vec::new(),
+            latches: [0; 16],
+            events: Vec::new(),
         }
+    }
+
+    /// Perform one port operation; the arguments are on `vals`, the selector
+    /// first.  A full log ends the run like an exhausted budget.
+    fn port_op(&mut self, op: PortOp) -> Result<(), Halt> {
+        if self.events.len() >= MAX_PORT_EVENTS {
+            return Err(Halt);
+        }
+        let value = match op {
+            PortOp::Read => None,
+            PortOp::Write | PortOp::RamWrite => Some(self.pop_val().n),
+        };
+        // The checker proved the selector is in range.
+        let port = self.pop_val().n;
+        match (op, value) {
+            (PortOp::Write, Some(value)) => {
+                self.latches[usize::from(port & 0xF)] = value;
+                self.events.push(PortEvent::RomWrite { port, value });
+            }
+            (PortOp::RamWrite, Some(value)) => {
+                self.events.push(PortEvent::RamWrite { port, value });
+            }
+            _ => {
+                let value = self.latches[usize::from(port & 0xF)];
+                self.events.push(PortEvent::Read { port, value });
+                self.vals.push(Value::unchecked(Ty::U4, value));
+            }
+        }
+        Ok(())
     }
 
     fn tick(&mut self) -> Result<(), Halt> {
@@ -454,6 +516,10 @@ impl<'p> Machine<'p> {
                     // N17 (14a): a built-in is evaluated in place.  Its one
                     // argument was already checked by the checker to have the
                     // parameter type, so the result is in range.
+                    if let Some(port) = PortOp::from_callee(*callee) {
+                        self.port_op(port)?;
+                        continue;
+                    }
                     if let Some(b) = Builtin::from_callee(*callee) {
                         let x = self.pop_val();
                         self.vals.push(Value::unchecked(b.ret(), b.apply(x.n)));

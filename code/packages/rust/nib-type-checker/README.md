@@ -48,3 +48,9 @@ shift or bitwise operator used unparenthesised as the direct operand of one of
 a different level of those three (`a + b & c`; write `a + (b & c)`).  The
 grammar tree already holds parentheses under `primary`, so the check reads the
 tree's shape and needs no parser change.
+
+## Port I/O (NIB00 N18)
+
+`port_read(P) -> u4`, `port_write(P, v)` and `ram_port_write(P, v)` are
+built-ins. `P` is an integer literal (ROM ports 0 to 15, RAM output ports 0 to
+3), otherwise `nib.E29-port-selector`; `v` is a `u4`.

@@ -5,11 +5,12 @@
 //! stable: a number is never reused, and a deleted rule leaves a gap.
 //!
 //! `nib.E28-mixed-precedence` is decision 14b of section N17 (accepted by the
-//! owner on 2026-12-14); it is the last entry.
+//! owner on 2026-12-14); `nib.E29-port-selector` (section N18, port I/O) is
+//! the last entry.
 
 use std::fmt;
 
-/// One entry of the refusal catalogue (E01 to E28).
+/// One entry of the refusal catalogue (E01 to E29).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum RefusalId {
     /// A literal token does not fit its type.
@@ -69,6 +70,8 @@ pub enum RefusalId {
     /// An operator of the additive, shift or bitwise level is an unparenthesised
     /// operand of an operator of another of those levels (N6, N17 14b).
     E28MixedPrecedence,
+    /// The selector of a port built-in is not an in-range integer literal (N18).
+    E29PortSelector,
 }
 
 impl RefusalId {
@@ -103,12 +106,13 @@ impl RefusalId {
             RefusalId::E26Syntax => "nib.E26-syntax",
             RefusalId::E27Limit => "nib.E27-limit",
             RefusalId::E28MixedPrecedence => "nib.E28-mixed-precedence",
+            RefusalId::E29PortSelector => "nib.E29-port-selector",
         }
     }
 
     /// Every id in the catalogue, in order.  Used by the test-suite to prove
     /// that every refusal has at least one test.
-    pub const ALL: [RefusalId; 28] = [
+    pub const ALL: [RefusalId; 29] = [
         RefusalId::E01LiteralRange,
         RefusalId::E02TypeMismatch,
         RefusalId::E03OperatorType,
@@ -137,6 +141,7 @@ impl RefusalId {
         RefusalId::E26Syntax,
         RefusalId::E27Limit,
         RefusalId::E28MixedPrecedence,
+        RefusalId::E29PortSelector,
     ];
 }
 

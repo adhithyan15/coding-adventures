@@ -641,6 +641,7 @@ fn every_id_string_is_stable() {
         "nib.E26-syntax",
         "nib.E27-limit",
         "nib.E28-mixed-precedence",
+        "nib.E29-port-selector",
     ];
     assert_eq!(RefusalId::ALL.len(), expected.len());
     for (id, s) in RefusalId::ALL.iter().zip(expected) {

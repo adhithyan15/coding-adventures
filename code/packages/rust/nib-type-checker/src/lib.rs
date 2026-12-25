@@ -1312,6 +1312,11 @@ impl Checker {
         // function can share their names (E11), so the order is not
         // observable; they follow the ordinary call rules (arity E07,
         // argument type E08, literal range E01) with their fixed signatures.
+        // N18: the three port built-ins are looked up the same way, but their
+        // first argument is not a value: it is a literal port selector.
+        if let Some(port) = PortBuiltin::from_name(&name) {
+            return self.eval_port_call(port, &args, node, env);
+        }
         let signature = builtin_signature(&name).or_else(|| self.fns.get(&name).cloned());
         let Some((params, ret)) = signature else {
             self.error(format!("{E10}: unknown function `{name}`"), node);
@@ -1342,6 +1347,63 @@ impl Checker {
             self.infer_expr(arg, env, Want::Value(param, E08, "argument".to_string()));
         }
         Side::Typed(ret.unwrap_or(NibType::Void))
+    }
+
+    /// NIB00 N18: check one port operation.
+    ///
+    /// ```text
+    /// port_read(P)          P: literal 0..15                -> u4
+    /// port_write(P, v)      P: literal 0..15, v: u4         -> void
+    /// ram_port_write(P, v)  P: literal 0..3,  v: u4         -> void
+    /// ```
+    ///
+    /// The order of the refusals is the spec's: arity (E07), then the selector
+    /// (E29), then the value's type (E08, or E01 for a literal too large).
+    /// The selector is never typed as an expression: it names a port, it is
+    /// not a run-time value, so `port_write(P, 1)` with a `const P` is E29 and
+    /// not a second, confusing type error.
+    fn eval_port_call<'a>(
+        &mut self,
+        port: PortBuiltin,
+        args: &[&'a GrammarASTNode],
+        node: &'a GrammarASTNode,
+        env: &HashMap<String, NibType>,
+    ) -> Side<'a> {
+        let name = port.name();
+        if args.len() != port.arity() {
+            self.error(
+                format!(
+                    "{E07}: `{name}` takes {} arguments, got {}",
+                    port.arity(),
+                    args.len()
+                ),
+                node,
+            );
+            for arg in args {
+                self.infer_expr(arg, env, Want::Any);
+            }
+            return Side::Failed;
+        }
+        if port_selector(args[0]).is_none_or(|n| n > u64::from(port.max_selector())) {
+            self.error(
+                format!(
+                    "{E29}: the port of `{name}` must be an integer literal from 0 to {}",
+                    port.max_selector()
+                ),
+                args[0],
+            );
+        }
+        if let Some(value) = args.get(1) {
+            self.infer_expr(
+                value,
+                env,
+                Want::Value(NibType::U4, E08, "argument".to_string()),
+            );
+        }
+        Side::Typed(match port {
+            PortBuiltin::Read => NibType::U4,
+            PortBuiltin::Write | PortBuiltin::RamWrite => NibType::Void,
+        })
     }
 
     /// N1 steps 2-3 for a literal-only subtree: give type `t` to every node
@@ -1447,9 +1509,99 @@ fn builtin_signature(name: &str) -> Option<(Vec<NibType>, Option<NibType>)> {
     }
 }
 
-/// True for the four built-in names (case-sensitive: `Lo` is an ordinary name).
+/// True for the built-in names of N17 and N18 (case-sensitive: `Lo` is an
+/// ordinary name).  None of them can be declared by a program.
 fn is_builtin_name(name: &str) -> bool {
-    builtin_signature(name).is_some()
+    builtin_signature(name).is_some() || PortBuiltin::from_name(name).is_some()
+}
+
+/// The three NIB00 N18 port built-ins.
+///
+/// They reach the MCS-4 ports: `port_read` / `port_write` use the I/O lines of
+/// a ROM chip (`RDR` / `WRR`), `ram_port_write` the output lines of a RAM chip
+/// (`WMP`).  Shared with `nib-iir-compiler` so the checker and the code
+/// generator cannot disagree about a name, an arity or a port range.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PortBuiltin {
+    /// `port_read(P) -> u4`.
+    Read,
+    /// `port_write(P, v)`.
+    Write,
+    /// `ram_port_write(P, v)`.
+    RamWrite,
+}
+
+impl PortBuiltin {
+    /// The port built-in called `name`, if there is one.
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "port_read" => Some(Self::Read),
+            "port_write" => Some(Self::Write),
+            "ram_port_write" => Some(Self::RamWrite),
+            _ => None,
+        }
+    }
+
+    /// The source-level name.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Read => "port_read",
+            Self::Write => "port_write",
+            Self::RamWrite => "ram_port_write",
+        }
+    }
+
+    /// How many arguments the call takes, the selector included.
+    pub fn arity(self) -> usize {
+        match self {
+            Self::Read => 1,
+            Self::Write | Self::RamWrite => 2,
+        }
+    }
+
+    /// The largest port selector: 16 ROM chips, or the 4 RAM chips of bank 0.
+    pub fn max_selector(self) -> u8 {
+        match self {
+            Self::Read | Self::Write => 15,
+            Self::RamWrite => 3,
+        }
+    }
+}
+
+/// The value of a port selector: an integer literal, possibly parenthesised
+/// (NIB00 N18).  `None` for anything else: a name, an operator, a call.
+///
+/// The walk descends through the grammar's one-child precedence wrappers.  A
+/// wrapper with any token is an operator (`~3`, `1 + 1`); a `primary` may hold
+/// only its two parentheses.
+///
+/// ```text
+/// 3, 0x0F, ((2))   -> Some
+/// P, 1 + 1, ~0     -> None
+/// ```
+pub fn port_selector(node: &GrammarASTNode) -> Option<u64> {
+    let mut node = node;
+    loop {
+        if node.rule_name == "primary" {
+            for child in &node.children {
+                if let ASTNodeOrToken::Token(t) = child {
+                    if matches!(t.effective_type_name(), "INT_LIT" | "HEX_LIT") {
+                        return Some(literal_value(&t.value));
+                    }
+                }
+            }
+        }
+        let parens_only = node.children.iter().all(|child| match child {
+            ASTNodeOrToken::Token(t) => {
+                node.rule_name == "primary" && matches!(t.value.as_str(), "(" | ")")
+            }
+            ASTNodeOrToken::Node(_) => true,
+        });
+        match child_nodes(node).as_slice() {
+            [only] if parens_only => node = only,
+            _ => return None,
+        }
+    }
 }
 
 /// The precedence level of N6 for the three levels that may not be mixed
@@ -1673,6 +1825,7 @@ const E24: &str = "nib.E24-nonconst-init";
 const E26: &str = "nib.E26-syntax";
 const E27: &str = "nib.E27-limit";
 const E28: &str = "nib.E28-mixed-precedence";
+const E29: &str = "nib.E29-port-selector";
 
 /// Names the lexer does not reserve but NIB00 N15 does ("also reserved in
 /// v1"): the type names and the two loop words Nib refuses.  Using one as a

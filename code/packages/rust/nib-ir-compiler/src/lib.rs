@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use compiler_ir::{IdGenerator, IrInstruction, IrOp, IrOperand, IrProgram};
-use nib_type_checker::{NibType, TypedAst};
+use nib_type_checker::{NibType, PortBuiltin, TypedAst};
 use parser::grammar_parser::{ASTNodeOrToken, GrammarASTNode};
 
 const REG_RETURN: usize = 1;
@@ -710,6 +710,16 @@ impl Compiler {
             self.unsupported("call without a function name".to_string());
             return;
         };
+        // NIB00 N18: Route A's compiler IR has no port operations, and the
+        // lane is frozen (LANG106), so it refuses rather than emit a call to
+        // a function that does not exist.
+        if PortBuiltin::from_name(&function_name).is_some() {
+            self.unsupported(format!(
+                "target.route-a.no-ports: `{function_name}` needs port I/O, which the \
+                 Route A compiler IR does not have; use `lang-aot --emit=intel4004`"
+            ));
+            return;
+        }
         // NIB00 N17 (14a) / N12: a built-in is never a call.  There is no
         // `_fn_lo` to call, so it is inlined here or refused.
         if matches!(function_name.as_str(), "lo" | "hi" | "widen" | "digit") {
@@ -1061,6 +1071,24 @@ mod tests {
         let typed = check_source(source);
         assert!(typed.ok, "type check failed: {:?}", typed.errors);
         try_compile_nib(typed.typed_ast, release_config())
+    }
+
+    /// NIB00 N18: the frozen Route A compiler IR has no ports, so it refuses
+    /// with a typed reason instead of calling a function that does not exist.
+    #[test]
+    fn port_built_ins_are_refused_by_name() {
+        for source in [
+            "fn main() { port_write(0, 1); }",
+            "fn main() { ram_port_write(0, 1); }",
+            "fn main() { let v: u4 = port_read(0); }",
+            "fn main() { port_read(0); }",
+        ] {
+            let error = compile(source).expect_err(source);
+            assert!(
+                error.message.starts_with("target.route-a.no-ports: "),
+                "{source}: {error}"
+            );
+        }
     }
 
     #[test]

@@ -70,7 +70,10 @@ mod refusal;
 
 pub use ast::Ty;
 pub use check::TypedProgram;
-pub use interp::{call, run, run_default, CallOutcome, Outcome, Value, DEFAULT_FUEL};
+pub use interp::{
+    call, run, run_default, run_with_ports, CallOutcome, Outcome, PortEvent, Value, DEFAULT_FUEL,
+    MAX_PORT_EVENTS,
+};
 pub use refusal::{Refusal, RefusalId};
 
 use limits::MAX_SOURCE_BYTES;

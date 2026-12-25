@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased - Nib port I/O built-ins (#22963)
+
+- The frozen Route A compiler IR has no ports: the NIB00 N18 built-ins are refused with `target.route-a.no-ports` rather than compiled to a call of a function that does not exist.
+
 ## Unreleased
 
 - **NIB00 N17 (#21520): the conversion built-ins are inlined, not called.**  The shared type checker accepts `lo`, `hi`, `widen` and `digit`, and `emit_call_expr` used to emit `Call _fn_<name>` to a function that does not exist (a silent empty CIL method on CLR, a late "Unknown symbol" / "missing function signature" / "Missing callable label" elsewhere).  Now `widen` and `digit` are a register copy, `lo` is `LOAD_IMM 15` + `AND`, and `hi`, which needs a right shift this IR does not have, is refused with `built-in `hi` (NIB00 N17) needs a shift, which this IR does not have` (N12 lets a target refuse).  `digit` of a bcd value produced by `+`/`+?` inherits #21473.  New unit tests: no call to a built-in label, the `AND 15` mask, the `hi` refusal, an unchecked wrong-arity tree.

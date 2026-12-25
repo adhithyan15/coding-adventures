@@ -119,6 +119,76 @@ pub(crate) enum Var {
 /// Marks a call whose callee has not been resolved yet.
 pub(crate) const NO_CALLEE: u32 = u32::MAX;
 
+/// The three port built-ins of NIB00 N18.
+///
+/// | built-in                | signature       | effect                     |
+/// |-------------------------|-----------------|----------------------------|
+/// | `port_read(P)`          | `-> u4`         | read ROM port P            |
+/// | `port_write(P, v)`      | `u4`, void      | write ROM port P           |
+/// | `ram_port_write(P, v)`  | `u4`, void      | write RAM output port P    |
+///
+/// `P` is an integer literal, so it is range-checked at compile time (E29).
+/// Like the conversions, they are recorded in the call node's `callee` field
+/// with a reserved code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PortOp {
+    Read,
+    Write,
+    RamWrite,
+}
+
+/// `callee` codes of the port built-ins: the three values below
+/// [`BUILTIN_CALLEE_BASE`].
+const PORT_CALLEE_BASE: u32 = BUILTIN_CALLEE_BASE - 3;
+
+impl PortOp {
+    pub(crate) fn from_name(name: &str) -> Option<PortOp> {
+        match name {
+            "port_read" => Some(PortOp::Read),
+            "port_write" => Some(PortOp::Write),
+            "ram_port_write" => Some(PortOp::RamWrite),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn callee_code(self) -> u32 {
+        PORT_CALLEE_BASE + self as u32
+    }
+
+    pub(crate) fn from_callee(code: u32) -> Option<PortOp> {
+        match code.wrapping_sub(PORT_CALLEE_BASE) {
+            0 => Some(PortOp::Read),
+            1 => Some(PortOp::Write),
+            2 => Some(PortOp::RamWrite),
+            _ => None,
+        }
+    }
+
+    /// Argument count, the selector included.
+    pub(crate) fn arity(self) -> usize {
+        match self {
+            PortOp::Read => 1,
+            PortOp::Write | PortOp::RamWrite => 2,
+        }
+    }
+
+    /// The largest selector: 16 ROM chips, 4 RAM chips in bank 0.
+    pub(crate) fn max_selector(self) -> u64 {
+        match self {
+            PortOp::Read | PortOp::Write => 15,
+            PortOp::RamWrite => 3,
+        }
+    }
+
+    /// `port_read` gives a `u4`; the writes are void.
+    pub(crate) fn ret(self) -> Option<Ty> {
+        match self {
+            PortOp::Read => Some(Ty::U4),
+            PortOp::Write | PortOp::RamWrite => None,
+        }
+    }
+}
+
 /// The four conversion built-ins of NIB00 N17 (decision 14a, accepted).
 ///
 /// They are *total* functions between the integer types, which is why they are

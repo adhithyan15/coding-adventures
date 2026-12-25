@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased - Nib port I/O built-ins (#22963)
+
+- The reference interpreter implements NIB00 N18: the three port built-ins, `nib.E29-port-selector` (`RefusalId::ALL` has 29 entries), and the port event log through the new `run_with_ports` and `PortEvent`, in the loop-back environment. The log is capped at `MAX_PORT_EVENTS`; past it the run is `OutOfFuel`.
+- Tests: `tests/ports.rs`.
+
 ## 0.2.0
 
 - NIB00 0.3.0: owner decisions 14a and 14b of N17 are implemented.
