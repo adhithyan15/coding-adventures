@@ -1,5 +1,10 @@
 # Changelog
 
+- Tests run on Node's built-in test runner through
+  `@coding-adventures/test-bootstrap`; `vitest` and `@vitest/coverage-v8` are
+  gone. Coverage is gated at 95% of lines and of branches (it was about 90% and
+  84%, gated at 80% of lines). New tests run the command from source and cover
+  the refusals of `collect`, `analyze` and `replayReport` (22 tests, up from 14).
 - BUILD and BUILD_windows install and build test-bootstrap before
   rank-statistics, which now has a `file:` devDependency on it after its
   Vitest exit. Standalone builds need it, and the BUILD validator requires the

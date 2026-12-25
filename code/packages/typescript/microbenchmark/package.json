@@ -5,12 +5,36 @@
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
-  "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
-  "bin": { "array-microbenchmark": "dist/array-driver.js" },
-  "files": ["dist", "README.md", "CHANGELOG.md", "testdata"],
-  "scripts": { "build": "tsc", "test": "vitest run --coverage" },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "array-microbenchmark": "dist/array-driver.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "CHANGELOG.md",
+    "testdata"
+  ],
+  "scripts": {
+    "build": "node node_modules/typescript/bin/tsc",
+    "test": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-exclude=dist/** --test-coverage-lines=95 --test-coverage-branches=95 --test-timeout=120000 tests/*.test.ts",
+    "test:coverage": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-exclude=dist/** --test-coverage-lines=95 --test-coverage-branches=95 --test-timeout=120000 tests/*.test.ts"
+  },
   "license": "MIT",
-  "engines": { "node": ">=22.15.0" },
-  "dependencies": { "@coding-adventures/rank-statistics": "0.1.0" },
-  "devDependencies": { "@types/node": "^22.0.0", "@vitest/coverage-v8": "^4.1.11", "typescript": "^5.0.0", "vitest": "^4.1.11" }
+  "engines": {
+    "node": ">=22.15.0"
+  },
+  "dependencies": {
+    "@coding-adventures/rank-statistics": "0.1.0"
+  },
+  "devDependencies": {
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.0.0"
+  }
 }

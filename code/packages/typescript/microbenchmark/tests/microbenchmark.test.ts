@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
-import { analyze, collect, defaults, parseLosslessJson, replayJson, replayReport, stringifyLosslessJson, type Config } from "../src/index.js";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
+import { analyze, collect, defaults, parseLosslessJson, replayJson, replayReport, stringifyLosslessJson, validateConfig, type Config } from "../src/index.js";
 import { expectedSum, indexedBatch, iteratorBatch, makeArray, parseArgs, WORKLOAD_ID } from "../src/array-driver.js";
 
 const packagedFixture = readFileSync(new URL("../testdata/microbenchmark-pairs-v1.json", import.meta.url), "utf8");
@@ -267,5 +267,122 @@ describe("paired microbenchmarks", () => {
     const minimum = -9223372036854775808n;
     const negative = collect(() => minimum, () => minimum, minimum, { ...config, pairs: 1 }, (() => { let t = 0n; return () => (t += 1n); })());
     expect(replayJson(stringifyLosslessJson(negative)).pairs[0].baseline_ns).toBe(1n);
+  });
+});
+
+// The command as written in src/ (not the compiled copy), so that its own lines
+// are exercised: the argument handling, the revision labels and the report.
+describe("the command, run from source", () => {
+  const sourceCli = fileURLToPath(new URL("../src/array-driver.ts", import.meta.url));
+  const hook = new URL("./resolve-ts.mjs", import.meta.url).href;
+  const run = (args: string[], environment: Record<string, string> = {}) =>
+    spawnSync(
+      process.execPath,
+      ["--experimental-transform-types", "--import", hook, sourceCli, "--pairs", "1", "--target-ns", "1", "--max-batch", "1", ...args],
+      { encoding: "utf8", env: { ...process.env, GIT_REVISION: "", GITHUB_SHA: "", ...environment } },
+    );
+
+  it("prints a replayable report with the revision it was given or found", () => {
+    for (const [args, environment, expected] of [
+      [["--revision", "given"], {}, "given"],
+      [[], { GIT_REVISION: "primary" }, "primary"],
+      [[], { GITHUB_SHA: "fallback" }, "fallback"],
+      [[], {}, "unknown"],
+    ] as const) {
+      const child = run([...args], { ...environment });
+      expect(child.status).toBe(0);
+      expect((parseLosslessJson(child.stdout) as Record<string, unknown>).revision).toBe(expected);
+    }
+  });
+
+  it("fails with a message and no report on a bad argument", () => {
+    for (const args of [["--mystery", "1"], ["--revision", "--pairs"], ["--revision"]]) {
+      const child = run(args);
+      expect(child.status).toBe(1);
+      expect(child.stdout).toBe("");
+      expect(child.stderr).toContain("invalid argument");
+    }
+  });
+});
+
+describe("refusals at the edges", () => {
+  const counting = () => {
+    let tick = 0n;
+    return () => (tick += 1n);
+  };
+  const one: Config = { ...defaults(), pairs: 1, target_ns: 1n };
+  const report = () => collect((n) => n, (n) => n, 1n, one, counting());
+
+  it("times with the monotonic clock unless told otherwise", () => {
+    const work = (n: bigint) => {
+      for (let i = 0; i < 20_000; i += 1) Math.sqrt(i);
+      return n;
+    };
+    expect(collect(work, work, 1n, { ...one, max_batch: 1024n }).pairs).toHaveLength(1);
+  });
+
+  it("gives each verdict", () => {
+    const pairs = (candidate_ns: number) =>
+      Array.from({ length: 40 }, () => ({ baseline_ns: 100, candidate_ns, order: "baseline-first" as const }));
+    expect(analyze(pairs(50)).verdict).toBe("faster");
+    expect(analyze(pairs(200)).verdict).toBe("slower");
+    expect(analyze(pairs(100)).verdict).toBe("equivalent");
+    expect(analyze(pairs(105.0).map((pair, i) => ({ ...pair, candidate_ns: i % 2 ? 80 : 130 }))).verdict).toBe("inconclusive");
+  });
+
+  it("checks its arguments before using them", () => {
+    expect(() => validateConfig(null as unknown as Config)).toThrow("config must be an object");
+    expect(() => validateConfig({ ...one, confidence_percent: 100 })).toThrow("confidence_percent");
+    expect(() => validateConfig({ ...one, minimum_factor: 1 })).toThrow("minimum_factor");
+    expect(() => validateConfig({ ...one, seed: "7" as unknown as bigint })).toThrow(TypeError);
+    expect(() => validateConfig({ ...one, seed: 1n << 63n })).toThrow(RangeError);
+    expect(() => analyze([])).toThrow("must not be empty");
+    expect(() => analyze([null as never])).toThrow("invalid order");
+    expect(() => collect(1 as never, (n) => n, 1n, one)).toThrow("required functions");
+    const big = (n: bigint) => n * (1n << 62n);
+    expect(() => collect(big, big, 1n << 62n, { ...one, target_ns: 1n << 62n }, counting())).toThrow(
+      "batch checksum arithmetic",
+    );
+    expect(() => stringifyLosslessJson(undefined)).toThrow("cannot be serialized");
+  });
+
+  it("rejects a wrong checksum or a non-positive duration during measurement", () => {
+    let calls = 0;
+    expect(() => collect((n) => (++calls > 1 ? 0n : n), (n) => n, 1n, one, counting())).toThrow("checksum mismatch");
+    let reads = 0;
+    // Calibration sees 1 ns; the measured pair sees a clock that stands still.
+    const stalls = () => BigInt(++reads <= 4 ? reads : 4);
+    expect(() => collect((n) => n, (n) => n, 1n, one, stalls)).toThrow("must be positive");
+  });
+
+  it("rejects reports that are not reports", () => {
+    expect(() => replayReport(null)).toThrow("report must be an object");
+    expect(() => replayReport({ ...report(), extra: 1 })).toThrow("unknown report member");
+    expect(() => replayReport({ ...report(), batch_size: 65_537n })).toThrow("exceeds max_batch");
+    expect(() => replayReport({ ...report(), pairs: [] })).toThrow("pair count");
+    expect(() => replayReport({ ...report(), analysis: null })).toThrow("analysis must be an object");
+    expect(() => replayJson('{"a":"\\"')).toThrow(SyntaxError);
+    expect(() => replayJson('{"a":1,"a":2}')).toThrow("duplicate");
+    expect(() => replayJson('{"a":"unterminated')).toThrow(SyntaxError);
+  });
+
+  it("rejects incomplete or malformed metadata", () => {
+    const full = { ...report(), workload: "w", invocation: ["a"], revision: "r", runtime: "n", os: "o", arch: "a" };
+    expect(replayReport({ ...full, profile: "p" }).batch_size).toBe(1n);
+    expect(() => replayReport({ ...report(), profile: "p" })).toThrow("complete metadata group");
+    expect(() => replayReport({ ...report(), workload: "w" })).toThrow("all six fields");
+    for (const [change, words] of [
+      [{ workload: 1 }, "must be a string"],
+      [{ workload: "  " }, "blank"],
+      [{ revision: "" }, "non-empty"],
+      [{ os: "a\0b" }, "no NUL"],
+      [{ arch: "\ud800" }, "unpaired surrogate"],
+      [{ runtime: "\udc00" }, "unpaired surrogate"],
+      [{ invocation: "a" }, "array of strings"],
+      [{ invocation: ["a\0"] }, "must not contain NUL"],
+    ] as const) {
+      expect(() => replayReport({ ...full, ...change })).toThrow(words);
+    }
+    expect(replayReport({ ...full, workload: "\ud83d\ude00" }).batch_size).toBe(1n);
   });
 });
