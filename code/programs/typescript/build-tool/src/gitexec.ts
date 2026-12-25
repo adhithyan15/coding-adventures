@@ -104,6 +104,9 @@
  *                            says so outright, as the other ports do
  * GIT_PAGER=cat              never start a pager (--no-pager already says
  *                            so; a second layer, as in the other ports)
+ * LC_ALL=C                   untranslated messages and byte-order sorting:
+ *                            what a caller reads back does not depend on
+ *                            the operator's language (as the Go adapter)
  * GIT_CEILING_DIRECTORIES=<parent of the repository root>
  *                            git never walks above the root looking for a
  *                            repository: a root that is not one fails, and
@@ -205,6 +208,7 @@ export const HARDENED_ENV: Readonly<Record<string, string>> = Object.freeze({
   GIT_CONFIG_NOSYSTEM: "1",
   GIT_CONFIG_GLOBAL: NULL_DEVICE,
   GIT_PAGER: "cat",
+  LC_ALL: "C",
   GIT_NO_LAZY_FETCH: "1",
   GIT_ALLOW_PROTOCOL: "",
   GIT_TERMINAL_PROMPT: "0",
@@ -355,6 +359,27 @@ function realPath(file: string): string | undefined {
  * symlink in /usr/local/bin pointing into the repository) lands under
  * node_modules or in the repository. The first git left is the answer.
  *
+ * Real paths only say where a lookup *ends*. A repository can also choose
+ * the program part-way through, so the entry is walked one name and one
+ * symlink hop at a time (walksOutside), and no directory a name is read from
+ * may be untrusted:
+ *
+ * ```
+ * /opt/bin/git -> /repo/tools/git -> /usr/bin/x   the repository picked x
+ * /x/link -> /repo, PATH /x/link/out,
+ * /repo/out -> /tmp                               the repository picked /tmp
+ * ```
+ *
+ * "Inside the repository" is decided twice. By spelling, on whole path
+ * components (`/repo-other` is not inside `/repo`), against the root both
+ * as given and resolved. And by identity (sharesDirWith): a directory that
+ * IS the root, whatever it is called (a bind mount, another Unicode
+ * normalisation).
+ *
+ * Every step that cannot answer refuses: a repository directory that cannot
+ * be resolved refuses every git; a candidate that cannot be resolved or
+ * stat'ed is not used.
+ *
  * When the process is not root, a directory or git file it controls is
  * skipped as well: one it owns, or can write, or whose ancestor it owns or
  * can write (controlledBy). Code running in this process could have put a
@@ -386,7 +411,13 @@ export function resolveGit(
   // where the filesystem usually does.
   const fold = (file: string): string =>
     windows || process.platform === "darwin" ? file.toLowerCase() : file;
-  const repositories = repositoriesAbove(realPath(cwd) ?? path.resolve(cwd)).map(fold);
+  const realCwd = realPath(path.resolve(cwd));
+  // No resolved repository, nothing to compare a git with.
+  if (realCwd === undefined) return undefined;
+  const roots = repositoriesAbove(realCwd);
+  // The root as the caller spelled it, too: a PATH entry written through
+  // the same alias is inside by spelling even when it resolves elsewhere.
+  const repositories = [...roots, ...repositoriesAbove(path.resolve(cwd))].map(fold);
   const untrusted = (file: string): boolean => {
     const folded = fold(file);
     return folded.split(/[\\/]/).some((segment) => segment.toLowerCase() === "node_modules") ||
@@ -420,11 +451,104 @@ export function resolveGit(
     const target = realPath(path.join(dir, program));
     if (target === undefined || untrusted(target) || !executableFile(target, windows)) continue;
     if (besideNode(path.dirname(target)) || controlled(target)) continue;
+    // The walk (see the comment above), checking spelling and identity at
+    // every directory and at the file reached. The entry is joined
+    // with the separator, not path.join, so a ".." in it is followed as the
+    // kernel follows it rather than cancelled by spelling.
+    const inside = (at: string): boolean =>
+      untrusted(at) || roots.some((root) => sharesDirWith(at, root));
+    if (!walksOutside(`${entry}${path.sep}${program}`, inside)) continue;
     // The real path, so the file checked is the file started: a symlink
     // repointed between this check and the spawn changes nothing.
     return target;
   }
   return undefined;
+}
+
+/**
+ * Whether `file`, or a directory above it, IS `root`: the same device and
+ * inode (volume serial and file index on Windows), whatever either is
+ * called. A path that cannot be stat'ed counts as inside, so the caller
+ * refuses. BigInt, because a Windows file index does not fit a Number.
+ *
+ * ```
+ * /usr/bin/git     /work/repo   stats /usr/bin/git, /usr/bin, /usr, /: false
+ * /Work/Repo/git   /work/repo   on a case-insensitive disk:           true
+ * ```
+ */
+export function sharesDirWith(file: string, root: string): boolean {
+  try {
+    const wanted = fs.statSync(root, { bigint: true });
+    for (let at = file; ; at = path.dirname(at)) {
+      const stat = fs.statSync(at, { bigint: true });
+      if (stat.dev === wanted.dev && stat.ino === wanted.ino) return true;
+      if (path.dirname(at) === at) return false;
+    }
+  } catch {
+    return true;
+  }
+}
+
+// Bounds walksOutside, as the kernel bounds a lookup (Linux allows 40).
+const MAX_SYMLINK_HOPS = 40;
+
+/** The names in a path. On POSIX a backslash is part of a name. */
+function splitNames(file: string): string[] {
+  const separators = process.platform === "win32" ? /[\\/]/ : /\//;
+  return file.split(separators).filter((name) => name !== "");
+}
+
+/**
+ * Resolve an absolute path the way the kernel does, one name and one
+ * symlink hop at a time, and answer whether every directory a name is read
+ * from, and the file reached, is outside (`inside` answers false).
+ *
+ * ```
+ * /opt/bin/git -> /work/repo/tools/git -> /tmp/x
+ *   reads "git" from /work/repo/tools                 -> false
+ * /usr/bin/git (no links)                             -> true
+ * ```
+ *
+ * Anything it cannot follow refuses (false): a failed lstat or readlink, too
+ * many hops, or a drive-relative target such as C:foo. Node reports a
+ * Windows junction as a symlink, so it is followed like one; a reparse
+ * point readlink cannot express (a volume mount point) fails and refuses.
+ */
+export function walksOutside(file: string, inside: (at: string) => boolean): boolean {
+  let resolved = path.parse(file).root;
+  const pending = splitNames(file.slice(resolved.length));
+  let hops = 0;
+  try {
+    while (pending.length > 0) {
+      const name = pending.shift() as string;
+      if (name === ".") continue;
+      if (name === "..") {
+        // resolved holds no symlinks, so its parent is the real one.
+        resolved = path.dirname(resolved);
+        continue;
+      }
+      if (inside(resolved)) return false;
+      const next = path.join(resolved, name);
+      if (!fs.lstatSync(next).isSymbolicLink()) {
+        resolved = next;
+        continue;
+      }
+      if (++hops > MAX_SYMLINK_HOPS) return false;
+      let target = fs.readlinkSync(next);
+      const root = path.parse(target).root;
+      if (path.isAbsolute(target)) {
+        // "\\foo" on Windows is rooted but lives on the link's drive.
+        resolved = root === "\\" && path.sep === "\\" ? path.parse(resolved).root : root;
+        target = target.slice(root.length);
+      } else if (root !== "") {
+        return false; // C:foo: relative to a drive's current directory
+      }
+      pending.unshift(...splitNames(target));
+    }
+    return !inside(resolved);
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -608,10 +732,6 @@ function capture(
   args: readonly string[],
   timeoutMs?: number,
 ): GitResult {
-  const git = resolveGit(cwd, process.env.PATH ?? "");
-  if (git === undefined) {
-    return failure("no trusted git on PATH");
-  }
   // One resolution of the directory serves both the ceiling and the
   // directory git starts in. Were git started in the spelling the caller
   // gave, the two could differ:
@@ -629,6 +749,10 @@ function capture(
   const env = root === undefined ? undefined : gitEnv(root);
   if (root === undefined || env === undefined) {
     return failure("no git ceiling for this repository root");
+  }
+  const git = resolveGit(cwd, process.env.PATH ?? "");
+  if (git === undefined) {
+    return failure("no trusted git on PATH");
   }
   const result = spawnSync(git, gitArgs(subcommand, ...args), {
     cwd: root,
