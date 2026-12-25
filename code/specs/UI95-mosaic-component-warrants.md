@@ -661,8 +661,8 @@ C14. Within a package the `missing` list shrinks one PR at a time.
 
 ## 10. What the pilots found
 
-Writing three contracts found ten things in three components. Each becomes a
-GitHub issue in the brick that lands the file; the contract describes the
+Writing three contracts found ten things in three components. They are filed
+as #22909 (SegmentedControl), #22911 (Accordion) and #22913 (Button); the contract describes the
 component **as it is** and marks the finding (Q3).
 
 | Id | Component | Finding | Verified how |
