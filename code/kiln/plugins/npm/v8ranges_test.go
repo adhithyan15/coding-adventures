@@ -252,7 +252,10 @@ func TestModuleWithNoCode(t *testing.T) {
 
 // The search for a quote before a comment runs once over a line.  Rescanning
 // the line's start after each run of text took minutes for these; both are
-// well within the limit on a built file.
+// well within the limit on a built file.  Each case takes about 0.1 s here
+// and about 0.45 s under -race; the 10 s ceiling leaves room for a slow CI
+// runner with coverage on, and the quadratic scan still overshoots it by
+// orders of magnitude.
 func TestALongLineIsMeasuredQuickly(t *testing.T) {
 	const units = 1 << 20
 	words := strings.Repeat("a ", units/2)
@@ -269,7 +272,7 @@ func TestALongLineIsMeasuredQuickly(t *testing.T) {
 		js := "a();\n" + words + "\n"
 		start := time.Now()
 		m := measured(t, js, c.mappings, 5, len(js))
-		if spent := time.Since(start); spent > time.Second {
+		if spent := time.Since(start); spent > 10*time.Second {
 			t.Error(name, "took", spent)
 		}
 		if m.covered != 1 || m.total != c.total {
