@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
+# needs-toolchain: python
 set -euo pipefail
 
 npm ci --quiet
+# The compile list in tsconfig.json is written by hand: an unlisted or missing
+# src/ file fails here, before anything is compiled (KILN22: Kiln reads the
+# list as the dependency's sources).
+python3 ../../../scripts/check_source_list.py .
 npx tsc
 
 # Every src/ file must reach 95% of lines and of branches on its own; the gate

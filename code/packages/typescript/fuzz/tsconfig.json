@@ -1,4 +1,4 @@
 {
   "extends": "../tsconfig.base.json",
-  "include": ["src"]
+  "files": ["src/fuzz.ts", "src/index.ts"]
 }
