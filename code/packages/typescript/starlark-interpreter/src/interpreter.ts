@@ -368,10 +368,24 @@ function setOwn(target: object, key: string, value: unknown): void {
   Object.defineProperty(target, key, { value, writable: true, enumerable: true, configurable: true });
 }
 
+/**
+ * `value` as text, for `print`, `str` and messages. `String(value)` would call
+ * a dict's own `toString` entry, which the program chose, and fail with a
+ * TypeError. A dict is always shown as `[object Object]`.
+ */
+function show(value: unknown, seen: ReadonlySet<unknown> = new Set()): string {
+  if (Array.isArray(value)) {
+    if (seen.has(value)) return "";
+    const inner = new Set(seen).add(value);
+    return value.map((item) => (item === null || item === undefined ? "" : show(item, inner))).join(",");
+  }
+  return typeof value === "object" && value !== null ? "[object Object]" : String(value);
+}
+
 /** `key` as an index of an existing element of `list`, or an error. */
 function listIndex(list: readonly unknown[], key: unknown): number {
   if (typeof key !== "number" || !Number.isInteger(key) || key < 0 || key >= list.length) {
-    throw new RangeError(`list index out of range: ${String(key)}`);
+    throw new RangeError(`list index out of range: ${show(key)}`);
   }
   return key;
 }
@@ -401,7 +415,7 @@ function refuseFunctionRecord(value: unknown): void {
 /** `operand` as a slot number. Anything else could name an array method. */
 function slot(operand: unknown, instruction: string): number {
   if (typeof operand !== "number" || !Number.isSafeInteger(operand) || operand < 0) {
-    throw new RangeError(`${instruction}: operand out of range: ${String(operand)}`);
+    throw new RangeError(`${instruction}: operand out of range: ${show(operand)}`);
   }
   return operand;
 }
@@ -428,7 +442,7 @@ function requireStringLength(length: number): void {
 }
 
 /** `text * count`: the length is checked before the string is built. */
-function repeatString(text: string, count: number): string {
+function repeatshow(text: string, count: number): string {
   if (!Number.isInteger(count)) {
     throw new TypeError("a string can only be repeated a whole number of times");
   }
@@ -511,7 +525,7 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
       const value = poolEntry(code.constants, instr.operand, "LOAD_CONST");
       vm.push(value);
       vm.advancePc();
-      return `Loaded constant ${String(value)}`;
+      return `Loaded constant ${show(value)}`;
     },
   );
 
@@ -527,7 +541,7 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
     const value = vm.peek();
     vm.push(value);
     vm.advancePc();
-    return `Duplicated ${String(value)}`;
+    return `Duplicated ${show(value)}`;
   });
 
   // -- LOAD_NONE: Push null (Starlark None) onto the stack ---------------
@@ -559,7 +573,7 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
       const value = vm.pop();
       setOwn(vm.variables, name, value);
       vm.advancePc();
-      return `Stored ${String(value)} in ${name}`;
+      return `Stored ${show(value)} in ${name}`;
     },
   );
 
@@ -582,7 +596,7 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
       }
       vm.push(value);
       vm.advancePc();
-      return `Loaded ${name} = ${String(value)}`;
+      return `Loaded ${name} = ${show(value)}`;
     },
   );
 
@@ -595,7 +609,7 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
       while (vm.locals.length <= index) vm.locals.push(null);
       vm.locals[index] = value;
       vm.advancePc();
-      return `Stored local[${index}] = ${String(value)}`;
+      return `Stored local[${index}] = ${show(value)}`;
     },
   );
 
@@ -607,7 +621,7 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
       const value = vm.locals[index];
       vm.push(value);
       vm.advancePc();
-      return `Loaded local[${index}] = ${String(value)}`;
+      return `Loaded local[${index}] = ${show(value)}`;
     },
   );
 
@@ -616,15 +630,15 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
     const b = vm.pop();
     const a = vm.pop();
     if (typeof a === "string" || typeof b === "string") {
-      const left = String(a);
-      const right = String(b);
+      const left = show(a);
+      const right = show(b);
       requireStringLength(left.length + right.length);
       vm.push(left + right);
     } else {
       vm.push((a as number) + (b as number));
     }
     vm.advancePc();
-    return `Added ${String(a)} + ${String(b)}`;
+    return `Added ${show(a)} + ${show(b)}`;
   });
 
   // -- SUB: Pop two values, push their difference -------------------------
@@ -641,14 +655,14 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
     const b = vm.pop();
     const a = vm.pop();
     if (typeof a === "string" && typeof b === "number") {
-      vm.push(repeatString(a, b));
+      vm.push(repeatshow(a, b));
     } else if (typeof a === "number" && typeof b === "string") {
-      vm.push(repeatString(b, a));
+      vm.push(repeatshow(b, a));
     } else {
       vm.push((a as number) * (b as number));
     }
     vm.advancePc();
-    return `Multiplied ${String(a)} * ${String(b)}`;
+    return `Multiplied ${show(a)} * ${show(b)}`;
   });
 
   // -- DIV: Pop two values, push their quotient (float division) ----------
@@ -695,7 +709,7 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
     const truthy = a !== 0 && a !== null && a !== "" && (a as unknown) !== false;
     vm.push(truthy ? 0 : 1);
     vm.advancePc();
-    return `Not ${String(a)}`;
+    return `Not ${show(a)}`;
   });
 
   // -- CMP_EQ: Pop two values, push 1 if equal, 0 otherwise ---------------
@@ -704,7 +718,7 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
     const a = vm.pop();
     vm.push(a === b ? 1 : 0);
     vm.advancePc();
-    return `Compared ${String(a)} == ${String(b)}`;
+    return `Compared ${show(a)} == ${show(b)}`;
   });
 
   // -- CMP_NE: Pop two values, push 1 if not equal, 0 otherwise -----------
@@ -713,7 +727,7 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
     const a = vm.pop();
     vm.push(a !== b ? 1 : 0);
     vm.advancePc();
-    return `Compared ${String(a)} != ${String(b)}`;
+    return `Compared ${show(a)} != ${show(b)}`;
   });
 
   // -- CMP_LT: Pop two values, push 1 if a < b, 0 otherwise ---------------
@@ -902,7 +916,7 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
         return `Called function with ${argCount} args`;
       }
 
-      throw new Error(`Cannot call non-function: ${String(func)}`);
+      throw new Error(`Cannot call non-function: ${show(func)}`);
     },
   );
 
@@ -925,7 +939,7 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
       vm.push(returnValue);
       vm.halted = true;
     }
-    return `Returned ${String(returnValue)}`;
+    return `Returned ${show(returnValue)}`;
   });
 
   // -- BUILD_LIST: Create a list from N stack items -----------------------
@@ -956,7 +970,7 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
         pairs.unshift([key, value]);
       }
       for (const [key, value] of pairs) {
-        setOwn(dict, String(key), value);
+        setOwn(dict, show(key), value);
       }
       vm.push(dict as unknown as never);
       vm.advancePc();
@@ -975,15 +989,15 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
     if (Array.isArray(obj)) {
       vm.push((obj as unknown[])[listIndex(obj, key)] as never);
     } else if (typeof obj === "object" && obj !== null) {
-      if (!Object.hasOwn(obj, String(key))) {
-        throw new Error(`key not found: ${String(key)}`);
+      if (!Object.hasOwn(obj, show(key))) {
+        throw new Error(`key not found: ${show(key)}`);
       }
-      vm.push((obj as Record<string, unknown>)[String(key)] as never);
+      vm.push((obj as Record<string, unknown>)[show(key)] as never);
     } else {
       throw new Error(`Cannot subscript ${typeof obj}`);
     }
     vm.advancePc();
-    return `Loaded subscript [${String(key)}]`;
+    return `Loaded subscript [${show(key)}]`;
   });
 
   // -- STORE_SUBSCRIPT: obj[key] = value ----------------------------------
@@ -995,20 +1009,20 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
     if (Array.isArray(obj)) {
       (obj as unknown[])[listIndex(obj, key)] = value;
     } else if (typeof obj === "object" && obj !== null) {
-      setOwn(obj as Record<string, unknown>, String(key), value);
+      setOwn(obj as Record<string, unknown>, show(key), value);
     } else {
       throw new Error(`Cannot subscript ${typeof obj}`);
     }
     vm.advancePc();
-    return `Stored subscript [${String(key)}]`;
+    return `Stored subscript [${show(key)}]`;
   });
 
   // -- PRINT: Pop the top value and capture it to output -------------------
   vm.registerOpcode(Op.PRINT, (vm) => {
     const value = vm.pop();
-    vm.output.push(String(value));
+    vm.output.push(show(value));
     vm.advancePc();
-    return `Printed ${String(value)}`;
+    return `Printed ${show(value)}`;
   });
 
   // -- HALT: Stop execution -----------------------------------------------
@@ -1055,7 +1069,7 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
 
   // -- Register print builtin so CALL_FUNCTION can find it ----------------
   vm.registerBuiltin("print", (...args: unknown[]) => {
-    const output = args.map(String).join(" ");
+    const output = args.map((value) => show(value)).join(" ");
     vm.output.push(output);
     return null;
   });
@@ -1073,7 +1087,7 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
 
   // -- Register str builtin -----------------------------------------------
   vm.registerBuiltin("str", (...args: unknown[]) => {
-    return String(args[0]);
+    return show(args[0]);
   });
 
   // -- Register int builtin -----------------------------------------------

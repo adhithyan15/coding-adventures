@@ -71,7 +71,15 @@ describe("CWE-913 and CWE-1321: forged function records", () => {
   });
 
   it("CWE-913: bytecode cannot store into a function record either", () => {
-    // The compiler does not emit subscript assignment yet, so build it by hand.
+    it("CWE-248: a dict whose keys are toString and valueOf can still be printed", () => {
+    const source = 'd = {"toString": 1, "valueOf": 2}\nl = [d]\nprint(d, l)\nx = str(l)\ny = "" + d\n';
+    const result = run(source);
+    expect(result.output).toEqual(["[object Object] [object Object]"]);
+    expect(result.variables["x"]).toBe("[object Object]");
+    expect(result.variables["y"]).toBe("[object Object]");
+  });
+
+  // The compiler does not emit subscript assignment yet, so build it by hand.
     const body: CodeObject = { instructions: [{ opcode: Op.RETURN }], constants: [], names: [] };
     const code = {
       instructions: [
@@ -137,5 +145,61 @@ describe("CWE-770: string growth", () => {
     expect(() => run('x = "a" * 1.5\n')).toThrow("whole number");
     expect(run('x = "ab" * -1\ny = 2 * "ab"\n').variables).toEqual({ x: "", y: "abab" });
     expect(run('x = "" * 100000000000\n').variables["x"]).toBe("");
+  });
+});
+
+describe("CWE-1321: subscripts reach only what the program stored", () => {
+  const INHERITED = ["constructor", "__proto__", "toString", "hasOwnProperty", "valueOf"];
+
+  it("CWE-1321: reading an inherited name from a dict or list is an error", () => {
+    for (const name of INHERITED) {
+      expect(() => run(`d = {}\nx = d["${name}"]\n`)).toThrow("key not found");
+      expect(() => run(`l = []\nx = l["${name}"]\n`)).toThrow("list index out of range");
+    }
+    expect(() => run('l = [1]\nx = l["length"]\n')).toThrow("list index out of range");
+    expect(() => run('s = "a"\nx = s["constructor"]\n')).toThrow("Cannot subscript string");
+  });
+
+  it("CWE-1321: the same names work as ordinary keys once the program stores them", () => {
+    for (const name of INHERITED) {
+      expect(run(`d = {"${name}": 7}\nx = d["${name}"]\n`).variables["x"]).toBe(7);
+    }
+  });
+
+  it("CWE-248: a dict whose keys are toString and valueOf can still be printed", () => {
+    const source = 'd = {"toString": 1, "valueOf": 2}\nl = [d]\nprint(d, l)\nx = str(l)\ny = "" + d\n';
+    const result = run(source);
+    expect(result.output).toEqual(["[object Object] [object Object]"]);
+    expect(result.variables["x"]).toBe("[object Object]");
+    expect(result.variables["y"]).toBe("[object Object]");
+  });
+
+  // The compiler does not emit subscript assignment yet, so build it by hand.
+  const store = (container: number, key: unknown) =>
+    new StarlarkInterpreter().interpretBytecode({
+      instructions: [
+        { opcode: container, operand: 0 },
+        { opcode: Op.STORE_NAME, operand: 0 },
+        { opcode: Op.LOAD_NAME, operand: 0 },
+        { opcode: Op.LOAD_CONST, operand: 0 },
+        { opcode: Op.LOAD_CONST, operand: 1 },
+        { opcode: Op.STORE_SUBSCRIPT },
+        { opcode: Op.HALT },
+      ],
+      constants: [key, "stored"],
+      names: ["c"],
+    } as unknown as CodeObject).variables["c"] as Record<string, unknown>;
+
+  it("CWE-1321: storing under __proto__ makes an own entry and changes no prototype", () => {
+    const dict = store(Op.BUILD_DICT, "__proto__");
+    expect(Object.hasOwn(dict, "__proto__")).toBe(true);
+    expect(Object.getPrototypeOf(dict)).toBe(Object.prototype);
+    expect(({} as Record<string, unknown>)["stored"]).toBe(undefined);
+  });
+
+  it("CWE-129: storing into a list takes only an existing index", () => {
+    for (const key of ["constructor", "__proto__", "length", 0, -1]) {
+      expect(() => store(Op.BUILD_LIST, key)).toThrow("list index out of range");
+    }
   });
 });

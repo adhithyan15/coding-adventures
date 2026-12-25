@@ -14,6 +14,8 @@
 - Mini VM: only records made by `def` can be called, so a dict literal carrying
   its own bytecode no longer runs, and function records cannot be subscripted
   (CWE-913). Pool operands must be in-range integers (CWE-129).
+- Mini VM: a dict with a `toString` or `valueOf` key can be stored and printed;
+  program values are no longer converted by calling their own entries.
 - Mini VM: strings built with `*` or `+` are limited to 10,000,000 characters;
   repeat counts must be whole numbers, negative ones give `""` (CWE-770).
 
