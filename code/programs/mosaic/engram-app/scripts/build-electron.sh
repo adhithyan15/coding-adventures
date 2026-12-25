@@ -130,7 +130,7 @@ pkg["license"] = "MIT"
 # Keep each on one line of the form dev["name"] = "version": tests/npm_lockfiles.rs
 # reads them from this file to check the lock covers them.
 dev = pkg.setdefault("devDependencies", {})
-dev["electron-builder"] = "25.1.8"
+dev["electron-builder"] = "26.15.3"
 dev["@electron/asar"] = "4.3.2"
 pkg.setdefault("scripts", {})["package"] = "electron-builder --publish never"
 
@@ -140,6 +140,20 @@ pkg.setdefault("scripts", {})["package"] = "electron-builder --publish never"
 # Emitted here so both --update-lock and --build/--package write matching manifests
 # for `npm ci` (npm ci rejects a lockfile whose root overrides differ from package.json).
 pkg.setdefault("overrides", {})["glob@>=9.0.0 <=14.0.5"] = "^14.0.6"
+
+# Three more transitive patches that electron-builder 26's own ranges cannot
+# reach, because every patched release lies outside them:
+#
+#   tar        builder, node-gyp and @electron/rebuild ask for ^7, and no 7.x
+#              release is patched; the fixes start at 8.0.x.
+#   semver     app-builder-lib asks for ~7.7.3; the fix is 7.8.6
+#              (GHSA-rfgr-cjwv-66j6).
+#   minimatch  app-builder-lib asks for ^10 and @electron/universal for ^9;
+#              the fixes start at 11 (GHSA-g3hv-75wg-m249,
+#              GHSA-c859-jr93-m5j4). engram-electron uses the same override.
+pkg.setdefault("overrides", {})["tar"] = "^8.0.2"
+pkg.setdefault("overrides", {})["semver@~7.7.3"] = "^7.8.6"
+pkg.setdefault("overrides", {})["minimatch@>=7.0.0 <11.0.1"] = "^11.0.9"
 
 pkg["build"] = {
     "appId": "dev.codingadventures.engram",

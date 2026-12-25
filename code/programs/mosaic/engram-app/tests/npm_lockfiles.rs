@@ -179,7 +179,12 @@ fn electron_lock_matches_the_emitted_project_plus_packaging_tools() {
 /// `npm ci --ignore-scripts`, so none of these run; the list exists so that a
 /// regenerated lock which brings in a NEW install-script package is reviewed
 /// rather than slipping in -- the shape most npm supply-chain attacks take.
-const INSTALL_SCRIPT_PACKAGES: &[&str] = &["@swc/core", "esbuild", "fsevents"];
+///
+/// `electron-winstaller` comes with electron-builder 26's Squirrel.Windows
+/// target. Its script only copies the 7-Zip binary matching the host CPU,
+/// which only a Squirrel installer needs; Engram builds a portable target.
+const INSTALL_SCRIPT_PACKAGES: &[&str] =
+    &["@swc/core", "electron-winstaller", "esbuild", "fsevents"];
 
 fn lock_packages(lock: &str) -> serde_json::Map<String, Value> {
     let path = package_root()
