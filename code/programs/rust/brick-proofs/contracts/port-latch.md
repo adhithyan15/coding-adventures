@@ -38,7 +38,7 @@ A write presented before edge k appears on `q` after edge k.  `rst` is asynchron
 
 ## Reset state
 
-`q = 0`.  The `reset` row proves that from any state a clock with `rst = 1` reaches 0.
+`q = 0`.  The `reset` row checks that from any state a clock with `rst = 1` reaches 0.
 
 ## Provenance
 

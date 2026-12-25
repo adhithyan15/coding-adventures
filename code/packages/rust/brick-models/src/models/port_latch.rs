@@ -57,7 +57,13 @@ impl Params {
         self.width as usize
     }
 
+    /// The `width` low bits set.  **Refuses** (panics, in release too) parameters that fail
+    /// [`Params::check`]: a shift by 64 or more would wrap and give a wrong mask.
     fn mask(&self) -> u64 {
+        assert!(
+            self.check().is_ok(),
+            "Params::mask: parameters out of range"
+        );
         (1u64 << self.width) - 1
     }
 }
@@ -92,7 +98,7 @@ impl LatchModel {
 
     /// A deliberately wrong model.
     pub fn wrong(p: Params, fault: Fault) -> LatchModel {
-        debug_assert!(p.check().is_ok(), "LatchModel: parameters out of range");
+        assert!(p.check().is_ok(), "LatchModel: parameters out of range");
         LatchModel { p, fault }
     }
 }
@@ -148,7 +154,7 @@ impl Pred for LatchRst {
 
 /// The plain-integer form (`inputs = [clk, rst, we, d]`, `state = q`).
 pub fn native(p: Params) -> impl Fn(&NativeIo) -> NativeOut {
-    debug_assert!(p.check().is_ok(), "native: parameters out of range");
+    assert!(p.check().is_ok(), "native: parameters out of range");
     let mask = p.mask();
     move |io: &NativeIo| {
         let at = |i: usize| io.inputs.get(i).copied().unwrap_or(0);
@@ -191,12 +197,16 @@ impl LatchCell {
         }
     }
 
-    /// The rising edge.
+    /// The rising edge.  Refuses (panics) a `width` outside 1 to [`MAX_WIDTH`].
     pub fn clock(&mut self, rst: bool, we: bool, d: u64, width: u64) {
+        assert!(
+            (1..=MAX_WIDTH).contains(&width),
+            "LatchCell::clock: width out of range"
+        );
         if rst {
             self.value = 0;
         } else if we {
-            self.value = d % (1u64 << width.min(63));
+            self.value = d % (1u64 << width);
         }
     }
 }

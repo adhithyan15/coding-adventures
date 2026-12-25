@@ -56,7 +56,13 @@ impl Params {
         (if self.dir { 4 } else { 3 }) * self.width as usize
     }
 
+    /// The `width` low bits set.  **Refuses** (panics, in release too) parameters that fail
+    /// [`Params::check`]: a shift by 64 or more would wrap and give a wrong mask.
     fn mask(&self) -> u64 {
+        assert!(
+            self.check().is_ok(),
+            "Params::mask: parameters out of range"
+        );
         (1u64 << self.width) - 1
     }
 }
@@ -95,7 +101,7 @@ impl GpioModel {
 
     /// A deliberately wrong model.
     pub fn wrong(p: Params, fault: Fault) -> GpioModel {
-        debug_assert!(p.check().is_ok(), "GpioModel: parameters out of range");
+        assert!(p.check().is_ok(), "GpioModel: parameters out of range");
         GpioModel { p, fault }
     }
 }
@@ -208,7 +214,7 @@ impl Pred for GpioRst {
 
 /// The plain-integer form.
 pub fn native(p: Params) -> impl Fn(&NativeIo) -> NativeOut {
-    debug_assert!(p.check().is_ok(), "native: parameters out of range");
+    assert!(p.check().is_ok(), "native: parameters out of range");
     let mask = p.mask();
     let w = p.width;
     move |io: &NativeIo| {
@@ -267,7 +273,7 @@ pub struct PortFile {
 impl PortFile {
     /// A freshly reset port.
     pub fn new(p: Params) -> PortFile {
-        debug_assert!(p.check().is_ok(), "PortFile: parameters out of range");
+        assert!(p.check().is_ok(), "PortFile: parameters out of range");
         PortFile {
             p,
             out: 0,

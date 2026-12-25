@@ -296,3 +296,57 @@ fn every_model_file_lists_itself() {
         assert!(files[0].1.contains("pub const FILES"));
     }
 }
+
+#[test]
+fn a_width_of_64_or_more_is_refused_never_given_a_wrong_mask() {
+    // Run under `--release` as well: these are `assert!`s, not `debug_assert!`s.
+    fn refused(f: impl FnOnce() + std::panic::UnwindSafe) -> bool {
+        std::panic::catch_unwind(f).is_err()
+    }
+    for width in [0, 17, 63, 64, 65, 128, u64::MAX] {
+        let l = port_latch::Params {
+            width,
+            readback: true,
+        };
+        let s = input_sync::Params { width };
+        let g = gpio::Params { width, dir: true };
+        assert!(refused(move || drop(port_latch::native(l))), "{width}");
+        assert!(
+            refused(move || {
+                let _ = port_latch::LatchModel::new(l);
+            }),
+            "{width}"
+        );
+        assert!(
+            refused(move || port_latch::LatchCell::new().clock(false, true, 1, width)),
+            "{width}"
+        );
+        assert!(refused(move || drop(input_sync::native(s))), "{width}");
+        assert!(
+            refused(move || {
+                let _ = input_sync::SyncModel::new(s);
+            }),
+            "{width}"
+        );
+        assert!(refused(move || drop(gpio::native(g))), "{width}");
+        assert!(
+            refused(move || {
+                let _ = gpio::GpioModel::new(g);
+            }),
+            "{width}"
+        );
+        assert!(refused(move || drop(gpio::PortFile::new(g))), "{width}");
+        // the public fields let a model be written without its constructor: evaluating it
+        // still reaches the refusing mask
+        let raw = port_latch::LatchModel {
+            p: l,
+            fault: port_latch::Fault::None,
+        };
+        assert!(
+            refused(move || {
+                run(&raw, &[1, 1, 1, 1], &[0, 0, 0, 0], 0, 1);
+            }),
+            "{width}"
+        );
+    }
+}

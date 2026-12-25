@@ -57,7 +57,13 @@ impl Params {
         2 * self.width as usize
     }
 
+    /// The `width` low bits set.  **Refuses** (panics, in release too) parameters that fail
+    /// [`Params::check`]: a shift by 64 or more would wrap and give a wrong mask.
     fn mask(&self) -> u64 {
+        assert!(
+            self.check().is_ok(),
+            "Params::mask: parameters out of range"
+        );
         (1u64 << self.width) - 1
     }
 }
@@ -92,7 +98,7 @@ impl SyncModel {
 
     /// A deliberately wrong model.
     pub fn wrong(p: Params, fault: Fault) -> SyncModel {
-        debug_assert!(p.check().is_ok(), "SyncModel: parameters out of range");
+        assert!(p.check().is_ok(), "SyncModel: parameters out of range");
         SyncModel { p, fault }
     }
 }
@@ -143,7 +149,7 @@ impl Pred for SyncRst {
 
 /// The plain-integer form (`inputs = [clk, rst, pin_in]`, `state = stage1 | stage2 << w`).
 pub fn native(p: Params) -> impl Fn(&NativeIo) -> NativeOut {
-    debug_assert!(p.check().is_ok(), "native: parameters out of range");
+    assert!(p.check().is_ok(), "native: parameters out of range");
     let mask = p.mask();
     let w = p.width;
     move |io: &NativeIo| {
