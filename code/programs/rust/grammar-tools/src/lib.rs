@@ -34,7 +34,7 @@ use std::collections::HashSet;
 use std::env;
 use std::path::{Path, PathBuf};
 
-use cli_builder::{load_spec_from_file, Parser, ParserOutput};
+use cli_builder::{load_spec_from_file, write_output, Parser, ParserOutput};
 use grammar_tools::compiler::{compile_combined_grammar, compile_parser_grammar, compile_token_grammar};
 use grammar_tools::cross_validator::cross_validate;
 use grammar_tools::parser_grammar::{parse_parser_grammar, validate_parser_grammar};
@@ -1913,12 +1913,13 @@ pub fn run(argv: Vec<String>) -> i32 {
 
     match parser.parse(&argv) {
         Ok(ParserOutput::Help(h)) => {
-            println!("{}", h.text);
-            0
+            // `println!` would panic if the reader has closed the pipe.
+            let text = format!("{}\n", h.text);
+            i32::from(write_output(&mut std::io::stdout(), &text))
         }
         Ok(ParserOutput::Version(v)) => {
-            println!("{}", v.version);
-            0
+            let line = format!("{}\n", v.version);
+            i32::from(write_output(&mut std::io::stdout(), &line))
         }
         Ok(ParserOutput::Parse(result)) => {
             // Extract the required COMMAND positional argument.

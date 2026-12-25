@@ -23,6 +23,7 @@ use std::process::ExitCode;
 use cli_builder::parser::Parser;
 use cli_builder::spec_loader::load_spec_from_str;
 use cli_builder::types::ParserOutput;
+use cli_builder::write_output;
 
 /// CLI specification embedded at compile time.
 static CLI_SPEC: &str = include_str!("../twig_aot.cli.json");
@@ -93,8 +94,12 @@ fn main() -> ExitCode {
     };
 
     let result = match outcome {
-        ParserOutput::Help(h)    => { print!("{}", h.text);    return ExitCode::SUCCESS; }
-        ParserOutput::Version(v) => { println!("{}", v.version); return ExitCode::SUCCESS; }
+        // `print!` would panic if the reader has closed the pipe.
+        ParserOutput::Help(h)    => { return ExitCode::from(write_output(&mut std::io::stdout(), &h.text)); }
+        ParserOutput::Version(v) => {
+            let line = format!("{}\n", v.version);
+            return ExitCode::from(write_output(&mut std::io::stdout(), &line));
+        }
         ParserOutput::Parse(r)   => r,
     };
 

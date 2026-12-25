@@ -122,6 +122,7 @@ impl Parser {
         // -----------------------------------------------------------------------
         let RoutingResult {
             command_path,
+            command_token_indices,
             resolved_node,
             remaining_argv,
         } = self.route(argv, &program);
@@ -147,7 +148,13 @@ impl Parser {
             help_requested,
             version_requested,
             explicit_flags,
-        } = self.scan(&remaining_argv, &classifier, &active_flags, &command_path)?;
+        } = self.scan(
+            &remaining_argv,
+            &classifier,
+            &active_flags,
+            &command_path,
+            &command_token_indices,
+        )?;
 
         // Handle --help / -h early-return (§6.3)
         if help_requested {
@@ -229,9 +236,18 @@ impl Parser {
 
     /// Walk argv to find the deepest matching command node.
     ///
-    /// Flags are skipped during routing (they belong to Phase 2). The first
-    /// non-flag token that doesn't match any known subcommand name terminates
-    /// routing.
+    /// Flags are skipped during routing (they belong to Phase 2), and so is
+    /// the value of a flag that takes one: in `tool --out rm`, `rm` is what
+    /// `--out` was given, not the `rm` command. The first other token that
+    /// doesn't match any known subcommand name terminates routing.
+    ///
+    /// "Takes a value" is decided with the flags in scope at the node reached
+    /// so far (the same set Phase 2 would use there). A flag that only a
+    /// deeper command defines is not known yet; Phase 2 covers that case by
+    /// refusing to look past a command name for a value.
+    ///
+    /// The positions of the command names are returned with the path, so that
+    /// Phase 2 skips exactly what was routed on and nothing else.
     ///
     /// # Special mode: `subcommand_first`
     ///
@@ -240,15 +256,11 @@ impl Parser {
     /// doesn't match, it's an `unknown_command` error.
     fn route(&self, argv: &[String], program: &str) -> RoutingResult {
         let mut command_path: Vec<String> = vec![program.to_string()];
+        let mut command_token_indices: HashSet<usize> = HashSet::new();
         let mut current_commands: &[CommandDef] = &self.spec.commands;
+        let mut scope = self.flags_in_scope(&command_path);
         let mut i = 0;
 
-        // In "traditional" mode we handle argv[0] (the first real user token)
-        // specially — but routing is the same; only token classification changes
-        // in Phase 2.
-
-        // For routing purposes, we only care about whether a token looks like
-        // a subcommand. We skip flag tokens.
         while i < argv.len() {
             let token = &argv[i];
 
@@ -257,59 +269,46 @@ impl Parser {
                 break;
             }
 
-            // Skip flag tokens. We peek ahead to also skip flag values.
+            // A flag: step over it, and over its value if the value is the
+            // next token.
             if token.starts_with('-') && token.len() > 1 {
-                // If this flag takes a value (non-boolean), skip the next token too.
-                // We approximate this by checking the known flags at the current scope.
-                // This is "best effort" during routing — Phase 2 does the real parsing.
-                i += self.skip_flag_during_routing(token, current_commands);
+                i += if takes_next_token(token, &scope) {
+                    2
+                } else {
+                    1
+                };
                 continue;
             }
 
             // Non-flag token: check if it matches a subcommand.
             // Aliases count as valid tokens but we record the canonical name.
-            let canonical = current_commands
+            let found = current_commands
                 .iter()
-                .find(|c| c.name == *token || c.aliases.iter().any(|a| a == token))
-                .map(|c| (c.name.clone(), &c.commands as &[CommandDef]));
+                .find(|c| c.name == *token || c.aliases.iter().any(|a| a == token));
 
-            if let Some((canonical_name, sub_cmds)) = canonical {
-                command_path.push(canonical_name);
-                current_commands = sub_cmds;
-                i += 1;
-            } else {
+            let Some(command) = found else {
                 // First non-subcommand positional terminates routing.
                 break;
-            }
+            };
+            command_path.push(command.name.clone());
+            command_token_indices.insert(i);
+            current_commands = &command.commands;
+            scope = self.flags_in_scope(&command_path);
+            i += 1;
         }
 
         RoutingResult {
-            command_path: command_path.clone(),
             resolved_node: ResolvedNode::from_spec_path(&self.spec, &command_path[1..]),
+            command_path,
+            command_token_indices,
             remaining_argv: argv.to_vec(),
         }
     }
 
-    /// Estimate how many tokens to skip for a flag during routing.
-    ///
-    /// This is intentionally conservative: if we can't determine whether a
-    /// flag is boolean, we skip 1 token (the flag itself). The Phase 2
-    /// scanner re-reads all tokens anyway.
-    fn skip_flag_during_routing(&self, token: &str, _commands: &[CommandDef]) -> usize {
-        // "--" is handled before calling this.
-        // We skip flags during routing but don't need to be precise.
-        // Phase 2 re-parses everything.
-
-        // `--name=value` style: skip 1 (value inline)
-        if token.contains('=') && token.starts_with("--") {
-            return 1;
-        }
-
-        // `-x` short flag: conservative skip of 1
-        // `--long` flag: conservative skip of 1
-        // Since we don't know if the flag is boolean here, we advance by 1.
-        // Phase 2 will parse correctly.
-        1
+    /// The flags that are active at the node named by `command_path`.
+    fn flags_in_scope(&self, command_path: &[String]) -> Vec<FlagDef> {
+        let node = ResolvedNode::from_spec_path(&self.spec, &command_path[1..]);
+        self.resolve_active_scope(&node, command_path).0
     }
 
     // -----------------------------------------------------------------------
@@ -325,13 +324,8 @@ impl Parser {
         classifier: &TokenClassifier,
         active_flags: &[FlagDef],
         command_path: &[String],
+        command_token_indices: &HashSet<usize>,
     ) -> Result<ScanResult, CliBuilderError> {
-        // Determine the command path as a set so we can skip command tokens.
-        // When re-walking argv, command name tokens (consumed in Phase 1) must
-        // be skipped. We track which indices are command tokens by simulating
-        // Phase 1 again.
-        let command_token_indices = self.find_command_token_indices(argv, command_path);
-
         // Build the modal state machine.
         // We use a lightweight enum rather than constructing full DFA sub-machines,
         // since our modes don't need to accept/reject inputs — they just track
@@ -359,6 +353,14 @@ impl Parser {
         for (i, token) in argv.iter().enumerate() {
             // Skip command tokens (they were consumed by Phase 1).
             if command_token_indices.contains(&i) {
+                // A flag still waiting here had no value: we do not reach past
+                // a command name to find one, or `git --msg push x` would run
+                // `push` with a message the user never attached to `--msg`.
+                if let Some(flag) = pending_flag.take() {
+                    errors.push(missing_value(flag, command_path));
+                    parsed_flags.entry(flag.id.clone()).or_insert(Value::Null);
+                    let _ = mode_machine.switch_mode("value_consumed");
+                }
                 continue;
             }
 
@@ -453,7 +455,38 @@ impl Parser {
                             }
 
                             TokenEvent::LongFlagWithValue(name, value) => {
-                                if let Some(flag) = active_flags.iter().find(|f| f.matches_long(&name)) {
+                                let flag = active_flags.iter().find(|f| f.matches_long(&name));
+
+                                // A value glued onto a flag that takes none is
+                                // a mistake we must not guess about: does
+                                // `--help=false` mean "no help"? So refuse it.
+                                //
+                                //   flag found            | result
+                                //   ----------------------|------------------
+                                //   boolean, opted in     | true or false
+                                //   other boolean, count  | unexpected_value
+                                //   any other type        | coerce the value
+                                //   none, builtin's name  | unexpected_value
+                                //   none, any other name  | unknown_flag
+                                let takes_no_value = match flag {
+                                    Some(f) => match f.flag_type.as_str() {
+                                        "boolean" => !f.accepts_boolean_value,
+                                        other => other == "count",
+                                    },
+                                    None => name == "help" || name == "version",
+                                };
+                                if takes_no_value {
+                                    errors.push(ParseError::new(
+                                        "unexpected_value",
+                                        format!("--{} does not take a value", name),
+                                        command_path.to_vec(),
+                                    ));
+                                    // The user did name the flag, so validation
+                                    // must not also call it "required".
+                                    if let Some(flag) = flag {
+                                        parsed_flags.entry(flag.id.clone()).or_insert(Value::Null);
+                                    }
+                                } else if let Some(flag) = flag {
                                     explicit_flags.push(flag.id.clone());
                                     let val = coerce_value(&value, &flag.flag_type, &flag.enum_values);
                                     match val {
@@ -537,6 +570,12 @@ impl Parser {
                                 for (j, ch) in chars.iter().enumerate() {
                                     let is_last = j == chars.len() - 1;
                                     if let Some(flag) = active_flags.iter().find(|f| f.short.as_deref() == Some(&ch.to_string())) {
+                                        // `-fh` asks for help just as `-f -h`
+                                        // does; it must not run the command.
+                                        if flag.id == "__builtin_help" {
+                                            help_requested = true;
+                                            return Ok(ScanResult { parsed_flags, positional_tokens, errors, help_requested, version_requested, explicit_flags });
+                                        }
                                         explicit_flags.push(flag.id.clone());
                                         if flag.flag_type == "boolean" {
                                             store_flag_value(&mut parsed_flags, flag, json!(true), &mut errors, command_path);
@@ -595,6 +634,17 @@ impl Parser {
                     }
                 }
             }
+        }
+
+        // argv ran out while a flag was still waiting for its value, as in
+        // `verify --graph`. Dropping the flag here would run the command as if
+        // the user had never typed it.
+        if let Some(flag) = pending_flag {
+            errors.push(missing_value(flag, command_path));
+            // Mark the flag as present so that validation does not *also*
+            // report it as required. The placeholder never escapes: any error
+            // means `parse` returns `Err` and discards the flags.
+            parsed_flags.entry(flag.id.clone()).or_insert(Value::Null);
         }
 
         Ok(ScanResult {
@@ -659,6 +709,7 @@ impl Parser {
                 required_unless: Vec::new(),
                 repeatable: false,
                 default_when_present: None,
+                accepts_boolean_value: false,
             });
         }
         if self.spec.builtin_flags.version && self.spec.version.is_some() {
@@ -679,6 +730,7 @@ impl Parser {
                 required_unless: Vec::new(),
                 repeatable: false,
                 default_when_present: None,
+                accepts_boolean_value: false,
             });
         }
 
@@ -705,40 +757,46 @@ impl Parser {
 
         (deduped, arguments, groups)
     }
+}
 
-    /// Find which indices in `argv` correspond to command name tokens
-    /// consumed during Phase 1 routing.
-    ///
-    /// We need this so Phase 2 can skip those tokens when re-walking argv.
-    fn find_command_token_indices(&self, argv: &[String], command_path: &[String]) -> HashSet<usize> {
-        // command_path[0] is the program name; command_path[1..] are subcommands.
-        // We need to find the indices in argv that consumed each subcommand name.
-        let mut indices: HashSet<usize> = HashSet::new();
-        let mut remaining_commands = command_path[1..].iter();
-        let mut expected = remaining_commands.next();
+// ---------------------------------------------------------------------------
+// Helper: does this flag token use up the token after it?
+// ---------------------------------------------------------------------------
+//
+//   token          | flags                 | next token is its value?
+//   ---------------|-----------------------|-------------------------
+//   --out          | out: string           | yes
+//   --out=x, -ox   | out: string           | no (value is attached)
+//   -vo            | v: boolean, o: string | yes (the last one asks)
+//   --force        | force: boolean        | no
+//   --color        | enum, value optional  | no
+//   --nope         | (unknown)             | no
 
-        let mut current_commands: &[CommandDef] = &self.spec.commands;
-
-        for (i, token) in argv.iter().enumerate() {
-            if token.starts_with('-') {
-                continue; // flags are not command tokens
-            }
-            if token == "--" {
-                break;
-            }
-            if let Some(exp) = expected {
-                // Check if this token matches the expected command name or alias.
-                if let Some(cmd) = current_commands.iter().find(|c| c.name == *token || c.aliases.iter().any(|a| a == token)) {
-                    if cmd.name == *exp || cmd.aliases.contains(exp) {
-                        indices.insert(i);
-                        current_commands = &cmd.commands;
-                        expected = remaining_commands.next();
-                    }
-                }
-            }
+/// True when `token` is a flag whose value is the following argv token.
+fn takes_next_token(token: &str, flags: &[FlagDef]) -> bool {
+    let infos = flags
+        .iter()
+        .flat_map(FlagInfo::from_flag_def_and_aliases)
+        .collect();
+    let by_short = |ch: char| {
+        flags
+            .iter()
+            .find(|f| f.short.as_deref() == Some(&ch.to_string()))
+    };
+    let flag = match TokenClassifier::new(infos).classify(token).last() {
+        Some(TokenEvent::LongFlag(name)) if name != "help" && name != "version" => {
+            flags.iter().find(|f| f.matches_long(name))
         }
-        indices
-    }
+        Some(TokenEvent::SingleDashLong(name)) => flags
+            .iter()
+            .find(|f| f.single_dash_long.as_deref() == Some(name)),
+        Some(TokenEvent::ShortFlag(ch)) => by_short(*ch),
+        Some(TokenEvent::StackedFlags(chars)) => chars.last().and_then(|ch| by_short(*ch)),
+        _ => None,
+    };
+    flag.is_some_and(|f| {
+        f.flag_type != "boolean" && f.flag_type != "count" && f.default_when_present.is_none()
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -793,6 +851,15 @@ fn increment_count_flag(parsed_flags: &mut HashMap<String, Value>, flag: &FlagDe
         let current = n.as_i64().unwrap_or(0);
         *entry = json!(current + 1);
     }
+}
+
+/// The error for a value-taking flag that was given no value.
+fn missing_value(flag: &FlagDef, command_path: &[String]) -> ParseError {
+    ParseError::new(
+        "missing_value",
+        format!("{} needs a value", flag_display_name(flag)),
+        command_path.to_vec(),
+    )
 }
 
 /// Format a flag name for error messages (prefers --long, falls back to -short).
@@ -969,6 +1036,8 @@ impl ResolvedNode {
 
 struct RoutingResult {
     command_path: Vec<String>,
+    /// Positions in argv of the tokens that named a command.
+    command_token_indices: HashSet<usize>,
     resolved_node: ResolvedNode,
     remaining_argv: Vec<String>,
 }

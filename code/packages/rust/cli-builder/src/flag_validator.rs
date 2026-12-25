@@ -227,6 +227,7 @@ mod tests {
             required_unless: vec![],
             repeatable: false,
             default_when_present: None,
+            accepts_boolean_value: false,
         }
     }
 
@@ -464,6 +465,7 @@ mod tests {
             required_unless: vec![],
             repeatable: false,
             default_when_present: None,
+            accepts_boolean_value: false,
         };
         let flags = HashMap::new(); // absent
         let errs = validate_flags(&flags, &[f], &[], &ctx());
@@ -492,6 +494,7 @@ mod tests {
             required_unless: vec![],
             repeatable: false,
             default_when_present: None,
+            accepts_boolean_value: false,
         };
         let flags = HashMap::new();
         let errs = validate_flags(&flags, &[f], &[], &ctx());

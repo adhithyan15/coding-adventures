@@ -1,5 +1,5 @@
 use cli_builder::types::ParserOutput;
-use cli_builder::{load_spec_from_file, Parser};
+use cli_builder::{load_spec_from_file, write_output, Parser};
 // `layout_ir` is a pure-data crate that builds on every target, so the pieces
 // used to *describe* the PNG scene stay un-gated on purpose — see the note on
 // `cowsay_text_content` below for why that matters. Only the imports that pull
@@ -230,16 +230,20 @@ fn main() {
     match parser.parse(&args) {
         Ok(ParserOutput::Parse(result)) => handle_parse_result(result, &root, &render_options),
         Ok(ParserOutput::Help(h)) => {
-            print!("{}", h.text);
+            // Build the whole text first, then write it once: `print!` would
+            // panic if the reader has closed the pipe (`--help | head`).
+            let mut text = h.text;
             if render_options.png_output.is_some() || render_options.random_text {
-                println!("\nPaint VM options:");
-                println!("      --png <PATH>       Render Cowsay as a PNG via paint-metal");
-                println!("      --png-metal <PATH> Alias for --png");
-                println!("      --random-text      Use a built-in random message");
+                text.push_str("\nPaint VM options:\n");
+                text.push_str("      --png <PATH>       Render Cowsay as a PNG via paint-metal\n");
+                text.push_str("      --png-metal <PATH> Alias for --png\n");
+                text.push_str("      --random-text      Use a built-in random message\n");
             }
+            std::process::exit(write_output(&mut std::io::stdout(), &text).into());
         }
         Ok(ParserOutput::Version(v)) => {
-            println!("{}", v.version);
+            let line = format!("{}\n", v.version);
+            std::process::exit(write_output(&mut std::io::stdout(), &line).into());
         }
         Err(e) => {
             eprintln!("{}", e);

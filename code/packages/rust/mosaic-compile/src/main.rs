@@ -30,7 +30,7 @@ use std::path::{Path, PathBuf};
 // standalone and package CLI entry points share layout resolution and style
 // merging before any backend sees the component.
 use cli_builder::types::ParserOutput;
-use cli_builder::{load_spec_from_file, Parser};
+use cli_builder::{load_spec_from_file, write_output, Parser};
 use mosaic_analyzer::analyze;
 use mosaic_emit_html::HtmlRenderer;
 use mosaic_emit_react::ReactRenderer;
@@ -110,12 +110,14 @@ fn main() {
     match parser.parse(&argv) {
         // --help
         Ok(ParserOutput::Help(h)) => {
-            print!("{}", h.text);
+            // `print!` would panic if the reader has closed the pipe.
+            std::process::exit(write_output(&mut std::io::stdout(), &h.text).into());
         }
 
         // --version
         Ok(ParserOutput::Version(v)) => {
-            println!("{}", v.version);
+            let line = format!("{}\n", v.version);
+            std::process::exit(write_output(&mut std::io::stdout(), &line).into());
         }
 
         // Normal invocation

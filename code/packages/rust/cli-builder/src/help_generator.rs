@@ -364,6 +364,7 @@ fn builtin_flag_stubs(spec: &CliSpec) -> Vec<FlagDef> {
             required_unless: vec![],
             repeatable: false,
             default_when_present: None,
+            accepts_boolean_value: false,
         });
     }
 
@@ -385,6 +386,7 @@ fn builtin_flag_stubs(spec: &CliSpec) -> Vec<FlagDef> {
             required_unless: vec![],
             repeatable: false,
             default_when_present: None,
+            accepts_boolean_value: false,
         });
     }
 
@@ -565,6 +567,7 @@ mod tests {
             required_unless: vec![],
             repeatable: false,
             default_when_present: None,
+            accepts_boolean_value: false,
         };
         let sig = format_flag_signature(&f);
         assert!(sig.contains("-v"));
@@ -591,6 +594,7 @@ mod tests {
             required_unless: vec![],
             repeatable: false,
             default_when_present: None,
+            accepts_boolean_value: false,
         };
         let sig = format_flag_signature(&f);
         assert!(sig.contains("<FILE>"));
@@ -684,6 +688,7 @@ mod tests {
             required_unless: vec![],
             repeatable: false,
             default_when_present: None,
+            accepts_boolean_value: false,
         };
         let sig = format_flag_signature(&f);
         assert!(sig.contains("-classpath"));
@@ -710,6 +715,7 @@ mod tests {
             required_unless: vec![],
             repeatable: false,
             default_when_present: None,
+            accepts_boolean_value: false,
         };
         let sig = format_flag_signature(&f);
         assert!(sig.contains("-k"));
@@ -736,6 +742,7 @@ mod tests {
             required_unless: vec![],
             repeatable: false,
             default_when_present: None,
+            accepts_boolean_value: false,
         };
         let sig = format_flag_signature(&f);
         assert!(sig.contains("<FILE>"), "expected <FILE> in sig: {}", sig);

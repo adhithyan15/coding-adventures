@@ -187,6 +187,18 @@ pub struct FlagDef {
     /// Only valid for `type: "enum"` flags.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_when_present: Option<String>,
+
+    /// Lets a boolean flag also be written `--name=true` or `--name=false`.
+    ///
+    /// By default a boolean flag takes no value and attaching one is an
+    /// `unexpected_value` error. Some command lines need the explicit form:
+    /// a flag that is *on* by default can only be switched off this way, and
+    /// a drop-in replacement for an existing tool may have to accept it. The
+    /// spec must say so, flag by flag; the builtins never do.
+    ///
+    /// Only valid for `type: "boolean"` flags.
+    #[serde(default)]
+    pub accepts_boolean_value: bool,
 }
 
 impl FlagDef {
@@ -366,7 +378,8 @@ pub struct ParseResult {
 
 /// The result of a `--help` or `-h` invocation (§7).
 ///
-/// The caller should print `text` and exit with code 0.
+/// The caller should write `text` with [`crate::write_output`] and exit with
+/// the status it returns.
 #[derive(Debug, Clone)]
 pub struct HelpResult {
     /// The rendered help text for the deepest resolved command.
@@ -378,7 +391,8 @@ pub struct HelpResult {
 
 /// The result of a `--version` invocation (§7).
 ///
-/// The caller should print `version` and exit with code 0.
+/// The caller should write `version` with [`crate::write_output`] and exit with
+/// the status it returns.
 #[derive(Debug, Clone)]
 pub struct VersionResult {
     /// The version string from the spec.
@@ -392,8 +406,8 @@ pub struct VersionResult {
 /// ```text
 /// match parser.parse(&args)? {
 ///     ParserOutput::Parse(r)   => { /* use r.flags, r.arguments */ }
-///     ParserOutput::Help(h)    => { print!("{}", h.text); std::process::exit(0); }
-///     ParserOutput::Version(v) => { println!("{}", v.version); std::process::exit(0); }
+///     ParserOutput::Help(h)    => { exit(write_output(&mut stdout(), &h.text).into()); }
+///     ParserOutput::Version(v) => { exit(write_output(&mut stdout(), &format!("{}\n", v.version)).into()); }
 /// }
 /// ```
 #[derive(Debug, Clone)]

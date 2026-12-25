@@ -312,6 +312,7 @@ fn validate_scope(
                 scope_name, f.id
             )));
         }
+        check_accepts_boolean_value(f, scope_name)?;
         // default_when_present validation:
         // - Only valid for "enum" flags.
         // - The value must be one of enum_values.
@@ -421,6 +422,7 @@ fn validate_flags_self_consistency(flags: &[FlagDef], scope_name: &str) -> Resul
                 scope_name, f.id
             )));
         }
+        check_accepts_boolean_value(f, scope_name)?;
         // default_when_present validation for global flags
         if let Some(ref dwp) = f.default_when_present {
             if f.flag_type != "enum" {
@@ -436,6 +438,18 @@ fn validate_flags_self_consistency(flags: &[FlagDef], scope_name: &str) -> Resul
                 )));
             }
         }
+    }
+    Ok(())
+}
+
+/// `accepts_boolean_value` means nothing on a flag that is not a boolean, so
+/// setting it there is a mistake in the spec.
+fn check_accepts_boolean_value(f: &FlagDef, scope_name: &str) -> Result<(), CliBuilderError> {
+    if f.accepts_boolean_value && f.flag_type != "boolean" {
+        return Err(CliBuilderError::SpecError(format!(
+            "{}: flag {:?} has accepts_boolean_value but type is {:?} (must be \"boolean\")",
+            scope_name, f.id, f.flag_type
+        )));
     }
     Ok(())
 }

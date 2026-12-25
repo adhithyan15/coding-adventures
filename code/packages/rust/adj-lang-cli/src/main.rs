@@ -28,7 +28,7 @@ use std::fs;
 use std::process::ExitCode;
 
 use cli_builder::types::ParserOutput;
-use cli_builder::{load_spec_from_str, Parser};
+use cli_builder::{load_spec_from_str, write_output, Parser};
 
 use adj_constraint_solver::{
     check, optimize, solve, FeasibilityOutcome, OptimizeOutcome, SolveOutcome,
@@ -1013,13 +1013,13 @@ fn main() -> ExitCode {
     let parser = Parser::new(spec);
     let argv: Vec<String> = std::env::args().collect();
     let result = match parser.parse(&argv) {
+        // `print!` would panic if the reader has closed the pipe (`--help | head`).
         Ok(ParserOutput::Help(h)) => {
-            print!("{}", h.text);
-            return ExitCode::SUCCESS;
+            return ExitCode::from(write_output(&mut std::io::stdout(), &h.text));
         }
         Ok(ParserOutput::Version(v)) => {
-            println!("{}", v.version);
-            return ExitCode::SUCCESS;
+            let line = format!("{}\n", v.version);
+            return ExitCode::from(write_output(&mut std::io::stdout(), &line));
         }
         Ok(ParserOutput::Parse(r)) => r,
         Err(e) => {

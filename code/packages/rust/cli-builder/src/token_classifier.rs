@@ -242,8 +242,11 @@ impl TokenClassifier {
         if let Some(eq_pos) = rest.find('=') {
             let name = rest[..eq_pos].to_string();
             let value = rest[eq_pos + 1..].to_string();
-            // Validate name exists (unknown long flags become UnknownFlag)
-            if self.find_by_long(&name).is_some() {
+            // Validate name exists (unknown long flags become UnknownFlag).
+            // `help` and `version` are builtins even when a user flag has
+            // taken the builtin's short letter (so it is not in the active
+            // set); the parser must see the value in order to reject it.
+            if self.find_by_long(&name).is_some() || name == "help" || name == "version" {
                 return vec![TokenEvent::LongFlagWithValue(name, value)];
             } else {
                 return vec![TokenEvent::UnknownFlag(format!("--{}", name))];
@@ -602,6 +605,7 @@ mod tests {
             required_unless: vec![],
             repeatable: false,
             default_when_present: None,
+            accepts_boolean_value: false,
         };
         let info = FlagInfo::from_flag_def(&def);
         assert_eq!(info.id, "verbose");
@@ -630,6 +634,7 @@ mod tests {
             required_unless: vec![],
             repeatable: false,
             default_when_present: None,
+            accepts_boolean_value: false,
         };
         let info = FlagInfo::from_flag_def(&def);
         assert!(!info.is_boolean);
@@ -655,6 +660,7 @@ mod tests {
             required_unless: vec![],
             repeatable: false,
             default_when_present: None,
+            accepts_boolean_value: false,
         };
 
         let infos = FlagInfo::from_flag_def_and_aliases(&def);
@@ -694,6 +700,7 @@ mod tests {
             required_unless: vec![],
             repeatable: false,
             default_when_present: None,
+            accepts_boolean_value: false,
         };
         let info = FlagInfo::from_flag_def(&def);
         assert_eq!(info.single_dash_long, Some("classpath".to_string()));
@@ -721,6 +728,7 @@ mod tests {
             required_unless: vec![],
             repeatable: false,
             default_when_present: None,
+            accepts_boolean_value: false,
         };
         let info = FlagInfo::from_flag_def(&def);
         assert!(info.short.is_none());

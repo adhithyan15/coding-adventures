@@ -63,7 +63,7 @@ use adj_lang::lower::LoweredProgram;
 use adj_lang::{compile_with_imports, decide, ImportLimits};
 use adj_lang_cli::{contains_var, esc, payload, query_echo, FsProvider};
 use cli_builder::types::ParserOutput;
-use cli_builder::{load_spec_from_str, Parser};
+use cli_builder::{load_spec_from_str, write_output, Parser};
 use logic_core::{unify, LogicVar, Substitution, Term};
 use logic_engine::{
     enumerate_all, enumerate_governing_within, recheck_narrowings, verify_derived, verify_proof,
@@ -650,13 +650,13 @@ fn main() -> ExitCode {
     let parser = Parser::new(spec);
     let argv: Vec<String> = std::env::args().collect();
     let result = match parser.parse(&argv) {
+        // `print!` would panic if the reader has closed the pipe (`--help | head`).
         Ok(ParserOutput::Help(h)) => {
-            print!("{}", h.text);
-            return ExitCode::SUCCESS;
+            return ExitCode::from(write_output(&mut std::io::stdout(), &h.text));
         }
         Ok(ParserOutput::Version(v)) => {
-            println!("{}", v.version);
-            return ExitCode::SUCCESS;
+            let line = format!("{}\n", v.version);
+            return ExitCode::from(write_output(&mut std::io::stdout(), &line));
         }
         Ok(ParserOutput::Parse(r)) => r,
         Err(e) => {

@@ -68,7 +68,7 @@
 )]
 
 use cli_builder::types::ParserOutput;
-use cli_builder::{load_spec_from_str, Parser};
+use cli_builder::{load_spec_from_str, write_output, Parser, OUTPUT_OK};
 use std::process::ExitCode;
 
 // CLOC11.01 added these three modules to give the previously-empty
@@ -272,9 +272,14 @@ fn main() -> ExitCode {
     // that flag stderr_text is always empty and main behaves
     // identically to pre-CLOC11.75.
     let (stdout, stderr, code) = parse_and_run_with_streams(&args);
-    print!("{}", stdout);
+    // Not `print!`: that panics if the reader has closed the pipe, for help
+    // text and compiled JavaScript alike (`closurec --help | head`).
+    let written = write_output(&mut std::io::stdout(), &stdout);
     if !stderr.is_empty() {
         eprint!("{}", stderr);
+    }
+    if written != OUTPUT_OK {
+        return ExitCode::from(written);
     }
     code
 }
