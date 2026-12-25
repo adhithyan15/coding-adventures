@@ -622,8 +622,13 @@ describe("Output buffer", () => {
   it("a buffer of the wrong size is a defect, not a shorter answer", () => {
     for (const slip of [-1, 1]) {
       const wrong = (n: number) => new Uint8Array(n + slip);
-      expect(() => decodeWithAllocator(wrong, [token(0, 0, 65), token(1, 3, 66)], none, BUDGET))
-        .toThrow(internal);
+      let steps = 0;
+      const count = () => {
+        steps++;
+      };
+      const tokens = [token(0, 0, 65), token(1, 3, 66)];
+      expect(() => decodeWithAllocator(wrong, tokens, none, BUDGET, count)).toThrow(internal);
+      expect(steps).toBe(0); // caught before a byte is written
     }
   });
 
@@ -643,7 +648,7 @@ describe("Output buffer", () => {
     };
     const long = 65536 + 255 * 256;
     const overrun = () => fillOutput(new Uint8Array(3), bytes(65), [long], count);
-    expect(overrun).toThrow(internal);
+    expect(overrun).toThrow("lz77 internal error: a token would overrun the output");
     // Not OUTPUT_LIMIT_EXCEEDED: a caller handling bad input must not catch it.
     expect(codeOf(overrun)).toBe("not an Lz77Error");
     expect(steps).toBe(0);

@@ -524,7 +524,8 @@ function* checkedLengths(
  * array ignores a write past its end: without them a sizing bug would return
  * wrong bytes in silence. Reaching one is a defect in lz77, not bad input, so
  * both throw a plain `Error` (see `internalError`) and never an
- * {@link Lz77Error}.
+ * {@link Lz77Error}. Their messages differ, so that a test can tell which of
+ * the checks stopped a wrong buffer.
  *
  * A test seam: exported from this module and not from the package index.
  */
@@ -540,7 +541,7 @@ export function fillOutput(
     const offset = Math.floor(packed / 0x10000);
     const length = Math.floor(packed / 0x100) % 0x100;
     // Checked before the copy starts, so a bad length costs no time.
-    if (cursor + length + 1 > output.length) throw internalError();
+    if (cursor + length + 1 > output.length) throw internalError("a token would overrun the output");
     countStep();
     const start = cursor - offset;
     // Copy byte by byte: when offset < length the copy reads bytes that this
@@ -564,12 +565,12 @@ const allocateBytes: Allocator = (size) => new Uint8Array(size);
 // wrong size would give back truncated output that looks fine.  This is a
 // defect in lz77 or its allocator, not bad input, so it is not an Lz77Error:
 // a caller that handles bad input by its code must not swallow it.
-function internalError(): Error {
-  return new Error("lz77 internal error: the output was not filled exactly");
+function internalError(what: string): Error {
+  return new Error(`lz77 internal error: ${what}`);
 }
 
 function requireExactly(actual: number, expected: number): void {
-  if (actual !== expected) throw internalError();
+  if (actual !== expected) throw internalError("the output was not filled exactly");
 }
 
 /**
