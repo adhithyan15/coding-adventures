@@ -65,13 +65,14 @@ the main file is consistent before any caller sees it.
 from __future__ import annotations
 
 import contextlib
+import io
 import os
 import struct
 from collections import OrderedDict
-from pathlib import Path
 from types import TracebackType
 
 from storage_sqlite.errors import CorruptDatabaseError, JournalError
+from storage_sqlite.vfs import FileSystem, OsFileSystem, read_exact, write_all
 
 PAGE_SIZE: int = 4096
 """Default page size.  SQLite supports 512, 1024, 2048, 4096, 8192,
@@ -120,6 +121,7 @@ class Pager:
         "_closed",
         "_dirty",
         "_f",
+        "_fs",
         "_initial_size_pages",
         "_journal_path",
         "_journaled",
@@ -134,7 +136,9 @@ class Pager:
         path: str | os.PathLike[str],
         *,
         cache_pages: int = _DEFAULT_CACHE_PAGES,
+        fs: FileSystem | None = None,
     ) -> None:
+        self._fs: FileSystem = fs if fs is not None else OsFileSystem()
         self._path: str = str(path)
         self._journal_path: str = self._path + "-journal"
         self._cache_pages: int = cache_pages
@@ -176,6 +180,7 @@ class Pager:
         *,
         page_size: int = PAGE_SIZE,
         cache_pages: int = _DEFAULT_CACHE_PAGES,
+        fs: FileSystem | None = None,
     ) -> Pager:
         """Create a fresh zero-page file and return a pager over it.
 
@@ -193,11 +198,12 @@ class Pager:
             raise ValueError(
                 f"page_size must be one of {sorted(_VALID_PAGE_SIZES)}, got {page_size}"
             )
-        p = Path(path)
-        if p.exists():
-            raise FileExistsError(f"refusing to overwrite existing file: {p}")
-        p.touch()
-        pager = cls(p, cache_pages=cache_pages)
+        pager = cls(path, cache_pages=cache_pages, fs=fs)
+        if pager._fs.exists(pager._path):
+            raise FileExistsError(
+                f"refusing to overwrite existing file: {pager._path}"
+            )
+        pager._fs.open(pager._path, create=True).close()
         pager._open_file(page_size=page_size)
         return pager
 
@@ -207,6 +213,7 @@ class Pager:
         path: str | os.PathLike[str],
         *,
         cache_pages: int = _DEFAULT_CACHE_PAGES,
+        fs: FileSystem | None = None,
     ) -> Pager:
         """Open an existing file. Replays a hot journal if present.
 
@@ -216,25 +223,18 @@ class Pager:
         write the header immediately so subsequent opens detect the correct
         size.
         """
-        p = Path(path)
-        if not p.exists():
-            raise FileNotFoundError(str(p))
-        pager = cls(p, cache_pages=cache_pages)
+        pager = cls(path, cache_pages=cache_pages, fs=fs)
+        if not pager._fs.exists(pager._path):
+            raise FileNotFoundError(pager._path)
         pager._open_file()
         return pager
 
     def _open_file(self, page_size: int = PAGE_SIZE) -> None:
-        file_size = os.path.getsize(self._path)
+        self._f = self._fs.open(self._path)
+        file_size = self._f.size()
 
         if file_size >= 18:
-            # Read the magic + page-size field via a short-lived probe handle
-            # that is closed before self._f is opened.  Using self._f for this
-            # read would fill Python's read-ahead buffer with the first page's
-            # data; after an external truncation, seek(0)+read(page_size) on a
-            # buffered handle serves from that buffer instead of going to the
-            # OS, masking short-read detection (observed on macOS).
-            with open(self._path, "rb") as _probe:
-                magic = _probe.read(18)
+            magic = read_exact(self._f, 0, 18)
             _SQLITE_MAGIC = b"SQLite format 3\x00"
             if magic[:16] == _SQLITE_MAGIC:
                 (encoded,) = struct.unpack(">H", magic[16:18])
@@ -252,10 +252,6 @@ class Pager:
             # Fresh / empty file: use the caller-supplied default.
             self._page_size = page_size
 
-        # Open self._f only after the probe so its read-ahead buffer starts
-        # empty — guarantees that _read_from_main always goes to the OS.
-        self._f = open(self._path, "r+b")  # noqa: SIM115 — lifetime is the pager
-
         if file_size % self._page_size != 0:
             self._f.close()
             raise CorruptDatabaseError(
@@ -267,7 +263,7 @@ class Pager:
         # Recover before returning: a hot journal must be resolved before
         # any caller reads a page, or they might see a partially-committed
         # main file.
-        if os.path.exists(self._journal_path):
+        if self._fs.exists(self._journal_path):
             self._recover()
 
     # ------------------------------------------------------------------
@@ -350,7 +346,7 @@ class Pager:
             # The journal becoming unlinked is the "this transaction
             # committed" signal. A crash before this point → recovery
             # replays. A crash after → nothing to replay.
-            os.remove(self._journal_path)
+            self._fs.remove(self._journal_path)
         except Exception:
             # Leave state as-is; the caller must rollback or close. We
             # don't attempt a partial cleanup because the journal /
@@ -446,8 +442,7 @@ class Pager:
         if page_no > self._initial_size_pages:
             return b"\x00" * self._page_size
         assert self._f is not None
-        self._f.seek((page_no - 1) * self._page_size)
-        data = self._f.read(self._page_size)
+        data = read_exact(self._f, (page_no - 1) * self._page_size, self._page_size)
         if len(data) != self._page_size:
             raise CorruptDatabaseError(
                 f"short read: page {page_no} returned {len(data)} bytes"
@@ -478,34 +473,41 @@ class Pager:
         # finalised header — recovery for such a journal is a no-op but
         # the presence of *any* journal file on disk during the apply
         # phase is what makes the commit atomic.
-        with open(self._journal_path, "wb") as j:
-            j.write(
+        j = self._fs.open(self._journal_path, create=True)
+        try:
+            j.truncate(0)
+            write_all(
+                j,
+                0,
                 struct.pack(
                     _JOURNAL_HEADER_FMT,
                     _JOURNAL_MAGIC,
                     self._page_size,
                     _JOURNAL_SENTINEL,
                     self._initial_size_pages,
-                )
+                ),
             )
+            offset = _JOURNAL_HEADER_SIZE
             for page_no in sorted(self._originals):
-                j.write(struct.pack(_RECORD_PREFIX_FMT, page_no))
-                j.write(self._originals[page_no])
-            j.flush()
-            os.fsync(j.fileno())
+                record = struct.pack(_RECORD_PREFIX_FMT, page_no) + self._originals[page_no]
+                write_all(j, offset, record)
+                offset += len(record)
+            j.sync()
             # Finalise: rewrite header with the real record count.
-            j.seek(0)
-            j.write(
+            write_all(
+                j,
+                0,
                 struct.pack(
                     _JOURNAL_HEADER_FMT,
                     _JOURNAL_MAGIC,
                     self._page_size,
                     len(self._originals),
                     self._initial_size_pages,
-                )
+                ),
             )
-            j.flush()
-            os.fsync(j.fileno())
+            j.sync()
+        finally:
+            j.close()
 
     def _apply_dirty_to_main(self) -> None:
         """Write every dirty page to the main file and fsync."""
@@ -513,20 +515,20 @@ class Pager:
         # Sort for deterministic on-disk write order — makes tests and
         # golden-file diffs behave predictably.
         for page_no in sorted(self._dirty):
-            self._f.seek((page_no - 1) * self._page_size)
-            self._f.write(self._dirty[page_no])
+            write_all(self._f, (page_no - 1) * self._page_size, self._dirty[page_no])
         # Shrink if this txn allocated pages that rollback later undid —
         # _size_pages at this point is the *committed* size.
         self._f.truncate(self._size_pages * self._page_size)
-        self._f.flush()
-        os.fsync(self._f.fileno())
+        self._f.sync()
 
     # ---- Crash recovery (open path). ----
 
     def _recover(self) -> None:
         """Replay or discard a hot journal left by a crashed writer."""
         try:
-            with open(self._journal_path, "rb") as j:
+            journal = self._fs.open(self._journal_path)
+            try:
+                j = io.BytesIO(read_exact(journal, 0, journal.size()))
                 header = j.read(_JOURNAL_HEADER_SIZE)
                 if len(header) < _JOURNAL_HEADER_SIZE:
                     # Partial header → commit never began → discard.
@@ -556,21 +558,21 @@ class Pager:
                         payload = j.read(self._page_size)
                         if len(payload) < self._page_size:
                             raise JournalError("journal record payload truncated")
-                        self._f.seek((page_no - 1) * self._page_size)
-                        self._f.write(payload)
+                        write_all(self._f, (page_no - 1) * self._page_size, payload)
                     # Truncate main back to the pre-txn size so any pages
                     # allocated during the failed txn disappear.
                     self._f.truncate(initial_size * self._page_size)
-                    self._f.flush()
-                    os.fsync(self._f.fileno())
+                    self._f.sync()
                     self._size_pages = initial_size
                     self._initial_size_pages = initial_size
+            finally:
+                journal.close()
         except JournalError:
             raise
         except OSError as e:
             raise JournalError(f"journal recovery failed: {e}") from e
 
-        # `j` is closed by now — Windows refuses to remove a file that is
+        # The journal is closed by now — Windows refuses to remove a file that is
         # still open elsewhere, so the drop must happen after the `with`
         # block above, in every case (partial header, aborted commit, and
         # successful replay all converge here).
@@ -578,4 +580,4 @@ class Pager:
 
     def _drop_journal(self) -> None:
         with contextlib.suppress(FileNotFoundError):
-            os.remove(self._journal_path)
+            self._fs.remove(self._journal_path)

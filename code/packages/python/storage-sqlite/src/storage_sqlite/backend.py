@@ -112,6 +112,7 @@ from storage_sqlite.freelist import Freelist
 from storage_sqlite.index_tree import DuplicateIndexKeyError, IndexTree
 from storage_sqlite.pager import Pager
 from storage_sqlite.schema import Schema, SchemaError, initialize_new_database
+from storage_sqlite.vfs import FileSystem, OsFileSystem
 
 # Name of the system table that tracks AUTOINCREMENT high-water marks per
 # table.  Created lazily on first ``CREATE TABLE ... AUTOINCREMENT``.  Schema:
@@ -793,12 +794,15 @@ class SqliteFileBackend(Backend):
             backend.commit(h)  # flush to disk
     """
 
-    def __init__(self, path: str) -> None:
+    def __init__(self, path: str, *, fs: FileSystem | None = None) -> None:
+        # ``fs`` is the file-system port (see :mod:`storage_sqlite.vfs`);
+        # ``None`` means the host disk.
+        fs = fs if fs is not None else OsFileSystem()
         abs_path = os.path.abspath(path)
-        if os.path.exists(abs_path):
-            self._pager = Pager.open(abs_path)
+        if fs.exists(abs_path):
+            self._pager = Pager.open(abs_path, fs=fs)
         else:
-            self._pager = Pager.create(abs_path)
+            self._pager = Pager.create(abs_path, fs=fs)
             # Write the initial page-1 (database header + empty sqlite_schema
             # leaf) and commit immediately so the file is valid on disk before
             # any DML starts.

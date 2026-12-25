@@ -6,7 +6,7 @@ import os
 import struct
 from pathlib import Path
 
-from _harness import MonkeyPatch, parametrize, raises
+from _harness import parametrize, raises
 from storage_sqlite.errors import CorruptDatabaseError, JournalError
 from storage_sqlite.pager import (
     _JOURNAL_HEADER_FMT,
@@ -16,6 +16,7 @@ from storage_sqlite.pager import (
     PAGE_SIZE,
     Pager,
 )
+from storage_sqlite.vfs import OsFileSystem
 
 
 def _page(byte: int) -> bytes:
@@ -398,7 +399,7 @@ def test_recover_finalised_truncates_new_pages(tmp_path: Path) -> None:
 # ------------------------------------------------------------------
 
 
-def test_recover_wraps_os_error(tmp_path: Path, monkeypatch: MonkeyPatch) -> None:
+def test_recover_wraps_os_error(tmp_path: Path) -> None:
     p = tmp_path / "db"
     with Pager.create(p) as pager:
         pager.allocate()
@@ -411,33 +412,17 @@ def test_recover_wraps_os_error(tmp_path: Path, monkeypatch: MonkeyPatch) -> Non
         pager._write_journal()
         pager._apply_dirty_to_main()
 
-    # Force a write failure during replay.
-    real_open = open
-
-    def bad_open(path, *args, **kwargs):  # type: ignore[no-untyped-def]
-        f = real_open(path, *args, **kwargs)
-        if str(path).endswith("-journal"):
-            real_read = f.read
-
-            def boom(*_a, **_k):  # type: ignore[no-untyped-def]
-                raise OSError("simulated")
-
-            # Read header OK; read record-prefix blows up.
-            state = {"call": 0}
-
-            def read(*a, **k):  # type: ignore[no-untyped-def]
-                state["call"] += 1
-                if state["call"] == 1:
-                    return real_read(*a, **k)
-                boom()
-                return b""
-
-            f.read = read  # type: ignore[method-assign]
-        return f
-
-    monkeypatch.setattr("builtins.open", bad_open)
     with raises(JournalError, match="recovery failed"):
-        Pager.open(p)
+        Pager.open(p, fs=_UnreadableJournal())
+
+
+class _UnreadableJournal(OsFileSystem):
+    """A disk whose rollback journal cannot be read."""
+
+    def open(self, path: str, *, create: bool = False):  # type: ignore[no-untyped-def]
+        if path.endswith("-journal"):
+            raise OSError("simulated")
+        return super().open(path, create=create)
 
 
 # ------------------------------------------------------------------
