@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Security (CWE-400, #22700):** the 20,000-node raw HTML limit is now enforced
+  while parse5 builds the tree, not after. Unclosed formatting tags are rebuilt
+  in every later paragraph, so 37 KB could allocate about 4,000,000 elements. A
+  per-parse tree adapter gets what is left of the document's budget and throws
+  `HtmlNodeBudgetExceededError` (exported) with the same message as before. It
+  also counts `<script>`, `<style>` and `<template>` contents, which the walk
+  after the parse skips.
+
 - **Security:** require `parse5` `^8.1.1` (was `^7.3.0`), clearing
   GHSA-wp8c-jm64-5g84 (high: denial of service). parse5 is a runtime
   dependency here; the renderer code is unchanged.

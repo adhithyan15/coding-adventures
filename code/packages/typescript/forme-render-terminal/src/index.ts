@@ -2,6 +2,7 @@
 
 import { types as utilTypes } from "node:util";
 import { parseFragment } from "parse5";
+import { boundedTreeAdapter } from "./bounded-tree-adapter.js";
 import type { Node } from "@coding-adventures/document-ast";
 import {
   createOutputProvenance,
@@ -34,6 +35,8 @@ import {
   type TerminalBuffer,
   type TerminalDegradation,
 } from "@coding-adventures/forme-types";
+
+export { HtmlNodeBudgetExceededError } from "./bounded-tree-adapter.js";
 
 export interface RouteInteractivity {
   readonly route: string;
@@ -378,7 +381,12 @@ function renderRaw(format: string, value: string, path: readonly number[], block
   if (value.length > MAX_RAW_HTML_BYTES) throw new Error("forme-render-terminal: raw HTML exceeds the 1 MiB per-document limit");
   state.rawHtmlBytes += new TextEncoder().encode(value).byteLength;
   if (state.rawHtmlBytes > MAX_RAW_HTML_BYTES) throw new Error("forme-render-terminal: raw HTML exceeds the 1 MiB per-document limit");
-  const fragment = parseFragment(value) as unknown as HtmlNode;
+  // The parse gets only what is left of this document's node budget, and stops
+  // as soon as it is spent: a short input can ask for millions of nodes (see
+  // bounded-tree-adapter.ts). htmlFallback still counts as it walks, as a
+  // second check that also includes each fragment root.
+  const treeAdapter = boundedTreeAdapter(MAX_HTML_NODES - state.htmlNodes);
+  const fragment = parseFragment(value, { treeAdapter }) as unknown as HtmlNode;
   const text = htmlFallback(fragment, state, 0).trim();
   return text.length === 0 ? "" : boundedConcat([text, block ? "\n\n" : ""]);
 }

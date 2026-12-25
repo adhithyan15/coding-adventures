@@ -1,6 +1,7 @@
 import { types as utilTypes } from "node:util";
 import { isLogicalIdShape } from "@coding-adventures/forme-identity";
 import { parseFragment } from "parse5";
+import { boundedTreeAdapter } from "./bounded-tree-adapter.js";
 import {
   canonicalInteractivityDocument,
   validateInteractivityDocument,
@@ -40,6 +41,7 @@ const EXPORT_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 const MAX_ROUTE_DOCUMENT_BYTES = 16 * 1024 * 1024;
 const MAX_INTERACTIVE_BODY_BYTES = 8 * 1024 * 1024;
+const MAX_INTERACTIVE_BODY_NODES = 1_000_000;
 
 export function prepareInteractivity(
   routeEntries: unknown,
@@ -278,14 +280,18 @@ export function collectElementIdCounts(
   const counts = new Map<string, number>();
   // Plain parse5 tree construction. Since 8.1.1 parse5 indexes its stack of
   // open elements, so the per-token "is a <p> open?" search takes constant
-  // time and deeply nested documents parse in linear time.
-  const fragment = parseFragment(html);
+  // time and deeply nested documents parse in linear time. The number of nodes
+  // is another matter: a short input can ask for millions, so the tree adapter
+  // stops the parse at the budget (see bounded-tree-adapter.ts).
+  const fragment = parseFragment(html, { treeAdapter: boundedTreeAdapter(MAX_INTERACTIVE_BODY_NODES) });
   type HtmlNode = { readonly nodeName: string; readonly attrs?: readonly { readonly name: string; readonly value: string }[]; readonly childNodes?: readonly unknown[] };
   const stack: HtmlNode[] = [fragment as typeof fragment & HtmlNode];
   let visited = 0;
   while (stack.length !== 0) {
     const node = stack.pop()!;
-    if (++visited > 1_000_000) {
+    // Defence in depth: the adapter above should have stopped the parse first.
+    // This walk also counts the fragment root, so it is one node stricter.
+    if (++visited > MAX_INTERACTIVE_BODY_NODES) {
       throw new Error("forme-render-static: interactive rendered body exceeds the 1000000-node traversal budget");
     }
     if (node.nodeName === "#template") continue;

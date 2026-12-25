@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Security (CWE-400, #22700):** the HTML5 element-ID check now enforces its
+  1,000,000-node budget while parse5 builds the tree, not after. Unclosed
+  formatting tags are rebuilt in every later paragraph, so 37 KB could allocate
+  about 4,000,000 elements (over 1 GB of heap) before the old check ran. A
+  per-parse tree adapter throws `HtmlNodeBudgetExceededError` (exported) with
+  the same message as before. Comments, text nodes and `<template>` contents now
+  count towards the budget at parse time, including contents the ID walk skips.
+
 - **Security:** require `parse5` `^8.1.1` (was `^7.3.0`), clearing
   GHSA-wp8c-jm64-5g84 (high: denial of service). parse5 is a runtime
   dependency here.

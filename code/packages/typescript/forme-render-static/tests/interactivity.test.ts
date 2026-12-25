@@ -3,6 +3,9 @@ import {
   collectElementIdCounts,
   prepareInteractivity,
 } from "../src/interactivity.js";
+import { parseFragment } from "parse5";
+import { boundedTreeAdapter } from "../src/bounded-tree-adapter.js";
+import { HtmlNodeBudgetExceededError } from "../src/index.js";
 
 const ASSET_ID = "01952c0d-7e63-7000-8000-000000000090";
 const SCRIPT_SHA256 = "a".repeat(64);
@@ -67,6 +70,71 @@ describe("element ID collection", () => {
     ].join("");
     const html = `${decoys}${"<div>".repeat(depth)}<button id=deep></button>${"</div>".repeat(depth)}`;
     expect([...collectElementIdCounts(html)]).toEqual([["deep", 1]]);
+  });
+
+  it("stops a formatting-element reconstruction bomb while parsing", () => {
+    // 37 KB that asks for about 4,000,000 elements (2,000 openers that are
+    // rebuilt in each of 2,000 paragraphs). The error class is thrown only from
+    // inside the parse, so it proves the tree was never completed.
+    const openers = Array.from({ length: 2_000 }, (_, i) => `<b id=${i}>`).join("");
+    const bomb = `<p>${openers}</p>${"<p>x</p>".repeat(2_000)}`;
+    const started = performance.now();
+    let caught: unknown;
+    try {
+      collectElementIdCounts(bomb);
+    } catch (error) {
+      caught = error;
+    }
+    const elapsed = performance.now() - started;
+    expect(caught instanceof HtmlNodeBudgetExceededError).toBe(true);
+    expect((caught as Error).message).toContain("1000000-node traversal budget");
+    // Stopping at 1,000,000 nodes takes well under a second; the bound is loose
+    // for loaded CI workers. Building the whole tree took several seconds.
+    expect(elapsed < 2_500).toBe(true);
+  });
+
+  it("still parses a document just under the node budget", () => {
+    // The walk counts the fragment root too, so 999,999 elements is the most.
+    const atBudget = `${"<br>".repeat(999_998)}<br id=last>`;
+    expect([...collectElementIdCounts(atBudget)]).toEqual([["last", 1]]);
+    let caught: unknown;
+    try {
+      collectElementIdCounts("<br>".repeat(1_000_001));
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught instanceof HtmlNodeBudgetExceededError).toBe(true);
+  });
+
+  it("charges elements, clones, text and comments, but not merged text", () => {
+    // [markup, the exact number of nodes it creates]. A small budget keeps the
+    // boundary cheap; production passes 1,000,000.
+    const cases: ReadonlyArray<readonly [string, number]> = [
+      ["<br><br><br>", 3],
+      ["<br>x<br>y", 4],
+      ["<!--a--><!--b-->", 2],
+      ["<template><br></template>", 2],
+      ["a</x>b</x>c", 1], // ignored end tags: three text tokens, one node
+      ["<table>a<tr></tr></table>", 4], // text moved in front of the table
+      ["<table><br>a</x>b</table>", 3], // ...and merged there
+      ["<p><b>1</p><p>2", 6], // the unclosed <b> is rebuilt in the second <p>
+      ["<b><p>x</b>", 4], // the adoption agency clones <b> into the <p>
+    ];
+    for (const [html, nodes] of cases) {
+      parseFragment(html, { treeAdapter: boundedTreeAdapter(nodes) });
+      let caught: unknown;
+      try {
+        parseFragment(html, { treeAdapter: boundedTreeAdapter(nodes - 1) });
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught instanceof HtmlNodeBudgetExceededError).toBe(true);
+    }
+    // createTextNode is part of the interface but the parser never calls it, so
+    // call it directly: the first three calls use the scaffold allowance.
+    const adapter = boundedTreeAdapter(0);
+    for (let i = 0; i < 3; i++) adapter.createTextNode("allowed");
+    expect(() => adapter.createTextNode("x")).toThrow();
   });
 
   it("keeps tree construction across malformed and foreign-content scope changes", () => {
