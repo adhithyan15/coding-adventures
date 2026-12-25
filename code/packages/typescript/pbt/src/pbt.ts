@@ -559,7 +559,8 @@ export interface PbtOptions {
    * CI (public log) mode, which redacts counterexamples and thrown text
    * (VER05 §5.2).  The library reads no environment variable: the caller
    * injects this at its own boundary, e.g. `Boolean(process.env.CI)`.
-   * Only `false` discloses; absent means redacted (VER05a §6.1).
+   * Only an own property that is `false` discloses; absent means redacted
+   * (VER05a §6.1).
    */
   isCi?: boolean;
 }
@@ -601,7 +602,9 @@ export function checkProperty<T>(
   const requested: unknown = options.numTests;
   const numTests = requested === undefined ? 100 : requested;
   // Fail closed: a forgotten option must not put an input in a public log.
-  const isCi = options.isCi !== false;
+  // An inherited value is not the caller's decision: a polluted
+  // Object.prototype.isCi must not switch disclosure on.
+  const isCi = !(Object.hasOwn(options, "isCi") && options.isCi === false);
 
   // What was thrown may quote the input (a failed assertion does), so in CI its
   // text is redacted along with the counterexample (VER05 §5.2).
@@ -665,19 +668,23 @@ export function checkProperty<T>(
       let minimal = candidate;
       let steps = 0;
       if (shrink) {
+        const maxSteps = options.maxShrinkSteps ?? 1000;
+        // The most that may be reported (VER05a §6.4).
+        const ceiling = Number.isSafeInteger(maxSteps) && maxSteps >= 0 ? maxSteps : 1000;
         try {
           const [shrunk, shrunkSteps] = shrink(
             candidate,
             prop,
-            options.maxShrinkSteps ?? 1000,
+            maxSteps,
           );
           // Never trust a shrinker: its result is the witness only if the
           // property still fails on it (VER05 §7.1).
           if (!prop(shrunk)) {
             minimal = shrunk;
             // The count is the shrinker's word, and it is printed even in
-            // CI mode, so only a number gets through (VER05a §6.3).
-            steps = Number.isSafeInteger(shrunkSteps) ? shrunkSteps : 0;
+            // CI mode, so only a whole number gets through, and only one the
+            // shrinker could honestly have counted (VER05a §6.4).
+            steps = Number.isSafeInteger(shrunkSteps) ? Math.min(Math.max(shrunkSteps, 0), ceiling) : 0;
           }
         } catch {
           // The shrinker (or the property on its result) threw: keep the

@@ -201,6 +201,20 @@ describe("CI mode is injected and fails closed (VER05a §6.1)", () => {
     });
   }
 
+  it("ignores an inherited isCi", () => {
+    Object.defineProperty(Object.prototype, "isCi", { value: false, configurable: true });
+    try {
+      for (const options of [{}, Object.create({ isCi: false }) as PbtOptions]) {
+        const text = message(options);
+        assert.match(text, /repro-fnv/);
+        assert.doesNotMatch(text, /100/);
+      }
+    } finally {
+      delete (Object.prototype as { isCi?: boolean }).isCi;
+    }
+    assert.equal("isCi" in {}, false);
+  });
+
   it("never reads the host environment", () => {
     let text = "";
     const reads = countingProcessReads(() => {
@@ -274,6 +288,37 @@ describe("the shrink step count is checked before it is printed", () => {
         const text = failure(verdict, FID_COUNTEREXAMPLE);
         assert.match(text, isCi ? /shrunk in 0 steps/ : /after 0 shrink steps/);
         assert.ok(!text.includes(secret));
+      });
+    }
+  }
+});
+
+describe("the shrink step count is clamped to the limit (VER05a §6.4)", () => {
+  const cases: [number | undefined, number, number][] = [
+    // maxShrinkSteps, reported by the shrinker, printed
+    [undefined, 4242, 1000],
+    [undefined, -7, 0],
+    [undefined, 1000, 1000],
+    [5, 4242, 5],
+    [5, 3, 3],
+    [0, 3, 0],
+    [2000, 1500, 1500],
+    [Number.NaN, 4242, 1000],
+    [-1, 4242, 1000],
+    [Number.POSITIVE_INFINITY, 4242, 1000],
+  ];
+  for (const [maxShrinkSteps, reported, printed] of cases) {
+    for (const isCi of [true, false]) {
+      it(`limit ${maxShrinkSteps}, reported ${reported}, isCi=${isCi}`, () => {
+        const verdict = checkProperty(
+          1n,
+          { numTests: 1, isCi, maxShrinkSteps },
+          () => 100,
+          () => false,
+          () => [10, reported],
+        );
+        const words = isCi ? `shrunk in ${printed} steps` : `after ${printed} shrink steps`;
+        assert.ok(failure(verdict, FID_COUNTEREXAMPLE).includes(words));
       });
     }
   }

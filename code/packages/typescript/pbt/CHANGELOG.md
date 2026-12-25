@@ -21,6 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `numTests` that is not a safe integer of at least 1 (for example `1.5`,
   `"5"`, `true`, `null` or `Infinity`, which did not terminate) now fails with
   `property-exhausted`.
+- An inherited `isCi` (a polluted `Object.prototype`) could switch disclosure
+  on; only an own property counts.
+- The shrink step count is clamped to `[0, maxShrinkSteps]`.
 - A missing or unreadable conformance fixture now fails the test run. It was
   read inside a `describe` body, whose throw `node --test` does not count.
 
