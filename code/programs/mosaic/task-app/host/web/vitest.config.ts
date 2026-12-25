@@ -6,6 +6,11 @@ export default defineConfig({
     // jsdom has no IndexedDB, so openWorkspaceStorage() takes its in-memory
     // fallback — precisely the path we want these tests to cover.
     environment: "jsdom",
+    // Vitest's jsdom default is runScripts: "dangerously", which runs markup
+    // scripts and on* handlers inside the test page. jsdom is no sandbox.
+    // "outside-only" keeps the DOM and leaves markup inert. Passing
+    // undefined would fall back to vitest's default.
+    environmentOptions: { jsdom: { runScripts: "outside-only" } },
     // Node 25 turned its own Web Storage on by default. Without a
     // --localstorage-file, Node's global `localStorage` is a stub with no
     // setItem, and it shadows jsdom's working one, so every theme-persistence

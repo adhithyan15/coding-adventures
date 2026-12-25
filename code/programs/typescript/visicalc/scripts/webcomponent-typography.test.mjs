@@ -4,6 +4,12 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { JSDOM } from 'jsdom';
 
+// These two tests are the exception to "jsdom must not run markup scripts":
+// the Mosaic web-component emitter wires buttons with inline `onclick`
+// attributes, which only run under 'dangerously'. The only input is the module
+// the Rust test just generated. Switch to 'outside-only' when the emitter uses
+// addEventListener.
+
 test('generated custom element hydrates numeric font sizes and restores static fallback', async () => {
   const path = process.env.MOSAIC_WC_TYPOGRAPHY_OUTPUT;
   assert.ok(path, 'generate the Rust typography fixture first');

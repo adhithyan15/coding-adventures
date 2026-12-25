@@ -12,7 +12,13 @@ test(`${backend} controls cross the Mosaic host seam`, async () => {
   const source = stripScriptTags(readFileSync(resolve("index.html"), "utf8"));
   const dom = new JSDOM(source, {
     url: "https://venture.test/",
-    runScripts: "dangerously",
+    // jsdom is no sandbox, so markup scripts stay off where they can. The
+    // generated modules are loaded with Node's import() below, and the HTML
+    // shell needs nothing more. The custom element is the one exception: the
+    // Mosaic web-component emitter wires its controls with inline `on*`
+    // attributes, which only run under "dangerously". Remove this branch when
+    // the emitter uses addEventListener.
+    ...(backend === "webcomponent" ? { runScripts: "dangerously" } : {}),
   });
   const installedGlobals = installDomGlobals(dom.window);
 

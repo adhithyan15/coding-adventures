@@ -31,6 +31,11 @@ export default defineConfig({
   },
   test: {
     environment: "jsdom",
+    // Vitest's jsdom default is runScripts: "dangerously", which runs markup
+    // scripts and on* handlers inside the test page. jsdom is no sandbox.
+    // "outside-only" keeps the DOM and leaves markup inert. Passing
+    // undefined would fall back to vitest's default.
+    environmentOptions: { jsdom: { runScripts: "outside-only" } },
     globals: true,
     // Vitest's defaults -- 5 s per test, 10 s per hook -- are sized for a suite
     // that has a machine to itself. This one does not, and it is unusually
