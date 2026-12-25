@@ -1,0 +1,32 @@
+### A prefilter and a dense miss text for the H1 comparison
+
+- H1's PikeVM baseline now has a prefilter wherever the pattern has usable
+  literal prefixes, built as `regex`'s meta engine builds its own (the
+  pattern's prefixes under leftmost-first). SafeX is to skip to possible start
+  characters, so the comparison should be like for like.
+- The results say which baseline was used: `h1.baseline` is
+  `regex-pikevm+prefilter`, each workload has `pikevm_prefilter`, and
+  `corpus.measured_with_prefilter` counts corpus patterns that had one.
+  A report rendered from a result without `baseline` says that it had no
+  prefilter. Earlier H1 ratios are not comparable with new ones; the committed
+  result files are unchanged.
+- The `regex_pikevm` compile time now includes building the prefilter.
+- Tests (`smoke.rs`): literal-prefixed workloads get a prefilter and `suffix`
+  does not; the report names the baseline.
+
+#### A dense miss text
+
+- `is_match` and `find` are now timed on two texts with no match: the sparse
+  one as before, and a dense one of near misses (`dense_miss_text`), built per
+  workload. On the sparse text a prefiltered PikeVM only scans, so a ratio
+  there compares scanners.
+- The judged ratio (`all_searches`, `within_bar`) is now taken over
+  `is_match_dense`, `find_dense` and `find_all`. The sparse rows are reported
+  as the `scan` stratum. `h1.headline_texts` records this; earlier headline
+  ratios are not comparable.
+- Corpus patterns have no dense text and add only `find_all` to the judged
+  ratio.
+- For `literal`, `keywords` and `digits` the prefilter reports only real
+  matches, so the PikeVM only scans on their dense text too.
+- Tests: every workload's dense text has no match in any engine and is as
+  dense in possible starts as the pattern allows, with a sparse control.

@@ -1,6 +1,9 @@
 //! A fast check that the harness measures what it says. Nothing here reads a
 //! corpus or a clock: the patterns are written here and time is a counter.
 
+use regex_automata::util::prefilter::Prefilter;
+use regex_automata::util::syntax;
+use regex_automata::MatchKind;
 use safex_bench::chunks::{names_g_or_verb, Cuts, CHUNK_BYTES};
 use safex_bench::clock::{measure, Clock, Sampling};
 use safex_bench::engines::{
@@ -9,7 +12,7 @@ use safex_bench::engines::{
 use safex_bench::h1::{BASELINE, WORKLOADS};
 use safex_bench::h2::{self, Backtracker, Bounds, Ecosystem, Outcome};
 use safex_bench::h4;
-use safex_bench::inputs::{hit_text, miss_text};
+use safex_bench::inputs::{dense_miss_text, hit_text, miss_text};
 use safex_bench::report;
 use safex_bench::stats::{growth_exponent, interval_rank, summarise, wilson};
 use serde_json::json;
@@ -80,6 +83,99 @@ fn every_workload_agrees_and_is_what_it_claims() {
             "{name} on the miss text"
         );
         assert!(agree(&mut all, &hit).unwrap() > 0, "{name} on the hit text");
+    }
+}
+
+/// How many places the PikeVM's prefilter reports in `text`.
+fn candidates(pattern: &str, text: &str) -> usize {
+    let hir = syntax::parse(pattern).unwrap();
+    let prefilter = Prefilter::from_hir_prefix(MatchKind::LeftmostFirst, &hir)
+        .unwrap_or_else(|| panic!("{pattern}: no prefilter"));
+    let (mut from, mut found) = (0, 0);
+    while let Some(span) = prefilter.find(
+        text.as_bytes(),
+        regex_automata::Span::from(from..text.len()),
+    ) {
+        found += 1;
+        from = span.start + 1;
+    }
+    found
+}
+
+/// How many bytes of `text` a match of the workload could begin with.
+fn first_characters(name: &str, text: &str) -> usize {
+    let first: fn(u8) -> bool = match name {
+        "literal" => |b| b == b'n',
+        "keywords" => |b| b"SHWIA".contains(&b),
+        "date" | "ipv4" | "digits" => |b| b.is_ascii_digit(),
+        "email-like" => |b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._+-".contains(&b),
+        "hex-colour" => |b| b == b'#',
+        "log-captures" => |b| b == b'E' || b == b'W',
+        "suffix" => |b| b.is_ascii_lowercase(),
+        "quoted" => |b| b == b'"',
+        other => panic!("no first characters for {other}"),
+    };
+    text.bytes().filter(|&b| first(b)).count()
+}
+
+/// At least one in every 32 bytes.
+fn dense_enough(count: usize, text: &str) -> bool {
+    count >= text.len() / 32
+}
+
+#[test]
+fn the_dense_miss_text_misses_and_keeps_both_engines_starting() {
+    let sparse = miss_text(WORKLOAD_CHECK_BYTES);
+    for &(name, pattern) in WORKLOADS {
+        let text = dense_miss_text(name, WORKLOAD_CHECK_BYTES).unwrap();
+        assert_eq!(text.len(), sparse.len(), "{name}");
+        assert_eq!(dense_miss_text(name, text.len()).unwrap(), text, "{name}");
+        // `agree` runs every engine, SafeX and the PikeVM among them.
+        let mut all = engines(pattern).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(agree(&mut all, &text).unwrap(), 0, "{name}");
+
+        // A digit is a match and so is a second quote, so these two cannot
+        // be full of the characters a match begins with.
+        match name {
+            "digits" => assert_eq!(first_characters(name, &text), 0),
+            "quoted" => {
+                assert!(text.starts_with('"'));
+                assert_eq!(first_characters(name, &text), 1);
+            }
+            _ => assert!(dense_enough(first_characters(name, &text), &text), "{name}"),
+        }
+
+        if !Pike::new(pattern).unwrap().has_prefilter() {
+            continue;
+        }
+        let found = candidates(pattern, &text);
+        match name {
+            // The prefilter finds only whole matches here, so a text with
+            // no match gives it nothing to report.
+            "literal" | "keywords" | "digits" => assert_eq!(found, 0, "{name}"),
+            "quoted" => assert_eq!(found, 1, "{name}"),
+            _ => assert!(dense_enough(found, &text), "{name}: {found} candidates"),
+        }
+    }
+    assert!(dense_miss_text("no such workload", 64).is_none());
+}
+
+/// The control: the density checks do fail on a sparse text.
+#[test]
+fn a_sparse_text_is_not_dense() {
+    let sparse = miss_text(WORKLOAD_CHECK_BYTES);
+    for name in ["literal", "keywords", "hex-colour", "log-captures"] {
+        assert!(
+            !dense_enough(first_characters(name, &sparse), &sparse),
+            "{name}"
+        );
+    }
+    for name in ["hex-colour", "log-captures"] {
+        let (_, pattern) = WORKLOADS.iter().find(|w| w.0 == name).unwrap();
+        assert!(
+            !dense_enough(candidates(pattern, &sparse), &sparse),
+            "{name}"
+        );
     }
 }
 

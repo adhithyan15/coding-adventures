@@ -64,7 +64,35 @@ fn h1(out: &mut String, h: &Value) {
             .as_str()
             .unwrap_or("regex-pikevm without a prefilter (an earlier run)")
     );
-    for operation in ["is_match", "find", "find_all"] {
+    // Old result files have no `headline_texts`: their judged ratio was taken
+    // over the sparse miss text.
+    let dense = !h["headline_texts"].is_null();
+    if dense {
+        let _ = writeln!(
+            out,
+            "`is_match` and `find` are timed on a sparse miss text, which holds \
+             nothing a match could begin with, and `is_match_dense` and \
+             `find_dense` on a dense one of near misses. On the sparse text a \
+             PikeVM with a prefilter runs only a literal scan, and SafeX's \
+             start-character skip, where it has one, is a scan too, so those \
+             rows compare scanners. The bar is judged on the dense rows and \
+             `find_all`. For patterns whose prefilter finds only real matches \
+             (`literal`, `keywords`, `digits`) the PikeVM only scans on the \
+             dense text as well.\n"
+        );
+    }
+    let operations: &[&str] = if dense {
+        &[
+            "is_match",
+            "find",
+            "find_all",
+            "is_match_dense",
+            "find_dense",
+        ]
+    } else {
+        &["is_match", "find", "find_all"]
+    };
+    for operation in operations {
         let _ = writeln!(out, "### {operation}, MB/s\n");
         let _ = writeln!(out, "| pattern | engine | MB/s |\n|---|---|---|");
         for p in list(&h["patterns"]) {
@@ -76,7 +104,7 @@ fn h1(out: &mut String, h: &Value) {
                     out,
                     "| {} | {engine} | {} |",
                     text(&p["name"]),
-                    with_ci(&m[operation], "median_mb_s")
+                    with_ci(&m[*operation], "median_mb_s")
                 );
             }
         }
@@ -110,8 +138,20 @@ fn h1(out: &mut String, h: &Value) {
     }
     let ratios = &h["safex_time_over_pikevm"];
     let _ = writeln!(out, "\n### SafeX time over PikeVM time, median of ratios\n");
-    for key in ["is_match", "find", "find_all", "all_searches"] {
-        let _ = writeln!(out, "- {key}: {}", with_ci(&ratios[key], "median"));
+    let judged: &[&str] = if dense {
+        &["is_match_dense", "find_dense", "find_all", "all_searches"]
+    } else {
+        &["is_match", "find", "find_all", "all_searches"]
+    };
+    for key in judged {
+        let _ = writeln!(out, "- {key}: {}", with_ci(&ratios[*key], "median"));
+    }
+    if dense {
+        let _ = writeln!(out, "\nScan stratum (sparse miss text, not judged):\n");
+        for key in ["is_match", "find", "scan"] {
+            let _ = writeln!(out, "- {key}: {}", with_ci(&ratios[key], "median"));
+        }
+        let _ = writeln!(out);
     }
     let _ = writeln!(
         out,

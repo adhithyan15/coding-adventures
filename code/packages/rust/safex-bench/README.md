@@ -26,7 +26,7 @@ A full run screens every FSE'18 pattern under PCRE2 and can take hours.
 
 | | Question | Method |
 |---|---|---|
-| H1 | Is SafeX fast enough? | Compile time (with and without the ambiguity check), `is_match`, `find`, `find_all` against `regex` (meta, PikeVM), `regex-automata` (lazy DFA) and RE2; `.*[^A-Z]\|[A-Z]` on `AAAA…` for iteration. Bar: median of SafeX time over the time of the PikeVM **with a prefilter** at most 1.5 (see below) |
+| H1 | Is SafeX fast enough? | Compile time (with and without the ambiguity check), `is_match`, `find`, `find_all` against `regex` (meta, PikeVM), `regex-automata` (lazy DFA) and RE2; `.*[^A-Z]\|[A-Z]` on `AAAA…` for iteration. Bar: median of SafeX time over the time of the PikeVM **with a prefilter**, on the dense miss text and `find_all`, at most 1.5 (see below) |
 | H2 | Is it safer? | Corpus patterns on which PCRE2 grows faster than linear or reaches a limit: does SafeX reject them, or run them linearly? Every SafeX run is checked against `P x (N + 1)` steps |
 | H4 | Fewer bugs? | Standard vectors against SafeX's built-ins and against hand-written corpus validators, with Wilson intervals |
 
@@ -47,13 +47,39 @@ patterns that had one (`corpus.measured_with_prefilter`). Result files without
 with **no** prefilter. Their ratios are not comparable with new ones.
 The `regex_pikevm` compile time now includes building the prefilter.
 
+### The two miss texts
+
+`is_match` and `find` need a text with no match, and H1 times them on two.
+
+- **Sparse** (`is_match`, `find`): nothing a match could begin with. The
+  PikeVM's prefilter runs one SIMD literal scan, finds no candidate and stops,
+  so its VM never runs. SafeX's start-character skip, where it applies, is a
+  scan too. A ratio here compares scanners, not regex engines. It is reported
+  as the `scan` stratum and not judged.
+- **Dense** (`is_match_dense`, `find_dense`): near misses throughout, such as a
+  colour one hex digit short or a log line with no number, so that an engine
+  has to start matching again and again. These rows and `find_all` make the
+  judged ratio (`all_searches`).
+
+`results.json` names the judged texts in `h1.headline_texts`. Results without
+it judged the sparse text. Corpus patterns have no dense text (none can be
+built for an arbitrary pattern), so they add only `find_all` to the judged
+ratio.
+
+What the dense text cannot do: for `literal`, `keywords` and `digits` the
+prefilter reports only real matches, so on **any** text with no match the
+PikeVM only scans; their dense rows still set SafeX's machine against that
+scan. `quoted` matches any two quotes, so its text has one, at the start, and
+both engines stay inside the unclosed string to the end. `digits` has no near
+miss at all.
+
 ## Controls
 
 A number counts only if its control passed; the program exits with status 1
 otherwise.
 
 - H1: every engine gives the same matches on the exact text before it is
-  timed; the miss text has no match and the hit text has some; the build
+  timed; both miss texts have no match and the hit text has some; the build
   "without the ambiguity check" reports that it was not analysed.
 - H2: the screen finds `^(a+)+$` and not `^a+$`; no step count exceeds its
   bound.

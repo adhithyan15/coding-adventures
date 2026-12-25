@@ -1,12 +1,18 @@
 //! H1, speed. Compile time, then search throughput, then iteration.
 //!
+//! `is_match` and `find` are timed on two texts with no match: a **sparse**
+//! one, which an engine can scan past without ever starting its machine, and a
+//! **dense** one of near misses, which makes it start again and again. The
+//! judged ratio uses the dense rows and `find_all`; the sparse rows are
+//! reported apart, as a comparison of scanners.
+//!
 //! **Nothing is timed until every engine has given the same matches** on the
 //! very text it will be timed on. A pattern that fails that check is listed
 //! and left out.
 
 use crate::clock::{measure, Clock, Sampling};
 use crate::engines::{agree, bench_options, engines, Engine};
-use crate::inputs::{hit_text, miss_text, Rng};
+use crate::inputs::{dense_miss_text, hit_text, miss_text, Rng};
 use crate::stats::{bootstrap_median, growth_exponent, Summary};
 use safex_regex::CaptureMode;
 use safex_vm::ir::{AmbiguityPolicy, MatchPolicy};
@@ -18,6 +24,35 @@ use std::hint::black_box;
 /// field were measured against a PikeVM with **no** prefilter; their ratios
 /// must not be compared or pooled with these.
 pub const BASELINE: &str = "regex-pikevm+prefilter";
+
+/// The texts the judged ratio is taken over, written into the results:
+/// `is_match` and `find` on the dense miss text, `find_all` on the hit text.
+/// Results without this field judged the sparse miss text instead.
+pub const HEADLINE_TEXTS: [&str; 2] = ["dense_miss", "hit"];
+
+/// The timed operations. A workload has all five; a corpus pattern, for which
+/// there is no dense miss text, has the first three.
+const OPERATIONS: [&str; 5] = [
+    "is_match",
+    "find",
+    "find_all",
+    "is_match_dense",
+    "find_dense",
+];
+
+/// Which of [`OPERATIONS`] are judged against the bar, and which only scan.
+const HEADLINE: [usize; 3] = [2, 3, 4];
+const SCAN: [usize; 2] = [0, 1];
+
+/// The texts one pattern is timed on.
+struct Texts<'a> {
+    /// No match, and nothing a match could begin with.
+    miss: &'a str,
+    /// No match, but near misses throughout. Only the workloads have one.
+    dense: Option<&'a str>,
+    /// With matches, for `find_all`.
+    hit: &'a str,
+}
 
 /// Patterns both SafeX and `regex` express with the same meaning.
 pub const WORKLOADS: &[(&str, &str)] = &[
@@ -72,31 +107,49 @@ fn throughput(bytes: usize, ns: Summary) -> Value {
     })
 }
 
+/// Times one engine. Returns the report and the median times in the order of
+/// [`OPERATIONS`].
 fn time_engine(
     clock: &mut dyn Clock,
     sampling: Sampling,
     engine: &mut dyn Engine,
-    miss: &str,
-    hit: &str,
-) -> Result<(Value, f64, f64, f64), String> {
+    texts: &Texts<'_>,
+) -> Result<(Value, Vec<f64>), String> {
+    let mut value = serde_json::Map::new();
+    let mut medians = Vec::new();
+    let mut record = |operation: &str, bytes: usize, ns: Summary| {
+        value.insert(operation.to_owned(), throughput(bytes, ns));
+        medians.push(ns.median);
+    };
+    let Texts { miss, dense, hit } = *texts;
     let is_match = measure(clock, sampling, &mut || {
         black_box(engine.is_match(black_box(miss))?);
         Ok(())
     })?;
+    record(OPERATIONS[0], miss.len(), is_match);
     let find = measure(clock, sampling, &mut || {
         black_box(engine.find(black_box(miss))?);
         Ok(())
     })?;
+    record(OPERATIONS[1], miss.len(), find);
     let find_all = measure(clock, sampling, &mut || {
         black_box(engine.find_all(black_box(hit))?);
         Ok(())
     })?;
-    let value = json!({
-        "is_match": throughput(miss.len(), is_match),
-        "find": throughput(miss.len(), find),
-        "find_all": throughput(hit.len(), find_all),
-    });
-    Ok((value, is_match.median, find.median, find_all.median))
+    record(OPERATIONS[2], hit.len(), find_all);
+    if let Some(dense) = dense {
+        let is_match = measure(clock, sampling, &mut || {
+            black_box(engine.is_match(black_box(dense))?);
+            Ok(())
+        })?;
+        record(OPERATIONS[3], dense.len(), is_match);
+        let find = measure(clock, sampling, &mut || {
+            black_box(engine.find(black_box(dense))?);
+            Ok(())
+        })?;
+        record(OPERATIONS[4], dense.len(), find);
+    }
+    Ok((Value::Object(value), medians))
 }
 
 /// Compile time: SafeX under its two policies and with its ambiguity check on
@@ -174,19 +227,28 @@ fn compile_times(
 }
 
 /// One pattern: agreement first, then every measurement. Returns the report
-/// and, per operation, SafeX's time over the PikeVM's.
+/// and, per operation in the order of [`OPERATIONS`], SafeX's time over the
+/// PikeVM's. A pattern with a dense miss text is a workload, whose texts must
+/// be what they claim.
 fn one(
     clock: &mut dyn Clock,
     config: &Config,
     name: &str,
     pattern: &str,
-    miss: &str,
-    hit: &str,
-    expect_hits: bool,
-) -> Result<(Value, [f64; 3]), String> {
+    texts: &Texts<'_>,
+) -> Result<(Value, Vec<f64>), String> {
     let mut all = engines(pattern)?;
-    let missed = agree(&mut all, miss)?;
-    let found = agree(&mut all, hit)?;
+    let missed = agree(&mut all, texts.miss)?;
+    let found = agree(&mut all, texts.hit)?;
+    let expect_hits = texts.dense.is_some();
+    if let Some(dense) = texts.dense {
+        let matched = agree(&mut all, dense)?;
+        if matched != 0 {
+            return Err(format!(
+                "workload is not what it claims: {matched} matches on the dense miss text"
+            ));
+        }
+    }
     // The workloads are built so that a miss scans everything and a hit
     // finds something; otherwise the throughput is of something else.
     if expect_hits && (missed != 0 || found == 0) {
@@ -197,16 +259,16 @@ fn one(
     let mut measured = serde_json::Map::new();
     let mut medians = Vec::new();
     for engine in &mut all {
-        let (value, a, b, c) = time_engine(clock, config.sampling, engine.as_mut(), miss, hit)?;
-        medians.push((engine.name(), [a, b, c]));
+        let (value, times) = time_engine(clock, config.sampling, engine.as_mut(), texts)?;
+        medians.push((engine.name(), times));
         measured.insert(engine.name().to_owned(), value);
     }
-    let of = |wanted: &str| medians.iter().find(|m| m.0 == wanted).map(|m| m.1);
+    let of = |wanted: &str| medians.iter().find(|m| m.0 == wanted).map(|m| &m.1);
     let (safex, pike) = (of("safex"), of("regex-pikevm"));
     let (Some(safex), Some(pike)) = (safex, pike) else {
         return Err("SafeX and the PikeVM are both needed".to_owned());
     };
-    let ratio = [0, 1, 2].map(|i| safex[i] / pike[i]);
+    let ratio = safex.iter().zip(pike).map(|(s, p)| s / p).collect();
     // A prefilter is not to be had for every pattern, so the report says
     // which patterns' baseline had one.
     let prefiltered = crate::engines::Pike::new(pattern)?.has_prefilter();
@@ -214,8 +276,9 @@ fn one(
         "name": name,
         "pikevm_prefilter": prefiltered,
         "matches_in_hit_text": found,
-        "miss_bytes": miss.len(),
-        "hit_bytes": hit.len(),
+        "miss_bytes": texts.miss.len(),
+        "dense_miss_bytes": texts.dense.map(str::len),
+        "hit_bytes": texts.hit.len(),
         "engines": measured,
         "compile": compile_times(clock, config.sampling, pattern)?,
     });
@@ -285,9 +348,18 @@ pub fn run(clock: &mut dyn Clock, config: &Config, corpus: &[String]) -> Value {
     let hit = hit_text(config.haystack_bytes);
     let mut patterns = Vec::new();
     let mut failures = Vec::new();
-    let mut ratios: [Vec<f64>; 3] = Default::default();
+    let mut ratios: [Vec<f64>; 5] = Default::default();
     for &(name, pattern) in WORKLOADS {
-        match one(clock, config, name, pattern, &miss, &hit, true) {
+        let Some(dense) = dense_miss_text(name, config.haystack_bytes) else {
+            failures.push(json!({ "name": name, "why": "no dense miss text" }));
+            continue;
+        };
+        let texts = Texts {
+            miss: &miss,
+            dense: Some(&dense),
+            hit: &hit,
+        };
+        match one(clock, config, name, pattern, &texts) {
             Ok((value, ratio)) => {
                 for (all, r) in ratios.iter_mut().zip(ratio) {
                     all.push(r);
@@ -319,7 +391,14 @@ pub fn run(clock: &mut dyn Clock, config: &Config, corpus: &[String]) -> Value {
             not_expressible += 1;
             continue;
         }
-        match one(clock, config, "corpus", pattern, &miss, &hit, false) {
+        // No dense miss text can be built for an arbitrary pattern, so a
+        // corpus pattern adds only `find_all` to the judged ratio.
+        let texts = Texts {
+            miss: &miss,
+            dense: None,
+            hit: &hit,
+        };
+        match one(clock, config, "corpus", pattern, &texts) {
             Ok((value, ratio)) => {
                 taken += 1;
                 if value["pikevm_prefilter"] == true {
@@ -335,8 +414,24 @@ pub fn run(clock: &mut dyn Clock, config: &Config, corpus: &[String]) -> Value {
     }
 
     let median = |values: &[f64]| bootstrap_median(values, 2_000).map(summary_json);
-    let pooled: Vec<f64> = ratios.iter().flatten().copied().collect();
-    let verdict = bootstrap_median(&pooled, 2_000).map(|s| s.median <= 1.5);
+    let pool = |chosen: &[usize]| -> Vec<f64> {
+        chosen
+            .iter()
+            .flat_map(|&i| ratios[i].iter().copied())
+            .collect()
+    };
+    let headline = pool(&HEADLINE);
+    let verdict = bootstrap_median(&headline, 2_000).map(|s| s.median <= 1.5);
+    let mut over_pikevm: serde_json::Map<String, Value> = OPERATIONS
+        .iter()
+        .zip(&ratios)
+        .map(|(operation, r)| ((*operation).to_owned(), json!(median(r))))
+        .collect();
+    // `all_searches` is the judged median; `scan` is the sparse stratum.
+    over_pikevm.insert("all_searches".to_owned(), json!(median(&headline)));
+    over_pikevm.insert("scan".to_owned(), json!(median(&pool(&SCAN))));
+    over_pikevm.insert("bar".to_owned(), json!(1.5));
+    over_pikevm.insert("within_bar".to_owned(), json!(verdict));
     json!({
         "baseline": BASELINE,
         "haystack_bytes": config.haystack_bytes,
@@ -351,14 +446,8 @@ pub fn run(clock: &mut dyn Clock, config: &Config, corpus: &[String]) -> Value {
             "measured_with_prefilter": taken_with_prefilter,
             "failures": corpus_failures,
         },
-        "safex_time_over_pikevm": {
-            "is_match": median(&ratios[0]),
-            "find": median(&ratios[1]),
-            "find_all": median(&ratios[2]),
-            "all_searches": median(&pooled),
-            "bar": 1.5,
-            "within_bar": verdict,
-        },
+        "headline_texts": HEADLINE_TEXTS,
+        "safex_time_over_pikevm": over_pikevm,
         "iteration": iteration(clock, config).unwrap_or_else(|why| json!({ "failed": why })),
     })
 }
