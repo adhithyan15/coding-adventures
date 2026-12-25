@@ -1087,7 +1087,8 @@ swappability and optimizer rules; their order follows their blockers, not their 
 | 1 | LANG108 spec | this document | unblocked |
 | 2 | LANG107 amendments | the items listed in §13.4; typestate `VerifiedModule<S>`, pass signature, `Host::write_stderr`, `IirEngine::run(&VerifiedModule<Portable>)`, engine-neutral codes (HL05a) | unblocked (in the LANG107 draft) |
 | 3 | Registry absorbs the allow-list ops; adds `feature`, `since`, `lifecycle`, version | data only; lands with #22812 | unblocked |
-| 4 | Wrap and promote ops | registry, all columns, oracle; the fold and dead-code fix #22868 lands with it (#22826) | blocked: #22814 |
+| 4 | Wrap and promote ops | registry, all columns, oracle | blocked: #22814 |
+| 4a | P0 overflow trap #22826, with the fold and dead-code fix #22868 in the same PR | `vm-core` checked `add`/`sub`/`mul`/`neg`, `jit-core` fold and DCE; regression tests against `op_conformance` expectations; does not wait for the oracle | blocked: #22867 (LANG107 merge) |
 | 5 | `iir-builder` crate | generated methods, opaque registers, `Type` enum | blocked: #22812 |
 | 6 | Front-end construction ratchet | `IIRInstr::new` and register-name counts | blocked: slice 5 |
 | 7 | Port Brainfuck and McCarthy Lisp | canonical form unchanged (§5.4) | blocked: slice 5; `interpreter-ir::canon`; #22815 |
@@ -1115,7 +1116,7 @@ swappability and optimizer rules; their order follows their blockers, not their 
 | 27 | Swap drill in CI (#22859 HL-4) | HL10, HL11, HL16 | blocked: slice 25b; #22814; #22815 |
 | 28 | Public-API ratchet (#22859 HL-5) | HL12 to HL14 with today's baseline | unblocked |
 | 29 | `IirPass` interface and pass manager (#22866 OP-1) | OP01 to OP06, OP14 to OP17; lands with #22815 (LANG107 §11) | blocked: #22812, #22813 |
-| 30 | `jit-core` optimizer under the interface (#22866 OP-2) | §7.5; the fold and dead-code fix (OP12, OP13) is bug #22868 and lands earlier, with slice 4 (#22826) | blocked: slice 29 |
+| 30 | `jit-core` optimizer under the interface (#22866 OP-2) | §7.5; the fold and dead-code fix (OP12, OP13) is bug #22868 and lands earlier, in slice 4a with #22826 | blocked: slice 29 |
 | 31 | Translation-validation tests (#22866 OP-3) | OP09, OP10 | blocked: slice 29; #22814; #22815 |
 | 32 | Miscompiling-pass negative control (#22866 OP-4) | OP11 | blocked: slice 31 |
 
