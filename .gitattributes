@@ -148,6 +148,9 @@ code/specs/data/medical-shorthand/evidence/showcase-v2/** -text
 code/specs/data/medical-shorthand/evidence/showcase-v2/runtime/source_synth/basis/PMC10289492.txt whitespace=-blank-at-eol
 code/specs/data/medical-shorthand/evidence/showcase-v2/runtime/source_synth/basis/PMC11975561.txt whitespace=-blank-at-eol
 code/specs/data/medical-shorthand/evidence/showcase-v2/runtime/source_synth/basis/PMC9218361.txt whitespace=-blank-at-eol
+# Preserve the validated report PDF and its exact rendered-source bytes.
+code/specs/data/medical-shorthand/paper/TECHNICAL_REPORT_V0_1.pdf binary
+code/specs/data/medical-shorthand/paper/TECHNICAL_REPORT_V0_1.md whitespace=-blank-at-eof
 
 # D21l byte-preserving changelog shards and optional local views.
 code/specs/data/medical-shorthand/CHANGELOG.d/*.md whitespace=-blank-at-eof
