@@ -38,8 +38,8 @@ before the VER standard. Four facts show the gap.
 - **Front-end isolation (#22858).** A front end stops at portable IIR and never knows what runs
   underneath.
 - **Swappable engines (#22859).** IIR runs only through one engine interface, `IirEngine`. The
-  observable contract is closed: output bytes, outcome kind, trap kind and error code, and returned
-  values. Everything else is unspecified and deliberately varied.
+  observable contract is closed: output bytes (stdout and stderr), outcome kind, trap kind and error
+  code, and returned values. Everything else is unspecified and deliberately varied.
 - **Language-blind optimizer (#22866).** Optimization is its own stage,
   `VerifiedModule<Portable> → VerifiedModule<Portable>`, re-verified on output. A pass never reads
   `module.language` or relies on a front end's shape. Every pass is translation-validated against
@@ -52,7 +52,7 @@ before the VER standard. Four facts show the gap.
 |---|---|
 | module | an `IIRModule` |
 | consumer | any code that executes, compiles or translates a module |
-| column | one way to run a module: today VM, JIT, native, LLVM, WASM, JVM, CLR, BEAM. The list is **data**: each column is a row with capability, type and limit tables, so `twig-vm` and a tiny-target 4004 bytecode column (#22854) can join. LANG108 (in progress) is their home |
+| column | one way to run a module: today VM, JIT, native, LLVM, WASM, JVM, CLR, BEAM. The list is **data**: each column is a row with op-support, feature, type and limit tables (LANG108 §4.2), so `twig-vm` and a tiny-target 4004 bytecode column (#22854) can join. LANG108 (in progress) is their home |
 | oracle | `iir-semantics` |
 | cell | one (program, column) pair in a ledger |
 | fault | a failure injected from a layer below the code under test |
@@ -73,7 +73,7 @@ pub fn verify_with(module: &IIRModule, options: &VerifyOptions)
 
 pub struct VerifyOptions<'a> {
     /// Which stage to check (§2.11).
-    pub stage: Stage,               // Portable | Lowered(ColumnId)
+    pub stage: StageId,             // Portable | Lowered(ColumnId)
     /// Opcodes a consumer will register itself (`VMCore::register_opcode`).
     /// Empty by default.
     pub extension_ops: &'a [ExtensionOp],
@@ -126,6 +126,7 @@ pub enum VerifyError {
     BadImport { local_name: Name },                          // V08
     UnknownOp { at: Location },                              // V10
     ExperimentalOp { at: Location },                         // V10
+    LoweredOnlyOp { at: Location },                          // V10
     ExtensionShadowsStandardOp { name: Name },               // V10
     MalformedBuiltinCall { at: Location },                   // V11
     WrongArity { at: Location, got: usize, min: usize, max: usize },          // V12
@@ -187,6 +188,8 @@ Each `OpSpec` (`op_registry.rs:258`) gains:
 | `feature` | `Core`, `Dyn`, `Closures`, `Objects`, `Unwind`, `Coroutines`, `BigInt`, `TailCalls`, `Concurrency` |
 | `since` | the registry version that added the op |
 | `lifecycle` | `experimental`, `stable` or `deprecated` |
+| `lowered_only` | `true` if a `Portable` module MUST NOT hold the op (LANG108 §6.5) |
+| `can_trap`, `has_effect` | read by optimizer passes (LANG108 §7.4, §11.3) |
 
 The registry gains `REGISTRY_VERSION`.
 
@@ -214,6 +217,10 @@ mechanically.
 
 Anything else is `UnknownOp`. A registry `Builtin` name used as `instr.op` (for example `print_i64`)
 is also `UnknownOp`.
+
+At the `Portable` stage, a `lowered_only` op is `LoweredOnlyOp`. LANG108 §6.5 lists them: `gc_alloc`,
+`gc_field_load`, `gc_field_store`, `gc_collect`, `safepoint`, `box`, `unbox`, `load_reg` and
+`store_reg`. `alloc`, `field_load` and `field_store` are portable.
 
 An `ExtensionOp` name MUST NOT equal a registry name. `vm-core` consults `extra_opcodes` before the
 standard table (`dispatch.rs:2635`), so an extension could change what a standard op means.
@@ -403,9 +410,10 @@ T := "u4" | "u8" | "u16" | "u32" | "u64" | "i8" | "i16" | "i32" | "i64"
    | "task_group" | "select_set" | "cancel_token" | "deadline"
 ```
 
-- `Name` is a non-empty heap-kind name of ASCII letters, digits and `_` (`ref<LispyPair>` today; a heap-kind
-  name in front-end output is a leak under #22858. LANG108 decides which hints and ops, including `gc_*` and `safepoint`, are
-  `Lowered`-only. The registry row carries that, so `Portable` will refuse them).
+- `Name` is a non-empty heap-kind name of ASCII letters, digits and `_`. At the `Portable` stage,
+  `ref<Name>` is valid only when `Name` is a record type the module declares, or `any` or
+  `exception` (LANG108 §6.5). Any other heap-kind name, such as `ref<LispyPair>`, is a leak (#22858)
+  and is `BadTypeHint` there.
 - The grammar is versioned with the registry (`REGISTRY_VERSION`, §2.4). A new hint is a new
   version.
 - `dyn` means a tagged dynamic value (LANG85 §2.1). `any` keeps its machine meaning.
@@ -456,45 +464,80 @@ There are two stages.
 
 | Stage | Where | Checks |
 |---|---|---|
-| `Portable` | at front-end exit, on what the front end actually emits | V01 to V25 against the registry |
-| `Lowered(column)` | before each consumer, after that column's lowering passes | `Portable` plus the column's capability, type and limit tables |
+| `Portable` | at front-end exit, on what the front end actually emits, and on the output of every pass | V01 to V25 against the registry; `lowered_only` ops and hints are refused (§2.4, §2.9) |
+| `Lowered(column)` | after that column's lowering, before anything consumes the column IIR | V01 to V25 with `lowered_only` forms allowed, plus the column's op-support, feature, type and limit tables |
 
 A consumer MUST verify before its first effect: before running, compiling, emitting or writing
-anything. This is enforced by type, not by call-site obligations:
+anything. This is enforced by type, not by call-site obligations. `VerifiedModule` is a typestate
+generic over the stage:
 
 ```rust
-pub struct VerifiedModule { module: IIRModule, stage: Stage }   // private fields
+pub trait Stage: sealed::Sealed {}
+pub struct Portable;                             // impl Stage
+pub struct Lowered { column: ColumnId }          // impl Stage; private field
 
-impl VerifiedModule {
-    pub fn new(m: IIRModule, o: &VerifyOptions) -> Result<Self, VerifyReport>;
+pub struct VerifiedModule<S: Stage> { module: IIRModule, stage: S }   // private fields
+
+// The only two constructors.
+pub fn verify_portable(module: IIRModule)
+    -> Result<VerifiedModule<Portable>, VerifyError>;
+pub fn lower_verify(…, column: ColumnId)         // …: the column-lowered module and its options
+    -> Result<VerifiedModule<Lowered>, VerifyError>;
+
+impl<S: Stage> VerifiedModule<S> {
     pub fn module(&self) -> &IIRModule;
-    pub fn stage(&self) -> Stage;                             // the stage it passed
+    pub fn into_module(self) -> IIRModule;       // gives up the proof
     pub fn profile_slots_mut(&mut self) -> ProfileSlots<'_>;  // profiler fields only
+}
+
+impl VerifiedModule<Lowered> {
+    pub fn column(&self) -> ColumnId;            // the column it passed
 }
 ```
 
-Consumers take a `VerifiedModule` by type and require their own `Lowered` stage. Verification
-happens once, when the value is built. Calling `verify` on every run would cost O(module) per call:
-`VMCore::execute` takes `&mut IIRModule` (`core.rs:448`) and is called repeatedly. The `&mut` exists
-for profiler feedback, which `profile_slots_mut` provides without letting a caller change
-instructions.
+The stage is in the type, so there is no `stage` field to test at run time. Only the column is a
+value. `StageId` (§2.1) is the matching run-time choice that `verify_with` takes.
 
-| Entry point | Location | Note |
+The constructors run the rules of §2.1. Their `VerifyError` is the first error in the report's
+order. A tool that wants every error calls `verify_with`.
+
+`verify_portable` takes no options. So a `VerifiedModule<Portable>` never holds an `experimental` op
+or an extension op. Those opt-ins reach only `verify_with` and `lower_verify`.
+
+Verification happens once, when the value is built. Calling `verify` on every run would cost
+O(module) per call: `VMCore::execute` takes `&mut IIRModule` (`core.rs:448`) and is called
+repeatedly. The `&mut` exists for profiler feedback, which `profile_slots_mut` provides without
+letting a caller change instructions.
+
+**Engines take `Portable`.** `IirEngine::run` takes `&VerifiedModule<Portable>` (§3.2). An engine
+that needs column IIR lowers privately and calls `lower_verify` for its own column. `vm-core`'s own
+entry point, for example, requires a `VerifiedModule<Lowered>` whose `column()` is the VM. Such
+internal APIs are not part of the engine interface.
+
+| Entry point | Location | Requires or builds |
 |---|---|---|
-| every front end's exit | `*-iir-compiler` | `Portable` |
-| `VMCore::execute`, `execute_traced` | `vm-core/src/core.rs:448`, `:557` | built with its `extra_opcodes` as `extension_ops`; keeps the register-budget check |
-| `JITCore::execute_with_jit`, `compile`, `execute` | `jit-core/src/core.rs:200`, `:246`, `:266` | |
-| `AOTCore::compile` | `aot-core/src/core.rs:130` | |
-| every `lang_aot::compile_*` that takes or builds a module | `lang-aot/src/lib.rs:1139-3240` | after front-end lowering passes |
-| `twig-aot` `compile_module_to_*` | called from `lang-aot` | |
-| `lower_iir_to_llvm` / `_wasm` / `_jvm` / `_cil` / `_beam` | `iir-to-*/src` | their `validate_for_*` functions take a `VerifiedModule` |
-| `iir_linker::link` | `iir-linker` | inputs without V19 for imports, then the merged output in full |
-| `serialise::deserialise` | `interpreter-ir/src/serialise.rs:482` | decode, then `verify`; a second name, `deserialise_unverified`, is for tools and fuzzers only |
+| every front end's exit | `*-iir-compiler` | builds `Portable`; the builder or driver calls `verify_portable`, because a front end does not depend on `interpreter-ir` (LANG108 FI04) |
+| `IirEngine::run` | `interpreter-ir` (new) | requires `Portable` |
+| `VMCore::execute`, `execute_traced` | `vm-core/src/core.rs:448`, `:557` | engine-internal: requires `Lowered` (VM), built with its `extra_opcodes` as `extension_ops`; keeps the register-budget check |
+| `JITCore::execute_with_jit`, `compile`, `execute` | `jit-core/src/core.rs:200`, `:246`, `:266` | engine-internal: requires `Lowered` (JIT) |
+| `AOTCore::compile` | `aot-core/src/core.rs:130` | requires `Lowered` (its column) |
+| every `lang_aot::compile_*` that takes or builds a module | `lang-aot/src/lib.rs:1139-3240` | starts from `Portable`; calls `lower_verify` after the column's lowering passes |
+| `twig-aot` `compile_module_to_*` | called from `lang-aot` | requires `Lowered` (its column) |
+| `lower_iir_to_llvm` / `_wasm` / `_jvm` / `_cil` / `_beam` | `iir-to-*/src` | require `Lowered` (their column), as do their `validate_for_*` functions |
+| `iir_linker::link` | `iir-linker` | checks inputs without V19 for imports, then builds `Portable` from the merged output |
+| `serialise::deserialise` | `interpreter-ir/src/serialise.rs:482` | decode, then `verify_portable`; a second name, `deserialise_unverified`, is for tools and fuzzers only |
 
-A pass that rewrites a module (`iir-builtin-lowering`, optimisers) returns a plain `IIRModule`. It
-MUST have a test that its output passes `verify` when its input does. A module changed after it was
-verified (REPL `add_or_replace`) is unwrapped and verified again. No "already verified" flag is
-stored on `IIRModule`.
+**Rewriting passes.** A pass (`IirPass`, LANG108 §7.1) takes a `VerifiedModule<Portable>` and
+returns a `VerifiedModule<Portable>`. It re-verifies with `verify_portable` before it returns. A
+rewrite function inside a pass MAY return a plain `IIRModule`; that value does not leave the pass.
+A pass that cannot handle a module returns a typed `PassError` and leaves the input unchanged. The
+input is borrowed, so an error cannot damage it.
+
+Column lowering (`iir-builtin-lowering`, the `lang-aot` `lower_*` passes) is not an `IirPass`. Its
+output is checked by `lower_verify`.
+
+A module changed after it was verified (REPL `add_or_replace`) is unwrapped and verified again. No
+"already verified" flag is stored on `IIRModule`.
 
 ### 2.12 When a front end's output is rejected
 
@@ -502,6 +545,8 @@ stored on `IIRModule`.
 follow. The sequence is PR order; there is no flag that turns enforcement on or off.
 
 The implementer of #22813 runs every front end's corpus through `verify`, at both stages.
+Lowered-only forms that front ends emit today are rejections at `Portable`, handled as below (LANG108
+§6.5).
 
 1. A rejection is a **front-end bug**. File it, with the rule ID and a minimal source program.
 2. **A rule is never loosened to let output through.**
@@ -516,17 +561,19 @@ This applies to every layer of the pipeline, not only `verify`.
 
 | ID | Rule |
 |---|---|
-| E1 | One closed enum per layer: `DecodeError`, `VerifyError`, `LinkError`, `LowerError` (one per back end), `VmError`, `JitError`, `AotError`, `SemError`. No `Custom(String)`, `Other`, `Box<dyn Error>`, `Vec<String>` or newtype-over-`String` variants. Today's offenders include `VMError::Custom` (`vm-core/src/errors.rs:118`), `DeserialiseError(String)` (`serialise.rs:398`) and `validate() -> Vec<String>` (`module.rs:399`). |
+| E1 | One closed enum per layer: `DecodeError`, `VerifyError`, `LinkError`, `PassError`, `LowerError` (one per back end), `VmError`, `JitError`, `AotError`, `SemError`,
+`EngineError` (the `IirEngine` boundary). No `Custom(String)`, `Other`, `Box<dyn Error>`, `Vec<String>` or newtype-over-`String` variants. Today's offenders include `VMError::Custom` (`vm-core/src/errors.rs:118`), `DeserialiseError(String)` (`serialise.rs:398`) and `validate() -> Vec<String>` (`module.rs:399`). |
 | E2 | Every variant carries `at: Location { function, index, op }`, optional only for module-level errors, and the offending values as typed fields, not pre-formatted text. |
 | E3 | `Display` is two sentences: what happened, with the values, then the likely cause. Example: "add overflowed i8: 100 + 100 = 200 is outside -128..=127. Use int_add_wrap if wrapping is intended." |
 | E4 | `fn code(&self) -> ErrorCode`: stable, append-only, in the form `IIR-<L><nnn>` (for example `IIR-V022`, `IIR-T005`), where `<L>` is a layer letter. One table lives in `interpreter-ir`. A test checks that codes are unique and that every variant has a message. |
 | E5 | `fn trap_kind(&self) -> Option<TrapKind>`. Only program faults map to trap kinds. Budget, depth, host and internal-invariant errors return `None` and are their own variants: `StepBudgetExceeded`, `CallDepthExceeded`, `OutOfMemory`, `Host(..)`, `Internal(InvariantId)`. |
 | E6 | A shrink-only ratchet counts stringly variants per crate. |
-| E7 | **Cross-column surface.** The trap **kind** is mandatory in every column, through the LANG83 channel: stderr `trap: <kind>`, the JVM/CLR exception message, the BEAM atom, or the Wasm `__trap` id. The location is mandatory in the VM, JIT and oracle, and optional in AOT columns. |
+| E7 | **Cross-column surface.** The trap **kind** is mandatory in every column, through the LANG83 channel: stderr `trap: <kind>`, the JVM/CLR exception message, the BEAM atom, or the Wasm `__trap` id. The stderr line goes through `Host::write_stderr` (§3.2); a compiled artifact writes it through its runtime's output interface (§6.2). The location is mandatory in the VM, JIT and oracle, and optional in AOT columns. |
 
-The ledger compares `(ending, kind, stdout)` only (§4), never exit codes, which differ across abort,
-JVM and CLR. Each column has one strict parser for its trap channel; anything it cannot parse is
-`crash`.
+The ledger compares `(ending, kind, stdout, stderr)` only (§4), never exit codes, which differ across
+abort, JVM and CLR. Each column has one strict parser for its trap channel; anything it cannot parse
+is `crash`. The trap channel reports the trap kind and is not program output (LANG108 §8.2), so the
+parser removes it from stderr before the program's stderr bytes are compared.
 
 ## 3. Reference semantics: `iir-semantics`
 
@@ -540,8 +587,8 @@ The oracle's scope is set by the registry and the normative sources of §3.9, **
 
 In scope:
 
-- every non-experimental `STANDARD_OPS` entry that has a normative source (§3.9), including control
-  flow and `call`;
+- every non-experimental, portable `STANDARD_OPS` entry that has a normative source (§3.9),
+  including control flow and `call`;
 - **closures and cells** (`alloc_closure`, `call_closure`, and the heap cell ops). The Twig lane
   depends on them, so they are covered before the pause lifts (§9);
 - every LANG83 trap kind;
@@ -554,11 +601,11 @@ lists such programs as a coverage gap. It never counts them as passing.
 ### 3.2 Interface
 
 ```rust
-pub fn run(module: &VerifiedModule, entry: &str, args: &[Value], host: &mut dyn Host,
+pub fn run(module: &VerifiedModule<Portable>, entry: &str, args: &[Value], host: &mut dyn Host,
            limits: Limits) -> Result<Outcome, SemError>;
 
 pub struct Limits { pub fuel: u64, pub max_call_depth: u32 }
-pub struct Outcome { pub result: Ending, pub stdout: Vec<u8> }
+pub struct Outcome { pub result: Ending, pub stdout: Vec<u8>, pub stderr: Vec<u8> }
 pub enum Ending {
     Returned(Option<Value>),
     Trapped(TrapKind),
@@ -574,6 +621,7 @@ pub enum SemError {
 
 pub trait Host {
     fn write_stdout(&mut self, bytes: &[u8]) -> Result<(), HostError>;
+    fn write_stderr(&mut self, bytes: &[u8]) -> Result<(), HostError>;
     fn read_input(&mut self, request: InputRequest) -> Result<Value, HostError>;
     fn io_in(&mut self, port: i64) -> Result<Value, HostError>;
     fn io_out(&mut self, port: i64, value: &Value) -> Result<(), HostError>;
@@ -581,16 +629,21 @@ pub trait Host {
 }
 ```
 
-`Host` is the narrow interface for output, input, ports and unregistered builtins. The oracle has no
-default host (CLAUDE.md rule 17). `fuel` is one unit per executed instruction.
+`Host` is the narrow interface for output, input, ports and unregistered builtins. It has two output
+methods, `write_stdout` and `write_stderr`, and the bytes of both are part of the observable contract
+(LANG108 §8.2). Before an engine returns a trapped outcome, it writes the E7 line `trap: <kind>`
+through `write_stderr` (§2.13). The oracle has no default host (CLAUDE.md rule 17). `fuel` is one unit per executed instruction.
 
 `run` is the oracle's own API. The harness and every driver reach the oracle, `vm-core` and
-`jit-core` only through `IirEngine` (#22859 HL-1); `Value` does not cross it. `fuel` is not
+`jit-core` only through `IirEngine` (#22859 HL-1, LANG108 §8.1); `Value` does not cross it. The trait
+lives in `interpreter-ir`, and `IirEngine::run` takes `&VerifiedModule<Portable>`. Any lowering an
+engine needs is private to it (§2.11). `fuel` is not
 observable: an `out-of-fuel` expectation means "does not finish within the budget". A column passes
-with any typed budget error and a stdout prefix. The step number is never compared.
+with any typed budget error and a prefix of each output stream. The step number is never compared.
 
-The oracle holds no state between calls. The harness also uses a **fresh VM for each program**,
-because `vm-core` keeps globals and memory across calls.
+The oracle holds no state between calls. Each `IirEngine::run` starts from fresh program state
+(LANG108 §8.1). `vm-core` keeps globals and memory across calls of its internal entry point, so its
+engine adapter MUST use a **fresh VM for each run**.
 
 ### 3.3 Value model
 
@@ -606,8 +659,8 @@ because `vm-core` keeps globals and memory across calls.
 | `Array(object)` | |
 | `Dyn` | an abstract kind plus payload (`Int` holding a full `i64`, `Nil`, `Pair`, `Symbol`). The LANG83 PR7f tagged word is a **column representation**, not the meaning: a value it cannot hold is that column's typed refusal |
 
-The oracle has no garbage collector. A collection MUST NOT change a result, so `safepoint` and
-`gc_collect` do nothing.
+The oracle has no garbage collector. A collection MUST NOT change a result. `safepoint` and
+`gc_collect` are lowered-only (§2.4), so the oracle never sees them.
 
 ### 3.4 Full width
 
@@ -685,13 +738,13 @@ of the outcome.
 
 **Disagreement.** LANG83 and `opcodes::trap_kinds` say `unbox` traps `Trap.Null`. `vm-core` maps
 `box` and `unbox` to one handler that copies its operand (`dispatch.rs:2541-2542`, `handle_box`).
-This is #22832. The oracle follows LANG83.
+This is #22832. LANG83 is right. `unbox` is lowered-only (§2.4), so the oracle never runs it, and the
+fix is tested in `vm-core`, not against the oracle.
 
 ### 3.7 Independence
 
 - Its scope is not defined by `vm-core` (§3.1, §3.9).
-- `iir-semantics` depends on `interpreter-ir` only (plus the crate that defines `IirEngine`, if
-  that is not `interpreter-ir`). It MUST NOT depend on `vm-core`, `gc-core`,
+- `iir-semantics` depends on `interpreter-ir` only, which also defines `IirEngine` (LANG108 §8.1). It MUST NOT depend on `vm-core`, `gc-core`,
   `jit-core`, `dynval-runtime` or any back end, not even as a dev-dependency. A test reads
   `Cargo.toml` and enforces this.
 - It MUST NOT call `interpreter-ir` helpers that *compute* results. It may use data types, the
@@ -725,11 +778,10 @@ Each op the oracle runs names the text it is written from. An op with **no norma
 | `jmp jmp_if_* label ret ret_void call` | LANG01 "Control flow", "Function calls"; V15 to V23 | defined |
 | other registry ops (`i64_*`, `f64_*`, conversions, `str_*`, `print_str`, `trap`, `dyn_*`) and registry builtins | LANG83 | defined |
 | `alloc_closure` `call_closure` | `LANG34-closures.md` | defined; **required before the lift** |
-| cells: `alloc` `field_load` `field_store` `is_null`, the `gc_*` aliases | none | `Unsupported`; **a spec PR is required before the lift** |
+| cells: `alloc` `field_load` `field_store` `is_null` | none | `Unsupported`; **a spec PR is required before the lift** |
 | `mov` | none | `Unsupported` |
-| `load_mem` `store_mem`, `load_reg` `store_reg`, `io_in` `io_out`, `cast`, `type_assert` | LANG01 lists the operand shape only | `Unsupported` |
-| `box` | none for the value | `Unsupported` |
-| `unbox` | LANG83 "Trap semantics" (null traps); no text for other values | null only |
+| `load_mem` `store_mem`, `io_in` `io_out`, `cast`, `type_assert` | LANG01 lists the operand shape only | `Unsupported` |
+| lowered-only forms (§2.4): `gc_*`, `safepoint`, `box`, `unbox`, `load_reg` `store_reg` | not portable IIR | never reach the oracle |
 | `alloc_bytes` `load_byte` `store_byte` (`vm-core`'s `alloc_bytes` is a stub that returns 0) | none | `Unsupported` |
 | `alloc_array` `array_*` | `lang-full-e5-arrays.md`, to be cited in a spec PR | `Unsupported` until then |
 | `global_load` `global_store` | `lang-full-e6-globals.md`, to be cited in a spec PR | `Unsupported` until then |
@@ -741,7 +793,8 @@ condition (§9).
 
 ### 4.1 Harness
 
-`lang-aot/tests/iir_conformance/`, generalised from `lang-aot/tests/nib_conformance/`. Runners take a `VerifiedModule`. Engine columns run through `IirEngine`. The corpus is the `op_conformance` cases plus the IIR that front ends emit for
+`lang-aot/tests/iir_conformance/`, generalised from `lang-aot/tests/nib_conformance/`. Runners take a `VerifiedModule<Portable>`. Engine columns run through `IirEngine`. Compiled
+columns lower it and call `lower_verify`. The corpus is the `op_conformance` cases plus the IIR that front ends emit for
 `lang_matrix` rows, and later the generator of #22816.
 
 A runner returns failure as data. It never panics on a column failure.
@@ -768,7 +821,7 @@ class, which must be the same under every perturbation.
       "origin": "op_conformance",
       "digest": "sha256 of the canonical serialised module",
       "requires": ["Core"],
-      "expect": { "ending": "trapped", "trap": "Trap.Overflow", "stdout_hex": "" },
+      "expect": { "ending": "trapped", "trap": "Trap.Overflow", "stdout_hex": "", "stderr_hex": "" },
       "cells": {
         "vm":  { "class": "crash", "detail": "host-panic", "issues": [22826] },
         "jit": { "class": "partial-jit", "detail": "some-interpreted" }
@@ -789,6 +842,7 @@ function:
 The tool is `interpreter-ir::canon` (new): `canonicalise(&IIRModule) -> IIRModule` and
 `canonical_digest`.
 
+- `stderr_hex` is the program's own stderr, without the trap channel (§2.13).
 - `requires` lists the program's features. `refused-ok` is checked against the column's capability,
   type and limit tables (LANG108), with a typed refusal reason.
 - `expect.ending` is `returned`, `trapped`, `refused`, `out-of-fuel` or `oracle-gap` (the oracle
@@ -811,7 +865,7 @@ Reused from `nib_conformance/ledger.rs`:
 
 | Class | Meaning |
 |---|---|
-| `pass` | ending, trap kind and stdout equal the oracle's |
+| `pass` | ending, trap kind, stdout and stderr equal the oracle's |
 | `wrong-result` | it built and ran, and something differs |
 | `wrong-trap-kind` | it trapped, with another kind than the oracle's |
 | `untyped-error` | it failed without a typed error or a parseable trap kind (§2.13) |
@@ -827,7 +881,7 @@ Reused from `nib_conformance/ledger.rs`:
 | `accepted-but-should-refuse` | a column accepted a module it must refuse |
 | `not-run (tool missing: X)` | the host lacks the toolchain |
 
-A cell compares `(ending, kind, stdout)` only, never exit codes. A returned value is observed through
+A cell compares `(ending, kind, stdout, stderr)` only, never exit codes. A returned value is observed through
 stdout or a full-width return channel (§4.3).
 
 A JIT cell is `pass` only if every reached function ran as compiled code (#21482).
@@ -937,7 +991,7 @@ Scope includes `twig-aot`: its linker, runtime and in-process-exec surfaces.
 | raw heap memory | `BlockSource` (#22845) | `gc-core/src/flat_heap.rs:71` (`std::alloc`) |
 | stack bounds | `StackBounds` (#22852) | `gc-core-capi` |
 | signals and exceptions | `FaultSignals` | native trap paths in the linked runtimes |
-| program output and input | `ProgramOutput` (#22847) and an input contract | `vm-core/src/builtins.rs:104`, `:417`; `dynval-runtime/src/builtins.rs:1333` |
+| program output (stdout and stderr) and input | `ProgramOutput` (#22847) and an input contract | `vm-core/src/builtins.rs:104`, `:417`; `dynval-runtime/src/builtins.rs:1333` |
 | C runtime host calls | `twig_host.h` (#22851) | `twig-aot/runtime` |
 | sockets (debugger) | `DebugTransport` (#22853) | `vm-debug/src/lib.rs:218` |
 | environment and randomness | `Environment`, `Entropy` | `$CC` in `twig-aot`; no library randomness found |
@@ -1064,7 +1118,7 @@ After every injected fault:
 | I02 | No frame is left on the VM stack after `execute` returns an error. | already holds (`core.rs:455-457`); keep a test |
 | I03 | No half-built JIT entry: a registered handler has a complete cache entry and mapped code. | cache inspection and the fake's accounting |
 | I04 | No leaked executable memory, child process or partial output file. | only through the fakes' own accounting |
-| I05 | Output is a prefix of the oracle's for a typed error, and equal to it for masked, retried and fallback outcomes. | compare stdout |
+| I05 | Output is a prefix of the oracle's for a typed error, and equal to it for masked, retried and fallback outcomes. | compare stdout and stderr |
 | I06 | The same VM instance then runs a known program correctly. | run with the plan disarmed |
 | I07 | Scheduler queues hold no dead task; no task is in two queues. | scheduler inspection |
 
@@ -1172,7 +1226,7 @@ features. A new op, type or trap kind is a new feature.
 
 **The pause lifts when all of these hold:**
 
-1. Every entry point of §2.11 calls `verify`.
+1. Every entry point of §2.11 requires or builds a `VerifiedModule`.
 2. The conformance ledger (§4) and the fault ledger (§7.6) run in CI.
 3. No P0 is open.
 4. Every P1 is fixed, or has a recorded owner decision.
