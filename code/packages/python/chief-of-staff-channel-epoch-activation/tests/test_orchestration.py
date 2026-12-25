@@ -28,6 +28,8 @@ from coding_adventures_chief_of_staff_channel_store import (  # noqa: E402
     MemoryChannelStorage,
     OriginatorIdentity,
     ReceiverIdentity,
+    StoragePage,
+    StoragePut,
     StorageRecord,
     sequence_state_record_key,
 )
@@ -236,6 +238,131 @@ def test_unactivated_epoch_is_rejected_and_pending_can_be_abandoned() -> None:
     context.close()
 
 
+# Sequence-scoped abandon: recovery must give back only the reservation the
+# caller made.  These pin the three states a caller can find, and the race
+# between finding one and writing it.
+
+
+def _reserve(context: Context, store: EpochActivationStore, number: int) -> int:
+    """Make one publish reservation and return its sequence."""
+    request = ActiveEpochAppendRequest(
+        MESSAGE_ID, number, b"originator", "application/octet-stream"
+    )
+    return store.reserve_publish_using_active_epoch(
+        context.definition, request, b"payload"
+    ).header.sequence
+
+
+def _position(context: Context) -> tuple[int | None, int]:
+    """Return the pending sequence (if any) and the next sequence."""
+    state = context.store.state()
+    pending = state.pending_header
+    return (None if pending is None else pending.sequence), state.next_sequence
+
+
+def test_abandon_pending_at_clears_the_reservation_at_that_sequence() -> None:
+    context = Context()
+    context.create()
+    sequence = _reserve(context, context.store, 1)
+
+    assert context.store.abandon_pending_at(sequence) is True
+    assert _position(context) == (None, 1)
+    context.close()
+
+
+def test_abandon_pending_at_leaves_a_newer_reservation_alone() -> None:
+    context = Context()
+    context.create()
+    stale = _reserve(context, context.store, 1)
+    assert context.store.abandon_pending_at(stale) is True
+    newer = _reserve(context, context.store, 2)
+
+    assert context.store.abandon_pending_at(stale) is False
+    assert _position(context) == (newer, 2)
+    context.close()
+
+
+def test_abandon_pending_at_returns_false_when_nothing_is_pending() -> None:
+    context = Context()
+    context.create()
+
+    assert context.store.abandon_pending_at(0) is False
+    assert _position(context) == (None, 0)
+    context.close()
+
+
+class RivalReplacesReservationBackend:
+    """An injected backend where another writer wins the race, once armed.
+
+    Just before the next ``put`` reaches storage, the rival abandons the
+    pending reservation and makes its own.  The caller's compare-and-swap then
+    carries a stale revision and loses for real.
+    """
+
+    def __init__(self, context: Context) -> None:
+        self.context = context
+        self.armed = False
+
+    def initialize(self) -> None:
+        self.context.backend.initialize()
+
+    def get(self, namespace: str, key: str) -> StorageRecord | None:
+        return self.context.backend.get(namespace, key)
+
+    def put(self, value: StoragePut) -> StorageRecord:
+        if self.armed:
+            self.armed = False
+            assert self.context.store.abandon_pending() is not None
+            _reserve(self.context, self.context.store, 2)
+        return self.context.backend.put(value)
+
+    def list(
+        self,
+        namespace: str,
+        *,
+        prefix: str,
+        recursive: bool,
+        page_size: int,
+        cursor: str | None = None,
+    ) -> StoragePage:
+        return self.context.backend.list(
+            namespace,
+            prefix=prefix,
+            recursive=recursive,
+            page_size=page_size,
+            cursor=cursor,
+        )
+
+
+def test_abandon_pending_at_rechecks_the_sequence_after_losing_the_race() -> None:
+    context = Context()
+    context.create()
+    sequence = _reserve(context, context.store, 1)
+    backend = RivalReplacesReservationBackend(context)
+    store = EpochActivationStore.open_for_testing(backend, context.custody, CHANNEL_ID)
+    backend.armed = True
+
+    assert store.abandon_pending_at(sequence) is False
+    assert not backend.armed, "the rival never ran"
+    assert _position(context) == (1, 2)
+    context.close()
+
+
+def test_abandon_pending_at_refuses_a_sequence_that_is_not_a_u64() -> None:
+    context = Context()
+    context.create()
+    sequence = _reserve(context, context.store, 1)
+
+    for invalid in (-1, 1 << 64, False, 0.0, None):
+        raised = assert_raises(
+            EpochActivationError,
+            partial(context.store.abandon_pending_at, invalid),
+        )
+        assert raised.code == "corrupt_record"
+    assert _position(context) == (sequence, 1)
+    context.close()
+
+
 def test_additional_fail_closed_preconditions_and_redacted_handles() -> None:
     context = Context()
     context.create()
@@ -393,6 +520,26 @@ def register_tests(suite: Suite) -> None:
     suite.add(
         "orchestration/test_destroy_wipes_custody_but_retains_public_history",
         wrap_test(test_destroy_wipes_custody_but_retains_public_history),
+    )
+    suite.add(
+        "orchestration/test_abandon_pending_at_clears_the_reservation_at_that_sequence",
+        wrap_test(test_abandon_pending_at_clears_the_reservation_at_that_sequence),
+    )
+    suite.add(
+        "orchestration/test_abandon_pending_at_leaves_a_newer_reservation_alone",
+        wrap_test(test_abandon_pending_at_leaves_a_newer_reservation_alone),
+    )
+    suite.add(
+        "orchestration/test_abandon_pending_at_returns_false_when_nothing_is_pending",
+        wrap_test(test_abandon_pending_at_returns_false_when_nothing_is_pending),
+    )
+    suite.add(
+        "orchestration/test_abandon_pending_at_rechecks_the_sequence_after_losing_the_race",
+        wrap_test(test_abandon_pending_at_rechecks_the_sequence_after_losing_the_race),
+    )
+    suite.add(
+        "orchestration/test_abandon_pending_at_refuses_a_sequence_that_is_not_a_u64",
+        wrap_test(test_abandon_pending_at_refuses_a_sequence_that_is_not_a_u64),
     )
     cases: tuple[tuple[str, Callable[[Context], object], str], ...] = (
         ("state", lambda context: context.store.state(), "not_initialized"),
