@@ -116,7 +116,13 @@ export interface HookOptions {
   timeout?: number;
   signal?: AbortSignal;
 }
-export type Hook = (fn: Body, options?: HookOptions) => void;
+/**
+ * A hook may return anything (`afterEach(() => Object.assign(limits, saved))`)
+ * and may take node's `(context, done)`, so its type is as wide as node's.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type HookBody = (...args: any[]) => unknown;
+export type Hook = (fn: HookBody, options?: HookOptions) => void;
 
 /** Everything the runner needs from a test framework (node:test has it all). */
 export interface TestHost {
@@ -144,7 +150,7 @@ export interface Runner {
 // beside it.  The mode is asked at registration, not at construction.
 function hook(register: Hook): Hook {
   const registerWith = register as unknown as (...args: unknown[]) => void;
-  return (body, ...rest) => registerWith(neverPass() ? (guardHookBody(body) as Body) : body, ...rest);
+  return (body, ...rest) => registerWith(neverPass() ? (guardHookBody(body) as HookBody) : body, ...rest);
 }
 
 /** Build the test-definition API on the host that the caller provides. */
