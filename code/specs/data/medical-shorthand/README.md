@@ -10,6 +10,11 @@ reader to existing meningitis and bloodstream-infection rulebooks, grouped CPU
 follow-up questions, candidate coverage constraints and immutable offline replay.
 It is an unconfirmed research workflow; its clinical rules need review.
 
+The [saved v2 showcase](evidence/showcase-v2/README.md) presents actual shorthand
+extraction, byte evidence, emitted ADJ, CPU questions, a supplied answer, a CAS
+rule update and five cold replays. Its downloadable standalone viewer needs no
+model or server; the presenter guide includes real local rerun commands.
+
 Numerical reader/training dependencies stay in an explicitly selected local
 research environment. Standard CI installs no numerical Python packages and
 checks stdlib contracts plus native fixture replay. The complete numerical

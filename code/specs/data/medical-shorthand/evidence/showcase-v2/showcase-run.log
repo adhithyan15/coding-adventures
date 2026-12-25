@@ -1,0 +1,10 @@
+{"stage": "metadata-scope", "new_model_calls": 1, "accepted": ["csf_gram_stain"]}
+{"stage": "bacteremia", "new_model_calls": 1, "accepted": ["age_band", "infection_source", "neutropenia"]}
+{"stage": "dependency-baseline", "new_model_calls": 1, "accepted": ["age_band", "csf_neutrophilic_pleocytosis", "csf_glucose", "csf_protein", "csf_lactate", "csf_gram_morphology"]}
+{"stage": "typed answer and rule revision", "new_model_calls": 0}
+{"stage": "cold replay", "case": "metadata-scope", "model_calls": 0}
+{"stage": "cold replay", "case": "bacteremia", "model_calls": 0}
+{"stage": "cold replay", "case": "dependency-baseline", "model_calls": 0}
+{"stage": "cold replay", "case": "typed-followup", "model_calls": 0}
+{"stage": "cold replay", "case": "rule-update", "model_calls": 0}
+{"stage": "complete", "fresh_model_calls": 3, "cold_replays": 5, "jax_loaded": false}

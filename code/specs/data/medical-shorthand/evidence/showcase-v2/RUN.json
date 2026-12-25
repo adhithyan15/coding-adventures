@@ -1,0 +1,43 @@
+{
+  "capability_gaps": "existing runtime profiles are declarations; generated scoped interfaces and full transitive-effect analysis remain gaps; no OS confinement claim",
+  "clinical_validation": false,
+  "cold_replay_model_calls": 0,
+  "command": [
+    "PYTHONPATH=.",
+    "OPENBLAS_NUM_THREADS=1",
+    "/workspace/medical-extractor-design/.tools/pointer-venv/bin/python",
+    "../produce_showcase.py",
+    "--reader",
+    "../reader",
+    "--clinical-root",
+    "../clinical-assets",
+    "--output",
+    "../run",
+    "--cli",
+    "/workspace/coding-adventures/code/packages/rust/target/debug/adj-lang-cli",
+    "--verify",
+    "/workspace/coding-adventures/code/packages/rust/target/debug/adj-verify"
+  ],
+  "cwd": "/workspace/medical-extractor-design/mycin-v2-showcase-001/runtime",
+  "effects": "owned local application filesystem/NumPy/native subprocess effects; optional headless check uses existing browser and report-only loopback listener",
+  "exit_code": 0,
+  "model_calls": 3,
+  "native_binaries": {
+    "cli": "1487632ab56125760592591eef1028876b2871aefcb6f23170fef93522622fa0",
+    "verify": "51d19f87ac0fe0931b139b7e1fd1a8abe9fcd2281b1dedc64d4eaa318a2d0fd7"
+  },
+  "new_dependencies": 0,
+  "producer": {
+    "bytes": 6428,
+    "sha256": "ee028c69fde5984833348f5d0a55cfb7410015de17e6efe76d4c234d171eb0fd"
+  },
+  "purpose": "fresh local execution of previously exposed synthetic showcase controls",
+  "render_producer": {
+    "bytes": 15840,
+    "sha256": "6b4f43389748c52e47d1080eaabee16f2c55de2de61e40f8e8c94373ffab123a"
+  },
+  "summary": {
+    "bytes": 8856,
+    "sha256": "1d22b76ae37d8a598c9a5afaa4a32792d0d10c8b765c2708980d65406725504a"
+  }
+}

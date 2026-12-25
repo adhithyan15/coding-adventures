@@ -1,0 +1,82 @@
+{
+  "model_calls": 0,
+  "navigation": "loopback HTTP; only the report route is served",
+  "new_dependencies": 0,
+  "prior_file_navigation": "blocked by browser administrator; policy unchanged",
+  "results": [
+    {
+      "all_audit_panels_expanded_geometry": {
+        "document": 320,
+        "overflowing": [],
+        "viewport": 320
+      },
+      "keyboard_expansion": true,
+      "remote_requests": 0,
+      "theme": "light",
+      "width": 320
+    },
+    {
+      "all_audit_panels_expanded_geometry": {
+        "document": 768,
+        "overflowing": [],
+        "viewport": 768
+      },
+      "keyboard_expansion": true,
+      "remote_requests": 0,
+      "theme": "light",
+      "width": 768
+    },
+    {
+      "all_audit_panels_expanded_geometry": {
+        "document": 1280,
+        "overflowing": [],
+        "viewport": 1280
+      },
+      "keyboard_expansion": true,
+      "remote_requests": 0,
+      "theme": "light",
+      "width": 1280
+    },
+    {
+      "all_audit_panels_expanded_geometry": {
+        "document": 320,
+        "overflowing": [],
+        "viewport": 320
+      },
+      "keyboard_expansion": true,
+      "remote_requests": 0,
+      "theme": "dark",
+      "width": 320
+    },
+    {
+      "all_audit_panels_expanded_geometry": {
+        "document": 768,
+        "overflowing": [],
+        "viewport": 768
+      },
+      "keyboard_expansion": true,
+      "remote_requests": 0,
+      "theme": "dark",
+      "width": 768
+    },
+    {
+      "all_audit_panels_expanded_geometry": {
+        "document": 1280,
+        "overflowing": [],
+        "viewport": 1280
+      },
+      "keyboard_expansion": true,
+      "remote_requests": 0,
+      "theme": "dark",
+      "width": 1280
+    }
+  ],
+  "routes": [
+    "index.html"
+  ],
+  "scope": "layout, keyboard expansion and no remote requests; not a clinical test",
+  "zoom_200_percent": {
+    "scroll": 640,
+    "width": 640
+  }
+}

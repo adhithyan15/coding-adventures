@@ -1,0 +1,47 @@
+{
+  "browser_scope": "report-only loopback route; bundle-relative file links separately checked on disk",
+  "file_links_checked": [
+    "run/summary.json",
+    "WALKTHROUGH.md"
+  ],
+  "files": {
+    "browser-check.json": {
+      "bytes": 1896,
+      "sha256": "2e064c2213f746ff77c78aaf339449197097d06ed076dd0c9e5df856c9516bcf"
+    },
+    "check_showcase_browser.py": {
+      "bytes": 4058,
+      "sha256": "7578441b69b3204f7b108105768d85c507380a498b757c17964ca82a4b35096c"
+    },
+    "index.html": {
+      "bytes": 73072,
+      "sha256": "2ca112be59bebbd539cd3cad62580b6f68720d4240fb02d969c26fab936ca3a8"
+    },
+    "render_showcase.py": {
+      "bytes": 15840,
+      "sha256": "6b4f43389748c52e47d1080eaabee16f2c55de2de61e40f8e8c94373ffab123a"
+    },
+    "view-dark-1280.png": {
+      "bytes": 63257,
+      "sha256": "8ad24d0f8c8440d385bfdd89411cc4f46fade2309e033812d3f5160be0f288df"
+    },
+    "view-dark-320.png": {
+      "bytes": 67717,
+      "sha256": "9e6d815056523b28f99b70abc0e53527be99e186a146aad1dd89a8b8ecb04be9"
+    },
+    "view-light-1280.png": {
+      "bytes": 62249,
+      "sha256": "829737cfde933afa3ef9f07c8a0518c9cfad36e4f194b2d9347e88d85260d4cf"
+    },
+    "view-light-320.png": {
+      "bytes": 66365,
+      "sha256": "2b7cf55f52493a78fbd4d8d7b6464a9bbccd7a98955637ed6bc70c72238b00bc"
+    }
+  },
+  "model_calls": 0,
+  "role": "post-browser zero-model binding of tested HTML, report, producer and screenshots",
+  "visually_inspected": [
+    "view-light-320.png",
+    "view-dark-1280.png"
+  ]
+}

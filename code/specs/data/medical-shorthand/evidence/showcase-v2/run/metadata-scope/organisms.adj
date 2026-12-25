@@ -1,0 +1,30 @@
+import "cas/objects/36b90b2f105611212aeb8a08bda82add08f890587b7723559fdff16536092247"
+% Medical language-to-ADJ v2; model interpretations are inferred, not clinical truth.
+relate finding(mother, mycin_observation, obs_fever_present, affirmed, certain, historical)
+    quote "Chart of mom: fever; timing: prior" at 0 snapshot "7b13b17a7d0312ef02e9669fb61a9d6277e15d543dcb1aa2501fba10d81950fa" source "local medical note" trust inferred
+relate finding(patient, mycin_observation, obs_csf_gram_stain_negative, affirmed, certain, current)
+    quote "patient | time=now | CSF GS neg" at 37 snapshot "7b13b17a7d0312ef02e9669fb61a9d6277e15d543dcb1aa2501fba10d81950fa" source "local medical note" trust inferred
+relate uninterpreted(fragment_0)
+    quote " | " at 34 snapshot "7b13b17a7d0312ef02e9669fb61a9d6277e15d543dcb1aa2501fba10d81950fa" source "uninterpreted medical input" trust inferred
+rule { head: needs_clarification($S, $P, $V, $Pol, $T)
+    when: finding($S, $P, $V, $Pol, possible, $T)
+    quote "A possible finding requires clarification about its subject, predicate, value, polarity and time." at 0 snapshot "245eee4e4963441696830fc462877533c60a295c1adc2724d93e4062dbaedcc9" source "demonstration workflow policy v1" trust authoritative
+}
+rule { head: open_question($S, $P, $V, $T)
+    when: asked($S, $P, $V, $T), needs_clarification($S, $P, $V, $Pol, $T)
+    quote "A question about a finding requiring clarification in the same scope remains open." at 98 snapshot "245eee4e4963441696830fc462877533c60a295c1adc2724d93e4062dbaedcc9" source "demonstration workflow policy v1" trust authoritative
+}
+rule { head: open_question($S, $P, $V, unspecified)
+    when: asked($S, $P, $V, unspecified), needs_clarification($S, $P, $V, $Pol, $T)
+    quote "A question without an explicit time can request clarification about any time." at 181 snapshot "245eee4e4963441696830fc462877533c60a295c1adc2724d93e4062dbaedcc9" source "demonstration workflow policy v1" trust authoritative
+}
+rule { head: needs_review($Fragment)
+    when: uninterpreted($Fragment)
+    quote "Uninterpreted source text requires review." at 259 snapshot "245eee4e4963441696830fc462877533c60a295c1adc2724d93e4062dbaedcc9" source "demonstration workflow policy v1" trust authoritative
+}
+? finding($Subject, $Predicate, $Value, $Polarity, $Certainty, $Time)
+? asked($Subject, $Predicate, $Value, $Time)
+? uninterpreted($Fragment)
+? needs_clarification($Subject, $Predicate, $Value, $Polarity, $Time)
+? open_question($Subject, $Predicate, $Value, $Time)
+? needs_review($Fragment)

@@ -1,0 +1,49 @@
+Inference for s_pneumoniae:
+  prior on s_pneumoniae = logit 0.040005334613699206 [source "Unconfirmed archived MYCIN diagnosis/organisms/organism-id.adj" trust inferred quote "prior 0.51 for s_pneumoniae" @807]
+  s_pneumoniae contributes logit 3.912023005428146 via [source "Unconfirmed archived MYCIN diagnosis/organisms/organism-id.adj" trust inferred quote "contributes 50 from csf_gram_morphology(gram_positive_diplococci) to s_pneumoniae" @1977] [evidence: [source "Interpreted local source, unconfirmed" trust inferred quote "CSF GPC pairs" @77]]
+Inference for n_meningitidis:
+  prior on n_meningitidis = logit -1.823620571297039 [source "Unconfirmed archived MYCIN diagnosis/organisms/organism-id.adj" trust inferred quote "prior 0.139 for n_meningitidis" @956]
+Inference for h_influenzae:
+  prior on h_influenzae = logit -2.6337125814563778 [source "Unconfirmed archived MYCIN diagnosis/organisms/organism-id.adj" trust inferred quote "prior 0.067 for h_influenzae" @1094]
+Inference for listeria:
+  prior on listeria = logit -2.751535313041949 [source "Unconfirmed archived MYCIN diagnosis/organisms/organism-id.adj" trust inferred quote "prior 0.06 for listeria" @1245]
+Inference for gram_negative_bacilli:
+  prior on gram_negative_bacilli = logit -3.4760986898352733 [source "Unconfirmed archived MYCIN diagnosis/organisms/organism-id.adj" trust inferred quote "prior 0.03 for gram_negative_bacilli" @1389]
+Inference for group_b_strep:
+  prior on group_b_strep = logit -3.8918202981106265 [source "Unconfirmed archived MYCIN diagnosis/organisms/organism-id.adj" trust inferred quote "prior 0.02 for group_b_strep" @1548]
+Inference for s_aureus:
+  prior on s_aureus = logit -4.59511985013459 [source "Unconfirmed archived MYCIN diagnosis/organisms/organism-id.adj" trust inferred quote "prior 0.01 for s_aureus" @1719]
+
+Decision:
+  s_pneumoniae — posterior 0.9811465948441708 (logit 3.9520283400418452)
+  n_meningitidis — posterior 0.139 (logit -1.823620571297039)
+    warning: no contributions active for n_meningitidis (posterior equals the prior)
+  h_influenzae — posterior 0.06699999999999999 (logit -2.6337125814563778)
+    warning: no contributions active for h_influenzae (posterior equals the prior)
+  listeria — posterior 0.06 (logit -2.751535313041949)
+    warning: no contributions active for listeria (posterior equals the prior)
+  gram_negative_bacilli — posterior 0.030000000000000002 (logit -3.4760986898352733)
+    warning: no contributions active for gram_negative_bacilli (posterior equals the prior)
+  group_b_strep — posterior 0.02 (logit -3.8918202981106265)
+    warning: no contributions active for group_b_strep (posterior equals the prior)
+  s_aureus — posterior 0.01 (logit -4.59511985013459)
+    warning: no contributions active for s_aureus (posterior equals the prior)
+  => s_pneumoniae (determinate; posterior 0.9811465948441708, margin 0.8421465948441708; trust inferred)
+
+Argument for finding(Subject, Predicate, Value, Polarity, Certainty, Time):
+  premise finding(patient, mycin_observation, obs_age_band_adult, affirmed, certain, current)  [source "local medical note" trust inferred quote "adult" @0]
+  premise finding(patient, mycin_observation, obs_csf_neutrophilic_pleocytosis_high, affirmed, certain, current)  [source "local medical note" trust inferred quote "CSF PMN pleocytosis high" @7]
+  premise finding(patient, mycin_observation, obs_csf_glucose_low, affirmed, certain, current)  [source "local medical note" trust inferred quote "CSF gluc low" @33]
+  premise finding(patient, mycin_observation, obs_csf_protein_high, affirmed, certain, current)  [source "local medical note" trust inferred quote "CSF prot high" @47]
+  premise finding(patient, mycin_observation, obs_csf_lactate_high, affirmed, certain, current)  [source "local medical note" trust inferred quote "CSF lact high" @62]
+  premise finding(patient, mycin_observation, obs_csf_gram_morphology_gram_positive_diplococci, affirmed, certain, current)  [source "local medical note" trust inferred quote "CSF GPC pairs" @77]
+Argument for asked(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for uninterpreted(Fragment):
+  abstained: no grounded chain derives this
+Argument for needs_clarification(Subject, Predicate, Value, Polarity, Time):
+  abstained: no grounded chain derives this
+Argument for open_question(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for needs_review(Fragment):
+  abstained: no grounded chain derives this

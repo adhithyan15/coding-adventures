@@ -1,0 +1,33 @@
+Inference for viral_meningitis:
+  prior on viral_meningitis = logit 3.2591354991539 [source "Unconfirmed archived MYCIN lib/viral-arm.adj" trust inferred quote "prior 0.963 for viral_meningitis" @1035]
+Inference for bacterial_meningitis:
+  prior on bacterial_meningitis = logit -3.259135499153901 [source "Unconfirmed archived MYCIN lib/bacterial-arm.adj" trust inferred quote "prior 0.037 for bacterial_meningitis" @1629]
+  bacterial_meningitis contributes logit 2.70805020110221 via [source "Unconfirmed archived MYCIN lib/bacterial-arm.adj" trust inferred quote "contributes 15 from csf_neutrophilic_pleocytosis(high) to bacterial_meningitis" @3027] [evidence: [source "Interpreted local source, unconfirmed" trust inferred quote "CSF PMN pleocytosis high" @7]]
+  bacterial_meningitis contributes logit 2.8622008809294686 via [source "Unconfirmed archived MYCIN lib/bacterial-arm.adj" trust inferred quote "contributes 17.5 from csf_glucose(low) to bacterial_meningitis" @3402] [evidence: [source "Interpreted local source, unconfirmed" trust inferred quote "CSF gluc low" @33]]
+  bacterial_meningitis contributes logit 2.2332350148592526 via [source "Unconfirmed archived MYCIN lib/bacterial-arm.adj" trust inferred quote "contributes 9.33 from csf_protein(high) to bacterial_meningitis" @3583] [evidence: [source "Interpreted local source, unconfirmed" trust inferred quote "CSF prot high" @47]]
+  bacterial_meningitis contributes logit 3.131136910560194 via [source "Unconfirmed archived MYCIN lib/bacterial-arm.adj" trust inferred quote "contributes 22.9 from csf_lactate(high) to bacterial_meningitis" @3816] [evidence: [source "Interpreted local source, unconfirmed" trust inferred quote "CSF lact high" @62]]
+  bacterial_meningitis interaction logit -6.437751649736401 via [source "Unconfirmed archived MYCIN lib/bacterial-arm.adj" trust inferred quote "interacts 0.0016 when csf_neutrophilic_pleocytosis(high) and csf_glucose(low)                      and csf_protein(high) and csf_lactate(high)                      for bacterial_meningitis" @4716] [evidence: [source "Interpreted local source, unconfirmed" trust inferred quote "CSF PMN pleocytosis high" @7], [source "Interpreted local source, unconfirmed" trust inferred quote "CSF gluc low" @33], [source "Interpreted local source, unconfirmed" trust inferred quote "CSF prot high" @47], [source "Interpreted local source, unconfirmed" trust inferred quote "CSF lact high" @62]]
+
+Decision:
+  viral_meningitis — posterior 0.9630000000000001 (logit 3.2591354991539)
+    warning: no contributions active for viral_meningitis (posterior equals the prior)
+  bacterial_meningitis — posterior 0.775169661806003 (logit 1.2377358585608231)
+  => viral_meningitis (determinate; posterior 0.9630000000000001, margin 0.18783033819399708; trust inferred)
+
+Argument for finding(Subject, Predicate, Value, Polarity, Certainty, Time):
+  premise finding(patient, mycin_observation, obs_age_band_adult, affirmed, certain, current)  [source "local medical note" trust inferred quote "adult" @0]
+  premise finding(patient, mycin_observation, obs_csf_neutrophilic_pleocytosis_high, affirmed, certain, current)  [source "local medical note" trust inferred quote "CSF PMN pleocytosis high" @7]
+  premise finding(patient, mycin_observation, obs_csf_glucose_low, affirmed, certain, current)  [source "local medical note" trust inferred quote "CSF gluc low" @33]
+  premise finding(patient, mycin_observation, obs_csf_protein_high, affirmed, certain, current)  [source "local medical note" trust inferred quote "CSF prot high" @47]
+  premise finding(patient, mycin_observation, obs_csf_lactate_high, affirmed, certain, current)  [source "local medical note" trust inferred quote "CSF lact high" @62]
+  premise finding(patient, mycin_observation, obs_csf_gram_morphology_gram_positive_diplococci, affirmed, certain, current)  [source "local medical note" trust inferred quote "CSF GPC pairs" @77]
+Argument for asked(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for uninterpreted(Fragment):
+  abstained: no grounded chain derives this
+Argument for needs_clarification(Subject, Predicate, Value, Polarity, Time):
+  abstained: no grounded chain derives this
+Argument for open_question(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for needs_review(Fragment):
+  abstained: no grounded chain derives this

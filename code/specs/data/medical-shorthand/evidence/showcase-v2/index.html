@@ -1,0 +1,1347 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>MYCIN 2026 · saved v2 showcase</title><style>
+:root{color-scheme:light dark;--bg:#f3f5fa;--paper:#fff;--ink:#172338;--muted:#52627a;--line:#d9e1ee;--accent:#2459bd;--code:#eff3f9}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,sans-serif;overflow-wrap:anywhere}
+header,main,footer{width:min(1050px,100%);margin:auto;padding:24px}header{padding-top:48px}h1{font-size:clamp(2rem,5vw,3.6rem);line-height:1.12;max-width:850px}h2{line-height:1.25;font-size:1.65rem}h3{font-size:1.1rem}p{max-width:80ch}a{color:var(--accent)}a:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:4px}
+.badge,.eyebrow{font-size:.8rem;font-weight:750;letter-spacing:.08em;color:var(--accent)}.warning{padding:16px;border-left:4px solid #b27112;background:var(--paper)}nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:24px}nav a{background:var(--paper);padding:12px;border:1px solid var(--line);border-radius:10px;text-decoration:none}section{margin-bottom:24px;padding:28px;background:var(--paper);border:1px solid var(--line);border-radius:16px}pre{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;background:var(--code);padding:16px;border-radius:10px;font:13px/1.6 ui-monospace,monospace}.mono{font:13px ui-monospace,monospace}details{border-top:1px solid var(--line);padding:12px 0}summary{cursor:pointer;font-weight:650}blockquote{border-left:3px solid var(--accent);margin:16px 0;padding:10px 20px;font-size:1.15rem}.frames{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:12px}.frame{min-width:0;border:1px solid var(--line);border-radius:10px;padding:16px}.frame p{margin:0 0 10px}mark{background:#fff0b7;color:#402e00;padding:2px 4px}dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;font-size:13px;margin:0}dt{color:var(--muted)}dd{margin:0}footer{color:var(--muted);font-size:14px}
+@media(max-width:600px){header,main,footer{padding:16px}header{padding-top:28px}section{padding:18px}nav{grid-template-columns:1fr 1fr}h2{font-size:1.4rem}}
+@media(prefers-color-scheme:dark){:root{--bg:#101827;--paper:#192438;--ink:#edf3fc;--muted:#b4c2d7;--line:#35435a;--accent:#9ec2ff;--code:#111b2d}mark{background:#675419;color:#fff7d1}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style></head><body><header><a href="#main">Skip to walkthrough</a><p class="badge">MYCIN 2026 · RECORDED LOCAL EXECUTION</p><h1>A small reader.<br>CPU reasoning.<br>A replayable trail.</h1><p>Actual v2 reader outputs, exact source bytes, CAS assets and native ADJ execution. Three fresh reader calls; five cold replays with zero neural calls.</p><p class="warning"><strong>Research demonstration.</strong> Synthetic controls and unreviewed draft medical rules. Scores are uncalibrated; treatment constraints are illustrative. This viewer is not a live diagnostic service.</p><nav aria-label="Walkthrough steps"><a href="#step-1">1. Cited input</a><a href="#step-2">2. Executable ADJ</a><a href="#step-3">3. CPU questions</a><a href="#step-4">4. Typed answer</a><a href="#step-5">5. Rule update</a><a href="#step-6">6. Cold replay</a></nav></header><main id="main"><section id="step-1" aria-labelledby="title-1"><p class="eyebrow">STEP 1</p><h2 id="title-1">Read messy shorthand and retain the qualifiers</h2><p>The saved tiny reader runs locally on this synthetic note. The family-history finding stays separate from the patient’s current result.</p><pre><code>Chart of mom: fever; timing: prior | patient | time=now | CSF GS neg</code></pre><div class="frames"><article class="frame"><p><mark>Chart of mom: fever; timing: prior</mark></p><p class="mono">bytes [0, 34)</p><dl><dt>kind</dt><dd>fact</dd><dt>subject</dt><dd>mother</dd><dt>time</dt><dd>historical</dd><dt>value</dt><dd>obs_fever_present</dd><dt>polarity</dt><dd>affirmed</dd><dt>certainty</dt><dd>certain</dd></dl></article><article class="frame"><p><mark>patient | time=now | CSF GS neg</mark></p><p class="mono">bytes [37, 68)</p><dl><dt>kind</dt><dd>fact</dd><dt>subject</dt><dd>patient</dd><dt>time</dt><dd>current</dd><dt>value</dt><dd>obs_csf_gram_stain_negative</dd><dt>polarity</dt><dd>affirmed</dd><dt>certainty</dt><dd>certain</dd></dl></article></div><p>CPU projection accepts only the current patient result:</p><pre><code>{
+  &quot;csf_gram_stain&quot;: &quot;negative&quot;
+}</code></pre><details><summary>Actual raw reader output</summary><pre><code>{
+  &quot;discards&quot;: [],
+  &quot;items&quot;: [
+    {
+      &quot;certainty&quot;: &quot;certain&quot;,
+      &quot;kind&quot;: &quot;fact&quot;,
+      &quot;occurrence&quot;: 0,
+      &quot;polarity&quot;: &quot;affirmed&quot;,
+      &quot;predicate&quot;: &quot;mycin_observation&quot;,
+      &quot;quote&quot;: &quot;Chart of mom: fever; timing: prior&quot;,
+      &quot;subject&quot;: &quot;mother&quot;,
+      &quot;time&quot;: &quot;historical&quot;,
+      &quot;value&quot;: &quot;obs_fever_present&quot;
+    },
+    {
+      &quot;certainty&quot;: &quot;certain&quot;,
+      &quot;kind&quot;: &quot;fact&quot;,
+      &quot;occurrence&quot;: 0,
+      &quot;polarity&quot;: &quot;affirmed&quot;,
+      &quot;predicate&quot;: &quot;mycin_observation&quot;,
+      &quot;quote&quot;: &quot;patient | time=now | CSF GS neg&quot;,
+      &quot;subject&quot;: &quot;patient&quot;,
+      &quot;time&quot;: &quot;current&quot;,
+      &quot;value&quot;: &quot;obs_csf_gram_stain_negative&quot;
+    }
+  ]
+}</code></pre></details></section><section id="step-2" aria-labelledby="title-2"><p class="eyebrow">STEP 2</p><h2 id="title-2">Turn the extracted facts into executable ADJ</h2><p>A second synthetic control demonstrates the clinical rule path. Its adult research profile and exclusion flags are supplied inputs.</p><pre><code>adult; urinary source; no neutropenia</code></pre><div class="frames"><article class="frame"><p><mark>adult</mark></p><p class="mono">bytes [0, 5)</p><dl><dt>kind</dt><dd>fact</dd><dt>subject</dt><dd>patient</dd><dt>time</dt><dd>current</dd><dt>value</dt><dd>obs_age_band_adult</dd><dt>polarity</dt><dd>affirmed</dd><dt>certainty</dt><dd>certain</dd></dl></article><article class="frame"><p><mark>urinary source</mark></p><p class="mono">bytes [7, 21)</p><dl><dt>kind</dt><dd>fact</dd><dt>subject</dt><dd>patient</dd><dt>time</dt><dd>current</dd><dt>value</dt><dd>obs_infection_source_urinary</dd><dt>polarity</dt><dd>affirmed</dd><dt>certainty</dt><dd>certain</dd></dl></article><article class="frame"><p><mark>no neutropenia</mark></p><p class="mono">bytes [23, 37)</p><dl><dt>kind</dt><dd>fact</dd><dt>subject</dt><dd>patient</dd><dt>time</dt><dd>current</dd><dt>value</dt><dd>obs_neutropenia_present</dd><dt>polarity</dt><dd>denied</dd><dt>certainty</dt><dd>certain</dd></dl></article></div><details><summary>Raw output before CPU grounding</summary><pre><code>{
+  &quot;discards&quot;: [],
+  &quot;items&quot;: [
+    {
+      &quot;certainty&quot;: &quot;certain&quot;,
+      &quot;kind&quot;: &quot;fact&quot;,
+      &quot;occurrence&quot;: 0,
+      &quot;polarity&quot;: &quot;affirmed&quot;,
+      &quot;predicate&quot;: &quot;mycin_observation&quot;,
+      &quot;quote&quot;: &quot;adult&quot;,
+      &quot;subject&quot;: &quot;patient&quot;,
+      &quot;time&quot;: &quot;current&quot;,
+      &quot;value&quot;: &quot;obs_age_band_adult&quot;
+    },
+    {
+      &quot;certainty&quot;: &quot;certain&quot;,
+      &quot;kind&quot;: &quot;fact&quot;,
+      &quot;occurrence&quot;: 0,
+      &quot;polarity&quot;: &quot;affirmed&quot;,
+      &quot;predicate&quot;: &quot;mycin_observation&quot;,
+      &quot;quote&quot;: &quot;urinary source&quot;,
+      &quot;subject&quot;: &quot;patient&quot;,
+      &quot;time&quot;: &quot;current&quot;,
+      &quot;value&quot;: &quot;obs_infection_source_urinary&quot;
+    },
+    {
+      &quot;certainty&quot;: &quot;certain&quot;,
+      &quot;kind&quot;: &quot;fact&quot;,
+      &quot;occurrence&quot;: 0,
+      &quot;polarity&quot;: &quot;denied&quot;,
+      &quot;predicate&quot;: &quot;mycin_observation&quot;,
+      &quot;quote&quot;: &quot;no neutropenia&quot;,
+      &quot;subject&quot;: &quot;patient&quot;,
+      &quot;time&quot;: &quot;current&quot;,
+      &quot;value&quot;: &quot;obs_neutropenia_present&quot;
+    }
+  ]
+}</code></pre></details><details><summary>Output after CPU grounding</summary><pre><code>{
+  &quot;discards&quot;: [],
+  &quot;items&quot;: [
+    {
+      &quot;certainty&quot;: &quot;certain&quot;,
+      &quot;kind&quot;: &quot;fact&quot;,
+      &quot;occurrence&quot;: 0,
+      &quot;polarity&quot;: &quot;affirmed&quot;,
+      &quot;predicate&quot;: &quot;mycin_observation&quot;,
+      &quot;quote&quot;: &quot;adult&quot;,
+      &quot;subject&quot;: &quot;patient&quot;,
+      &quot;time&quot;: &quot;current&quot;,
+      &quot;value&quot;: &quot;obs_age_band_adult&quot;
+    },
+    {
+      &quot;certainty&quot;: &quot;certain&quot;,
+      &quot;kind&quot;: &quot;fact&quot;,
+      &quot;occurrence&quot;: 0,
+      &quot;polarity&quot;: &quot;affirmed&quot;,
+      &quot;predicate&quot;: &quot;mycin_observation&quot;,
+      &quot;quote&quot;: &quot;urinary source&quot;,
+      &quot;subject&quot;: &quot;patient&quot;,
+      &quot;time&quot;: &quot;current&quot;,
+      &quot;value&quot;: &quot;obs_infection_source_urinary&quot;
+    },
+    {
+      &quot;certainty&quot;: &quot;certain&quot;,
+      &quot;kind&quot;: &quot;fact&quot;,
+      &quot;occurrence&quot;: 0,
+      &quot;polarity&quot;: &quot;denied&quot;,
+      &quot;predicate&quot;: &quot;mycin_observation&quot;,
+      &quot;quote&quot;: &quot;no neutropenia&quot;,
+      &quot;subject&quot;: &quot;patient&quot;,
+      &quot;time&quot;: &quot;current&quot;,
+      &quot;value&quot;: &quot;obs_neutropenia_present&quot;
+    }
+  ]
+}</code></pre></details><details><summary>Actual emitted bacteremia.adj program</summary><pre><code>import &quot;cas/objects/261b072e7e964881e90021c4a8777d4ad524698cc04076fa248e774c2752eb3d&quot;
+% Medical language-to-ADJ v2; model interpretations are inferred, not clinical truth.
+relate finding(patient, mycin_observation, obs_age_band_adult, affirmed, certain, current)
+    quote &quot;adult&quot; at 0 snapshot &quot;d41d8528d821f23001b63d82620f2878b1f3f052a4ac0557caccd04b1455bf38&quot; source &quot;local medical note&quot; trust inferred
+relate finding(patient, mycin_observation, obs_infection_source_urinary, affirmed, certain, current)
+    quote &quot;urinary source&quot; at 7 snapshot &quot;d41d8528d821f23001b63d82620f2878b1f3f052a4ac0557caccd04b1455bf38&quot; source &quot;local medical note&quot; trust inferred
+relate finding(patient, mycin_observation, obs_neutropenia_present, denied, certain, current)
+    quote &quot;no neutropenia&quot; at 23 snapshot &quot;d41d8528d821f23001b63d82620f2878b1f3f052a4ac0557caccd04b1455bf38&quot; source &quot;local medical note&quot; trust inferred
+rule { head: needs_clarification($S, $P, $V, $Pol, $T)
+    when: finding($S, $P, $V, $Pol, possible, $T)
+    quote &quot;A possible finding requires clarification about its subject, predicate, value, polarity and time.&quot; at 0 snapshot &quot;245eee4e4963441696830fc462877533c60a295c1adc2724d93e4062dbaedcc9&quot; source &quot;demonstration workflow policy v1&quot; trust authoritative
+}
+rule { head: open_question($S, $P, $V, $T)
+    when: asked($S, $P, $V, $T), needs_clarification($S, $P, $V, $Pol, $T)
+    quote &quot;A question about a finding requiring clarification in the same scope remains open.&quot; at 98 snapshot &quot;245eee4e4963441696830fc462877533c60a295c1adc2724d93e4062dbaedcc9&quot; source &quot;demonstration workflow policy v1&quot; trust authoritative
+}
+rule { head: open_question($S, $P, $V, unspecified)
+    when: asked($S, $P, $V, unspecified), needs_clarification($S, $P, $V, $Pol, $T)
+    quote &quot;A question without an explicit time can request clarification about any time.&quot; at 181 snapshot &quot;245eee4e4963441696830fc462877533c60a295c1adc2724d93e4062dbaedcc9&quot; source &quot;demonstration workflow policy v1&quot; trust authoritative
+}
+rule { head: needs_review($Fragment)
+    when: uninterpreted($Fragment)
+    quote &quot;Uninterpreted source text requires review.&quot; at 259 snapshot &quot;245eee4e4963441696830fc462877533c60a295c1adc2724d93e4062dbaedcc9&quot; source &quot;demonstration workflow policy v1&quot; trust authoritative
+}
+? finding($Subject, $Predicate, $Value, $Polarity, $Certainty, $Time)
+? asked($Subject, $Predicate, $Value, $Time)
+? uninterpreted($Fragment)
+? needs_clarification($Subject, $Predicate, $Value, $Polarity, $Time)
+? open_question($Subject, $Predicate, $Value, $Time)
+? needs_review($Fragment)
+observe infection_source(urinary)
+    quote &quot;urinary source&quot; at 7 snapshot &quot;d41d8528d821f23001b63d82620f2878b1f3f052a4ac0557caccd04b1455bf38&quot; source &quot;Interpreted local source, unconfirmed&quot; trust inferred
+observe neutropenia(absent)
+    quote &quot;no neutropenia&quot; at 23 snapshot &quot;d41d8528d821f23001b63d82620f2878b1f3f052a4ac0557caccd04b1455bf38&quot; source &quot;Interpreted local source, unconfirmed&quot; trust inferred
+</code></pre></details><p>Rulebook registry in CAS:</p><pre><code>7cfaf13a124a96913fa154b0650ea01a667c93abbf1de92d1822916728d3c737</code></pre><p>Draft rule output below is uncalibrated. It is not a medical recommendation.</p><pre><code>{
+  &quot;bacteremia&quot;: {
+    &quot;leader&quot;: &quot;enteric_gnb&quot;,
+    &quot;margin_logit&quot;: 2.675865638315363,
+    &quot;margin_posterior&quot;: 0.5683021067066596,
+    &quot;posterior&quot;: 0.8517666736357934,
+    &quot;type&quot;: &quot;determinate&quot;
+  }
+}</code></pre></section><section id="step-3" aria-labelledby="title-3"><p class="eyebrow">STEP 3</p><h2 id="title-3">Let the CPU identify missing evidence</h2><p>ADJ evaluates counterfactual values for missing fields. The question record retains the programs used for each hypothetical answer.</p><blockquote>Is a healthcare associated result available? Report a value, unknown, or unavailable.</blockquote><pre><code>{
+  &quot;field&quot;: &quot;healthcare_associated&quot;,
+  &quot;reason&quot;: &quot;not reported&quot;,
+  &quot;allowed_values&quot;: [
+    &quot;present&quot;,
+    &quot;absent&quot;
+  ],
+  &quot;policy&quot;: &quot;counterfactual model sensitivity, not expected information gain or a clinical test order&quot;
+}</code></pre><details><summary>Full CPU-generated question and hypothetical program hashes</summary><pre><code>{
+  &quot;allowed_values&quot;: [
+    &quot;present&quot;,
+    &quot;absent&quot;
+  ],
+  &quot;can_change_model_leader&quot;: false,
+  &quot;field&quot;: &quot;healthcare_associated&quot;,
+  &quot;id&quot;: &quot;327e247673b55e28722f92055fc0914bd24a81877d901af6133c92649a6f1a1d&quot;,
+  &quot;maximum_margin_change&quot;: 0.0,
+  &quot;outcomes&quot;: [
+    {
+      &quot;evidence&quot;: 1,
+      &quot;leader&quot;: &quot;enteric_gnb&quot;,
+      &quot;margin&quot;: 0.5683021067066596,
+      &quot;program_sha256&quot;: &quot;9dc0cfabf1e2b6be6e74e8d674c3bcd88f8aab563e3617f72057cf306622a9f5&quot;,
+      &quot;value&quot;: &quot;present&quot;
+    },
+    {
+      &quot;evidence&quot;: 1,
+      &quot;leader&quot;: &quot;enteric_gnb&quot;,
+      &quot;margin&quot;: 0.5683021067066596,
+      &quot;program_sha256&quot;: &quot;d5ddde13f6e56da8f161db878e88cb02329d992dc2ae2490642a6827e1734095&quot;,
+      &quot;value&quot;: &quot;absent&quot;
+    }
+  ],
+  &quot;policy&quot;: &quot;counterfactual model sensitivity, not expected information gain or a clinical test order&quot;,
+  &quot;reason&quot;: &quot;not reported&quot;,
+  &quot;text&quot;: &quot;Is a healthcare associated result available? Report a value, unknown, or unavailable.&quot;
+}</code></pre></details></section><section id="step-4" aria-labelledby="title-4"><p class="eyebrow">STEP 4</p><h2 id="title-4">Supply an answer and recompute without the reader</h2><p>The presenter supplies <strong>absent</strong> for healthcare_associated. This is a typed demonstration input, not a fact inferred from the original note.</p><pre><code>{
+  &quot;accepted_value&quot;: &quot;absent&quot;,
+  &quot;new_model_calls&quot;: 0,
+  &quot;question_still_present&quot;: false
+}</code></pre><p>The question is removed and CPU reasoning runs again. An added fact need not change the leading hypothesis.</p><details><summary>Actual report after the answer</summary><pre><code>{
+  &quot;clinical_probabilities_calibrated&quot;: false,
+  &quot;interpretation_requires_review&quot;: false,
+  &quot;lifetime_model_calls&quot;: 1,
+  &quot;models&quot;: {
+    &quot;bacteremia&quot;: {
+      &quot;decision&quot;: {
+        &quot;leader&quot;: &quot;enteric_gnb&quot;,
+        &quot;margin_logit&quot;: 2.675865638315363,
+        &quot;margin_posterior&quot;: 0.5683021067066596,
+        &quot;posterior&quot;: 0.8517666736357934,
+        &quot;type&quot;: &quot;determinate&quot;
+      },
+      &quot;governing&quot;: [
+        {
+          &quot;answers&quot;: [
+            {
+              &quot;bindings&quot;: {
+                &quot;Certainty&quot;: &quot;certain&quot;,
+                &quot;Polarity&quot;: &quot;affirmed&quot;,
+                &quot;Predicate&quot;: &quot;mycin_observation&quot;,
+                &quot;Subject&quot;: &quot;patient&quot;,
+                &quot;Time&quot;: &quot;current&quot;,
+                &quot;Value&quot;: &quot;obs_age_band_adult&quot;
+              },
+              &quot;standing&quot;: &quot;asserted&quot;,
+              &quot;status&quot;: &quot;governing&quot;,
+              &quot;term&quot;: &quot;finding(patient, mycin_observation, obs_age_band_adult, affirmed, certain, current)&quot;
+            },
+            {
+              &quot;bindings&quot;: {
+                &quot;Certainty&quot;: &quot;certain&quot;,
+                &quot;Polarity&quot;: &quot;affirmed&quot;,
+                &quot;Predicate&quot;: &quot;mycin_observation&quot;,
+                &quot;Subject&quot;: &quot;patient&quot;,
+                &quot;Time&quot;: &quot;current&quot;,
+                &quot;Value&quot;: &quot;obs_infection_source_urinary&quot;
+              },
+              &quot;standing&quot;: &quot;asserted&quot;,
+              &quot;status&quot;: &quot;governing&quot;,
+              &quot;term&quot;: &quot;finding(patient, mycin_observation, obs_infection_source_urinary, affirmed, certain, current)&quot;
+            },
+            {
+              &quot;bindings&quot;: {
+                &quot;Certainty&quot;: &quot;certain&quot;,
+                &quot;Polarity&quot;: &quot;denied&quot;,
+                &quot;Predicate&quot;: &quot;mycin_observation&quot;,
+                &quot;Subject&quot;: &quot;patient&quot;,
+                &quot;Time&quot;: &quot;current&quot;,
+                &quot;Value&quot;: &quot;obs_neutropenia_present&quot;
+              },
+              &quot;standing&quot;: &quot;asserted&quot;,
+              &quot;status&quot;: &quot;governing&quot;,
+              &quot;term&quot;: &quot;finding(patient, mycin_observation, obs_neutropenia_present, denied, certain, current)&quot;
+            },
+            {
+              &quot;bindings&quot;: {
+                &quot;Certainty&quot;: &quot;certain&quot;,
+                &quot;Polarity&quot;: &quot;denied&quot;,
+                &quot;Predicate&quot;: &quot;mycin_observation&quot;,
+                &quot;Subject&quot;: &quot;patient&quot;,
+                &quot;Time&quot;: &quot;current&quot;,
+                &quot;Value&quot;: &quot;obs_healthcare_associated_present&quot;
+              },
+              &quot;standing&quot;: &quot;asserted&quot;,
+              &quot;status&quot;: &quot;governing&quot;,
+              &quot;term&quot;: &quot;finding(patient, mycin_observation, obs_healthcare_associated_present, denied, certain, current)&quot;
+            }
+          ],
+          &quot;has_conflict&quot;: false,
+          &quot;query&quot;: &quot;finding(Subject, Predicate, Value, Polarity, Certainty, Time)&quot;
+        },
+        {
+          &quot;answers&quot;: [],
+          &quot;has_conflict&quot;: false,
+          &quot;query&quot;: &quot;asked(Subject, Predicate, Value, Time)&quot;
+        },
+        {
+          &quot;answers&quot;: [],
+          &quot;has_conflict&quot;: false,
+          &quot;query&quot;: &quot;uninterpreted(Fragment)&quot;
+        },
+        {
+          &quot;answers&quot;: [],
+          &quot;has_conflict&quot;: false,
+          &quot;query&quot;: &quot;needs_clarification(Subject, Predicate, Value, Polarity, Time)&quot;
+        },
+        {
+          &quot;answers&quot;: [],
+          &quot;has_conflict&quot;: false,
+          &quot;query&quot;: &quot;open_question(Subject, Predicate, Value, Time)&quot;
+        },
+        {
+          &quot;answers&quot;: [],
+          &quot;has_conflict&quot;: false,
+          &quot;query&quot;: &quot;needs_review(Fragment)&quot;
+        }
+      ],
+      &quot;program_sha256&quot;: &quot;cb05bf4be64623f8ba2f2b5f1d0bf23fab14108b817f0f0037f066766df20cd6&quot;,
+      &quot;queries&quot;: [
+        &quot;s_aureus&quot;,
+        &quot;enteric_gnb&quot;,
+        &quot;coag_neg_staph&quot;,
+        &quot;enterococcus&quot;,
+        &quot;s_pneumoniae&quot;,
+        &quot;pseudomonas&quot;,
+        &quot;strep_pyogenes&quot;,
+        &quot;anaerobes&quot;,
+        &quot;candida&quot;,
+        &quot;finding(Subject, Predicate, Value, Polarity, Certainty, Time)&quot;,
+        &quot;asked(Subject, Predicate, Value, Time)&quot;,
+        &quot;uninterpreted(Fragment)&quot;,
+        &quot;needs_clarification(Subject, Predicate, Value, Polarity, Time)&quot;,
+        &quot;open_question(Subject, Predicate, Value, Time)&quot;,
+        &quot;needs_review(Fragment)&quot;
+      ],
+      &quot;ranked&quot;: [
+        {
+          &quot;hypothesis&quot;: &quot;enteric_gnb&quot;,
+          &quot;normalized_share&quot;: 0.47276096722948907,
+          &quot;posterior&quot;: 0.8517666736357934,
+          &quot;posterior_logit&quot;: 1.7485250702546233,
+          &quot;proof&quot;: [
+            {
+              &quot;corroborations&quot;: [],
+              &quot;kind&quot;: &quot;prior&quot;,
+              &quot;locator&quot;: null,
+              &quot;logit&quot;: -0.8905322593606352,
+              &quot;quote&quot;: {
+                &quot;byte_offset&quot;: 1077,
+                &quot;text&quot;: &quot;prior 0.291 for enteric_gnb&quot;
+              },
+              &quot;snapshot&quot;: &quot;38d412ad49254b210b0ebe0fe14327683dda74abe0a7c9e6bc4e2b0713a35e65&quot;,
+              &quot;source&quot;: &quot;Unconfirmed archived MYCIN diagnosis/bacteremia/source-id.adj&quot;,
+              &quot;trust&quot;: &quot;inferred&quot;
+            },
+            {
+              &quot;corroborations&quot;: [],
+              &quot;evidence&quot;: &quot;infection_source(urinary)&quot;,
+              &quot;kind&quot;: &quot;contribution&quot;,
+              &quot;locator&quot;: null,
+              &quot;logit&quot;: 2.6390573296152584,
+              &quot;quote&quot;: {
+                &quot;byte_offset&quot;: 2263,
+                &quot;text&quot;: &quot;contributes 14 from infection_source(urinary) to enteric_gnb&quot;
+              },
+              &quot;snapshot&quot;: &quot;38d412ad49254b210b0ebe0fe14327683dda74abe0a7c9e6bc4e2b0713a35e65&quot;,
+              &quot;source&quot;: &quot;Unconfirmed archived MYCIN diagnosis/bacteremia/source-id.adj&quot;,
+              &quot;trust&quot;: &quot;inferred&quot;
+            }
+          ]
+        },
+        {
+          &quot;hypothesis&quot;: &quot;enterococcus&quot;,
+          &quot;normalized_share&quot;: 0.1573329727314587,
+          &quot;posterior&quot;: 0.28346456692913385,
+          &quot;posterior_logit&quot;: -0.9273405680607401,
+          &quot;proof&quot;: [
+            {
+              &quot;corroborations&quot;: [],
+              &quot;kind&quot;: &quot;prior&quot;,
+              &quot;locator&quot;: null,
+              &quot;logit&quot;: -2.3136349291806306,
+              &quot;quote&quot;: {
+                &quot;byte_offset&quot;: 1376,
+                &quot;text&quot;: &quot;prior 0.09 for enterococcus&quot;
+              },
+              &quot;snapshot&quot;: &quot;38d412ad49254b210b0ebe0fe14327683dda74abe0a7c9e6bc4e2b0713a35e65&quot;,
+              &quot;source&quot;: &quot;Unconfirmed archived MYCIN diagnosis/bacteremia/source-id.adj&quot;,
+              &quot;trust&quot;: &quot;inferred&quot;
+            },
+            {
+              &quot;corroborations&quot;: [],
+              &quot;evidence&quot;: &quot;infection_source(urinary)&quot;,
+              &quot;kind&quot;: &quot;contribution&quot;,
+              &quot;locator&quot;: null,
+              &quot;logit&quot;: 1.3862943611198906,
+              &quot;quote&quot;: {
+                &quot;byte_offset&quot;: 2462,
+                &quot;text&quot;: &quot;contributes 4 from infection_source(urinary) to enterococcus&quot;
+              },
+              &quot;snapshot&quot;: &quot;38d412ad49254b210b0ebe0fe14327683dda74abe0a7c9e6bc4e2b0713a35e65&quot;,
+              &quot;source&quot;: &quot;Unconfirmed archived MYCIN diagnosis/bacteremia/source-id.adj&quot;,
+              &quot;trust&quot;: &quot;inferred&quot;
+            }
+          ]
+        },
+        {
+          &quot;hypothesis&quot;: &quot;s_aureus&quot;,
+          &quot;normalized_share&quot;: 0.11100715298275142,
+          &quot;posterior&quot;: 0.2,
+          &quot;posterior_logit&quot;: -1.3862943611198906,
+          &quot;proof&quot;: [
+            {
+              &quot;corroborations&quot;: [],
+              &quot;kind&quot;: &quot;prior&quot;,
+              &quot;locator&quot;: null,
+              &quot;logit&quot;: -1.3862943611198906,
+              &quot;quote&quot;: {
+                &quot;byte_offset&quot;: 963,
+                &quot;text&quot;: &quot;prior 0.2 for s_aureus&quot;
+              },
+              &quot;snapshot&quot;: &quot;38d412ad49254b210b0ebe0fe14327683dda74abe0a7c9e6bc4e2b0713a35e65&quot;,
+              &quot;source&quot;: &quot;Unconfirmed archived MYCIN diagnosis/bacteremia/source-id.adj&quot;,
+              &quot;trust&quot;: &quot;inferred&quot;
+            }
+          ],
+          &quot;warnings&quot;: [
+            {
+              &quot;conclusion&quot;: &quot;s_aureus&quot;,
+              &quot;type&quot;: &quot;no_contributions_active&quot;
+            }
+          ]
+        },
+        {
+          &quot;hypothesis&quot;: &quot;s_pneumoniae&quot;,
+          &quot;normalized_share&quot;: 0.06882443484930587,
+          &quot;posterior&quot;: 0.12399999999999999,
+          &quot;posterior_logit&quot;: -1.9550845253313547,
+          &quot;proof&quot;: [
+            {
+              &quot;corroborations&quot;: [],
+              &quot;kind&quot;: &quot;prior&quot;,
+              &quot;locator&quot;: null,
+              &quot;logit&quot;: -1.9550845253313547,
+              &quot;quote&quot;: {
+                &quot;byte_offset&quot;: 1495,
+                &quot;text&quot;: &quot;prior 0.124 for s_pneumoniae&quot;
+              },
+              &quot;snapshot&quot;: &quot;38d412ad49254b210b0ebe0fe14327683dda74abe0a7c9e6bc4e2b0713a35e65&quot;,
+              &quot;source&quot;: &quot;Unconfirmed archived MYCIN diagnosis/bacteremia/source-id.adj&quot;,
+              &quot;trust&quot;: &quot;inferred&quot;
+            }
+          ],
+          &quot;warnings&quot;: [
+            {
+              &quot;conclusion&quot;: &quot;s_pneumoniae&quot;,
+              &quot;type&quot;: &quot;no_contributions_active&quot;
+            }
+          ]
+        },
+        {
+          &quot;hypothesis&quot;: &quot;coag_neg_staph&quot;,
+          &quot;normalized_share&quot;: 0.055503576491375724,
+          &quot;posterior&quot;: 0.10000000000000003,
+          &quot;posterior_logit&quot;: -2.197224577336219,
+          &quot;proof&quot;: [
+            {
+              &quot;corroborations&quot;: [],
+              &quot;kind&quot;: &quot;prior&quot;,
+              &quot;locator&quot;: null,
+              &quot;logit&quot;: -2.197224577336219,
+              &quot;quote&quot;: {
+                &quot;byte_offset&quot;: 1204,
+                &quot;text&quot;: &quot;prior 0.1 for coag_neg_staph&quot;
+              },
+              &quot;snapshot&quot;: &quot;38d412ad49254b210b0ebe0fe14327683dda74abe0a7c9e6bc4e2b0713a35e65&quot;,
+              &quot;source&quot;: &quot;Unconfirmed archived MYCIN diagnosis/bacteremia/source-id.adj&quot;,
+              &quot;trust&quot;: &quot;inferred&quot;
+            }
+          ],
+          &quot;warnings&quot;: [
+            {
+              &quot;conclusion&quot;: &quot;coag_neg_staph&quot;,
+              &quot;type&quot;: &quot;no_contributions_active&quot;
+            }
+          ]
+        },
+        {
+          &quot;hypothesis&quot;: &quot;candida&quot;,
+          &quot;normalized_share&quot;: 0.049953218842238134,
+          &quot;posterior&quot;: 0.09,
+          &quot;posterior_logit&quot;: -2.3136349291806306,
+          &quot;proof&quot;: [
+            {
+              &quot;corroborations&quot;: [],
+              &quot;kind&quot;: &quot;prior&quot;,
+              &quot;locator&quot;: null,
+              &quot;logit&quot;: -2.3136349291806306,
+              &quot;quote&quot;: {
+                &quot;byte_offset&quot;: 2058,
+                &quot;text&quot;: &quot;prior 0.09 for candida&quot;
+              },
+              &quot;snapshot&quot;: &quot;38d412ad49254b210b0ebe0fe14327683dda74abe0a7c9e6bc4e2b0713a35e65&quot;,
+              &quot;source&quot;: &quot;Unconfirmed archived MYCIN diagnosis/bacteremia/source-id.adj&quot;,
+              &quot;trust&quot;: &quot;inferred&quot;
+            }
+          ],
+          &quot;warnings&quot;: [
+            {
+              &quot;conclusion&quot;: &quot;candida&quot;,
+              &quot;type&quot;: &quot;no_contributions_active&quot;
+            }
+          ]
+        },
+        {
+          &quot;hypothesis&quot;: &quot;pseudomonas&quot;,
+          &quot;normalized_share&quot;: 0.045765173329418124,
+          &quot;posterior&quot;: 0.08245445829338446,
+          &quot;posterior_logit&quot;: -2.4094560951994466,
+          &quot;proof&quot;: [
+            {
+              &quot;corroborations&quot;: [],
+              &quot;kind&quot;: &quot;prior&quot;,
+              &quot;locator&quot;: null,
+              &quot;logit&quot;: -3.102603275759392,
+              &quot;quote&quot;: {
+                &quot;byte_offset&quot;: 1664,
+                &quot;text&quot;: &quot;prior 0.043 for pseudomonas&quot;
+              },
+              &quot;snapshot&quot;: &quot;38d412ad49254b210b0ebe0fe14327683dda74abe0a7c9e6bc4e2b0713a35e65&quot;,
+              &quot;source&quot;: &quot;Unconfirmed archived MYCIN diagnosis/bacteremia/source-id.adj&quot;,
+              &quot;trust&quot;: &quot;inferred&quot;
+            },
+            {
+              &quot;corroborations&quot;: [],
+              &quot;evidence&quot;: &quot;infection_source(urinary)&quot;,
+              &quot;kind&quot;: &quot;contribution&quot;,
+              &quot;locator&quot;: null,
+              &quot;logit&quot;: 0.6931471805599453,
+              &quot;quote&quot;: {
+                &quot;byte_offset&quot;: 2662,
+                &quot;text&quot;: &quot;contributes 2 from infection_source(urinary) to pseudomonas&quot;
+              },
+              &quot;snapshot&quot;: &quot;38d412ad49254b210b0ebe0fe14327683dda74abe0a7c9e6bc4e2b0713a35e65&quot;,
+              &quot;source&quot;: &quot;Unconfirmed archived MYCIN diagnosis/bacteremia/source-id.adj&quot;,
+              &quot;trust&quot;: &quot;inferred&quot;
+            }
+          ]
+        },
+        {
+          &quot;hypothesis&quot;: &quot;anaerobes&quot;,
+          &quot;normalized_share&quot;: 0.027751788245687862,
+          &quot;posterior&quot;: 0.05000000000000002,
+          &quot;posterior_logit&quot;: -2.9444389791664403,
+          &quot;proof&quot;: [
+            {
+              &quot;corroborations&quot;: [],
+              &quot;kind&quot;: &quot;prior&quot;,
+              &quot;locator&quot;: null,
+              &quot;logit&quot;: -2.9444389791664403,
+              &quot;quote&quot;: {
+                &quot;byte_offset&quot;: 1912,
+                &quot;text&quot;: &quot;prior 0.05 for anaerobes&quot;
+              },
+              &quot;snapshot&quot;: &quot;38d412ad49254b210b0ebe0fe14327683dda74abe0a7c9e6bc4e2b0713a35e65&quot;,
+              &quot;source&quot;: &quot;Unconfirmed archived MYCIN diagnosis/bacteremia/source-id.adj&quot;,
+              &quot;trust&quot;: &quot;inferred&quot;
+            }
+          ],
+          &quot;warnings&quot;: [
+            {
+              &quot;conclusion&quot;: &quot;anaerobes&quot;,
+              &quot;type&quot;: &quot;no_contributions_active&quot;
+            }
+          ]
+        },
+        {
+          &quot;hypothesis&quot;: &quot;strep_pyogenes&quot;,
+          &quot;normalized_share&quot;: 0.011100715298275141,
+          &quot;posterior&quot;: 0.02,
+          &quot;posterior_logit&quot;: -3.8918202981106265,
+          &quot;proof&quot;: [
+            {
+              &quot;corroborations&quot;: [],
+              &quot;kind&quot;: &quot;prior&quot;,
+              &quot;locator&quot;: null,
+              &quot;logit&quot;: -3.8918202981106265,
+              &quot;quote&quot;: {
+                &quot;byte_offset&quot;: 1792,
+                &quot;text&quot;: &quot;prior 0.02 for strep_pyogenes&quot;
+              },
+              &quot;snapshot&quot;: &quot;38d412ad49254b210b0ebe0fe14327683dda74abe0a7c9e6bc4e2b0713a35e65&quot;,
+              &quot;source&quot;: &quot;Unconfirmed archived MYCIN diagnosis/bacteremia/source-id.adj&quot;,
+              &quot;trust&quot;: &quot;inferred&quot;
+            }
+          ],
+          &quot;warnings&quot;: [
+            {
+              &quot;conclusion&quot;: &quot;strep_pyogenes&quot;,
+              &quot;type&quot;: &quot;no_contributions_active&quot;
+            }
+          ]
+        }
+      ],
+      &quot;recall&quot;: [
+        {
+          &quot;abstained&quot;: false,
+          &quot;answers&quot;: [
+            {
+              &quot;bindings&quot;: {
+                &quot;Certainty&quot;: &quot;certain&quot;,
+                &quot;Polarity&quot;: &quot;affirmed&quot;,
+                &quot;Predicate&quot;: &quot;mycin_observation&quot;,
+                &quot;Subject&quot;: &quot;patient&quot;,
+                &quot;Time&quot;: &quot;current&quot;,
+                &quot;Value&quot;: &quot;obs_age_band_adult&quot;
+              },
+              &quot;citations&quot;: [
+                {
+                  &quot;corroborations&quot;: [],
+                  &quot;locator&quot;: null,
+                  &quot;quote&quot;: {
+                    &quot;byte_offset&quot;: 0,
+                    &quot;text&quot;: &quot;adult&quot;
+                  },
+                  &quot;snapshot&quot;: &quot;d41d8528d821f23001b63d82620f2878b1f3f052a4ac0557caccd04b1455bf38&quot;,
+                  &quot;source&quot;: &quot;local medical note&quot;,
+                  &quot;trust&quot;: &quot;inferred&quot;
+                }
+              ],
+              &quot;steps&quot;: [
+                {
+                  &quot;corroborations&quot;: [],
+                  &quot;depth&quot;: 0,
+                  &quot;goal&quot;: &quot;finding(Subject, Predicate, Value, Polarity, Certainty, Time)&quot;,
+                  &quot;kind&quot;: &quot;fact&quot;,
+                  &quot;locator&quot;: null,
+                  &quot;quote&quot;: {
+                    &quot;byte_offset&quot;: 0,
+                    &quot;text&quot;: &quot;adult&quot;
+                  },
+                  &quot;snapshot&quot;: &quot;d41d8528d821f23001b63d82620f2878b1f3f052a4ac0557caccd04b1455bf38&quot;,
+                  &quot;source&quot;: &quot;local medical note&quot;,
+                  &quot;step&quot;: 0,
+                  &quot;trust&quot;: &quot;inferred&quot;
+                }
+              ]
+            },
+            {
+              &quot;bindings&quot;: {
+                &quot;Certainty&quot;: &quot;certain&quot;,
+                &quot;Polarity&quot;: &quot;affirmed&quot;,
+                &quot;Predicate&quot;: &quot;mycin_observation&quot;,
+                &quot;Subject&quot;: &quot;patient&quot;,
+                &quot;Time&quot;: &quot;current&quot;,
+                &quot;Value&quot;: &quot;obs_infection_source_urinary&quot;
+              },
+              &quot;citations&quot;: [
+                {
+                  &quot;corroborations&quot;: [],
+                  &quot;locator&quot;: null,
+                  &quot;quote&quot;: {
+                    &quot;byte_offset&quot;: 7,
+                    &quot;text&quot;: &quot;urinary source&quot;
+                  },
+                  &quot;snapshot&quot;: &quot;d41d8528d821f23001b63d82620f2878b1f3f052a4ac0557caccd04b1455bf38&quot;,
+                  &quot;source&quot;: &quot;local medical note&quot;,
+                  &quot;trust&quot;: &quot;inferred&quot;
+                }
+              ],
+              &quot;steps&quot;: [
+                {
+                  &quot;corroborations&quot;: [],
+                  &quot;depth&quot;: 0,
+                  &quot;goal&quot;: &quot;finding(Subject, Predicate, Value, Polarity, Certainty, Time)&quot;,
+                  &quot;kind&quot;: &quot;fact&quot;,
+                  &quot;locator&quot;: null,
+                  &quot;quote&quot;: {
+                    &quot;byte_offset&quot;: 7,
+                    &quot;text&quot;: &quot;urinary source&quot;
+                  },
+                  &quot;snapshot&quot;: &quot;d41d8528d821f23001b63d82620f2878b1f3f052a4ac0557caccd04b1455bf38&quot;,
+                  &quot;source&quot;: &quot;local medical note&quot;,
+                  &quot;step&quot;: 0,
+                  &quot;trust&quot;: &quot;inferred&quot;
+                }
+              ]
+            },
+            {
+              &quot;bindings&quot;: {
+                &quot;Certainty&quot;: &quot;certain&quot;,
+                &quot;Polarity&quot;: &quot;denied&quot;,
+                &quot;Predicate&quot;: &quot;mycin_observation&quot;,
+                &quot;Subject&quot;: &quot;patient&quot;,
+                &quot;Time&quot;: &quot;current&quot;,
+                &quot;Value&quot;: &quot;obs_neutropenia_present&quot;
+              },
+              &quot;citations&quot;: [
+                {
+                  &quot;corroborations&quot;: [],
+                  &quot;locator&quot;: null,
+                  &quot;quote&quot;: {
+                    &quot;byte_offset&quot;: 23,
+                    &quot;text&quot;: &quot;no neutropenia&quot;
+                  },
+                  &quot;snapshot&quot;: &quot;d41d8528d821f23001b63d82620f2878b1f3f052a4ac0557caccd04b1455bf38&quot;,
+                  &quot;source&quot;: &quot;local medical note&quot;,
+                  &quot;trust&quot;: &quot;inferred&quot;
+                }
+              ],
+              &quot;steps&quot;: [
+                {
+                  &quot;corroborations&quot;: [],
+                  &quot;depth&quot;: 0,
+                  &quot;goal&quot;: &quot;finding(Subject, Predicate, Value, Polarity, Certainty, Time)&quot;,
+                  &quot;kind&quot;: &quot;fact&quot;,
+                  &quot;locator&quot;: null,
+                  &quot;quote&quot;: {
+                    &quot;byte_offset&quot;: 23,
+                    &quot;text&quot;: &quot;no neutropenia&quot;
+                  },
+                  &quot;snapshot&quot;: &quot;d41d8528d821f23001b63d82620f2878b1f3f052a4ac0557caccd04b1455bf38&quot;,
+                  &quot;source&quot;: &quot;local medical note&quot;,
+                  &quot;step&quot;: 0,
+                  &quot;trust&quot;: &quot;inferred&quot;
+                }
+              ]
+            },
+            {
+              &quot;bindings&quot;: {
+                &quot;Certainty&quot;: &quot;certain&quot;,
+                &quot;Polarity&quot;: &quot;denied&quot;,
+                &quot;Predicate&quot;: &quot;mycin_observation&quot;,
+                &quot;Subject&quot;: &quot;patient&quot;,
+                &quot;Time&quot;: &quot;current&quot;,
+                &quot;Value&quot;: &quot;obs_healthcare_associated_present&quot;
+              },
+              &quot;citations&quot;: [
+                {
+                  &quot;corroborations&quot;: [],
+                  &quot;locator&quot;: null,
+                  &quot;quote&quot;: {
+                    &quot;byte_offset&quot;: 0,
+                    &quot;text&quot;: &quot;absent&quot;
+                  },
+                  &quot;snapshot&quot;: &quot;5ad38304b535c2987dbd24657c1a11b884984ff600d9f389deb0d4e634fee792&quot;,
+                  &quot;source&quot;: &quot;local medical note&quot;,
+                  &quot;trust&quot;: &quot;inferred&quot;
+                }
+              ],
+              &quot;steps&quot;: [
+                {
+                  &quot;corroborations&quot;: [],
+                  &quot;depth&quot;: 0,
+                  &quot;goal&quot;: &quot;finding(Subject, Predicate, Value, Polarity, Certainty, Time)&quot;,
+                  &quot;kind&quot;: &quot;fact&quot;,
+                  &quot;locator&quot;: null,
+                  &quot;quote&quot;: {
+                    &quot;byte_offset&quot;: 0,
+                    &quot;text&quot;: &quot;absent&quot;
+                  },
+                  &quot;snapshot&quot;: &quot;5ad38304b535c2987dbd24657c1a11b884984ff600d9f389deb0d4e634fee792&quot;,
+                  &quot;source&quot;: &quot;local medical note&quot;,
+                  &quot;step&quot;: 0,
+                  &quot;trust&quot;: &quot;inferred&quot;
+                }
+              ]
+            }
+          ],
+          &quot;query&quot;: &quot;finding(Subject, Predicate, Value, Polarity, Certainty, Time)&quot;
+        },
+        {
+          &quot;abstained&quot;: true,
+          &quot;abstention&quot;: {
+            &quot;explanation&quot;: &quot;the knowledge base contains no derivation of this goal&quot;,
+            &quot;goal&quot;: &quot;asked(Subject, Predicate, Value, Time)&quot;,
+            &quot;reason&quot;: &quot;no_grounded_support&quot;
+          },
+          &quot;answers&quot;: [],
+          &quot;query&quot;: &quot;asked(Subject, Predicate, Value, Time)&quot;
+        },
+        {
+          &quot;abstained&quot;: true,
+          &quot;abstention&quot;: {
+            &quot;explanation&quot;: &quot;the knowledge base contains no derivation of this goal&quot;,
+            &quot;goal&quot;: &quot;uninterpreted(Fragment)&quot;,
+            &quot;reason&quot;: &quot;no_grounded_support&quot;
+          },
+          &quot;answers&quot;: [],
+          &quot;query&quot;: &quot;uninterpreted(Fragment)&quot;
+        },
+        {
+          &quot;abstained&quot;: true,
+          &quot;abstention&quot;: {
+            &quot;explanation&quot;: &quot;the knowledge base contains no derivation of this goal&quot;,
+            &quot;goal&quot;: &quot;needs_clarification(Subject, Predicate, Value, Polarity, Time)&quot;,
+            &quot;reason&quot;: &quot;no_grounded_support&quot;
+          },
+          &quot;answers&quot;: [],
+          &quot;query&quot;: &quot;needs_clarification(Subject, Predicate, Value, Polarity, Time)&quot;
+        },
+        {
+          &quot;abstained&quot;: true,
+          &quot;abstention&quot;: {
+            &quot;explanation&quot;: &quot;the knowledge base contains no derivation of this goal&quot;,
+            &quot;goal&quot;: &quot;open_question(Subject, Predicate, Value, Time)&quot;,
+            &quot;reason&quot;: &quot;no_grounded_support&quot;
+          },
+          &quot;answers&quot;: [],
+          &quot;query&quot;: &quot;open_question(Subject, Predicate, Value, Time)&quot;
+        },
+        {
+          &quot;abstained&quot;: true,
+          &quot;abstention&quot;: {
+            &quot;explanation&quot;: &quot;the knowledge base contains no derivation of this goal&quot;,
+            &quot;goal&quot;: &quot;needs_review(Fragment)&quot;,
+            &quot;reason&quot;: &quot;no_grounded_support&quot;
+          },
+          &quot;answers&quot;: [],
+          &quot;query&quot;: &quot;needs_review(Fragment)&quot;
+        }
+      ],
+      &quot;result_sha256&quot;: &quot;6a2e4fea0271f0b9d1758d0eaa74fd95d8f3d1a211f5ea1aa5c4678bd6dd731e&quot;
+    }
+  },
+  &quot;new_model_calls&quot;: 0,
+  &quot;parent&quot;: &quot;5d104086177fbc3a6e7ea85bf6ec98350247766864ece56871e090e318db9789&quot;,
+  &quot;projection&quot;: {
+    &quot;accepted&quot;: {
+      &quot;age_band&quot;: {
+        &quot;evidence&quot;: [
+          {
+            &quot;event&quot;: &quot;d31ff5e229ccfd3024ddf20f1cb482d9c1ecc0989dd59e72b4e4335c5c724e75&quot;,
+            &quot;item&quot;: {
+              &quot;certainty&quot;: &quot;certain&quot;,
+              &quot;kind&quot;: &quot;fact&quot;,
+              &quot;occurrence&quot;: 0,
+              &quot;polarity&quot;: &quot;affirmed&quot;,
+              &quot;predicate&quot;: &quot;mycin_observation&quot;,
+              &quot;quote&quot;: &quot;adult&quot;,
+              &quot;span&quot;: {
+                &quot;end&quot;: 5,
+                &quot;quote&quot;: &quot;adult&quot;,
+                &quot;snapshot&quot;: &quot;d41d8528d821f23001b63d82620f2878b1f3f052a4ac0557caccd04b1455bf38&quot;,
+                &quot;start&quot;: 0
+              },
+              &quot;subject&quot;: &quot;patient&quot;,
+              &quot;time&quot;: &quot;current&quot;,
+              &quot;value&quot;: &quot;obs_age_band_adult&quot;
+            }
+          }
+        ],
+        &quot;value&quot;: &quot;adult&quot;
+      },
+      &quot;healthcare_associated&quot;: {
+        &quot;evidence&quot;: [
+          {
+            &quot;event&quot;: &quot;d93f0432c7c8c552f74d72240fae9d24cf78f4a2d0de8556d9c89b1629d54592&quot;,
+            &quot;item&quot;: {
+              &quot;certainty&quot;: &quot;certain&quot;,
+              &quot;kind&quot;: &quot;fact&quot;,
+              &quot;occurrence&quot;: 0,
+              &quot;polarity&quot;: &quot;denied&quot;,
+              &quot;predicate&quot;: &quot;mycin_observation&quot;,
+              &quot;quote&quot;: &quot;absent&quot;,
+              &quot;span&quot;: {
+                &quot;end&quot;: 6,
+                &quot;quote&quot;: &quot;absent&quot;,
+                &quot;snapshot&quot;: &quot;5ad38304b535c2987dbd24657c1a11b884984ff600d9f389deb0d4e634fee792&quot;,
+                &quot;start&quot;: 0
+              },
+              &quot;subject&quot;: &quot;patient&quot;,
+              &quot;time&quot;: &quot;current&quot;,
+              &quot;value&quot;: &quot;obs_healthcare_associated_present&quot;
+            }
+          }
+        ],
+        &quot;value&quot;: &quot;absent&quot;
+      },
+      &quot;infection_source&quot;: {
+        &quot;evidence&quot;: [
+          {
+            &quot;event&quot;: &quot;d31ff5e229ccfd3024ddf20f1cb482d9c1ecc0989dd59e72b4e4335c5c724e75&quot;,
+            &quot;item&quot;: {
+              &quot;certainty&quot;: &quot;certain&quot;,
+              &quot;kind&quot;: &quot;fact&quot;,
+              &quot;occurrence&quot;: 0,
+              &quot;polarity&quot;: &quot;affirmed&quot;,
+              &quot;predicate&quot;: &quot;mycin_observation&quot;,
+              &quot;quote&quot;: &quot;urinary source&quot;,
+              &quot;span&quot;: {
+                &quot;end&quot;: 21,
+                &quot;quote&quot;: &quot;urinary source&quot;,
+                &quot;snapshot&quot;: &quot;d41d8528d821f23001b63d82620f2878b1f3f052a4ac0557caccd04b1455bf38&quot;,
+                &quot;start&quot;: 7
+              },
+              &quot;subject&quot;: &quot;patient&quot;,
+              &quot;time&quot;: &quot;current&quot;,
+              &quot;value&quot;: &quot;obs_infection_source_urinary&quot;
+            }
+          }
+        ],
+        &quot;value&quot;: &quot;urinary&quot;
+      },
+      &quot;neutropenia&quot;: {
+        &quot;evidence&quot;: [
+          {
+            &quot;event&quot;: &quot;d31ff5e229ccfd3024ddf20f1cb482d9c1ecc0989dd59e72b4e4335c5c724e75&quot;,
+            &quot;item&quot;: {
+              &quot;certainty&quot;: &quot;certain&quot;,
+              &quot;kind&quot;: &quot;fact&quot;,
+              &quot;occurrence&quot;: 0,
+              &quot;polarity&quot;: &quot;denied&quot;,
+              &quot;predicate&quot;: &quot;mycin_observation&quot;,
+              &quot;quote&quot;: &quot;no neutropenia&quot;,
+              &quot;span&quot;: {
+                &quot;end&quot;: 37,
+                &quot;quote&quot;: &quot;no neutropenia&quot;,
+                &quot;snapshot&quot;: &quot;d41d8528d821f23001b63d82620f2878b1f3f052a4ac0557caccd04b1455bf38&quot;,
+                &quot;start&quot;: 23
+              },
+              &quot;subject&quot;: &quot;patient&quot;,
+              &quot;time&quot;: &quot;current&quot;,
+              &quot;value&quot;: &quot;obs_neutropenia_present&quot;
+            }
+          }
+        ],
+        &quot;value&quot;: &quot;absent&quot;
+      }
+    },
+    &quot;conflicts&quot;: {},
+    &quot;statuses&quot;: {},
+    &quot;withheld&quot;: []
+  },
+  &quot;questions&quot;: [
+    {
+      &quot;allowed_values&quot;: [
+        &quot;present&quot;,
+        &quot;absent&quot;
+      ],
+      &quot;can_change_model_leader&quot;: false,
+      &quot;field&quot;: &quot;injection_drug_use&quot;,
+      &quot;id&quot;: &quot;a99fcbd4ddcb23475dfdd4cb6f3d81bff7f3a7650057ff57ce7a56ceadfc50d6&quot;,
+      &quot;maximum_margin_change&quot;: 0.38320209973753283,
+      &quot;outcomes&quot;: [
+        {
+          &quot;evidence&quot;: 1,
+          &quot;leader&quot;: &quot;enteric_gnb&quot;,
+          &quot;margin&quot;: 0.18510000696912676,
+          &quot;program_sha256&quot;: &quot;7f90fb4d119802920055388a5fa352bb167754a34463c97a1730a7b084714743&quot;,
+          &quot;value&quot;: &quot;present&quot;
+        },
+        {
+          &quot;evidence&quot;: 1,
+          &quot;leader&quot;: &quot;enteric_gnb&quot;,
+          &quot;margin&quot;: 0.5683021067066596,
+          &quot;program_sha256&quot;: &quot;774e52d7656f0c10dee011c9b78bc62f21c367799baa2508754e5f758cf3a26a&quot;,
+          &quot;value&quot;: &quot;absent&quot;
+        }
+      ],
+      &quot;policy&quot;: &quot;counterfactual model sensitivity, not expected information gain or a clinical test order&quot;,
+      &quot;reason&quot;: &quot;not reported&quot;,
+      &quot;text&quot;: &quot;Is a injection drug use result available? Report a value, unknown, or unavailable.&quot;
+    },
+    {
+      &quot;allowed_values&quot;: [
+        &quot;present&quot;,
+        &quot;absent&quot;
+      ],
+      &quot;can_change_model_leader&quot;: false,
+      &quot;field&quot;: &quot;prosthetic_material&quot;,
+      &quot;id&quot;: &quot;d28eb56d73e80e438da0468ee5fe639949442c7de0951e0a8f9c227ec1d30bec&quot;,
+      &quot;maximum_margin_change&quot;: 0.11653543307086622,
+      &quot;outcomes&quot;: [
+        {
+          &quot;evidence&quot;: 1,
+          &quot;leader&quot;: &quot;enteric_gnb&quot;,
+          &quot;margin&quot;: 0.45176667363579337,
+          &quot;program_sha256&quot;: &quot;0d533eaca991b192bced094ddc4f57ad5132ca9bd8f779164c2d37a82dc007ff&quot;,
+          &quot;value&quot;: &quot;present&quot;
+        },
+        {
+          &quot;evidence&quot;: 1,
+          &quot;leader&quot;: &quot;enteric_gnb&quot;,
+          &quot;margin&quot;: 0.5683021067066596,
+          &quot;program_sha256&quot;: &quot;933f3032190c3f304a1e7d38f4e95b8dc2a0eadec0eb8bcea224bab242ff4766&quot;,
+          &quot;value&quot;: &quot;absent&quot;
+        }
+      ],
+      &quot;policy&quot;: &quot;counterfactual model sensitivity, not expected information gain or a clinical test order&quot;,
+      &quot;reason&quot;: &quot;not reported&quot;,
+      &quot;text&quot;: &quot;Is a prosthetic material result available? Report a value, unknown, or unavailable.&quot;
+    }
+  ],
+  &quot;reader&quot;: &quot;2c6fdac56fe7d22e88a1217ed992ba01030079feae5c8a03410152c7f1f1369a&quot;,
+  &quot;registry&quot;: &quot;7cfaf13a124a96913fa154b0650ea01a667c93abbf1de92d1822916728d3c737&quot;,
+  &quot;status&quot;: &quot;research_unconfirmed&quot;,
+  &quot;therapy&quot;: {
+    &quot;clinical_validation&quot;: false,
+    &quot;dose_feasibility&quot;: {
+      &quot;cefepime&quot;: {
+        &quot;status&quot;: &quot;not modeled&quot;
+      },
+      &quot;ceftriaxone&quot;: {
+        &quot;status&quot;: &quot;not modeled&quot;
+      },
+      &quot;daptomycin&quot;: {
+        &quot;status&quot;: &quot;not modeled&quot;
+      },
+      &quot;meropenem&quot;: {
+        &quot;status&quot;: &quot;not modeled&quot;
+      },
+      &quot;metronidazole&quot;: {
+        &quot;status&quot;: &quot;not modeled&quot;
+      },
+      &quot;micafungin&quot;: {
+        &quot;status&quot;: &quot;not modeled&quot;
+      },
+      &quot;piperacillin_tazobactam&quot;: {
+        &quot;status&quot;: &quot;not modeled&quot;
+      },
+      &quot;vancomycin&quot;: {
+        &quot;status&quot;: &quot;not modeled&quot;
+      }
+    },
+    &quot;hypotheses&quot;: [
+      &quot;enteric_gnb&quot;,
+      &quot;enterococcus&quot;
+    ],
+    &quot;is_prescription&quot;: false,
+    &quot;ledger&quot;: {
+      &quot;coverage&quot;: [
+        &quot;enteric_gnb&quot;,
+        &quot;enterococcus&quot;
+      ],
+      &quot;formulary_asset&quot;: &quot;e5715deed460d578358cf5d1a5f8172ec43e15d0f9c410534766710933023c60&quot;,
+      &quot;objective&quot;: &quot;legacy draft preference tier; not a validated utility&quot;,
+      &quot;profile_asset&quot;: &quot;7afb7f0059290f38ba0f0deec7132b55c81d4bb5c1a204caa6ddeadea516958f&quot;,
+      &quot;resistance_defeats&quot;: [],
+      &quot;rows&quot;: [
+        {
+          &quot;drug&quot;: &quot;cefepime&quot;,
+          &quot;exclusion_reasons&quot;: [],
+          &quot;formulary_row&quot;: {
+            &quot;betalactam&quot;: true,
+            &quot;contraindications&quot;: [
+              &quot;betalactam_allergy_severe&quot;
+            ],
+            &quot;covers&quot;: [
+              &quot;enteric_gnb&quot;,
+              &quot;pseudomonas&quot;,
+              &quot;strep_pyogenes&quot;,
+              &quot;s_pneumoniae&quot;
+            ],
+            &quot;source&quot;: &quot;IDSA neutropenic fever: anti-pseudomonal cephalosporin (no anaerobic/enterococcal coverage)&quot;,
+            &quot;tier&quot;: 2
+          },
+          &quot;row_snapshot&quot;: &quot;ff76732da47ba998ecc5ca514976e841278fc68f6575272e670060d75b26fef9&quot;,
+          &quot;row_span&quot;: {
+            &quot;end&quot;: 253,
+            &quot;quote&quot;: &quot;{\&quot;betalactam\&quot;:true,\&quot;contraindications\&quot;:[\&quot;betalactam_allergy_severe\&quot;],\&quot;covers\&quot;:[\&quot;enteric_gnb\&quot;,\&quot;pseudomonas\&quot;,\&quot;strep_pyogenes\&quot;,\&quot;s_pneumoniae\&quot;],\&quot;source\&quot;:\&quot;IDSA neutropenic fever: anti-pseudomonal cephalosporin (no anaerobic/enterococcal coverage)\&quot;,\&quot;tier\&quot;:2}\n&quot;,
+            &quot;snapshot&quot;: &quot;ff76732da47ba998ecc5ca514976e841278fc68f6575272e670060d75b26fef9&quot;,
+            &quot;start&quot;: 0
+          },
+          &quot;variable&quot;: &quot;x_cefepime&quot;
+        },
+        {
+          &quot;drug&quot;: &quot;ceftriaxone&quot;,
+          &quot;exclusion_reasons&quot;: [],
+          &quot;formulary_row&quot;: {
+            &quot;betalactam&quot;: true,
+            &quot;contraindications&quot;: [
+              &quot;betalactam_allergy_severe&quot;
+            ],
+            &quot;covers&quot;: [
+              &quot;enteric_gnb&quot;,
+              &quot;strep_pyogenes&quot;,
+              &quot;s_pneumoniae&quot;
+            ],
+            &quot;source&quot;: &quot;3rd-gen cephalosporin: non-pseudomonal gram-negative + streptococcal (community sepsis)&quot;,
+            &quot;tier&quot;: 1
+          },
+          &quot;row_snapshot&quot;: &quot;d6a47b07daa911d1316a1e71ae6d3b53f42df2bd9f97e4621cfe617b59759781&quot;,
+          &quot;row_span&quot;: {
+            &quot;end&quot;: 235,
+            &quot;quote&quot;: &quot;{\&quot;betalactam\&quot;:true,\&quot;contraindications\&quot;:[\&quot;betalactam_allergy_severe\&quot;],\&quot;covers\&quot;:[\&quot;enteric_gnb\&quot;,\&quot;strep_pyogenes\&quot;,\&quot;s_pneumoniae\&quot;],\&quot;source\&quot;:\&quot;3rd-gen cephalosporin: non-pseudomonal gram-negative + streptococcal (community sepsis)\&quot;,\&quot;tier\&quot;:1}\n&quot;,
+            &quot;snapshot&quot;: &quot;d6a47b07daa911d1316a1e71ae6d3b53f42df2bd9f97e4621cfe617b59759781&quot;,
+            &quot;start&quot;: 0
+          },
+          &quot;variable&quot;: &quot;x_ceftriaxone&quot;
+        },
+        {
+          &quot;drug&quot;: &quot;daptomycin&quot;,
+          &quot;exclusion_reasons&quot;: [],
+          &quot;formulary_row&quot;: {
+            &quot;betalactam&quot;: false,
+            &quot;contraindications&quot;: [],
+            &quot;covers&quot;: [
+              &quot;s_aureus&quot;,
+              &quot;coag_neg_staph&quot;,
+              &quot;enterococcus&quot;,
+              &quot;strep_pyogenes&quot;
+            ],
+            &quot;source&quot;: &quot;Gram-positive incl. MRSA + VRE (reserve; NOT for pulmonary source — inactivated by surfactant)&quot;,
+            &quot;tier&quot;: 3
+          },
+          &quot;row_snapshot&quot;: &quot;5d32df8f8c4042db24ffd8bc035be7dfc6da9a64c5a071b9ecf667fe6ba39c4d&quot;,
+          &quot;row_span&quot;: {
+            &quot;end&quot;: 232,
+            &quot;quote&quot;: &quot;{\&quot;betalactam\&quot;:false,\&quot;contraindications\&quot;:[],\&quot;covers\&quot;:[\&quot;s_aureus\&quot;,\&quot;coag_neg_staph\&quot;,\&quot;enterococcus\&quot;,\&quot;strep_pyogenes\&quot;],\&quot;source\&quot;:\&quot;Gram-positive incl. MRSA + VRE (reserve; NOT for pulmonary source — inactivated by surfactant)\&quot;,\&quot;tier\&quot;:3}\n&quot;,
+            &quot;snapshot&quot;: &quot;5d32df8f8c4042db24ffd8bc035be7dfc6da9a64c5a071b9ecf667fe6ba39c4d&quot;,
+            &quot;start&quot;: 0
+          },
+          &quot;variable&quot;: &quot;x_daptomycin&quot;
+        },
+        {
+          &quot;drug&quot;: &quot;meropenem&quot;,
+          &quot;exclusion_reasons&quot;: [],
+          &quot;formulary_row&quot;: {
+            &quot;betalactam&quot;: true,
+            &quot;contraindications&quot;: [
+              &quot;betalactam_allergy_severe&quot;
+            ],
+            &quot;covers&quot;: [
+              &quot;enteric_gnb&quot;,
+              &quot;pseudomonas&quot;,
+              &quot;anaerobes&quot;,
+              &quot;enterococcus&quot;,
+              &quot;strep_pyogenes&quot;,
+              &quot;s_pneumoniae&quot;
+            ],
+            &quot;source&quot;: &quot;Carbapenem (reserve): very broad incl. ESBL gram-negatives, anaerobes; Enterococcus faecalis&quot;,
+            &quot;tier&quot;: 3
+          },
+          &quot;row_snapshot&quot;: &quot;06cbe13a5eb87ba9847c38ebc95ff8446057aac7b50a633e847581ac50dd812e&quot;,
+          &quot;row_span&quot;: {
+            &quot;end&quot;: 281,
+            &quot;quote&quot;: &quot;{\&quot;betalactam\&quot;:true,\&quot;contraindications\&quot;:[\&quot;betalactam_allergy_severe\&quot;],\&quot;covers\&quot;:[\&quot;enteric_gnb\&quot;,\&quot;pseudomonas\&quot;,\&quot;anaerobes\&quot;,\&quot;enterococcus\&quot;,\&quot;strep_pyogenes\&quot;,\&quot;s_pneumoniae\&quot;],\&quot;source\&quot;:\&quot;Carbapenem (reserve): very broad incl. ESBL gram-negatives, anaerobes; Enterococcus faecalis\&quot;,\&quot;tier\&quot;:3}\n&quot;,
+            &quot;snapshot&quot;: &quot;06cbe13a5eb87ba9847c38ebc95ff8446057aac7b50a633e847581ac50dd812e&quot;,
+            &quot;start&quot;: 0
+          },
+          &quot;variable&quot;: &quot;x_meropenem&quot;
+        },
+        {
+          &quot;drug&quot;: &quot;metronidazole&quot;,
+          &quot;exclusion_reasons&quot;: [],
+          &quot;formulary_row&quot;: {
+            &quot;betalactam&quot;: false,
+            &quot;contraindications&quot;: [],
+            &quot;covers&quot;: [
+              &quot;anaerobes&quot;
+            ],
+            &quot;source&quot;: &quot;Anaerobic coverage (pairs with a non-anaerobic gram-negative agent, e.g. cefepime/ceftriaxone)&quot;,
+            &quot;tier&quot;: 1
+          },
+          &quot;row_snapshot&quot;: &quot;238535e187acb05abeb3f13f542048efa3eafcae06fcaec5758a8ead78007c9b&quot;,
+          &quot;row_span&quot;: {
+            &quot;end&quot;: 182,
+            &quot;quote&quot;: &quot;{\&quot;betalactam\&quot;:false,\&quot;contraindications\&quot;:[],\&quot;covers\&quot;:[\&quot;anaerobes\&quot;],\&quot;source\&quot;:\&quot;Anaerobic coverage (pairs with a non-anaerobic gram-negative agent, e.g. cefepime/ceftriaxone)\&quot;,\&quot;tier\&quot;:1}\n&quot;,
+            &quot;snapshot&quot;: &quot;238535e187acb05abeb3f13f542048efa3eafcae06fcaec5758a8ead78007c9b&quot;,
+            &quot;start&quot;: 0
+          },
+          &quot;variable&quot;: &quot;x_metronidazole&quot;
+        },
+        {
+          &quot;drug&quot;: &quot;micafungin&quot;,
+          &quot;exclusion_reasons&quot;: [],
+          &quot;formulary_row&quot;: {
+            &quot;betalactam&quot;: false,
+            &quot;contraindications&quot;: [],
+            &quot;covers&quot;: [
+              &quot;candida&quot;
+            ],
+            &quot;source&quot;: &quot;IDSA candidiasis: echinocandin, first-line empiric candidemia&quot;,
+            &quot;tier&quot;: 2
+          },
+          &quot;row_snapshot&quot;: &quot;02f48de14f5e4bb9e74e05ecc399c8ff3ad770f3a69de247679b1ab70f2ba327&quot;,
+          &quot;row_span&quot;: {
+            &quot;end&quot;: 147,
+            &quot;quote&quot;: &quot;{\&quot;betalactam\&quot;:false,\&quot;contraindications\&quot;:[],\&quot;covers\&quot;:[\&quot;candida\&quot;],\&quot;source\&quot;:\&quot;IDSA candidiasis: echinocandin, first-line empiric candidemia\&quot;,\&quot;tier\&quot;:2}\n&quot;,
+            &quot;snapshot&quot;: &quot;02f48de14f5e4bb9e74e05ecc399c8ff3ad770f3a69de247679b1ab70f2ba327&quot;,
+            &quot;start&quot;: 0
+          },
+          &quot;variable&quot;: &quot;x_micafungin&quot;
+        },
+        {
+          &quot;drug&quot;: &quot;piperacillin_tazobactam&quot;,
+          &quot;exclusion_reasons&quot;: [],
+          &quot;formulary_row&quot;: {
+            &quot;betalactam&quot;: true,
+            &quot;contraindications&quot;: [
+              &quot;betalactam_allergy_severe&quot;
+            ],
+            &quot;covers&quot;: [
+              &quot;enteric_gnb&quot;,
+              &quot;pseudomonas&quot;,
+              &quot;anaerobes&quot;,
+              &quot;enterococcus&quot;,
+              &quot;strep_pyogenes&quot;,
+              &quot;s_pneumoniae&quot;
+            ],
+            &quot;source&quot;: &quot;IDSA/Surviving Sepsis: anti-pseudomonal beta-lactam/beta-lactamase-inhibitor, broad gram-negative + anaerobe + enterococcal (faecalis) coverage&quot;,
+            &quot;tier&quot;: 1
+          },
+          &quot;row_snapshot&quot;: &quot;867a6da637503f748633b73ea6a45bd95f936725b0e395efb908945dd24af489&quot;,
+          &quot;row_span&quot;: {
+            &quot;end&quot;: 332,
+            &quot;quote&quot;: &quot;{\&quot;betalactam\&quot;:true,\&quot;contraindications\&quot;:[\&quot;betalactam_allergy_severe\&quot;],\&quot;covers\&quot;:[\&quot;enteric_gnb\&quot;,\&quot;pseudomonas\&quot;,\&quot;anaerobes\&quot;,\&quot;enterococcus\&quot;,\&quot;strep_pyogenes\&quot;,\&quot;s_pneumoniae\&quot;],\&quot;source\&quot;:\&quot;IDSA/Surviving Sepsis: anti-pseudomonal beta-lactam/beta-lactamase-inhibitor, broad gram-negative + anaerobe + enterococcal (faecalis) coverage\&quot;,\&quot;tier\&quot;:1}\n&quot;,
+            &quot;snapshot&quot;: &quot;867a6da637503f748633b73ea6a45bd95f936725b0e395efb908945dd24af489&quot;,
+            &quot;start&quot;: 0
+          },
+          &quot;variable&quot;: &quot;x_piperacillin_tazobactam&quot;
+        },
+        {
+          &quot;drug&quot;: &quot;vancomycin&quot;,
+          &quot;exclusion_reasons&quot;: [],
+          &quot;formulary_row&quot;: {
+            &quot;betalactam&quot;: false,
+            &quot;contraindications&quot;: [],
+            &quot;covers&quot;: [
+              &quot;s_aureus&quot;,
+              &quot;coag_neg_staph&quot;,
+              &quot;enterococcus&quot;,
+              &quot;strep_pyogenes&quot;,
+              &quot;s_pneumoniae&quot;
+            ],
+            &quot;source&quot;: &quot;Empiric gram-positive coverage incl. MRSA, CoNS, most enterococci (not VRE)&quot;,
+            &quot;tier&quot;: 1
+          },
+          &quot;row_snapshot&quot;: &quot;5c2a726748cda5aa1a9418dfccc292ddfd931546c1ce1fb59c70f9f956d2d290&quot;,
+          &quot;row_span&quot;: {
+            &quot;end&quot;: 226,
+            &quot;quote&quot;: &quot;{\&quot;betalactam\&quot;:false,\&quot;contraindications\&quot;:[],\&quot;covers\&quot;:[\&quot;s_aureus\&quot;,\&quot;coag_neg_staph\&quot;,\&quot;enterococcus\&quot;,\&quot;strep_pyogenes\&quot;,\&quot;s_pneumoniae\&quot;],\&quot;source\&quot;:\&quot;Empiric gram-positive coverage incl. MRSA, CoNS, most enterococci (not VRE)\&quot;,\&quot;tier\&quot;:1}\n&quot;,
+            &quot;snapshot&quot;: &quot;5c2a726748cda5aa1a9418dfccc292ddfd931546c1ce1fb59c70f9f956d2d290&quot;,
+            &quot;start&quot;: 0
+          },
+          &quot;variable&quot;: &quot;x_vancomycin&quot;
+        }
+      ],
+      &quot;variables&quot;: {
+        &quot;x_cefepime&quot;: &quot;cefepime&quot;,
+        &quot;x_ceftriaxone&quot;: &quot;ceftriaxone&quot;,
+        &quot;x_daptomycin&quot;: &quot;daptomycin&quot;,
+        &quot;x_meropenem&quot;: &quot;meropenem&quot;,
+        &quot;x_metronidazole&quot;: &quot;metronidazole&quot;,
+        &quot;x_micafungin&quot;: &quot;micafungin&quot;,
+        &quot;x_piperacillin_tazobactam&quot;: &quot;piperacillin_tazobactam&quot;,
+        &quot;x_vancomycin&quot;: &quot;vancomycin&quot;
+      }
+    },
+    &quot;native&quot;: {
+      &quot;assignments&quot;: [
+        {
+          &quot;name&quot;: &quot;x_cefepime&quot;,
+          &quot;value&quot;: 0
+        },
+        {
+          &quot;name&quot;: &quot;x_ceftriaxone&quot;,
+          &quot;value&quot;: 0
+        },
+        {
+          &quot;name&quot;: &quot;x_daptomycin&quot;,
+          &quot;value&quot;: 0
+        },
+        {
+          &quot;name&quot;: &quot;x_meropenem&quot;,
+          &quot;value&quot;: 0
+        },
+        {
+          &quot;name&quot;: &quot;x_metronidazole&quot;,
+          &quot;value&quot;: 0
+        },
+        {
+          &quot;name&quot;: &quot;x_micafungin&quot;,
+          &quot;value&quot;: 0
+        },
+        {
+          &quot;name&quot;: &quot;x_piperacillin_tazobactam&quot;,
+          &quot;value&quot;: 1
+        },
+        {
+          &quot;name&quot;: &quot;x_vancomycin&quot;,
+          &quot;value&quot;: 0
+        }
+      ],
+      &quot;binding&quot;: [
+        0,
+        1
+      ],
+      &quot;outcome&quot;: &quot;optimal&quot;,
+      &quot;value&quot;: 1
+    },
+    &quot;reasons&quot;: [],
+    &quot;selected&quot;: [
+      &quot;piperacillin_tazobactam&quot;
+    ],
+    &quot;selection_policy&quot;: &quot;leader plus normalized share &gt;= 0.12; uncalibrated legacy heuristic&quot;,
+    &quot;status&quot;: &quot;unconfirmed_research_candidate&quot;,
+    &quot;targets&quot;: [
+      &quot;enteric_gnb&quot;,
+      &quot;enterococcus&quot;
+    ],
+    &quot;verification_scope&quot;: &quot;deterministic native re-execution; no independent optimality or medical-safety certificate&quot;
+  }
+}</code></pre></details></section><section id="step-5" aria-labelledby="title-5"><p class="eyebrow">STEP 5</p><h2 id="title-5">Update a CAS rule asset and retain the old result</h2><p>This separate synthetic control contains correlated findings. Switch from the existing baseline rulebook to its existing dependency-adjusted version. This demonstrates correction locality; it does not establish which medical rule is clinically correct.</p><pre><code>adult; CSF PMN pleocytosis high; CSF gluc low; CSF prot high; CSF lact high; CSF GPC pairs</code></pre><pre><code>{
+  &quot;baseline&quot;: {
+    &quot;meningitis&quot;: {
+      &quot;leader&quot;: &quot;bacterial_meningitis&quot;,
+      &quot;margin_logit&quot;: 4.416352009143324,
+      &quot;margin_posterior&quot;: 0.036536150988488725,
+      &quot;posterior&quot;: 0.9995361509884888,
+      &quot;type&quot;: &quot;determinate&quot;
+    },
+    &quot;organisms&quot;: {
+      &quot;leader&quot;: &quot;s_pneumoniae&quot;,
+      &quot;margin_logit&quot;: 5.775648911338884,
+      &quot;margin_posterior&quot;: 0.8421465948441708,
+      &quot;posterior&quot;: 0.9811465948441708,
+      &quot;type&quot;: &quot;determinate&quot;
+    }
+  },
+  &quot;dependency_adjusted&quot;: {
+    &quot;meningitis&quot;: {
+      &quot;leader&quot;: &quot;viral_meningitis&quot;,
+      &quot;margin_logit&quot;: 2.021399640593077,
+      &quot;margin_posterior&quot;: 0.18783033819399708,
+      &quot;posterior&quot;: 0.9630000000000001,
+      &quot;type&quot;: &quot;determinate&quot;
+    },
+    &quot;organisms&quot;: {
+      &quot;leader&quot;: &quot;s_pneumoniae&quot;,
+      &quot;margin_logit&quot;: 5.775648911338884,
+      &quot;margin_posterior&quot;: 0.8421465948441708,
+      &quot;posterior&quot;: 0.9811465948441708,
+      &quot;type&quot;: &quot;determinate&quot;
+    }
+  },
+  &quot;new_model_calls_for_revision&quot;: 0,
+  &quot;extraction_unchanged&quot;: true
+}</code></pre><details><summary>Before and after CAS registry identities</summary><pre><code>{
+  &quot;before&quot;: &quot;02e0e1c6213da93d95e397951c2ab09998cc64c6d016e596b8efb829bcf94365&quot;,
+  &quot;after&quot;: &quot;7cfaf13a124a96913fa154b0650ea01a667c93abbf1de92d1822916728d3c737&quot;
+}</code></pre></details></section><section id="step-6" aria-labelledby="title-6"><p class="eyebrow">STEP 6</p><h2 id="title-6">Replay the saved computations with no model</h2><p>All five case epochs were replayed in fresh standard-library Python processes under the existing Linux socket-denial wrapper. Neither NumPy nor JAX was loaded during replay. These checks verify computations and source citations, not medical truth or full OS confinement.</p><pre><code>{
+  &quot;bacteremia&quot;: {
+    &quot;replayed&quot;: true,
+    &quot;model_calls&quot;: 0,
+    &quot;neural_runtime_loaded&quot;: false,
+    &quot;programs&quot;: 8
+  },
+  &quot;dependency-baseline&quot;: {
+    &quot;replayed&quot;: true,
+    &quot;model_calls&quot;: 0,
+    &quot;neural_runtime_loaded&quot;: false,
+    &quot;programs&quot;: 37
+  },
+  &quot;metadata-scope&quot;: {
+    &quot;replayed&quot;: true,
+    &quot;model_calls&quot;: 0,
+    &quot;neural_runtime_loaded&quot;: false,
+    &quot;programs&quot;: 45
+  },
+  &quot;rule-update&quot;: {
+    &quot;replayed&quot;: true,
+    &quot;model_calls&quot;: 0,
+    &quot;neural_runtime_loaded&quot;: false,
+    &quot;programs&quot;: 28
+  },
+  &quot;typed-followup&quot;: {
+    &quot;replayed&quot;: true,
+    &quot;model_calls&quot;: 0,
+    &quot;neural_runtime_loaded&quot;: false,
+    &quot;programs&quot;: 6
+  }
+}</code></pre><p><a href="run/summary.json">Open the complete execution record</a> · <a href="WALKTHROUGH.md">Presenter walkthrough and rerun commands</a></p></section><section aria-labelledby="supplement-title"><p class="eyebrow">RECORDED SUPPLEMENT</p><h2 id="supplement-title">Uncertainty and questions remain explicit</h2><p>These two actual saved development predictions are from the completed training evaluation, not additional inference in this fresh three-call showcase.</p><h3>uncertain_lab</h3><pre><code>Clinical entry (patient, today): possible CSF GS pos</code></pre><div class="frames"><article class="frame"><p><mark>Clinical entry (patient, today): possible CSF GS pos</mark></p><p class="mono">bytes [0, 52)</p><dl><dt>kind</dt><dd>uncertainty</dd><dt>subject</dt><dd>patient</dd><dt>time</dt><dd>current</dd><dt>value</dt><dd>obs_csf_gram_stain_positive</dd><dt>polarity</dt><dd>affirmed</dd><dt>certainty</dt><dd>possible</dd></dl></article></div><h3>result_question</h3><pre><code>HPI: patient currently, Any CSF culture?</code></pre><div class="frames"><article class="frame"><p><mark>HPI: patient currently, Any CSF culture?</mark></p><p class="mono">bytes [0, 40)</p><dl><dt>kind</dt><dd>query</dd><dt>subject</dt><dd>patient</dd><dt>time</dt><dd>current</dd><dt>value</dt><dd>obs_csf_culture_requested</dd><dt>polarity</dt><dd>unknown</dd><dt>certainty</dt><dd>unknown</dd></dl></article></div></section></main><footer>Everything shown comes from saved execution artifacts. No scripts, remote assets or model run are needed to view this page. See WALKTHROUGH.md to run the local pipeline again.</footer></body></html>

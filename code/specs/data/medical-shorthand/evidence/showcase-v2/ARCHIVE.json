@@ -1,0 +1,13 @@
+{
+  "bytes": 6599544,
+  "clinical_validation": false,
+  "inventory": {
+    "bytes": 153791,
+    "sha256": "701310531af6c3e523d6569e7e0dc0045b3ad71533f4a64e13294212d7f1fa8a"
+  },
+  "members": 800,
+  "model_calls": 0,
+  "path": "/workspace/medical-extractor-design/mycin-v2-end-to-end-showcase.zip",
+  "producer_sha256": "26f4b9003dca24dae461e131f22a8355fac1904e51d0cd76e914813a997abd06",
+  "sha256": "61317df4ed8ece7b8da11463db9659fdcb10360156e7872052dcc8a9882b1b54"
+}
