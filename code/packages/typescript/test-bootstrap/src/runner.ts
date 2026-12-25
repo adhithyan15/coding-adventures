@@ -1,8 +1,8 @@
 /**
- * Level 1 test-definition API on top of `node:test`.
+ * Level 1 test-definition API on top of an injected test host.
  *
- * `describe` / `it` / `test` are node's own, wrapped so that they also offer
- * the Vitest/Jest conveniences real suites use:
+ * `describe` / `it` / `test` are the host's own (node:test, in runner.host.ts),
+ * wrapped so that they also offer the Vitest/Jest conveniences real suites use:
  *
  *   it.each(rows)(title, fn)       parameterised tests (array rows, object rows,
  *   it.each`table`(title, fn)      tagged-template tables); also on test/describe
@@ -10,9 +10,10 @@
  *   it.runIf(cond)(title, fn)      (TAP "# SKIP"), never silently passed
  *   it(title, fn, timeoutMs)       Vitest-style timeout argument
  *
- * `it.skip`, `it.only` and `it.todo` are node's.
+ * `it.skip`, `it.only` and `it.todo` are the host's.
+ *
+ * This file imports no host module: `createRunner` receives the host.
  */
-import nodeTest from "node:test";
 import { formatTitle, templateRows } from "./each.js";
 import { fn, spyOn, vi } from "./mock.js";
 import { guardDescribeBody, guardHookBody, guardTestBody, neverPass } from "./sabotage.js";
@@ -86,7 +87,7 @@ export interface Definer {
   };
 }
 
-function wrap(kind: Kind, node: Base & { skip: Base; only: Base; todo: Base }): Definer {
+function wrap(kind: Kind, node: HostDefiner): Definer {
   const define = ((name, a, b) => invoke(kind, node, name, a, b)) as Definer;
   define.skip = (name, a, b) => invoke(kind, node.skip, name, a, b, true);
   define.only = (name, a, b) => invoke(kind, node.only, name, a, b);
@@ -108,22 +109,59 @@ function wrap(kind: Kind, node: Base & { skip: Base; only: Base; todo: Base }): 
   return define;
 }
 
-export const describe: Definer = wrap("suite", nodeTest.describe as unknown as Parameters<typeof wrap>[1]);
-export const it: Definer = wrap("test", nodeTest.it as unknown as Parameters<typeof wrap>[1]);
-export const test: Definer = wrap("test", nodeTest.test as unknown as Parameters<typeof wrap>[1]);
-// Hooks go straight to node:test in normal mode.  Under `never-pass` the body is
-// wrapped so that an assertion used as a setup check does not fail every test
-// beside it.  The mode is asked at registration, not at import.
-function hook<H extends (fn: () => void | Promise<void>) => void>(register: H): H {
-  const registerWith = register as unknown as (...args: unknown[]) => void;
-  const wrapped = (body: Body, ...rest: unknown[]): void =>
-    registerWith(neverPass() ? guardHookBody(body) : body, ...rest);
-  return wrapped as unknown as H;
+/** A definition function of the host, with its three variants. */
+export type HostDefiner = Base & { skip: Base; only: Base; todo: Base };
+
+export interface HookOptions {
+  timeout?: number;
+  signal?: AbortSignal;
+}
+/**
+ * A hook may return anything (`afterEach(() => Object.assign(limits, saved))`)
+ * and may take node's `(context, done)`, so its type is as wide as node's.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type HookBody = (...args: any[]) => unknown;
+export type Hook = (fn: HookBody, options?: HookOptions) => void;
+
+/** Everything the runner needs from a test framework (node:test has it all). */
+export interface TestHost {
+  describe: HostDefiner;
+  it: HostDefiner;
+  test: HostDefiner;
+  beforeEach: Hook;
+  afterEach: Hook;
+  before: Hook;
+  after: Hook;
 }
 
-export const beforeEach = hook(nodeTest.beforeEach);
-export const afterEach = hook(nodeTest.afterEach);
-export const before = hook(nodeTest.before);
-export const after = hook(nodeTest.after);
-export const beforeAll = before;
-export const afterAll = after;
+export interface Runner {
+  describe: Definer;
+  it: Definer;
+  test: Definer;
+  beforeEach: Hook;
+  afterEach: Hook;
+  before: Hook;
+  after: Hook;
+}
+
+// Hooks go straight to the host in normal mode.  Under `never-pass` the body is
+// wrapped so that an assertion used as a setup check does not fail every test
+// beside it.  The mode is asked at registration, not at construction.
+function hook(register: Hook): Hook {
+  const registerWith = register as unknown as (...args: unknown[]) => void;
+  return (body, ...rest) => registerWith(neverPass() ? (guardHookBody(body) as HookBody) : body, ...rest);
+}
+
+/** Build the test-definition API on the host that the caller provides. */
+export function createRunner(host: TestHost): Runner {
+  return {
+    describe: wrap("suite", host.describe),
+    it: wrap("test", host.it),
+    test: wrap("test", host.test),
+    beforeEach: hook(host.beforeEach),
+    afterEach: hook(host.afterEach),
+    before: hook(host.before),
+    after: hook(host.after),
+  };
+}
