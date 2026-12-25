@@ -1,0 +1,29 @@
+{
+  "fonts_embedded": true,
+  "model_calls": 0,
+  "new_dependencies": 0,
+  "pages": 8,
+  "pdf_source_text_equivalence": true,
+  "pdf_source_text_equivalence_method": "Alphanumeric word multisets of the manuscript and pdftotext output differ only by line-break hyphenation, joined table-cell words and page numbers.",
+  "rendered_page_sha256": {
+    "1": "450ab096ac6078a11b84c77c739821af3f06d8c9a983743ae07672987917223a",
+    "2": "56b1f32b5fbfe4e549dd3667706da2f58736810c46bb0430ccdbeda6bc7b94ba",
+    "3": "27c73604cf9999708b5b53fa9547b0de6e81a68dbca3b2b445785659af46291b",
+    "4": "e5e78a69acb0620be08c21e8891774421c88e2da32e35b94b8d8d21d6191025f",
+    "5": "ad1eedea8c10da7c64cb124b7362d1460894de492ffed54740e991d257efe941",
+    "6": "9d033cdcf7c9213c1946a2f9161659c3ac6ec5d2ef262c82ab356c4e013aefd2",
+    "7": "051d97ec533b1b3d902436474bac4ea69d5e2221540229b956eb707597f6e7da",
+    "8": "13f7af152ebbf30f57eed88dc0bc5af3ae2b149f32b72dc9c4d09824146d3422"
+  },
+  "rendered_with": "pdftoppm 26.07.0 at 100 dpi, PNG",
+  "visually_inspected_pages": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+  ]
+}
