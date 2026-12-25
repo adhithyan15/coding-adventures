@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- **Security:** the lockfile resolves `semver` 7.8.6 (was 7.8.4), clearing
+  GHSA-rfgr-cjwv-66j6 (moderate: denial of service through a slow regular
+  expression in range parsing). `package.json` is unchanged. Development
+  dependency only.
 - Every tool parses with `src/unix-parser.ts`, which admits 131072 arguments
   and 2 MiB of them in all. `@coding-adventures/cli-builder` now limits a
   command line to 4096 arguments by default, which a shell glob easily passes.

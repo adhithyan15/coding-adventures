@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Security:** the lockfile resolves `semver` 7.8.6 (was 7.7.4), clearing
+  GHSA-rfgr-cjwv-66j6 (moderate: denial of service through a slow regular
+  expression in range parsing). `package.json` is unchanged. Development
+  dependency only.
 - The GFM facade exposes the corrected fenced AST through `parse`, re-exports `FencedBlockNode`, and uses the shared HTML renderer. Callers matching fenced input as `code_block` must handle `fenced_block`; indented and legacy producer nodes are unchanged.
 
 All notable changes to this package will be documented in this file.

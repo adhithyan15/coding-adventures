@@ -4,6 +4,17 @@ All notable changes to this package will be documented in this file.
 
 ## [Unreleased]
 
+### Security
+
+- **Security:** the lockfile resolves `semver` 7.8.6 (was 7.7.4), clearing
+  GHSA-rfgr-cjwv-66j6 (moderate: denial of service through a slow regular
+  expression in range parsing). `package.json` is unchanged. Development
+  dependency only.
+- **Security:** the lockfile resolves `semver` 7.8.6 (was 7.7.4), clearing
+  GHSA-rfgr-cjwv-66j6 (moderate: denial of service through a slow regular
+  expression in range parsing). `package.json` is unchanged. Development
+  dependency only.
+
 ### Changed
 
 - `BUILD_windows` now builds the Rust N-API addon and runs the vitest suite on Windows (same steps as `bitset-native`, `graph-native` and the other native addons that already run there) instead of skipping. The old skip's premise (no `node.lib`) no longer holds: `node-bridge` links the Node host symbols with `raw-dylib`.
