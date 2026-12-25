@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- A per-file coverage gate in `BUILD` and `BUILD_windows`: at least 95% of lines
+  and 95% of branches for every file in `src/` (#22596), with edge-case tests.
+
 ### Fixed
 - `fuzzTarget` wrote one crash record per crashing initial seed, even when the
   seeds shared a signature. There is now one record per signature, counting

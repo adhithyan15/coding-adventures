@@ -8,6 +8,7 @@ import { describe, it } from "node:test";
 import * as assert from "node:assert/strict";
 
 import {
+  boundaryInsert,
   byteArithmetic,
   crashSignature,
   fuzzTarget,
@@ -20,10 +21,15 @@ const PASS: FuzzOutcome = { status: "pass" };
 const crash = (kind: string): FuzzOutcome => ({ status: "crash", kind, frames: ["f"] });
 const bytes = (...values: number[]): Uint8Array => new Uint8Array(values);
 
-describe("width-2 arithmetic", () => {
+describe("width-2 arithmetic and boundary values", () => {
   it("carries across the two bytes in each byte order", () => {
     assert.deepEqual(byteArithmetic(bytes(0xff, 0x00), 0, 1, 2, "little"), bytes(0x00, 0x01));
     assert.deepEqual(byteArithmetic(bytes(0x00, 0xff), 0, 1, 2, "big"), bytes(0x01, 0x00));
+  });
+
+  it("writes a two-byte boundary value in each byte order", () => {
+    assert.deepEqual(boundaryInsert(bytes(0, 0, 9), 0, 2, 0x1234, "little"), bytes(0x34, 0x12, 9));
+    assert.deepEqual(boundaryInsert(bytes(0, 0, 9), 0, 2, 0x1234, "big"), bytes(0x12, 0x34, 9));
   });
 
   it("wraps below zero and leaves the source unchanged", () => {
