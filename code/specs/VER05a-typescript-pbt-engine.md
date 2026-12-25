@@ -112,7 +112,9 @@ application boundary (for example `isCi: Boolean(process.env.CI)`).
 | `true`            | redacted                       |
 | absent, or any other value | redacted              |
 
-Only the boolean `false` discloses. A caller who forgets the option loses
+Only an **own** `isCi` property that is the boolean `false` discloses. An
+inherited one (for example a polluted `Object.prototype.isCi`) is ignored.
+A caller who forgets the option loses
 detail; it never leaks an input into a public log.
 
 ### 6.2 `numTests`
@@ -127,5 +129,12 @@ generator nor the property is called. This extends VER05 §7.1 item 1.
 `checkProperty` returns a verdict whatever a generator or property throws,
 including a value whose prototype lookup, `message` or string conversion itself
 throws. Outside CI mode such a value is described as
-`[unprintable thrown value]`. The reported shrink step count is 0 unless the
-shrinker returned a safe integer.
+`[unprintable thrown value]`.
+
+### 6.4 The shrink step count
+
+The count is the shrinker's word, so it is bounded before it is printed: a safe
+integer is clamped to `[0, maxShrinkSteps]`, and anything else prints as 0. A
+`maxShrinkSteps` that is not a non-negative safe integer counts as the default,
+1000, for this purpose. The bound narrows, but does not close, what a hostile
+shrinker could encode in the number.
