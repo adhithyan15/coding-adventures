@@ -1128,6 +1128,16 @@ const (
 )
 
 var repositoryInputConsumers = []repositoryInputConsumer{
+	// UI95 W1: the contract gate's tests compile the three pilot contracts and
+	// the components they describe, which live outside the crate. A change to
+	// any of them re-runs the gate, and only the gate: this is the package-local
+	// check that stands in for a repository-wide CI job.
+	{
+		name: "rust/mosaic-warrant-gate", language: "rust",
+		inputs:  "the Mosaic pilot contracts and the piloted toolkit components",
+		matches: isMosaicPilotContractInput,
+		paths:   mosaicPilotContractInputPaths(),
+	},
 	// NETSIM-001: the Python deterministic-link tests read these exact shared
 	// schema and conformance vectors. Keep selection and fallback cache inputs
 	// registered together so fixture-only edits cannot reuse stale results.
@@ -3458,6 +3468,28 @@ func historicalUnixBuildOcamlSwiftRow(language string) repositoryInputConsumer {
 		matches:  exactRepositoryPath(historicalUnixBuildOcamlSwiftPath),
 		paths:    []string{historicalUnixBuildOcamlSwiftPath},
 	}
+}
+
+// mosaicPilotContractInputPaths lists what mosaic-warrant-gate's tests read:
+// the toolkit manifest, and each pilot's contract, sources and stories.
+func mosaicPilotContractInputPaths() []string {
+	const toolkit = "code/packages/mosaic/mosaic-pkg-toolkit/"
+	paths := []string{toolkit + "mosaic-package.toml"}
+	for _, pilot := range [][2]string{
+		{"Button", "mosaic-pilot-button"},
+		{"SegmentedControl", "mosaic-pilot-segmented-control"},
+		{"Accordion", "mosaic-pilot-accordion"},
+	} {
+		paths = append(paths, "code/specs/contracts/"+pilot[1]+"/"+pilot[1]+".warrant")
+		for _, suffix := range []string{".mil", ".mll", ".light.msl", ".dark.msl", ".stories.json"} {
+			paths = append(paths, toolkit+"src/"+pilot[0]+suffix)
+		}
+	}
+	return paths
+}
+
+func isMosaicPilotContractInput(changed string) bool {
+	return slices.Contains(mosaicPilotContractInputPaths(), changed)
 }
 
 func exactRepositoryPath(expected string) func(string) bool {
