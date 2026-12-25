@@ -2,10 +2,6 @@
 
 ## Unreleased
 
-- **Security:** the lockfile resolves `semver` 7.8.6 (was 7.8.5), clearing
-  GHSA-rfgr-cjwv-66j6 (moderate: denial of service through a slow regular
-  expression in range parsing). `package.json` is unchanged. Development
-  dependency only.
 - `forme deploy` now wires the filesystem adapter's real node-backed port
   (`createNodeFilesystemPort()` from the adapter's `./node` subpath) explicitly
   at the CLI boundary, as the adapter no longer has a built-in filesystem.

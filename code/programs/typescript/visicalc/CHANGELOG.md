@@ -1,12 +1,5 @@
 # Changelog
 
-## Unreleased
-
-- **Security:** the lockfile resolves `semver` 6.3.2 (was 6.3.1), clearing
-  GHSA-rfgr-cjwv-66j6 (moderate: denial of service through a slow regular
-  expression in range parsing). `package.json` is unchanged. Development
-  dependency only.
-
 ## 2026-12-25
 
 - **Security:** `jsdom` `^31.1.0` (was `^26.1.0`) so the test tree resolves

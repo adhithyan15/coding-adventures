@@ -4,12 +4,6 @@
 
 ### Security
 
-- **Security:** the lockfile resolves `semver` 7.8.6 (was 7.8.5, and 7.7.4
-  under `app-builder-lib`), 6.3.2 (was 6.3.1) and 5.7.3 (was 5.7.2),
-  clearing GHSA-rfgr-cjwv-66j6 (moderate: denial of service through a slow
-  regular expression in range parsing). `package.json` gains an override for
-  `semver` ranges below 7.8.6, because `app-builder-lib` pins `~7.7.3`,
-  which has no patched release. Development dependency only.
 - **`package.json` / `package-lock.json`** — added `"overrides": { "minimatch@>=7.0.0 <11.0.1": "^11.0.9" }`
   and regenerated the lockfile so `minimatch` resolves to `11.0.9` (patching
   `GHSA-g3hv-75wg-m249` across `electron-builder` / `@electron/universal` /
