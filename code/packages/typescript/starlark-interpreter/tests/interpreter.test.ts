@@ -17,7 +17,7 @@
  * is being executed, without depending on the compiler's output.
  */
 
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { writeFileSync, mkdtempSync, rmSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
@@ -1758,5 +1758,80 @@ describe("LOAD_MODULE without compile function", () => {
     vm.execute(code);
     // The stub handler pushes an empty object
     expect(vm.variables["//lib.star"]).toEqual({});
+  });
+});
+
+// =========================================================================
+// The unhappy paths: wrong operand types and a load() without a compiler
+// =========================================================================
+
+describe("opcode refusals", () => {
+  const run = (instructions: CodeObject["instructions"], constants: unknown[], names: string[] = []) =>
+    interpretBytecode(codeOf(instructions, constants, names));
+
+  it("does not take JUMP_IF_TRUE on a falsy value", () => {
+    const result = run(
+      [
+        { opcode: Op.LOAD_CONST, operand: 0 },
+        { opcode: Op.JUMP_IF_TRUE, operand: 4 },
+        { opcode: Op.LOAD_CONST, operand: 1 },
+        { opcode: Op.STORE_NAME, operand: 0 },
+        { opcode: Op.HALT },
+      ],
+      [0, 9],
+      ["x"],
+    );
+    expect(result.variables["x"]).toBe(9);
+  });
+
+  it("refuses to subscript a number, reading or writing", () => {
+    expect(() =>
+      run(
+        [{ opcode: Op.LOAD_CONST, operand: 0 }, { opcode: Op.LOAD_CONST, operand: 0 }, { opcode: Op.LOAD_SUBSCRIPT }],
+        [1],
+      ),
+    ).toThrow("Cannot subscript number");
+    expect(() =>
+      run(
+        [
+          { opcode: Op.LOAD_CONST, operand: 0 },
+          { opcode: Op.LOAD_CONST, operand: 0 },
+          { opcode: Op.LOAD_CONST, operand: 0 },
+          { opcode: Op.STORE_SUBSCRIPT },
+        ],
+        [1],
+      ),
+    ).toThrow("Cannot subscript number");
+  });
+
+  it("stores into a list by index", () => {
+    const result = run(
+      [
+        { opcode: Op.LOAD_CONST, operand: 0 },
+        { opcode: Op.BUILD_LIST, operand: 1 },
+        { opcode: Op.STORE_NAME, operand: 0 },
+        { opcode: Op.LOAD_NAME, operand: 0 },
+        { opcode: Op.LOAD_CONST, operand: 1 },
+        { opcode: Op.LOAD_CONST, operand: 2 },
+        { opcode: Op.STORE_SUBSCRIPT },
+        { opcode: Op.HALT },
+      ],
+      [1, 0, 5],
+      ["xs"],
+    );
+    expect(result.variables["xs"]).toEqual([5]);
+  });
+
+  it("refuses IMPORT_FROM on something that is not a module", () => {
+    expect(() =>
+      run([{ opcode: Op.LOAD_CONST, operand: 0 }, { opcode: Op.IMPORT_FROM, operand: 0 }], [1], ["y"]),
+    ).toThrow("expected module dict");
+  });
+
+  it("refuses load() when no compile function is configured", () => {
+    const interp = new StarlarkInterpreter({ fileResolver: { "a.star": "y = 1\n" } });
+    expect(() =>
+      interp.interpretBytecode(codeOf([{ opcode: Op.LOAD_MODULE, operand: 0 }], [], ["a.star"])),
+    ).toThrow("no compile function configured");
   });
 });

@@ -13,4 +13,5 @@ cd ../bytecode-compiler && npm ci --silent
 cd ../starlark-parser && npm ci --silent
 cd ../starlark-ast-to-bytecode-compiler && npm ci --silent
 npm ci --silent
-npx vitest run --coverage
+npm run build
+npm test

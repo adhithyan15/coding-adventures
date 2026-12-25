@@ -97,6 +97,7 @@ import {
   GenericVM,
   type CodeObject,
   type Instruction,
+  type VMValue,
   type VMTrace,
 } from "@coding-adventures/virtual-machine";
 
@@ -600,7 +601,7 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
   // -- NOT: Pop one value, push logical not -------------------------------
   vm.registerOpcode(Op.NOT, (vm) => {
     const a = vm.pop();
-    const truthy = a !== 0 && a !== null && a !== "" && a !== false;
+    const truthy = a !== 0 && a !== null && a !== "" && (a as unknown) !== false;
     vm.push(truthy ? 0 : 1);
     vm.advancePc();
     return `Not ${String(a)}`;
@@ -676,7 +677,7 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
     (vm, instr) => {
       const target = instr.operand as number;
       const value = vm.pop();
-      const falsy = value === 0 || value === null || value === "" || value === false;
+      const falsy = value === 0 || value === null || value === "" || (value as unknown) === false;
       if (falsy) {
         vm.jumpTo(target);
         return `Jumped to ${target} (value was falsy)`;
@@ -692,7 +693,7 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
     (vm, instr) => {
       const target = instr.operand as number;
       const value = vm.pop();
-      const truthy = value !== 0 && value !== null && value !== "" && value !== false;
+      const truthy = value !== 0 && value !== null && value !== "" && (value as unknown) !== false;
       if (truthy) {
         vm.jumpTo(target);
         return `Jumped to ${target} (value was truthy)`;
@@ -713,7 +714,7 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
       const codeObj = vm.pop() as CodeObject;
       let defaults: unknown[] = [];
       if (flags > 0) {
-        defaults = vm.pop() as unknown[];
+        defaults = vm.pop() as unknown as unknown[];
       }
       // Store as a callable record that CALL_FUNCTION can recognize
       const func = {
@@ -1006,7 +1007,7 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
     } else if (step < 0) {
       for (let i = start; i > stop; i += step) result.push(i);
     }
-    return result;
+    return result as unknown as VMValue;
   });
 }
 

@@ -2,6 +2,17 @@
 
 All notable changes to this package will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- Tests run on Node's built-in test runner through
+  `@coding-adventures/test-bootstrap`; `vitest` and `@vitest/coverage-v8` are
+  gone. Coverage is gated at 95% of lines and of branches, up from about 92% and
+  87% (130 tests, up from 119).
+- `BUILD` now type-checks and compiles with `tsc`, and the type errors that
+  surfaced in `src/interpreter.ts` are fixed (no behaviour change).
+
 ## [0.1.0] - 2026-03-21
 
 ### Added
