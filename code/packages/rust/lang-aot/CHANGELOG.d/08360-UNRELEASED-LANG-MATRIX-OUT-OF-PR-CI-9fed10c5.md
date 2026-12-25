@@ -9,3 +9,5 @@
   filtered set and reports failures on one tracking issue. It blocks nothing.
 - `build_filter_inventory_matches_intended_test_set` now reads the filter list
   from the script rather than from BUILD.
+- The same workflow gains a `miri-gc-core` job (#22809), backed by the new
+  `code/scripts/miri-gc-core.sh`; the README says how to run it.

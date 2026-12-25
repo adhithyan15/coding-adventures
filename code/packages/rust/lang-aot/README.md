@@ -998,6 +998,21 @@ at EOF without consuming the next field. The peek and `env.__input_i64`
 reader must share the same input stream; repeated peeks must be stable.
 The matrix exercises the four native/LLVM input programs on WASM as well.
 
+#### Miri on `gc-core`
+
+The main-only workflow `.github/workflows/iir-main-reconcile.yml` also runs
+`gc-core`'s tests under Miri
+([#22809](https://github.com/adhithyan15/coding-adventures/issues/22809)), and
+reports to the same tracking issue. It is not part of per-PR CI. Run it locally
+before pushing a change to `gc-core`:
+
+```sh
+code/scripts/miri-gc-core.sh   # set CARGO_TARGET_DIR to build elsewhere
+```
+
+It needs the pinned nightly with the `miri` and `rust-src` components, and
+prints the install command if any of them is missing.
+
 ### Portable input EOF on JVM
 
 `input_more` calls `env.BasicRuntime.inputMore()J`: return 1 when a byte

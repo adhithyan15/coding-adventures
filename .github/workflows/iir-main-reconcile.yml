@@ -5,13 +5,15 @@
 # Owner's standing CI rule (#22957): no new global (every-PR) checks, and heavy
 # existing ones move to a local script plus a reconciliation run on main. This
 # workflow is the single home for the IIR reconciliations (#22579). Today it
-# runs `lang_matrix`; ratchets, the conformance ledger, Miri, benchmarks and the
-# rest each become another job here, added to `report.needs` below.
+# runs `lang_matrix` and Miri on `gc-core` (#22809); ratchets, the conformance
+# ledger, benchmarks and the rest each become another job here, added to
+# `report.needs` below.
 #
 # It never blocks: it has no `pull_request` trigger and no job here is a
 # required check. A failure opens, or comments on, one tracking issue.
 #
-# Local equivalent: code/scripts/lang-matrix-local.sh
+# Local equivalents: code/scripts/lang-matrix-local.sh
+#                    code/scripts/miri-gc-core.sh
 
 name: IIR main reconciliation
 
@@ -24,6 +26,7 @@ on:
       - 'code/grammars/**'
       - 'code/specs/LANG-VM-FEATURE-COVERAGE.md'
       - 'code/scripts/lang-matrix-local.sh'
+      - 'code/scripts/miri-gc-core.sh'
       - '.github/workflows/iir-main-reconcile.yml'
   workflow_dispatch:
 
@@ -130,13 +133,41 @@ jobs:
       - name: Run the filtered lang_matrix set
         run: code/scripts/lang-matrix-local.sh
 
+  # gc-core is under code/packages/rust/**, so the push filter already sees it.
+  # Toolchain setup mirrors lang-runtime-safety.yml.
+  miri-gc-core:
+    name: miri-gc-core
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/code/learning/human-languages/
+            /code/learning/human-languages/_fonts/
+
+      - name: Install Rust nightly with Miri
+        run: |
+          rustup toolchain install nightly-2026-11-10 --component miri
+          rustup +nightly-2026-11-10 component add rust-src
+          cargo +nightly-2026-11-10 miri --version
+
+      - name: Run gc-core under Miri
+        run: code/scripts/miri-gc-core.sh
+
   # ── Report ─────────────────────────────────────────────────────────────────
   # No checkout; `gh` only, and the only job with `issues: write`. The text is
   # fixed strings plus the commit id, run URL and job results. It is found by
   # exact title and bot author, so there is only ever one open issue.
   report:
     name: report
-    needs: [lang-matrix]
+    needs: [lang-matrix, miri-gc-core]
     if: always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -150,6 +181,7 @@ jobs:
           COMMIT: ${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           RESULT_LANG_MATRIX: ${{ needs.lang-matrix.result }}
+          RESULT_MIRI_GC_CORE: ${{ needs.miri-gc-core.result }}
         run: |
           set -euo pipefail
           export TITLE="IIR main reconciliation is failing"
@@ -159,8 +191,10 @@ jobs:
             "- Commit: $COMMIT" \
             "- Run: $RUN_URL" \
             "- lang_matrix: $RESULT_LANG_MATRIX" \
+            "- miri-gc-core: $RESULT_MIRI_GC_CORE" \
             "" \
-            "Reproduce locally with code/scripts/lang-matrix-local.sh.")"
+            "Reproduce locally with code/scripts/lang-matrix-local.sh" \
+            "or code/scripts/miri-gc-core.sh.")"
           number="$(gh api --paginate "repos/$GH_REPO/issues?state=open&per_page=100" \
             --jq '.[] | select(.pull_request == null and .user.login == "github-actions[bot]" and .title == env.TITLE) | .number' \
             | sed -n 1p)"
