@@ -161,8 +161,12 @@ discarded, not returned as a truncated body.
   system's resolver settings. A deadline already spent after resolution fails
   before any lease is redeemed (V-S6).
 
-This is enforced by `net.fetch` itself. `tool-api` does not apply
-`timeout_seconds` to tools generically.
+`net.fetch` enforces this itself, and also honours the caller's
+`ToolExecutionContext::deadline_at`: the fetch gets the earlier of the two, so
+a caller can tighten the limit but not extend it. `tool-api` does not apply
+`timeout_seconds` to tools generically; the daemon does, for every model tool
+(D18S P2.6d-4, "Tool deadlines"). That also bounds how long a host waits when
+the resolver hangs, though the lookup itself still runs on.
 
 The body is decoded from `Content-Length`, chunked, or read until EOF. A chunk
 size is the server's word and the server is not trusted. Every size is checked

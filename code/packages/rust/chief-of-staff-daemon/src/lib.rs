@@ -5,9 +5,11 @@
 
 mod agent_tools;
 mod reconcile_log;
+mod tool_execution;
 
 pub use reconcile_log::LineReconcileObserver;
 
+use crate::tool_execution::{deadline_at, run_until_deadline, BoundedToolWorkers, ToolWorkers};
 use actor::{ActorError, ActorSystem};
 use chief_of_staff_broker_launcher::{
     BrokerKeyFiles, BrokerProgram, KeyFileDeclaration, RelayConfig,
@@ -244,6 +246,8 @@ pub enum ChiefDaemonError {
     SmartHomeAutomationWorkerUnavailable,
     /// The automation schedule worker thread panicked.
     SmartHomeAutomationWorkerPanicked,
+    /// The operating system could not create the model-tool worker threads.
+    ToolWorkersUnavailable,
     /// The configured Hue pairing KEK file could not be loaded safely.
     SmartHomePairingSecret(SecretFileError),
     /// The configured Hue pairing Vault could not initialize or unseal.
@@ -441,6 +445,7 @@ impl Display for ChiefDaemonError {
             Self::SmartHomeAutomationWorkerUnavailable => {
                 "chief daemon: smart-home automation worker unavailable"
             }
+            Self::ToolWorkersUnavailable => "chief daemon: tool workers unavailable",
             Self::SmartHomeAutomationWorkerPanicked => {
                 "chief daemon: smart-home automation worker panicked"
             }
@@ -1500,6 +1505,12 @@ fn compose_data_plane_service_with_controller(
     }
     let agent_tools = agent_tools.resolve(config, home)?;
     let bridge = production_smart_home_bridge(controller);
+    // One bounded pool for every model tool (D18S P2.6d-4). This is the
+    // application boundary, so this is where its threads are made.
+    let workers: Arc<dyn ToolWorkers> = Arc::new(
+        BoundedToolWorkers::spawn(config.data_plane().tool_workers())
+            .map_err(|_| ChiefDaemonError::ToolWorkersUnavailable)?,
+    );
     // Smart home is now ONE source behind a composite, not the tool surface.
     // The service takes a single `ModelToolDispatcher`, which is what made it
     // the whole surface: there was no way to add a second source without
@@ -1514,12 +1525,14 @@ fn compose_data_plane_service_with_controller(
             bridge,
             Arc::clone(&unix_clock),
             Arc::clone(&agent_tools.keyring),
+            Arc::clone(&workers),
         )),
         Arc::new(agent_tools::AgentModelTools::new(
             agent_tools.keyring,
             agent_tools.vault,
             agent_tools.fetcher,
             unix_clock,
+            workers,
         )),
     ];
     Ok(Arc::new(
@@ -3314,6 +3327,8 @@ struct D18dSmartHomeModelTools<B> {
     bridge: SmartHomeToolBridge<B>,
     clock: Arc<dyn UnixTimeClock>,
     manifests: agent_tools::ManifestAdmission,
+    /// Where a call runs, so that its deadline holds.
+    workers: Arc<dyn ToolWorkers>,
     /// The production definitions, built once.
     ///
     /// `smart_home_tool_definition` builds the whole 322-entry catalog and
@@ -3329,10 +3344,12 @@ impl<B> D18dSmartHomeModelTools<B> {
         bridge: SmartHomeToolBridge<B>,
         clock: Arc<dyn UnixTimeClock>,
         keyring: Arc<PackageKeyring>,
+        workers: Arc<dyn ToolWorkers>,
     ) -> Self {
         Self {
             bridge,
             clock,
+            workers,
             manifests: agent_tools::ManifestAdmission::new(keyring),
             catalog: OnceLock::new(),
         }
@@ -3499,23 +3516,32 @@ impl<B: StorageBackend + 'static> ModelToolDispatcher for D18dSmartHomeModelTool
             serde_json::to_string(&call.arguments).map_err(|_| DataPlaneFailure::InvalidRequest)?;
         let arguments =
             parse_json(&arguments_json).map_err(|_| DataPlaneFailure::InvalidRequest)?;
+        let definition = self
+            .catalog()?
+            .iter()
+            .map(|(definition, _)| definition)
+            .find(|definition| definition.tool_id == call.name)
+            .ok_or(DataPlaneFailure::Unauthorized)?;
         let requested_at = self.clock.now_ms().ok_or(DataPlaneFailure::Internal)?;
-        let result = self
-            .bridge
-            .invoke_for_agent(&ToolInvocationRequest {
-                call_id: call.call_id.clone(),
-                tool_id: call.name.clone(),
-                arguments,
-                requested_by: RequestedBy::Agent,
-                session_id: None,
-                job_id: None,
-                agent_id: Some(binding.registration().host_name().as_str().to_string()),
-                user_id: None,
-                requested_at,
-                deadline_at: None,
-                idempotency_key: None,
-            })
-            .map_err(|_| DataPlaneFailure::Internal)?;
+        let request = ToolInvocationRequest {
+            call_id: call.call_id.clone(),
+            tool_id: call.name.clone(),
+            arguments,
+            requested_by: RequestedBy::Agent,
+            session_id: None,
+            job_id: None,
+            agent_id: Some(binding.registration().host_name().as_str().to_string()),
+            user_id: None,
+            requested_at,
+            deadline_at: Some(deadline_at(requested_at, definition)),
+            idempotency_key: None,
+        };
+        let bridge = self.bridge.clone();
+        let result = run_until_deadline(self.workers.as_ref(), &request, move |request| {
+            bridge
+                .invoke_for_agent(request)
+                .map_err(|_| DataPlaneFailure::Internal)
+        })?;
         let (output, is_error) = if result.ok {
             (result.output.unwrap_or(JsonValue::Null), false)
         } else {

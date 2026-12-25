@@ -397,7 +397,8 @@ Rules (named, not numbered, so they do not collide with R-numbers in flight):
   reading, so the reconciler tolerates a heartbeat ahead of `now` by up to the
   maximum heartbeat age (more than that is still a `FutureObservation`).
 - **Residual risk.** An in-flight request counts as liveness only for as long
-  as it is unanswered, which the dispatcher's own timeouts bound. A request an
+  as it is unanswered, which the dispatcher's own timeouts bound (for tool
+  calls, D18S P2.6d-4 "Tool deadlines"). A request an
   external adapter never answers (the manual `pending_data_plane_request`
   path, tests only) would keep a host alive; production always has a
   dispatcher.
