@@ -119,7 +119,8 @@ a GNU-style parser, so an admission pass runs first: only
 `COMMAND (--flag VALUE)*`, with the next argument taken as the value whatever
 it looks like, and only the first mistake reported. `--help` counts only as the
 first argument, and prints the usage alone, not cli-builder's help page. To add
-a command or a flag, edit the spec, then `Args` if it is a new flag.
+a command or a flag, edit the spec. A new flag also needs a field in `Args`;
+until it has one, the spec is refused at start-up.
 
 ## No host authority
 

@@ -38,6 +38,9 @@ use cli_builder::{load_spec_from_str, Parser};
 /// Put before every value on its way through cli-builder, and removed after.
 const MARK: char = 'v';
 
+/// The flags [`Args`] has a field for.
+const FIELDS: [&str; 4] = ["schema", "doc", "graph", "atom"];
+
 /// The parsed command line.
 #[derive(Debug)]
 pub struct Args {
@@ -64,9 +67,20 @@ fn declares(command: &CommandDef, long: &str) -> bool {
 }
 
 impl Cli {
-    /// Load and validate the spec text.
+    /// Load and validate the spec text. A flag with no field in [`Args`]
+    /// would be accepted and then ignored, so such a spec is refused.
     pub fn new(spec_json: &str) -> Result<Cli, String> {
         let spec = load_spec_from_str(spec_json).map_err(|e| e.to_string())?;
+        if let Some(flag) = spec
+            .commands
+            .iter()
+            .flat_map(longs)
+            .find(|long| !FIELDS.contains(long))
+        {
+            return Err(format!(
+                "the spec declares --{flag}, which pgraph never reads"
+            ));
+        }
         let parser = Parser::new(spec.clone());
         Ok(Cli { spec, parser })
     }

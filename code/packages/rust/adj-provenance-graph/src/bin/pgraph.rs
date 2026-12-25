@@ -311,6 +311,11 @@ mod tests {
             "unknown argument \"--atom\""
         );
         assert!(Cli::new("{}").is_err());
+        let unread = SPEC.replacen("\"long\": \"schema\"", "\"long\": \"strict\"", 1);
+        assert_eq!(
+            Cli::new(&unread).err().unwrap(),
+            "the spec declares --strict, which pgraph never reads"
+        );
     }
 
     #[test]
