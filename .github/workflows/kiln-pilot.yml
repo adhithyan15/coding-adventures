@@ -1,0 +1,179 @@
+name: Kiln pilot gate
+
+# KILN22 slice 2, the shadow job. Called only by the `kiln-pilot` job of
+# ci.yml, once per operating system.
+#
+# The one rule that shapes this file (KILN22 section 5.1): a change never
+# judges itself. The tree under test is checked out in head/, its first parent
+# in base/, and Kiln - the engine, the language plugin, the validator and the
+# gate - is built from base/ and only from base/. The gate refuses to run
+# unless the commit stamped into its binary is head's first parent.
+#
+# This file itself is read from the change under test, as every pull_request
+# workflow is. KILN22 section 5.5 (a guard defined on the base branch) closes
+# that in slice 6; until then nothing is skipped.
+#
+# No secrets, a read-only token that is not left in either checkout, and no
+# pull_request_target.
+
+on:
+  workflow_call:
+    inputs:
+      os:
+        description: The runner of this matrix leg.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: gate (${{ inputs.os }})
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Two commits: the one under test and its first parent. Only the
+      # directories Kiln, the pilot packages and their test tooling live in.
+      - name: Check out the tree under test
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: head
+          fetch-depth: 2
+          persist-credentials: false
+          filter: blob:none
+          sparse-checkout: |
+            .github
+            code/kiln
+            code/programs/go/kiln
+            code/packages/go
+            code/packages/typescript/lz77
+            code/packages/typescript/test-bootstrap
+            code/specs/contracts
+
+      - name: Find the base commit
+        id: base
+        run: |
+          set -euo pipefail
+          sha="$(git -C head rev-parse 'HEAD^1')"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "judge base commit: $sha"
+
+      - name: Check out the base commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.base.outputs.sha }}
+          path: base
+          persist-credentials: false
+          filter: blob:none
+          sparse-checkout: |
+            .github
+            code/kiln
+            code/programs/go/kiln
+            code/packages/go
+            code/packages/typescript/lz77
+            code/packages/typescript/test-bootstrap
+            code/specs/contracts
+
+      # No build cache: a cache written by a run of some change must not feed
+      # the judge.
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: '1.26.1'
+          cache: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.23.5'
+
+      # The npm that Kiln's plugin pins, both on PATH and beside node itself
+      # (where the plugin finds it, in its empty environment).
+      - name: Set up npm
+        run: |
+          set -euo pipefail
+          npm install --global npm@11.13.0
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            node_dir="$(node -p 'require("path").dirname(process.execPath)')"
+            npm install --global --prefix "$node_dir" npm@11.13.0
+            test "$(node "$node_dir/node_modules/npm/bin/npm-cli.js" --version)" = 11.13.0
+          fi
+
+      # The judge is built from base/. The one exception is the change that
+      # adds the gate, whose base has none to build (KILN22 section 9.1); the
+      # test for it looks only at base/, and a base-built gate refuses the flag.
+      - name: Build the judge from the base commit
+        id: judge
+        env:
+          GOWORK: 'off'
+          GOFLAGS: -mod=readonly
+          GOPROXY: 'off'
+          GOTOOLCHAIN: local
+          CGO_ENABLED: '0'
+        run: |
+          set -euo pipefail
+          source=base
+          bootstrap=""
+          if [ ! -f base/code/programs/go/kiln/pilotgatecmd.go ]; then
+            source=head
+            bootstrap="--bootstrap"
+            echo "::warning::base has no pilot gate; building it from the head commit, this once"
+          fi
+          judge="$RUNNER_TEMP/kiln-judge/kiln"
+          if [ "$RUNNER_OS" = "Windows" ]; then judge="$judge.exe"; fi
+          (cd "$source/code/programs/go/kiln" && go build -buildvcs=true -o "$judge" .)
+          echo "path=$judge" >> "$GITHUB_OUTPUT"
+          echo "bootstrap=$bootstrap" >> "$GITHUB_OUTPUT"
+
+      # No code of the change runs in this step.
+      - name: Validate the pilot's markers and wiring
+        id: validate
+        env:
+          JUDGE: ${{ steps.judge.outputs.path }}
+          BASE_SHA: ${{ steps.base.outputs.sha }}
+          BOOTSTRAP: ${{ steps.judge.outputs.bootstrap }}
+        run: |
+          "$JUDGE" pilot validate --head head --base base --base-commit "$BASE_SHA" $BOOTSTRAP \
+            --engine-output "$GITHUB_OUTPUT"
+
+      # Runs also when validation failed, so that the summary says why; the
+      # gate validates again and runs nothing of a refused change.
+      - name: Run the pilot gate
+        if: ${{ !cancelled() && steps.judge.outcome == 'success' }}
+        env:
+          JUDGE: ${{ steps.judge.outputs.path }}
+          BASE_SHA: ${{ steps.base.outputs.sha }}
+          BOOTSTRAP: ${{ steps.judge.outputs.bootstrap }}
+        run: |
+          "$JUDGE" pilot gate --head head --base base --base-commit "$BASE_SHA" $BOOTSTRAP \
+            --summary "$GITHUB_STEP_SUMMARY" --report "$RUNNER_TEMP/kiln-pilot-report.json"
+
+      - name: Keep the report
+        if: ${{ !cancelled() && steps.judge.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: kiln-pilot-report-${{ inputs.os }}
+          path: ${{ runner.temp }}/kiln-pilot-report.json
+          if-no-files-found: warn
+
+      # A change to the judge starts judging only once it is on base, so here
+      # its own tests run, from head (KILN22 section 5.1). Last, so nothing
+      # they do can touch a verdict already given.
+      - name: Test the changed engine
+        if: ${{ !cancelled() && steps.validate.outputs.engine_changed == 'true' }}
+        env:
+          GOWORK: 'off'
+          GOFLAGS: -mod=readonly
+        run: |
+          set -euo pipefail
+          (cd head/code/packages/go/kiln-plugin && go test -count=1 ./...)
+          (cd head/code/kiln/plugins/npm && go test -count=1 ./...)
+          (cd head/code/programs/go/kiln && go test -count=1 ./internal/pilot ./internal/pilotgate ./internal/pilothost)
+          (cd head/code/programs/go/kiln && go test -count=1 -run 'Pilot|CoreNamesNoLanguage|CoreUsesNoHostService' .)
