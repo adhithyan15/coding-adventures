@@ -29,7 +29,7 @@ pub const CHUNK_BYTES: usize = 256;
 /// - a character class `[ ... ]`, where `(*` is two characters. A `]` just
 ///   after `[` or `[^` is a literal; a `\E` or `\Q` there, which PCRE2 skips
 ///   before the first character, answers yes, as does a POSIX
-///   `[:name:]` that is not closed before the next `]`, and `[.` or `[=`;
+///   `[:name:]` whose name is not `^` and letters, and `[.` or `[=`;
 /// - a group opened by `(?`, only if it is one whose syntax holds no free
 ///   text: `(?:`, lookarounds, `(?|`, `(?>`, a named group, or flags
 ///   without `x`. Comments (`(?#`), `x` (whose `#` starts a comment),
@@ -109,10 +109,15 @@ fn class_end(b: &[u8], open: usize) -> Option<usize> {
                 _ => i += 2,
             },
             b'[' => match b.get(i + 1) {
-                // A POSIX name, closed by `:]` before any other `]`.
+                // A POSIX name `[:name:]`, accepted in the one shape PCRE2
+                // accepts, `^` and letters: any other
+                // text makes PCRE2 read `[` and `:` as literals and lex on
+                // (a `\Q` there would start quoting), or fail to compile.
                 Some(b':') => {
                     let close = find(b, i + 2, b":]")?;
-                    if b[i + 2..close].contains(&b']') {
+                    let name = &b[i + 2..close];
+                    let name = name.strip_prefix(b"^").unwrap_or(name);
+                    if name.is_empty() || !name.iter().all(u8::is_ascii_alphabetic) {
                         return None;
                     }
                     i = close + 2;

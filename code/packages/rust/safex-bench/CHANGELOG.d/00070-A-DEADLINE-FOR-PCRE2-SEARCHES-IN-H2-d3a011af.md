@@ -12,8 +12,8 @@
 - `chunks::names_g_or_verb` finds `\G` and verbs as PCRE2 reads them,
   skipping escapes, `\Q...\E` and character classes, so `\(*` (an escaped
   parenthesis, repeated) keeps the deadline. It fails closed: comments,
-  flags with `x`, callouts, `\c`, a `\Q` or `\E` at a class start, a broken
-  POSIX name, or an unclosed class or quote keep one call.
+  flags with `x`, callouts, `\c`, a `\Q` or `\E` at a class start, a POSIX
+  name that is not `^` and letters, or an unclosed class or quote keep one call.
   `searched_without_deadline` counts the patterns that an unanchored single
   call still leaves unbounded.
 - A long search stopped at the deadline counts as super-linear only if the

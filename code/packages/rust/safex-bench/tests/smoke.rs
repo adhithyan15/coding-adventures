@@ -430,6 +430,10 @@ fn only_a_real_g_or_verb_keeps_one_call() {
         "(?C\"[\")(*COMMIT)]",
         "(?#[)\\G]",
         "(?P=name)",
+        // The third review's: a quote inside what only looks like a name.
+        r"[[:\Q[:\E:](*COMMIT)]",
+        r"[[:\Q[:\E:]\G]",
+        "[[:al]pha:](*COMMIT)]",
     ] {
         assert!(names_g_or_verb(pattern), "{pattern}");
     }
