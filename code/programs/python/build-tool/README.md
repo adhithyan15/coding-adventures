@@ -286,6 +286,15 @@ exact portable paths. Unsafe exemption paths are redacted to
 live manifest or ledger, consult Git, launch a process, read the environment,
 or access the network.
 
+## Which git, and with what environment
+
+Every git command goes through `build_tool/gitexec.py`. It finds `git` in absolute `PATH`
+entries only, resolves it through symlinks, and refuses one the repository
+holds or chose (including part-way through a symlink chain). Git's environment
+is built from nothing, so a caller's `GIT_DIR`, `GIT_WORK_TREE` or
+`GIT_INDEX_FILE` cannot redirect a pass. With no trustworthy git, the run
+builds more. The module's comment lists every variable and why.
+
 ## Installation
 
 ```bash

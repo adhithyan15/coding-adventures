@@ -245,6 +245,14 @@ every file is hashed before and after, and the pack's `Judge` gives the verdict.
 Exit 0 means every action passed, 1 that something did not, 2 a usage error.
 There is no skipping: the flag is required.
 
+A test action is judged on Node's line, branch and function counts and, beside
+them, on the share of each source's code that ran, taken from V8's raw ranges
+through the compiler's maps (KILN22 section 4.5; the rules are in
+[the npm pack](../../../kiln/plugins/npm/README.md)). The report prints it as
+`range`. For that the core gives the last step of an action its extra
+environment, reads the files the pack names before that step runs, and reads
+the raw coverage directory afterwards (256 files and 64 MiB at most).
+
 ### Kiln accounts for every file
 
 Kiln's inputs and outputs are listed by path (KILN22 sections 3.4 and 3.6).

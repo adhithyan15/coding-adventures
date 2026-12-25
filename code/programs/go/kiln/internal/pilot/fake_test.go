@@ -71,6 +71,14 @@ func (d *memDir) ReadTmp(name string) ([]byte, error) {
 	return []byte(d.data["tmp/"+name]), d.fail["readtmp"]
 }
 
+func (d *memDir) ReadTmpDir(name string) ([][]byte, error) {
+	var out [][]byte
+	if data, ok := d.data["tmp/"+name]; ok {
+		out = [][]byte{[]byte(data)}
+	}
+	return out, d.fail["readtmpdir"]
+}
+
 func (d *memDir) Read(rel string) ([]byte, error) {
 	return []byte(d.data[rel]), d.fail["read:"+rel]
 }

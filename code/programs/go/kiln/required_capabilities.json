@@ -143,6 +143,12 @@
     },
     {
       "category": "fs",
+      "action": "list",
+      "target": "the raw coverage directory in the pilot's own private temp directory",
+      "justification": "The range judge's input: the .json files the test processes wrote there, read without following links, at most 256 files and 64 MiB. Hand-written bridge; to be generated from Warrant capability contracts."
+    },
+    {
+      "category": "fs",
       "action": "write",
       "target": "the --report path of kiln pilot run",
       "justification": "The JSON report."
