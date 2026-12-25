@@ -624,7 +624,7 @@ first.
 <!-- manifest-schema:begin -->
 | Table | Written as | Keys | Defined by |
 |---|---|---|---|
-| *(top level)* | table | `package`, `components`, `dependencies`, `styles`, `app`, `host_assets`, `host_effects`, `kernel` | this section |
+| *(top level)* | table | `package`, `components`, `dependencies`, `styles`, `app`, `host_assets`, `host_effects`, `kernel`, `contracts` | this section |
 | `package` | table | `name`, `version`, `description`, `license` | this section |
 | `components` | table | `exports` | this section |
 | `dependencies` | open table | *(any package name)* | this section, publishing v1 §7.4 |
@@ -638,6 +638,7 @@ first.
 | `host_effects.files` | array of tables | `backend`, `source`, `target` | UI47 §5.5 |
 | `host_effects.handlers` | array of tables | `backend`, `include`, `install`, `kinds` | UI47 §5.5, UI87 §7.2 |
 | `kernel` | table | `version` | this section |
+| `contracts` | table | `warrant`, `missing` | UI95 §7.1 |
 <!-- manifest-schema:end -->
 
 ### 4.3 Compiling a package

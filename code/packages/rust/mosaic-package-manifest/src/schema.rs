@@ -79,6 +79,7 @@ pub(crate) const SCHEMA: &[TableSchema] = &[
             "host_assets",
             "host_effects",
             "kernel",
+            "contracts",
         ],
     ),
     table("package", &["name", "version", "description", "license"]),
@@ -121,6 +122,7 @@ pub(crate) const SCHEMA: &[TableSchema] = &[
         &["backend", "include", "install", "kinds"],
     ),
     table("kernel", &["version"]),
+    table("contracts", &["warrant", "missing"]),
 ];
 
 /// The schema of the table at `path`, if the format has one there.
@@ -286,7 +288,8 @@ mod tests {
             host_assets.dependencies.backend host_assets.dependencies.coordinate \
             host_effects.files.backend host_effects.files.source host_effects.files.target \
             host_effects.handlers.backend host_effects.handlers.include \
-            host_effects.handlers.install host_effects.handlers.kinds kernel.version";
+            host_effects.handlers.install host_effects.handlers.kinds kernel.version \
+            contracts.warrant contracts.missing";
         let values: BTreeSet<&str> = VALUES.split_whitespace().collect();
         let mut seen = BTreeSet::new();
         for schema in SCHEMA {
