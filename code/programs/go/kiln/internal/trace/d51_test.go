@@ -85,6 +85,12 @@ func TestD51RootAfterSpawnStillRefused(t *testing.T) {
 		"unknown":  {clone(thread+"|CLONE_BOGUS", "12") + gone, reasonHelperActivity},
 		"numeric":  {clone(thread+"|0x400", "12") + gone, reasonHelperActivity},
 		"failed":   {clone(thread, "-1 EAGAIN (Resource temporarily unavailable)"), reasonHelperActivity},
+		// A second process.  These are refused before the root rule is reached
+		// (helper-spawn), whatever isRuntimeThread says; TestD51IsRuntimeThread
+		// pins the rule itself.
+		"no THREAD": {clone("CLONE_VM|CLONE_SIGHAND", "12") + gone, reasonHelperSpawn},
+		"fork":      {"10  fork() = 12\n" + gone, reasonHelperSpawn},
+		"vfork":     {"10  vfork() = 12\n" + gone, reasonHelperSpawn},
 		// The new thread is in the root group and judged like it.
 		"thread stats":  {clone(thread, "12") + "12  stat(\"/y\", 0x1) = 0\n" + gone, reasonHelperActivity},
 		"thread execs":  {clone(thread, "12") + "12  execve(\"/bin/sh\", [\"sh\"], 0x0) = 0\n" + gone, reasonHelperActivity},
@@ -95,5 +101,62 @@ func TestD51RootAfterSpawnStillRefused(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			wantReasonOpts(t, d51Trace(c.after), helperOpts, c.reason)
 		})
+	}
+}
+
+// The rule itself, one condition at a time.  The whole-trace tests above cannot
+// do this: several wrong clones are refused by an earlier stage too.
+func TestD51IsRuntimeThread(t *testing.T) {
+	ok := result{hasVal: true, value: 12}
+	// The flags of a thread the Go runtime makes, as strace prints them.
+	runtimeSet := []string{"CLONE_VM", "CLONE_FS", "CLONE_FILES", "CLONE_SIGHAND", "CLONE_THREAD", "CLONE_SYSVSEM", "CLONE_SETTLS"}
+	full := strings.Join(runtimeSet, "|")
+	clone := func(flags string, ret result) *rawCall {
+		return &rawCall{name: "clone", args: []string{"child_stack=0x1", "flags=" + flags}, ret: ret}
+	}
+	clone3 := func(flags string) *rawCall {
+		return &rawCall{name: "clone3", args: []string{"{flags=" + flags + ", stack=0x1}", "88"}, ret: ok}
+	}
+	check := func(name string, c *rawCall, want bool) {
+		if got := isRuntimeThread(c); got != want {
+			t.Errorf("%s: %v, want %v", name, got, want)
+		}
+	}
+	check("clone", clone(full, ok), true)
+	check("clone3", clone3(full), true)
+	check("the three required", clone("CLONE_VM|CLONE_SIGHAND|CLONE_THREAD", ok), true)
+
+	// Success.
+	check("failed", clone(full, result{hasVal: true, value: -1, errno: "EAGAIN"}), false)
+	check("result unknown", clone(full, result{unknown: true}), false)
+	// The name, with otherwise perfect arguments.
+	for _, n := range []string{"fork", "vfork", "unshare"} {
+		c := clone(full, ok)
+		c.name = n
+		check(n, c, false)
+	}
+	// Each required flag.
+	for _, drop := range []string{"CLONE_VM", "CLONE_SIGHAND", "CLONE_THREAD"} {
+		var rest []string
+		for _, f := range runtimeSet {
+			if f != drop {
+				rest = append(rest, f)
+			}
+		}
+		check("without "+drop, clone(strings.Join(rest, "|"), ok), false)
+		check("clone3 without "+drop, clone3(strings.Join(rest, "|")), false)
+	}
+	// The allowlist.
+	for _, extra := range []string{
+		"CLONE_VFORK", "CLONE_PTRACE", "CLONE_PARENT", "CLONE_INTO_CGROUP", "CLONE_PIDFD", "CLONE_CLEAR_SIGHAND",
+		"CLONE_PARENT_SETTID", "CLONE_CHILD_SETTID", "CLONE_CHILD_CLEARTID", "CLONE_DETACHED", "CLONE_IO",
+		"CLONE_UNTRACED", "CLONE_NEWNS", "CLONE_NEWUSER", "CLONE_NEWPID", "SIGCHLD", "CLONE_BOGUS", "0x400", "",
+	} {
+		check("with "+extra, clone(full+"|"+extra, ok), false)
+		check("clone3 with "+extra, clone3(full+"|"+extra), false)
+	}
+	// analyzeClone's own refusal stands even over acceptable flags.
+	if runtimeThreadFlags(full, reasonCloneFlags) || !runtimeThreadFlags(full, "") {
+		t.Error("the reason from analyzeClone is not what decides")
 	}
 }

@@ -7,8 +7,8 @@ category: Testing & coverage
 Kiln's trace model said the Go sandbox helper makes no traced call after it
 spawns the init child, and the helper "started all its threads first" to keep
 that promise. Go has no way to promise it: the scheduler starts an OS thread
-whenever it has work and no idle one. On a loaded 4-CPU machine about one run
-in 4,000 cloned a thread after the spawn and was refused as
+whenever it has work and no idle one. On a loaded 4-CPU machine 3 runs in
+9,900 cloned a thread after the spawn and was refused as
 `helper-activity` (#22697). It looked like a test flake; it was a real
 `record step` that would have been voided. The fix is KILN04 D51.
 
