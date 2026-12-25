@@ -36,7 +36,7 @@ A suggestion is offered within edit distance `max(1, len/3)` (a swap of two
 neighbours counts as one). A table written as an array (`kernel = ["1"]`) is
 refused, nesting (brackets, braces and the dots of dotted keys together) is
 limited to 16 and a dotted key to 4 parts, and no error message is longer
-than 1024 bytes.
+than 1024 bytes or carries raw control characters.
 
 The key list and the rule are in `src/schema.rs`, apart from the TOML reader,
 and a test compares the list with the spec's table. To add a key: add it to

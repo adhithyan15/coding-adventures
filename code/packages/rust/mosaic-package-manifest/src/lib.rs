@@ -476,9 +476,26 @@ const MAX_ERROR_MESSAGE_BYTES: usize = 1024;
 /// error quotes the offending line first and gives the reason last.
 const KEPT_TAIL_BYTES: usize = 200;
 
-/// `message`, with its middle left out if it is over the limit.
-fn bounded(mut message: String) -> String {
+/// `message` made safe to print: control characters escaped, and the middle
+/// left out if it is over the limit.
+///
+/// Messages quote what the author wrote, so a raw escape sequence could drive
+/// the terminal that shows them. Newlines and tabs stay only where
+/// `multiline` says the layout is ours (a TOML syntax error's quoted line and
+/// caret); elsewhere a quoted newline could forge a line of output.
+fn bounded(message: String, multiline: bool) -> String {
     const GAP: &str = " [...] ";
+    let mut message: String =
+        message
+            .chars()
+            .fold(String::with_capacity(message.len()), |mut out, c| {
+                if c.is_control() && !(multiline && matches!(c, '\n' | '\t')) {
+                    out.extend(c.escape_default());
+                } else {
+                    out.push(c);
+                }
+                out
+            });
     if message.len() <= MAX_ERROR_MESSAGE_BYTES {
         return message;
     }
@@ -495,8 +512,16 @@ fn bounded(mut message: String) -> String {
 }
 
 /// A key as an error message shows it: escaped, and cut after 64 characters.
+/// Messages put names in backticks, so a backtick in the key is escaped too:
+/// otherwise a key could close the quote and write its own "did you mean".
 fn shown(key: &str) -> String {
-    let mut text: String = key.chars().take(64).flat_map(char::escape_debug).collect();
+    let mut text = String::new();
+    for c in key.chars().take(64) {
+        match c {
+            '`' => text.push_str("\\u{60}"),
+            _ => text.extend(c.escape_debug()),
+        }
+    }
     if key.chars().nth(64).is_some() {
         text.push_str("...");
     }
@@ -550,7 +575,8 @@ fn unknown_key_message(table: &str, key: &str, suggestion: Option<&str>) -> Stri
 
 impl std::fmt::Display for ManifestError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&bounded(Unbounded(self).to_string()))
+        let multiline = matches!(self, Self::TomlSyntax(_));
+        f.write_str(&bounded(Unbounded(self).to_string(), multiline))
     }
 }
 

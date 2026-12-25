@@ -198,3 +198,40 @@ fn error_text_is_bounded() {
         assert!(message.len() <= 1100, "{} bytes", message.len());
     }
 }
+
+/// A key cannot close its own quotes and write the rest of the message.
+#[test]
+fn a_key_cannot_forge_a_suggestion() {
+    let source = under("[package]", "\"x`; did you mean `name\" = 1");
+    let message = parse(&source).expect_err("refused").to_string();
+    // The only backticks are the message's own, around our names.
+    let ours = message.replace("\\u{60}", "");
+    assert!(!ours.contains("did you mean `name`"), "{message}");
+    assert!(
+        message.contains("x\\u{60}; did you mean \\u{60}name"),
+        "{message}"
+    );
+}
+
+/// No message carries a raw control character from the file.
+#[test]
+fn error_text_has_no_raw_control_characters() {
+    let esc = "\u{1b}[2J";
+    for source in [
+        // A syntax error echoes the offending line.
+        under("[package]", &format!("oops {esc}")),
+        BASE.replace("\"probe\"", "\"a\\u001b[2J\\nforged\""),
+        BASE.replace("\"Probe\"", "\"a\\u001b[2J\\rforged\""),
+        under("[package]", "\"a\\u001bb\" = 1"),
+        format!("{BASE}[dependencies]\nb = \"\\u001b\\nforged\"\n"),
+    ] {
+        let message = parse(&source).expect_err("refused").to_string();
+        assert!(
+            !message
+                .chars()
+                .any(|c| c.is_control() && c != '\n' && c != '\t'),
+            "{message:?}"
+        );
+        assert!(!message.contains("\nforged"), "{message:?}");
+    }
+}
