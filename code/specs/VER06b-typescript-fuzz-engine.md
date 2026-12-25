@@ -288,6 +288,8 @@ coerced. An absent (or `null`) option takes its default.
 | `maxInputLen`   | 0 to 1,048,576 | 4,096   |
 | `baseEnergy`    | 0 to 65,536    | 10      |
 
+`maxMinimizeCalls` is checked the same way (§9.4).
+
 An energy of `NaN` would never let the mutation loop advance.
 
 ### 9.1 Returned outcomes
@@ -353,8 +355,32 @@ signatures) and in its phase ledger. Retained signatures keep counting `hits`.
   character with built-ins captured when the module loads, so patching
   `String.prototype.replace`, `charCodeAt` or `RegExp` afterwards changes nothing.
 
-### 9.4 Not done
+### 9.4 Minimisation (VER06 §5.3)
 
-`fuzzTarget` does not call `minimizeCrashingInput` (VER06 §5.3): the minimiser
-re-runs the target many times per new signature and needs its own execution
-budget and accounting first. `minimalInput` is the shortest input *seen*.
+`fuzzTarget` minimises retained crashes itself, within its own budget.
+
+| option             | range        | default |
+|--------------------|--------------|---------|
+| `maxMinimizeCalls` | 0 to 100,000 | 1,000   |
+
+- **When.** After the mutation loop, so the budget never changes which mutants
+  the campaign generates. Records are taken in first-seen order.
+- **Budget.** One budget for the whole campaign, counted in target calls and
+  separate from `maxIterations`. When it is spent, `minimizeCrashingInput`
+  (which takes the limit as its optional fourth argument) stops at once and
+  keeps the best input so far. Later records keep the shortest input seen, so
+  `minimization.calls == maxMinimizeCalls` means reduction may be incomplete.
+  Zero turns minimisation off.
+- **Accounting.** `FuzzReport.minimization` is a ledger like the other two
+  (§9.1), and an unknown status or a target exception behaves the same way.
+  `iterations`, `hits` and coverage do not include these calls.
+- **Another crash.** A minimisation call that crashes with a different
+  signature is a real finding: it is recorded under that signature (with
+  `hits: 0` unless triage or mutation also saw it) and is minimised in turn if
+  budget remains. It never replaces the input being reduced.
+- **Omitted input.** A record with `inputOmitted` has nothing to reduce.
+
+The target receives its own copy of each candidate. `minimalInput` is the
+result of the reduction, or the shortest input seen where none ran. The reducer
+of §5 is unchanged; in particular it does not try to delete the only byte of a
+one-byte input.
