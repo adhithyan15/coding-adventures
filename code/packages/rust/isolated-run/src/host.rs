@@ -1,0 +1,285 @@
+//! # The parent side: start, watch, read, kill
+//!
+//! This is the only module that touches a process or a clock. Its rules:
+//!
+//! - it never blocks on the child: the pipe is read on its own thread, and the
+//!   child is polled with `try_wait` against a deadline;
+//! - it keeps at most `output_cap` bytes of what the child wrote;
+//! - it never waits more than [`GRACE`] for something that may not happen (end
+//!   of file while a grandchild holds the pipe; reaping a killed child).
+
+use std::io::Read;
+use std::process::{Child, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use crate::child::{Request, MAX_ARGS, MAX_INPUT, MAX_NAME, REQUEST_VAR};
+use crate::record::{classify, scan, Observed};
+use crate::{Limits, Outcome, Report, Runner, Termination};
+
+/// How long to wait for a pipe to close, or a killed child to be reaped.
+const GRACE: Duration = Duration::from_millis(500);
+/// Largest stack a request may ask for.
+const MAX_STACK: usize = 1 << 30;
+/// Largest output cap a caller may ask for.
+const MAX_OUTPUT_CAP: usize = 64 << 20;
+/// Longest wall-clock limit: a test that needs more is not a test.
+const MAX_TIMEOUT: Duration = Duration::from_secs(3600);
+
+/// What the reader thread has seen so far.
+#[derive(Debug, Default)]
+pub(crate) struct Pipe {
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) flooded: bool,
+    pub(crate) failed: bool,
+    pub(crate) done: bool,
+}
+
+fn lock(pipe: &Mutex<Pipe>) -> MutexGuard<'_, Pipe> {
+    pipe.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Read `source` to its end, keeping no more than `cap` bytes.
+///
+/// On a flood it stops reading and returns, which drops the pipe: a process
+/// still writing then gets an error instead of filling our memory.
+pub(crate) fn drain(mut source: impl Read, cap: usize, pipe: &Mutex<Pipe>) {
+    let mut chunk = [0_u8; 8192];
+    loop {
+        let read = source.read(&mut chunk);
+        let mut seen = lock(pipe);
+        match read {
+            Ok(0) => break,
+            Ok(n) if seen.bytes.len() + n <= cap => seen.bytes.extend_from_slice(&chunk[..n]),
+            Ok(_) => {
+                seen.flooded = true;
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => {
+                seen.failed = true;
+                break;
+            }
+        }
+    }
+    lock(pipe).done = true;
+}
+
+fn check(limits: &Limits, case: &str, input: &str, args: &str) -> Result<(), &'static str> {
+    if limits.stack_bytes == 0 || limits.stack_bytes > MAX_STACK {
+        Err("stack size must be between 1 byte and 1 GiB")
+    } else if limits.timeout.is_zero() || limits.timeout > MAX_TIMEOUT {
+        Err("timeout must be above zero and at most one hour")
+    } else if limits.output_cap == 0 || limits.output_cap > MAX_OUTPUT_CAP {
+        Err("output cap must be between 1 byte and 64 MiB")
+    } else if case.len() > MAX_NAME {
+        Err("case name is too long")
+    } else if input.len() > MAX_INPUT {
+        Err("case input is too long")
+    } else if args.len() > MAX_ARGS {
+        Err("argument list is too long")
+    } else {
+        Ok(())
+    }
+}
+
+/// A value that differs between runs, so that a case printing an old record
+/// cannot be mistaken for this run's. It is not a secret.
+fn nonce() -> String {
+    static RUNS: AtomicU64 = AtomicU64::new(0);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let run = RUNS.fetch_add(1, Ordering::Relaxed);
+    format!("{}x{run}x{nanos}", std::process::id())
+}
+
+fn termination(status: ExitStatus) -> Termination {
+    #[cfg(unix)]
+    if let Some(signal) = std::os::unix::process::ExitStatusExt::signal(&status) {
+        return Termination::Signal(signal);
+    }
+    status
+        .code()
+        .map_or(Termination::Unknown, Termination::Code)
+}
+
+/// Poll until the child has exited or `deadline` passes, backing off from
+/// 100 microseconds to 10 milliseconds.
+fn wait_until(child: &mut Child, deadline: Instant, stop: impl Fn() -> bool) -> Option<ExitStatus> {
+    let mut pause = Duration::from_micros(100);
+    loop {
+        // An error from `try_wait` is treated like "still running": the
+        // deadline bounds it, and the kill that follows cleans up.
+        if let Ok(Some(status)) = child.try_wait() {
+            return Some(status);
+        }
+        if stop() || Instant::now() >= deadline {
+            return None;
+        }
+        std::thread::sleep(pause);
+        pause = (pause * 2).min(Duration::from_millis(10));
+    }
+}
+
+fn failed(reason: String, child_pid: Option<u32>) -> Report {
+    Report {
+        outcome: Outcome::LaunchFailed(reason),
+        child_pid,
+    }
+}
+
+pub(crate) fn run(runner: &Runner, case: &str, input: &str, limits: &Limits) -> Report {
+    let args = runner.args.join("\0");
+    if let Err(reason) = check(limits, case, input, &args) {
+        return failed(reason.into(), None);
+    }
+    let request = Request {
+        nonce: nonce(),
+        stack_bytes: limits.stack_bytes,
+        // Comfortably after the parent's own limit.
+        watchdog_ms: (limits.timeout * 2 + Duration::from_secs(5)).as_millis() as u64,
+        case: case.into(),
+        input: input.into(),
+        args,
+    };
+    let spawned = std::process::Command::new(&runner.program)
+        .args(&runner.args)
+        .env(REQUEST_VAR, request.encode())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn();
+    let mut child = match spawned {
+        Ok(child) => child,
+        Err(error) => return failed(format!("could not start the child: {error}"), None),
+    };
+    let deadline = Instant::now() + limits.timeout;
+    let pid = Some(child.id());
+    let pipe = Arc::new(Mutex::new(Pipe::default()));
+    let reader = child.stdout.take().and_then(|stdout| {
+        let pipe = Arc::clone(&pipe);
+        let cap = limits.output_cap;
+        std::thread::Builder::new()
+            .name("isolated-run-reader".into())
+            .spawn(move || drain(stdout, cap, &pipe))
+            .ok()
+    });
+    if reader.is_none() {
+        let _ = child.kill();
+        wait_until(&mut child, Instant::now() + GRACE, || false);
+        return failed("could not read the child's output".into(), pid);
+    }
+
+    let mut status = wait_until(&mut child, deadline, || lock(&pipe).flooded);
+    let timed_out = status.is_none() && !lock(&pipe).flooded;
+    if status.is_none() {
+        // Overran or flooded. Kill, then reap so no zombie is left behind.
+        let _ = child.kill();
+        status = wait_until(&mut child, Instant::now() + GRACE, || false);
+    }
+
+    // The child is gone; give the reader a moment to reach end of file. If a
+    // grandchild still holds the pipe, take what arrived and move on.
+    let end_of_grace = Instant::now() + GRACE;
+    while !lock(&pipe).done && Instant::now() < end_of_grace {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let seen = lock(&pipe);
+    Report {
+        outcome: classify(Observed {
+            end: status.map_or(Termination::Unknown, termination),
+            timed_out,
+            flooded: seen.flooded,
+            read_failed: seen.failed,
+            scan: scan(&request.nonce, &seen.bytes),
+        }),
+        child_pid: pid,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn drained(source: impl Read, cap: usize) -> Pipe {
+        let pipe = Mutex::new(Pipe::default());
+        drain(source, cap, &pipe);
+        pipe.into_inner().unwrap()
+    }
+
+    /// Fault plan for the pipe: an interrupt, some bytes, then a hard error.
+    struct Faulty(u8);
+    impl Read for Faulty {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            self.0 += 1;
+            match self.0 {
+                1 => Err(std::io::ErrorKind::Interrupted.into()),
+                2 => {
+                    buffer[0] = b'x';
+                    Ok(1)
+                }
+                _ => Err(std::io::ErrorKind::Other.into()),
+            }
+        }
+    }
+
+    #[test]
+    fn an_io_error_mid_read_is_recorded_not_lost() {
+        let pipe = drained(Faulty(0), 10);
+        assert_eq!(pipe.bytes, b"x");
+        assert!(pipe.failed && pipe.done && !pipe.flooded);
+    }
+
+    #[test]
+    fn the_reader_keeps_no_more_than_the_cap() {
+        let exact = drained(&b"abcd"[..], 4);
+        assert!(!exact.flooded && exact.bytes == b"abcd");
+        let endless = drained(std::io::repeat(b'x'), 100_000);
+        assert!(endless.flooded && endless.done && endless.bytes.len() <= 100_000);
+    }
+
+    #[test]
+    fn limits_out_of_range_are_refused() {
+        let good = Limits::default();
+        assert_eq!(check(&good, "c", "i", "a"), Ok(()));
+        let long = "x".repeat(MAX_INPUT + 1);
+        for bad in [
+            Limits {
+                stack_bytes: 0,
+                ..good
+            },
+            Limits {
+                stack_bytes: MAX_STACK + 1,
+                ..good
+            },
+            Limits {
+                timeout: Duration::ZERO,
+                ..good
+            },
+            Limits {
+                timeout: Duration::MAX,
+                ..good
+            },
+            Limits {
+                output_cap: 0,
+                ..good
+            },
+            Limits {
+                output_cap: usize::MAX,
+                ..good
+            },
+        ] {
+            assert!(check(&bad, "c", "i", "a").is_err(), "{bad:?}");
+        }
+        assert!(check(&good, &long, "i", "a").is_err());
+        assert!(check(&good, "c", &long, "a").is_err());
+        assert!(check(&good, "c", "i", &long).is_err());
+    }
+
+    #[test]
+    fn nonces_differ() {
+        assert_ne!(nonce(), nonce());
+    }
+}

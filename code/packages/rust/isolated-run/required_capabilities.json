@@ -1,0 +1,56 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/isolated-run",
+  "capabilities": [
+    {
+      "category": "proc",
+      "action": "exec",
+      "target": "*",
+      "justification": "Starts the child that runs one case: normally the calling test binary again, or a program the caller injects."
+    },
+    {
+      "category": "proc",
+      "action": "signal",
+      "target": "*",
+      "justification": "Kills a child that overruns or floods, and ends the child process with an exit status."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "*",
+      "justification": "The child reads ISOLATED_RUN_REQUEST and its arguments; the parent asks for the current executable's path."
+    },
+    {
+      "category": "env",
+      "action": "write",
+      "target": "ISOLATED_RUN_REQUEST",
+      "justification": "Sets the request on the child's Command only; the caller's own environment is never changed."
+    },
+    {
+      "category": "time",
+      "action": "read",
+      "target": "*",
+      "justification": "Reads the clock to enforce the wall-clock limit and to tell one run's nonce from another's."
+    },
+    {
+      "category": "time",
+      "action": "sleep",
+      "target": "*",
+      "justification": "Waits between polls of the child, and for the child's own watchdog."
+    },
+    {
+      "category": "thread",
+      "action": "spawn",
+      "target": "*",
+      "justification": "Runs the case on a thread of a stated stack size, reads the child's pipe, and arms the watchdog."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "*",
+      "justification": "The child writes its one result record to standard output, a pipe the parent owns."
+    }
+  ],
+  "justification": "Test infrastructure that runs a case in a child process so that stack overflows, aborts and hangs become results. It must only ever be a dev-dependency: no shipped library may link it."
+}

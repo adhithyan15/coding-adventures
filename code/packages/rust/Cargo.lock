@@ -9317,6 +9317,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "isolated-run"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "itertools"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
