@@ -1752,3 +1752,84 @@ run and reported, the weights are not published.
   membership signal, and the statement that no verbatim-extraction probe exists
   for it. That is a gap, not a pass.
 - Only counts and means are committed (§2.4).
+
+### 19.13 Amendment: arm E, fixed before any arm is scored on 2018 dev (25 December 2026)
+
+This amendment is committed before the builder runs on 2018, so before any arm,
+including the builder's own A0 counts, has touched 2018 dev.
+
+**Model.** `answerdotai/ModernBERT-base`, the only encoder (owner). Models
+pretrained on MIMIC are excluded. There is no substitute model: if it cannot
+finish the budget below, that is reported and E is not scored.
+
+- **Licence:** Apache-2.0, as its model card stated at this revision on the day
+  of the download.
+- **Revision:** `8949b909ec900327062f0ebf497f51aef5e6f0c8`.
+- **Size:** 149,014,272 parameters in the encoder; 149,607,171 in the tagger.
+- **Files**, kept in `~/src/medical-data/weights/modernbert-base/` and never
+  committed. Only these were downloaded (no pickle and no ONNX file):
+
+| File | Bytes | sha256 |
+|---|---:|---|
+| `README.md` | 8,427 | `40539466fa1117be4693b8f1fdfdac81fac3c5db472ff57bc05d013d48eafa82` |
+| `config.json` | 1,193 | `1609d59e627c33eaed524b4f01e546d42e84190a079a5a5ded84b212c41c324f` |
+| `model.safetensors` | 598,635,032 | `340ac08b74eef0d7bdec2d7981a6a3d4249bf0e6aab60634b72ad02c2b8023a9` |
+| `special_tokens_map.json` | 694 | `ea97ecdbcc73713039d8d64dbb05e3689495c96657fbd9a18f5bed381be81049` |
+| `tokenizer.json` | 2,132,967 | `9fd55248d51d33976b324fc11592e28071da7d41e0e9401dfb7082e30574b7b1` |
+| `tokenizer_config.json` | 20,810 | `3cd2017ff46d0a527e5d39cae39272eccfa1f19bb9f89b05d166aab2e38354e2` |
+
+**Budget: five training runs, tuned on 2018 dev only.**
+
+1. Seed 0 at learning rates 2e-5, 3e-5 and 5e-5. Each run has checkpoints at
+   steps 500, 1,000 and 2,000, and each checkpoint is decoded at
+   tau in {0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.7, 0.9} (§15.3): 72 settings.
+2. The §16.3 rule, in code, picks one of the 72. Ties go to the lower P-all wrong
+   rate, then the lower learning rate, the earlier checkpoint and the lower tau.
+3. Seeds 1 and 2 run at the chosen learning rate. Each seed picks its own
+   checkpoint and tau by the same rule.
+
+No other run and no other setting. A crashed run is rerun unchanged and reported.
+
+**Fixed, not tuned.**
+
+- 2,000 steps, batch 16, all layers trained, float32, CPU only (no MPS), 8
+  threads, `torch.use_deterministic_algorithms(True)`, `sdpa` attention.
+- AdamW (betas 0.9 and 0.999, epsilon 1e-8), weight decay 0.01 on all
+  parameters, gradient clip 1.0. Linear warmup over 200 steps, then cosine decay
+  to 5% of the rate.
+- A linear O / B-onset / I-onset head, seeded by the run's seed. Cross entropy
+  with B and I weighted 3, divided by the sum of the weights.
+- **Rows:** the three pools of §12.1, from 2018 train only. An example is one
+  row's shown text (the 2,000-byte cut). A batch is 8 pos, 5 neg and 3 drawn
+  from all pooled rows in proportion to pool size, with replacement, from
+  `numpy.random.default_rng(seed)`, padded to the batch's longest.
+- **Targets:** a token overlaps a span if they share a non-whitespace byte. On a
+  pos row the first overlapping token is B, the other overlapping tokens are I
+  and the rest are O; a pos row whose label is not wholly inside the shown text
+  is left out. On a neg row, tokens overlapping a phrase that passes the context
+  filter are ignored (the v2 mask of §14.1) and the rest are O. A bg row is all
+  O. Special tokens are ignored.
+- **No windows and no truncation:** 2,000 bytes cannot exceed the model's 8,192
+  tokens.
+- **Bytes:** the tokenizer's character offsets are mapped to UTF-8 byte offsets.
+  A byte's score is P(B) + P(I) of the token covering it; if several tokens cover
+  it, their mean; if none, 0.
+- **Decoding:** one narrative at a time. A candidate's score, the decision, the
+  D v2 fallback and the clash rule are those of §15.3 and §16.3, unchanged.
+- **Environment:** Python 3.10.6, torch 2.12.0, transformers 5.10.2, tokenizers
+  0.22.2, safetensors 0.7.0, numpy 2.2.6, on an Apple M2 Max. Weights are loaded
+  from the local directory with network access off.
+
+**Reported:** the runs, the settings tried, wall and CPU hours, peak RSS,
+inference CPU seconds per report and the parameter count.
+
+**Cost, measured on random token ids only (no VAERS text), batch 16, four steps
+per length:** 3.7 to 5.0 s per step at 128 tokens, 4.7 to 7.5 s at 256 and 6.5
+to 13.6 s at 512; peak RSS 12.2 GB. The five runs are 10,000 steps, so about 10
+to 40 hours. The measurement is short and noisy. The step count does not change
+with the running time.
+
+**Criterion 5 (19.7) did not say which numbers it compares.** Fixed here, unless
+the owner amends it before E has any dev score: the mean phrase-answerable wrong
+rate over E's three seeds against the mean over A+2018's three seeds. A+frozen
+is reported alongside when it can be scored.
