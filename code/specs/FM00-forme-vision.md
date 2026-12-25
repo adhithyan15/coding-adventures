@@ -769,6 +769,15 @@ source provenance, and deterministic degradation records for unsupported
 style, interactivity, raw nodes, and asset references. Authored fallback
 content remains in the text.
 
+Raw HTML is parsed with HTML5 tree construction only to extract that fallback
+text, under limits shared by all the raw HTML of one document: 1 MiB of input,
+20,000 parser-created nodes, 100,000 attributes and 2,097,152 UTF-16 code units
+of attribute names and values. Nodes and attributes are charged while the tree
+is built, each time the parser creates an element (rebuilt and cloned ones
+included), so content that never reaches the text, such as `<template>`
+contents, is charged too. Exceeding a budget fails closed with
+`HtmlNodeBudgetExceededError` or `HtmlAttributeBudgetExceededError`.
+
 `package-terminal` collects those buffers into a capability-free
 `DeployArtifact` containing one `.ansi` file and one canonical
 `.degradations.json` file per route. The Coding Adventures blog is the first
