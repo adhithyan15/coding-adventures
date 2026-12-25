@@ -17,7 +17,8 @@
   parent (a parent holding `:` or `;` is refused) and, on Windows,
   `SYSTEMROOT`. It starts in that same resolved root.
 - **Behaviour change:** the operator's system and global git configuration,
-  including `safe.directory`, is no longer read, as in the other ports. A
-  checkout owned by another user now builds everything.
+  including `safe.directory`, is no longer read, as in the other ports. In a
+  checkout owned by another user git now fails, and the build tool falls back
+  to its hash cache (`.build-cache.json`); with no cache it builds everything.
 - Stable Rust exposes no file identity on Windows, so there the identity check
   compares canonical paths instead of volume and file index.

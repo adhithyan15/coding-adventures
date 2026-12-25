@@ -159,7 +159,6 @@ environment is built from nothing, so a caller's `GIT_DIR`, `GIT_WORK_TREE` or
 `GIT_INDEX_FILE` cannot redirect a pass. With no trustworthy git, the run builds
 more. The module's comment lists every variable and why.
 
-
 - `run_git` runs only `rev-parse` and `merge-base`, which read refs and
   objects and never the working tree.
 - `diff_commits` resolves both sides to commit ids, takes the merge base
