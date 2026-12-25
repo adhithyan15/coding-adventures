@@ -12,6 +12,7 @@
 //! it the corpus text, a [`clock::Clock`] and, for H2, a backtracking engine.
 //! `main.rs` is where the real ones are made.
 
+pub mod chunks;
 pub mod clock;
 pub mod engines;
 pub mod h1;
@@ -27,11 +28,12 @@ pub mod stats;
 
 #[cfg(feature = "pcre2")]
 impl h2::Backtracker for pcre2::Pcre2 {
-    fn search(&mut self, text: &str) -> h2::Outcome {
-        match pcre2::Pcre2::search(self, text) {
+    fn search(&mut self, text: &str, expired: &mut dyn FnMut() -> bool) -> h2::Outcome {
+        match pcre2::Pcre2::search_until(self, text, expired) {
             pcre2::Outcome::Match => h2::Outcome::Match,
             pcre2::Outcome::NoMatch => h2::Outcome::NoMatch,
             pcre2::Outcome::Limit => h2::Outcome::Limit,
+            pcre2::Outcome::Stopped => h2::Outcome::Stopped,
             pcre2::Outcome::Error(_) => h2::Outcome::Error,
         }
     }

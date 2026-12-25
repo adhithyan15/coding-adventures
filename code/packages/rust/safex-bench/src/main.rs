@@ -53,6 +53,8 @@ fn plan(full: bool) -> Plan {
             families: if full { 48 } else { 16 },
             short: if full { 2_000 } else { 1_000 },
             floor_ns: 500_000,
+            // PCRE2's limits do not bound a whole search (see `pcre2.rs`).
+            deadline_ns: if full { 10_000_000_000 } else { 2_000_000_000 },
         },
         h2_patterns: if full { usize::MAX } else { 60 },
     }

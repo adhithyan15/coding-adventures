@@ -53,9 +53,14 @@ run. Never commit `candidates.jsonl`: it holds corpus patterns.
 ## Limits of what it shows
 
 - PCRE2's match limit applies to each start position, not to a whole search:
-  an N-character text can cost about N times the limit, so the screen can be
-  slow on one pattern. A limit hit counts as a finding, but it is not a
-  measured growth; `of_those_at_its_limit` says how many there were. A pattern
+  an N-character text can cost about N times the limit (one search took
+  1,111 s in the first full run). So a PCRE2 search is also held to a
+  deadline (10 s in a full run), checked between chunks of 256 start
+  positions (`src/pcre2.rs`). A long search stopped at the deadline counts as
+  super-linear only if the time it ran is already more than 8 times the short
+  one's; otherwise the pattern is `not_screened_deadline`, not linear. A
+  limit hit counts as a finding, but it is not a measured growth;
+  `of_those_at_its_limit` says how many there were. A pattern
   on which PCRE2 failed and showed no growth is counted apart, not as linear.
   Likewise `safex_growth_unknown` counts slow patterns on which a SafeX run
   ended in an error: they are not shown to be linear.

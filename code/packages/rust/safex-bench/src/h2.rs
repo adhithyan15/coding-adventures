@@ -10,6 +10,13 @@
 //! The bound is checked on **every** SafeX run made here, not only on the
 //! slow ones. A budget error is counted apart: it is neither a match nor a
 //! non-match, and it is not a pass.
+//!
+//! A backtracker's search is held to a deadline ([`Config::deadline_ns`]):
+//! PCRE2's own limits restart at every start position, so they do not bound
+//! a whole search. A long search stopped at the deadline still ran at least
+//! that long, which is a lower bound on its growth: enough to call it
+//! super-linear when the bound already passes the threshold, and otherwise
+//! counted as not screened, never as linear.
 
 use crate::clock::Clock;
 use crate::inputs::{attack, attack_families};
@@ -26,12 +33,15 @@ pub enum Outcome {
     NoMatch,
     /// The engine gave up at one of its limits.
     Limit,
+    /// The search was stopped at the deadline, without an answer.
+    Stopped,
     Error,
 }
 
 /// The backtracking engine, as H2 needs it.
 pub trait Backtracker {
-    fn search(&mut self, text: &str) -> Outcome;
+    /// Search `text`, asking `expired` now and then whether to stop.
+    fn search(&mut self, text: &str, expired: &mut dyn FnMut() -> bool) -> Outcome;
 }
 
 /// Makes a [`Backtracker`], or says the pattern is not one of its patterns.
@@ -53,15 +63,24 @@ pub struct Config {
     pub short: usize,
     /// A time below this is too short to call growth.
     pub floor_ns: u64,
+    /// A backtracker's search is stopped once it has run this long.
+    pub deadline_ns: u64,
 }
 
 /// Growth over a fourfold longer input that is called super-linear. Linear is
 /// 4 and quadratic 16.
 const SUPER_LINEAR: f64 = 8.0;
 
-fn timed(clock: &mut dyn Clock, engine: &mut dyn Backtracker, text: &str) -> (Outcome, u64) {
+fn timed(
+    clock: &mut dyn Clock,
+    deadline_ns: u64,
+    engine: &mut dyn Backtracker,
+    text: &str,
+) -> (Outcome, u64) {
     let start = clock.now_ns();
-    let outcome = engine.search(text);
+    let outcome = engine.search(text, &mut || {
+        clock.now_ns().saturating_sub(start) >= deadline_ns
+    });
     (outcome, clock.now_ns().saturating_sub(start))
 }
 
@@ -78,23 +97,30 @@ pub struct SuperLinear {
 ///
 /// # Errors
 ///
-/// If no family showed growth but a search failed: the screen then says
-/// nothing about the pattern, which is not the same as finding it linear.
+/// If no family showed growth but a search failed or was stopped at the
+/// deadline: the screen then says nothing about the pattern, which is not the
+/// same as finding it linear.
 pub fn screen(
     clock: &mut dyn Clock,
     config: Config,
     pattern: &str,
     engine: &mut dyn Backtracker,
 ) -> Result<Option<SuperLinear>, ScreenFailed> {
-    let mut failed = false;
+    let (mut failed, mut stopped) = (false, false);
+    let deadline = config.deadline_ns;
     for family in attack_families(pattern, config.families) {
         let short = attack(&family, config.short);
         let long = attack(&family, 4 * config.short);
-        let (first, short_ns) = timed(clock, engine, &short);
+        let (first, short_ns) = timed(clock, deadline, engine, &short);
+        if first == Outcome::Stopped {
+            // No time for the short text: nothing to compare the long one to.
+            stopped = true;
+            continue;
+        }
         let (second, long_ns) = if first == Outcome::Limit {
             (first, short_ns)
         } else {
-            timed(clock, engine, &long)
+            timed(clock, deadline, engine, &long)
         };
         if first == Outcome::Error || second == Outcome::Error {
             // Its time is that of failing, so it shows no growth either way.
@@ -102,14 +128,17 @@ pub fn screen(
             continue;
         }
         let hit_limit = first == Outcome::Limit || second == Outcome::Limit;
+        // A long search stopped at the deadline ran at least `l`: if even that
+        // is growth, the growth is real.
         let grows = |s: u64, l: u64| l >= config.floor_ns && l as f64 > SUPER_LINEAR * s as f64;
         // A second reading, so that one preemption does not make a finding.
         let again = !hit_limit && grows(short_ns, long_ns) && {
-            let (a, s) = timed(clock, engine, &short);
-            let (b, l) = timed(clock, engine, &long);
+            let (a, s) = timed(clock, deadline, engine, &short);
+            let (b, l) = timed(clock, deadline, engine, &long);
             let errored = a == Outcome::Error || b == Outcome::Error;
             failed |= errored;
-            !errored && grows(s, l)
+            stopped |= a == Outcome::Stopped;
+            !errored && a != Outcome::Stopped && grows(s, l)
         };
         if hit_limit || again {
             return Ok(Some(SuperLinear {
@@ -119,17 +148,26 @@ pub fn screen(
                 long_ns,
             }));
         }
+        // Stopped without showing growth: not seen to its end, so not linear.
+        stopped |= second == Outcome::Stopped;
     }
     if failed {
-        Err(ScreenFailed)
+        Err(ScreenFailed::EngineError)
+    } else if stopped {
+        Err(ScreenFailed::Deadline)
     } else {
         Ok(None)
     }
 }
 
-/// A search of the screen ended in an engine error.
+/// Why the screen says nothing about a pattern.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ScreenFailed;
+pub enum ScreenFailed {
+    /// A search ended in an engine error.
+    EngineError,
+    /// A search was stopped at the deadline before it showed growth.
+    Deadline,
+}
 
 /// The running totals of the bound check.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -215,6 +253,7 @@ pub fn run(
     let mut bounds = Bounds::default();
     let mut screened = 0_u64;
     let mut screen_failed = 0_u64;
+    let mut screen_stopped = 0_u64;
     let mut not_backtracker = 0_u64;
     let mut translated = 0_u64;
     let mut super_linear = 0_u64;
@@ -244,8 +283,12 @@ pub fn run(
         };
         let found = match screen(clock, config, pattern, engine.as_mut()) {
             Ok(found) => found,
-            Err(ScreenFailed) => {
+            Err(ScreenFailed::EngineError) => {
                 screen_failed += 1;
+                continue;
+            }
+            Err(ScreenFailed::Deadline) => {
+                screen_stopped += 1;
                 continue;
             }
         };
@@ -307,6 +350,8 @@ pub fn run(
             "controls": controls(clock, config, factory),
             "screened": screened,
             "not_screened_engine_error": screen_failed,
+            "not_screened_deadline": screen_stopped,
+            "deadline_ns": config.deadline_ns,
             "not_accepted_by_it": not_backtracker,
             "super_linear": super_linear,
             "of_those_at_its_limit": at_limit,

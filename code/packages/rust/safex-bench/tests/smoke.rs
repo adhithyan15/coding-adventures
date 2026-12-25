@@ -1,6 +1,7 @@
 //! A fast check that the harness measures what it says. Nothing here reads a
 //! corpus or a clock: the patterns are written here and time is a counter.
 
+use safex_bench::chunks::{Cuts, CHUNK_BYTES};
 use safex_bench::clock::{measure, Clock, Sampling};
 use safex_bench::engines::{
     agree, engines, shim_answer, Engine, Failed, Latch, Span, WORKLOAD_CHECK_BYTES,
@@ -123,7 +124,7 @@ struct Scripted {
 }
 
 impl Backtracker for Scripted {
-    fn search(&mut self, text: &str) -> Outcome {
+    fn search(&mut self, text: &str, _: &mut dyn FnMut() -> bool) -> Outcome {
         self.now
             .set(self.now.get() + (self.cost)(text.len() as u64));
         Outcome::NoMatch
@@ -136,6 +137,7 @@ fn the_screen_tells_quadratic_from_linear() {
         families: 4,
         short: 1_000,
         floor_ns: 1_000,
+        deadline_ns: u64::MAX,
     };
     for (cost, slow) in [((|n| n * n) as fn(u64) -> u64, true), (|n| n * 10, false)] {
         let mut clock = Fake::new(1);
@@ -164,6 +166,7 @@ fn the_bound_check_counts_a_violation_and_real_runs_stay_within_it() {
         families: 8,
         short: 500,
         floor_ns: 1,
+        deadline_ns: u64::MAX,
     };
     let result = h2::run(&mut Fake::new(1), config, &corpus, None);
     assert_eq!(result["safex_translated"], 2);
@@ -180,7 +183,7 @@ fn a_safex_error_on_a_slow_pattern_is_not_linear_growth() {
     // the sixteenfold text then passes SafeX's input budget.
     struct Slow;
     impl Backtracker for Slow {
-        fn search(&mut self, _: &str) -> Outcome {
+        fn search(&mut self, _: &str, _: &mut dyn FnMut() -> bool) -> Outcome {
             Outcome::Limit
         }
     }
@@ -188,6 +191,7 @@ fn a_safex_error_on_a_slow_pattern_is_not_linear_growth() {
         families: 1,
         short: (1 << 20) + 1,
         floor_ns: 1,
+        deadline_ns: u64::MAX,
     };
     let corpus = vec![(Ecosystem::Pypi, "a*b".to_owned())];
     let factory = |_: &str| Some(Box::new(Slow) as Box<dyn Backtracker>);
@@ -252,7 +256,7 @@ fn a_shim_error_is_never_a_non_match() {
 struct Broken;
 
 impl Backtracker for Broken {
-    fn search(&mut self, _: &str) -> Outcome {
+    fn search(&mut self, _: &str, _: &mut dyn FnMut() -> bool) -> Outcome {
         Outcome::Error
     }
 }
@@ -263,9 +267,10 @@ fn an_engine_error_is_not_a_linear_pattern() {
         families: 4,
         short: 100,
         floor_ns: 1,
+        deadline_ns: u64::MAX,
     };
     let found = h2::screen(&mut Fake::new(1), config, "a*b", &mut Broken);
-    assert_eq!(found.unwrap_err(), h2::ScreenFailed);
+    assert_eq!(found.unwrap_err(), h2::ScreenFailed::EngineError);
 
     let corpus = vec![(Ecosystem::Pypi, "a*b".to_owned())];
     let factory = |_: &str| Some(Box::new(Broken) as Box<dyn Backtracker>);
@@ -274,4 +279,124 @@ fn an_engine_error_is_not_a_linear_pattern() {
     assert_eq!(b["screened"], 0);
     assert_eq!(b["not_screened_engine_error"], 1);
     assert_eq!(b["controls"]["passed"], false);
+}
+
+/// A backtracker that spends `cost(length)` of fake time, `CHUNK_BYTES` of
+/// text at a time, and stops when asked: a chunked search as PCRE2's is.
+struct Chunked {
+    now: Rc<Cell<u64>>,
+    cost: fn(u64) -> u64,
+}
+
+impl Backtracker for Chunked {
+    fn search(&mut self, text: &str, expired: &mut dyn FnMut() -> bool) -> Outcome {
+        let total = (self.cost)(text.len() as u64);
+        let chunks = (text.len() as u64).div_ceil(CHUNK_BYTES as u64).max(1);
+        for i in 0..chunks {
+            self.now.set(self.now.get() + total / chunks);
+            if i + 1 < chunks && expired() {
+                return Outcome::Stopped;
+            }
+        }
+        Outcome::NoMatch
+    }
+}
+
+fn chunked_screen(cost: fn(u64) -> u64, deadline_ns: u64) -> Result<bool, h2::ScreenFailed> {
+    let config = h2::Config {
+        families: 2,
+        short: 1_000,
+        floor_ns: 1_000,
+        deadline_ns,
+    };
+    let mut clock = Fake::new(1);
+    let mut engine = Chunked {
+        now: clock.now.clone(),
+        cost,
+    };
+    h2::screen(&mut clock, config, "a*b", &mut engine).map(|found| found.is_some())
+}
+
+/// The deadline: a stopped search counts as growth only when the time it
+/// ran already is; otherwise the pattern is not screened, and never linear.
+#[test]
+fn a_search_stopped_at_the_deadline_is_judged_by_a_lower_bound() {
+    let quadratic: fn(u64) -> u64 = |n| n * n;
+    // Short: 10^6. Long: 1.6 x 10^7, stopped past 10^7: at least 10 times.
+    assert_eq!(chunked_screen(quadratic, 10_000_000), Ok(true));
+    // Stopped past 4 x 10^6: at least 4 times, which is no finding.
+    assert_eq!(
+        chunked_screen(quadratic, 4_000_000),
+        Err(h2::ScreenFailed::Deadline)
+    );
+    // Not even the short text finished.
+    assert_eq!(
+        chunked_screen(quadratic, 100_000),
+        Err(h2::ScreenFailed::Deadline)
+    );
+    // Linear and within the deadline: screened, and linear.
+    assert_eq!(chunked_screen(|n| n * 10, 10_000_000), Ok(false));
+    // The control: without a deadline the quadratic one is found as before.
+    assert_eq!(chunked_screen(quadratic, u64::MAX), Ok(true));
+}
+
+#[test]
+fn a_pattern_stopped_at_the_deadline_is_counted_apart() {
+    let config = h2::Config {
+        families: 2,
+        short: 1_000,
+        floor_ns: 1_000,
+        deadline_ns: 100_000,
+    };
+    let corpus = vec![(Ecosystem::Pypi, "a*b".to_owned())];
+    let factory = |_: &str| {
+        Some(Box::new(Chunked {
+            now: Rc::new(Cell::new(0)),
+            cost: |n| n * n,
+        }) as Box<dyn Backtracker>)
+    };
+    // The fake clock does not see this engine's time, so give the clock a
+    // step past the deadline: every reading after the first expires it.
+    let result = h2::run(&mut Fake::new(200_000), config, &corpus, Some(&factory));
+    let b = &result["backtracker"];
+    assert_eq!(b["screened"], 0);
+    assert_eq!(b["not_screened_deadline"], 1);
+    assert_eq!(b["not_screened_engine_error"], 0);
+    assert_eq!(b["super_linear"], 0);
+}
+
+/// Each chunk's last start, and the next chunk's first, as the rules say.
+#[test]
+fn chunks_are_cut_where_a_call_may_begin() {
+    let text = "a".repeat(600);
+    assert_eq!(Cuts::None.chunk(&text, 0), None);
+    assert_eq!(Cuts::Anywhere.chunk(&text, 0), Some((256, 257)));
+    assert_eq!(Cuts::Anywhere.chunk(&text, 257), Some((513, 514)));
+    // The rest fits in one call.
+    assert_eq!(Cuts::Anywhere.chunk(&text, 514), None);
+    // A cut never splits a character: 'é' is two bytes.
+    let wide = "é".repeat(300);
+    let (last, next) = Cuts::Anywhere.chunk(&wide, 0).unwrap();
+    assert!(wide.is_char_boundary(last) && wide.is_char_boundary(next));
+    assert_eq!((last, next), (256, 258));
+    // Line-start patterns are cut just after a newline at or past 256 bytes.
+    let lines = format!(
+        "{}\n{}\n{}",
+        "x".repeat(300),
+        "y".repeat(10),
+        "z".repeat(300)
+    );
+    assert_eq!(Cuts::AfterNewline.chunk(&lines, 0), Some((300, 301)));
+    // No newline far enough on: one call for the rest.
+    assert_eq!(Cuts::AfterNewline.chunk(&"x".repeat(600), 0), None);
+    // Every start is in exactly one chunk.
+    for cuts in [Cuts::Anywhere, Cuts::AfterNewline] {
+        let (mut from, mut covered) = (0, 0);
+        while let Some((last, next)) = cuts.chunk(&lines, from) {
+            assert!(from <= last && last < next && next <= lines.len());
+            covered += next - from;
+            from = next;
+        }
+        assert_eq!(covered + (lines.len() + 1 - from), lines.len() + 1);
+    }
 }
