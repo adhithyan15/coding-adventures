@@ -544,6 +544,16 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     entryShape: "bullet",
   },
   {
+    // 169 top-level bullets under `## Unreleased` and `## [0.1.0]`, newest
+    // first, grouped by `###` headings that ride along with the bullet above.
+    // Sharded by the BR04 audit (#22452) before it adds its entry; every
+    // BR04 lexer fix will add another.
+    path: "code/packages/rust/html-lexer/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+    entryShape: "bullet",
+  },
+  {
     // 19 `###` entries under `## Unreleased`; the last 8 commits each insert
     // a `###` entry at line 5. 17 touches.
     path: "code/programs/mosaic/engram-app/CHANGELOG.md",
