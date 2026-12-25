@@ -695,16 +695,8 @@ where
         let (shrunk, steps) = shrink_bounded(
             &candidate,
             bounds.max_shrink_steps,
-            &|value| {
-                let evaluation = evaluate(value);
-                // A property that panics on a smaller input ends shrinking
-                // and the original is reported (VER05 §7.1). `resume_unwind`
-                // does not run the panic hook a second time.
-                if evaluation == Evaluation::Panicked {
-                    resume_unwind(Box::new(()));
-                }
-                evaluation == failure
-            },
+            &|value| evaluate(value),
+            failure,
             &shrink,
         );
         let (failure_id, what) = if failure == Evaluation::TimedOut {
@@ -755,7 +747,8 @@ enum Evaluation {
 fn shrink_bounded<T: Clone + std::fmt::Debug, S>(
     candidate: &T,
     max_steps: usize,
-    still_fails: &dyn Fn(&T) -> bool,
+    evaluate: &dyn Fn(&T) -> Evaluation,
+    failure: Evaluation,
     shrink: &S,
 ) -> (T, usize)
 where
@@ -769,15 +762,24 @@ where
     // asking again about the original is not a step. `T` need not be
     // comparable, so it is recognised by its `Debug` form.
     let original = (max_steps != usize::MAX).then(|| format!("{candidate:?}"));
+    let still_fails = |value: &T| evaluate(value) == failure;
+    // A property that panics on a smaller input ends shrinking and the
+    // original is reported (VER05 §7.1). `resume_unwind` does not run the
+    // panic hook a second time. Only the predicate unwinds, inside the guard
+    // below; the final verification must not.
+    let checked = |value: &T| match evaluate(value) {
+        Evaluation::Panicked => resume_unwind(Box::new(())),
+        evaluation => evaluation == failure,
+    };
     // The shrinker's predicate answers "does the property hold?".
     let holds = |value: &T| {
         if original
             .as_ref()
             .is_some_and(|o| *o == format!("{value:?}"))
         {
-            return !still_fails(value);
+            return !checked(value);
         }
-        if accepted.get() >= max_steps || !still_fails(value) {
+        if accepted.get() >= max_steps || !checked(value) {
             return true;
         }
         accepted.set(accepted.get() + 1);

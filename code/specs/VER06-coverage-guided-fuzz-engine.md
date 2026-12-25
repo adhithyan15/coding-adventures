@@ -316,9 +316,10 @@ Every target execution (triage, mutation and minimization) runs under
   captured panic, and the default hook writes the message to standard error.
   An application that owns its process may install a quiet hook; a library may
   not.
-- **Private inputs.** When the campaign is marked private, the engine stops at
-  the first captured panic and does not minimize it, so hostile candidates are
-  not echoed by the hook once per shrink probe. Records are also marked private,
+- **Private inputs.** When the campaign is marked private, the engine
+  minimizes nothing (crashes, timeouts or OOMs) and stops at the first captured
+  panic, so hostile candidates are not echoed by the hook once per shrink
+  probe. Records are also marked private,
   and `Debug` output of a private record redacts its input.
 - **Limits of capture.** `panic = "abort"` builds, a panic raised while already
   unwinding (including from a panic hook), stack overflow, allocation failure

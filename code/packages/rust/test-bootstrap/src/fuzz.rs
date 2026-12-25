@@ -561,8 +561,8 @@ pub struct FuzzLimits<'a> {
     /// an OOM. Detected at ticks and on return, never prevented. Needs the
     /// counting allocator installed in the binary.
     pub max_alloc_bytes: Option<u64>,
-    /// Crash inputs must not be echoed: stop at the first captured panic
-    /// without minimizing it, and redact inputs from `Debug` output.
+    /// Crash inputs must not be echoed: minimize nothing, stop at the first
+    /// captured panic, and redact inputs from `Debug` output.
     pub private_inputs: bool,
     /// Executions spent minimizing each timeout or OOM witness.
     pub max_hang_shrink_probes: usize,
@@ -857,9 +857,10 @@ impl Findings {
                         return;
                     }
                 }
-                // A private panic is not minimized: every probe that panics
-                // would hand another candidate to the process panic hook.
-                let minimal_input = if panicked && private {
+                // Nothing is minimized in private mode: any probe may panic,
+                // and each one that does hands another candidate to the
+                // process panic hook.
+                let minimal_input = if private {
                     input
                 } else {
                     minimize_crashing_input(&input, &signature, &mut probe)
@@ -916,7 +917,12 @@ impl Findings {
         }
         // Once the probe budget is spent every candidate is "not the same
         // failure", so the minimizer runs out without calling the target.
-        let mut left = limits.max_hang_shrink_probes;
+        // Private campaigns spend none, for the reason given for crashes.
+        let mut left = if limits.private_inputs {
+            0
+        } else {
+            limits.max_hang_shrink_probes
+        };
         let minimal_input = minimize_while(&input, |candidate| {
             if left == 0 {
                 return false;

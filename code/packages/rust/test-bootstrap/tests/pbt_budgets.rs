@@ -268,3 +268,25 @@ fn fault_hostile_panic_payloads_give_typed_verdicts() {
         "{message}"
     );
 }
+
+/// A shrinker may return a value it never asked the predicate about. If the
+/// property panics on it, the engine reports the original; it does not let the
+/// panic out.
+#[test]
+fn fault_a_shrinker_returning_an_unvetted_panicking_value_is_contained() {
+    let (id, message) = failure(check_property(
+        9,
+        &options(0, 0),
+        |_| Ok(9),
+        |&v: &i32| {
+            assert!(v != 1, "panics only on the unvetted value");
+            false
+        },
+        |_, _| (1, 1),
+    ));
+    assert_eq!(id, FID_COUNTEREXAMPLE);
+    assert!(
+        message.contains("minimal=9 after 0 shrink steps"),
+        "{message}"
+    );
+}

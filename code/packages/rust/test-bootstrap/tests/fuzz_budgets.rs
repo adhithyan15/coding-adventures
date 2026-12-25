@@ -208,3 +208,25 @@ fn a_private_hang_witness_is_not_printed_and_a_shorter_one_replaces_it() {
     let public = fuzz_target(&[vec![173]], &options(0), |_, _| FuzzOutcome::Oom);
     assert!(format!("{public:?}").contains("173"));
 }
+
+/// Private mode runs no shrink probes at all: a smaller candidate could panic,
+/// and the process panic hook would echo it.
+#[test]
+fn private_mode_never_probes_a_hang_or_a_returned_crash() {
+    for outcome in [
+        FuzzOutcome::Timeout,
+        FuzzOutcome::Crash {
+            kind: "oracle".into(),
+            frames: vec!["mismatch".into()],
+        },
+    ] {
+        let calls = Cell::new(0);
+        let limits = FuzzLimits::default().private();
+        let _report = fuzz_target_with(&[vec![5; 8]], &options(0), &limits, |input, _, _| {
+            calls.set(calls.get() + 1);
+            assert!(input.len() == 8, "a probe reached the target");
+            outcome.clone()
+        });
+        assert_eq!(calls.get(), 1);
+    }
+}
