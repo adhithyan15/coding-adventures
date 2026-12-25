@@ -467,11 +467,11 @@ replaces the slice list in #22951.
 |---|---|---|---|---|
 | 0 | NJ-0 | this spec | #22951 | none |
 | 1 | S1 | `code-memory` traits, `CodeAddr` and typed errors; `code-memory-testkit` (`FailNth`, `ScriptedEntry`) | #22850 | #22842 |
-| 2 | S2 | `sim-address-space`; `aarch64-simulator`: SP fix, `stp`/`ldp`, `adr`/`adrp`, little-endian mode, host-call hook; a harness for back-end output; a language matrix on it | to be filed | none |
-| 3 | S3 | `x86-simulator`: `FF /2` and `/4`, injected host calls, permissioned code memory, ABI parameter (System V, Microsoft x64) | to be filed | S2 (address space) |
-| 4 | S4 | simulated OS profiles (Linux, macOS; Windows with NJ-14): `sim-os-testkit`, event log, NJ27 to NJ31 and their controls | to be filed | S1, S2, S3 |
-| 5 | S5 | missing execution tests (8008, ARMv7, IBM 704); the NJ22 table and `iir-sim-verify.sh` | to be filed | none |
-| 6 | S6 | GE-225: the back end emits opcodes the simulator executes; execution test | to be filed | S5 |
+| 2 | S2 | `sim-address-space`; `aarch64-simulator`: SP fix, `stp`/`ldp`, `adr`/`adrp`, little-endian mode, host-call hook; a harness for back-end output; a language matrix on it | #22980 | none |
+| 3 | S3 | `x86-simulator`: `FF /2` and `/4`, injected host calls, permissioned code memory, ABI parameter (System V, Microsoft x64) | #22981 | S2 (address space) |
+| 4 | S4 | simulated OS profiles (Linux, macOS; Windows with NJ-14): `sim-os-testkit`, event log, NJ27 to NJ31 and their controls | #22982 | S1, S2, S3 |
+| 5 | S5 | missing execution tests (8008, ARMv7, IBM 704); the NJ22 table and `iir-sim-verify.sh` | #22983 | none |
+| 6 | S6 | GE-225: the back end emits opcodes the simulator executes; execution test | #22984 | S5 |
 | 7 | NJ-1a | `jit-loader-macos` behind the trait; the unsafe-crate manifest test | #22850 | S1, #22843 |
 | 8 | NJ-1b | `code-memory-linux` (x86-64, arm64), run on the simulated OS and under Miri | to be filed | NJ-1a, S4 |
 | 9 | NJ-2 | back ends: typed `BackendError`; A1 checked lowering; `native-code-seal` and its refusal of unresolved relocations | to be filed (uses #22944) | #22812 |
