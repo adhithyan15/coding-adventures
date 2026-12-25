@@ -167,7 +167,8 @@ continues to grow.
 
 The Rust `state-machine-tokenizer` package is the first runtime wrapper over
 that primitive. It owns the lexer loop, source positions, text buffer,
-current token, diagnostics, trace entries, a bounded non-consuming step budget,
+current token, diagnostics, opt-in bounded trace entries, a bounded
+non-consuming step budget,
 and a fixed portable action vocabulary. The Rust `html-lexer` package owns the
 HTML-specific machine constructors and browser-facing lexer API.
 
@@ -690,6 +691,33 @@ Tracing is off by default. It is required for tests and debugging because
 declarative machines are otherwise hard to inspect when a single transition is
 wrong.
 
+A trace grows with the input, and lexer input is often hostile, so an
+always-on trace is uncontrolled memory consumption (CWE-770, #23015). The rules
+for every runtime:
+
+- **Opt-in by explicit injection.** The consumer asks for a trace when it builds
+  the lexer (a builder method or constructor option). There is no global,
+  environment or build-time switch.
+- **The default path costs nothing per code point.** With tracing off, the
+  runtime builds no trace entry and allocates nothing per code point for
+  tracing. Retained memory does not grow with the number of transitions. This
+  covers every layer: a wrapper must also switch off any trace kept by the
+  engine it wraps.
+- **An enabled trace is still bounded.** It is a window of at most N of the
+  most recent transitions, where N has a documented default and the consumer
+  may choose it. The runtime counts the entries it discarded, so a truncated
+  trace is never mistaken for a complete one. `reset()` empties the window and
+  the count, and leaves tracing as configured.
+
+In the Rust `state-machine-tokenizer` these are `with_tracing()` (N = 65,536),
+`with_trace_capacity(N)` (a capacity of 0 is treated as 1), `trace()` and
+`discarded_trace_entries()`. Implementations may hold up to 2N entries so that
+discarding stays amortised constant time; `trace()` returns at most N.
+
+The Rust `state-machine` engine, `EffectfulStateMachine`, records its own step
+trace by default for direct users. A wrapper that does not read that trace
+builds the engine with `without_trace()`, as the tokenizer runtime always does.
+
 ## HTML Phase 1 Profile
 
 The first HTML definition should target the current HTML 1.0 package shape:
@@ -773,7 +801,7 @@ Minimum operations:
 - `next_token()`
 - `drain_tokens()`
 - `diagnostics()`
-- `trace()`
+- `trace()` (empty unless tracing was requested; see Tracing)
 - `set_state(state)`
 - `current_state()`
 - `reset()`
