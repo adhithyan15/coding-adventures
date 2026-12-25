@@ -41,7 +41,7 @@ extern "C" {
  *   -1 worklist          -2 remembered set     -3 root list
  *   -4 promotion list    -5 forwarding table   -6 movable set
  *   -7 copy arena        -8 arena list
- * Nothing was freed or moved, and a later call behaves normally.
+ * Nothing observable changed, and a later call behaves normally.
  * __gc_collect_incremental_start returns 0 or such a code; a failed
  * __gc_collect_incremental_finish also abandons the cycle. */
 
@@ -290,7 +290,7 @@ int64_t __gc_collect_minor_compacting(void);
  * nothing is freed (bias-to-leak, as __gc_collect_precise). If `finish` cannot trust the
  * stack, it abandons the cycle without freeing anything.
  * Single-threaded; no other collection may run between start and finish. */
-void    __gc_collect_incremental_start(void);
+int64_t __gc_collect_incremental_start(void);
 int64_t __gc_collect_incremental_step(int64_t budget);
 int64_t __gc_collect_incremental_finish(void);
 

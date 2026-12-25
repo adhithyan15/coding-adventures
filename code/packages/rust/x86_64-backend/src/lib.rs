@@ -481,6 +481,9 @@ const V1_BUILTINS: &[BuiltinSig] = &[
     // Incremental (bounded-pause) cycle (spec AOT00-T4 §6): start → step(budget)→done? →
     // finish. Auto-emits `__twig_gc_collect_incremental_*` via the generic `__twig_<name>`
     // dispatch. Mirrors the aarch64 backend.
+    // `start` returns a status (0, or a negative out-of-memory code) that generated code
+    // ignores on purpose. A failed start enters no cycle, so `step` reports "done",
+    // `finish` frees nothing, and no live object is at risk; a later collection retries.
     BuiltinSig { name: "gc_collect_incremental_start",  n_args: 0, returns: false },
     BuiltinSig { name: "gc_collect_incremental_step",   n_args: 1, returns: true  },
     BuiltinSig { name: "gc_collect_incremental_finish", n_args: 0, returns: true  },
