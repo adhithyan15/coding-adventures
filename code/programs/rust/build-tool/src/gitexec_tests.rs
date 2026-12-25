@@ -40,7 +40,15 @@ use crate::ci_workflow::{
     DIFF_TIMEOUT,
 };
 use crate::gitdiff::{get_changed_files, get_changed_files_within};
-use crate::gitexec::{diff_commits, git_args, run_git, DIFF_ARGS, GLOBAL_ARGS, HARDENED_ENV};
+use crate::gitexec::{
+    diff_commits, git_args, git_env, inside_dir, plain_target, run_git, DIFF_ARGS, GLOBAL_ARGS,
+    HARDENED_ENV,
+};
+// The symlink layouts these check are built on Unix only.
+#[cfg(windows)]
+use crate::gitexec::resolve_git;
+#[cfg(unix)]
+use crate::gitexec::{resolve_git, shares_dir_with, walks_outside};
 
 const T: Duration = Duration::from_secs(30);
 // FETCH_REFUSED are git's reasons for refusing a lazy fetch: the first from
@@ -127,10 +135,15 @@ fn git_args_other_subcommands_get_global_hardening_only() {
 }
 
 #[test]
-fn git_env_overrides() {
+fn git_env_fixed_part() {
+    // The same keys and values as the Python port's HARDENED_ENV.
     assert_eq!(
         HARDENED_ENV,
         &[
+            ("GIT_CONFIG_NOSYSTEM", "1"),
+            ("GIT_CONFIG_GLOBAL", "/dev/null"),
+            ("GIT_PAGER", "cat"),
+            ("LC_ALL", "C"),
             ("GIT_NO_LAZY_FETCH", "1"),
             ("GIT_ALLOW_PROTOCOL", ""),
             ("GIT_TERMINAL_PROMPT", "0"),
@@ -140,6 +153,474 @@ fn git_env_overrides() {
             ("GIT_TEST_COMMIT_GRAPH", "0"),
         ]
     );
+}
+
+// -- 1b. The whole environment, and which git (issue #22382) ----------------------
+
+/// A temporary directory under its resolved path, so each case below is
+/// refused by the check it names and not by a spelling (macOS /var).
+/// Removed when dropped.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(label: &str) -> Self {
+        let dir = temp_dir(label);
+        #[cfg(unix)]
+        let dir = fs::canonicalize(dir).unwrap();
+        Scratch(dir)
+    }
+
+    fn mkdir(&self, rel: &str) -> PathBuf {
+        let dir = self.0.join(rel);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn git_env_is_built_from_nothing() {
+    let scratch = Scratch::new("env");
+    let repo = scratch.mkdir("repo");
+    let env = git_env(&repo).unwrap();
+    // The ceiling is checked on Unix, where the resolved spelling is known.
+    let ceiling = cfg!(unix).then(|| {
+        (
+            "GIT_CEILING_DIRECTORIES".to_string(),
+            scratch.0.to_string_lossy().into_owned(),
+        )
+    });
+    let expected: Vec<(String, String)> = HARDENED_ENV
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .chain(ceiling)
+        .collect();
+    let text: Vec<(String, String)> = env
+        .iter()
+        .map(|(k, v)| {
+            (
+                k.to_string_lossy().into_owned(),
+                v.to_string_lossy().into_owned(),
+            )
+        })
+        // Windows spells the ceiling plainly and adds SYSTEMROOT.
+        .filter(|(k, _)| cfg!(unix) || (k != "GIT_CEILING_DIRECTORIES" && k != "SYSTEMROOT"))
+        .collect();
+    assert_eq!(text, expected);
+}
+
+#[test]
+fn git_env_refuses_what_has_no_ceiling() {
+    let scratch = Scratch::new("ceiling");
+    assert_eq!(git_env(&scratch.0.join("missing")), None, "a missing root");
+    let top = scratch.0.ancestors().last().unwrap();
+    assert_eq!(git_env(top), None, "a file-system root");
+    // Git splits GIT_CEILING_DIRECTORIES at ":" and ";". Windows has no
+    // directory names holding ":".
+    let names: &[&str] = if cfg!(windows) {
+        &["a;b"]
+    } else {
+        &["a:b", "a;b"]
+    };
+    for name in names {
+        let root = scratch.mkdir(&format!("{name}/repo"));
+        assert_eq!(git_env(&root), None, "a parent named {name}");
+    }
+    assert!(git_env(&scratch.mkdir("plain/repo")).is_some(), "control");
+}
+
+/// The child half of the tests below: a process whose environment the parent
+/// chose. It does nothing unless started with a repository to probe.
+#[test]
+#[ignore = "the child half of the environment tests, which run it with --ignored"]
+fn env_probe_child() {
+    let Ok(dir) = std::env::var("BUILD_TOOL_ENV_PROBE_REPO") else {
+        return;
+    };
+    let dir = PathBuf::from(dir);
+    let query = std::env::var("BUILD_TOOL_ENV_PROBE_QUERY").unwrap();
+    let args: Vec<&str> = query.split(' ').collect();
+    // The negative control: a git found on PATH that inherits this process.
+    let plain = Command::new("git")
+        .args(["rev-parse"])
+        .args(&args)
+        .current_dir(&dir)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let hardened = run_git(&dir, "rev-parse", &args, T).unwrap();
+    for (label, bytes) in [("PLAIN", plain.stdout), ("HARD", hardened.stdout)] {
+        for line in String::from_utf8_lossy(&bytes).lines() {
+            println!("\nPROBE_{label} {line}");
+        }
+    }
+    println!("\nPROBE_OK {}", hardened.ok);
+}
+
+/// Run `env_probe_child` on `repo` with `env` added: what plain git printed
+/// for `rev-parse <query>`, what the build tool's printed, and whether the
+/// latter succeeded.
+#[cfg(unix)]
+fn probe(repo: &Path, query: &str, env: &[(&str, &str)]) -> (Vec<String>, Vec<String>, bool) {
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    command.args([
+        "--ignored",
+        "--exact",
+        "gitexec_tests::env_probe_child",
+        "--nocapture",
+    ]);
+    for key in GIT_REDIRECTS {
+        command.env_remove(key);
+    }
+    let output = command
+        .env("BUILD_TOOL_ENV_PROBE_REPO", repo)
+        .env("BUILD_TOOL_ENV_PROBE_QUERY", query)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .envs(env.iter().copied())
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(output.status.success(), "{out}");
+    let lines = |prefix: &str| -> Vec<String> {
+        out.lines()
+            .filter_map(|line| line.strip_prefix(prefix))
+            .map(str::to_string)
+            .collect()
+    };
+    assert_eq!(lines("PROBE_OK ").len(), 1, "the child ran: {out}");
+    (
+        lines("PROBE_PLAIN "),
+        lines("PROBE_HARD "),
+        lines("PROBE_OK ") == ["true"],
+    )
+}
+
+#[cfg(unix)]
+#[test]
+fn a_caller_git_dir_cannot_redirect_a_pass() {
+    let (a, b) = (Hostile::new(), Hostile::new());
+    b.write("code/packages/rust/demo/ci.txt", "three\n");
+    b.git(&["commit", "-qam", "b only"]);
+    let head = |h: &Hostile| h.git(&["rev-parse", "HEAD"]);
+    assert_ne!(head(&a), head(&b));
+    let git_dir = b.dir.join(".git");
+    let (plain, hard, ok) = probe(&a.dir, "HEAD", &[("GIT_DIR", git_dir.to_str().unwrap())]);
+    assert_eq!(plain, [head(&b)], "negative control");
+    assert!(ok);
+    assert_eq!(hard, [head(&a)]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_caller_git_index_file_cannot_redirect_a_pass() {
+    let h = Hostile::new();
+    let elsewhere = h.root.join("elsewhere-index");
+    let elsewhere = elsewhere.to_str().unwrap();
+    let env = [("GIT_INDEX_FILE", elsewhere)];
+    let (plain, hard, ok) = probe(&h.dir, "--git-path index", &env);
+    assert_eq!(plain, [elsewhere], "negative control");
+    assert!(ok);
+    assert_eq!(hard, [".git/index"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_caller_git_work_tree_cannot_redirect_a_pass() {
+    let (a, b) = (Hostile::new(), Hostile::new());
+    let env = [("GIT_WORK_TREE", b.dir.to_str().unwrap())];
+    let (plain, hard, ok) = probe(&a.dir, "--show-toplevel", &env);
+    let real = |path: &str| fs::canonicalize(path).unwrap();
+    assert_eq!(
+        real(&plain[0]),
+        real(b.dir.to_str().unwrap()),
+        "negative control"
+    );
+    assert!(ok);
+    assert_eq!(real(&hard[0]), real(a.dir.to_str().unwrap()));
+}
+
+#[cfg(unix)]
+fn write_script(path: &Path, body: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, format!("#!/bin/sh\n{body}\n")).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn git_sees_exactly_the_built_environment() {
+    // A stand-in git that prints its environment. It is run by its path; the
+    // shell that runs it adds PWD, SHLVL and _ itself.
+    let h = Hostile::new();
+    let bin = h.root.join("envbin");
+    write_script(&bin.join("git"), "/usr/bin/env");
+    let env = [("PATH", bin.to_str().unwrap()), ("LEAKED_INTO_GIT", "yes")];
+    let (_, hard, ok) = probe(&h.dir, "HEAD", &env);
+    assert!(ok, "the stand-in ran");
+    let mut seen: Vec<&str> = hard
+        .iter()
+        .map(String::as_str)
+        .filter(|line| !["PWD=", "SHLVL=", "_="].iter().any(|p| line.starts_with(p)))
+        .collect();
+    seen.sort_unstable();
+    let mut expected: Vec<String> = git_env(&h.dir)
+        .unwrap()
+        .iter()
+        .map(|(k, v)| format!("{}={}", k.to_string_lossy(), v.to_string_lossy()))
+        .collect();
+    expected.sort();
+    assert_eq!(seen, expected);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_planted_git_in_the_repository_is_never_run() {
+    let h = Hostile::new();
+    let marker = h.root.join("planted-ran");
+    let tools = h.dir.join("tools");
+    write_script(
+        &tools.join("git"),
+        &format!("echo ran >>'{}'", marker.display()),
+    );
+    let path = format!("{}:/usr/bin:/bin", tools.display());
+    let (_, hard, ok) = probe(&h.dir, "HEAD", &[("PATH", &path)]);
+    assert_eq!(
+        fs::read_to_string(&marker).unwrap(),
+        "ran\n",
+        "negative control: PATH reaches the planted git, and only plain git ran it"
+    );
+    assert!(!ok);
+    assert!(hard.is_empty());
+}
+
+#[cfg(unix)]
+fn symlink(target: &Path, link: &Path) {
+    fs::create_dir_all(link.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(target, link).unwrap();
+}
+
+/// A repository and, outside it, an executable called git in `opt`.
+#[cfg(unix)]
+fn layout() -> (Scratch, PathBuf, PathBuf) {
+    let scratch = Scratch::new("which");
+    let repo = scratch.mkdir("repo/.git");
+    let repo = repo.parent().unwrap().to_path_buf();
+    let git = scratch.0.join("opt/git");
+    write_script(&git, "exit 0");
+    (scratch, repo, git)
+}
+
+#[cfg(unix)]
+fn find(repo: &Path, dirs: &[&Path]) -> Option<PathBuf> {
+    resolve_git(repo, &std::env::join_paths(dirs).unwrap())
+}
+
+#[cfg(unix)]
+#[test]
+fn resolve_git_runs_the_resolved_file_outside_the_repository() {
+    let (s, repo, git) = layout();
+    let opt = git.parent().unwrap();
+    assert_eq!(find(&repo, &[opt]), Some(git.clone()));
+    symlink(&git, &s.0.join("linked/git"));
+    assert_eq!(find(&repo, &[&s.0.join("linked")]), Some(git.clone()));
+    // A sibling sharing a name prefix is not inside.
+    let sibling = s.0.join("repo-other/git");
+    write_script(&sibling, "exit 0");
+    assert_eq!(find(&repo, &[sibling.parent().unwrap()]), Some(sibling));
+    // A relative entry is never searched.
+    assert_eq!(find(&repo, &[Path::new("."), Path::new("opt")]), None);
+    assert_eq!(find(&repo, &[Path::new("."), opt]), Some(git));
+}
+
+#[cfg(unix)]
+#[test]
+fn resolve_git_refuses_a_git_in_or_linked_into_the_repository() {
+    let (s, repo, git) = layout();
+    let opt = git.parent().unwrap();
+    let tools = repo.join("tools");
+    write_script(&tools.join("git"), "exit 0");
+    symlink(&tools.join("git"), &s.0.join("linked/git"));
+    assert_eq!(find(&repo, &[&tools]), None);
+    assert_eq!(find(&repo, &[&s.0.join("linked")]), None);
+    // A refused git is not skipped for a later one.
+    assert_eq!(find(&repo, &[&tools, opt]), None);
+    // The root given through a symlink is still that directory.
+    symlink(&repo, &s.0.join("alias"));
+    assert_eq!(find(&s.0.join("alias"), &[&tools]), None);
+    assert_eq!(
+        find(&s.0.join("alias"), &[opt]),
+        Some(git.clone()),
+        "control"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn resolve_git_refuses_a_chain_through_the_repository() {
+    // bin/git -> repo/tools/git -> opt/git: where it ends is fine, but the
+    // repository chose it.
+    let (s, repo, git) = layout();
+    symlink(&git, &repo.join("tools/git"));
+    symlink(&repo.join("tools/git"), &s.0.join("bin/git"));
+    assert_eq!(
+        fs::canonicalize(s.0.join("bin/git")).unwrap(),
+        git,
+        "the chain ends outside"
+    );
+    assert_eq!(find(&repo, &[&s.0.join("bin")]), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn resolve_git_refuses_what_the_repository_redirects_under_an_alias() {
+    // /x/link -> repo, PATH /x/link/out, repo/out -> opt.
+    let (s, repo, git) = layout();
+    let opt = git.parent().unwrap();
+    symlink(opt, &repo.join("out"));
+    symlink(&repo, &s.0.join("link"));
+    symlink(&s.0.join("link"), &s.0.join("link2"));
+    for alias in ["link", "link2"] {
+        assert_eq!(
+            find(&repo, &[&s.0.join(alias).join("out")]),
+            None,
+            "{alias}"
+        );
+    }
+    // A relative symlink and a ".." are followed as the kernel follows them.
+    symlink(Path::new("repo/out"), &s.0.join("relative"));
+    assert_eq!(find(&repo, &[&s.0.join("relative")]), None);
+    assert_eq!(find(&repo, &[&s.0.join("repo/out/../opt")]), None);
+    assert_eq!(find(&repo, &[&s.0.join("bin/../opt")]), None, "no bin");
+    s.mkdir("bin");
+    assert_eq!(find(&repo, &[&s.0.join("bin/../opt")]), Some(git.clone()));
+    // An outside alias into the repository, its git a symlink out again.
+    symlink(&git, &repo.join("in/git"));
+    assert_eq!(find(&repo, &[&s.0.join("link/in")]), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn resolve_git_refuses_what_it_cannot_resolve() {
+    let (s, repo, git) = layout();
+    let opt = git.parent().unwrap();
+    assert_eq!(find(&s.0.join("missing"), &[opt]), None, "a missing root");
+    s.mkdir("missing");
+    assert_eq!(
+        find(&s.0.join("missing"), &[opt]),
+        Some(git.clone()),
+        "control"
+    );
+    symlink(&s.0.join("nowhere"), &s.0.join("dangling/git"));
+    symlink(&s.0.join("loop/git"), &s.0.join("loop/git"));
+    for dir in ["dangling", "loop", "empty"] {
+        assert_eq!(find(&repo, &[&s.0.join(dir)]), None, "{dir}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn identity_knows_the_root_and_an_unreadable_path_is_an_error() {
+    let scratch = Scratch::new("identity");
+    let repo = scratch.mkdir("repo");
+    let tools = scratch.mkdir("repo/tools");
+    let other = scratch.mkdir("repo-other");
+    symlink(&repo, &scratch.0.join("alias"));
+    assert!(shares_dir_with(&tools, &repo).unwrap());
+    assert!(shares_dir_with(&repo, &repo).unwrap());
+    // By identity, not spelling: the alias is the repository.
+    assert!(shares_dir_with(&scratch.0.join("alias/tools"), &repo).unwrap());
+    assert!(!shares_dir_with(&other, &repo).unwrap());
+    assert!(shares_dir_with(&scratch.0.join("missing"), &repo).is_err());
+    assert!(shares_dir_with(&repo, &scratch.0.join("missing")).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn walks_outside_follows_hop_by_hop_and_refuses_what_it_cannot() {
+    let scratch = Scratch::new("walk");
+    let never = |_: &Path| Ok(false);
+    let git = scratch.0.join("a/git");
+    write_script(&git, "exit 0");
+    assert!(walks_outside(&git, &never));
+    assert!(!walks_outside(&scratch.0.join("missing/git"), &never));
+    symlink(Path::new("loop"), &scratch.0.join("loop"));
+    assert!(!walks_outside(&scratch.0.join("loop"), &never));
+    symlink(Path::new("./a/../a/git"), &scratch.0.join("hop"));
+    assert!(walks_outside(&scratch.0.join("hop"), &never));
+    // The file reached is checked too, not only the directories.
+    assert!(!walks_outside(&git, &|at: &Path| Ok(at == git)));
+    // An inside check that cannot answer refuses.
+    assert!(!walks_outside(&git, &|_: &Path| Err(
+        std::io::ErrorKind::PermissionDenied.into()
+    )));
+}
+
+#[test]
+fn inside_dir_compares_whole_components_ignoring_case() {
+    let root = Path::new("/work/repo");
+    for inside in ["/work/repo", "/work/repo/tools/git", "/work/Repo/git"] {
+        assert!(inside_dir(Path::new(inside), root), "{inside}");
+    }
+    for outside in ["/work/repo2/git", "/work", "/usr/bin/git"] {
+        assert!(!inside_dir(Path::new(outside), root), "{outside}");
+    }
+}
+
+#[test]
+fn plain_target_drops_only_a_verbatim_prefix_it_can_spell() {
+    let same = |target: &str| plain_target(target, true);
+    for (target, plain) in [
+        (r"\\?\C:\work\repo", r"C:\work\repo"),
+        (r"\??\C:\work\repo", r"C:\work\repo"),
+        (r"\\?\UNC\server\share\x", r"\\server\share\x"),
+        (r"\\?\C:\", r"C:\"),
+        (r"C:\work", r"C:\work"),
+        (r"..\x", r"..\x"),
+    ] {
+        assert_eq!(same(target).as_deref(), Some(plain), "{target}");
+    }
+    for refused in [
+        r"\\.\PhysicalDrive0",
+        r"\\?\Volume{0}\x",
+        r"\\?\GLOBALROOT\Device",
+        r"\\?\UNC",
+        r"\\?\UNC\server",
+        r"\\?\C:\a\..\b",
+        r"\\?\C:\a.\b",
+        r"\\?\C:\a \b",
+        r"\\?\C:\a/b",
+        r"\\?\C:\a:stream",
+        r"\\?\C:\NUL",
+        r"\\?\C:\com1.txt",
+        r"\\?\C:\nul .txt",
+        "\\\\?\\C:\\COM\u{b9}",
+    ] {
+        assert_eq!(same(refused), None, "{refused}");
+    }
+    // Off Windows a backslash is part of a name.
+    assert_eq!(plain_target(r"\\?\x", false).as_deref(), Some(r"\\?\x"));
+}
+
+#[cfg(windows)]
+#[test]
+fn resolve_git_looks_only_for_git_exe() {
+    let scratch = Scratch::new("exe");
+    let repo = scratch.mkdir("repo");
+    let tools = scratch.mkdir("tools");
+    fs::write(tools.join("git"), "").unwrap();
+    fs::write(tools.join("git.cmd"), "").unwrap();
+    assert_eq!(resolve_git(&repo, tools.as_os_str()), None);
+    fs::write(tools.join("git.exe"), "").unwrap();
+    assert!(resolve_git(&repo, tools.as_os_str()).is_some());
+    assert_eq!(resolve_git(&scratch.0, tools.as_os_str()), None, "inside");
 }
 
 #[test]
