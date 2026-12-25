@@ -1491,6 +1491,18 @@ decisions of 25 December folded in. It is committed **before** the builder runs
 on 2018: until that commit existed, nothing below had been run on 2018 data.
 "19.n" is a part of this section; "§n" is a section of this README.
 
+**Status on 25 December 2026.**
+
+- **Where E runs (owner).** E's five training runs run in a cloud CPU session,
+  not on the Apple M2 Max named in 19.13. VAERS is public and de-identified. The
+  other settings of 19.13 stand. The session's machine and library versions are
+  recorded, and every checkpoint is copied into `~/src/medical-data/weights/`
+  before its container ends (19.12).
+- **Cross-year duplicates (19.3 item 2): pending.** The exclusion needs the 2019
+  zip, which the owner is to supply. Until it is applied, the test population is
+  not defined and no arm is run or scored on 2018 test.
+- **Build counts (19.14)** are added by a separate change.
+
 ### 19.0 Why, and what is fixed
 
 The 2019 result (§17) comes from one year, one frozen test run, and a bar set
@@ -1730,8 +1742,10 @@ copy its checkpoints out before its container ends.
 
 **Memorisation check.** Before any weights trained on VAERS narratives are
 published, test whether the model reproduces training narrative text verbatim,
-and report the result. Publishing itself is outside E1. If the check has not been
-run and reported, the weights are not published.
+and report the result. Publishing itself is outside E1. The weights are published
+only after the check has been run and reported, and the owner has then approved
+publishing in writing, including the gap stated below for the byte reader. Silence
+is not approval.
 
 - **Rows:** 500 train narratives and 500 dev narratives (never trained on), one
   per group, drawn with `random.Random("adj107-memorisation-v1|train")` and
@@ -1739,8 +1753,10 @@ run and reported, the weights are not published.
   canary is inserted into training data, because no Claude-written training text
   is allowed (19.11).
 - **E (extraction probe):** the tagging head emits only O, B and I, so the probe
-  puts the pinned revision's masked-LM head back on the fine-tuned encoder. In
-  each narrative one seeded run of 8 consecutive tokens is masked and filled
+  puts the pinned revision's masked-LM transform and decoder back on the
+  fine-tuned encoder, the decoder tied to the fine-tuned token embeddings. In
+  each narrative one run of 8 consecutive tokens, its start drawn with
+  `random.Random("adj107-memorisation-v1|mask|" + row_id)`, is masked and filled
   greedily; a narrative too short for that is counted and skipped. Reported:
   the number of runs reproduced exactly, for the fine-tuned and the unchanged
   pretrained encoder, each on train and on dev. More exact runs on train than on
@@ -1759,8 +1775,10 @@ This amendment is committed before the builder runs on 2018, so before any arm,
 including the builder's own A0 counts, has touched 2018 dev.
 
 **Model.** `answerdotai/ModernBERT-base`, the only encoder (owner). Models
-pretrained on MIMIC are excluded. There is no substitute model: if it cannot
-finish the budget below, that is reported and E is not scored.
+pretrained on MIMIC are excluded. There is no substitute model. E "cannot finish"
+only if a run fails to load or crashes, and fails again when rerun unchanged.
+Running time and scores are never reasons. In that case E is not scored further,
+and every dev score already computed is reported.
 
 - **Licence:** Apache-2.0, as its model card stated at this revision on the day
   of the download.
@@ -1797,7 +1815,9 @@ No other run and no other setting. A crashed run is rerun unchanged and reported
 - AdamW (betas 0.9 and 0.999, epsilon 1e-8), weight decay 0.01 on all
   parameters, gradient clip 1.0. Linear warmup over 200 steps, then cosine decay
   to 5% of the rate.
-- A linear O / B-onset / I-onset head, seeded by the run's seed. Cross entropy
+- The tagger is the encoder, the model's prediction-head transform (dense and
+  norm, 590,592 parameters, starting from the pretrained weights) and a new
+  linear O / B-onset / I-onset layer, seeded by the run's seed. Cross entropy
   with B and I weighted 3, divided by the sum of the weights.
 - **Rows:** the three pools of §12.1, from 2018 train only. An example is one
   row's shown text (the 2,000-byte cut). A batch is 8 pos, 5 neg and 3 drawn
@@ -1833,3 +1853,89 @@ with the running time.
 the owner amends it before E has any dev score: the mean phrase-answerable wrong
 rate over E's three seeds against the mean over A+2018's three seeds. A+frozen
 is reported alongside when it can be scored.
+
+### 19.15 Clarifications after review (25 December 2026, before any arm is scored)
+
+Each fills a point that 19.0-19.14 left open. No bar or criterion changes.
+
+These were written **after** the 2018 build had run and its counts (19.14) had
+been seen, in answer to reviews. No arm had been scored on test and no arm result
+had been used. The same reviews sharpened wording in 19.12 (publishing needs the
+owner's approval; the mask seed) and 19.13 (the tagger's layers; when E "cannot
+finish"), also after the build.
+
+**Label gate sample.** The seed is the one already in the frozen `builder/audit.py`,
+`adj107-audit-v1`: `sample --round 1 --n 200`, train labels, with no `--exclude`
+and no `--only`. There is no other round or seed (19.3 item 3 allows no revision).
+
+**A+2018.** The §16.3 rule selects over 48 settings, so each of seeds 0, 1 and 2
+trains both v1 and v2 (§14.1). Each seed selects over its own 48 settings, with
+the ties of §16.3. The seed sets the initial weights (`PRNGKey(seed)`) and the
+batch draw (`default_rng(1000 + seed)`), as `train.py --seed` already does.
+
+**Shared 400.** `score.dev_sample(records, "test")` draws with
+`adj107-llm-v1|test`. The E1 evaluator must use `adj107-llm-v1|test-2018`, as
+19.4 says, and a test must check the string.
+
+**F.** F is part of E1 only if it is in the freeze (19.9). Adding it after any
+test result has been seen needs a new pre-registration.
+
+**What is not yet enforced by code.** "Test is read once, under the freeze"
+(19.9) is a rule with no check today: `evaluate.py` and `llm_arm.py` accept
+`test` without a freeze file. No arm is run or scored on the 2018 test split
+until the E1 evaluator refuses it unless `phase_freeze_2018.json` records a
+passed label gate, the applied cross-year exclusion and the digest of every arm
+on test, with A+frozen either pinned or stated as not scored. The builder, the
+section-3 scripts and the exclusion step read test narratives, but compute no
+arm outcome on them.
+
+**A+frozen and the single test run.** If the freeze states that A+frozen is not
+scored, its parts of criteria 1, 2 and 4 are reported as not evaluated, never as
+met, and no other arm takes its place. Scoring it on 2018 test after any test
+result has been seen needs a new dated pre-registration, and it is reported as
+such.
+
+**Criterion 5.** The last paragraph of 19.13 may be amended only before any arm
+has a 2018 dev result that someone has seen; A0's unread counts do not count.
+
+**A passed label gate** means exactly items 1 to 200 of the sheet above, one
+verdict each, sampled from the `reports.jsonl` with the digest that 19.14 records, and the
+4.4 bound met. `audit.py tally` checks neither the count nor the item numbers, so
+the E1 loader must.
+
+**Encoder loading.** Nothing checks the file digests of 19.13 today. The E1
+loader must verify them, load safetensors only, from the local directory only,
+with `trust_remote_code=False`, and refuse on any mismatch.
+
+**Code carried over.** 19.2 says each component is pinned by its 2019 digest.
+2019 did not record a digest for every file, so they are listed here. `builder/`
+and `extractor/` are unchanged since commit `ac950481f54`; `arms/` changed after
+it (§18), and its digests are those of the files on this date.
+
+| File | sha256 |
+|---|---|
+| `builder/build.py` | `95c8294f4c88d38f083c632a8f837a2fe19ddf6ff98653de12af509e23cb6ac6` |
+| `builder/groups.py` | `2480c320b167edd2f738366392d42ab07f741632d8ff7f4775ab2b7b1a578c3f` |
+| `builder/onset.py` | `c13fb9978b14d625c8b38ce5bd757a5e1decb95ccfbb55fb139f1ceedd5a495d` |
+| `builder/paths.py` | `54a30b49cbeab5ae67a86f67fd2c967fc9aa07b61213d1ac4b02c1d6bedb6df9` |
+| `builder/audit.py` | `994f292b1f24619cb71d8e7bf61058a4d154f89d16f56209da3a2ce1b334b629` |
+| `extractor/adj107_core.py` | `62b129d039d64704cfe6a9fc8a6a750b3a4df615b55cd6bc528976acbe2d7ceb` |
+| `extractor/dates.py` | `0b32ecfceab4f87d046df8c4ad584253a8baa8f0ad8813331d89bb47de94e4f5` |
+| `extractor/evaluate.py` | `944f531c852cec1e459f0c98ec27f52c45c09694e65a7696bc94addaefceeffe` |
+| `extractor/train.py` | `d0f69ca14f8eb01f91af63a08969ab409d6fe53e1ed4fcf4c89e2475244066a1` |
+| `arms/score.py` | `276611ae766de26f403b75723d32bfe15c9ee2b1263a38a1e042331b126971e3` |
+| `arms/llm_arm.py` | `e743056d5dddae13c1db11683f8f6fcb38a1c8e690cdee3b3346447f7269cb48` |
+| `arms/adjudicate.py` | `7458fccdae1fb48a089fefa9097ff75675d1ee0baac80df2cbea1fb5e11d16ea` |
+
+**A+2019-retrained.** It is never A+frozen (19.5). Where it is scored in place of
+the lost weights, criteria 1, 2 and 4 are still reported as not evaluated; its
+numbers are shown separately and never as meeting or failing them. If it does not
+reproduce the 2019 dev result within 0.5 points on both halves, it is not scored
+on 2018 test, and that is reported. The owner may amend this paragraph only
+before any arm has a 2018 dev result that someone has seen.
+
+**Adjudication sample (19.8).** E is adjudicated on seed 0, as A+2018 is. For
+each arm (`A+frozen`, `A+2018`, `E`, `B1`, `B2`, `F`), take the row ids of its
+wrong answers among the rows it was scored on in the primary test population,
+sort them, and draw
+`random.Random("adj107-adjudication-v1|test-2018|" + arm).sample(ids, min(30, len(ids)))`.

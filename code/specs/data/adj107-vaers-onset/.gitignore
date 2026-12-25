@@ -3,5 +3,8 @@
 reports.jsonl
 *.ids.json
 *.npz
+*.safetensors
+*.pt
+*.bin
 round*.txt
 a0wrong*.txt
