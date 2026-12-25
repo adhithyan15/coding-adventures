@@ -55,7 +55,7 @@
 
 import { LabeledDirectedGraph } from "@coding-adventures/directed-graph";
 import type { Action, TransitionRecord } from "./types.js";
-import { transitionKey } from "./types.js";
+import { assertNoNul, splitTransitionKey, transitionKey } from "./types.js";
 
 /**
  * Deterministic Finite Automaton.
@@ -151,6 +151,10 @@ export class DFA {
       throw new Error("States set must be non-empty");
     }
 
+    // --- Validate names ---
+    assertNoNul("State", states);
+    assertNoNul("Alphabet symbol", alphabet);
+
     // --- Validate initial state ---
     if (!states.has(initial)) {
       throw new Error(
@@ -172,9 +176,7 @@ export class DFA {
     // Every transition must go FROM a known state ON a known event
     // TO a known state. We check all three.
     for (const [key, target] of transitions) {
-      const sep = key.indexOf("\0");
-      const source = key.substring(0, sep);
-      const event = key.substring(sep + 1);
+      const [source, event] = splitTransitionKey(key);
 
       if (!states.has(source)) {
         throw new Error(
@@ -197,9 +199,7 @@ export class DFA {
     if (actions) {
       for (const key of actions.keys()) {
         if (!transitions.has(key)) {
-          const sep = key.indexOf("\0");
-          const source = key.substring(0, sep);
-          const event = key.substring(sep + 1);
+          const [source, event] = splitTransitionKey(key);
           throw new Error(
             `Action defined for (${source}, ${event}) but no transition exists for that pair`,
           );
@@ -225,9 +225,7 @@ export class DFA {
       this._graph.addNode(state);
     }
     for (const [key, target] of transitions) {
-      const sep = key.indexOf("\0");
-      const source = key.substring(0, sep);
-      const event = key.substring(sep + 1);
+      const [source, event] = splitTransitionKey(key);
       this._graph.addEdge(source, target, event);
     }
 
@@ -564,9 +562,7 @@ export class DFA {
     );
 
     for (const [key, target] of sortedEntries) {
-      const sep = key.indexOf("\0");
-      const source = key.substring(0, sep);
-      const event = key.substring(sep + 1);
+      const [source, event] = splitTransitionKey(key);
       const edgeKey = `${source}\0${target}`;
       if (!edgeLabels.has(edgeKey)) {
         edgeLabels.set(edgeKey, []);

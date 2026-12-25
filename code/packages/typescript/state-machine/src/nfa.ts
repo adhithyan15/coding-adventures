@@ -50,7 +50,7 @@
 
 import { LabeledDirectedGraph } from "@coding-adventures/directed-graph";
 import { DFA } from "./dfa.js";
-import { transitionKey } from "./types.js";
+import { assertNoNul, splitTransitionKey, transitionKey } from "./types.js";
 
 // === Epsilon Sentinel ===
 //
@@ -143,6 +143,8 @@ export class NFA {
     if (states.size === 0) {
       throw new Error("States set must be non-empty");
     }
+    assertNoNul("State", states);
+    assertNoNul("Alphabet symbol", alphabet);
     if (alphabet.has(EPSILON)) {
       throw new Error(
         "Alphabet must not contain the empty string (reserved for epsilon)",
@@ -163,9 +165,7 @@ export class NFA {
 
     // Validate transitions
     for (const [key, targets] of transitions) {
-      const sep = key.indexOf("\0");
-      const source = key.substring(0, sep);
-      const event = key.substring(sep + 1);
+      const [source, event] = splitTransitionKey(key);
 
       if (!states.has(source)) {
         throw new Error(
@@ -204,9 +204,7 @@ export class NFA {
       this._graph.addNode(state);
     }
     for (const [key, targets] of transitions) {
-      const sep = key.indexOf("\0");
-      const source = key.substring(0, sep);
-      const event = key.substring(sep + 1);
+      const [source, event] = splitTransitionKey(key);
       const label = event !== EPSILON ? event : EPSILON;
       for (const target of targets) {
         this._graph.addEdge(source, target, label);
@@ -546,9 +544,7 @@ export class NFA {
     );
 
     for (const [key, targets] of sortedEntries) {
-      const sep = key.indexOf("\0");
-      const source = key.substring(0, sep);
-      const event = key.substring(sep + 1);
+      const [source, event] = splitTransitionKey(key);
       const label = event === EPSILON ? "\u03B5" : event;
       for (const target of [...targets].sort()) {
         const edgeKey = `${source}\0${target}`;
@@ -581,6 +577,25 @@ export class NFA {
  * The name is deterministic: sorted state names joined with commas
  * and wrapped in braces.
  *
+ * It must also be *injective* -- two different sets must never get the same
+ * name, or subset construction and minimisation would silently fuse two states
+ * and change the language. Joining alone is not enough:
+ *
+ *     {"a,b"}     -> "{a,b}"
+ *     {"a", "b"}  -> "{a,b}"      (collision!)
+ *
+ * So the four characters that give the name its structure -- backslash,
+ * comma, "{" and "}" -- are written with a backslash in front when they occur
+ * inside a member:
+ *
+ *     {"a,b"}     -> "{a\\,b}"
+ *     {"a", "b"}  -> "{a,b}"
+ *
+ * Names without those characters come out exactly as before. A name that does
+ * use them (say, the states of an already converted DFA being merged again) is
+ * escaped once more. The one pair that still prints alike is {} and {""},
+ * both "{}"; neither conversion ever makes a state out of the empty set.
+ *
  * @param states - The set of NFA states
  * @returns A canonical name like "{q0,q1,q2}"
  *
@@ -590,5 +605,8 @@ export class NFA {
  * ```
  */
 export function stateSetName(states: ReadonlySet<string>): string {
-  return "{" + [...states].sort().join(",") + "}";
+  const members = [...states]
+    .sort()
+    .map((member) => member.replace(/[\\,{}]/g, "\\$&"));
+  return "{" + members.join(",") + "}";
 }

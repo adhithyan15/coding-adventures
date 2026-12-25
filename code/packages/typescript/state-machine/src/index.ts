@@ -14,7 +14,7 @@
  *   including epsilon (empty) transitions. Easier to construct for complex
  *   patterns, can be converted to an equivalent DFA.
  *
- * - **DFA Minimization**: Hopcroft's algorithm to find the smallest DFA that
+ * - **DFA Minimization**: partition refinement to find the smallest DFA that
  *   recognizes the same language.
  *
  * - **PDA** (Pushdown Automaton): a finite automaton with a stack, capable of
@@ -37,6 +37,10 @@ export { ModalStateMachine } from "./modal.js";
 export type { ModeTransitionRecord } from "./modal.js";
 export { EPSILON, NFA, stateSetName } from "./nfa.js";
 export type { PDATraceEntry, PDATransition } from "./pda.js";
-export { PushdownAutomaton } from "./pda.js";
+export {
+  EpsilonLimitError,
+  MAX_EPSILON_STEPS,
+  PushdownAutomaton,
+} from "./pda.js";
 export type { Action, Event, State, TransitionRecord } from "./types.js";
 export { transitionKey } from "./types.js";
