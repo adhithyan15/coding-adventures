@@ -99,7 +99,7 @@ import sys
 import tempfile
 import time
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
@@ -426,10 +426,63 @@ def shipped_from(root: Path, metadata: dict, members: set[str], manifests: dict[
 def config_files(root: Path, crate: str) -> tuple[str, ...]:
     """The repository's cargo configuration that applies when run in ``crate``."""
 
-    parts = crate.split("/")
+    parts = crate.split("/") if crate else []
     directories = [root.joinpath(*parts[:depth]) for depth in range(len(parts), -1, -1)]
     return tuple(str(d / ".cargo" / n) for d in directories for n in ("config.toml", "config")
                  if (d / ".cargo" / n).exists())
+
+
+_LINKERS = ("rust-lld", "lld-link")
+
+
+def check_cargo_config(where: str, config: dict) -> None:
+    """Allow only the settings this repository uses and the gate can follow.
+
+    Cargo configuration can name programs for cargo to run (``build.rustc``,
+    wrappers, credential providers, aliases, ``env``) and files to read more
+    configuration from (``include``).  Listing what is bad cannot keep up, so
+    this lists what is allowed: the redirections ``cargo metadata`` resolves,
+    and the linker settings the tree has.  Anything else is refused.
+    """
+
+    def refuse(what: str) -> None:
+        raise PolicyError(f"{where}: {what} is not an allowed cargo setting")
+
+    def tables(key: str) -> list[tuple[str, dict]]:
+        found = _table(f"{where}: {key}", config.get(key, {}))
+        return [(name, _table(f"{where}: {key}.{name}", value)) for name, value in found.items()]
+
+    for key in config:
+        if key not in ("patch", "source", "paths", "target"):
+            refuse(repr(key))
+    paths = config.get("paths", [])
+    if not isinstance(paths, list) or not all(isinstance(p, str) for p in paths):
+        refuse("'paths' that is not a list of strings")
+    for name, entries in tables("patch"):
+        for dependency, spec in entries.items():
+            extra = set(_table(f"{where}: patch.{name}.{dependency}", spec))
+            for key in extra - {"path", "version", "package", "features", "default-features"}:
+                refuse(f"patch.{name}.{dependency}.{key}")
+    for name, source in tables("source"):
+        for key, value in source.items():
+            if key not in ("replace-with", "directory") or not isinstance(value, str):
+                refuse(f"source.{name}.{key}")
+    for triple, target in tables("target"):
+        for key, value in target.items():
+            if key == "linker" and value in _LINKERS:
+                continue
+            if key == "rustflags" and isinstance(value, list) and all(
+                v == "-C" or (isinstance(v, str) and v.startswith("link-arg=--")) for v in value
+            ):
+                continue
+            refuse(f"target.{triple}.{key}")
+
+
+def check_configs(root: Path, crates: set[str]) -> None:
+    """``check_cargo_config`` on every configuration at or above ``crates`` and the root."""
+
+    for path in sorted({f for crate in [*crates, ""] for f in config_files(root, crate)}):
+        check_cargo_config(path, parse_toml(path, read_text(Path(path))))
 
 
 def cargo_reached(
@@ -793,6 +846,10 @@ GATE_PATHS = (
     "code/scripts/mosaic_capability_policy.py",
     "code/scripts/tests/test_mosaic_capability_policy.py",
     f"{DATA_DIR}/{EXCLUSIONS}",
+    # The pinned toolchain, and configuration every cargo run here would read.
+    ".cargo/config",
+    ".cargo/config.toml",
+    "mise.toml",
 )
 
 
@@ -929,7 +986,10 @@ def select(root: Path, diff_base: str) -> tuple[str, list[str], str]:
         closure = {*listed, *harness, *filter(None, map(changed_data_crate, files))}
         roots = workspace_roots(closure, manifests)
         redirected = any(can_redirect(path, closure, roots) for path in changed)
-        mode, crates = select_crates(listed + harness, changed, drift, redirected)
+        check_configs(root, closure)
+        # The closure, not only what the manifests show: a recorded crate that
+        # only cargo reaches is checked when its own files change.
+        mode, crates = select_crates(sorted(closure), changed, drift, redirected)
     except (PolicyError, subprocess.TimeoutExpired, OSError, RecursionError, ValueError) as error:
         return "full", [], f"cannot tell what changed, so every crate is checked: {error}"
     why = {
@@ -1128,7 +1188,9 @@ def _kill_group(child: subprocess.Popen) -> None:
     child.wait()
 
 
-def run_bounded(argv: list[str], cwd: Path, timeout: float, limit: int = MAX_OUTPUT_BYTES) -> tuple[int, str]:
+def run_bounded(
+    argv: list[str], cwd: Path, timeout: float, limit: int = MAX_OUTPUT_BYTES, env: dict[str, str] | None = None
+) -> tuple[int, str]:
     """``(exit code, stdout+stderr)``, bounded in time and in bytes.
 
     Output is read from a pipe and counted, so a flood is stopped at the limit
@@ -1140,7 +1202,7 @@ def run_bounded(argv: list[str], cwd: Path, timeout: float, limit: int = MAX_OUT
     try:
         child = subprocess.Popen(
             argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            start_new_session=True,
+            start_new_session=True, env=env,
         )
     except OSError as error:
         raise PolicyError(f"cannot start {argv[0]}: {error}") from error
@@ -1201,6 +1263,32 @@ def git(root: Path, *args: str) -> str:
         raise PolicyError(f"git {args[0]} listed a name that is not UTF-8") from error
 
 
+#: A link with one of these names stands for a file cargo reads.
+_CARGO_NAMES = frozenset({".cargo", "Cargo.toml", "Cargo.lock"})
+
+
+def refuse_links(root: Path) -> None:
+    """No tracked symbolic link may stand between cargo and what it reads.
+
+    A link is followed by cargo but not by a diff: the file it leads to can
+    change, and redirect a dependency, with no path this script recognises.
+    Refused anywhere in the repository: a link named as cargo's files are, or
+    under a ``.cargo`` directory, or leading to a directory that holds a
+    ``Cargo.toml`` or a ``.cargo`` (which would also give a crate a second,
+    ungated name).
+    """
+
+    for line in git(root, "ls-files", "-s", "-z").split("\0"):
+        if not line.startswith("120000 "):
+            continue
+        link = line.split("\t", 1)[1]
+        parts = link.split("/")
+        target = root / link
+        if (parts[-1] in _CARGO_NAMES or ".cargo" in parts[:-1]
+                or (target / "Cargo.toml").exists() or (target / ".cargo").exists()):
+            raise PolicyError(f"{link!r} is a symbolic link that cargo could follow")
+
+
 def load_manifests(root: Path) -> dict[str, dict]:
     """Every tracked ``Cargo.toml`` under packages and programs, parsed."""
 
@@ -1209,12 +1297,7 @@ def load_manifests(root: Path) -> dict[str, dict]:
     out = git(root, "ls-files", "-z", "--", "code/packages/*Cargo.toml", "code/programs/*Cargo.toml")
     if not out:
         raise PolicyError("git ls-files found no Cargo.toml under code/packages or code/programs")
-    # A link to a crate would give its code a second, ungated name.
-    for line in git(root, "ls-files", "-s", "-z", "--", "code/packages", "code/programs").split("\0"):
-        if line.startswith("120000 "):
-            link = line.split("\t", 1)[1]
-            if (root / link / "Cargo.toml").is_file():
-                raise PolicyError(f"{link!r} is a symbolic link to a crate")
+    refuse_links(root)
     manifests = {}
     for name in out.split("\0"):
         if name.rsplit("/", 1)[-1] == "Cargo.toml":
@@ -1275,10 +1358,43 @@ def cargo_command(
     return [cargo, f"+{version}"]
 
 
+def rustc_env(
+    root: Path,
+    which: Callable[[str], str | None] = shutil.which,
+    run: Callable = run_bounded,
+    environ: Mapping[str, str] = os.environ,
+) -> dict[str, str]:
+    """An environment for cargo in which configuration cannot choose ``rustc``.
+
+    The variables beat ``build.rustc`` and the wrappers in any config file;
+    an empty wrapper means none.
+    """
+
+    version = cargo_lockfiles.pinned_rust_version(root)
+    rustc = which("rustc")
+    if version is not None and which("rustup") is not None:
+        code, out = run(["rustup", "which", "--toolchain", version, "rustc"], Path(tempfile.gettempdir()), 120)
+        rustc = out.strip().splitlines()[-1] if code == 0 and out.strip() else None
+    if not rustc or not Path(rustc).is_absolute():
+        raise PolicyError("cannot find the pinned rustc")
+    return {**environ, "RUSTC": rustc, "RUSTC_WRAPPER": "", "RUSTC_WORKSPACE_WRAPPER": ""}
+
+
 def build_analyzer(
-    root: Path, cargo: list[str], target_dir: str | None, timeout: float = BUILD_TIMEOUT_SECONDS
+    root: Path,
+    cargo: list[str],
+    target_dir: str | None,
+    timeout: float = BUILD_TIMEOUT_SECONDS,
+    *,
+    cwd: Path,
+    run: Callable = run_bounded,
+    environment: Callable[[Path], dict[str, str]] = rustc_env,
 ) -> Path:
-    """Build the analyzer from this checkout and return the binary cargo made."""
+    """Build the analyzer from this checkout and return the binary cargo made.
+
+    ``cwd`` is a private empty directory: cargo reads configuration from
+    where it runs, and the repository's must not steer this build.
+    """
 
     argv = cargo + [
         "build", "--locked", "--release", "--message-format=json-render-diagnostics",
@@ -1286,7 +1402,7 @@ def build_analyzer(
     ]
     if target_dir is not None:
         argv += ["--target-dir", target_dir]
-    code, out = run_bounded(argv, root, timeout, limit=4 * MAX_OUTPUT_BYTES)
+    code, out = run(argv, cwd, timeout, limit=4 * MAX_OUTPUT_BYTES, env=environment(root))
     if code != 0:
         raise PolicyError(f"building the analyzer failed (exit {code}):\n{out[-3000:]}")
     for line in out.splitlines():
@@ -1302,30 +1418,41 @@ def build_analyzer(
     raise PolicyError("cargo built nothing called " + ANALYZER_BINARY)
 
 
-def cargo_metadata(root: Path, cargo: list[str], crate: str, timeout: Callable[[], float]) -> dict:
+def cargo_metadata(
+    root: Path,
+    cargo: list[str],
+    crate: str,
+    timeout: Callable[[], float],
+    run: Callable = run_bounded,
+    environment: Callable[[Path], dict[str, str]] = rustc_env,
+) -> dict:
     """``cargo metadata`` run in ``crate``; nothing is built.
 
     Offline first.  A fresh machine lacks the registry crates, so on failure
     they are fetched once and it is asked again; a second failure stands.
-    A crate with a lockfile is resolved ``--locked``.  One without (none of
-    its directories has a ``Cargo.lock``) is resolved as a build would, and
-    the lockfile cargo writes is removed again.
+    A crate with a lockfile is resolved ``--locked``.  One without (no
+    directory above it, nor the workspace root it names, has a ``Cargo.lock``)
+    is resolved as a build would, and a lockfile cargo writes is removed.
     """
 
     directory = root / crate
     above = [directory, *directory.parents]
-    locked = any((d / "Cargo.lock").is_file() for d in above[: above.index(root) + 1])
+    above = above[: above.index(root) + 1]
+    own = parse_toml(f"{crate}/Cargo.toml", read_text(directory / "Cargo.toml"))
+    above += [root / d for d in sorted(workspace_roots({crate}, {crate: own}))]
+    locked = any((d / "Cargo.lock").is_file() for d in above)
     lock = ["--locked"] if locked else []
     manifest = ["--manifest-path", str(directory / "Cargo.toml")]
     ask = cargo + ["metadata", "--format-version", "1", "--offline", "--all-features", *lock, *manifest]
+    env = environment(root)
     try:
-        code, out = run_bounded(ask, directory, timeout(), limit=64 * MAX_OUTPUT_BYTES)
+        code, out = run(ask, directory, timeout(), limit=64 * MAX_OUTPUT_BYTES, env=env)
         if code != 0:
-            run_bounded(cargo + ["fetch", *lock, *manifest], directory, timeout())
-            code, out = run_bounded(ask, directory, timeout(), limit=64 * MAX_OUTPUT_BYTES)
+            run(cargo + ["fetch", *lock, *manifest], directory, timeout(), env=env)
+            code, out = run(ask, directory, timeout(), limit=64 * MAX_OUTPUT_BYTES, env=env)
     finally:
-        if not locked:
-            for d in above[: above.index(root) + 1]:
+        if not locked:  # so none of these existed before
+            for d in above:
                 (d / "Cargo.lock").unlink(missing_ok=True)
     if code != 0:
         raise PolicyError(f"cargo metadata failed in {crate}: {out.strip()[-600:]}")
@@ -1401,10 +1528,12 @@ def main(
     only = asked if asked or args.setcheck else None
     try:
         deadline = Deadline(args.deadline)
+        before = git(root, "status", "--porcelain", "-z")
         baseline = read_data(root)
         manifests = load_manifests(root)
         cargo = functools.cache(lambda: toolchain(root))
         listed, harness = crate_set(manifests, set(baseline.excluded))
+        check_configs(root, {*listed, *harness, *baseline.crates})  # before cargo reads them
         if only is None or args.setcheck:
             reached = cargo_reached(
                 root, listed + harness, manifests,
@@ -1415,6 +1544,7 @@ def main(
             # ``select`` would have said setcheck): the data stands for it.
             reached = set(baseline.crates) & set(manifests)
         listed, harness = crate_set(manifests, set(baseline.excluded), reached)
+        check_configs(root, {*listed, *harness})
         if only is not None:
             # Whatever disagrees with the data is checked too, asked or not.
             only = only | (set(listed) ^ set(baseline.crates))
@@ -1425,7 +1555,9 @@ def main(
                 # A private target directory unless the caller chose one, so the
                 # gate leaves nothing behind in the checkout.
                 private = None if "CARGO_TARGET_DIR" in os.environ else target
-                binary = build_analyzer(root, cargo(), private, deadline.limit(BUILD_TIMEOUT_SECONDS))
+                binary = build_analyzer(
+                    root, cargo(), private, deadline.limit(BUILD_TIMEOUT_SECONDS), cwd=Path(target)
+                )
             errors, measured = evaluate(
                 manifests,
                 baseline,
@@ -1450,6 +1582,8 @@ def main(
         if args.reconcile:
             floor = lowest_totals(history_totals(root))
             errors += compare_totals(baseline.totals(), floor, "an earlier commit on main")
+        if git(root, "status", "--porcelain", "-z") != before:
+            raise PolicyError("checking changed the working tree; the gate must not modify it")
     except (PolicyError, subprocess.TimeoutExpired, OSError, RecursionError) as error:
         print(f"mosaic capability gate: FAIL: {log_safe(str(error))}", file=sys.stderr)
         return 2
@@ -1457,7 +1591,7 @@ def main(
         # A crate that could not be measured must not read as a clean one.
         unmeasured = sorted((set(baseline.crates) if only is None else only) - set(measured))
         if unmeasured:
-            print("\n".join(f"  - {e}" for e in errors), file=sys.stderr)
+            print("\n".join(f"  - {log_safe(e)}" for e in errors), file=sys.stderr)
             print(f"mosaic capability gate: FAIL: {len(unmeasured)} crate(s) not measured", file=sys.stderr)
             return 1
         print(json.dumps(inventory(measured), indent=2))

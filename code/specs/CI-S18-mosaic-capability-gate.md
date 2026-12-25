@@ -97,7 +97,7 @@ verdict:
 | `none` | no gated crate changed | nothing; the step shows as skipped and the selector prints `not run` |
 | `crates` | a changed file is inside a gated crate, or a changed data file is its own, or there is drift | those crates. No `cargo metadata`: the recorded set stands |
 | `setcheck` | a file changed that can move the set (below) | cargo recomputes the set; only crates that disagree with the data, and any changed ones, are analyzed (none: no analyzer build) |
-| `full` | the analyzer, the gate, its tests, `cargo_lockfiles.py` or the exclusions changed, or the question cannot be answered | every crate, the totals against the base ref, and the unit tests |
+| `full` | the analyzer, the gate, its tests, `cargo_lockfiles.py`, the exclusions, `mise.toml` or the root `.cargo/config[.toml]` changed, or the question cannot be answered | every crate, the totals against the base ref, and the unit tests |
 | `reconcile` | a full build of `main` (the schedules, or a manual full build) | every crate, the history rule below, and the unit tests |
 
 The build plan is not used: its affected packages include a changed package's
@@ -126,8 +126,26 @@ forget it.
   step does not remove the check on it. It is a tripwire against accidents,
   not a control: a pull request controls the workflow that judges it.
 
-A tracked symbolic link under `code/packages` or `code/programs` that leads to
-a crate is refused: it would give the code a second name.
+## Nothing may stand between cargo and what it reads
+
+A later redirection is only seen if the file that makes it is one of those
+above. So:
+
+- **Links.** A tracked symbolic link anywhere in the repository is refused if
+  it is named `.cargo`, `Cargo.toml` or `Cargo.lock`, lies under a `.cargo`
+  directory, or leads to a directory with a `Cargo.toml` or `.cargo`.
+- **Configuration is an allowlist.** Every `.cargo/config[.toml]` at or above a
+  gated crate, and the root's, may set only `patch`, `source` (`replace-with`,
+  `directory`), `paths` and `target.<triple>.linker` (`rust-lld`, `lld-link`)
+  or `rustflags` (`-C link-arg=--...`). `include`, `build`, wrappers,
+  credential providers, `alias`, `env`, `net` and anything unknown are refused.
+- **Programs.** `cargo metadata`, `cargo fetch` and the analyzer build get
+  `RUSTC` set to the pinned compiler and empty wrapper variables, which beat
+  any configuration. The analyzer is built from a private directory, so the
+  repository's configuration does not apply to it.
+- **The tree.** `check` fails if `git status` differs after it ran.
+
+Each of these makes `select` answer `full` and `check` exit 2.
 
 ## What can change a finding
 
@@ -229,6 +247,12 @@ run turns green again once the total is back down.
   source replacement by a packed local registry or a git source.
 - A pull request that adds a redirection without updating the lockfile Cargo
   would need, in a file not listed above, is left to reconciliation.
+
+- A base data file may disappear with its crate's directory (a deletion, or a
+  rename out of the gate). Requiring `moved_from` or an exclusion there would
+  leave a real deletion no way through, so it is not required.
+- The allowlist covers configuration inside the repository. `CARGO_HOME` and
+  files above the checkout belong to the machine and are trusted.
 
 ## Later phases
 

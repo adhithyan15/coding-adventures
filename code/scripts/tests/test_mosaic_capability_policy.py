@@ -947,13 +947,27 @@ class SelectingTriggers(Repository):
     def test_each_trigger_file(self) -> None:
         for name in (
             FIXTURE + "/Cargo.toml", FIXTURE + "/Cargo.lock", "code/packages/rust/Cargo.lock",
-            "code/packages/rust/.cargo/config.toml", ".cargo/config",
+            "code/packages/rust/.cargo/config.toml",
         ):
             with self.subTest(name):
                 self.assertEqual(self.verdict(name), "mode=setcheck")
 
+    def test_the_root_configuration_and_the_toolchain_pin_check_everything(self) -> None:
+        for name in (".cargo/config", ".cargo/config.toml", "mise.toml"):
+            with self.subTest(name):
+                self.assertEqual(self.verdict(name), "mode=full")
+
+    def test_a_recorded_crate_no_manifest_names_is_selected_by_its_source(self) -> None:
+        self.record(R + "plain")  # only cargo would put it in the set
+        self.commit()
+        self.write(R + "plain/src/lib.rs", TCP_SOURCE)
+        self.commit()
+        self.assertEqual(run_select(self.root), (0, f"mode=crates\ncrates={R}plain"))
+
 
 class SelectingRoots(SelectingTriggers):
+    test_the_root_configuration_and_the_toolchain_pin_check_everything = None
+    test_a_recorded_crate_no_manifest_names_is_selected_by_its_source = None
     test_an_unrelated_manifest_or_lockfile_runs_nothing = None
     test_each_trigger_file = None
 
@@ -965,6 +979,166 @@ class SelectingRoots(SelectingTriggers):
         for name in (R + "elsewhere/Cargo.toml", R + "elsewhere/Cargo.lock"):
             with self.subTest(name):
                 self.assertEqual(self.verdict(name), "mode=setcheck")
+
+
+class StandingIndirections(Repository):
+    """Things already in the tree that would hide a later redirection."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.marker = self.root / "spy-ran"
+        self.spy = executable(self.root / "spy-rustc", f"open({str(self.marker)!r}, 'w').close()")
+
+    def assert_refused(self, message: str) -> None:
+        self.commit()
+        note = self.root / "code/notes.txt"
+        self.write("code/notes.txt", (note.read_text() if note.exists() else "") + "x")
+        self.commit()
+        self.assertEqual(run_select(self.root), (0, "mode=full\ncrates="))
+        for extra in ((), (f"--crates={FIXTURE}",), ("--setcheck", "--crates=")):
+            with self.subTest(extra):
+                code, out = self.gate(self.fake(CLEAN_STUB), *extra)
+                self.assertEqual(code, 2, out)
+                self.assertIn(message, out)
+        self.assertFalse(self.marker.exists(), "a program named by configuration ran")
+
+    def link(self, name: str, target: str) -> None:
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.symlink_to(target)
+        self.git("add", name)
+
+    def test_a_linked_cargo_directory(self) -> None:
+        self.write("code/elsewhere/config.toml", "[build]\n")
+        self.link("code/packages/rust/.cargo", "../../elsewhere")
+        self.assert_refused("symbolic link that cargo could follow")
+
+    def test_a_linked_workspace_manifest(self) -> None:
+        self.write("code/elsewhere/workspace.toml", '[workspace]\nmembers = ["mosaic-fixture"]\n')
+        self.link("code/packages/rust/Cargo.toml", "../../elsewhere/workspace.toml")
+        self.assert_refused("symbolic link that cargo could follow")
+
+    def test_a_linked_lockfile_config_or_crate_anywhere(self) -> None:
+        self.write("code/elsewhere/file", "")
+        for name in ("tools/Cargo.lock", ".cargo/config.toml", "x/.cargo/deep/file", "code/specs/alias"):
+            with self.subTest(name):
+                self.link(name, str(self.root / (FIXTURE if name.endswith("alias") else "code/elsewhere/file")))
+                with self.assertRaisesRegex(policy.PolicyError, "symbolic link"):
+                    policy.refuse_links(self.root)
+                self.git("rm", "-qf", name)
+
+    def test_an_ordinary_link_is_fine(self) -> None:
+        self.write("code/elsewhere/file", "")
+        self.link("code/elsewhere/other", "file")
+        policy.refuse_links(self.root)
+
+    def test_a_config_include(self) -> None:
+        self.write("code/packages/rust/.cargo/config.toml", 'include = ["../../x.toml"]\n')
+        self.assert_refused("'include' is not an allowed cargo setting")
+
+    def test_programs_named_by_config(self) -> None:
+        for text, key in (
+            (f'[build]\nrustc = "{self.spy}"\n', "'build'"),
+            (f'[build]\nrustc-wrapper = "{self.spy}"\n', "'build'"),
+            (f'[target.x86_64-unknown-linux-gnu]\nrunner = "{self.spy}"\n', "runner"),
+            (f'[target.x86_64-unknown-linux-gnu]\nlinker = "{self.spy}"\n', "linker"),
+        ):
+            with self.subTest(key):
+                self.write(FIXTURE + "/.cargo/config.toml", text)
+                self.assert_refused(key)
+
+    def test_the_allowlist(self) -> None:
+        def check(text: str) -> None:
+            policy.check_cargo_config("config", policy.parse_toml("config", text))
+
+        check('paths = ["a"]\n[patch.crates-io]\nx = { path = "x" }\n[source.crates-io]\n'
+              'replace-with = "v"\n[source.v]\ndirectory = "v"\n[target.t]\nlinker = "rust-lld"\n'
+              'rustflags = ["-C", "link-arg=--export-memory"]\n')
+        for text in (
+            "include = []", "[alias]\nx = 'y'", "[env]\nA = 'b'", "[net]\ngit-fetch-with-cli = true",
+            "[registry]\ncredential-provider = ['x']", "[registries.a]\ncredential-provider = 'x'",
+            "[credential-alias]\na = 'x'", "[unstable]\nx = true", "[resolver]\nx = 'y'",
+            "[source.a]\ngit = 'x'", "[source.a]\nlocal-registry = 'x'", "[patch.a]\nx = { git = 'y' }",
+            "[target.t]\nrustflags = ['-C', 'linker=/tmp/x']", "[target.t]\nrustflags = 'x'",
+            "[target.t.foo]\nrustc-link-lib = ['z']", "paths = 'x'", "target = 'x'",
+        ):
+            with self.subTest(text), self.assertRaises(policy.PolicyError):
+                check(text)
+
+    def test_this_repositorys_configs_pass(self) -> None:
+        manifests = policy.load_manifests(REPO)
+        listed, harness = policy.crate_set(manifests, set(policy.read_data(REPO).excluded))
+        policy.check_configs(REPO, {*listed, *harness})
+
+    def test_the_environment_beats_the_config(self) -> None:
+        """Even if the allowlist were bypassed, the named programs do not run."""
+
+        self.write(FIXTURE + "/.cargo/config.toml",
+                   f'[build]\nrustc = "{self.spy}"\nrustc-wrapper = "{self.spy}"\n'
+                   f'rustc-workspace-wrapper = "{self.spy}"\n')
+        cargo = policy.cargo_command(self.root)
+        policy.cargo_metadata(self.root, cargo, FIXTURE, lambda: 120)
+        self.assertFalse(self.marker.exists())
+
+    def test_the_environment_given_to_cargo(self) -> None:
+        env = policy.rustc_env(self.root, environ={"RUSTC": "evil", "RUSTC_WRAPPER": "evil", "KEPT": "1"})
+        self.assertTrue(Path(env["RUSTC"]).is_absolute())
+        self.assertEqual((env["RUSTC_WRAPPER"], env["RUSTC_WORKSPACE_WRAPPER"], env["KEPT"]), ("", "", "1"))
+        with self.assertRaisesRegex(policy.PolicyError, "rustc"):
+            policy.rustc_env(self.root, which=lambda _: None)
+        seen: list[dict] = []
+
+        def run(argv: list[str], cwd: Path, timeout: float, **more: object) -> tuple[int, str]:
+            seen.append(more["env"])
+            return 1, "no"
+
+        with self.assertRaisesRegex(policy.PolicyError, "cargo metadata failed"):
+            policy.cargo_metadata(self.root, ["cargo"], FIXTURE, lambda: 1, run=run, environment=lambda _: {"E": "1"})
+        self.assertEqual(seen, [{"E": "1"}] * 3)  # metadata, fetch, metadata
+
+    def test_the_analyzer_is_built_outside_the_repository(self) -> None:
+        calls: list[tuple] = []
+
+        def run(argv: list[str], cwd: Path, timeout: float, **more: object) -> tuple[int, str]:
+            calls.append((cwd, more["env"]))
+            return 1, "no"
+
+        private = Path("/private")
+        with self.assertRaisesRegex(policy.PolicyError, "building the analyzer failed"):
+            policy.build_analyzer(self.root, ["cargo"], None, cwd=private, run=run, environment=lambda _: {})
+        self.assertEqual(calls, [(private, {})])
+
+
+class LockfilesAndTheTree(Repository):
+    def setUp(self) -> None:
+        super().setUp()
+        manifest = (self.root / FIXTURE / "Cargo.toml").read_text()
+        self.write(FIXTURE + "/Cargo.toml",
+                   manifest.replace("[package]\n", '[package]\nworkspace = "../elsewhere"\n'))
+        self.write(R + "elsewhere/Cargo.toml", '[workspace]\nresolver = "2"\nmembers = ["../mosaic-fixture"]\n')
+
+    def test_the_lockfile_of_a_named_root_is_used_and_kept(self) -> None:
+        lock = self.root / R / "elsewhere/Cargo.lock"
+        cargo = policy.cargo_command(self.root)
+        policy.cargo_metadata(self.root, cargo, FIXTURE, lambda: 120)
+        self.assertFalse(lock.exists())  # written by cargo, then removed
+        subprocess.run([*cargo, "generate-lockfile", "--offline", "--manifest-path",
+                        str(self.root / FIXTURE / "Cargo.toml")], check=True, capture_output=True, timeout=60)
+        text = lock.read_text()
+        policy.cargo_metadata(self.root, cargo, FIXTURE, lambda: 120)
+        self.assertEqual(lock.read_text(), text)
+
+    def test_a_check_that_touches_the_tree_fails(self) -> None:
+        def metadata(root: Path, cargo: list[str], crate: str, timeout: object) -> dict:
+            (root / "left-behind").write_text("x")
+            return policy.cargo_metadata(root, cargo, crate, timeout)
+
+        sink = io.StringIO()
+        stub = str(self.fake(CLEAN_STUB))
+        with redirect_stdout(sink), redirect_stderr(sink):
+            code = policy.main(["check", "--root", str(self.root), "--analyzer", stub], metadata=metadata)
+        self.assertEqual(code, 2, sink.getvalue())
+        self.assertIn("changed the working tree", sink.getvalue())
 
 
 class CargoDecides(Repository):
@@ -1101,10 +1275,17 @@ class OtherLows(Repository):
         self.assertEqual(code, 1, out)
         self.assertIn(f"{other}: was in the gate", out)
 
+    def test_the_inventory_failure_path_is_log_safe(self) -> None:
+        self.write(FIXTURE + "/required_capabilities.json", declaring("mosaic-fixture"))
+        code, out = self.gate(self.fake("print('::error::x ##[y]'); raise SystemExit(5)"), command="inventory")
+        self.assertEqual(code, 1, out)
+        self.assertNotIn("##[", out)
+        self.assertNotRegex(out, r"(?m)^\s*::")
+
     def test_a_symbolic_link_to_a_crate_is_refused(self) -> None:
         (self.root / R / "alias").symlink_to("mosaic-fixture")
         self.git("add", R + "alias")
-        with self.assertRaisesRegex(policy.PolicyError, "symbolic link to a crate"):
+        with self.assertRaisesRegex(policy.PolicyError, "symbolic link"):
             policy.load_manifests(self.root)
 
 
@@ -1218,7 +1399,7 @@ class RealAnalyzer(Repository):
     def setUpClass(cls) -> None:
         target = tempfile.TemporaryDirectory()
         cls.addClassCleanup(target.cleanup)
-        cls.binary = policy.build_analyzer(REPO, policy.cargo_command(REPO), target.name)
+        cls.binary = policy.build_analyzer(REPO, policy.cargo_command(REPO), target.name, cwd=Path(target.name))
 
     def test_clean_crate_passes_and_a_socket_fails(self) -> None:
         self.assertEqual(self.gate(self.binary)[0], 0)
