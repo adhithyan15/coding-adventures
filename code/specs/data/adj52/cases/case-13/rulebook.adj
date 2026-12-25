@@ -253,7 +253,7 @@ contributes 8.0 from cath_interdependence(present) to diagnosis(constrictive_per
 contributes 0.12 from cath_interdependence(absent) to diagnosis(constrictive_pericarditis)
   source "Circ Cardiovasc Imaging 2014 (absence of interdependence argues against constriction, toward RCM)" trust authoritative
 uncertain { cath_interdependence(present), cath_interdependence(absent) } for diagnosis(constrictive_pericarditis)
-  source "Circ Cardiovasc Imaging 2014; StatPearls NBK459314 (cath interdependence not yet obtained; decisive)"
+  source "Circ Cardiovasc Imaging 2014; StatPearls NBK459314 (cath interdependence not yet obtained; decisive)" trust authoritative
 
 % u-effusion-persist: whether right-heart filling pressures PERSIST after the effusion
 % is drained is the test that defines the EFFUSIVE-CONSTRICTIVE variant (vs simple
@@ -264,4 +264,4 @@ contributes 6.0 from post_drainage_filling(persistently_elevated) to diagnosis(e
 contributes 0.2 from post_drainage_filling(normalises) to diagnosis(effusive_constrictive_pericarditis)
   source "StatPearls NBK519579 (normalisation after drainage = simple effusion/tamponade, not constriction)" trust authoritative
 uncertain { post_drainage_filling(persistently_elevated), post_drainage_filling(normalises) } for diagnosis(effusive_constrictive_pericarditis)
-  source "StatPearls NBK519579 (post-pericardiocentesis filling-pressure response not yet measured; defines the variant)"
+  source "StatPearls NBK519579 (post-pericardiocentesis filling-pressure response not yet measured; defines the variant)" trust authoritative

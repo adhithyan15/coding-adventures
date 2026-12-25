@@ -225,7 +225,7 @@ contributes 9.0 from amiloride_response(marked_improvement) to diagnosis(liddle_
 contributes 0.15 from amiloride_response(no_improvement) to diagnosis(liddle_syndrome)
   source "StatPearls NBK536911 (ENaC blockade is curative in Liddle; non-response argues against)" trust authoritative
 uncertain { amiloride_response(marked_improvement), amiloride_response(no_improvement) } for diagnosis(liddle_syndrome)
-  source "StatPearls NBK536911 (amiloride trial not yet performed; decisive discriminator)"
+  source "StatPearls NBK536911 (amiloride trial not yet performed; decisive discriminator)" trust authoritative
 
 % u-genetics: SCNN1B/A/G molecular testing has not been done; a pathogenic ENaC variant is
 % near-dispositive for Liddle, its absence strongly against.
@@ -234,4 +234,4 @@ contributes 30.0 from scnn1_genetics(pathogenic_enac_variant) to diagnosis(liddl
 contributes 0.10 from scnn1_genetics(no_variant) to diagnosis(liddle_syndrome)
   source "PreventionGenetics SCNN1B (absence of variant argues strongly against Liddle)" trust authoritative
 uncertain { scnn1_genetics(pathogenic_enac_variant), scnn1_genetics(no_variant) } for diagnosis(liddle_syndrome)
-  source "MedlinePlus Genetics Liddle (germline SCNN1A/B/G variant is confirmatory; not yet sent)"
+  source "MedlinePlus Genetics Liddle (germline SCNN1A/B/G variant is confirmatory; not yet sent)" trust authoritative

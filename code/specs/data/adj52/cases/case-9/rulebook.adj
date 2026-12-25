@@ -258,4 +258,4 @@ contributes 0.05 from histology(monoclonal_lymphoid_proliferation) to diagnosis(
 contributes 0.05 from histology(cd1a_positive_histiocytes) to diagnosis(kimura_disease)
   source "CD1a+ Langerhans histiocytes = LCH, not Kimura (Pathology Outlines)" trust authoritative
 uncertain { histology(follicular_hyperplasia_eosinophilic_infiltrate_ige_germinal), histology(oncocytic_epithelial_neoplasm), histology(monoclonal_lymphoid_proliferation), histology(cd1a_positive_histiocytes) } for diagnosis(kimura_disease)
-  source "Definitive histology not yet obtained; team proceeding to tissue (IR f48)"
+  source "Definitive histology not yet obtained; team proceeding to tissue (IR f48)" trust authoritative

@@ -221,7 +221,7 @@ contributes 4.0 from molecular_t1114(absent) to diagnosis(chronic_lymphocytic_le
 contributes 0.10 from molecular_t1114(present) to diagnosis(chronic_lymphocytic_leukemia_small_lymphocytic_lymphoma)
   source "StatPearls NBK536985 (t(11;14)/cyclin D1 defines MCL, reclassifies away from CLL)" trust authoritative
 uncertain { molecular_t1114(absent), molecular_t1114(present) } for diagnosis(chronic_lymphocytic_leukemia_small_lymphocytic_lymphoma)
-  source "PMC4841457 NCCN CLL/SLL (t(11;14)/cyclin D1 FISH formally excludes MCL; pending)"
+  source "PMC4841457 NCCN CLL/SLL (t(11;14)/cyclin D1 FISH formally excludes MCL; pending)" trust authoritative
 
 % u-ighv: IGHV mutation status is a key CLL prognostic discriminator that is pending;
 % it does not change the CLL DIAGNOSIS but is part of the molecular characterisation
@@ -231,4 +231,4 @@ contributes 1.5 from ighv_status(mutated) to diagnosis(chronic_lymphocytic_leuke
 contributes 1.5 from ighv_status(unmutated) to diagnosis(chronic_lymphocytic_leukemia_small_lymphocytic_lymphoma)
   source "Frontiers Oncol 2024 CLL prognostic markers (unmutated IGHV = adverse but still CLL)" trust authoritative
 uncertain { ighv_status(mutated), ighv_status(unmutated) } for diagnosis(chronic_lymphocytic_leukemia_small_lymphocytic_lymphoma)
-  source "Blood 2016;127(14):1752 (IGHV status pending; prognostic, part of molecular characterisation)"
+  source "Blood 2016;127(14):1752 (IGHV status pending; prognostic, part of molecular characterisation)" trust authoritative

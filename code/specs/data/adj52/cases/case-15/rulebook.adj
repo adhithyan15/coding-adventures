@@ -224,7 +224,7 @@ contributes 30.0 from tissue_pla2r_stain(positive_igg4_dominant) to diagnosis(pr
 contributes 0.1 from tissue_pla2r_stain(negative_igg1_c3_dominant) to diagnosis(primary_membranous_nephropathy_pla2r)
   source "PLA2R-negative, IgG1/C3-dominant deposits point to post-infectious/secondary, not primary MN (PMC6306563)" trust authoritative
 uncertain { tissue_pla2r_stain(positive_igg4_dominant), tissue_pla2r_stain(negative_igg1_c3_dominant) } for diagnosis(primary_membranous_nephropathy_pla2r)
-  source "PLA2R tissue staining / IgG-subclass not yet performed on the obtained biopsy (IR u1)"
+  source "PLA2R tissue staining / IgG-subclass not yet performed on the obtained biopsy (IR u1)" trust authoritative
 
 % u2: occult malignancy not yet excluded; resolving it moves secondary-malignancy MN.
 contributes 12.0 from malignancy_screen(occult_cancer_found) to diagnosis(secondary_membranous_malignancy)
@@ -232,4 +232,4 @@ contributes 12.0 from malignancy_screen(occult_cancer_found) to diagnosis(second
 contributes 0.3 from malignancy_screen(negative) to diagnosis(secondary_membranous_malignancy)
   source "Negative age-appropriate screen lowers likelihood of cancer-associated MN (CJASN 2020.06.22)" trust authoritative
 uncertain { malignancy_screen(occult_cancer_found), malignancy_screen(negative) } for diagnosis(secondary_membranous_malignancy)
-  source "Malignancy screen not yet performed in a weight-losing long-standing smoker (IR u2)"
+  source "Malignancy screen not yet performed in a weight-losing long-standing smoker (IR u2)" trust authoritative

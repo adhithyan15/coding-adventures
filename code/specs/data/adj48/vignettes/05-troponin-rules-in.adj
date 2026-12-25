@@ -18,6 +18,6 @@ observe biomarker(troponin_dynamic_rise)
 uncertain { precipitator(exertional),
             precipitator(rest),
             precipitator(positional) } for acs
-  source "patient did not specify precipitator (residual uncertainty)"
+  source "patient did not specify precipitator (residual uncertainty)" trust authoritative
 
 ? acs

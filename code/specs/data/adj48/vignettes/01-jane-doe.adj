@@ -19,6 +19,6 @@ observe denied(ecg_acute_st_changes)
 uncertain { precipitator(exertional),
             precipitator(rest),
             precipitator(positional) } for acs
-  source "patient did not specify precipitator"
+  source "patient did not specify precipitator" trust authoritative
 
 ? acs

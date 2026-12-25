@@ -247,7 +247,7 @@ contributes 30.0 from serum_cholestanol(elevated) to diagnosis(cerebrotendinous_
 contributes 0.1 from serum_cholestanol(normal) to diagnosis(cerebrotendinous_xanthomatosis)
   source "GeneReviews NBK1409 (a normal cholestanol makes classic CTX very unlikely)" trust authoritative
 uncertain { serum_cholestanol(elevated), serum_cholestanol(normal) } for diagnosis(cerebrotendinous_xanthomatosis)
-  source "PMC4175980 (cholestanol not yet measured; the decisive confirmatory biomarker)"
+  source "PMC4175980 (cholestanol not yet measured; the decisive confirmatory biomarker)" trust authoritative
 
 % u-cyp27a1: CYP27A1 genetic testing has not been reported; biallelic pathogenic
 % variants confirm CTX, a negative result argues against it.
@@ -256,4 +256,4 @@ contributes 20.0 from cyp27a1_testing(biallelic_pathogenic) to diagnosis(cerebro
 contributes 0.2 from cyp27a1_testing(negative) to diagnosis(cerebrotendinous_xanthomatosis)
   source "GeneReviews NBK1409 (no CYP27A1 variant argues against classic CTX)" trust authoritative
 uncertain { cyp27a1_testing(biallelic_pathogenic), cyp27a1_testing(negative) } for diagnosis(cerebrotendinous_xanthomatosis)
-  source "GeneReviews NBK1409 (CYP27A1 sequencing not yet reported; confirmatory genetic test)"
+  source "GeneReviews NBK1409 (CYP27A1 sequencing not yet reported; confirmatory genetic test)" trust authoritative

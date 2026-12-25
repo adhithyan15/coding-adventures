@@ -177,15 +177,15 @@ contributes 4.0 from exam(bilateral_achilles_tendon_swellings_firm_painless) to 
 
 % u2: the unavailable bile-acid-precursor assay; resolving cholestanol settles CTX vs the distractors.
 uncertain { test(serum_cholestanol_elevated), test(serum_cholestanol_normal) } for diagnosis(cerebrotendinous_xanthomatosis)
-  source "GeneReviews NBK1409 (elevated cholestanol confirms; normal argues strongly against CTX)"
+  source "GeneReviews NBK1409 (elevated cholestanol confirms; normal argues strongly against CTX)" trust authoritative
 
 % u1: histologic nature of the Achilles swellings; tendon xanthoma confirms a sterol-storage disease.
 uncertain { test(achilles_biopsy_tendon_xanthoma_cholestanol), test(achilles_biopsy_nonspecific) } for diagnosis(cerebrotendinous_xanthomatosis)
-  source "PMC4264335 (tendon xanthoma = cholestanol/cholesterol deposition, pathognomonic context)"
+  source "PMC4264335 (tendon xanthoma = cholestanol/cholesterol deposition, pathognomonic context)" trust authoritative
 
 % u4: antithyroid-antibody specificity; resolving it tests the autoimmune-encephalopathy distractor.
 uncertain { test(csf_oligoclonal_bands_present), test(csf_oligoclonal_bands_absent) } for diagnosis(autoimmune_thyroid_encephalopathy)
-  source "PMC7478448 (CSF/antibody adjudication for steroid-responsive encephalopathy)"
+  source "PMC7478448 (CSF/antibody adjudication for steroid-responsive encephalopathy)" trust authoritative
 
 % contributes FROM each candidate test-result term so resolving an uncertainty moves the posterior:
 % rationale: elevated cholestanol is the confirmatory biomarker for CTX.

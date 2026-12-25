@@ -186,12 +186,12 @@ contributes 0.6 from diagnostic_discordance(pet_avid_vs_mri_benign) to next_step
 
 % u4/u5: the lesion's identity and the cause of the SUV drop turn on the brown-fat-vs-tumour metabolic read and ultimately on histology.
 uncertain { pet_repeat_on_cardiac_prep(markedly_lower), histology(benign_lipomatous_fat_brown_adipose), histology(liposarcoma_malignant) } for diagnosis(lipomatous_hypertrophy_interatrial_septum)
-  source "PMC10184794 + PMC4544178 (cardiac-prep PET behaviour then histology adjudicate brown-fat LHIS vs tumour)"
+  source "PMC10184794 + PMC4544178 (cardiac-prep PET behaviour then histology adjudicate brown-fat LHIS vs tumour)" trust authoritative
 
 % u4/u5: the SAME metabolic + tissue resolution decides whether the lesion is instead a malignant fatty tumour.
 uncertain { pet_repeat_on_cardiac_prep(markedly_lower), histology(liposarcoma_malignant), histology(benign_lipomatous_fat_brown_adipose) } for diagnosis(cardiac_liposarcoma)
-  source "PMC10184794 (sustained vs extinguished FDG uptake / histology distinguish liposarcoma from brown-fat LHIS)"
+  source "PMC10184794 (sustained vs extinguished FDG uptake / histology distinguish liposarcoma from brown-fat LHIS)" trust authoritative
 
 % u4: encapsulation on histology distinguishes a true lipoma from non-encapsulated LHIS.
 uncertain { histology(encapsulated_mature_fat_lipoma), histology(benign_lipomatous_fat_brown_adipose) } for diagnosis(cardiac_lipoma)
-  source "PMC4544178 (capsule + mature white fat on histology defines lipoma vs LHIS)"
+  source "PMC4544178 (capsule + mature white fat on histology defines lipoma vs LHIS)" trust authoritative

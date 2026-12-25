@@ -213,7 +213,7 @@ contributes 2.0 from mean_corpuscular_volume(macrocytic) to next_step(marrow_cyt
 % u3: lineage of the atypical marrow lymphocytes is unresolved pending flow.
 % Resolving it (B vs T vs NK) moves the lymphoid differential.
 uncertain { lineage(b_lymphocyte), lineage(t_lymphocyte), lineage(nk_cell) } for diagnosis(hairy_cell_leukemia)
-  source "Flow cytometry on marrow lymphocyte population (pending)"
+  source "Flow cytometry on marrow lymphocyte population (pending)" trust authoritative
 % rationale: a B-cell phenotype with bright CD25/CD103/CD123 confirms classic HCL.
 contributes 6.0 from lineage(b_lymphocyte) to diagnosis(hairy_cell_leukemia)
   source "Blood 2017;129(5):553 (classic HCL B-cell immunophenotype)" trust authoritative
@@ -223,7 +223,7 @@ contributes 0.2 from lineage(t_lymphocyte) to diagnosis(hairy_cell_leukemia)
 
 % u: the molecular result (BRAF) is the disease-defining confirmation, unresolved.
 uncertain { molecular(braf_v600e_present), molecular(braf_wild_type) } for diagnosis(hairy_cell_leukemia)
-  source "NEJM 2011 NEJMoa1014209 (BRAF V600E pending)"
+  source "NEJM 2011 NEJMoa1014209 (BRAF V600E pending)" trust authoritative
 % rationale: BRAF V600E present is near-diagnostic for classic HCL.
 contributes 8.0 from molecular(braf_v600e_present) to diagnosis(hairy_cell_leukemia)
   source "PMC4129051; NEJM 2011 (BRAF V600E nearly all classic HCL)" trust authoritative
