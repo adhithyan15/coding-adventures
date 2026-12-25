@@ -50,3 +50,27 @@ Nested subcircuits, MOS levels other than 1, vendor/ngspice extensions, and
 `.control` command execution are deliberate exclusions. Other cards and model
 parameters may exist in a parser implementation, but they are not Berkeley
 SPICE v1 compatibility promises until a later corpus phase adds them.
+
+## TypeScript netlist parser resource limits
+
+A deck is untrusted input, so these are checked before the work or memory they
+guard is spent. Exceeding one is a `NetlistParseError`.
+
+| Limit | Value | When |
+| --- | --- | --- |
+| Points of one `.dc`, `.tran`, `.ac` or `.noise` card | 1,000,000 | parse |
+| `.noise` frequencies over all cards | 1,000,000 | parse |
+| `.step` cards / combined runs | 100 / 10,000 | parse |
+| Circuit elements, after subcircuit expansion | 100,000 | parse |
+| Subcircuit instances / nesting depth | 100,000 / 100 | parse |
+| Text produced by expansion | 50,000,000 characters | parse |
+| Analysis points: step runs x temperatures x points of every analysis | 100,000 | run |
+| Analysis points x elements, over all runs | 5,000,000 | run |
+| Elements x temperatures, over all step runs | 10,000,000 | run |
+| Frequencies of a `dec` or `oct` sweep | 1e-300 to 1e300 Hz | parse |
+
+The element cap is far above the few thousand nodes the solver is meant for. The
+deck point limit comes from memory: on a two-element circuit, `run --json` peaks
+near 650 MB at 100,000 points and does not fit 3 GB at a million. `run --json`
+also refuses a deck whose `.control` block holds analysis lines the parser did
+not count. There is no time budget.

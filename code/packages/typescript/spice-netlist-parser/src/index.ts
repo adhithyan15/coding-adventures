@@ -26,6 +26,7 @@ import {
   normalizeModelCard,
   noiseAc,
   formatDeckTableJson,
+  resolveDeckAnalyses,
   runDeck,
   resistor,
   sensDc,
@@ -574,9 +575,48 @@ interface SourceSpec {
  * before the work starts (CWE-400, CWE-770, CWE-776).
  */
 const MAX_SWEEP_POINTS = 1_000_000;
+const MAX_STEP_CARDS = 100;
 const MAX_STEP_RUNS = 10_000;
 const MAX_SUBCIRCUIT_DEPTH = 100;
 const MAX_SUBCIRCUIT_INSTANCES = 100_000;
+
+/*
+ * Instances alone do not bound memory: one subcircuit of 3,000 parts used
+ * 1,000 times is 3,000,000 parts. The solver is meant for circuits of at most
+ * some thousands of nodes, so 100,000 parts leaves a wide margin and costs a
+ * few tens of megabytes. Long names multiply the same way, so the text that
+ * expansion produces is bounded too.
+ */
+const MAX_CIRCUIT_ELEMENTS = 100_000;
+const MAX_EXPANDED_CHARACTERS = 50_000_000;
+
+/*
+ * Limits on the deck as a whole, because per-card limits multiply:
+ *
+ *     analysis points = step runs x temperatures x (points of every analysis)
+ *     elements built  = step runs x temperatures x elements
+ *
+ *     values kept     = analysis points x elements
+ *
+ * Every point is kept in the result and rendered again by `run --json`. On a
+ * two-element circuit 100,000 points peak near 650 MB that way, and a million
+ * do not fit in 3 GB. A point also grows with the circuit, hence the product.
+ */
+const MAX_DECK_POINTS = 100_000;
+const MAX_RESULT_VALUES = 5_000_000;
+const MAX_RUN_ELEMENTS = 10_000_000;
+
+/** Frequencies outside this range make the sweep loop stop advancing. */
+const MIN_FREQUENCY_HZ = 1e-300;
+const MAX_FREQUENCY_HZ = 1e300;
+
+/** What one parse has built so far. */
+interface ParseBudget {
+  instances: number;
+  elements: number;
+  characters: number;
+  noisePoints: number;
+}
 
 function requireAtMost(count: number, limit: number, what: string): void {
   if (count > limit) {
@@ -594,10 +634,59 @@ function dcAxisPoints(start: number, stop: number, step: number): number {
   return Math.floor(Math.abs((stop - start) / step)) + 1;
 }
 
-/** Points in a logarithmic frequency sweep. */
-function frequencyPoints(pointsPerDecade: number, startHz: number, stopHz: number): number {
-  const decades = startHz > 0 ? Math.log10(stopHz / startHz) : 1;
-  return pointsPerDecade * Math.max(1, decades);
+/** Points in a transient run. Invalid bounds are left for the engine to report. */
+function tranPoints(timeStep: number, stopTime: number): number {
+  const steps = timeStep > 0 ? stopTime / timeStep : 0;
+  return Number.isNaN(steps) ? 1 : Math.floor(Math.max(0, steps)) + 1;
+}
+
+/** Points in a frequency sweep: `dec` counts per decade, `oct` per octave. */
+function frequencyPoints(
+  mode: string,
+  points: number,
+  startHz: number,
+  stopHz: number,
+  what: string,
+): number {
+  // The point count alone is bounded too: with start == stop a huge one gives
+  // a ratio of exactly 1, and the loop never leaves the first frequency.
+  requireAtMost(points, MAX_SWEEP_POINTS, what);
+  if (mode === "lin") return points;
+  // Non-positive or reversed bounds are left for the engine to report.
+  if (startHz <= 0 || stopHz < startHz) return 1;
+  if (stopHz === Infinity) requireAtMost(stopHz, MAX_SWEEP_POINTS, what);
+  if (!(startHz >= MIN_FREQUENCY_HZ && stopHz <= MAX_FREQUENCY_HZ)) {
+    throw new NetlistParseError(
+      `frequencies must be between ${MIN_FREQUENCY_HZ} and ${MAX_FREQUENCY_HZ} Hz`,
+    );
+  }
+  const spans = mode === "oct" ? Math.log2(stopHz / startHz) : Math.log10(stopHz / startHz);
+  return Math.floor(Math.max(0, points * spans)) + 1;
+}
+
+/** An upper estimate of the solutions one analysis produces. */
+function analysisPoints(analysis: Analysis, elements: number): number {
+  switch (analysis.kind) {
+    case "dc": {
+      const inner = dcAxisPoints(analysis.start, analysis.stop, analysis.step);
+      return analysis.secondarySourceName === undefined
+        ? inner
+        : inner * dcAxisPoints(analysis.secondaryStart!, analysis.secondaryStop!, analysis.secondaryStep!);
+    }
+    case "tran":
+      return tranPoints(analysis.timeStep, analysis.stopTime);
+    case "ac":
+      return frequencyPoints(
+        analysis.mode, analysis.points, analysis.startHz, analysis.stopHz, ".ac point count",
+      );
+    case "noise":
+      return Math.max(1, analysis.frequenciesHz.length);
+    case "sens":
+      // One perturbed solve per element.
+      return Math.max(1, elements);
+    default:
+      return 1;
+  }
 }
 
 const VALUE_RE = /^\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)([a-zA-Z]*)\s*$/;
@@ -707,20 +796,22 @@ function parseNetlistWithParameters(
     }
   }
 
-  // Shared by every X line, so the limit is on the whole deck.
-  const budget = { instances: 0 };
+  // Shared by every card, so the limits are on the whole deck.
+  const budget: ParseBudget = { instances: 0, elements: 0, characters: 0, noisePoints: 0 };
   for (const statement of statements) {
     try {
       if (statement.fields[0].toLowerCase() === ".model") {
         continue;
       }
       if (statement.fields[0].startsWith(".")) {
-        analyses.push(parseDirective(statement.fields));
+        analyses.push(parseDirective(statement.fields, budget));
       } else if (statement.fields[0].toUpperCase().startsWith("X")) {
         for (const element of expandSubcktInstance(statement.fields, subckts, [], models, budget)) {
           circuit.add(element);
         }
       } else {
+        budget.elements += 1;
+        requireAtMost(budget.elements, MAX_CIRCUIT_ELEMENTS, "circuit element count");
         circuit.add(parseElement(statement.fields, models));
       }
     } catch (error) {
@@ -751,21 +842,21 @@ function parameterControls(text: string): {
       if (fields[0]!.toLowerCase() === ".param") {
         parseParameterCard(card.text, fields, parameters, tableParameters);
       } else if (fields[0]!.toLowerCase() === ".step") {
-        stepCards.push(parseStepCard(fields));
+        addStepCard(stepCards, parseStepCard(fields));
       }
     } catch (error) {
       throw lineError(card.lineNumber, error);
     }
   }
-  stepCards.push(...controlParameterStepCards(text, parameters));
+  controlParameterStepCards(text, parameters, stepCards);
   return { parameters, stepCards, tableParameters };
 }
 
 function controlParameterStepCards(
   text: string,
   parameters: ReadonlyMap<string, number>,
-): StepCard[] {
-  const cards: StepCard[] = [];
+  cards: StepCard[],
+): void {
   let block: string[] = [];
   let inControl = false;
   for (const rawLine of text.split(/\r?\n/)) {
@@ -778,20 +869,19 @@ function controlParameterStepCards(
       continue;
     }
     if (line.toLowerCase() === ".endc") {
-      cards.push(...controlParameterStepCardsInBlock(block, parameters));
+      controlParameterStepCardsInBlock(block, parameters, cards);
       inControl = false;
     } else {
       block.push(line);
     }
   }
-  return cards;
 }
 
 function controlParameterStepCardsInBlock(
   block: readonly string[],
   parameters: ReadonlyMap<string, number>,
-): StepCard[] {
-  const cards: StepCard[] = [];
+  cards: StepCard[],
+): void {
   for (let index = 0; index < block.length; index++) {
     const fields = splitFields(block[index]!);
     if (fields.length < 3 || fields[0]!.replace(/^\./, "").toLowerCase() !== "foreach") {
@@ -820,9 +910,23 @@ function controlParameterStepCardsInBlock(
     if (!parameters.has(parameter)) {
       throw new NetlistParseError(`.control alterparam target ${JSON.stringify(parameter)} is not a top-level .param`);
     }
-    cards.push({ parameter, values: fields.slice(2).map(parseValue) });
+    addStepCard(cards, { parameter, values: fields.slice(2).map(parseValue) });
   }
-  return cards;
+}
+
+/** Runs multiply with every card, so the product is checked as each arrives. */
+function addStepCard(cards: StepCard[], card: StepCard): void {
+  cards.push(card);
+  requireAtMost(cards.length, MAX_STEP_CARDS, ".step card count");
+  requireStepRuns(cards);
+}
+
+function requireStepRuns(cards: readonly StepCard[]): void {
+  requireAtMost(
+    cards.reduce((runs, card) => runs * card.values.length, 1),
+    MAX_STEP_RUNS,
+    ".step run count",
+  );
 }
 
 function parseParameterCard(
@@ -919,22 +1023,26 @@ function parseStepCard(fields: readonly string[]): StepCard {
   const start = parseValue(fields[3]!);
   const stop = parseValue(fields[4]!);
   const increment = parseValue(fields[5]!);
+  if (![start, stop, increment].every(Number.isFinite)) {
+    throw new NetlistParseError(".step param start, stop and increment must be finite");
+  }
   if (increment === 0) {
     throw new NetlistParseError(".step param increment must be non-zero");
   }
   if ((stop - start) * increment < 0) {
     throw new NetlistParseError(".step param increment does not reach the stop value");
   }
-  requireAtMost(Math.floor((stop - start) / increment) + 1, MAX_STEP_RUNS, ".step value count");
   if (start + increment === start || (stop !== 0 && stop + increment === stop)) {
     throw new NetlistParseError(".step param increment is too small to advance the sweep");
   }
-  const values: number[] = [];
-  const epsilon = Math.abs(increment) * 1e-12;
-  for (let value = start; increment > 0 ? value <= stop + epsilon : value >= stop - epsilon; value += increment) {
-    values.push(value);
-  }
-  return { parameter, values };
+  // The count is fixed before the loop, which therefore always ends. The 1e-9
+  // keeps a stop value that rounding left a hair short.
+  const count = Math.floor((stop - start) / increment + 1e-9) + 1;
+  requireAtMost(count, MAX_STEP_RUNS, ".step value count");
+  return {
+    parameter,
+    values: Array.from({ length: count }, (_value, index) => start + index * increment),
+  };
 }
 
 function parameterName(name: string): string {
@@ -996,11 +1104,23 @@ export function runAnalysisPlan(
   plan: readonly AnalysisPlanStep[] = buildAnalysisPlan(parsed),
 ): AnalysisExecutionResult[] {
   if (parsed.stepCards.length > 0) {
-    return stepValueCombinations(parsed.stepCards).flatMap((stepValues) => {
-      const materialized = parseNetlistWithParameters(parsed.sourceText, stepValues, false);
+    const combinations = stepValueCombinations(parsed.stepCards);
+    const materialize = (stepValues: ReadonlyMap<string, number>) => (
+      parseNetlistWithParameters(parsed.sourceText, stepValues, false)
+    );
+    // Stepped parameters can change point counts, so every run is costed
+    // before the first one is solved.
+    const budget: DeckBudget = { points: 0, elements: 0, values: 0 };
+    for (const stepValues of combinations) {
+      const materialized = materialize(stepValues);
+      spendDeckBudget(budget, materialized, buildAnalysisPlan(materialized));
+    }
+    return combinations.flatMap((stepValues) => {
+      const materialized = materialize(stepValues);
       return runAnalysisPlan(materialized).map((result) => ({ ...result, stepValues }));
     });
   }
+  spendDeckBudget({ points: 0, elements: 0, values: 0 }, parsed, plan);
   return parsed.analysisTemperaturesKelvin().flatMap((temperatureKelvin) => {
     const circuit = temperatureKelvin === undefined
       ? parsed.circuit
@@ -1015,12 +1135,32 @@ export function runAnalysisPlan(
   });
 }
 
+/** What the runs of a deck cost so far. */
+interface DeckBudget {
+  points: number;
+  elements: number;
+  values: number;
+}
+
+/** Adds one run of the deck to `budget`, or refuses it. */
+function spendDeckBudget(
+  budget: DeckBudget,
+  parsed: ParsedNetlist,
+  plan: readonly AnalysisPlanStep[],
+): void {
+  const temperatures = parsed.analysisTemperaturesKelvin().length;
+  const elements = parsed.circuit.elements().length;
+  const points = plan.reduce((sum, step) => sum + analysisPoints(step.analysis, elements), 0);
+  budget.points += temperatures * Math.max(1, points);
+  budget.values += temperatures * points * elements;
+  budget.elements += temperatures * elements;
+  requireAtMost(budget.points, MAX_DECK_POINTS, "total analysis point count of the deck");
+  requireAtMost(budget.elements, MAX_RUN_ELEMENTS, "total element count over all runs");
+  requireAtMost(budget.values, MAX_RESULT_VALUES, "analysis points times elements");
+}
+
 function stepValueCombinations(stepCards: readonly StepCard[]): Map<string, number>[] {
-  requireAtMost(
-    stepCards.reduce((runs, card) => runs * card.values.length, 1),
-    MAX_STEP_RUNS,
-    ".step run count",
-  );
+  requireStepRuns(stepCards);
   return stepCards.reduce<Map<string, number>[]>((combinations, card) => (
     combinations.flatMap((combination) => card.values.map((value) => new Map([
       ...combination,
@@ -1039,8 +1179,20 @@ export const CLI_ERROR_CODE = "SPICE_CLI_ERROR";
 
 export function runNetlistJson(text: string): string {
   const parsed = parseNetlist(text);
-  const parserResults = runAnalysisPlan(parsed);
   const plan = buildAnalysisPlan(parsed);
+  // The engine reads the deck again, and also sees analysis lines inside
+  // .control blocks, which the parser (and so the budget) does not. Refuse a
+  // deck where the two disagree before anything is solved.
+  const enginePlan = resolveDeckAnalyses(
+    materializeParameterText(parsed.sourceText, parsed.parameters),
+  ).analyses;
+  if (
+    enginePlan.length > 0 &&
+    (enginePlan.length !== plan.length || enginePlan.some((item, index) => item.analysis !== plan[index]!.kind))
+  ) {
+    throw new NetlistParseError("deck execution plan did not match the parser analysis plan");
+  }
+  const parserResults = runAnalysisPlan(parsed);
   const rawfiles: Record<string, unknown>[] = [];
   const wrdata: Record<string, unknown>[] = [];
   const stepRuns = parsed.stepCards.length === 0
@@ -3286,7 +3438,7 @@ function expandSubcktInstance(
   subckts: ReadonlyMap<string, SubcktDefinition>,
   stack: readonly string[],
   models: ReadonlyMap<string, ModelCard>,
-  budget: { instances: number },
+  budget: ParseBudget,
 ): Element[] {
   requireMinFields(fields, 3, "subcircuit instance");
   const instanceName = fields[0];
@@ -3326,12 +3478,17 @@ function expandSubcktInstance(
       );
     }
     const localFields = mapSubcktFields(statement.fields, instanceName, nodeMap);
+    budget.characters += localFields.reduce((sum, field) => sum + field.length, 0);
+    requireAtMost(budget.characters, MAX_EXPANDED_CHARACTERS, "expanded subcircuit text");
     if (elementPrefix(statement.fields[0]) === "X") {
       // One at a time: spreading a large array into push() overflows the stack.
       for (const element of expandSubcktInstance(localFields, subckts, nextStack, models, budget)) {
         elements.push(element);
       }
     } else {
+      // Checked before the element exists.
+      budget.elements += 1;
+      requireAtMost(budget.elements, MAX_CIRCUIT_ELEMENTS, "circuit element count");
       elements.push(parseElement(localFields, models));
     }
   }
@@ -3519,7 +3676,7 @@ function parseWaveform(token: string): Waveform {
   throw new NetlistParseError(`unsupported source waveform ${JSON.stringify(kind)}`);
 }
 
-function parseDirective(fields: readonly string[]): Analysis {
+function parseDirective(fields: readonly string[], budget: ParseBudget): Analysis {
   const directive = fields[0].toLowerCase();
   if (directive === ".op") {
     requireFields(fields, 1, ".op");
@@ -3571,7 +3728,11 @@ function parseDirective(fields: readonly string[]): Analysis {
       startHz: parseValue(fields[3]),
       stopHz: parseValue(fields[4]),
     };
-    requireAtMost(frequencyPoints(card.points, card.startHz, card.stopHz), MAX_SWEEP_POINTS, ".ac point count");
+    requireAtMost(
+      frequencyPoints(card.mode, card.points, card.startHz, card.stopHz, ".ac point count"),
+      MAX_SWEEP_POINTS,
+      ".ac point count",
+    );
     return card;
   }
   if (directive === ".tf") {
@@ -3611,7 +3772,7 @@ function parseDirective(fields: readonly string[]): Analysis {
     requireMinFields(fields, 3, ".noise");
     const canonicalSweep = fields.length === 7 && ["lin", "dec", "oct"].includes(fields[3].toLowerCase());
     const frequenciesHz: number[] = canonicalSweep
-      ? noiseSweepFrequencies(fields[3], fields[4], fields[5], fields[6])
+      ? noiseSweepFrequencies(fields[3], fields[4], fields[5], fields[6], budget)
       : [];
     let temperature = 300.0;
     let temperatureIsExplicit = false;
@@ -3727,6 +3888,7 @@ function noiseSweepFrequencies(
   pointCountToken: string,
   startToken: string,
   stopToken: string,
+  budget: ParseBudget,
 ): number[] {
   const pointCountValue = parseValue(pointCountToken);
   if (!Number.isInteger(pointCountValue) || pointCountValue <= 0) {
@@ -3738,11 +3900,12 @@ function noiseSweepFrequencies(
     throw new NetlistParseError(".noise frequencies must be positive and stop must be >= start");
   }
   const pointCount = pointCountValue;
-  requireAtMost(
-    mode.toLowerCase() === "lin" ? pointCount : frequencyPoints(pointCount, startHz, stopHz) * (mode.toLowerCase() === "dec" ? 1 : 4),
-    MAX_SWEEP_POINTS,
-    ".noise point count",
+  // Every card keeps its frequencies, so they are counted across cards and
+  // before the list exists.
+  budget.noisePoints += frequencyPoints(
+    mode.toLowerCase(), pointCount, startHz, stopHz, ".noise point count",
   );
+  requireAtMost(budget.noisePoints, MAX_SWEEP_POINTS, ".noise point count");
   if (mode.toLowerCase() === "lin") {
     if (pointCount === 1) return [startHz];
     const step = (stopHz - startHz) / (pointCount - 1);
