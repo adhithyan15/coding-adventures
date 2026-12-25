@@ -111,11 +111,14 @@ class TheBaseCommitOfAPush(unittest.TestCase):
         self.assertNotIn("${{", script)
         parent = "a" * 40
         with tempfile.TemporaryDirectory() as tmp:
-            body = f"git() {{ echo {parent}; }}\n" + textwrap.dedent(script)
+            # A stand-in `git` program on the PATH the step is given.
+            fake = Path(tmp) / "git"
+            fake.write_text(f"#!/bin/sh\necho {parent}\n", encoding="utf-8")
+            fake.chmod(0o755)
             path = Path(tmp) / "step.sh"
-            path.write_text(body, encoding="utf-8")
+            path.write_text(textwrap.dedent(script), encoding="utf-8")
             env = {
-                "PATH": os.environ["PATH"],
+                "PATH": tmp + os.pathsep + os.environ["PATH"],
                 "EVENT": event,
                 "BEFORE": before,
                 "GITHUB_OUTPUT": str(Path(tmp) / "out"),
