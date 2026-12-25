@@ -28,7 +28,37 @@ import {
   type FuzzOutcome,
   type CrashRecord,
 } from "../dist/index.js";
-import { createInputKeeper } from "../dist/fuzz.js";
+import {
+  INTRINSICS,
+  admitSeeds,
+  createCrashReader,
+  createInputKeeper,
+  createTapFormatter,
+  type Intrinsics,
+} from "../dist/fuzz.js";
+
+// The built-ins as they were when this file loaded, to compare the production
+// record against.
+const ORIGINALS = Object.freeze({
+  charCodeAt: String.prototype.charCodeAt,
+  fromCharCode: String.fromCharCode,
+  isArray: Array.isArray,
+  isSafeInteger: Number.isSafeInteger,
+  defineProperty: Reflect.defineProperty,
+  hasOwn: Object.hasOwn,
+  encode: TextEncoder.prototype.encode,
+  typedLength: Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), "length")!.get,
+});
+
+/** The production record with some members replaced.  Nothing global changes. */
+const fakeIntrinsics = (over: Record<string, unknown>): Intrinsics =>
+  Object.freeze({ ...INTRINSICS, ...over }) as Intrinsics;
+
+/** The code of a built function, without its comments. */
+const codeOf = (fn: Function): string => String(fn).replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+
+/** Every `object.name(` or `).name(` call written in a built function. */
+const methodCalls = (fn: Function): string[] => codeOf(fn).match(/[\w$\])]\??\.[A-Za-z_$][\w$]*\s*\(/g) ?? [];
 
 const PASS: FuzzOutcome = { status: "pass" };
 const crash = (kind: string): FuzzOutcome => ({ status: "crash", kind, frames: ["f"] });
@@ -522,16 +552,22 @@ describe("crash details are bounded (VER06b §9.2)", () => {
     assert.equal(record.signature, crashSignature("K", ["real"]));
   });
 
-  it("copies frames with the slice captured at load", () => {
-    const original = Array.prototype.slice;
-    let record;
-    Array.prototype.slice = () => ["forged"] as never;
-    try {
-      record = once("K", ["real"]).crashes[0];
-    } finally {
-      Array.prototype.slice = original;
-    }
+  it("copies frames without any method on the array's prototype chain", () => {
+    const trap = () => {
+      throw new Error("an Array method was called on the frames");
+    };
+    // A prototype this test builds, with hostile stand-ins for Array's methods.
+    const prototype = Object.create(Array.prototype, {
+      slice: { value: trap },
+      map: { value: trap },
+      join: { value: trap },
+      forEach: { value: trap },
+      [Symbol.iterator]: { value: trap },
+    });
+    const frames = Object.setPrototypeOf(["real"], prototype) as string[];
+    const record = once("K", frames).crashes[0];
     assert.deepEqual(record.frames, ["real"]);
+    assert.equal(record.signature, crashSignature("K", ["real"]));
   });
 
   for (const [name, kind, frames] of [
@@ -751,38 +787,32 @@ describe("saved crash inputs are bounded (VER06b §9.2)", () => {
 });
 
 describe("the TAP sanitiser does not rely on patchable built-ins (VER06b §9.3)", () => {
-  it("gives the same line with them all replaced", () => {
-    const saved = {
-      replace: String.prototype.replace,
-      charCodeAt: String.prototype.charCodeAt,
-      symbolReplace: RegExp.prototype[Symbol.replace],
-      exec: RegExp.prototype.exec,
-      test: RegExp.prototype.test,
-      call: Function.prototype.call,
-      isSafeInteger: Number.isSafeInteger,
-    };
-    const forged = () => "x\nok 9";
-    let line = "";
-    try {
-      String.prototype.replace = forged as typeof String.prototype.replace;
-      String.prototype.charCodeAt = () => 97;
-      RegExp.prototype[Symbol.replace] = forged;
-      RegExp.prototype.exec = () => null;
-      RegExp.prototype.test = () => true;
-      Function.prototype.call = forged as typeof Function.prototype.call;
-      Number.isSafeInteger = () => true;
-      const num = { valueOf: () => 1, toString: () => "1\nok 9" } as unknown as number;
-      line = formatTapFailure(num, "a\nok 2 # TODO", "f\nok 3", "0\nAz9f");
-    } finally {
-      String.prototype.replace = saved.replace;
-      String.prototype.charCodeAt = saved.charCodeAt;
-      RegExp.prototype[Symbol.replace] = saved.symbolReplace;
-      RegExp.prototype.exec = saved.exec;
-      RegExp.prototype.test = saved.test;
-      Function.prototype.call = saved.call;
-      Number.isSafeInteger = saved.isSafeInteger;
+  it("reads built-ins only from the record it is given", () => {
+    // A record that lies: every code unit is "a", and every number is whole.
+    const hostile = createTapFormatter(
+      fakeIntrinsics({ charCodeAt: () => 97, isSafeInteger: () => true }),
+    );
+    assert.equal(hostile(1.5, "a\nb", "#", "Z"), "not ok 1.5 - a\nb [#:Z]");
+    const refusing = createTapFormatter(fakeIntrinsics({ isSafeInteger: () => false }));
+    assert.equal(refusing(7, "a\nb", "f", "0"), "not ok 0 - a_b [f:0]");
+    // Nothing else is called: no String or RegExp method, nothing on Function.
+    assert.deepEqual(methodCalls(createTapFormatter), []);
+    assert.doesNotMatch(codeOf(createTapFormatter), /RegExp|\.replace\b|\.test\b|\.exec\b|\.match|Number\.|String\./);
+  });
+
+  it("defaults to the built-ins captured at load, in a frozen record", () => {
+    assert.equal(Object.isFrozen(INTRINSICS), true);
+    for (const [name, original] of Object.entries(ORIGINALS)) {
+      assert.equal(INTRINSICS[name as keyof typeof ORIGINALS], original, name);
     }
-    assert.equal(line, "not ok 0 - a_ok_2___TODO [f_ok_3:0___9f]");
+    assert.equal(Object.getPrototypeOf(INTRINSICS.utf8Encoder), TextEncoder.prototype);
+    assert.deepEqual(Object.keys(INTRINSICS.utf8Encoder), []);
+    assert.equal(Object.keys(INTRINSICS).length, Object.keys(ORIGINALS).length + 1);
+    const num = { valueOf: () => 1, toString: () => "1\nok 9" } as unknown as number;
+    assert.equal(
+      formatTapFailure(num, "a\nok 2 # TODO", "f\nok 3", "0\nAz9f"),
+      "not ok 0 - a_ok_2___TODO [f_ok_3:0___9f]",
+    );
   });
 
   it("keeps exactly the id and hex alphabets", () => {
@@ -791,6 +821,65 @@ describe("the TAP sanitiser does not rely on patchable built-ins (VER06b §9.3)"
       formatTapFailure(1, every, "", every),
       `not ok 1 - ${every.replace(/[^A-Za-z0-9._/-]/g, "_")} [:${every.replace(/[^0-9a-f]/g, "_")}]`,
     );
+  });
+});
+
+describe("limits and signatures read the injected intrinsics (VER06b §9.2)", () => {
+  it("signs what the record's encoder returns, joining the frames by hand", () => {
+    const seen: string[] = [];
+    const reader = createCrashReader(
+      fakeIntrinsics({
+        encode: (text: string) => {
+          seen.push(text);
+          return new Uint8Array([7]);
+        },
+      }),
+    );
+    assert.equal(reader.crashSignature("K", ["a", "b"]), reader.crashSignature("other", []));
+    assert.deepEqual(seen, ["K:a:b", "other:"]);
+    assert.doesNotMatch(codeOf(createCrashReader), /\.join\b|\.encode\(/);
+  });
+
+  it("copies crash text with the record's string functions", () => {
+    const reader = createCrashReader(
+      fakeIntrinsics({ charCodeAt: () => 98, fromCharCode: (unit: number) => `<${unit}>` }),
+    );
+    assert.deepEqual(reader.boundCrash("x", ["yz"]), { kind: "<98>", frames: ["<98><98>"] });
+  });
+
+  it("checks frames with the record's array, number and ownership functions", () => {
+    const bound = (over: Record<string, unknown>, frames: unknown) => () =>
+      createCrashReader(fakeIntrinsics(over)).boundCrash("K", frames);
+    assert.throws(bound({ isArray: () => false }, ["f"]), /must be an array/);
+    assert.throws(bound({ isSafeInteger: () => false }, ["f"]), /whole, non-negative length/);
+    assert.throws(bound({ hasOwn: () => false }, ["f"]), /must not have holes/);
+    // A record that claims the hole is there lets it be read.
+    assert.throws(bound({ hasOwn: () => true }, new Array(1)), /must be strings/);
+    const defined: string[] = [];
+    bound(
+      {
+        defineProperty: (target: object, key: PropertyKey, descriptor: PropertyDescriptor) => {
+          defined.push(String(key));
+          return Reflect.defineProperty(target, key, descriptor);
+        },
+      },
+      ["f", "g"],
+    )();
+    assert.deepEqual(defined, ["0", "1"]);
+  });
+
+  it("measures saved inputs with the record's typed-array getter", () => {
+    const keep = createInputKeeper(fakeIntrinsics({ typedLength: () => MAX_CRASH_INPUT_BYTES + 1 }));
+    const record = { minimalInput: new Uint8Array(0), inputOmitted: true };
+    keep(record, new Uint8Array(1));
+    assert.equal(record.inputOmitted, true);
+  });
+
+  it("measures seeds with the record's typed-array getter and array check", () => {
+    const admit = (over: Record<string, unknown>) => () => admitSeeds([bytes(1)], fakeIntrinsics(over));
+    assert.throws(admit({ typedLength: () => MAX_SEED_BYTES + 1 }), /initial seed 0 is over/);
+    assert.throws(admit({ isArray: () => false }), /corpus must be an array/);
+    assert.deepEqual(admitSeeds([bytes(1)]), [bytes(1)]);
   });
 });
 

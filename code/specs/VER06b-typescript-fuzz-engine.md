@@ -370,6 +370,14 @@ signatures) and in its phase ledger. Retained signatures keep counting `hits`.
   character with built-ins captured when the module loads, so patching
   `String.prototype.replace`, `charCodeAt` or `RegExp` afterwards changes nothing.
 
+**How the captures are tested (CI-S16 R2).** The captured built-ins form one
+frozen record, `INTRINSICS`. The code that guards a report or a limit is built
+by a factory that takes the record as a parameter (`createCrashReader`,
+`createTapFormatter`, `createInputKeeper`; `admitSeeds` takes it directly).
+The source module exports these for tests; the package index does not. Tests
+pass a fake record and check that behaviour follows it, and check that the
+production record is frozen and holds the originals. They patch no global.
+
 ### 9.4 Minimisation (VER06 §5.3)
 
 `fuzzTarget` minimises retained crashes itself, within its own budget.

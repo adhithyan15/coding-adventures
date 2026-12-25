@@ -41,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of BigInt's own error or a silent conversion.
 - `formatTapFailure` works with a character loop and intrinsics captured at
   load, so a target that patches `replace` or `RegExp` cannot defeat it.
+- The captured built-ins are one frozen record passed to the code that uses
+  them; tests inject a fake record instead of patching globals (CI-S16).
 
 ### Changed
 - `bitFlip` and `byteFlip` throw `RangeError` unless `count` is a non-negative

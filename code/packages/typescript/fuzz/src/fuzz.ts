@@ -12,23 +12,39 @@
 //
 // A fuzz target runs in this process and may patch built-ins.  Whatever guards
 // a report or a limit is therefore looked up once, here, before any target has
-// run (VER06b §9.2, §9.3).  `call.bind(f)` turns `x.f(a)` into `g(x, a)`.
+// run (VER06b §9.2, §9.3), and kept in one frozen record.
+//
+// Code that guards something reads built-ins only through such a record, and it
+// receives the record as a parameter.  That is the seam the tests use: they
+// pass a fake record and watch the behaviour follow it, so no test ever has to
+// patch a global (CI-S16 R2).  `INTRINSICS` is the production default.
+//
+// `call.bind(f)` turns `x.f(a)` into `g(x, a)`.
 
 const uncurry = Function.prototype.call.bind(Function.prototype.bind, Function.prototype.call) as (
   method: Function,
 ) => Function;
-const charCodeAt = uncurry(String.prototype.charCodeAt) as (text: string, index: number) => number;
-const fromCharCode = String.fromCharCode;
-const isArray = Array.isArray;
-const isSafeInteger = Number.isSafeInteger;
-const defineProperty = Reflect.defineProperty;
-const hasOwn = Object.hasOwn;
-const utf8Encoder = new TextEncoder();
-const encodeUtf8 = uncurry(TextEncoder.prototype.encode) as (encoder: TextEncoder, text: string) => Uint8Array;
-/** The element count of a typed array, whatever own `length` it may carry. */
-const typedLength = uncurry(
-  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), "length")!.get!,
-) as (array: unknown) => number;
+
+/**
+ * The built-ins themselves, unwrapped.  Methods are called with their receiver
+ * by the factory that uses them.  Exported for the tests; the package index
+ * does not re-export it.
+ */
+export const INTRINSICS = Object.freeze({
+  charCodeAt: String.prototype.charCodeAt,
+  fromCharCode: String.fromCharCode,
+  isArray: Array.isArray as (value: unknown) => boolean,
+  isSafeInteger: Number.isSafeInteger as (value: unknown) => boolean,
+  defineProperty: Reflect.defineProperty,
+  hasOwn: Object.hasOwn,
+  utf8Encoder: new TextEncoder(),
+  encode: TextEncoder.prototype.encode,
+  /** The getter behind a typed array's `length`, whatever own `length` it carries. */
+  typedLength: Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), "length")!
+    .get!,
+});
+
+export type Intrinsics = typeof INTRINSICS;
 
 // --- PRNG & Hashing (SplitMix64 & FNV-1a) -----------------------------------
 
@@ -42,7 +58,7 @@ export class SplitMix64 {
   constructor(seed: bigint | number) {
     // BigInt(1.5) throws an error that names no parameter, and BigInt("5")
     // silently converts.  Neither is a seed (VER06b §9.3).
-    if (typeof seed !== "bigint" && !isSafeInteger(seed)) {
+    if (typeof seed !== "bigint" && !INTRINSICS.isSafeInteger(seed)) {
       throw new RangeError("seed must be a bigint or a safe integer");
     }
     this.state = BigInt.asUintN(64, BigInt(seed));
@@ -525,87 +541,108 @@ export const MAX_CRASH_FRAMES = 64;
 export const MAX_CRASH_TEXT_UNITS = 256;
 
 /**
- * The first 256 code units of `text`, rebuilt one at a time.  `text.slice`
- * would do for length, but V8 may keep the whole parent string alive behind a
- * slice, and then the cap would not bound memory.
+ * The two functions that read what a target reports about a crash, built over
+ * one set of intrinsics.  Nothing in here looks a built-in method up at call
+ * time.  Exported for the tests; the package index does not re-export it.
  */
-function boundedText(text: unknown): string {
-  if (typeof text !== "string") {
-    throw new TypeError("crash kind and frames must be strings");
-  }
-  const units = text.length < MAX_CRASH_TEXT_UNITS ? text.length : MAX_CRASH_TEXT_UNITS;
-  let out = "";
-  for (let i = 0; i < units; i++) out += fromCharCode(charCodeAt(text, i));
-  return out;
-}
+export function createCrashReader(intr: Intrinsics = INTRINSICS) {
+  const { fromCharCode, isArray, isSafeInteger, defineProperty, hasOwn } = intr;
+  const charCodeAt = uncurry(intr.charCodeAt) as (text: string, index: number) => number;
+  const encodeUtf8 = uncurry(intr.encode) as (encoder: TextEncoder, text: string) => Uint8Array;
 
-/**
- * A private, bounded copy of a crash's details, as a plain array of our own.
- *
- * The target's array is only ever *read*: its `length` once, then at most 64
- * elements, once each.  No Array method is called on it.  Even the captured
- * `Array.prototype.slice` would not do, because it builds its result with
- * whatever `frames.constructor[Symbol.species]` names:
- *
- *   frames.constructor = { [Symbol.species]: () => aHugeProxy };
- *   slice(frames, 0, 64)   ->  aHugeProxy, claiming any length it likes
- *
- * A hole is refused rather than read, since reading one asks the prototype
- * chain.  Elements are defined, not assigned, so no setter on
- * `Array.prototype` sees them.
- */
-function boundCrash(kind: unknown, frames: unknown): { kind: string; frames: string[] } {
-  if (!isArray(frames)) {
-    throw new TypeError("crash frames must be an array");
-  }
-  const source = frames as unknown[];
-  // An array's own `length` is always a number, but a Proxy over an array
-  // passes `isArray` and may answer anything, or throw.
-  let length: unknown;
-  try {
-    length = source.length;
-  } catch {
-    throw new TypeError("crash frames must have a readable length");
-  }
-  if (typeof length !== "number" || !isSafeInteger(length) || length < 0) {
-    throw new TypeError("crash frames must have a whole, non-negative length");
-  }
-  const count = length < MAX_CRASH_FRAMES ? length : MAX_CRASH_FRAMES;
-  const copy: string[] = [];
-  for (let i = 0; i < count; i++) {
-    if (!hasOwn(source, i)) {
-      throw new TypeError("crash frames must not have holes");
+  /**
+   * The first 256 code units of `text`, rebuilt one at a time.  `text.slice`
+   * would do for length, but V8 may keep the whole parent string alive behind a
+   * slice, and then the cap would not bound memory.
+   */
+  function boundedText(text: unknown): string {
+    if (typeof text !== "string") {
+      throw new TypeError("crash kind and frames must be strings");
     }
-    // A null prototype, so a polluted `Object.prototype.get` cannot turn this
-    // data descriptor into an invalid mixed one.
-    defineProperty(copy, i, {
-      __proto__: null,
-      value: boundedText(source[i]),
-      writable: true,
-      enumerable: true,
-      configurable: true,
-    } as PropertyDescriptor);
+    const units = text.length < MAX_CRASH_TEXT_UNITS ? text.length : MAX_CRASH_TEXT_UNITS;
+    let out = "";
+    for (let i = 0; i < units; i++) out += fromCharCode(charCodeAt(text, i));
+    return out;
   }
-  return { kind: boundedText(kind), frames: copy };
+
+  /**
+   * A private, bounded copy of a crash's details, as a plain array of our own.
+   *
+   * The target's array is only ever *read*: its `length` once, then at most 64
+   * elements, once each.  No Array method is called on it.  Even the captured
+   * `Array.prototype.slice` would not do, because it builds its result with
+   * whatever `frames.constructor[Symbol.species]` names:
+   *
+   *   frames.constructor = { [Symbol.species]: () => aHugeProxy };
+   *   slice(frames, 0, 64)   ->  aHugeProxy, claiming any length it likes
+   *
+   * A hole is refused rather than read, since reading one asks the prototype
+   * chain.  Elements are defined, not assigned, so no setter on
+   * `Array.prototype` sees them.
+   */
+  function boundCrash(kind: unknown, frames: unknown): { kind: string; frames: string[] } {
+    if (!isArray(frames)) {
+      throw new TypeError("crash frames must be an array");
+    }
+    const source = frames as unknown[];
+    // An array's own `length` is always a number, but a Proxy over an array
+    // passes `isArray` and may answer anything, or throw.
+    let length: unknown;
+    try {
+      length = source.length;
+    } catch {
+      throw new TypeError("crash frames must have a readable length");
+    }
+    if (typeof length !== "number" || !isSafeInteger(length) || length < 0) {
+      throw new TypeError("crash frames must have a whole, non-negative length");
+    }
+    const count = length < MAX_CRASH_FRAMES ? length : MAX_CRASH_FRAMES;
+    const copy: string[] = [];
+    for (let i = 0; i < count; i++) {
+      if (!hasOwn(source, i)) {
+        throw new TypeError("crash frames must not have holes");
+      }
+      // A null prototype, so a polluted `Object.prototype.get` cannot turn this
+      // data descriptor into an invalid mixed one.
+      defineProperty(copy, i, {
+        __proto__: null,
+        value: boundedText(source[i]),
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      } as PropertyDescriptor);
+    }
+    return { kind: boundedText(kind), frames: copy };
+  }
+
+  /**
+   * Compute 8-hex-digit normalized crash signature hash (VER06 §5.2).
+   * Hashes `kind:frame_1:frame_2:...` with FNV-1a 64-bit and formats lower 32 bits.
+   * Only the bounded details are hashed (VER06b §9.2), so a signature can always
+   * be recomputed from a stored record.  The text is joined by hand and encoded
+   * with the encoder captured at load.
+   */
+  function crashSignature(kind: string, frames: string[]): string {
+    const bounded = boundCrash(kind, frames);
+    let raw = `${bounded.kind}:`;
+    for (let i = 0; i < bounded.frames.length; i++) {
+      raw += i === 0 ? bounded.frames[i] : `:${bounded.frames[i]}`;
+    }
+    const h = fnv1a64(encodeUtf8(intr.utf8Encoder, raw));
+    const lower32 = Number(h & 0xffff_ffffn);
+    return lower32.toString(16).padStart(8, "0");
+  }
+
+  return Object.freeze({ boundCrash, crashSignature });
 }
 
+const { boundCrash, crashSignature: signCrash } = createCrashReader();
+
 /**
- * Compute 8-hex-digit normalized crash signature hash (VER06 §5.2).
- * Hashes `kind:frame_1:frame_2:...` with FNV-1a 64-bit and formats lower 32 bits.
- * Only the bounded details are hashed (VER06b §9.2), so a signature can always
- * be recomputed from a stored record.  The text is joined by hand and encoded
- * with the encoder captured at load.
+ * Compute 8-hex-digit normalized crash signature hash (VER06 §5.2), over the
+ * bounded details only.  See `createCrashReader`.
  */
-export function crashSignature(kind: string, frames: string[]): string {
-  const bounded = boundCrash(kind, frames);
-  let raw = `${bounded.kind}:`;
-  for (let i = 0; i < bounded.frames.length; i++) {
-    raw += i === 0 ? bounded.frames[i] : `:${bounded.frames[i]}`;
-  }
-  const h = fnv1a64(encodeUtf8(utf8Encoder, raw));
-  const lower32 = Number(h & 0xffff_ffffn);
-  return lower32.toString(16).padStart(8, "0");
-}
+export const crashSignature: (kind: string, frames: string[]) => string = signCrash;
 
 /**
  * Check if two crash reports share an identical normalized signature.
@@ -626,41 +663,54 @@ const isIdUnit = (c: number): boolean =>
 const isHexUnit = (c: number): boolean => isDigit(c) || (c >= 97 && c <= 102);
 
 /**
- * Keep the code units `allowed` accepts and print `_` for every other one.  The
- * types are not enforced at run time, so anything but a string primitive is a
- * single `_`, and none of its methods is called.
+ * Build the TAP formatter over one set of intrinsics.  The whole sanitiser is
+ * inside, so what it calls can be read off this one function.  Exported for
+ * the tests; the package index does not re-export it.
  */
-function onlyUnits(value: unknown, allowed: (unit: number) => boolean): string {
-  if (typeof value !== "string") return "_";
-  let out = "";
-  for (let i = 0; i < value.length; i++) {
-    out += allowed(charCodeAt(value, i)) ? value[i] : "_";
+export function createTapFormatter(intr: Intrinsics = INTRINSICS) {
+  const { isSafeInteger } = intr;
+  const charCodeAt = uncurry(intr.charCodeAt) as (text: string, index: number) => number;
+
+  /**
+   * Keep the code units `allowed` accepts and print `_` for every other one.
+   * The types are not enforced at run time, so anything but a string primitive
+   * is a single `_`, and none of its methods is called.
+   */
+  function onlyUnits(value: unknown, allowed: (unit: number) => boolean): string {
+    if (typeof value !== "string") return "_";
+    let out = "";
+    for (let i = 0; i < value.length; i++) {
+      out += allowed(charCodeAt(value, i)) ? value[i] : "_";
+    }
+    return out;
   }
-  return out;
+
+  /**
+   * Format privacy-preserving TAP failure line (VER00 §7.3 / VER06 §5.2).
+   * Contains NO raw input bytes: only test number, target ID, failure vocabulary ID, and sig hash.
+   *
+   * Every argument is reduced to its own small alphabet (VER06 §9.3).  Without
+   * that, a newline in a target ID could start a second, forged line ("ok 2"),
+   * and a "#" could mark the failure as "# TODO" or "# SKIP":
+   *
+   *   "a\nok 2 - b"  ->  "a_ok_2_-_b"
+   *
+   * No RegExp and no String method looked up at call time: a target that
+   * patches `String.prototype.replace` cannot switch the sanitiser off.
+   */
+  return function formatTapFailure(
+    testNum: number,
+    targetId: string,
+    failureId: string,
+    sigHash: string
+  ): string {
+    const num = isSafeInteger(testNum) && testNum >= 0 ? testNum : 0;
+    return `not ok ${num} - ${onlyUnits(targetId, isIdUnit)} [${onlyUnits(failureId, isIdUnit)}:${onlyUnits(sigHash, isHexUnit)}]`;
+  };
 }
 
-/**
- * Format privacy-preserving TAP failure line (VER00 §7.3 / VER06 §5.2).
- * Contains NO raw input bytes: only test number, target ID, failure vocabulary ID, and sig hash.
- *
- * Every argument is reduced to its own small alphabet (VER06 §9.3).  Without
- * that, a newline in a target ID could start a second, forged line ("ok 2"),
- * and a "#" could mark the failure as "# TODO" or "# SKIP":
- *
- *   "a\nok 2 - b"  ->  "a_ok_2_-_b"
- *
- * No RegExp and no String method looked up at call time: a target that
- * patches `String.prototype.replace` cannot switch the sanitiser off.
- */
-export function formatTapFailure(
-  testNum: number,
-  targetId: string,
-  failureId: string,
-  sigHash: string
-): string {
-  const num = isSafeInteger(testNum) && testNum >= 0 ? testNum : 0;
-  return `not ok ${num} - ${onlyUnits(targetId, isIdUnit)} [${onlyUnits(failureId, isIdUnit)}:${onlyUnits(sigHash, isHexUnit)}]`;
-}
+/** The TAP failure line over the captured intrinsics.  See `createTapFormatter`. */
+export const formatTapFailure = createTapFormatter();
 
 // --- Energy Scheduling (VER06 §4.3) -----------------------------------------
 
@@ -777,9 +827,12 @@ export interface FuzzReport {
  * that appends to the caller's array cannot lengthen triage.  The copied bytes
  * mean a seed cannot change size after it was measured: a view over a resizable
  * `ArrayBuffer` grows with its buffer, a copy does not.
+ *
+ * Exported for the tests; the package index does not re-export it.
  */
-function admitSeeds(initialCorpus: Uint8Array[]): Uint8Array[] {
-  if (!isArray(initialCorpus)) {
+export function admitSeeds(initialCorpus: Uint8Array[], intr: Intrinsics = INTRINSICS): Uint8Array[] {
+  const typedLength = uncurry(intr.typedLength) as (array: unknown) => number;
+  if (!intr.isArray(initialCorpus)) {
     throw new TypeError("the initial corpus must be an array");
   }
   const seeds: Uint8Array[] = [];
@@ -822,7 +875,10 @@ type SavedInput = Pick<CrashRecord, "minimalInput" | "inputOmitted">;
  * Exported so that the caps can be tested with inputs of any size; the package
  * index does not re-export it.
  */
-export function createInputKeeper(): (record: SavedInput, input: Uint8Array) => void {
+export function createInputKeeper(
+  intr: Intrinsics = INTRINSICS,
+): (record: SavedInput, input: Uint8Array) => void {
+  const typedLength = uncurry(intr.typedLength) as (array: unknown) => number;
   // Bytes held by all records' inputs together.
   let savedBytes = 0;
   return (record, input) => {
