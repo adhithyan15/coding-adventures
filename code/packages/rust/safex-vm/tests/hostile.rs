@@ -2995,3 +2995,32 @@ fn oversized_stops_are_refused_without_copying_them() {
         assert!(allocated <= BASE, "{name}: allocated {allocated} bytes");
     }
 }
+
+/// The start skip reads the text before charging for it, so it may read no
+/// further than the budget pays. A search refused after ten steps must not get
+/// slower as the text gets longer: otherwise every refused call would read the
+/// whole text for free, and many of them would be quadratic.
+#[test]
+fn a_refused_search_does_not_read_the_rest_of_the_text() {
+    let p = pattern(Extent::Search, |ir| ir.literal("b"));
+    let limits = Limits {
+        max_match_steps: 10,
+        ..Limits::default()
+    };
+    let checked = accepted("skip past a budget", &p, limits);
+    assert!(checked.has_start_skip());
+    let refusals = |text: &str| {
+        let start = Instant::now();
+        for _ in 0..1_000 {
+            assert_eq!(resource(checked.find(text)), "MatchSteps");
+        }
+        start.elapsed()
+    };
+    let short = refusals(&"a".repeat(100));
+    let long = refusals(&"a".repeat(1 << 20));
+    println!("SKIP | refused searches | 100 bytes {short:?} | 1 MiB {long:?}");
+    assert!(
+        long <= short * 20 + Duration::from_millis(500),
+        "{long:?} on 1 MiB, {short:?} on 100 bytes"
+    );
+}

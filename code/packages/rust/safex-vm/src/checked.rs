@@ -244,7 +244,7 @@ impl CheckedPattern {
         Ok(Self {
             ambiguity,
             start_skip: StartSkip::of(&program),
-            skip: SkipMode::Off,
+            skip: SkipMode::Exact,
             // Equality allows only the operations with one candidate start,
             // which `each line` otherwise has more than.
             // By what the pattern says, even if no comparison was written out.
@@ -387,6 +387,28 @@ impl CheckedPattern {
     /// [`Match::captures`].
     pub fn capture_names(&self) -> &[CapturePath] {
         &self.capture_names
+    }
+
+    /// Does an unanchored search of this pattern pass over the positions
+    /// where no match can begin?
+    ///
+    /// Only a `search` pattern that cannot match empty, and whose first step
+    /// is a character (or a set, or a list of words), can. It changes how long
+    /// a call takes, never what it answers or what it is charged. A search
+    /// may still walk every position, where the skip could not be exact
+    /// (SAFEX21 §5.2).
+    pub fn has_start_skip(&self) -> bool {
+        self.skip != SkipMode::Off && self.start_skip.is_some()
+    }
+
+    /// The same pattern, walking every position: to measure what the skip is
+    /// worth, or to compare with an engine that has none. Answers, [`Usage`]
+    /// and errors do not change.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn without_start_skip(mut self) -> Self {
+        self.skip = SkipMode::Off;
+        self
     }
 
     /// `P`, the weighted program size used by [`crate::modelled_step_bound`].

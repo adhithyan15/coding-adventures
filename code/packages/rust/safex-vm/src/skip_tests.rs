@@ -812,3 +812,26 @@ fn a_traced_run_is_not_skipped() {
         }
     }
 }
+
+// --- Which patterns get it ---------------------------------------------------
+
+#[test]
+fn literals_and_keyword_lists_skip_and_can_be_told_not_to() {
+    let needle = search(|ir| ir.literal("needle"));
+    let words = search(|ir| {
+        let (a, b) = (ir.literal("cat"), ir.literal("dog"));
+        ir.choice(&[a, b])
+    });
+    for (pattern, text) in [(needle, "a haystack"), (words, "a bird and a fish")] {
+        assert!(pattern.has_start_skip());
+        assert!(pattern.probe(Call::Find, text).skipped > 0);
+        let walking = pattern.without_start_skip();
+        assert!(!walking.has_start_skip());
+        assert_eq!(walking.probe(Call::Find, text).skipped, 0);
+    }
+    let nullable = search(|ir| {
+        let a = ir.literal("a");
+        ir.repeat(a, 0, None)
+    });
+    assert!(!nullable.has_start_skip());
+}
