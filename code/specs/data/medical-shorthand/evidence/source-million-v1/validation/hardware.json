@@ -1,0 +1,6 @@
+{
+  "cpu_model_reported_by_host": "INTEL(R) XEON(R) PLATINUM 8573C",
+  "cpu_quota": "400000 100000",
+  "memory_limit_bytes": 17179869184,
+  "scope": "shared Linux host; measured process has four CPU equivalents and 16 GiB memory limit"
+}

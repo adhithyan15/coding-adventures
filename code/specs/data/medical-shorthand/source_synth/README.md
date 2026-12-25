@@ -52,6 +52,12 @@ weights, not optimizer state; a warm start resets AdamW and is not exact resume.
 Development selects checkpoint/threshold before final test scoring. Parent and
 random baselines, raw/grounded scores and failed predictions remain separate.
 
+The [completed CPU experiment](../evidence/source-million-v1/README.md) generated
+the full million-note corpus and trained 12,000 updates in 85 minutes. Its
+development-selected 233,875-parameter reader achieved 79.65% raw / 91.42%
+CPU-grounded joint F1 on the synthetic test set, with 67.58% / 84.96% exact-note
+accuracy. Those are bounded synthetic results, not clinical accuracy.
+
 Explicitly install the expanded catalog with a completed reader:
 
 ```sh
