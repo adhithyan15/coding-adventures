@@ -97,3 +97,8 @@ pilot improved raw F1 from 72.49% to 79.04% and grounded F1 from 75.34% to 81.17
 These are development observations. Primary training/selection/test reporting
 remains single-pass; optional-method final results are kept separate. Run
 `python -m unittest source_synth.test_refine` for its byte/trace invariants.
+
+The final separate synthetic test scored 80.65% raw / 92.56% grounded F1 with
+5,620 passes for 2,048 notes. Rereading fixed 64 previously incorrect grounded
+notes but regressed 30 exact ones. It therefore remains explicitly optional;
+see the retained predictions and error analysis before using it.
