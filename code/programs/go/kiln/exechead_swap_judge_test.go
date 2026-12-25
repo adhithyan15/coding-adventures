@@ -49,9 +49,13 @@ import (
 //	Notified == Lines + Dropped
 //
 // Dropped counts notifications that stopped being valid before they were
-// answered, so their exec never ran.  A complete run has none.  A cut run can
-// have one, the call in flight when everything was killed: the script is
-// sequential, so there is never more than one.
+// answered, so their exec never ran.  With a killable listener (the sidecar
+// header's wait_killable, Linux 5.19) a signal cannot interrupt an unanswered
+// notification, so a complete run has none, and a cut run can have one, the
+// call in flight when everything was killed: the script is sequential, so there
+// is never more than one.  An older kernel can interrupt and restart a
+// notification at any time, so there Dropped has no bound; the equation and the
+// per-try line rules still hold.
 //
 // The equation is not true of every supervisor run: a notification held behind
 // another thread's exec and still held at Finish is in neither count.  Nothing
@@ -65,6 +69,8 @@ type threadSwapRun struct {
 	lines       []exechead.Line
 	// notified and dropped are the supervisor's Result.Notified and .Dropped.
 	notified, dropped int
+	// waitKillable is the sidecar header's: only then is dropped bounded.
+	waitKillable bool
 	// cutShort is true only when strace died of its PTRACE_LISTEN race.  Then,
 	// and only then, later tries may be missing and the last one unfinished.
 	cutShort bool
@@ -91,7 +97,7 @@ func judgeThreadSwap(run threadSwapRun) []string {
 	if run.notified != len(run.lines)+run.dropped {
 		bad("notified %d, but %d lines and %d dropped", run.notified, len(run.lines), run.dropped)
 	}
-	if run.dropped > mayDrop {
+	if run.waitKillable && run.dropped > mayDrop {
 		bad("%d notifications dropped, at most %d allowed", run.dropped, mayDrop)
 	}
 
@@ -208,49 +214,60 @@ func TestJudgeThreadSwap(t *testing.T) {
 		want  []string
 		// lost is how many more notifications there were than lines.
 		lost, dropped int
+		// interruptible marks a listener without WAIT_KILLABLE_RECV.
+		interruptible bool
 	}{
-		{"complete", out, full, false, nil, 0, 0},
-		{"cut with the last try in flight", "try=0\nino=7\ntry=1\n", full, true, nil, 0, 0},
-		{"cut before the last try's line", "try=0\nino=7\ntry=1\n", full[:4], true, nil, 0, 0},
-		{"cut before the last probe printed", "try=0\nino=7\n", full[:4], true, nil, 0, 0},
+		{"complete", out, full, false, nil, 0, 0, false},
+		{"cut with the last try in flight", "try=0\nino=7\ntry=1\n", full, true, nil, 0, 0, false},
+		{"cut before the last try's line", "try=0\nino=7\ntry=1\n", full[:4], true, nil, 0, 0, false},
+		{"cut before the last probe printed", "try=0\nino=7\n", full[:4], true, nil, 0, 0, false},
 		{"short without a tracer death", "try=0\nino=7\n", full[:3], false,
-			[]string{"1 tries started and 1 probes recorded, want 2 each"}, 0, 0},
-		{"a try with no line", out, full[:4], false, []string{"try 1: 0 lines for the raced exec, want 1"}, 0, 0},
-		{"a try with no line in a cut run", out, full[:4], true, []string{"try 1: 0 lines for the raced exec, want 1"}, 0, 0},
+			[]string{"1 tries started and 1 probes recorded, want 2 each"}, 0, 0, false},
+		{"a try with no line", out, full[:4], false, []string{"try 1: 0 lines for the raced exec, want 1"}, 0, 0, false},
+		{"a try with no line in a cut run", out, full[:4], true, []string{"try 1: 0 lines for the raced exec, want 1"}, 0, 0, false},
 		{"an earlier try with no line", "try=0\nino=7\ntry=1\n", []exechead.Line{probe(1), probe(2), miss}, true,
-			[]string{"try 0: 0 lines for the raced exec, want 1"}, 0, 0},
+			[]string{"try 0: 0 lines for the raced exec, want 1"}, 0, 0, false},
 		{"two lines for one try and none for the next", out, []exechead.Line{probe(1), ok(1, 7), ok(1, 7), probe(2)}, false,
-			[]string{"try 0: 2 lines for the raced exec, want 1", "try 1: 0 lines for the raced exec, want 1"}, 0, 0},
+			[]string{"try 0: 2 lines for the raced exec, want 1", "try 1: 0 lines for the raced exec, want 1"}, 0, 0, false},
 		{"confirmed as the wrong inode", out, []exechead.Line{probe(1), ok(1, 9), probe(2), miss}, false,
-			[]string{"try 0: confirmed as inode 9, but the process that ran is inode 7"}, 0, 0},
+			[]string{"try 0: confirmed as inode 9, but the process that ran is inode 7"}, 0, 0, false},
 		{"wrong inode in a cut run", "try=0\nino=7\n", []exechead.Line{probe(1), ok(1, 9)}, true,
-			[]string{"try 0: confirmed as inode 9, but the process that ran is inode 7"}, 0, 0},
+			[]string{"try 0: confirmed as inode 9, but the process that ran is inode 7"}, 0, 0, false},
 		{"execve failed", "try=0\nino=7\ntry=1\nrace=text file busy\n", full, false,
-			[]string{"try 1: execve failed: text file busy"}, 0, 0},
+			[]string{"try 1: execve failed: text file busy"}, 0, 0, false},
 		{"a line from another group", out, []exechead.Line{probe(1), ok(3, 7), probe(2), miss}, false,
-			[]string{"try 0: the raced exec is from thread group 3, the probe is 1"}, 0, 0},
+			[]string{"try 0: the raced exec is from thread group 3, the probe is 1"}, 0, 0, false},
 		{"execve failed yet confirmed", "try=0\nino=7\ntry=1\nrace=no such file\n", []exechead.Line{probe(1), ok(1, 7), probe(2), ok(2, 8)}, false,
-			[]string{"try 1: execve failed: no such file", "try 1: confirmed, but execve failed"}, 0, 0},
+			[]string{"try 1: execve failed: no such file", "try 1: confirmed, but execve failed"}, 0, 0, false},
 		{"recorded failed, but it ran", out, []exechead.Line{probe(1), ok(1, 7), probe(2), {Tgid: 2, Path: "/b", Status: exechead.StatusFailed}}, false,
-			[]string{"try 1: recorded failed, but the exec ran (inode 8)"}, 0, 0},
+			[]string{"try 1: recorded failed, but the exec ran (inode 8)"}, 0, 0, false},
 		{"a raced exec before any probe", out, append([]exechead.Line{ok(9, 7)}, full...), false,
-			[]string{"a raced exec before any probe started: /a"}, 0, 0},
+			[]string{"a raced exec before any probe started: /a"}, 0, 0, false},
 		{"a line for neither file", out, []exechead.Line{probe(1), ok(1, 7), probe(2), miss, {Tgid: 2, Path: "/c", Status: exechead.StatusOutside}}, false,
-			[]string{`try 1: a line for neither file: outside "/c"`}, 0, 0},
+			[]string{`try 1: a line for neither file: outside "/c"`}, 0, 0, false},
 		{"no report outside a cut run", "try=0\nino=7\ntry=1\n", full, false,
-			[]string{"try 1: no report from the process that ran"}, 0, 0},
+			[]string{"try 1: no report from the process that ran"}, 0, 0, false},
 		{"more than one unreported probe", "", full, true,
-			[]string{"2 probes recorded but only 0 tries started", "try 0: no report from the process that ran"}, 0, 0},
+			[]string{"2 probes recorded but only 0 tries started", "try 0: no report from the process that ran"}, 0, 0, false},
 		{"a lost line in a cut run", "try=0\nino=7\ntry=1\n", full[:4], true,
-			[]string{"notified 5, but 4 lines and 0 dropped"}, 1, 0},
-		{"the call in flight was dropped", "try=0\nino=7\ntry=1\n", full[:4], true, nil, 1, 1},
+			[]string{"notified 5, but 4 lines and 0 dropped"}, 1, 0, false},
+		{"the call in flight was dropped", "try=0\nino=7\ntry=1\n", full[:4], true, nil, 1, 1, false},
 		{"two dropped in a cut run", "try=0\nino=7\ntry=1\n", full[:4], true,
-			[]string{"2 notifications dropped, at most 1 allowed"}, 2, 2},
+			[]string{"2 notifications dropped, at most 1 allowed"}, 2, 2, false},
 		{"a drop in a complete run", out, full, false,
-			[]string{"1 notifications dropped, at most 0 allowed"}, 1, 1},
+			[]string{"1 notifications dropped, at most 0 allowed"}, 1, 1, false},
+		{"a wrong try number", "try=1\nino=7\ntry=1\nino=8\n", full, false,
+			[]string{"try 0 printed try=1"}, 0, 0, false},
+		{"an unexpected output line", out + "boom\n", full, false,
+			[]string{`unexpected output line "boom"`}, 0, 0, false},
+		{"more tries started than probes recorded", out, full[:3], true,
+			[]string{"2 tries started but 1 probes recorded (of 2)"}, 0, 0, false},
+		{"drops on a kernel that can interrupt", out, full, false, nil, 2, 2, true},
+		{"a lost line on a kernel that can interrupt", out, full, false,
+			[]string{"notified 7, but 5 lines and 1 dropped"}, 2, 1, true},
 	} {
 		got := judgeThreadSwap(threadSwapRun{tries: 2, probe: "/p", a: "/a", b: "/b", stdout: c.out, lines: c.lines, cutShort: c.cut,
-			notified: len(c.lines) + c.lost, dropped: c.dropped})
+			notified: len(c.lines) + c.lost, dropped: c.dropped, waitKillable: !c.interruptible})
 		if !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
