@@ -39,6 +39,8 @@ things neither sibling provides:
    short, hand-authored rule literals), it adds one rather than carrying
    that gap forward — see the module doc comment in `src/index.ts` for why
    the re-exported matcher primitives *don't* need the same treatment.
+3. **A visit budget** (`MAX_VISITED_NODES`, 1,000,000) in `replaceRepeated`,
+   for rules that double a term each time they fire.
 
 Also re-exported unchanged from `symbolic-ir`: the leaf-term constructors
 `sym`, `int`, `rational`, `numberNode`, `stringNode`. A compiled

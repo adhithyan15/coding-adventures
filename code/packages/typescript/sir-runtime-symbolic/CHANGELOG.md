@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased] - hostile input
+
+### Security
+
+- `replaceRepeated` stops after visiting `MAX_VISITED_NODES` (1,000,000)
+  subterms. A rule that doubles its term on each firing kept it walking for
+  ever despite `maxIterations` (CWE-776).
+
 ## Unreleased
 
 ### Changed: test runner

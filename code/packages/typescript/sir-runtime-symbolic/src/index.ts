@@ -217,6 +217,15 @@ export const MAX_TERM_DEPTH = 512;
 
 /** Returned by {@link replaceAll}/{@link replaceRepeated} when the walk's
  * recursion depth would exceed {@link MAX_TERM_DEPTH}. */
+/**
+ * The most subterms one `replaceRepeated` call will visit. `maxIterations`
+ * counts rule firings, not size: `f(x_) -> f(g(x, x))` doubles the term each
+ * time it fires, so thirty firings build a term with a billion leaves (held as
+ * a few shared nodes, but walked as a tree). Running out is reported as a
+ * rewrite that did not converge (CWE-776).
+ */
+export const MAX_VISITED_NODES = 1_000_000;
+
 export interface DepthLimitError {
   readonly kind: "depth-limit";
   readonly maxDepth: number;
@@ -380,6 +389,7 @@ export function replaceRepeated(
   maxIterations = 100,
 ): IRNode | RewriteCycleError | DepthLimitError {
   let counter = 0;
+  let visited = 0;
 
   const walk = (
     node: IRNode,
@@ -387,6 +397,10 @@ export function replaceRepeated(
   ): IRNode | RewriteCycleError | DepthLimitError => {
     if (depth > MAX_TERM_DEPTH) {
       return { kind: "depth-limit", maxDepth: MAX_TERM_DEPTH };
+    }
+    visited += 1;
+    if (visited > MAX_VISITED_NODES) {
+      return { kind: "rewrite-cycle", maxIterations };
     }
 
     let current = node;
