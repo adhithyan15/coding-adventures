@@ -8,7 +8,8 @@ import { describe, it } from "node:test";
 import { expect, AssertionError } from "../dist/matchers.js";
 import { Parser, ParseErrors, HelpGenerator, type CliSpec } from "../dist/cli_builder.js";
 import { checkRecord, buildSelfCorpusSuite } from "../dist/corpus.js";
-import { Ctx } from "../dist/harness.js";
+import { Ctx, Suite } from "../dist/harness.js";
+import { pass } from "../dist/verdict.js";
 import { parseFile, TfvError } from "../dist/tfv.js";
 import { SplitMix64, shuffleOrder } from "../dist/prng.js";
 import { equalsDeep, formatValue } from "../dist/equality.js";
@@ -64,6 +65,56 @@ const errorsOf = (argv: string[], s: CliSpec = spec): string[] => {
   }
   return [];
 };
+
+describe("harness edges", () => {
+  // A test that throws becomes `panic`.  What was thrown goes to the host's
+  // report only, never into the TAP (VER00 §7.3), and it may be any value:
+  //
+  //   thrown                  reported text
+  //   an Error with a stack   the stack
+  //   an Error without one    its message
+  //   anything else           String(value)
+  const stackless = new Error("secret-message");
+  delete stackless.stack;
+  const thrown: [string, unknown, (line: string) => boolean][] = [
+    ["an error with a stack", new Error("secret-stack"), (line) => line.startsWith("Error: secret-stack\n")],
+    ["an error without a stack", stackless, (line) => line === "secret-message"],
+    ["a thrown string", "secret-string", (line) => line === "secret-string"],
+  ];
+  for (const [name, value, reported] of thrown) {
+    it(`reports ${name} to the host and keeps it out of the TAP`, async () => {
+      const problems: string[] = [];
+      const suite = new Suite();
+      suite.add("boom", () => {
+        throw value;
+      });
+      const summary = await suite.run({ report: { info: () => {}, problem: (line) => problems.push(line) } });
+
+      expect(problems).toHaveLength(1);
+      expect(reported(problems[0])).toBe(true);
+      expect(summary.failed).toBe(1);
+      expect(summary.exitCode).toBe(1);
+      expect(summary.tapOutput.join("\n")).toContain('failure_id: "panic"');
+      expect(summary.tapOutput.join("\n")).not.toContain("secret");
+    });
+  }
+
+  it("bails on an empty test id before running anything", async () => {
+    let ran = 0;
+    const suite = new Suite();
+    suite.add("fine", () => {
+      ran++;
+      return pass();
+    });
+    suite.add("", () => pass());
+    const summary = await suite.run();
+
+    expect(ran).toBe(0);
+    expect(summary.bailed).toBe(true);
+    expect(summary.exitCode).toBe(1);
+    expect(summary.tapOutput[summary.tapOutput.length - 1]).toBe("Bail out! invalid test id ");
+  });
+});
 
 describe("cli_builder edges", () => {
   it("renders usage, arguments and options, required or not, variadic or not", () => {
