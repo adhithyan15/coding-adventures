@@ -83,7 +83,7 @@ module BuildTool
 
     def toolchain_for_package_language(language)
       case language
-      when "wasm" then "rust"
+      when "wasm", "adj" then "rust"
       when "csharp", "fsharp", "dotnet" then "dotnet"
       else language
       end

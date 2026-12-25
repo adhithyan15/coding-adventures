@@ -1102,9 +1102,11 @@ dependency line, `adj-lang-cli` on `bounded-source-file`, and leaves every other
 profile input unchanged. Refresh only the lockfile entry (the identity below is
 of the lockfile after merging the #22131 change, the #22638 change, which
 adds the `particles2d-pool` workspace member, the #22635 change, which adds
-further workspace members, and the #22652 change, which adds the
-`ui2d-hud-layout` workspace member):
+further workspace members, the #22652 change, which adds the
+`ui2d-hud-layout` workspace member, the #21966 change, which adds
+dependencies to `adjudication-audit-trail`, and the #22676 and #22640 changes,
+which add the `dialogue-quest-vm` and `hnl-bricks-io` workspace members):
 
 | Input | Git blob | SHA-256 |
 | --- | --- | --- |
-| `code/packages/rust/Cargo.lock` | `91218c2b3a23e81dec18b444961d4a9248499cbb` | `943e378ed0a54b91a9e8ed1582f20eeb9bf02774b9f5e12f949185c0c1e21e92` |
+| `code/packages/rust/Cargo.lock` | `79319b7041c776afa2d5092376ef4eafd11b6ab3` | `8d94df48d22696af7a09f67159eaa97a3338a8a43c57c75ebbf8289b9fb41fa7` |

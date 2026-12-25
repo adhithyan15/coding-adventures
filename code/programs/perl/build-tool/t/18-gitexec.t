@@ -303,6 +303,7 @@ subtest 'the environment is built from nothing (#22382)' => sub {
         GIT_CONFIG_NOSYSTEM     => '1',
         GIT_CONFIG_GLOBAL       => '/dev/null',
         GIT_PAGER               => 'cat',
+        LC_ALL                  => 'C',
         GIT_NO_LAZY_FETCH       => '1',
         GIT_ALLOW_PROTOCOL      => 'none',
         GIT_TERMINAL_PROMPT     => '0',

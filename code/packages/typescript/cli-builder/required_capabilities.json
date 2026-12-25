@@ -7,8 +7,8 @@
       "category": "fs",
       "action": "read",
       "target": "*",
-      "justification": "SpecLoader reads the spec file whose path the caller supplies (also reached through validateSpec), and PositionalResolver stats user-typed arguments of type file or directory. Neither path is known in advance."
+      "justification": "Only src/node.host.ts touches the host: readSpecFile reads the spec file whose path the application supplies, and nodePathKind stats the values a person typed for arguments of type file or directory. Neither path is known in advance, so the target cannot be narrower."
     }
   ],
-  "justification": "Interim declaration of today's direct host reads. VER38 replaces them with injected interfaces, after which this list should shrink. No write, network, process or environment access."
+  "justification": "The core (src/core.ts and what it exports) takes spec text and an injected pathKind function and makes no host call. The read access belongs to the hand-written Node bridge in src/node.host.ts, which the package root links in for applications (owner decisions P28 and P29); it is to be generated from Warrant capability contracts. No write, network, process or environment access."
 }

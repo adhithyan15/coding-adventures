@@ -28,6 +28,10 @@ merely be a permitted subset. `ModelToolDispatcher` keeps D18D catalog policy
 and execution outside the model gateway while preserving exact calls and
 structured results across turns.
 
+A dispatcher may offer a host no tools at all. The protocol cannot encode an
+empty catalog, so `ListModelTools` then fails with `Unavailable` and the host
+completes without tools (D18V V-D2c).
+
 `ExactModelProviderRegistry` supplies an immutable exact-selector implementation
 for already-constructed clients. Provider and channel output is validated against
 the public wire bounds before it can turn into an authenticated-session framing

@@ -314,7 +314,7 @@ func TestGameClockInputsSelectRustConsumerAndGlobalWarrantChecker(t *testing.T) 
 			t.Fatalf("Rust-only input %s selected %v, err %v; want rust/game-clock", input, selected, err)
 		}
 	}
-	if got, err := repositoryInputConsumersForChange([]string{"code/specs/wasm-leb128.warrant"}, packages, "all"); err != nil || !reflect.DeepEqual(got, map[string]bool{"rust/wasm-leb128": true, "rust/warrant-grammar": true, "python/warrant-oracle": true, "rust/warrant-corpus-gen": true}) {
+	if got, err := repositoryInputConsumersForChange([]string{"code/specs/wasm-leb128.warrant"}, packages, "all"); err != nil || !reflect.DeepEqual(got, map[string]bool{"rust/wasm-leb128": true, "rust/warrant-grammar": true, "python/warrant-oracle": true, "rust/warrant-corpus-gen": true, "rust/ca-assurance-report": true}) {
 		t.Fatalf("other Warrant consumers selection got %v, err %v", got, err)
 	}
 	for path, want := range map[string]bool{
@@ -3492,6 +3492,11 @@ func TestHashFunctionsV1GraphExportsExactRepositoryInputs(t *testing.T) {
 		if err := os.MkdirAll(pkg.Path, 0o755); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// The export keys the Rust crate on the document its bindings name (#22593).
+	bindings := filepath.Join(packages[0].Path, "evidence.bindings")
+	if err := os.WriteFile(bindings, []byte("spec code/specs/hash-functions.warrant\n"), 0o644); err != nil {
+		t.Fatal(err)
 	}
 	graph, err := buildKilnLegacyGraph(packages, root)
 	if err != nil {

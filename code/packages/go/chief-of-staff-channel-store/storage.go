@@ -294,15 +294,98 @@ func (s *ChannelStore) CommitReserved(header MessageHeader, plaintext, channelMa
 	return message, nil
 }
 
+// Append reserves, encrypts, persists and finalizes one message in one call.
+//
+// The caller never sees the reserved header, so only this call can tidy up
+// after it. A channel allows one pending append: leaving ours behind after a
+// failed commit would refuse every later append with pending_append. So a
+// failed commit is settled before returning (D18P, "One-call append"):
+//
+//	message slot for our sequence | what happens            | returns
+//	------------------------------+-------------------------+----------------
+//	empty                         | abandon our reservation | the error
+//	holds our message             | clear the pending mark  | success
+//	holds other bytes, or unread  | nothing                 | both failures
+//
+// "Both failures" is a *ReservationNotReleasedError, which is also returned
+// when the abandon or the clear itself fails. Each is tried once.
+//
+// A failed reservation is not settled: without the header there is nothing
+// this call can safely claim as its own.
 func (s *ChannelStore) Append(request AppendRequest, plaintext, channelMasterKey, signingSecretKey []byte) (channelcrypto.D18Message, error) {
 	header, err := s.ReserveAppend(request, plaintext)
 	if err != nil {
 		return channelcrypto.D18Message{}, err
 	}
-	return s.CommitReserved(header, plaintext, channelMasterKey, signingSecretKey)
+	message, cause := s.CommitReserved(header, plaintext, channelMasterKey, signingSecretKey)
+	if cause == nil {
+		return message, nil
+	}
+	stored, release := s.settleFailedCommit(header, plaintext, channelMasterKey, signingSecretKey)
+	if release != nil {
+		return channelcrypto.D18Message{}, &ReservationNotReleasedError{Sequence: header.sequence, Cause: cause, Release: release}
+	}
+	if stored != nil {
+		return *stored, nil
+	}
+	return channelcrypto.D18Message{}, cause
 }
 
+// settleFailedCommit settles the reservation named by header after its commit
+// failed.
+//
+// The commit writes the message first and clears the pending mark second, and
+// either write may report failure after taking effect. So the error alone does
+// not say how far the commit got: the message slot does.
+//
+// It returns the message if that turned out to be stored, which makes the
+// append a success. Receivers can already read it, so reporting failure would
+// only invite the caller to publish the payload twice. It returns (nil, nil)
+// when nothing of this append is stored or still pending under its name.
+func (s *ChannelStore) settleFailedCommit(header MessageHeader, plaintext, channelMasterKey, signingSecretKey []byte) (*channelcrypto.D18Message, error) {
+	key, _ := MessageRecordKey(s.channelID, header.sequence)
+	record, err := s.backend.Get(ChannelStorageNamespace, key)
+	if err != nil {
+		// We cannot tell what is there, so we abandon nothing.
+		return nil, fail(ErrStorage)
+	}
+	if record == nil {
+		// Nothing stored. Match the whole header, not only the sequence, so
+		// that a reservation another writer holds by now is left alone.
+		_, err = s.abandonPendingIf(header.Equal)
+		return nil, err
+	}
+	// Encryption is deterministic, so our message can be rebuilt and compared
+	// byte for byte.
+	message, err := createMessage(header, plaintext, signingSecretKey, channelMasterKey)
+	if err != nil {
+		return nil, err
+	}
+	body, err := channelcrypto.MessageSerialize(message)
+	if err != nil {
+		return nil, fail(ErrWire)
+	}
+	if record.ContentType != ChannelMessageContentType || !bytes.Equal(record.Body, body) {
+		return nil, fail(ErrConflictingRecord)
+	}
+	// This is the one retry of the commit's last step. A different header
+	// pending means ours has already been cleared.
+	if err = s.clearPending(header); err != nil && !ErrorIs(err, ErrPendingHeaderMismatch) {
+		return nil, err
+	}
+	return &message, nil
+}
+
+// AbandonPending clears whatever append is pending, permanently consuming its
+// sequence. It returns the abandoned header, or nil if nothing was pending.
 func (s *ChannelStore) AbandonPending() (*MessageHeader, error) {
+	return s.abandonPendingIf(func(MessageHeader) bool { return true })
+}
+
+// abandonPendingIf abandons the pending append only if owned accepts its
+// header. The test is repeated after every lost compare-and-swap, so the header
+// that is removed is always one that owned accepted.
+func (s *ChannelStore) abandonPendingIf(owned func(MessageHeader) bool) (*MessageHeader, error) {
 	for range MaxChannelCASAttempts {
 		record, err := s.stateRecord()
 		if err != nil {
@@ -315,7 +398,7 @@ func (s *ChannelStore) AbandonPending() (*MessageHeader, error) {
 		if err != nil {
 			return nil, err
 		}
-		if current.PendingHeader == nil {
+		if current.PendingHeader == nil || !owned(*current.PendingHeader) {
 			return nil, nil
 		}
 		body, _ := ChannelStateSerialize(ChannelState{NextSequence: current.NextSequence})

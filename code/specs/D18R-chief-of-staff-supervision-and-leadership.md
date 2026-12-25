@@ -332,23 +332,42 @@ Rules (named, not numbered, so they do not collide with R-numbers in flight):
   - Daemon shutdown drops the supervisor, which kills and reaps every host,
     `Starting` and `Stopping` ones included.
 
-- **Nor for a broker** (issue 22645). `start` starts the agent's broker
-  (P2.6d-2b), spawns the host and returns. The host needs nothing from the
-  broker's Ready, so both processes start at once; what is kept is that the
-  host is *offered* nothing until the broker is verified.
-  - The broker's relay thread sends Bootstrap, waits for Ready and applies
-    the whole Ready check before it relays anything. The host's pump waits for
-    that verdict before it sends the offer, so no package trust, launch binding
-    or request passes to a host whose broker is unverified.
-  - The broker's deadline is its ready timeout, never later than the host's
-    bootstrap deadline.
-  - A broker that misses it, sends anything but a passing Ready, or exits is a
-    launch failure: the next `refresh` kills and reaps host and broker and
-    returns `BrokerLaunch`, classed `start` like any other. Until that refresh
-    a refused broker still runs, as after any other relay fault.
-  - A broker that cannot be started at all (key file, secret directory,
-    confinement, spawn) still fails `start` itself, before a host exists.
-  - `stop` and daemon shutdown end both processes at once during this phase.
+- **Nor for a broker** (issues 22645 and 22659). `start` spawns the host and
+  hands the broker's launch (P2.6d-2b) to the broker's relay thread, then
+  returns. The host needs nothing from the broker's Ready, so the two proceed
+  at once; what is kept is that the host is *offered* nothing until the broker
+  is verified.
+  - **What still runs under the lock** is what reads or changes state the lock
+    protects: resolving the binding, refusing a second live broker for the
+    agent, abandoning the previous broker's reservations, and the in-memory
+    check that every bound channel has a key declared. The check and the
+    abandon stay together: a reservation is given back only once no earlier
+    broker can commit it.
+  - **What runs on the relay thread**, one step after another: the secret
+    directory check, opening the key files, hashing the broker binary through
+    its open descriptor, preparing its confinement, executing that
+    descriptor, Bootstrap, and the whole Ready check. The disk work costs time
+    in proportion to the binary's size and the storage's speed, and none of it
+    needs the lock. The hash and the exec are still adjacent steps of one
+    thread, so moving them opens no new window between check and use (D18S).
+  - The host's pump waits for that verdict before it sends the offer, so no
+    package trust, launch binding or request passes to a host whose broker is
+    unverified.
+  - The broker's deadline is its ready timeout, counted from its start, never
+    later than the host's bootstrap deadline. That host deadline is counted
+    from the host's spawn, so it now also covers verifying the broker: a
+    broker whose storage stalls is bounded by it.
+  - A broker that cannot be started (secret directory, key file, binary,
+    confinement, spawn), misses its deadline, sends anything but a passing
+    Ready, or exits is a launch failure: the next `refresh` kills and reaps
+    host and broker and returns `BrokerLaunch`, classed `start` like any
+    other. Until that refresh a refused broker still runs, as after any other
+    relay fault. `start` itself still fails for a broker whose reservations
+    cannot be abandoned or whose channel has no key declared.
+  - `stop` and daemon shutdown end both processes at once during this phase. A
+    broker not started yet is cancelled: nothing waits for its thread, the
+    thread ends whatever it starts before any Bootstrap, and until it finishes
+    the agent gets no other broker (`BrokerBusy`).
 - **Short joins that remain.** Ending a host joins its reader and pump
   (`READER_JOIN_DEADLINE`, 2 s each) and stops its broker's relay (2 s), after
   the processes are killed, so they normally finish in milliseconds. A thread

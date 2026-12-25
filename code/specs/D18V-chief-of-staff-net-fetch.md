@@ -304,9 +304,16 @@ enforces both: it registers a tool for a host only through the host runtime's
 `privilege_tier`. A network-reading agent therefore declares at least Tier 1,
 and one that also leases credentials declares Tier 2.
 
-This is enforced only for the tools this source offers. The smart-home
-model-tool source does not check tiers, and VLT06 still records that tier
-ceiling as inert there (#13980).
+The smart-home model-tool source applies the same check (V-D2b), so a
+smart-home tool above the manifest's `privilege_tier` is neither offered nor
+run. `smart_home.command` is Tier 1; `smart_home.pair_bridge` and
+`smart_home.complete_pairing` are Tier 2, and they additionally need a
+per-invocation approval (D23), which the daemon currently always denies.
+
+An earlier version of this section said the smart-home source did not check
+tiers. It also did not read `allowed_tools` or `tool_capabilities`, so every
+host was offered all ten tools and operator grants were the only authority
+(#22148).
 
 ## Daemon composition (P1.4c)
 
@@ -338,9 +345,33 @@ Tool-specific conditions apply on top:
   `vault_access` whose `mode` is `leased` or `both`.
 
 If any step fails, this source offers that binding nothing, and executing
-one of its tools is `Unauthorized`. Other sources, such as smart home, do their
-own authorization and are not affected: this source can only add tools to a
-surface, so failing closed here means adding none.
+one of its tools is `Unauthorized`. This source can only add tools to a
+surface, so failing closed here means adding none; every other source makes
+the same decision for itself.
+
+**V-D2b: smart-home tools need the manifest and a grant.** The smart-home
+source offers one fixed set of ten tools, and for each binding narrows it by
+steps 1 to 4 above, using the same lookup. There are no extra tool-specific
+conditions.
+
+- A tool is named exactly, for example `smart_home.command`. The manifest
+  format has no wildcard or namespace form.
+- Its required tool capability must be in `tool_capabilities`:
+  `smart_home:read` for the read tools, `smart_home:command` for
+  `smart_home.command`, and `smart_home:pair` for the two pairing tools. A v3
+  manifest has no `tool_capabilities`, so it gets no smart-home tools.
+- Both `ListModelTools` and `ExecuteTool` apply it. `ExecuteTool` refuses an
+  unadmitted name with `Unauthorized` before the clock is read, a grant is
+  looked up, an approval is requested or anything runs.
+- A package that cannot be verified gets no smart-home tools.
+- The manifest only narrows. The operator's capability grant for the host
+  name is still required when the tool is called, and so is the Tier 2
+  approval.
+
+**V-D2c: an empty catalog is `Unavailable`.** A host may now be offered no
+tools at all. The data-plane protocol has no encoding for an empty catalog, so
+`ListModelTools` answers `Failed { Unavailable }`, and the Level 1 host
+completes the turn without tools.
 
 **V-D2a: spawn admission.** The process supervisor runs steps 1 to 3 itself,
 after the signature and digest checks and before it launches a broker or a
@@ -349,6 +380,16 @@ parse and derive a `HostProfile`, and its `privilege_tier` must not be above
 the signing key's `maximum_tier`. The Level 1 host repeats the check when it
 builds its launch plan, so a host started some other way refuses too. Both use
 one function, `check_package_manifest` in `chief-of-staff-host-runtime`.
+
+The library entry points that admit or launch a verified package apply the same
+function first, whether or not production calls them: `spawn_verified`,
+`spawn_deno_verified`, `spawn_deno_from_package`,
+`HostProcessSpec::deny_all_deno` and `run_deno_agent_verified` in
+`chief-of-staff-host-runtime`, and
+`LevelOneSkillRuntime::from_verified_package` in
+`chief-of-staff-skill-runtime`. An operator profile's `max_tier` is compared
+with the key ceiling in addition to the manifest's `privilege_tier`, never
+instead of it.
 
 One refusal from `HostProfile` derivation is not a spawn failure: an empty
 tool catalogue. An agent with no tools is a valid agent (v1 and v2 manifests,

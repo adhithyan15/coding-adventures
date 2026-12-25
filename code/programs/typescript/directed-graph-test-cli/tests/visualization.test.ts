@@ -53,7 +53,7 @@ describe("toDot with Graph", () => {
   test("empty graph produces valid DOT", () => {
     const g = new Graph();
     const dot = toDot(g);
-    expect(dot).toContain("digraph G {");
+    expect(dot).toContain('digraph "G" {');
     expect(dot).toContain("rankdir=LR;");
     expect(/\}$/.test(dot)).toBe(true);
   });
@@ -62,29 +62,29 @@ describe("toDot with Graph", () => {
     const g = new Graph();
     g.addNode("A");
     const dot = toDot(g);
-    expect(dot).toContain("    A;");
+    expect(dot).toContain('    "A";');
   });
 
   test("single edge", () => {
     const g = new Graph();
     g.addEdge("A", "B");
     const dot = toDot(g);
-    expect(dot).toContain("    A -> B;");
+    expect(dot).toContain('    "A" -> "B";');
   });
 
   test("diamond DAG", () => {
     const g = simpleDag();
     const dot = toDot(g);
-    expect(dot).toContain("A -> B;");
-    expect(dot).toContain("A -> C;");
-    expect(dot).toContain("B -> D;");
-    expect(dot).toContain("C -> D;");
+    expect(dot).toContain('"A" -> "B";');
+    expect(dot).toContain('"A" -> "C";');
+    expect(dot).toContain('"B" -> "D";');
+    expect(dot).toContain('"C" -> "D";');
   });
 
   test("custom name", () => {
     const g = new Graph();
     const dot = toDot(g, { name: "MyGraph" });
-    expect(dot).toContain("digraph MyGraph {");
+    expect(dot).toContain('digraph "MyGraph" {');
   });
 
   test("TB rankdir", () => {
@@ -98,7 +98,7 @@ describe("toDot with Graph", () => {
     g.addNode("A");
     const nodeAttrs = new Map([["A", { shape: "circle" }]]);
     const dot = toDot(g, { nodeAttrs });
-    expect(dot).toContain("A [shape=circle];");
+    expect(dot).toContain('"A" [shape="circle"];');
   });
 
   test("multiple node attributes sorted", () => {
@@ -106,15 +106,15 @@ describe("toDot with Graph", () => {
     g.addNode("A");
     const nodeAttrs = new Map([["A", { shape: "circle", color: "red" }]]);
     const dot = toDot(g, { nodeAttrs });
-    expect(dot).toContain("A [color=red, shape=circle];");
+    expect(dot).toContain('"A" [color="red", shape="circle"];');
   });
 
   test("initial state marker", () => {
     const g = new Graph();
     g.addNode("start");
     const dot = toDot(g, { initial: "start" });
-    expect(dot).toContain('    "" [shape=none];');
-    expect(dot).toContain('    "" -> start;');
+    expect(dot).toContain('    "" [shape="none"];');
+    expect(dot).toContain('    "" -> "start";');
   });
 
   test("nodes without attrs still listed", () => {
@@ -122,7 +122,7 @@ describe("toDot with Graph", () => {
     g.addEdge("A", "B");
     const nodeAttrs = new Map([["A", { shape: "circle" }]]);
     const dot = toDot(g, { nodeAttrs });
-    expect(dot).toContain("    B;");
+    expect(dot).toContain('    "B";');
   });
 
   test("isolated nodes appear", () => {
@@ -130,8 +130,8 @@ describe("toDot with Graph", () => {
     g.addNode("X");
     g.addNode("Y");
     const dot = toDot(g);
-    expect(dot).toContain("    X;");
-    expect(dot).toContain("    Y;");
+    expect(dot).toContain('    "X";');
+    expect(dot).toContain('    "Y";');
   });
 
   test("deterministic output", () => {
@@ -150,14 +150,14 @@ describe("toDot with LabeledDirectedGraph", () => {
   test("empty labeled graph", () => {
     const lg = new LabeledDirectedGraph();
     const dot = toDot(lg);
-    expect(dot).toContain("digraph G {");
+    expect(dot).toContain('digraph "G" {');
   });
 
   test("single labeled edge", () => {
     const lg = new LabeledDirectedGraph();
     lg.addEdge("A", "B", "compile");
     const dot = toDot(lg);
-    expect(dot).toContain('A -> B [label="compile"];');
+    expect(dot).toContain('"A" -> "B" [label="compile"];');
   });
 
   test("multiple labels on same edge are combined", () => {
@@ -165,23 +165,23 @@ describe("toDot with LabeledDirectedGraph", () => {
     lg.addEdge("A", "B", "compile");
     lg.addEdge("A", "B", "test");
     const dot = toDot(lg);
-    expect(dot).toContain('A -> B [label="compile, test"];');
+    expect(dot).toContain('"A" -> "B" [label="compile, test"];');
   });
 
   test("turnstile FSM", () => {
     const lg = turnstile();
     const dot = toDot(lg);
-    expect(dot).toContain('locked -> locked [label="push"];');
-    expect(dot).toContain('locked -> unlocked [label="coin"];');
-    expect(dot).toContain('unlocked -> locked [label="push"];');
-    expect(dot).toContain('unlocked -> unlocked [label="coin"];');
+    expect(dot).toContain('"locked" -> "locked" [label="push"];');
+    expect(dot).toContain('"locked" -> "unlocked" [label="coin"];');
+    expect(dot).toContain('"unlocked" -> "locked" [label="push"];');
+    expect(dot).toContain('"unlocked" -> "unlocked" [label="coin"];');
   });
 
   test("initial state with labeled graph", () => {
     const lg = turnstile();
     const dot = toDot(lg, { initial: "locked" });
-    expect(dot).toContain('"" [shape=none];');
-    expect(dot).toContain('"" -> locked;');
+    expect(dot).toContain('"" [shape="none"];');
+    expect(dot).toContain('"" -> "locked";');
   });
 
   test("node attrs with labeled graph", () => {
@@ -190,7 +190,7 @@ describe("toDot with LabeledDirectedGraph", () => {
       ["unlocked", { shape: "doublecircle" }],
     ]);
     const dot = toDot(lg, { nodeAttrs });
-    expect(dot).toContain("unlocked [shape=doublecircle];");
+    expect(dot).toContain('"unlocked" [shape="doublecircle"];');
   });
 
   test("three labels on same edge", () => {
@@ -199,13 +199,13 @@ describe("toDot with LabeledDirectedGraph", () => {
     lg.addEdge("A", "B", "y");
     lg.addEdge("A", "B", "z");
     const dot = toDot(lg);
-    expect(dot).toContain('A -> B [label="x, y, z"];');
+    expect(dot).toContain('"A" -> "B" [label="x, y, z"];');
   });
 
   test("custom name with labeled graph", () => {
     const lg = new LabeledDirectedGraph();
     const dot = toDot(lg, { name: "FSM" });
-    expect(dot).toContain("digraph FSM {");
+    expect(dot).toContain('digraph "FSM" {');
   });
 
   test("deterministic labeled output", () => {
@@ -231,17 +231,19 @@ describe("toMermaid with Graph", () => {
     const g = new Graph();
     g.addEdge("A", "B");
     const m = toMermaid(g);
-    expect(m).toContain("A --> B");
+    expect(m).toContain('n0["A"]');
+    expect(m).toContain('n1["B"]');
+    expect(m).toContain("n0 --> n1");
   });
 
   test("diamond DAG", () => {
     const g = simpleDag();
     const m = toMermaid(g);
     expect(m).toContain("graph LR");
-    expect(m).toContain("A --> B");
-    expect(m).toContain("A --> C");
-    expect(m).toContain("B --> D");
-    expect(m).toContain("C --> D");
+    expect(m).toContain("n0 --> n1");
+    expect(m).toContain("n0 --> n2");
+    expect(m).toContain("n1 --> n3");
+    expect(m).toContain("n2 --> n3");
   });
 
   test("TD direction", () => {
@@ -264,16 +266,16 @@ describe("toMermaid with Graph", () => {
     g.addEdge("B", "C");
     g.addEdge("C", "D");
     const m = toMermaid(g);
-    expect(m).toContain("A --> B");
-    expect(m).toContain("B --> C");
-    expect(m).toContain("C --> D");
+    expect(m).toContain("n0 --> n1");
+    expect(m).toContain("n1 --> n2");
+    expect(m).toContain("n2 --> n3");
   });
 
   test("initial state marker", () => {
     const g = new Graph();
     g.addNode("start");
     const m = toMermaid(g, { initial: "start" });
-    expect(m).toContain("_start_(( )) --> start");
+    expect(m).toContain("start(( )) --> n0");
   });
 
   test("deterministic output", () => {
@@ -299,7 +301,7 @@ describe("toMermaid with LabeledDirectedGraph", () => {
     const lg = new LabeledDirectedGraph();
     lg.addEdge("A", "B", "compile");
     const m = toMermaid(lg);
-    expect(m).toContain("A -->|compile| B");
+    expect(m).toContain('n0 -->|"compile"| n1');
   });
 
   test("multiple labels combined", () => {
@@ -307,16 +309,16 @@ describe("toMermaid with LabeledDirectedGraph", () => {
     lg.addEdge("A", "B", "compile");
     lg.addEdge("A", "B", "test");
     const m = toMermaid(lg);
-    expect(m).toContain("A -->|compile, test| B");
+    expect(m).toContain('n0 -->|"compile#44; test"| n1');
   });
 
   test("turnstile FSM", () => {
     const lg = turnstile();
     const m = toMermaid(lg);
-    expect(m).toContain("locked -->|coin| unlocked");
-    expect(m).toContain("locked -->|push| locked");
-    expect(m).toContain("unlocked -->|coin| unlocked");
-    expect(m).toContain("unlocked -->|push| locked");
+    expect(m).toContain('n0 -->|"coin"| n1');
+    expect(m).toContain('n0 -->|"push"| n0');
+    expect(m).toContain('n1 -->|"coin"| n1');
+    expect(m).toContain('n1 -->|"push"| n0');
   });
 
   test("TD direction", () => {
@@ -332,13 +334,13 @@ describe("toMermaid with LabeledDirectedGraph", () => {
     lg.addEdge("A", "B", "y");
     lg.addEdge("A", "B", "z");
     const m = toMermaid(lg);
-    expect(m).toContain("A -->|x, y, z| B");
+    expect(m).toContain('n0 -->|"x#44; y#44; z"| n1');
   });
 
   test("initial state with labeled graph", () => {
     const lg = turnstile();
     const m = toMermaid(lg, { initial: "locked" });
-    expect(m).toContain("_start_(( )) --> locked");
+    expect(m).toContain("start(( )) --> n0");
   });
 
   test("deterministic labeled output", () => {
@@ -545,14 +547,14 @@ describe("toDot full output format", () => {
     });
 
     // Verify structure.
-    expect(dot).toContain("digraph Turnstile {");
+    expect(dot).toContain('digraph "Turnstile" {');
     expect(dot).toContain("rankdir=LR;");
-    expect(dot).toContain('"" [shape=none];');
-    expect(dot).toContain('"" -> locked;');
-    expect(dot).toContain("locked [shape=circle];");
-    expect(dot).toContain("unlocked [shape=doublecircle];");
-    expect(dot).toContain('locked -> locked [label="push"];');
-    expect(dot).toContain('locked -> unlocked [label="coin"];');
+    expect(dot).toContain('"" [shape="none"];');
+    expect(dot).toContain('"" -> "locked";');
+    expect(dot).toContain('"locked" [shape="circle"];');
+    expect(dot).toContain('"unlocked" [shape="doublecircle"];');
+    expect(dot).toContain('"locked" -> "locked" [label="push"];');
+    expect(dot).toContain('"locked" -> "unlocked" [label="coin"];');
   });
 
   test("unlabeled graph full format", () => {
@@ -560,9 +562,9 @@ describe("toDot full output format", () => {
     g.addEdge("compile", "link");
     g.addEdge("link", "package");
     const dot = toDot(g, { name: "Build" });
-    expect(dot).toContain("digraph Build {");
-    expect(dot).toContain("compile -> link;");
-    expect(dot).toContain("link -> package;");
+    expect(dot).toContain('digraph "Build" {');
+    expect(dot).toContain('"compile" -> "link";');
+    expect(dot).toContain('"link" -> "package";');
     expect(dot.endsWith("}")).toBe(true);
   });
 });
