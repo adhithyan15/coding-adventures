@@ -23,6 +23,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -38,10 +39,15 @@ type Limits struct {
 	// files and links in it.
 	File, Total int64
 	Entries     int
+	// TmpFiles and TmpBytes bound one directory read whole from the scratch
+	// directory.
+	TmpFiles int
+	TmpBytes int64
 }
 
 // DefaultLimits is well above what the pilot's tools produce.
-var DefaultLimits = Limits{Read: 16 << 20, File: 256 << 20, Total: 2 << 30, Entries: 200000}
+var DefaultLimits = Limits{Read: 16 << 20, File: 256 << 20, Total: 2 << 30, Entries: 200000,
+	TmpFiles: 256, TmpBytes: 64 << 20}
 
 // Trees makes working trees under a private temporary directory.
 type Trees struct {
@@ -157,10 +163,29 @@ func (d dir) Read(rel string) (data []byte, err error) {
 	return data, err
 }
 
+// openTmp opens the scratch directory from its parent.  The commands that ran
+// know its path and could have put a link in its place; a link is refused.
+func (d dir) openTmp() (*os.Root, error) {
+	parent, err := os.OpenRoot(filepath.Dir(d.tmp))
+	if err != nil {
+		return nil, err
+	}
+	defer parent.Close()
+	name := filepath.Base(d.tmp)
+	info, err := parent.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, errors.New("the scratch directory is no longer a directory")
+	}
+	return parent.OpenRoot(name)
+}
+
 // ReadTmp returns a regular file of the scratch directory; a link or an
 // absent file is nil.
 func (d dir) ReadTmp(name string) ([]byte, error) {
-	root, err := os.OpenRoot(d.tmp)
+	root, err := d.openTmp()
 	if err != nil {
 		return nil, err
 	}
@@ -177,6 +202,59 @@ func (d dir) ReadTmp(name string) ([]byte, error) {
 		return nil, err
 	}
 	return readRegular(f, d.limits.Read)
+}
+
+// ReadTmpDir returns the files of one directory of the scratch directory, in
+// name order.  It follows no link, and reads at most TmpFiles files and
+// TmpBytes bytes: what is there was written by the command that ran.
+func (d dir) ReadTmpDir(name string) ([][]byte, error) {
+	root, err := d.openTmp()
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	info, err := root.Lstat(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, errors.New(name + " is not a directory")
+	}
+	handle, err := root.OpenFile(name, os.O_RDONLY|nonBlocking, 0)
+	if err != nil {
+		return nil, err
+	}
+	// One more than the limit is enough to know there are too many.
+	entries, err := handle.ReadDir(d.limits.TmpFiles + 1)
+	handle.Close()
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
+	if len(entries) > d.limits.TmpFiles {
+		return nil, errors.New(name + " holds more files than Kiln reads")
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
+	var out [][]byte
+	left := d.limits.TmpBytes
+	for _, e := range entries {
+		if !e.Type().IsRegular() || !strings.HasSuffix(e.Name(), ".json") {
+			return nil, errors.New(name + " holds something that is not a regular .json file")
+		}
+		f, err := root.OpenFile(filepath.Join(name, e.Name()), os.O_RDONLY|nonBlocking, 0)
+		if err != nil {
+			return nil, err
+		}
+		data, err := readRegular(f, left)
+		if err != nil {
+			return nil, err
+		}
+		left -= int64(len(data))
+		out = append(out, data)
+	}
+	return out, nil
 }
 
 // Link makes a symbolic link.  The caller has checked that it stays inside.
