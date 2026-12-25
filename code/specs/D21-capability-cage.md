@@ -289,7 +289,7 @@ thread    message   Send to or receive from a worker across a         decides th
                     mailbox, a channel another thread reads
 
 ui        read      Read the state of a view: query DOM nodes, read   backs the view with
-                    text, values, attributes or layout                dom-core, no browser
+                    text, values, attributes or layout                BR04 DomPort fakes, no browser
 
 ui        write     Change a view: insert or remove nodes, set text   records the change
                     or attributes, dispatch a synthetic event
