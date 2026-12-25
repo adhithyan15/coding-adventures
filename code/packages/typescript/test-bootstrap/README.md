@@ -81,7 +81,11 @@ declares `#private` fields. An `Array` subclass does not equal an `Array`.
 These are stricter than Vitest. One limit remains: state that a user class keeps
 outside the object (a `WeakMap`, a closure) cannot be seen.
 
-The cost is bounded: past 10,000,000 compared pairs, 1,000 levels of nesting, or
+Both `toEqual` and `toStrictEqual` honour asymmetric matchers among the members
+of a `Set` and the keys and values of a `Map`.
+
+The cost is bounded (for `toEqual` and `toMatchObject`, when a matcher or a
+subset match makes them walk the value): past 10,000,000 compared pairs, 1,000 levels of nesting, or
 1,000 `Set`/`Map` members that need matcher search, the assertion throws
 `ComparisonLimitError`, with or without `.not`. A large unordered `Set` of
 objects in very different orders can reach the pair limit.

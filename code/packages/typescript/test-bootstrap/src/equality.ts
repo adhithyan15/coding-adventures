@@ -10,9 +10,11 @@
  *     (`expect.any(Number)`, `expect.objectContaining({...})`, ...), or
  *   * subset semantics (`toMatchObject`, `toHaveBeenCalledWith`'s arguments).
  *
- * Leaves (numbers, strings, Sets, Maps, bytes...) are always delegated back to
+ * Leaves (numbers, strings, bytes...) are always delegated back to
  * `valuesEqual(toValue(a), toValue(b))`, so there is exactly one definition of
- * "equal" for leaves.
+ * "equal" for leaves.  A `Set` or `Map` is a leaf too, unless it holds a
+ * matcher: then its members are paired one by one (`pairUp`, which
+ * `toStrictEqual` uses as well).
  */
 import { valuesEqual, toValue } from "./deep_equal.js";
 
@@ -139,15 +141,116 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
   return proto === Object.prototype || proto === null;
 }
 
-/** True when an asymmetric matcher is reachable through arrays, plain objects or Map values. */
-function containsAsymmetric(v: unknown, seen = new Set<object>()): boolean {
-  if (isAsymmetric(v)) return true;
-  if (typeof v !== "object" || v === null || seen.has(v)) return false;
-  seen.add(v);
-  if (Array.isArray(v)) return v.some((x) => containsAsymmetric(x, seen));
-  if (v instanceof Map) return Array.from(v.values()).some((x) => containsAsymmetric(x, seen));
-  if (isPlainObject(v)) return Object.values(v).some((x) => containsAsymmetric(x, seen));
+// --- Limits and the matcher search (shared with strict_equal.ts) ------------
+
+/** Pairs of values one comparison may examine (a few seconds of work). */
+export const MAX_COMPARISONS = 10_000_000;
+/** Levels of nesting one comparison may descend. */
+export const MAX_COMPARE_DEPTH = 1000;
+
+/** Thrown rather than guessing: neither a matcher nor its `.not` may pass. */
+export class ComparisonLimitError extends Error {
+  constructor(what: string) {
+    super(`comparison gave up: ${what}.  Compare smaller parts of the value.`);
+    this.name = "ComparisonLimitError";
+  }
+}
+Object.freeze(ComparisonLimitError.prototype);
+Object.freeze(ComparisonLimitError);
+
+/** The work one comparison has done so far. */
+export interface Budget {
+  comparisons: number;
+}
+
+export function count(budget: Budget): void {
+  if (++budget.comparisons > MAX_COMPARISONS) {
+    throw new ComparisonLimitError(`more than ${MAX_COMPARISONS} comparisons`);
+  }
+}
+
+/** Own enumerable keys, symbols included.  Nothing inherited. */
+export function ownKeys(value: object): (string | symbol)[] {
+  return Reflect.ownKeys(value).filter((key) => Object.prototype.propertyIsEnumerable.call(value, key));
+}
+
+/**
+ * Whether an asymmetric matcher is reachable anywhere inside `value`: in own
+ * keys, `Set` members, and `Map` keys and values.  It walks with its own stack,
+ * once per object, so a deep or cyclic value without matchers costs linear time
+ * and never hits a limit here.
+ */
+export function holdsMatcher(value: unknown, budget?: Budget): boolean {
+  const seen = new Set<object>();
+  const pending: unknown[] = [value];
+  while (pending.length > 0) {
+    const item = pending.pop();
+    if (isAsymmetric(item)) return true;
+    if (typeof item !== "object" || item === null || seen.has(item)) continue;
+    seen.add(item);
+    if (budget !== undefined) count(budget);
+    if (item instanceof Map) {
+      for (const [key, held] of item) pending.push(key, held);
+    } else if (item instanceof Set) {
+      for (const member of item) pending.push(member);
+    } else if (!ArrayBuffer.isView(item)) {
+      for (const key of ownKeys(item)) pending.push((item as Record<string | symbol, unknown>)[key]);
+    }
+  }
   return false;
+}
+
+/** A Set member is its own key; a Map entry is found by its key. */
+const keyOf = (item: unknown): unknown => (Array.isArray(item) && item.length === 2 ? item[0] : item);
+
+/**
+ * Give every expected item (of a Set or a Map) its own actual item.  The lists
+ * are equally long.
+ *
+ * Plain equality is an equivalence: any equal partner is as good as another, so
+ * taking the first one is safe.  A matcher is not: `any(Number)` accepts both 1
+ * and 2, and taking 1 for it leaves the expected 1 with nothing.  So the items
+ * without matchers are settled first, and the rest are matched by augmenting
+ * paths (Kuhn's algorithm), which revisits earlier choices and therefore finds
+ * a complete pairing whenever there is one, in polynomial time.
+ *
+ * `equal` is asked about pairs that may well differ, so it must not remember
+ * anything from a comparison that failed.
+ */
+export function pairUp<T>(actual: T[], expected: T[], budget: Budget, equal: (a: T, e: T) => boolean): boolean {
+  const unmatched = new Set(actual.keys());
+  let rest = expected;
+  if (!actual.some((item) => holdsMatcher(item, budget))) {
+    // The identical value, if present, saves the search.
+    const position = new Map<unknown, number>(actual.map((item, i) => [keyOf(item), i]));
+    rest = expected.filter((wanted) => {
+      if (holdsMatcher(wanted, budget)) return true;
+      const at = position.get(keyOf(wanted));
+      if (at !== undefined && unmatched.has(at) && equal(actual[at], wanted)) return !unmatched.delete(at);
+      for (const i of unmatched) {
+        if (equal(actual[i], wanted)) return !unmatched.delete(i);
+      }
+      return true;
+    });
+    // A matcher-free item left over has no partner at all.
+    if (rest.some((wanted) => !holdsMatcher(wanted, budget))) return false;
+  }
+  if (rest.length > MAX_COMPARE_DEPTH) throw new ComparisonLimitError(`more than ${MAX_COMPARE_DEPTH} members need searching`);
+  const open = [...unmatched];
+  const owner = new Map<number, T>();
+  const place = (wanted: T, tried: Set<number>): boolean => {
+    for (const i of open) {
+      if (tried.has(i) || !equal(actual[i], wanted)) continue;
+      tried.add(i);
+      const holder = owner.get(i);
+      if (holder === undefined || place(holder, tried)) {
+        owner.set(i, wanted);
+        return true;
+      }
+    }
+    return false;
+  };
+  return rest.every((wanted) => place(wanted, new Set()));
 }
 
 /**
@@ -158,53 +261,86 @@ function containsAsymmetric(v: unknown, seen = new Set<object>()): boolean {
  * arrays must still have equal length and match element-wise as subsets).
  */
 export function equalsDeep(actual: unknown, expected: unknown, subset: boolean): boolean {
-  if (!subset && !containsAsymmetric(expected) && !containsAsymmetric(actual)) {
+  if (!subset && !holdsMatcher(expected) && !holdsMatcher(actual)) {
     return valuesEqual(toValue(actual), toValue(expected));
   }
-  return walk(actual, expected, subset, new Map());
+  return walk(actual, expected, subset, { comparisons: 0, depth: 0, assumed: new Map(), journal: [] });
 }
 
-function walk(
-  a: unknown,
-  e: unknown,
-  subset: boolean,
-  inProgress: Map<object, Set<object>>,
-): boolean {
+/** The state of one `walk`. */
+interface Walk extends Budget {
+  depth: number;
+  /** Pairs taken as equal: a cycle or a repeat ends at them. */
+  readonly assumed: Map<object, Set<object>>;
+  /** The same pairs in order, so that a failed guess can take its own back. */
+  readonly journal: [object, object][];
+}
+
+/** `walk` as a guess that may fail, for the Set and Map search. */
+function attempt(a: unknown, e: unknown, state: Walk): boolean {
+  const mark = state.journal.length;
+  const depth = state.depth;
+  const result = walk(a, e, false, state);
+  if (!result) {
+    for (const [left, right] of state.journal.splice(mark)) state.assumed.get(left)!.delete(right);
+  }
+  state.depth = depth;
+  return result;
+}
+
+function walk(a: unknown, e: unknown, subset: boolean, state: Walk): boolean {
+  count(state);
   if (isAsymmetric(e)) return e.asymmetricMatch(a);
   if (isAsymmetric(a)) return a.asymmetricMatch(e);
 
   const bothObjects = typeof a === "object" && a !== null && typeof e === "object" && e !== null;
-  if (bothObjects) {
-    // Cycle guard: a pair already being compared is assumed equal.
-    const seenE = inProgress.get(a as object);
-    if (seenE?.has(e as object)) return true;
-    if (seenE) seenE.add(e as object);
-    else inProgress.set(a as object, new Set([e as object]));
-  }
+  if (!bothObjects) return valuesEqual(toValue(a), toValue(e));
 
+  // Cycle guard: a pair already being compared is assumed equal.
+  let partners = state.assumed.get(a as object);
+  if (partners?.has(e as object)) return true;
+  if (partners === undefined) state.assumed.set(a as object, (partners = new Set()));
+  partners.add(e as object);
+  state.journal.push([a as object, e as object]);
+
+  if (++state.depth > MAX_COMPARE_DEPTH) throw new ComparisonLimitError(`nested more than ${MAX_COMPARE_DEPTH} levels`);
+  const result = walkObjects(a as object, e as object, subset, state);
+  state.depth--;
+  return result;
+}
+
+function walkObjects(a: object, e: object, subset: boolean, state: Walk): boolean {
+  // A Set or Map is compared exactly, also inside `toMatchObject`.
+  const paired = (e instanceof Set && a instanceof Set) || (e instanceof Map && a instanceof Map);
+  if (paired && (holdsMatcher(e) || holdsMatcher(a))) {
+    const left = a as Set<unknown> | Map<unknown, unknown>;
+    const right = e as Set<unknown> | Map<unknown, unknown>;
+    if (left.size !== right.size) return false;
+    if (e instanceof Set) {
+      return pairUp([...(a as Set<unknown>)], [...e], state, (x, y) => attempt(x, y, state));
+    }
+    return pairUp<[unknown, unknown]>(
+      [...(a as Map<unknown, unknown>)],
+      [...(e as Map<unknown, unknown>)],
+      state,
+      (x, y) => attempt(x[0], y[0], state) && attempt(x[1], y[1], state),
+    );
+  }
   if (Array.isArray(e)) {
     if (!Array.isArray(a) || a.length !== e.length) return false;
-    return e.every((x, i) => walk(a[i], x, subset, inProgress));
-  }
-  if (e instanceof Map && a instanceof Map && !subset) {
-    if (a.size !== e.size) return false;
-    for (const [k, ev] of e) {
-      if (!a.has(k)) return false;
-      if (!walk(a.get(k), ev, subset, inProgress)) return false;
-    }
-    return true;
+    return e.every((x, i) => walk(a[i], x, subset, state));
   }
   if (isPlainObject(e)) {
     if (typeof a !== "object" || a === null || Array.isArray(a)) return false;
     const rec = a as Record<string, unknown>;
     const eKeys = Object.keys(e);
-    if (subset) return eKeys.every((k) => k in rec && walk(rec[k], e[k], subset, inProgress));
+    if (subset) return eKeys.every((k) => k in rec && walk(rec[k], e[k], subset, state));
     const aKeys = Object.keys(rec);
     if (aKeys.length !== eKeys.length) return false;
     // Exact equality compares own keys only. `k in rec` would also accept an
     // inherited key such as `constructor`, so `{x: 1}` would equal
     // `{constructor: expect.anything()}` (same own-key count, inherited match).
-    return eKeys.every((k) => Object.hasOwn(rec, k) && walk(rec[k], e[k], subset, inProgress));
+    return eKeys.every((k) => Object.hasOwn(rec, k) && walk(rec[k], e[k], subset, state));
   }
   return valuesEqual(toValue(a), toValue(e));
 }

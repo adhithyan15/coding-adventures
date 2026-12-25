@@ -46,23 +46,22 @@
  * One limit remains: state that a plain-looking user class keeps outside the
  * object (a module-level `WeakMap`, a closure) cannot be seen.
  *
- * The cost is bounded.  Past `MAX_COMPARISONS` pairs or `MAX_DEPTH` levels the
+ * The cost is bounded.  Past `MAX_COMPARISONS` pairs or `MAX_COMPARE_DEPTH` levels the
  * comparison THROWS `ComparisonLimitError`; it never guesses, so neither
  * `toStrictEqual` nor `.not.toStrictEqual` can pass on an unfinished answer.
  */
-import { isAsymmetric } from "./equality.js";
+import {
+  ComparisonLimitError,
+  count,
+  isAsymmetric,
+  MAX_COMPARISONS,
+  MAX_COMPARE_DEPTH,
+  ownKeys,
+  pairUp,
+  type Budget,
+} from "./equality.js";
 
-/** Pairs of values one comparison may examine (a few seconds of work). */
-export const MAX_COMPARISONS = 10_000_000;
-/** Levels of nesting one comparison may descend. */
-export const MAX_DEPTH = 1000;
-
-export class ComparisonLimitError extends Error {
-  constructor(what: string) {
-    super(`toStrictEqual gave up: ${what}.  Compare smaller parts of the value.`);
-    this.name = "ComparisonLimitError";
-  }
-}
+export { ComparisonLimitError, MAX_COMPARISONS, MAX_COMPARE_DEPTH };
 
 /** Primitive wrappers, `new Number(1)` and friends. */
 const BOXED: ReadonlySet<string> = new Set(["Number", "String", "Boolean", "BigInt", "Symbol"]);
@@ -138,8 +137,7 @@ function hidesPrivateState(value: object): boolean {
 }
 
 /** The state of one comparison. */
-interface Run {
-  comparisons: number;
+interface Run extends Budget {
   depth: number;
   /** The shallowest open pair that the answer being built has leaned on. */
   leanedOn: number;
@@ -151,12 +149,6 @@ interface Run {
 
 export function strictEquals(actual: unknown, expected: unknown): boolean {
   return same(actual, expected, { comparisons: 0, depth: 0, leanedOn: Infinity, open: new Map(), proven: new Map() });
-}
-
-function count(run: Run): void {
-  if (++run.comparisons > MAX_COMPARISONS) {
-    throw new ComparisonLimitError(`more than ${MAX_COMPARISONS} comparisons`);
-  }
 }
 
 function same(a: unknown, e: unknown, run: Run): boolean {
@@ -182,7 +174,7 @@ function same(a: unknown, e: unknown, run: Run): boolean {
     return true;
   }
   const depth = ++run.depth;
-  if (depth > MAX_DEPTH) throw new ComparisonLimitError(`nested more than ${MAX_DEPTH} levels`);
+  if (depth > MAX_COMPARE_DEPTH) throw new ComparisonLimitError(`nested more than ${MAX_COMPARE_DEPTH} levels`);
   partners.set(e, depth);
   const outer = run.leanedOn;
   run.leanedOn = Infinity;
@@ -249,11 +241,6 @@ function sameElements(a: ArrayLike<unknown>, e: ArrayLike<unknown>): boolean {
   return true;
 }
 
-/** Own enumerable keys, symbols included.  Nothing inherited. */
-function ownKeys(value: object): (string | symbol)[] {
-  return Reflect.ownKeys(value).filter((key) => Object.prototype.propertyIsEnumerable.call(value, key));
-}
-
 function sameKeys(a: object, e: object, run: Run, wanted: (key: string | symbol) => boolean = () => true): boolean {
   const aKeys = ownKeys(a).filter(wanted);
   const eKeys = ownKeys(e).filter(wanted);
@@ -287,67 +274,3 @@ function sameEntries(a: Map<unknown, unknown>, e: Map<unknown, unknown>, run: Ru
   if (a.size !== e.size) return false;
   return pairUp(Array.from(a), Array.from(e), run, (x, y) => same(x[0], y[0], run) && same(x[1], y[1], run));
 }
-
-/** Whether an asymmetric matcher is reachable anywhere inside `value`. */
-function holdsMatcher(value: unknown, run: Run, seen: Set<object> = new Set(), depth = 0): boolean {
-  if (isAsymmetric(value)) return true;
-  if (typeof value !== "object" || value === null || seen.has(value)) return false;
-  seen.add(value);
-  count(run);
-  if (depth > MAX_DEPTH) throw new ComparisonLimitError(`nested more than ${MAX_DEPTH} levels`);
-  const inside: unknown[] =
-    value instanceof Map ? [...value.keys(), ...value.values()]
-    : value instanceof Set ? [...value]
-    : ArrayBuffer.isView(value) ? []
-    : ownKeys(value).map((key) => (value as Record<string | symbol, unknown>)[key]);
-  return inside.some((item) => holdsMatcher(item, run, seen, depth + 1));
-}
-
-/**
- * Give every expected item its own actual item.  The lists are equally long.
- *
- * Plain equality is an equivalence: any equal partner is as good as another, so
- * taking the first one is safe.  A matcher is not: `any(Number)` accepts both 1
- * and 2, and taking 1 for it leaves the expected 1 with nothing.  So the items
- * without matchers are settled first, and the rest are matched by augmenting
- * paths (Kuhn's algorithm), which revisits earlier choices and therefore finds
- * a complete pairing whenever there is one, in polynomial time.
- */
-function pairUp<T>(actual: T[], expected: T[], run: Run, equal: (a: T, e: T) => boolean): boolean {
-  const unmatched = new Set(actual.keys());
-  let rest = expected;
-  if (!actual.some((item) => holdsMatcher(item, run))) {
-    // The identical value, if present, saves the search.
-    const position = new Map<unknown, number>(actual.map((item, i) => [keyOf(item), i]));
-    rest = expected.filter((wanted) => {
-      if (holdsMatcher(wanted, run)) return true;
-      const at = position.get(keyOf(wanted));
-      if (at !== undefined && unmatched.has(at) && equal(actual[at], wanted)) return !unmatched.delete(at);
-      for (const i of unmatched) {
-        if (equal(actual[i], wanted)) return !unmatched.delete(i);
-      }
-      return true;
-    });
-    // A matcher-free item left over has no partner at all.
-    if (rest.some((wanted) => !holdsMatcher(wanted, run))) return false;
-  }
-  const open = [...unmatched];
-  const owner = new Map<number, T>();
-  const place = (wanted: T, tried: Set<number>): boolean => {
-    for (const i of open) {
-      if (tried.has(i) || !equal(actual[i], wanted)) continue;
-      tried.add(i);
-      const holder = owner.get(i);
-      if (holder === undefined || place(holder, tried)) {
-        owner.set(i, wanted);
-        return true;
-      }
-    }
-    return false;
-  };
-  if (rest.length > MAX_DEPTH) throw new ComparisonLimitError(`more than ${MAX_DEPTH} members need searching`);
-  return rest.every((wanted) => place(wanted, new Set()));
-}
-
-/** A Set member is its own key; a Map entry is found by its key. */
-const keyOf = (item: unknown): unknown => (Array.isArray(item) && item.length === 2 ? item[0] : item);

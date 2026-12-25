@@ -7,7 +7,7 @@ import { runInNewContext } from "node:vm";
 import { createSecretKey, webcrypto } from "node:crypto";
 import { MIMEType } from "node:util";
 import { expect } from "../dist/matchers.js";
-import { MAX_DEPTH } from "../dist/strict_equal.js";
+import { MAX_COMPARE_DEPTH } from "../dist/strict_equal.js";
 
 class Point {
   readonly x: number;
@@ -304,12 +304,12 @@ describe("toStrictEqual is strict", () => {
       for (let i = 0; i < levels; i++) node = { node };
       return node;
     };
-    same(chain(MAX_DEPTH - 1), chain(MAX_DEPTH - 1));
-    const gave = (run: () => void) => expect(run).toThrow("toStrictEqual gave up");
-    gave(() => expect(chain(MAX_DEPTH + 2)).toStrictEqual(chain(MAX_DEPTH + 2)));
-    gave(() => expect(chain(MAX_DEPTH + 2)).not.toStrictEqual(chain(MAX_DEPTH + 2)));
-    gave(() => expect(new Set([chain(MAX_DEPTH + 2)])).not.toStrictEqual(new Set([1])));
-    const matchers = Array.from({ length: MAX_DEPTH + 1 }, () => expect.any(Number));
+    same(chain(MAX_COMPARE_DEPTH - 1), chain(MAX_COMPARE_DEPTH - 1));
+    const gave = (run: () => void) => expect(run).toThrow("comparison gave up");
+    gave(() => expect(chain(MAX_COMPARE_DEPTH + 2)).toStrictEqual(chain(MAX_COMPARE_DEPTH + 2)));
+    gave(() => expect(chain(MAX_COMPARE_DEPTH + 2)).not.toStrictEqual(chain(MAX_COMPARE_DEPTH + 2)));
+    gave(() => expect(new Set([chain(MAX_COMPARE_DEPTH + 2)])).not.toStrictEqual(new Set([chain(MAX_COMPARE_DEPTH + 2)])));
+    const matchers = Array.from({ length: MAX_COMPARE_DEPTH + 1 }, () => expect.any(Number));
     const numbers = matchers.map((_, i) => i);
     gave(() => expect(new Set(numbers)).toStrictEqual(new Set(matchers)));
     // Every member is equal to none of the others: all pairs get tried.
