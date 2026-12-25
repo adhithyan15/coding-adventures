@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Changed
+
+- Tests run on Node's built-in test runner through
+  `@coding-adventures/test-bootstrap`; `vitest` and `@vitest/coverage-v8` are
+  gone. Coverage is now gated by `BUILD` at 95% of lines and of branches (it was
+  measured at about 88% and 90%, and `BUILD` did not check it). New tests cover
+  the parser's refusals, `.measure` over sweeps and the command-line entry
+  (732 tests, up from 672).
+- `main` in `src/cli.ts` takes a `CliIo` (read a file, read standard input,
+  write output and errors); the process is wired in only when the file is run as
+  a program. Recorded in `required_capabilities.json` as a hand-written bridge.
+
 - Fix the CLI on Windows: `dist/cli.js` decided whether it was the entry point
   by comparing `import.meta.url` with a hand-built `file://${argv[1]}` string,
   which never matches a Windows path, so `main()` never ran and every command

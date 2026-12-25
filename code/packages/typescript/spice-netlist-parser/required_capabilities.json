@@ -1,0 +1,26 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "typescript/spice-netlist-parser",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "*",
+      "justification": "The command-line entry (src/cli.ts) reads the one deck file the person names; the path is not known in advance. GENERATION GAP: the CliIo bridge is hand-written, to be generated from Warrant capability contracts."
+    },
+    {
+      "category": "stdin",
+      "action": "read",
+      "target": "*",
+      "justification": "The command reads the deck from standard input when the path is '-'."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "*",
+      "justification": "The command writes its JSON report to standard output and usage or errors to standard error."
+    }
+  ],
+  "justification": "The library (src/index.ts) is pure computation. Only the command-line entry touches the host, through the narrow CliIo interface that main() receives. No write, network or process access."
+}

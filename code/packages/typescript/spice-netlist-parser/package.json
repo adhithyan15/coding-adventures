@@ -10,8 +10,8 @@
   "scripts": {
     "build": "tsc && esbuild src/cli.ts --bundle --platform=node --format=esm --outfile=dist/cli.js",
     "pretest": "npm run build",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "test": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-exclude=dist/** --test-coverage-lines=95 --test-coverage-branches=95 --test-timeout=120000 tests/*.test.ts",
+    "test:coverage": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-exclude=dist/** --test-coverage-lines=95 --test-coverage-branches=95 --test-timeout=120000 tests/*.test.ts"
   },
   "keywords": [
     "spice",
@@ -26,10 +26,9 @@
     "@coding-adventures/spice-engine": "file:../spice-engine"
   },
   "devDependencies": {
-    "typescript": "^5.0.0",
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
     "@types/node": "^24.0.0",
     "esbuild": "^0.28.1",
-    "vitest": "^4.1.11",
-    "@vitest/coverage-v8": "^4.1.11"
+    "typescript": "^5.0.0"
   }
 }
