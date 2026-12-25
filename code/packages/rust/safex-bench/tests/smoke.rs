@@ -413,6 +413,23 @@ fn only_a_real_g_or_verb_keeps_one_call() {
         r"[abc",
         r"\Qabc",
         r"[[:alpha:",
+        // The second security review's cases: comments, flags with `x`,
+        // what PCRE2 skips at a class start, `\c`, broken POSIX names and
+        // callouts.
+        "(?#[)(*COMMIT)]",
+        "(?x)#[\n(*COMMIT)]",
+        "(?x)#\\Q\n(*COMMIT)\\E",
+        r"[\E][](*COMMIT)]",
+        r"[\Q\E](*COMMIT)",
+        r"[^\E](*COMMIT)",
+        "(?xx)[ ](*COMMIT)]",
+        r"\c[(*COMMIT)]",
+        r"\c\(*COMMIT)",
+        r"[\c][](*COMMIT)]",
+        "[[:](*COMMIT)[:]]",
+        "(?C\"[\")(*COMMIT)]",
+        "(?#[)\\G]",
+        "(?P=name)",
     ] {
         assert!(names_g_or_verb(pattern), "{pattern}");
     }
@@ -424,13 +441,16 @@ fn only_a_real_g_or_verb_keeps_one_call() {
         r"[]]+",
         r"\\Gx",
         r"\Q(*COMMIT)\E",
-        r"[\Q]\E(*]",
         r"[[:alpha:](*]",
         r"a\(*b",
         "plain",
+        // Groups whose syntax holds no free text.
+        r"(?:\(*\d+)",
+        r"(?i)\(*a",
+        r"(?<year>\d{4})\(*",
+        r"(?P<n>a)(?=b)(?!c)(?<=d)(?<!e)(?>f)",
     ] {
-        // The last four: the `(*` and `\G` are inside a class, a quote or an
-        // escape. "[^]](*": the class is `[^]]`, then `(*` is real.
+        // "[^]](*": the class is `[^]]`, then `(*` is real.
         let real = pattern == "[^]](*";
         assert_eq!(names_g_or_verb(pattern), real, "{pattern}");
     }

@@ -18,15 +18,22 @@ pub const CHUNK_BYTES: usize = 256;
 /// as `(*COMMIT)`? Either could make a chunked search answer differently, so
 /// such a pattern is searched in one call.
 ///
-/// A plain substring test is wrong both ways round in practice: `\(*` (an
-/// escaped parenthesis, repeated) is common in phone-number patterns and
-/// holds no verb. So this scan skips what PCRE2 reads as literal:
+/// A plain substring test is too broad: `\(*` (an escaped parenthesis,
+/// repeated) is common in phone-number patterns and holds no verb, and
+/// treating it as one would cost those patterns the deadline. So this scan
+/// skips text it can **prove** literal, and fails closed on everything else:
 ///
-/// - an escape: `\` and the character after it (`\G` itself is the one
-///   escape that counts);
+/// - an escape: `\` and the character after it. `\G` counts; `\c` takes the
+///   character after it too, so it answers yes;
 /// - `\Q ... \E`, quoted text;
-/// - a character class `[ ... ]`, where `(*` is two characters, and a `]`
-///   just after `[` or `[^` is a literal; inside it, a POSIX `[:name:]`.
+/// - a character class `[ ... ]`, where `(*` is two characters. A `]` just
+///   after `[` or `[^` is a literal; a `\E` or `\Q` there, which PCRE2 skips
+///   before the first character, answers yes, as does a POSIX
+///   `[:name:]` that is not closed before the next `]`, and `[.` or `[=`;
+/// - a group opened by `(?`, only if it is one whose syntax holds no free
+///   text: `(?:`, lookarounds, `(?|`, `(?>`, a named group, or flags
+///   without `x`. Comments (`(?#`), `x` (whose `#` starts a comment),
+///   callouts (`(?C`) and everything else answer yes.
 ///
 /// When it cannot tell (an unclosed class or quote), it says yes: one call
 /// is always a correct answer, only a slower one.
@@ -36,7 +43,7 @@ pub fn names_g_or_verb(pattern: &str) -> bool {
     while i < b.len() {
         match b[i] {
             b'\\' => match b.get(i + 1) {
-                Some(b'G') => return true,
+                Some(b'G' | b'c') => return true,
                 Some(b'Q') => match find(b, i + 2, b"\\E") {
                     Some(end) => i = end + 2,
                     None => return true,
@@ -47,29 +54,72 @@ pub fn names_g_or_verb(pattern: &str) -> bool {
                 Some(end) => i = end + 1,
                 None => return true,
             },
-            b'(' if b.get(i + 1) == Some(&b'*') => return true,
+            b'(' => match b.get(i + 1) {
+                Some(b'*') => return true,
+                Some(b'?') if !plain_group(&b[i + 2..]) => return true,
+                _ => i += 1,
+            },
             _ => i += 1,
         }
     }
     false
 }
 
-/// The index of the `]` that closes the class opened at `open`.
+/// Does `rest`, the text after `(?`, open a group whose syntax holds no free
+/// text? Anything not known to be such answers no.
+fn plain_group(rest: &[u8]) -> bool {
+    match rest {
+        [b':' | b'=' | b'!' | b'|' | b'>', ..] => true,
+        [b'<', b'=' | b'!', ..] => true,
+        [b'<', c, ..] | [b'P', b'<', c, ..] => c.is_ascii_alphabetic() || *c == b'_',
+        _ => {
+            // Flags, then `)` or `:`; none of them `x`.
+            let flags = rest
+                .iter()
+                .take_while(|c| c.is_ascii_alphabetic() || matches!(c, b'-' | b'^'))
+                .count();
+            flags > 0
+                && matches!(rest.get(flags), Some(b')' | b':'))
+                && !rest[..flags].contains(&b'x')
+        }
+    }
+}
+
+/// The index of the `]` that closes the class opened at `open`, if it can be
+/// told for certain.
 fn class_end(b: &[u8], open: usize) -> Option<usize> {
     let mut i = open + 1;
     if b.get(i) == Some(&b'^') {
         i += 1;
     }
-    // A `]` first in the class is a literal.
-    if b.get(i) == Some(&b']') {
-        i += 1;
+    match (b.get(i), b.get(i + 1)) {
+        // A `]` first in the class is a literal.
+        (Some(b']'), _) => i += 1,
+        // PCRE2 skips `\E` and `\Q\E` before it takes the first character,
+        // which may then be a literal `]`. (It also skips spaces under
+        // `(?xx)`, which `plain_group` already refuses.)
+        (Some(b'\\'), Some(b'E' | b'Q')) => return None,
+        _ => {}
     }
     while i < b.len() {
         match b[i] {
             b']' => return Some(i),
-            b'\\' if b.get(i + 1) == Some(&b'Q') => i = find(b, i + 2, b"\\E")? + 2,
-            b'\\' => i += 2,
-            b'[' if b.get(i + 1) == Some(&b':') => i = find(b, i + 2, b":]")? + 2,
+            b'\\' => match b.get(i + 1) {
+                Some(b'c' | b'Q' | b'E') => return None,
+                _ => i += 2,
+            },
+            b'[' => match b.get(i + 1) {
+                // A POSIX name, closed by `:]` before any other `]`.
+                Some(b':') => {
+                    let close = find(b, i + 2, b":]")?;
+                    if b[i + 2..close].contains(&b']') {
+                        return None;
+                    }
+                    i = close + 2;
+                }
+                Some(b'.' | b'=') => return None,
+                _ => i += 1,
+            },
             _ => i += 1,
         }
     }
