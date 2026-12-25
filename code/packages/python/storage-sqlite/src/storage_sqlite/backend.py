@@ -803,9 +803,12 @@ class SqliteFileBackend(Backend):
             self._pager = Pager.open(abs_path, fs=fs)
         else:
             self._pager = Pager.create(abs_path, fs=fs)
-            # Write the initial page-1 (database header + empty sqlite_schema
-            # leaf) and commit immediately so the file is valid on disk before
-            # any DML starts.
+        if self._pager.size_pages == 0:
+            # New, or a creation that was interrupted and rolled back to
+            # nothing (SQLite likewise treats an empty file as an empty
+            # database).  Write the initial page-1 (database header + empty
+            # sqlite_schema leaf) and commit immediately so the file is valid
+            # on disk before any DML starts.
             initialize_new_database(self._pager)
             self._pager.commit()
 
@@ -834,10 +837,12 @@ class SqliteFileBackend(Backend):
 
     def close(self) -> None:
         """Close the backend, rolling back any uncommitted transaction."""
-        if self._active_handle is not None:
-            self._pager.rollback()
-            self._active_handle = None
-        self._pager.close()
+        try:
+            if self._active_handle is not None:
+                self._pager.rollback()
+                self._active_handle = None
+        finally:
+            self._pager.close()
 
     # ── Schema helpers ───────────────────────────────────────────────────────
 
@@ -1422,6 +1427,37 @@ class SqliteFileBackend(Backend):
 
     # ── Backend interface: Savepoints ─────────────────────────────────────────
 
+    def _snapshot(self) -> tuple[dict[int, bytes], int]:
+        """The staged (uncommitted) pages and logical size, to return to."""
+        return dict(self._pager._dirty), self._pager._size_pages  # noqa: SLF001
+
+    def _restore(self, snapshot: tuple[dict[int, bytes], int]) -> None:
+        dirty, size = snapshot
+        self._pager._dirty = dict(dirty)  # noqa: SLF001
+        self._pager._size_pages = size  # noqa: SLF001
+        self._schema = Schema(self._pager, freelist=self._freelist)
+
+    def _commit_ddl(self, staged: tuple[dict[int, bytes], int]) -> None:
+        """Commit a self-committing DDL statement, or un-stage it.
+
+        Without this, a ``DROP INDEX`` that reported "disk full" would stay
+        staged and take effect with the next unrelated commit.
+        """
+        try:
+            self._update_commit_header()
+            self._pager.commit()
+        except BaseException:
+            self._restore_staged_after_failure(staged)
+            raise
+
+    def _restore_staged_after_failure(
+        self, staged: tuple[dict[int, bytes], int]
+    ) -> None:
+        # A broken pager refuses reads, so re-attaching the schema can fail;
+        # the commit's own error is the one the caller must see.
+        with contextlib.suppress(Exception):
+            self._restore(staged)
+
     def create_savepoint(self, name: str) -> None:
         """Push a snapshot of the pager's dirty-page table.
 
@@ -1579,6 +1615,7 @@ class SqliteFileBackend(Backend):
         sql = _columns_to_index_sql(
             index.name, index.table, index.columns, unique=index.unique
         )
+        staged = self._snapshot()
         idx_rootpage = self._schema.create_index(index.name, index.table, sql)
 
         # 5. Backfill existing rows.  When the index is UNIQUE,
@@ -1611,8 +1648,7 @@ class SqliteFileBackend(Backend):
             ) from None
 
         # Commit the backfill so it is durable.
-        self._update_commit_header()
-        self._pager.commit()
+        self._commit_ddl(staged)
 
     def drop_index(self, name: str, *, if_exists: bool = False) -> None:
         """Drop an index by name.
@@ -1628,6 +1664,7 @@ class SqliteFileBackend(Backend):
             When ``True``, silently succeed if the index does not exist.
             When ``False`` (default), raise :class:`~sql_backend.IndexNotFound`.
         """
+        staged = self._snapshot()
         try:
             self._schema.drop_index(name)
         except SchemaError:
@@ -1636,8 +1673,7 @@ class SqliteFileBackend(Backend):
             raise IndexNotFound(index=name) from None
 
         # Commit the structural change.
-        self._update_commit_header()
-        self._pager.commit()
+        self._commit_ddl(staged)
 
     def list_indexes(self, table: str | None = None) -> list[IndexDef]:
         """Return all indexes, optionally filtered to one table.
