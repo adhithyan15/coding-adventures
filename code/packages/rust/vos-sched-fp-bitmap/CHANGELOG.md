@@ -2,13 +2,14 @@
 
 All notable changes to this package are documented here.
 
-## Unreleased — D174 waits for its console host (#22888)
+## Unreleased — fewer spurious Windows build refusals (#22888)
 
-- On Windows, each D174 supervisor now waits (at most five seconds) for its
-  pseudo-console's `conhost.exe` to exit before returning, and refuses if it
-  does not. This stops the nested control runner's console host from being
-  counted as a live extra process by the outer Job. The outer acceptance rule
-  is unchanged.
+- The Windows build of this package should no longer be refused with "Windows
+  Job had additional active processes when its root exited" because a finished
+  control run left its `conhost.exe` still shutting down. Each D174 supervisor
+  now waits up to five seconds for that console host, and refuses the build with
+  its own message if it cannot identify the host or the host does not exit.
+  What counts as a passing run is unchanged.
 
 ## Unreleased — panic hook removed from the evidence harness (CI-S16)
 

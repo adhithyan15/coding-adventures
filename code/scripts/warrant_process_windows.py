@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import ctypes as ct
 import math
+import ntpath
 import os
 import subprocess
 import sys
+import threading
 from contextlib import ExitStack
 from functools import cmp_to_key
 from pathlib import PureWindowsPath
@@ -36,10 +38,17 @@ _INFINITE = 0xFFFFFFFF
 _TH32CS_SNAPPROCESS = 0x00000002
 _ERROR_NO_MORE_FILES = 18
 _SYNCHRONIZE = 0x00100000
+_PROCESS_QUERY_LIMITED_INFORMATION = 0x00001000
 _MAX_PATH = 260
 # The same five-second allowance the supervisor already gives forced cleanup.
 # A healthy console host exits within milliseconds of ClosePseudoConsole.
 _CONSOLE_HOST_EXIT_MS = 5000
+# The new console host is recognised as "the conhost.exe child that was not
+# there before". Two overlapping launches in one process would each see the
+# other's host in that difference, so only one launch at a time may run from the
+# first snapshot until its host is opened and checked. No current caller is
+# threaded; the lock keeps that from becoming a hidden requirement.
+_CONSOLE_HOST_LOCK = threading.Lock()
 
 
 class _Coord(ct.Structure):
@@ -129,6 +138,11 @@ class _Win32:
             "Process32FirstW": (_BOOL, [_HANDLE, ct.POINTER(_ProcessEntry)]),
             "Process32NextW": (_BOOL, [_HANDLE, ct.POINTER(_ProcessEntry)]),
             "OpenProcess": (_HANDLE, [_DWORD, _BOOL, _DWORD]),
+            "QueryFullProcessImageNameW": (
+                _BOOL,
+                [_HANDLE, _DWORD, ct.POINTER(ct.c_wchar), ct.POINTER(_DWORD)],
+            ),
+            "GetSystemDirectoryW": (_DWORD, [ct.POINTER(ct.c_wchar), _DWORD]),
             "InitializeProcThreadAttributeList": (
                 _BOOL,
                 [pointer, _DWORD, _DWORD, ct.POINTER(size)],
@@ -389,16 +403,41 @@ def _console_host_children(api):
         api.check(api.CloseHandle(snapshot), "CloseHandle(process snapshot)")
 
 
+def _require_system_conhost(api, handle):
+    """Refuse unless ``handle`` runs ``System32\\conhost.exe``.
+
+    A snapshot row carries only a bare file name, which any program can have.
+    The system directory comes from Windows rather than the environment.
+    """
+    directory = ct.create_unicode_buffer(_MAX_PATH)
+    length = api.GetSystemDirectoryW(directory, _MAX_PATH)
+    api.check(0 < length < _MAX_PATH, "GetSystemDirectoryW")
+    image = ct.create_unicode_buffer(_MAX_WCHARS)
+    size = _DWORD(_MAX_WCHARS)
+    api.check(
+        api.QueryFullProcessImageNameW(handle, 0, image, ct.byref(size)),
+        "QueryFullProcessImageNameW(pseudo console host)",
+    )
+    expected = ntpath.join(directory.value, "conhost.exe")
+    # normcase/normpath fold case and separators, as Windows paths compare.
+    if ntpath.normcase(ntpath.normpath(image.value)) != ntpath.normcase(
+        ntpath.normpath(expected)
+    ):
+        raise ConsoleHostError(
+            "pseudo console host image is not the system conhost.exe"
+        )
+
+
 def _open_console_host(api, before):
     """Own a wait handle to the console host that appeared since ``before``.
 
-    The handle is opened while the HPCON is still open. The HPCON keeps its own
-    handle to the host, and Windows never reuses the PID of a process that has
-    an open handle, so this PID cannot name an unrelated process by now. Holding
-    our own handle from here on keeps the later wait free of PID reuse too.
-
     Anything but exactly one new host means we cannot say which process to wait
-    for, so the launch is refused before any user code runs.
+    for. A snapshot row is also only a PID, which could name a different process
+    by the time it is opened. So the opened process must still be listed as our
+    ``conhost.exe`` child and must run the system image. Any doubt refuses the
+    launch before user code runs, and no handle is kept.
+
+    The caller holds ``_CONSOLE_HOST_LOCK``.
     """
     created = _console_host_children(api) - before
     if len(created) != 1:
@@ -406,17 +445,29 @@ def _open_console_host(api, before):
             "cannot identify the pseudo console host: "
             f"{len(created)} new conhost.exe children"
         )
-    handle = api.OpenProcess(_SYNCHRONIZE, False, created.pop())
+    pid = created.pop()
+    handle = api.OpenProcess(
+        _SYNCHRONIZE | _PROCESS_QUERY_LIMITED_INFORMATION, False, pid
+    )
     api.check(handle, "OpenProcess(pseudo console host)")
+    try:
+        # Look again now that the handle pins down one particular process.
+        if pid not in _console_host_children(api):
+            raise ConsoleHostError(
+                "pseudo console host PID no longer names our conhost.exe child"
+            )
+        _require_system_conhost(api, handle)
+    except BaseException:
+        api.check(api.CloseHandle(handle), "CloseHandle(pseudo console host)")
+        raise
     return handle
 
 
 def _await_console_host(api, console_host):
     """Wait, within a bound, for a closed pseudo console's host to exit.
 
-    On current Windows builds ``ClosePseudoConsole`` only *asks* the host to
-    stop and can return while ``conhost.exe`` is still running. In a nested
-    supervision run that straggler belongs to the outer supervisor's Job, which
+    ``ClosePseudoConsole`` may return before ``conhost.exe`` exits (observed in
+    job 159863079538). In a nested supervision run that straggler belongs to the outer supervisor's Job, which
     rightly refuses any extra live process when its root exits. So the inner
     supervisor waits here instead of the outer one becoming more lenient.
 
@@ -496,16 +547,18 @@ def _create_pseudo_console(api):
                     api.CloseHandle(h_nul), "CloseHandle(pseudo console nul)"
                 )
             )
-            # Snapshot before creating, so the new host is the difference.
-            hosts_before = _console_host_children(api)
-            hr = api.CreatePseudoConsole(
-                _Coord(80, 25), r_in_handle, h_nul, 0, ct.byref(h_pc)
-            )
-            if hr != 0 or not h_pc.value:
-                raise OSError(
-                    f"CreatePseudoConsole failed (HRESULT=0x{hr & 0xFFFFFFFF:08x})"
+            with _CONSOLE_HOST_LOCK:
+                # Snapshot before creating, so the new host is the difference.
+                hosts_before = _console_host_children(api)
+                hr = api.CreatePseudoConsole(
+                    _Coord(80, 25), r_in_handle, h_nul, 0, ct.byref(h_pc)
                 )
-            console_host = _open_console_host(api, hosts_before)
+                if hr != 0 or not h_pc.value:
+                    raise OSError(
+                        "CreatePseudoConsole failed "
+                        f"(HRESULT=0x{hr & 0xFFFFFFFF:08x})"
+                    )
+                console_host = _open_console_host(api, hosts_before)
     except BaseException:
         _close_pseudo_console(api, h_pc.value or None, w_in_handle, console_host)
         raise

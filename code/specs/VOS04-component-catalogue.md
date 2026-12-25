@@ -1234,9 +1234,11 @@ The pseudo-console's own `conhost.exe` is a child of the supervisor, not of the
 supervised Job. When one supervisor runs inside another (the control runner under
 the outer D174 gate), that host is a member of the outer Job, and
 `ClosePseudoConsole` may return before it exits. Each supervisor therefore opens
-a synchronize handle to its console host while the HPCON is still open (exactly
-one new `conhost.exe` child across `CreatePseudoConsole`, else refuse the
-launch), and after `ClosePseudoConsole` and the input pipe are closed, waits at
+a handle to its console host while the HPCON is still open: exactly one new
+`conhost.exe` child across `CreatePseudoConsole`, still listed as that child
+after opening, with the system directory's `conhost.exe` as its image, else
+refuse the launch. A process-wide lock serialises this window. After
+`ClosePseudoConsole` and the input pipe are closed, the supervisor waits at
 most five seconds for that host to exit before returning. A timeout or failed
 wait is a supervision refusal with incomplete cleanup; it is never ignored or
 retried. This changes only the inner shutdown order. The outer rule is
