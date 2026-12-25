@@ -2022,3 +2022,65 @@ each arm (`A+frozen`, `A+2018`, `E`, `B1`, `B2`, `F`), take the row ids of its
 wrong answers among the rows it was scored on in the primary test population,
 sort them, and draw
 `random.Random("adj107-adjudication-v1|test-2018|" + arm).sample(ids, min(30, len(ids)))`.
+
+### 19.16 The evaluator and the audit preparation (25 December 2026, before any arm is scored)
+
+Code in `e1/`. No bar or criterion changes. These are written after the 19.14 counts were
+seen; no arm has been scored on test.
+
+**Running it.** `e1/e1_run.py` reads `phase_freeze_2018.json`, which must be committed at
+HEAD exactly as on disk. `e1/e1_freeze.py` gives its fields. The values that 19 fixes (zip,
+reports, exclusion list, prompt bundle, carried-over code, frozen 2019 weights) are
+constants in `e1/e1_pins.py`, which the record must repeat. The evaluator's own files are
+pinned by the record. The label gate is recomputed: the sample is drawn again, and its ids
+and sheet must equal the audited files.
+
+**Read once.** Every check, and a preflight that loads every arm and reads one made-up
+sentence, comes first. The evaluator then creates, with `O_EXCL`, a ledger file under
+`~/src/medical-data/e1-2018/ledger/` and `results/2018/test_read.json` (to be committed
+with the results), and only then uses a test row. (The checks before that parse the whole reports file to take
+its train and dev rows; a test row is dropped as soon as its split is seen.) Either of those files, or a results
+file, refuses every later run. A crash after that point **also uses the read**: there is no
+resume. A rerun needs a new dated pre-registration, as 19.9 says.
+
+**Memory and partial output.** Every arm's preflight is followed by a release, our arms run
+first, and one LLM is loaded at a time. Each arm's decisions are written to the private
+directory as they are made (per row for the LLMs), so a crash keeps them for inspection; it
+does not give the read back.
+
+**Arms.** Each arm sees only row ids and shown narratives. There is **no runner for E or
+F yet**: a freeze that pins either is refused. So E1's test run waits for E's code, or for
+19.13's "cannot finish".
+
+**Choices 19 left open.**
+
+- The LLM arms run on the union of the shared 400 and the answerable rows, both with and
+  without the cross-year rows, so both reports of 19.14 can be computed. Their replay figure
+  (18.3) is a second pass over the primary shared 400.
+- The risk-coverage area is the step integral of risk over coverage divided by the largest
+  coverage reached; that coverage is reported beside it. A0 and M are one point each.
+- Criteria are decided from integer counts, not from the four-place rates of `score.py`.
+- A+2019-retrained is checked against the 2019 dev bar by running it on the pinned 2019
+  dev rows before the read is claimed.
+- The recorded RSS is the process's high-water mark after each arm, preflight included. It
+  is **not** the per-arm peak that 19.6 asks for; that has to be measured apart, which needs
+  no test row (for example on dev).
+- A+2019-retrained is reported under its own key, with no "meets the bar" flag (19.15).
+- The adjudication sheet shows what 19.8 lists (narrative, cited span, answer), so it does
+  not show `NUMDAYS`, unlike the 2019 sheets. `e1/e1_adjudicate.py` tallies it, and opens
+  the arm key only when every item has a verdict. Because the key is opened once, the tally
+  also needs the second rating, or a stated reason for having none; the second rater may
+  leave out F's items (19.8).
+- Saved privately per row: the decision, whether the narrative was truncated, and for the
+  LLMs the per-token steps and the replay pass. A+'s confidence, for the quantiles of 18.2,
+  is the cited candidate's score; a date-reader answer has none.
+
+**Not guarded.** `evaluate.py`, `llm_arm.py` and `crossyear.py` are pinned by digest and
+unchanged, so run by hand they still accept a test split. The evaluator's refusal does not
+reach them. Someone with write access to the machine can delete the ledger, and another
+machine or `HOME` with a fresh checkout has no record until the committed marker reaches it.
+
+**Label gate sample (19.3 item 3).** `e1/e1_audit.py` checks the reports digest and runs the
+frozen `builder/audit.py sample` as 19.15 fixes it. The 200-item sheet, its ids and an
+empty verdicts file are kept locally. Nothing has been judged. 19.3 says Claude audits, as
+in 2019; the sheet holds narrative excerpts, so that needs the owner's go-ahead.
