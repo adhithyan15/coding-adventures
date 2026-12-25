@@ -847,6 +847,58 @@ tokens:
 Later, the WHATWG profile should import relevant tokenizer fixtures from
 web-platform-tests/html and run them through the same runtime.
 
+## HTML Lexer As Built
+
+The sections above describe the lexer profile as designed. This section records
+what the Rust `html-lexer` actually does, found by the BR04 audit (#22452).
+Where the two disagree, this section is what consumers can rely on today.
+
+### Behaviour outside the state machine
+
+`html1.lexer.states.toml` names states, matchers and actions. The following
+behaviour is **not** expressed in it and lives in hand-written Rust:
+
+| Behaviour | Where |
+|---|---|
+| CR and CRLF to LF input preprocessing (switched on by the HTML wrapper) | `state-machine-tokenizer` |
+| Named character references: the WHATWG table, the legacy no-semicolon set, longest-prefix match, the attribute ambiguous-ampersand rule | `state-machine-tokenizer` |
+| Numeric character references: range, surrogate, noncharacter and Windows-1252 rules | `state-machine-tokenizer` |
+| Duplicate attribute removal; dropping end-tag attributes and self-closing flags | `state-machine-tokenizer` |
+| The "appropriate end tag" test, remembering the last start tag | `state-machine-tokenizer` |
+| Turning `<?xml` and `<?xml-stylesheet` into comments | `state-machine-tokenizer` |
+| The per-code-point step limit (64), source positions, traces | `state-machine-tokenizer` |
+| The element name to text mode map (RCDATA, RAWTEXT, script data, PLAINTEXT), the scripting flag for `noscript`, continuation seeds | `html-lexer/src/lib.rs` |
+
+So the TOML file alone does not define HTML tokenization: a second runtime that
+reads the same file must also implement every row above.
+
+### Raw text is not automatic
+
+The lexer never changes text mode on its own after a start tag. A tree builder
+(or any other consumer) must apply `HtmlLexContext::for_element_text` after
+`<script>`, `<style>`, `<title>` and the rest. Without that, the content of
+those elements is tokenized as markup.
+
+### Differences from the design above
+
+- **Tracing is always on.** The runtime records one trace entry, with its
+  state names and actions, for every code point. There is no way to switch it
+  off, so memory grows by a large multiple of the input size.
+- **Action names** differ from the list above: there is no
+  `consume_character_reference`, `call`, `reconsume_in` or `goto_return_state`
+  (`consume = false` and `switch_to_return_state` do those jobs),
+  self-closing is `mark_self_closing`, and the temporary buffer actions are
+  spelled `..._temporary_buffer`.
+- **Guards** are not evaluated (see "Conditional state switches").
+
+### Conformance
+
+The crate runs the upstream html5lib tokenizer suite. Runs that do not yet pass
+are listed in
+`html-lexer/tests/fixtures/html5lib-tests/expected-failures.txt`; the test
+requires the failures to be exactly that list, so it can only shrink. Error
+codes and token output are compared; error line and column are not.
+
 ## Implementation Plan
 
 1. Add this spec.
