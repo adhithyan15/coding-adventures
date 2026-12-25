@@ -117,19 +117,23 @@ C:\data\in.txt
 end 2
 ```
 
-- A path is saved before its entry is added, and dropped only once the entry
-  is gone, or the file is (its directory is there and it is not). A path
-  whose directory or volume is missing is kept.
+- A path is saved before its entry is added, and dropped only once its file
+  is opened and the entry is not there. A path with nothing at it (file,
+  directory or volume missing) is kept.
 - Preparation removes the SID's entries from every recorded and planned path,
   then grants anew. It claims the agent first, so a running instance is never
   stripped.
 - A corrupt record, or an entry that cannot be removed, refuses the launch.
 - A store writes only over the revision it was given (`StoredRecord`); a
   record someone else changed is never overwritten.
-- Only plain drive paths are recorded, and a path on a network drive is not
-  opened.
+- Only plain drive paths are recorded. A path whose drive letter is a network
+  drive, or of unknown type, refuses the launch. The check covers only the
+  letter (D18S residuals).
 - Dropping is best effort; a failed path stays in the record and is retried.
-- Limit: a file renamed while no supervisor holds it keeps its entry.
+- One daemon per state directory is assumed: the conditional write is atomic
+  only within one process.
+- Limit: a file renamed while no supervisor holds it keeps its entry, and
+  cannot be swept until it returns to the same path.
 
 ### Recovering a corrupt or oversized record
 

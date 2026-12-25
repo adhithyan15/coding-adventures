@@ -22,14 +22,12 @@ use std::os::windows::io::{
     AsHandle, AsRawHandle, BorrowedHandle, FromRawHandle, OwnedHandle, RawHandle,
 };
 use std::os::windows::process::ExitStatusExt;
-use std::path::Path;
 use std::process::ExitStatus;
 use std::sync::Arc;
 use windows_sys::core::PWSTR;
 use windows_sys::Win32::Foundation::{
-    LocalFree, SetHandleInformation, ERROR_FILE_NOT_FOUND, ERROR_INVALID_PARAMETER,
-    ERROR_PATH_NOT_FOUND, HANDLE, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, PSID, WAIT_OBJECT_0,
-    WAIT_TIMEOUT,
+    LocalFree, SetHandleInformation, ERROR_INVALID_PARAMETER, HANDLE, HANDLE_FLAG_INHERIT,
+    INVALID_HANDLE_VALUE, PSID, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
 use windows_sys::Win32::Security::Authorization::{
@@ -87,7 +85,7 @@ use windows_sys::Win32::System::Threading::{
     STARTUPINFOW,
 };
 use windows_sys::Win32::System::WindowsProgramming::{
-    DRIVE_REMOTE, PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT,
+    DRIVE_REMOTE, DRIVE_UNKNOWN, PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT,
     PROCESS_CREATION_CHILD_PROCESS_RESTRICTED,
 };
 
@@ -1148,18 +1146,10 @@ fn open_recorded(path: &str, access: u32) -> Result<File, AccessError> {
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
         .open(path)
         .map_err(|error| {
-            // Windows says which part was not there. "File not found": the
-            // directory was reached and holds no such file. "Path not
-            // found" (and the rest of `NotFound`): a directory is missing or
-            // the drive is, and the file may well exist.
-            let code = error.raw_os_error();
-            if code == Some(ERROR_FILE_NOT_FOUND as i32)
-                && Path::new(path).parent().is_some_and(Path::is_dir)
-            {
-                AccessError::Missing
-            } else if code == Some(ERROR_PATH_NOT_FOUND as i32)
-                || error.kind() == io::ErrorKind::NotFound
-            {
+            // No file, no directory or no drive: in each case the file
+            // that carried the entry may well exist, renamed or out of
+            // reach, so none of them says the entry is gone.
+            if error.kind() == io::ErrorKind::NotFound {
                 AccessError::Unreachable
             } else {
                 AccessError::Failed(format!("open: {error}"))
@@ -1260,7 +1250,11 @@ impl AccessList for WindowsAccessList {
         };
         let root = wide(root);
         // SAFETY: a NUL-terminated string that lives through the call.
-        unsafe { GetDriveTypeW(root.as_ptr()) == DRIVE_REMOTE }
+        let kind = unsafe { GetDriveTypeW(root.as_ptr()) };
+        // Fail closed: a drive Windows cannot classify is not opened either.
+        // `DRIVE_NO_ROOT_DIR` (no such drive) is left to the open, which
+        // reports `Unreachable`, so the path stays recorded.
+        matches!(kind, DRIVE_REMOTE | DRIVE_UNKNOWN)
     }
 
     fn entries(&self, path: &str) -> Result<Vec<AccessEntry>, AccessError> {

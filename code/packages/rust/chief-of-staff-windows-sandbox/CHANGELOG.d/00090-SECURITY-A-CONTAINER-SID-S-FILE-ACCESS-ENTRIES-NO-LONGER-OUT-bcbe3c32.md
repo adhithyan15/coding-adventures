@@ -7,9 +7,9 @@
   Breaking: `prepare_verified` and `prepare_verified_broker` take a
   `GrantLedgerStore`, and a second preparation of a running agent is now
   refused at preparation, not at `spawn`.
-  A file known to be gone leaves the record; one that cannot be reached
-  stays. Records hold only plain drive paths, in order, and a network drive
-  is not opened. Every save is conditional, so another writer's record is
+  A path with nothing at it stays recorded. Records hold only plain drive
+  paths, in order, and a drive letter that is remote or of unknown type
+  refuses the launch. One daemon per state directory is assumed. Every save is conditional, so another writer's record is
   never overwritten. Breaking: `GrantLedgerStore` returns and takes
   revisions (`StoredRecord`, `SaveError`), `AccessList` gains `is_remote`,
   and `AccessError` gains `Unreachable`.

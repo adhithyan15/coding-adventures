@@ -11,13 +11,14 @@
 //!   prepare      load the ledger (corrupt: refuse the launch)
 //!                revoke the SID's entry on every recorded and planned path
 //!   each grant   record the path, save, THEN add the entry
-//!   release      revoke; a path leaves the ledger only once its entry is gone,
-//!                or once it is known that no file is there
+//!   release      revoke; a path leaves the ledger only once its file has
+//!                been opened and no entry for the SID is there
 //! ```
 //!
-//! So at every instant the ledger names a superset of the files that carry an
-//! entry. A supervisor may die anywhere, and the next preparation still knows
-//! where to look.
+//! So the ledger names the paths where an entry was added and not yet seen to
+//! be gone. A supervisor may die anywhere, and the next preparation still
+//! knows where to look. It knows paths, not files: one renamed away is out of
+//! reach until it is back.
 //!
 //! This module decides; it touches no operating system. The access lists are
 //! behind [`AccessList`], the durable record behind [`GrantLedgerStore`], and
@@ -74,6 +75,12 @@ pub enum SaveError {
 
 /// Where ledger records are kept: one per container name. The supervisor
 /// supplies it over its own durable storage; this crate opens no file for it.
+///
+/// **One daemon per state directory is assumed.** The conditional write of
+/// [`GrantLedgerStore::save`] is atomic only within one process: the file
+/// storage behind the daemon does not make its revision check and rename one
+/// step across processes, and the daemon takes no single-instance lock. A
+/// second daemon on the same directory can lose a recorded path.
 pub trait GrantLedgerStore: Send + Sync {
     /// The container's record, or `None` if none was ever saved. Any failure
     /// to tell is an error, never `None`.
@@ -111,11 +118,9 @@ pub struct AccessEntry {
 /// Why an access list could not be read or changed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AccessError {
-    /// No file is at the path, and the directory that would hold it is
-    /// there: the file is known to be gone.
-    Missing,
-    /// The path does not lead anywhere now: a directory above it is absent,
-    /// or its volume is away. The file may still exist.
+    /// The path does not lead anywhere now: no file is there, a directory
+    /// above it is absent, or its volume is away. The file may still exist,
+    /// renamed or out of reach, with its entry.
     Unreachable,
     /// Anything else.
     Failed(String),
@@ -124,7 +129,6 @@ pub enum AccessError {
 impl fmt::Display for AccessError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Missing => f.write_str("no file at the path"),
             Self::Unreachable => f.write_str("the path cannot be reached"),
             Self::Failed(why) => f.write_str(why),
         }
@@ -135,8 +139,10 @@ impl fmt::Display for AccessError {
 /// bound to its SID when built, so this interface cannot touch another's
 /// entries.
 pub trait AccessList {
-    /// Whether `path` is on a drive served over a network. A drive letter
-    /// can name a network share, so the path's shape does not tell.
+    /// Whether `path`'s drive letter is served over a network, or is of a
+    /// type that cannot be told. A drive letter can name a network share, so
+    /// the path's shape does not tell. Only the letter is asked about: a link
+    /// further down the path is not seen.
     fn is_remote(&self, path: &str) -> bool;
     /// The explicit allow entries naming the SID on `path`.
     fn entries(&self, path: &str) -> Result<Vec<AccessEntry>, AccessError>;
@@ -186,8 +192,8 @@ impl std::error::Error for GrantError {}
 /// ```
 ///
 /// The shape says nothing of where the drive is: a letter mapped to a share
-/// looks like any other. [`AccessList::is_remote`] is asked before a path
-/// is opened.
+/// looks like any other. [`AccessList::is_remote`] is asked about that
+/// letter before the ledger's code opens a path.
 fn recordable(path: &str) -> bool {
     let bytes = path.as_bytes();
     if !(bytes.len() > 3 && bytes[0].is_ascii_alphabetic() && &bytes[1..3] == b":\\") {
@@ -202,8 +208,9 @@ fn recordable(path: &str) -> bool {
 /// What an operator is told to do with a record that cannot be used.
 fn recovery(container: &str) -> String {
     format!(
-        "record of {container}: stop the supervisor, check the access list \
-         of each file the record names, then remove the record (D18S, grant ledger)"
+        "record of {container}, storage namespace chief-of-staff/windows-grants: \
+         stop the supervisor, check the access list of each file the record \
+         names, then remove the record (D18S, \"Recovering a ledger record\")"
     )
 }
 
@@ -386,11 +393,12 @@ impl<A: AccessList> GrantSession<A> {
     fn clear_one(&self, path: &str) -> Result<Cleared, AccessError> {
         // Before anything opens it.
         if self.access.is_remote(path) {
-            return Err(AccessError::Failed("on a network drive".to_string()));
+            return Err(AccessError::Failed(
+                "on a network drive, or one of unknown type".to_string(),
+            ));
         }
         let entries = match self.access.entries(path) {
-            // A file that is not there has no access list, so no entry.
-            Err(AccessError::Missing) => return Ok(Cleared::Gone),
+            // Nothing at the path says nothing of the file that was there.
             Err(AccessError::Unreachable) => return Ok(Cleared::Unknown),
             other => other?,
         };
@@ -477,7 +485,6 @@ mod tests {
     struct Files {
         entries: BTreeMap<String, Vec<AccessEntry>>,
         stuck: BTreeSet<String>,
-        missing: BTreeSet<String>,
         unreachable: BTreeSet<String>,
         remote: BTreeSet<String>,
     }
@@ -510,14 +517,6 @@ mod tests {
         fn set_remote(&self, path: &str) {
             self.0.lock().unwrap().remote.insert(path.to_string());
         }
-        fn set_missing(&self, path: &str, missing: bool) {
-            let mut files = self.0.lock().unwrap();
-            if missing {
-                files.missing.insert(path.to_string());
-            } else {
-                files.missing.remove(path);
-            }
-        }
     }
 
     impl AccessList for FakeDisk {
@@ -529,9 +528,6 @@ mod tests {
             assert!(!files.remote.contains(path), "a remote path was opened");
             if files.unreachable.contains(path) {
                 return Err(AccessError::Unreachable);
-            }
-            if files.missing.contains(path) {
-                return Err(AccessError::Missing);
             }
             Ok(files.entries.get(path).cloned().unwrap_or_default())
         }
@@ -693,27 +689,22 @@ mod tests {
     }
 
     #[test]
-    fn a_file_known_to_be_gone_leaves_the_record() {
+    fn a_missing_file_s_path_stays_recorded() {
         let (store, disk) = (Arc::new(FakeStore::default()), FakeDisk::default());
-        killed_holding_both(&store, &disk);
-        disk.set_missing(DATA, true);
-        let session = prepare(&store, &disk, &[IMAGE]).unwrap();
-        assert!(!store.text().contains(DATA), "{}", store.text());
-        drop(session);
-    }
-
-    #[test]
-    fn many_replaced_images_do_not_fill_the_record() {
-        let (store, disk) = (Arc::new(FakeStore::default()), FakeDisk::default());
-        // Far more than 64 KiB of paths, were none of them dropped.
-        for version in 0..400 {
-            let image = format!(r"C:\agents\{}\broker-{version}.exe", "v".repeat(200));
-            let mut session = prepare(&store, &disk, &[&image]).unwrap();
-            session.grant(&image, Access::Image).unwrap();
+        // Each version's image is renamed away after its supervisor dies.
+        let images: Vec<String> = (1..=3)
+            .map(|version| format!(r"C:\agents\broker-{version}.exe"))
+            .collect();
+        for image in &images {
+            let mut session = prepare(&store, &disk, &[image]).unwrap();
+            session.grant(image, Access::Image).unwrap();
             std::mem::forget(session);
-            disk.set_missing(&image, true);
+            disk.set_unreachable(image, true);
         }
-        assert!(store.record().len() < 1024, "{}", store.record().len());
+        drop(prepare(&store, &disk, &[IMAGE]).unwrap());
+        for image in &images {
+            assert!(store.text().contains(image.as_str()), "{}", store.text());
+        }
     }
 
     #[test]
@@ -749,6 +740,8 @@ mod tests {
         for part in [
             "too many paths",
             CONTAINER,
+            "chief-of-staff/windows-grants",
+            "Recovering a ledger record",
             "remove the record",
             "access list",
         ] {
@@ -764,7 +757,7 @@ mod tests {
         assert_eq!(
             prepare(&store, &disk, &[IMAGE]).err(),
             Some(GrantError::Revoke(vec![format!(
-                "{DATA}: on a network drive"
+                "{DATA}: on a network drive, or one of unknown type"
             )]))
         );
         assert!(store.text().contains(DATA), "{}", store.text());
