@@ -35,18 +35,39 @@ use serde_json::{json, Value};
 /// it describes the optional "coerce to an XML infoset" tweaks, which this
 /// lexer does not offer.
 const FILES: [(&str, &str); 13] = [
-    ("contentModelFlags", include_str!("fixtures/html5lib-tests/contentModelFlags.test")),
+    (
+        "contentModelFlags",
+        include_str!("fixtures/html5lib-tests/contentModelFlags.test"),
+    ),
     ("domjs", include_str!("fixtures/html5lib-tests/domjs.test")),
-    ("entities", include_str!("fixtures/html5lib-tests/entities.test")),
-    ("escapeFlag", include_str!("fixtures/html5lib-tests/escapeFlag.test")),
-    ("namedEntities", include_str!("fixtures/html5lib-tests/namedEntities.test")),
-    ("numericEntities", include_str!("fixtures/html5lib-tests/numericEntities.test")),
-    ("pendingSpecChanges", include_str!("fixtures/html5lib-tests/pendingSpecChanges.test")),
+    (
+        "entities",
+        include_str!("fixtures/html5lib-tests/entities.test"),
+    ),
+    (
+        "escapeFlag",
+        include_str!("fixtures/html5lib-tests/escapeFlag.test"),
+    ),
+    (
+        "namedEntities",
+        include_str!("fixtures/html5lib-tests/namedEntities.test"),
+    ),
+    (
+        "numericEntities",
+        include_str!("fixtures/html5lib-tests/numericEntities.test"),
+    ),
+    (
+        "pendingSpecChanges",
+        include_str!("fixtures/html5lib-tests/pendingSpecChanges.test"),
+    ),
     ("test1", include_str!("fixtures/html5lib-tests/test1.test")),
     ("test2", include_str!("fixtures/html5lib-tests/test2.test")),
     ("test3", include_str!("fixtures/html5lib-tests/test3.test")),
     ("test4", include_str!("fixtures/html5lib-tests/test4.test")),
-    ("unicodeChars", include_str!("fixtures/html5lib-tests/unicodeChars.test")),
+    (
+        "unicodeChars",
+        include_str!("fixtures/html5lib-tests/unicodeChars.test"),
+    ),
     (
         "unicodeCharsProblematic",
         include_str!("fixtures/html5lib-tests/unicodeCharsProblematic.test"),
@@ -166,10 +187,8 @@ fn to_html5lib(tokens: Vec<Token>) -> Vec<Value> {
                 attributes,
                 self_closing,
             } => {
-                let map: BTreeMap<String, String> = attributes
-                    .into_iter()
-                    .map(|a| (a.name, a.value))
-                    .collect();
+                let map: BTreeMap<String, String> =
+                    attributes.into_iter().map(|a| (a.name, a.value)).collect();
                 if self_closing {
                     out.push(json!(["StartTag", name, map, true]));
                 } else {
@@ -213,7 +232,11 @@ fn execute(lexer: &mut HtmlLexer, run: &Run) -> Result<(), String> {
     if tokens != run.tokens {
         return Err(format!("tokens {} != {}", json!(tokens), json!(run.tokens)));
     }
-    let errors: Vec<&str> = lexer.diagnostics().iter().map(|d| d.code.as_str()).collect();
+    let errors: Vec<&str> = lexer
+        .diagnostics()
+        .iter()
+        .map(|d| d.code.as_str())
+        .collect();
     if errors != run.errors {
         return Err(format!("errors {errors:?} != {:?}", run.errors));
     }
@@ -243,7 +266,10 @@ fn html5lib_tokenizer_suite_matches_the_expected_failure_list() {
         .filter(|(id, _)| !expected.contains(id.as_str()))
         .map(|(id, (why, input))| format!("{id}\t{input:?}\t{why}"))
         .collect();
-    let fixed: Vec<&&str> = expected.iter().filter(|id| !actual.contains_key(**id)).collect();
+    let fixed: Vec<&&str> = expected
+        .iter()
+        .filter(|id| !actual.contains_key(**id))
+        .collect();
     assert!(
         new.is_empty() && fixed.is_empty(),
         "{} runs, {} failing.\nNEW failures ({}):\n{}\nNOW PASSING, remove from the list ({}): {fixed:#?}",

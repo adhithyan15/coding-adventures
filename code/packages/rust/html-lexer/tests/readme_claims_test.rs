@@ -97,8 +97,16 @@ fn null_is_replaced_in_text_modes_and_preserved_in_data() {
 #[test]
 fn scripting_mode_changes_noscript_and_nothing_else() {
     for element in [
-        "title", "textarea", "iframe", "noembed", "noframes", "style", "xmp", "script",
-        "plaintext", "div",
+        "title",
+        "textarea",
+        "iframe",
+        "noembed",
+        "noframes",
+        "style",
+        "xmp",
+        "script",
+        "plaintext",
+        "div",
     ] {
         assert_eq!(
             HtmlLexContext::for_element_text_with_scripting(element, HtmlScriptingMode::Enabled),
@@ -106,8 +114,9 @@ fn scripting_mode_changes_noscript_and_nothing_else() {
             "{element}"
         );
     }
-    let on = HtmlLexContext::for_element_text_with_scripting("NoScript", HtmlScriptingMode::Enabled)
-        .unwrap();
+    let on =
+        HtmlLexContext::for_element_text_with_scripting("NoScript", HtmlScriptingMode::Enabled)
+            .unwrap();
     assert_eq!(on.initial_state, HtmlTokenizerState::Rawtext);
     assert_eq!(
         lex_html_fragment("<img></noscript>", &on).unwrap(),
@@ -191,4 +200,27 @@ fn raw_text_switching_is_the_callers_job() {
         lex_html_fragment("\"<img>\"</script>", &context).unwrap()[0],
         Token::Text("\"<img>\"".into())
     );
+}
+
+/// README and `HtmlLexContext::for_element_text`: the element-to-text-mode map.
+#[test]
+fn every_text_mode_element_maps_to_its_state() {
+    use HtmlTokenizerState::{Plaintext, Rawtext, Rcdata, ScriptData};
+    for (element, state) in [
+        ("title", Rcdata),
+        ("textarea", Rcdata),
+        ("iframe", Rawtext),
+        ("noembed", Rawtext),
+        ("noframes", Rawtext),
+        ("style", Rawtext),
+        ("xmp", Rawtext),
+        ("noscript", Rawtext),
+        ("script", ScriptData),
+        ("plaintext", Plaintext),
+    ] {
+        let context = HtmlLexContext::for_element_text(element).unwrap();
+        assert_eq!(context.initial_state, state, "{element}");
+        assert_eq!(context.last_start_tag.is_some(), state != Plaintext);
+    }
+    assert!(HtmlLexContext::for_element_text("div").is_none());
 }

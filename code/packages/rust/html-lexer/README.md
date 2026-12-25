@@ -166,10 +166,12 @@ EOF-in-tag diagnostic and drops the incomplete token instead of handing a
 partial tag to the future parser.
 The same partial-token drop now applies when EOF arrives inside an attribute
 character-reference substate, including named and numeric references.
-NULL characters in data/RCDATA/RAWTEXT/PLAINTEXT/CDATA/script data, script
+NULL characters in RCDATA/RAWTEXT/PLAINTEXT/CDATA/script data, script
 escaped/double-escaped states, and attribute values recover by reporting
-`unexpected-null-character` and appending U+FFFD, matching the replacement
-behavior the future parser will expect from the lexer/tokenizer boundary.
+`unexpected-null-character` and appending U+FFFD. In the data state the NULL is
+reported and passed through unchanged, as WHATWG requires, so a consumer must
+be ready to see U+0000 in text. (WHATWG also passes it through inside CDATA
+sections; this lexer does not yet.)
 Tag names and attribute names now use the same recovery shape, so a raw NULL in
 markup names becomes U+FFFD and records `unexpected-null-character` instead of
 leaking the raw code point into emitted tokens.
@@ -298,7 +300,7 @@ machine for comparisons and narrow debugging.
 ## Conformance
 
 Repo-native conformance fixtures live under
-[`tests/fixtures`](/tmp/coding-adventures-html-conformance/code/packages/rust/html-lexer/tests/fixtures).
+[`tests/fixtures`](tests/fixtures).
 They use a documented JSON schema that Rust tests load with `include_str!`, so
 the test corpus is checked in and shared while production code still links only
 static Rust modules.
@@ -447,6 +449,37 @@ The intended WHATWG/WPT path is to normalize upstream tokenizer cases into this
 same schema rather than teaching the Rust harness to parse raw upstream files
 directly. That gives us a clean expansion path from the HTML 1.x floor toward
 the living standard without reopening the runtime trust boundary.
+
+## html5lib conformance and known gaps
+
+`tests/html5lib_tokenizer_conformance_test.rs` runs the upstream html5lib
+tokenizer suite (vendored in
+[`tests/fixtures/html5lib-tests`](tests/fixtures/html5lib-tests)): 7,042 runs,
+of which 269 do not pass yet. They are listed, grouped by cause, in
+[`expected-failures.txt`](tests/fixtures/html5lib-tests/expected-failures.txt).
+The list can only shrink. The main gaps are:
+
+- input-stream errors for control characters and noncharacters are not
+  reported;
+- EOF inside a CDATA section is not reported;
+- some parse errors use non-WHATWG names or arrive in a different order;
+- `<!doc>` and similar abandoned `DOCTYPE` keywords upper-case the comment
+  text, and `<!----!` at end of input yields the wrong comment.
+
+Error line and column are not compared.
+
+## Things a consumer must know
+
+- **Raw text is not automatic.** `lex_html` stays in the data state after
+  `<script>` or `<style>`, so their content is tokenized as markup. A consumer
+  that renders or filters tokens must apply
+  `HtmlLexContext::for_element_text` after each start tag.
+- **Tracing is always on.** Every code point adds a trace entry, so memory use
+  is a large multiple of the input size. Bound the input you accept.
+- **Stack.** Building a lexer needs a large fixed stack frame (under 1 MiB in a
+  debug build, under 256 KiB in release). Lexing itself does not recurse.
+- **`&str` only.** Input is valid UTF-8, so a lone surrogate can only arrive as
+  a numeric reference, which becomes U+FFFD. Decode bytes before calling in.
 
 ## Usage
 

@@ -16,8 +16,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use coding_adventures_html_lexer::{
-    apply_html_lex_context, create_html_lexer, create_html_lexer_with_context, lex_html, lex_html_fragment, DoctypeSeed,
-    HtmlLexContext, HtmlTokenizerState, StartTagSeed, Token, TokenizerError, HTML_TOKENIZER_STATES,
+    apply_html_lex_context, create_html_lexer, create_html_lexer_with_context, lex_html,
+    lex_html_fragment, DoctypeSeed, HtmlLexContext, HtmlTokenizerState, StartTagSeed, Token,
+    TokenizerError, HTML_TOKENIZER_STATES,
 };
 
 /// Generous on purpose: this catches super-linear blow-ups, not slow machines.
@@ -37,7 +38,11 @@ fn run_chunks(context: &HtmlLexContext, chunks: &[&str]) -> Outcome {
         .iter()
         .map(|t| format!("{t:?}"))
         .collect();
-    let diagnostics = lexer.diagnostics().iter().map(|d| format!("{d:?}")).collect();
+    let diagnostics = lexer
+        .diagnostics()
+        .iter()
+        .map(|d| format!("{d:?}"))
+        .collect();
     (tokens, diagnostics)
 }
 
@@ -56,8 +61,30 @@ fn has_tag(tokens: &[Token], wanted: &str) -> bool {
 
 /// Characters that steer the state machine, plus some that should not.
 const ALPHABET: [&str; 24] = [
-    "<", ">", "/", "!", "?", "-", "=", "\"", "'", "&", "#", ";", "x", "D", "[", "]", " ", "\r",
-    "\n", "\0", "\u{c}", "é", "\u{1f600}", "\u{fffe}",
+    "<",
+    ">",
+    "/",
+    "!",
+    "?",
+    "-",
+    "=",
+    "\"",
+    "'",
+    "&",
+    "#",
+    ";",
+    "x",
+    "D",
+    "[",
+    "]",
+    " ",
+    "\r",
+    "\n",
+    "\0",
+    "\u{c}",
+    "é",
+    "\u{1f600}",
+    "\u{fffe}",
 ];
 
 #[test]
@@ -138,7 +165,12 @@ fn cwe_116_references_are_decoded_exactly_once() {
 #[test]
 fn cwe_176_surrogate_references_never_join_into_a_character() {
     // A UTF-16 decoder would read this pair as U+1F600; HTML must not.
-    for source in ["&#xD83D;&#xDE00;", "&#55357;&#56832;", "&#xD800;&#xD800;", "&#xDFFF;&#xDBFF;"] {
+    for source in [
+        "&#xD83D;&#xDE00;",
+        "&#55357;&#56832;",
+        "&#xD800;&#xD800;",
+        "&#xDFFF;&#xDBFF;",
+    ] {
         assert_eq!(
             lex_html(source).unwrap()[0],
             Token::Text("\u{fffd}\u{fffd}".into()),
@@ -147,10 +179,10 @@ fn cwe_176_surrogate_references_never_join_into_a_character() {
     }
     // Bytes holding an encoded surrogate are not a `&str`; lossy decoding
     // turns them into U+FFFD, which lexes as ordinary text.
-    let bytes = b"a\xed\xa0\x80<p>";
-    assert!(std::str::from_utf8(bytes).is_err());
+    let bytes = b"a\xed\xa0\x80<p>".to_vec();
+    assert!(std::str::from_utf8(&bytes).is_err());
     assert!(has_tag(
-        &lex_html(&String::from_utf8_lossy(bytes)).unwrap(),
+        &lex_html(&String::from_utf8_lossy(&bytes)).unwrap(),
         "p"
     ));
 }
@@ -162,7 +194,12 @@ fn cwe_176_positions_count_bytes_and_scalars_separately() {
     lexer.finish().unwrap();
     let position = lexer.diagnostics()[0].position;
     assert_eq!(
-        (position.byte_offset, position.char_offset, position.line, position.column),
+        (
+            position.byte_offset,
+            position.char_offset,
+            position.line,
+            position.column
+        ),
         (9, 5, 2, 2)
     );
 }
@@ -216,12 +253,28 @@ fn cwe_674_deep_nesting_does_not_use_the_call_stack() {
 fn cwe_770_huge_names_values_comments_and_references() {
     let big = "a".repeat(200_000);
     let tag = timed(&format!("<{big} {big}=\"{big}\">"));
-    let Token::StartTag { name, attributes, .. } = &tag[0] else {
+    let Token::StartTag {
+        name, attributes, ..
+    } = &tag[0]
+    else {
         panic!("start tag")
     };
-    assert_eq!((name.len(), attributes[0].name.len(), attributes[0].value.len()), (200_000, 200_000, 200_000));
-    assert_eq!(timed(&format!("<!--{big}-->"))[0], Token::Comment(big.clone()));
-    assert_eq!(timed(&format!("&{big};"))[0], Token::Text(format!("&{big};")));
+    assert_eq!(
+        (
+            name.len(),
+            attributes[0].name.len(),
+            attributes[0].value.len()
+        ),
+        (200_000, 200_000, 200_000)
+    );
+    assert_eq!(
+        timed(&format!("<!--{big}-->"))[0],
+        Token::Comment(big.clone())
+    );
+    assert_eq!(
+        timed(&format!("&{big};"))[0],
+        Token::Text(format!("&{big};"))
+    );
     let doctype = timed(&format!("<!DOCTYPE {big} PUBLIC \"{big}\" \"{big}\">"));
     assert!(matches!(doctype[0], Token::Doctype { .. }));
 }
@@ -246,8 +299,16 @@ fn cwe_787_hostile_seeds_in_every_state_do_not_panic() {
                     .with_current_end_tag(seed),
             );
             contexts.push(contexts[0].clone().with_current_comment(seed));
-            contexts.push(contexts[0].clone().with_current_start_tag(StartTagSeed::new(seed)));
-            contexts.push(contexts[0].clone().with_current_doctype(DoctypeSeed::with_name(seed)));
+            contexts.push(
+                contexts[0]
+                    .clone()
+                    .with_current_start_tag(StartTagSeed::new(seed)),
+            );
+            contexts.push(
+                contexts[0]
+                    .clone()
+                    .with_current_doctype(DoctypeSeed::with_name(seed)),
+            );
             for context in contexts {
                 for input in ["", ";", "é", ">x", "/", " ", "=é;"] {
                     // Errors are fine here; reaching the end is the assertion.
@@ -331,6 +392,10 @@ fn chunk_boundaries_never_change_tokens_diagnostics_or_positions() {
             .char_indices()
             .map(|(at, ch)| &source[at..at + ch.len_utf8()])
             .collect();
-        assert_eq!(run_chunks(&context, &singles), whole, "one scalar at a time");
+        assert_eq!(
+            run_chunks(&context, &singles),
+            whole,
+            "one scalar at a time"
+        );
     }
 }
