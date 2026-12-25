@@ -18,3 +18,8 @@ gc-core         = { path = "../gc-core" }
 # width_wrap execution tests are `#[cfg]`-gated to that host; the structural
 # tests (mask emitted) run everywhere.
 jit-loader-macos = { path = "../jit-loader-macos" }
+# Execute the emitted bytes on any host (LANG109 S2): `tests/sim` specialises an
+# IIRModule with aot-core, compiles it with this crate, links it and runs it on
+# the simulator's native profile.
+aarch64-simulator = { path = "../aarch64-simulator" }
+aot-core          = { path = "../aot-core" }
