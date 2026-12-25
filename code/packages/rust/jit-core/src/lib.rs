@@ -76,6 +76,7 @@ pub mod generic_jit;
 /// LANG83: which standard operations `GenericCirJit` compiles (see the module docs).
 pub mod op_support;
 pub mod optimizer;
+pub mod report;
 pub mod specialise;
 
 // Re-export the most commonly used types at the crate root.
@@ -85,4 +86,5 @@ pub use core::JITCore;
 pub use errors::{DeoptimizerError, JITError, UnspecializableError};
 pub use generic_jit::{BuiltinFn, GenericCirJit};
 pub use optimizer::CIROptimizer;
+pub use report::{ExecutionTier, FunctionReport, JitReport, RefusalReason, JIT_REPORT_VERSION};
 pub use specialise::specialise;

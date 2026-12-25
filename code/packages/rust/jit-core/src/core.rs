@@ -40,6 +40,19 @@
 //! When `deopt_count / exec_count > 0.10` the compiled function is invalidated
 //! and the function is marked unspecializable — it runs interpreted forever.
 //!
+//! # The entry function
+//!
+//! Compiled handlers fire on `call`, and nothing calls the entry. So
+//! [`execute_with_jit`](JITCore::execute_with_jit) and
+//! [`execute`](JITCore::execute) hand a compiled entry to the backend
+//! themselves (#22950).
+//!
+//! # Did it run?
+//!
+//! A program cannot tell which tier ran it, by design. The embedder can:
+//! [`report`](JITCore::report) counts, per function, compiled and interpreted
+//! entries and records why anything was refused (see [`crate::report`]).
+//!
 //! # Thread safety
 //!
 //! Not thread-safe.  Each thread should own its own `JITCore` instance.
@@ -69,14 +82,15 @@
 //! let _result = jit.execute_with_jit(&mut vm, &mut module, "main", &[]);
 //! ```
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
+use interpreter_ir::instr::Operand;
 use interpreter_ir::module::IIRModule;
 use interpreter_ir::function::{FunctionTypeStatus, IIRFunction};
-use vm_core::core::VMCore;
+use vm_core::core::{check_register_limits, check_str_ceiling, VMCore};
 use vm_core::value::Value;
 use vm_core::errors::VMError;
 
@@ -84,6 +98,7 @@ use crate::backend::{Backend, FunctionContext};
 use crate::cache::{JITCache, JITCacheEntry};
 use crate::errors::{JITError, UnspecializableError};
 use crate::optimizer::CIROptimizer;
+use crate::report::{FunctionReport, JitReport, RefusalReason, JIT_REPORT_VERSION};
 use crate::specialise::specialise;
 
 // ---------------------------------------------------------------------------
@@ -94,6 +109,54 @@ use crate::specialise::specialise;
 ///
 /// Mirrors the Python constant `_DEOPT_RATE_LIMIT = 0.1`.
 const DEOPT_RATE_LIMIT: f64 = 0.1;
+
+// ---------------------------------------------------------------------------
+// The ledger behind the report
+// ---------------------------------------------------------------------------
+
+/// What `JITCore` remembers about one function.
+///
+/// The counters live here rather than in the cache entry because they must
+/// survive the entry: an invalidated function still ran compiled, and the
+/// report has to say so.
+#[derive(Default)]
+struct FunctionLedger {
+    /// Shared with the registered handler, which counts each compiled run.
+    compiled_entries: Arc<AtomicU64>,
+    interpreted_entries: u64,
+    interpreted_after_compile: u64,
+    deopts: u64,
+    compile_time_ns: u64,
+    refusal: Option<RefusalReason>,
+    /// Why this function is not promoted yet, from its tier.
+    calls_needed: Option<u32>,
+    /// The function the cached code was compiled from.
+    source: Option<IIRFunction>,
+}
+
+/// Would `a` and `b` compile to the same code?
+///
+/// Compares what the compiler reads as written: the signature and each
+/// instruction's op, destination, operands and type hint. Profiling fields
+/// (`observed_type`, call counts) change as a program runs and are not part
+/// of the source.
+fn same_source(a: &IIRFunction, b: &IIRFunction) -> bool {
+    // `NaN != NaN`, but the same literal is the same source.
+    let same_operand = |x: &Operand, y: &Operand| match (x, y) {
+        (Operand::Float(x), Operand::Float(y)) => x.to_bits() == y.to_bits(),
+        _ => x == y,
+    };
+    a.params == b.params
+        && a.return_type == b.return_type
+        && a.instructions.len() == b.instructions.len()
+        && a.instructions.iter().zip(&b.instructions).all(|(x, y)| {
+            x.op == y.op
+                && x.dest == y.dest
+                && x.type_hint == y.type_hint
+                && x.srcs.len() == y.srcs.len()
+                && x.srcs.iter().zip(&y.srcs).all(|(x, y)| same_operand(x, y))
+        })
+}
 
 // ---------------------------------------------------------------------------
 // JITCore
@@ -124,6 +187,8 @@ pub struct JITCore {
     /// so callers can react to silent deoptimisations — for example by
     /// logging, emitting metrics, or alerting the user.
     deopt_events: Vec<String>,
+    /// Per-function diagnostics, read through [`report`](JITCore::report).
+    ledger: BTreeMap<String, FunctionLedger>,
 }
 
 impl JITCore {
@@ -172,6 +237,7 @@ impl JITCore {
             min_observations,
             thresholds,
             deopt_events: Vec::new(),
+            ledger: BTreeMap::new(),
         }
     }
 
@@ -186,8 +252,11 @@ impl JITCore {
     /// **Phase 1 — Eager compilation** of all `FullyTyped` functions (before the
     /// first interpreted call).
     ///
-    /// **Phase 2 — Interpreted execution** of `fn_name`.  Any function that was
-    /// compiled in Phase 1 fires its JIT handler instead of the interpreter.
+    /// **Phase 2 — Execution** of `fn_name`.  If `fn_name` itself was compiled,
+    /// its compiled code runs.  Otherwise the interpreter runs it, and every
+    /// function it `call`s that was compiled fires its JIT handler.
+    ///
+    /// A module the interpreter would refuse to load is refused either way.
     ///
     /// **Phase 3 — Hot-function promotion** after Phase 2: any function whose
     /// call count crossed its tier threshold during Phase 2 is compiled now.
@@ -204,6 +273,10 @@ impl JITCore {
         fn_name: &str,
         args: &[Value],
     ) -> Result<Option<Value>, VMError> {
+        // Code compiled from a different function of the same name must not
+        // answer for this module.
+        self.observe(vm, module);
+
         // Phase 1 — compile all FullyTyped functions eagerly.
         let fully_typed_names: Vec<String> = module
             .functions
@@ -223,8 +296,12 @@ impl JITCore {
             }
         }
 
-        // Phase 2 — interpreted execution.
-        let result = vm.execute(module, fn_name, args)?;
+        // Phase 2 — execution: compiled if the entry compiled.
+        let result = if self.cache.contains(fn_name) && module.get_function(fn_name).is_some() {
+            self.run_compiled_entry(vm, module, fn_name, args)?
+        } else {
+            self.run_interpreted(vm, module, fn_name, args)?
+        };
 
         // Phase 3 — promote functions that turned hot during Phase 2.
         self.promote_hot_functions(vm, module);
@@ -270,41 +347,53 @@ impl JITCore {
         fn_name: &str,
         args: &[Value],
     ) -> Result<Option<Value>, VMError> {
-        if let Some(entry) = self.cache.get(fn_name) {
-            let binary = entry.binary.clone();
-            let fn_name_owned = entry.fn_name.clone();
-            // SECURITY (TOCTOU fix): Snapshot the Arc<AtomicU64> counters
-            // *before* running the backend.  This eliminates the window where
-            // `invalidate()` could remove the cache entry between the run and
-            // the second `cache.get()` call, causing exec_count to be silently
-            // skipped and inflating the deopt rate.
-            let exec_arc = entry.exec_count_arc();
-            let deopt_arc = entry.deopt_count_arc();
-            let _ = entry; // release borrow — we hold Arcs to the counters
-
-            let result = self.backend.run(&binary, args);
-            // Fail closed: a failure the run recorded (LANG83 trap, divide by
-            // zero, malformed binary, fuel cap) becomes this call's `Err`.
-            let failure = self.backend.take_error();
-
-            exec_arc.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let ec = exec_arc.load(std::sync::atomic::Ordering::Relaxed);
-            let dc = deopt_arc.load(std::sync::atomic::Ordering::Relaxed);
-            if ec > 0 && (dc as f64 / ec as f64) > DEOPT_RATE_LIMIT {
-                // SECURITY (LOW — silent deopt): queue the event so callers can
-                // observe the invalidation via take_deopt_events().
-                self.deopt_events.push(fn_name_owned.clone());
-                self.invalidate(vm, &fn_name_owned);
-            }
-            if let Some(err) = failure {
-                return Err(err);
-            }
-            return Ok(Some(result));
+        self.observe(vm, module);
+        // A cached function the module does not define (compiled earlier, from
+        // another module) still runs, as it always has through this method.
+        if self.cache.contains(fn_name) {
+            return self.run_compiled_entry(vm, module, fn_name, args);
         }
 
-        let result = vm.execute(module, fn_name, args)?;
+        let result = self.run_interpreted(vm, module, fn_name, args)?;
         self.promote_hot_functions(vm, module);
         Ok(result)
+    }
+
+    /// What ran compiled, what did not, and why.
+    ///
+    /// Engine-private diagnostics (see [`crate::report`]): nothing a running
+    /// program can observe.
+    pub fn report(&self) -> JitReport {
+        let functions = self
+            .ledger
+            .iter()
+            .map(|(name, l)| {
+                let compiled = self.cache.contains(name);
+                let invalidated = self.unspecializable.contains(name);
+                let refusal = if compiled {
+                    None
+                } else if invalidated {
+                    Some(RefusalReason::Invalidated)
+                } else {
+                    Some(l.refusal.clone().unwrap_or(RefusalReason::NotPromoted {
+                        calls_needed: l.calls_needed,
+                    }))
+                };
+                let report = FunctionReport {
+                    function: name.clone(),
+                    compiled,
+                    compiled_entries: l.compiled_entries.load(Ordering::Relaxed),
+                    interpreted_entries: l.interpreted_entries,
+                    interpreted_after_compile: l.interpreted_after_compile,
+                    deopts: l.deopts,
+                    invalidated,
+                    compile_time_ns: l.compile_time_ns,
+                    refusal,
+                };
+                (name.clone(), report)
+            })
+            .collect();
+        JitReport { version: JIT_REPORT_VERSION, functions }
     }
 
     /// Return `true` if `fn_name` has a cached native binary.
@@ -375,6 +464,7 @@ impl JITCore {
     pub fn record_deopt(&mut self, vm: &mut VMCore, fn_name: &str) {
         if let Some(entry) = self.cache.get(fn_name) {
             entry.inc_deopt();
+            self.ledger.entry(fn_name.to_string()).or_default().deopts += 1;
             if entry.exec_count() > 0 && entry.deopt_rate() > DEOPT_RATE_LIMIT {
                 let name = entry.fn_name.clone();
                 let _ = entry; // release borrow
@@ -389,6 +479,106 @@ impl JITCore {
     // ------------------------------------------------------------------
     // Internal helpers
     // ------------------------------------------------------------------
+
+    /// Make the ledger cover every function of `module`, and drop cached code
+    /// whose function has since changed.
+    ///
+    /// The cache is keyed by name alone. That was harmless while the entry was
+    /// always interpreted; now that a cached entry runs, a second module with
+    /// its own `main` must get its own code. Dropping the entry is not a
+    /// deoptimisation: the new function may be compiled again at once.
+    fn observe(&mut self, vm: &mut VMCore, module: &IIRModule) {
+        for f in &module.functions {
+            let threshold = self.thresholds.get(&f.type_status).copied();
+            let ledger = self.ledger.entry(f.name.clone()).or_default();
+            ledger.calls_needed = threshold.filter(|&t| t > 0);
+            let stale = self.cache.contains(&f.name)
+                && ledger.source.as_ref().is_some_and(|old| !same_source(old, f));
+            if stale {
+                ledger.source = None;
+                ledger.refusal = None;
+                self.cache.invalidate(&f.name);
+                vm.unregister_jit_handler(&f.name);
+            }
+        }
+    }
+
+    /// Run a compiled entry function on the backend.
+    fn run_compiled_entry(
+        &mut self,
+        vm: &mut VMCore,
+        module: &IIRModule,
+        fn_name: &str,
+        args: &[Value],
+    ) -> Result<Option<Value>, VMError> {
+        // The interpreter's load-time checks, before any output or side
+        // effect: a module it refuses must not run here either.
+        check_register_limits(module)?;
+        check_str_ceiling(module)?;
+
+        let entry = self.cache.get(fn_name).expect("caller checked the cache");
+        let binary = entry.binary.clone();
+        // SECURITY (TOCTOU fix): Snapshot the Arc<AtomicU64> counters
+        // *before* running the backend.  This eliminates the window where
+        // `invalidate()` could remove the cache entry between the run and
+        // a second `cache.get()` call, causing exec_count to be silently
+        // skipped and inflating the deopt rate.
+        let exec_arc = entry.exec_count_arc();
+        let deopt_arc = entry.deopt_count_arc();
+        let compiled_entries = Arc::clone(
+            &self.ledger.entry(fn_name.to_string()).or_default().compiled_entries,
+        );
+
+        let result = self.backend.run(&binary, args);
+        // Fail closed: a failure the run recorded (LANG83 trap, divide by
+        // zero, malformed binary, fuel cap) becomes this call's `Err`.
+        let failure = self.backend.take_error();
+
+        compiled_entries.fetch_add(1, Ordering::Relaxed);
+        exec_arc.fetch_add(1, Ordering::Relaxed);
+        let ec = exec_arc.load(Ordering::Relaxed);
+        let dc = deopt_arc.load(Ordering::Relaxed);
+        if ec > 0 && (dc as f64 / ec as f64) > DEOPT_RATE_LIMIT {
+            // SECURITY (LOW — silent deopt): queue the event so callers can
+            // observe the invalidation via take_deopt_events().
+            self.deopt_events.push(fn_name.to_string());
+            self.invalidate(vm, fn_name);
+        }
+        match failure {
+            Some(err) => Err(err),
+            None => Ok(Some(result)),
+        }
+    }
+
+    /// Run `fn_name` on the interpreter, counting who was entered.
+    ///
+    /// The VM counts interpreted entries only (a `call` that reaches a JIT
+    /// handler is not in `fn_call_counts`), so the difference across the run
+    /// is exactly what the interpreter entered. It is recorded even when the
+    /// run fails: a trapping program still ran somewhere.
+    fn run_interpreted(
+        &mut self,
+        vm: &mut VMCore,
+        module: &mut IIRModule,
+        fn_name: &str,
+        args: &[Value],
+    ) -> Result<Option<Value>, VMError> {
+        let before = vm.fn_call_counts().clone();
+        let result = vm.execute(module, fn_name, args);
+        for (name, &count) in vm.fn_call_counts() {
+            let entered = u64::from(count.saturating_sub(before.get(name).copied().unwrap_or(0)));
+            if entered == 0 {
+                continue;
+            }
+            let compiled = self.cache.contains(name);
+            let ledger = self.ledger.entry(name.clone()).or_default();
+            ledger.interpreted_entries += entered;
+            if compiled {
+                ledger.interpreted_after_compile += entered;
+            }
+        }
+        result
+    }
 
     /// Compile any function that has crossed its tier threshold.
     fn promote_hot_functions(&mut self, vm: &mut VMCore, module: &mut IIRModule) {
@@ -432,8 +622,9 @@ impl JITCore {
             .instructions
             .iter()
             .flat_map(|i| i.srcs.iter())
-            .any(|op| matches!(op, interpreter_ir::Operand::Bytes(_)))
+            .any(|op| matches!(op, Operand::Bytes(_)))
         {
+            self.refuse(fn_, RefusalReason::RawByteLiteral, t0);
             return false;
         }
 
@@ -458,9 +649,12 @@ impl JITCore {
             params: &fn_.params,
             return_type: &fn_.return_type,
         };
-        let binary = match self.backend.compile_function(&ctx, &opt_cir) {
-            Some(b) => b,
-            None => return false,
+        let binary = match self.backend.try_compile_function(&ctx, &opt_cir) {
+            Ok(b) => b,
+            Err(reason) => {
+                self.refuse(fn_, reason, t0);
+                return false;
+            }
         };
 
         // SECURITY: `as_nanos()` returns u128; saturate to u64::MAX rather
@@ -483,6 +677,11 @@ impl JITCore {
         );
         let exec_arc: Arc<AtomicU64> = entry.exec_count_arc();
         self.cache.put(entry);
+        let ledger = self.ledger.entry(fn_.name.clone()).or_default();
+        ledger.compile_time_ns = ledger.compile_time_ns.saturating_add(elapsed_ns);
+        ledger.refusal = None;
+        ledger.source = Some(fn_.clone());
+        let compiled_entries = Arc::clone(&ledger.compiled_entries);
 
         // Register a JIT handler so vm-core bypasses the interpreter.
         //
@@ -497,6 +696,7 @@ impl JITCore {
         vm.register_jit_handler(&fn_.name, move |args: &[Value]| -> Result<Value, VMError> {
             let result = backend.run(&binary, args);
             exec_arc.fetch_add(1, Ordering::Relaxed);
+            compiled_entries.fetch_add(1, Ordering::Relaxed);
             match backend.take_error() {
                 Some(err) => Err(err),
                 None => Ok(result),
@@ -504,6 +704,14 @@ impl JITCore {
         });
 
         true
+    }
+
+    /// Record why `fn_` stays on the interpreter.
+    fn refuse(&mut self, fn_: &IIRFunction, reason: RefusalReason, started: Instant) {
+        let spent = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        let ledger = self.ledger.entry(fn_.name.clone()).or_default();
+        ledger.compile_time_ns = ledger.compile_time_ns.saturating_add(spent);
+        ledger.refusal = Some(reason);
     }
 }
 

@@ -43,6 +43,7 @@
 //! is safe Rust throughout.
 
 use crate::cir::CIRInstr;
+use crate::report::RefusalReason;
 use vm_core::errors::VMError;
 use vm_core::value::Value;
 
@@ -104,6 +105,19 @@ pub trait Backend: Send + Sync {
     /// [`Self::compile`] when they have an `IIRFunction` in hand.
     fn compile_function(&self, _ctx: &FunctionContext<'_>, ir: &[CIRInstr]) -> Option<Vec<u8>> {
         self.compile(ir)
+    }
+
+    /// [`Self::compile_function`], saying *why* when it refuses.
+    ///
+    /// The JIT records the reason in its report, so a fallback to the
+    /// interpreter is never silent. A backend that does not override this
+    /// reports [`RefusalReason::BackendDeclined`].
+    fn try_compile_function(
+        &self,
+        ctx: &FunctionContext<'_>,
+        ir: &[CIRInstr],
+    ) -> Result<Vec<u8>, RefusalReason> {
+        self.compile_function(ctx, ir).ok_or(RefusalReason::BackendDeclined)
     }
 
     /// Take (and clear) the error the most recent [`Self::run`] recorded.
