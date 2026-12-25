@@ -4562,3 +4562,29 @@ fn only_the_c_entry_main_is_wrapped() {
     let ll = lower(&library);
     assert!(ll.contains("define i8 @main()"), "a library keeps its declared ABI:\n{ll}");
 }
+
+/// #22993: the count above which `alloc_array` refuses to multiply is exactly
+/// `(i64::MAX - 8) / elem_size`, compared with `ugt` so that the threshold
+/// itself still allocates. The numbers are spelled out so that an off-by-one in
+/// the formula or the predicate is caught.
+#[test]
+fn alloc_array_heap_limit_threshold_is_exact() {
+    for (elem, largest) in [
+        ("i64", 1_152_921_504_606_846_974_i64),
+        ("i32", 2_305_843_009_213_693_949),
+        ("u8", 9_223_372_036_854_775_799),
+    ] {
+        let ty = format!("array<{elem}>");
+        let ll = lower(&module_with(IIRFunction::new(
+            "main",
+            vec![("n".into(), "i64".into())],
+            "i64",
+            vec![
+                IIRInstr::new("alloc_array", Some("a".into()), vec![Operand::Var("n".into())], &ty),
+                IIRInstr::new("ret", None, vec![Operand::Var("n".into())], "i64"),
+            ],
+        )));
+        let compare = ll.lines().find(|l| l.contains("icmp ugt i64")).expect("threshold compare");
+        assert!(compare.ends_with(&format!(", {largest}")), "{elem}: {compare}");
+    }
+}

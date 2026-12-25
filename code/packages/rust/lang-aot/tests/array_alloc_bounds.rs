@@ -22,7 +22,7 @@
 //! | count | outcome | stderr |
 //! |-------|---------|--------|
 //! | negative | `Trap.Bounds` | `trap: Trap.Bounds` |
-//! | too large to allocate | heap limit (not a trap) | `HeapLimitExceeded` |
+//! | too large to allocate | heap limit (not a trap) | `ending: HeapLimitExceeded` |
 //!
 //! Either way the run exits non-zero, keeps the output it already wrote, and
 //! never gets a partial block. The programs run on the two machine-code columns
@@ -140,7 +140,9 @@ fn assert_all_fail(elems: &[&str], counts: &[i64], report: &str) {
                     let output = run(build, &program(elem, count, use_len));
                     let out = String::from_utf8_lossy(&output.stdout);
                     let err = String::from_utf8_lossy(&output.stderr);
-                    if output.status.success() || !err.contains(report) || out != "7\n" {
+                    // The whole of stderr is that one line: a budget ending never also
+                    // prints a `trap:` line (LANG107 E7a).
+                    if output.status.success() || err != format!("{report}\n") || out != "7\n" {
                         failures.push(format!(
                             "{column} array<{elem}> count {count} used={use_len}: {:?}, stdout {out:?}, stderr {err:?}",
                             output.status
@@ -167,7 +169,7 @@ fn a_negative_count_traps_bounds() {
 #[test]
 fn a_count_too_large_to_allocate_is_heap_limit_exceeded() {
     let counts = [1 << 50, (1 << 60) - 1, 1 << 60, 1 << 61, (1 << 61) + 1, i64::MAX];
-    assert_all_fail(&ELEMS, &counts, "HeapLimitExceeded");
+    assert_all_fail(&ELEMS, &counts, "ending: HeapLimitExceeded");
 }
 
 /// Narrower elements (LLVM honours their size; native uses an 8-byte stride)
@@ -175,7 +177,7 @@ fn a_count_too_large_to_allocate_is_heap_limit_exceeded() {
 #[test]
 fn narrow_element_arrays_follow_the_same_rule() {
     assert_all_fail(&["u8", "i32"], &[-1, i64::MIN], "trap: Trap.Bounds");
-    assert_all_fail(&["u8", "i32"], &[1 << 62, i64::MAX], "HeapLimitExceeded");
+    assert_all_fail(&["u8", "i32"], &[1 << 62, i64::MAX], "ending: HeapLimitExceeded");
 }
 
 #[test]

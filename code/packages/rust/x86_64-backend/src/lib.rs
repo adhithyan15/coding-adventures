@@ -1932,7 +1932,7 @@ fn emit_array_count_check(asm: &mut Assembler, abi: X86_64Abi, count: Reg) -> Re
 }
 
 /// `call __twig_heap_limit_exceeded ; ud2`: the runtime flushes output, reports
-/// `HeapLimitExceeded` and aborts. It takes no argument and is not a trap.
+/// `ending: HeapLimitExceeded` and aborts. It takes no argument and is not a trap.
 fn emit_heap_limit_call(asm: &mut Assembler) {
     asm.call_rel32("__twig_heap_limit_exceeded", ExternalRelocKind::PltRel32);
     asm.ud2();

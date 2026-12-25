@@ -2337,7 +2337,7 @@ fn emit_array_count_check(asm: &mut Assembler) -> Result<(), BackendError> {
 }
 
 /// `bl __twig_heap_limit_exceeded ; udf`: the runtime flushes output, reports
-/// `HeapLimitExceeded` and aborts. It takes no argument and is not a trap.
+/// `ending: HeapLimitExceeded` and aborts. It takes no argument and is not a trap.
 fn emit_heap_limit_call(asm: &mut Assembler) {
     asm.bl_external("__twig_heap_limit_exceeded");
     asm.udf(0xDEAD);

@@ -37,7 +37,7 @@
  * | `__twig_f64_digits`   | LANG83 PR7b `f64_digits`: shortest round-trip significand D. |
  * | `__twig_f64_exp10`    | LANG83 PR7b `f64_exp10`: exponent of D's leading digit.      |
  * | `__twig_trap`         | LANG83: flush stdout, report the trap kind on stderr, abort. |
- * | `__twig_heap_limit_exceeded` | Flush stdout, report `HeapLimitExceeded`, abort.      |
+ * | `__twig_heap_limit_exceeded` | Flush stdout, print `ending: HeapLimitExceeded`, abort. |
  * | `__twig_putchar`      | Write one byte to stdout.                    |
  * | `__twig_getchar`      | Read one byte from stdin (-1 on EOF).        |
  * | `__twig_print_string` | Write `len` bytes from `ptr` to stdout.      |
@@ -457,8 +457,9 @@ void __twig_trap(int32_t kind_id) {
 /* __twig_heap_limit_exceeded — an array the program asked for cannot be
  * allocated (#22993).  LANG83 amendment A2: out of memory is NOT a trap (there
  * is no trap kind for it); the run ends as `HeapLimitExceeded`, with earlier
- * output flushed, a non-zero exit, and never a partial block.  So this is
- * `__twig_trap` without the `trap: ` prefix a harness reads as a trap kind.
+ * output flushed, a non-zero exit, and never a partial block.  LANG107 rule E7a:
+ * a budget ending prints `ending: <Ending>` on stderr, never a `trap:` line, so
+ * a harness cannot mistake it for a trap kind.
  *
  * `alloc_array` calls it in two cases: `count` is so large that
  * `8 + count * elem_size` would not fit in an int64 (checked BEFORE the
@@ -472,7 +473,7 @@ __declspec(noreturn)
 #endif
 void __twig_heap_limit_exceeded(void) {
     fflush(stdout);
-    fputs("HeapLimitExceeded\n", stderr);
+    fputs("ending: HeapLimitExceeded\n", stderr);
     fflush(stderr);
     abort();
 }
