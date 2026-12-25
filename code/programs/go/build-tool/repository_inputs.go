@@ -2046,6 +2046,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	// CV2-F13: the non-VOS Rust crates whose BUILD runs `gen_evidence -- --check <crate>`.
 	// TestWarrantEvidenceRowsCoverEveryEvidenceCrate pins this list to the checkout.
 	warrantEvidenceRow("adj-lang"),
+	warrantEvidenceRow("adjudication-audit-trail"),
 	warrantEvidenceRow("adjudication-ir"),
 	warrantEvidenceRow("arithmetic"),
 	warrantEvidenceRow("audio-device-sink"),
