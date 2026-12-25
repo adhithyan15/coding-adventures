@@ -131,6 +131,13 @@ This is the primitive we use for HTML-shaped tokenizer work: definitions name
 portable effects, while wrapper packages interpret those effects into concrete
 tokens and diagnostics.
 
+## Names in control machines
+
+Names in a `control/v1` definition become code, so they must match
+`[A-Za-z][A-Za-z0-9_-]{0,127}` (`state_machine::names::is_identifier`). A
+definition is otherwise refused, never escaped. This covers the machine name,
+states, events, guards and effects.
+
 ## Building and testing
 
 ```bash

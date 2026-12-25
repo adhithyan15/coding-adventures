@@ -38,6 +38,11 @@ pub fn to_states_json(definition: &StateMachineDefinition) -> String {
     ));
     fields.push(json_property("name", json_string(&definition.name)));
     fields.push(json_property("kind", json_string(definition.kind.as_str())));
+    // Only control machines write these, so other output is unchanged.
+    let control = definition.profile.as_deref() == Some("control/v1");
+    if control {
+        fields.push(json_property("profile", json_string("control/v1")));
+    }
     if let Some(initial) = &definition.initial {
         fields.push(json_property("initial", json_string(initial)));
     }
@@ -56,11 +61,37 @@ pub fn to_states_json(definition: &StateMachineDefinition) -> String {
     if let Some(initial_stack) = &definition.initial_stack {
         fields.push(json_property("initial_stack", json_string(initial_stack)));
     }
+    if control && !definition.guards.is_empty() {
+        let guards: Vec<String> = definition
+            .guards
+            .iter()
+            .map(|g| format!("{{{}}}", json_property("id", json_string(&g.id))))
+            .collect();
+        fields.push(json_property("guards", format!("[{}]", guards.join(", "))));
+    }
     fields.push(json_property("states", json_state_array(definition)));
     fields.push(json_property(
         "transitions",
         json_transition_array(definition),
     ));
+
+    if !definition.refusals.is_empty() {
+        let refusals: Vec<String> = definition
+            .refusals
+            .iter()
+            .map(|r| {
+                format!(
+                    "{{{}, {}}}",
+                    json_property("from", json_string(&r.from)),
+                    json_property("on", json_string(&r.on))
+                )
+            })
+            .collect();
+        fields.push(json_property(
+            "refusals",
+            format!("[{}]", refusals.join(", ")),
+        ));
+    }
 
     let mut lines = Vec::new();
     lines.push("{".to_string());
@@ -111,7 +142,12 @@ fn json_transition_array(definition: &StateMachineDefinition) -> String {
         .iter()
         .map(JsonTransition::from_definition)
         .collect();
+    let control = definition.profile.as_deref() == Some("control/v1");
     transitions.sort_by(|left, right| {
+        // Declaration order is priority among the rows of one pair.
+        if control {
+            return (&left.from, &left.on_sort).cmp(&(&right.from, &right.on_sort));
+        }
         (
             &left.from,
             &left.on_sort,
@@ -156,6 +192,9 @@ fn json_transition_array(definition: &StateMachineDefinition) -> String {
                 json_array(&transition.stack_push),
             ));
         }
+        if let Some(guard) = transition.guard.as_ref().filter(|_| control) {
+            fields.push(json_property("guard", json_string(guard)));
+        }
         if !transition.actions.is_empty() {
             fields.push(json_property("actions", json_array(&transition.actions)));
         }
@@ -182,6 +221,7 @@ struct JsonTransition {
     stack_push: Vec<String>,
     actions: Vec<String>,
     consume: bool,
+    guard: Option<String>,
 }
 
 impl JsonTransition {
@@ -200,6 +240,7 @@ impl JsonTransition {
             stack_push: transition.stack_push.clone(),
             actions: transition.actions.clone(),
             consume: transition.consume,
+            guard: transition.guard.clone(),
         }
     }
 }
