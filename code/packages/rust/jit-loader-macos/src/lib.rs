@@ -16,8 +16,30 @@
 //!
 //! 1. Flip back to executable: `pthread_jit_write_protect_np(1)`.
 //! 2. Invalidate the instruction cache for the freshly-written range:
-//!    `sys_icache_invalidate(ptr, len)` — without this, the CPU may
-//!    execute stale bytes from its I-cache.
+//!    `sys_icache_invalidate(ptr, len)`.
+//!
+//! ## Why the flush is needed: AArch64 has split caches
+//!
+//! The CPU reaches memory through two separate first-level caches, one
+//! for **instructions** (I-cache) and one for **data** (D-cache).  Our
+//! copy of the code is an ordinary data store, so the new bytes land in
+//! the D-cache.  The instruction fetcher does not look there, and on
+//! AArch64 the hardware does not have to keep the two in step (x86-64
+//! does, which is why this bug never shows up on an x86 laptop).  If the
+//! I-cache, or the pipeline behind it, still holds what used to live at
+//! that address, the CPU runs the **old** instructions: a wrong answer
+//! or a crash, and only sometimes.
+//!
+//! ```text
+//!   store ──► D-cache ──► (unified cache / memory)
+//!                                  │
+//!                                  ▼
+//!   fetch ◄── I-cache  ◄── may still hold the previous bytes
+//! ```
+//!
+//! The order is therefore fixed: **write, then flush, then call**.  A
+//! flush before the write would let the stale copy be fetched again; a
+//! flush after the call is too late.
 //!
 //! ## Entitlements
 //!
@@ -136,6 +158,13 @@ pub enum LoaderError {
         /// The offending length.
         len: usize,
     },
+    /// [`CodePage::rewrite`] was given more bytes than the page holds.
+    DoesNotFit {
+        /// The offending length.
+        len: usize,
+        /// Bytes mapped for the page.
+        capacity: usize,
+    },
 }
 
 impl std::fmt::Display for LoaderError {
@@ -147,6 +176,8 @@ impl std::fmt::Display for LoaderError {
                 write!(f, "cannot install zero bytes of code"),
             LoaderError::CodeTooLarge { len } =>
                 write!(f, "code length {len} would overflow page-rounding"),
+            LoaderError::DoesNotFit { len, capacity } =>
+                write!(f, "code length {len} does not fit in a {capacity}-byte page"),
         }
     }
 }
@@ -224,9 +255,48 @@ impl CodePage {
         }
 
         let page = CodePage { base: base as *mut u8, len };
-        page.write_code(code);
-        page.flush_icache();
+        page.install(code);
         Ok(page)
+    }
+
+    /// Replace the installed code with `code`, in the same mapping, so the
+    /// entry address does not change.
+    ///
+    /// This is the sharpest case of the split-cache hazard described at the
+    /// top of the crate: the CPU has probably just fetched the old
+    /// instructions from this very address.
+    ///
+    /// Returns `Err(EmptyCode)` or `Err(DoesNotFit)` without touching the
+    /// page.
+    ///
+    /// # Safety
+    ///
+    /// * No thread may be executing this page during the call.
+    /// * Function pointers obtained earlier from [`Self::as_function`] now
+    ///   run the new code, so their signature must still match it.
+    /// * The flush below does not reset another core's pipeline.  Another
+    ///   thread must synchronize with this one and issue its own
+    ///   context-synchronizing instruction (`isb`) before calling in.
+    pub unsafe fn rewrite(&mut self, code: &[u8]) -> Result<(), LoaderError> {
+        if code.is_empty() {
+            return Err(LoaderError::EmptyCode);
+        }
+        if code.len() > self.len {
+            return Err(LoaderError::DoesNotFit { len: code.len(), capacity: self.len });
+        }
+        self.install(code);
+        Ok(())
+    }
+
+    /// Internal: the one path by which bytes become callable.  The write
+    /// comes first and the flush second; callers can only run the code
+    /// after both.  `code.len()` must not exceed `self.len`.
+    ///
+    /// The planned `CodeMemory` contract (#22850) is expected to absorb
+    /// this sequence.
+    fn install(&self, code: &[u8]) {
+        self.write_code(code);
+        self.flush_icache();
     }
 
     /// Internal: copy `code` into the page while W^X says "writable".
