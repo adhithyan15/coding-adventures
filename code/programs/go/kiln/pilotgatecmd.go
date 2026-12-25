@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -74,6 +75,8 @@ type gateHost struct {
 	// the paths that differ.
 	identify func(a gateArgs) (pilotgate.Judge, []string, error)
 	older    func(headRoot string) pilotgate.Older
+	// pilot, when set, stands in for running the declared actions.
+	pilot pilotgate.Pilot
 }
 
 func realGateHost() gateHost {
@@ -143,7 +146,26 @@ func isCommit(s string) bool {
 	return len(s) == 40 && strings.Trim(s, "0123456789abcdef") == ""
 }
 
-// appendFile adds to a file the CI service reads.
+// writeSummary makes the file hold the gate's text and nothing else.  By now
+// the BUILD lines have run, and one can find the summary's path (in this
+// process's command line) and write there first: an unclosed HTML comment would
+// hide everything appended after it.  The name is removed, so a link planted
+// there is not followed, and then created anew.  A process that outlives this
+// one can still write to it afterwards (KILN22 section 9.1).
+func writeSummary(name, text string) error {
+	if err := os.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = io.WriteString(f, text)
+	return errors.Join(err, f.Close())
+}
+
+// appendFile adds to a file the CI service reads.  Only for a file written
+// before any code of the change runs.
 func appendFile(name, text string) error {
 	f, err := os.OpenFile(name, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
 	if err != nil {
@@ -203,6 +225,9 @@ func runGate(args []string, stdout, stderr io.Writer, host gateHost) int {
 			Report: out, Getenv: os.Getenv, OS: runtime.GOOS, Files: "git",
 		})
 	}
+	if host.pilot != nil {
+		config.Pilot = host.pilot
+	}
 	report, err := pilotgate.Run(context.Background(), config)
 	if err != nil {
 		report.Passed = false
@@ -216,7 +241,7 @@ func runGate(args []string, stdout, stderr io.Writer, host gateHost) int {
 		code = 1
 	}
 	if a.summary != "" {
-		if err := appendFile(a.summary, pilotgate.Summary(report)); err != nil {
+		if err := writeSummary(a.summary, pilotgate.Summary(report)); err != nil {
 			code = fail(err)
 		}
 	}

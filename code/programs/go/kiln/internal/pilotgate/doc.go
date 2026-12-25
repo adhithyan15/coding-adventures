@@ -12,17 +12,19 @@
 //	           v                       \          v
 //	    +-------------- the gate, one process --------------+
 //	    | 1. check that this binary was built from base     |
-//	    | 2. validate the change (markers, wiring, tests)   |   no head
-//	    | 3. run each package's actions with Kiln           |   code yet
-//	    | 4. only now run the BUILD lines, and compare      |   head code
+//	    | 2. validate the change (markers, wiring, tests)   |   no head code
+//	    | 3. run each package's actions with Kiln           |   head tests run
+//	    | 4. only now run the BUILD lines, and compare      |   head's lines run
 //	    +---------------------------------------------------+
 //	                          |
 //	                          v
 //	                   a Report, a verdict
 //
-// The verdict of steps 1 to 3 is a value in this process before any BUILD line
-// runs, so those lines can change the BUILD's side of the comparison and
-// nothing else.
+// Head code runs from step 3 on: the package's tests, through the runtime, with
+// no tracer in this slice (section 5.4's Linux tracer does not apply yet).  It
+// runs as the same user with no sandbox.  Kiln's verdicts are values in this
+// process before any BUILD line runs, and the exit code follows from them, but
+// nothing keeps head code from the job's files or the runner's command files.
 //
 // # Why base
 //
