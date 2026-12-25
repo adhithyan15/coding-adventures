@@ -58,7 +58,7 @@ import { fileURLToPath } from "node:url";
 // `file:` dependency in package.json resolves to the local cli-builder
 // package.
 
-import { Parser } from "@coding-adventures/cli-builder";
+import { Parser } from "./unix-parser.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
