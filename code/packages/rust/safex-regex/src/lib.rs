@@ -182,6 +182,24 @@ impl RegexPattern {
         &self.checked
     }
 
+    /// Do `is_match`, `find` and `find_all` pass over the positions where no
+    /// match can begin? See [`CheckedPattern::has_start_skip`]: it changes how
+    /// long a call takes, never what it answers or what it is charged.
+    pub fn has_start_skip(&self) -> bool {
+        self.checked.has_start_skip()
+    }
+
+    /// The same regex, walking every position: for comparing with an engine
+    /// that skips nothing.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn without_start_skip(self) -> Self {
+        Self {
+            checked: self.checked.without_start_skip(),
+            ..self
+        }
+    }
+
     /// What it was translated to.
     pub fn translation(&self) -> &Translation {
         &self.translation

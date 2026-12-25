@@ -656,3 +656,25 @@ fn diagnostics_never_echo_the_pattern() {
     assert!(!rejection.to_string().contains("hunter2"));
     assert!(!rejection.to_string().contains('\u{202E}'));
 }
+
+/// A literal and a list of words can be skipped to; an anchored pattern and
+/// one that matches empty cannot. Turning the skip off changes no result.
+#[test]
+fn literals_and_keyword_lists_have_a_start_skip() {
+    for (pattern, has) in [
+        ("needle", true),
+        ("cat|dog", true),
+        ("[0-9]+", true),
+        ("^needle", false),
+        (r"\bneedle", false),
+        ("a*", false),
+    ] {
+        let re = compile(pattern, &rust()).unwrap();
+        assert_eq!(re.has_start_skip(), has, "{pattern}");
+        let text = "a needle, a dog and 12 more";
+        let found = re.find(text).unwrap();
+        let walking = re.without_start_skip();
+        assert!(!walking.has_start_skip(), "{pattern}");
+        assert_eq!(walking.find(text).unwrap(), found, "{pattern}");
+    }
+}

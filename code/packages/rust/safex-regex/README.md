@@ -191,6 +191,11 @@ read as Rust syntax:
   of Unicode `\w`. Past that, `compile` refuses; `explain` still analyses.
 - The SafeX rendering is not re-parsed by any test here.
 
+`has_start_skip()` says whether calls on a compiled regex may pass over the
+positions where no match can begin (SAFEX21 §5.2): it does for a literal or a
+list of words, and not for an anchored pattern or one that matches empty. It
+changes the time a call takes, never its answer, its cost or its errors.
+
 ## Status
 
 Milestone M7. In the words of SAFEX21 §12, the safety and fidelity claims are
