@@ -379,6 +379,25 @@ mod tests {
         assert!(recv_until(stream, "001").contains("001"), "001 welcome for {nick}");
     }
 
+    /// CWE-93 (issue #22884): the engine refuses a configuration that would
+    /// forge protocol lines, so the C ABI returns NULL.  The MOTD is split on
+    /// `\n` here, which leaves the `\r` of a CRLF for the engine to catch.
+    #[test]
+    fn cwe93_injected_configuration_returns_null() {
+        let host = CString::new("127.0.0.1").unwrap();
+        let ok = CString::new("irc.test").unwrap();
+        for bad in ["hi\r\nERROR :injected", "hi\rERROR :injected"] {
+            let bad = CString::new(bad).unwrap();
+            let empty = CString::new("").unwrap();
+            for (name, motd, pass) in [(&bad, &ok, &empty), (&ok, &bad, &empty), (&ok, &ok, &bad)] {
+                let srv = unsafe {
+                    irc_server_new(host.as_ptr(), 0, name.as_ptr(), motd.as_ptr(), pass.as_ptr(), 8)
+                };
+                assert!(srv.is_null());
+            }
+        }
+    }
+
     #[test]
     fn null_handle_is_safe() {
         unsafe {
