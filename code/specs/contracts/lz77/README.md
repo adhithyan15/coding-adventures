@@ -35,8 +35,8 @@ A lane provides an adapter that maps its API to the operations in the document:
 | `decode` | `decode(tokens, initialBuffer)` | value wrapped in `Ok` |
 | `serialise`, `deserialise` | `serialiseTokens`, `deserialiseTokens` | a lane may keep these private |
 | `compress`, `decompress` | `compress`, `decompress` | |
-| `encode_with`, `compress_with` | `encode`, `compress` with their optional arguments | CMP00's parameters; the input budget is missing |
-| `decode_with`, `decompress_with` | **none yet** | the output and token budgets |
+| `encode_with`, `compress_with` | `encode`, `compress` with their optional arguments | CMP00's parameters and the input budget |
+| `decode_with`, `decompress_with` | `decode`, `decompress` with their optional arguments | the output and token budgets |
 
 Rules for any adapter:
 
@@ -75,19 +75,12 @@ conversion), are **open, tested, exempted until TypeScript E5 proof tooling land
 never be reported as passed. "Tested" describes the intended evidence; until a binding runs the
 vectors, only the package's own tests exist. The full CWE map is at the top of the `.warrant`.
 
-## Known gaps in the reference implementation
+## The reference implementation
 
-Found by reading `typescript/lz77/src/lz77.ts`. The pilot fixes these; this document does not.
-
-1. Truncated streams and short headers return partial or empty output.
-2. `decode` stops at a bad offset and returns the prefix.
-3. Offsets above 4096 are accepted when the output is long enough.
-4. Trailing bytes are ignored.
-5. `serialiseTokens` wraps a length above 255 or an offset above 65535 (`setUint8`,
-   `setUint16`), so `compress` with a large `maxMatch` or `windowSize` can corrupt data.
-6. No encoder parameter is refused.
-7. There is no input, output or token budget, and no token field is checked.
-8. A literal with a non-zero offset is accepted.
+KILN22 slice 3 closed the gaps this document used to list in `typescript/lz77`: it now decodes
+strictly, range-checks every parameter and token field, and has all three budgets. Its own unit
+tests say so; **no binding runs this file's vectors yet** (KILN22 slice 4), so the rungs above
+stay `not-live`.
 
 ## Open questions
 
