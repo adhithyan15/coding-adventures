@@ -550,8 +550,12 @@ def compare_declarations(crate: str, declared: Declarations, recorded: Declarati
     return errors
 
 
-def check_moves(now: Baseline) -> list[str]:
-    """A move leaves nothing behind, and one crate is moved to one place."""
+def check_moves(now: Baseline, present: set[str]) -> list[str]:
+    """A move leaves nothing behind, and one crate is moved to one place.
+
+    ``present`` is every directory that has a ``Cargo.toml``.  A source that
+    is still there was not moved, even if it no longer has a data file.
+    """
 
     errors: list[str] = []
     claimed: dict[str, str] = {}
@@ -561,6 +565,8 @@ def check_moves(now: Baseline) -> list[str]:
             continue
         if source in now.crates:
             errors.append(f"{crate}: says it was moved from {source}, which still has a data file")
+        if source in present:
+            errors.append(f"{crate}: says it was moved from {source}, which still has a Cargo.toml")
         if source in claimed:
             errors.append(f"{crate}: says it was moved from {source}, and so does {claimed[source]}")
         claimed[source] = crate
@@ -647,7 +653,7 @@ def evaluate(
     every = set(listed if only is None else crate_set(manifests, set(baseline.excluded))[0])
     errors += [f"{c}: has a data file but is not in the Mosaic set; remove it"
                for c in sorted(recorded - every)]
-    errors += check_moves(baseline)
+    errors += check_moves(baseline, set(manifests))
     measured: dict[str, tuple[list[Finding], Declarations]] = {}
     for crate in listed + harness:
         in_harness = crate in harness
@@ -690,6 +696,39 @@ GATE_PATHS = (
 )
 
 
+#: The only shape of directory name that may be written to ``GITHUB_OUTPUT``
+#: or passed on a command line.  A pull request chooses directory names, and
+#: one with a newline in it could write its own ``mode=`` line.
+_CRATE_DIR = re.compile(r"code/(?:packages|programs)/[a-z0-9_-]+/[A-Za-z0-9_.-]+")
+
+
+def printable(text: str) -> str:
+    """``text`` on one line of printable ASCII, safe to put in a CI log."""
+
+    return text.encode("unicode_escape").decode("ascii")
+
+
+def log_safe(text: str) -> str:
+    """A multi-line message with no line that a CI runner reads as a command."""
+
+    lines = (printable(line) for line in text.split("\n"))
+    return "\n".join(f"| {line}" if line.lstrip().startswith("::") else line for line in lines)
+
+
+def data_drift(listed: list[str], data_files: list[str]) -> tuple[set[str], list[str]]:
+    """Where the crate set and the data files disagree, from names alone.
+
+    Returns the crates in one but not the other, and the files that are no
+    crate's data file.  A change can cause either without affecting a gated
+    package (a new path dependency, a ``[patch]`` entry, a deleted crate), so
+    ``select`` looks on every run; on a healthy tree both are empty.
+    """
+
+    recorded = {name: changed_data_crate(name) for name in data_files}
+    strays = sorted(n for n, c in recorded.items() if c is None and n != f"{DATA_DIR}/{EXCLUSIONS}")
+    return set(listed) ^ {c for c in recorded.values() if c is not None}, strays
+
+
 def package_name(crate: str) -> str:
     """The build tool's name for a crate directory."""
 
@@ -702,14 +741,17 @@ def changed_data_crate(path: str) -> str | None:
     return f"code/{match.group(1)}" if match else None
 
 
-def select_crates(gated: list[str], affected: list[str] | None, changed: list[str]) -> tuple[str, list[str]]:
+def select_crates(
+    gated: list[str], affected: list[str] | None, changed: list[str], drift: set[str] = frozenset()
+) -> tuple[str, list[str]]:
     """``(mode, crates)`` for a change.
 
     ``gated`` is the crate set, harness included; ``affected`` is the build
     plan's ``affected_packages`` (changed packages and their dependents), or
     ``None`` when the planner could not narrow the build; ``changed`` is the
     list of changed files, which catches what is not a package (data files,
-    and crates without a BUILD file).
+    and crates without a BUILD file); ``drift`` is the crates whose data file
+    and membership of the set disagree.
     """
 
     for path in changed:
@@ -721,11 +763,19 @@ def select_crates(gated: list[str], affected: list[str] | None, changed: list[st
     chosen |= {c for c in gated if any(path.startswith(c + "/") for path in changed)}
     # A data file that changed or went away: check its crate, gated or not.
     chosen |= {c for c in map(changed_data_crate, changed) if c is not None}
+    chosen |= drift
+    if not all(_CRATE_DIR.fullmatch(c) for c in chosen):
+        return "full", []  # a name we will not print: check everything instead
     return ("crates", sorted(chosen)) if chosen else ("none", [])
 
 
 def select(root: Path, plan: Path, diff_base: str) -> tuple[str, list[str], str]:
-    """``(mode, crates, why)``.  When unsure, check everything."""
+    """``(mode, crates, why)``.  When unsure, check everything.
+
+    A change to ``ci.yml`` also has its wiring asserted here, in the job that
+    runs on every pull request: a check kept in the gate's own step would be
+    removed along with it.  A broken wiring raises.
+    """
 
     try:
         if not diff_base or diff_base.startswith("-"):
@@ -737,8 +787,17 @@ def select(root: Path, plan: Path, diff_base: str) -> tuple[str, list[str], str]
         affected = data["affected_packages"]
         if affected is not None and not (isinstance(affected, list) and all(isinstance(a, str) for a in affected)):
             raise PolicyError("affected_packages must be a list of names or null")
+        changed = [n for n in out.split("\0") if n]
+        if WORKFLOW in changed:
+            broken = check_wiring(read_text(root / WORKFLOW, limit=8 * MAX_INPUT_BYTES))
+            if broken:
+                raise WiringError("; ".join(broken))
         listed, harness = crate_set(load_manifests(root), excluded_crates(root))
-        mode, crates = select_crates(listed + harness, affected, [n for n in out.split("\0") if n])
+        files = [p.relative_to(root).as_posix() for p in (root / DATA_DIR).rglob("*") if not p.is_dir()]
+        drift, strays = data_drift(listed, files)
+        if strays:
+            raise PolicyError(f"files in {DATA_DIR} that are no crate's data file: {strays[:5]}")
+        mode, crates = select_crates(listed + harness, affected, changed, drift)
     except (PolicyError, subprocess.TimeoutExpired, OSError, RecursionError, ValueError) as error:
         return "full", [], f"cannot tell what is affected, so every crate is checked: {error}"
     why = {
@@ -793,6 +852,111 @@ def prefetch(root: Path, blobs: list[str]) -> None:
         git(root, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--filter=blob:none", "origin", *blobs)
     except (PolicyError, subprocess.TimeoutExpired) as error:
         print(f"note: could not prefetch old data files ({error}); reading them one by one", file=sys.stderr)
+
+
+# ---------------------------------------------------------------------------
+# The wiring in ci.yml
+# ---------------------------------------------------------------------------
+
+WORKFLOW = ".github/workflows/ci.yml"
+
+
+class WiringError(Exception):
+    """ci.yml no longer runs the gate.  Never turned into a verdict."""
+
+
+#: The two steps, exactly, by job.  A change to either is made here too, and
+#: so is seen in review as a change to the gate.
+WIRED_STEPS = {
+    "detect": r'''      - name: Select Mosaic capability checks
+        id: mosaic-capability
+        shell: bash
+        env:
+          DIFF_BASE: ${{ steps.diff-base.outputs.base }}
+          RECONCILE: ${{ steps.detect-main.outputs.full_build == 'true' && steps.detect-main.outputs.is_main == 'true' }}
+        run: |
+          set -euo pipefail
+          extra=()
+          if [ "$RECONCILE" = "true" ]; then extra=(--reconcile); fi
+          verdict="$(python3 code/scripts/mosaic_capability_policy.py select \
+            --plan build-plan.json --diff-base="$DIFF_BASE" "${extra[@]}")"
+          # A missing verdict would skip the gate and read as green, and an
+          # extra line would override one already written. Exactly two lines.
+          mapfile -t lines <<< "$verdict"
+          mode_line='^mode=(none|crates|full|reconcile)$'
+          crates_line='^crates=[A-Za-z0-9_./ -]*$'
+          test "${#lines[@]}" -eq 2
+          [[ "${lines[0]}" =~ $mode_line ]]
+          [[ "${lines[1]}" =~ $crates_line ]]
+          printf '%s\n' "${lines[@]}" >> "$GITHUB_OUTPUT"''',
+    "contracts": r'''      - name: Mosaic capability gate
+        if: needs.detect.outputs.mosaic_capability_mode != 'none'
+        env:
+          MODE: ${{ needs.detect.outputs.mosaic_capability_mode }}
+          CRATES: ${{ needs.detect.outputs.mosaic_capability_crates }}
+        run: |
+          set -euo pipefail
+          gate=code/scripts/mosaic_capability_policy.py
+          case "$MODE" in
+            crates)
+              # One argument: the gate splits it, so the shell never does.
+              python3 "$gate" check --crates="$CRATES" --base-ref origin/main ;;
+            full)
+              python3 "$gate" check --base-ref origin/main
+              python3 -m unittest discover -s code/scripts/tests -p 'test_mosaic_capability_policy.py' ;;
+            reconcile)
+              python3 "$gate" check --reconcile
+              python3 -m unittest discover -s code/scripts/tests -p 'test_mosaic_capability_policy.py' ;;
+            *)
+              echo "::error::the Mosaic capability selector gave no verdict ('$MODE')"
+              exit 1 ;;
+          esac''',
+}
+
+WIRED_OUTPUTS = (
+    "      mosaic_capability_mode: ${{ steps.mosaic-capability.outputs.mode }}",
+    "      mosaic_capability_crates: ${{ steps.mosaic-capability.outputs.crates }}",
+)
+
+
+def workflow_steps(text: str, name: str) -> list[tuple[str, str]]:
+    """``(job, step text)`` for each step whose ``- name:`` line is ``name``.
+
+    A step ends at the next line indented six spaces or less that is not a
+    comment.  Comments and blank lines at that depth are skipped, not treated
+    as the end: YAML would let a key such as ``if:`` follow one.
+    """
+
+    found: list[tuple[str, list[str]]] = []
+    job, step = "", None
+    for line in text.split("\n"):
+        inside = line.startswith("        ")
+        if not inside and (not line.strip() or line.lstrip().startswith("#")):
+            continue
+        if not inside:
+            step = None
+            if re.fullmatch(r"  [A-Za-z0-9_-]+:", line):
+                job = line.strip()[:-1]
+            if line == name:
+                step = [line]
+                found.append((job, step))
+        elif step is not None:
+            step.append(line)
+    return [(job, "\n".join(step)) for job, step in found]
+
+
+def check_wiring(text: str) -> list[str]:
+    """Why ``text`` (ci.yml) does not run the gate as specified; empty if it does."""
+
+    errors = []
+    for job, wanted in WIRED_STEPS.items():
+        name = wanted.split("\n", 1)[0]
+        found = workflow_steps(text, name)
+        if found != [(job, wanted)]:
+            errors.append(f"ci.yml: job '{job}' must have exactly this step, once: {name.strip()}")
+    lines = text.split("\n")
+    errors += [f"ci.yml: missing job output: {o.strip()}" for o in WIRED_OUTPUTS if lines.count(o) != 1]
+    return errors
 
 
 # ---------------------------------------------------------------------------
@@ -896,11 +1060,13 @@ def git(root: Path, *args: str) -> str:
 
 
 def load_manifests(root: Path) -> dict[str, dict]:
-    """Every tracked ``Cargo.toml`` under ``code/``, parsed."""
+    """Every tracked ``Cargo.toml`` under packages and programs, parsed."""
 
-    out = git(root, "ls-files", "-z", "--", "code/*Cargo.toml")
+    # Only where crates live: elsewhere under code/ is not checked out in
+    # every job (the human-languages corpus), and could not be read there.
+    out = git(root, "ls-files", "-z", "--", "code/packages/*Cargo.toml", "code/programs/*Cargo.toml")
     if not out:
-        raise PolicyError("git ls-files found no Cargo.toml under code/")
+        raise PolicyError("git ls-files found no Cargo.toml under code/packages or code/programs")
     manifests = {}
     for name in out.split("\0"):
         if name.rsplit("/", 1)[-1] == "Cargo.toml":
@@ -1019,6 +1185,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--diff-base", default="", help="select: the ref the change is compared with")
     parser.add_argument("--reconcile", action="store_true", help="a full build of main: every crate, and history")
     parser.add_argument("--crate", action="append", default=[], help="check only this crate (repeatable)")
+    parser.add_argument("--crates", help="the same, as one space-separated argument")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--base-ref")
     parser.add_argument("--analyzer", type=Path, help="use this binary instead of building one")
@@ -1032,10 +1199,16 @@ def main(argv: list[str] | None = None) -> int:
         elif args.plan is None:
             parser.error("select needs --plan")
         else:
-            mode, crates, why = select(root, args.plan, args.diff_base)
-        print(f"mosaic capability gate: {why}", file=sys.stderr)
+            try:
+                mode, crates, why = select(root, args.plan, args.diff_base)
+            except WiringError as error:
+                print(f"mosaic capability gate: FAIL: {printable(str(error))}", file=sys.stderr)
+                return 1
+        print(f"mosaic capability gate: {printable(why)}", file=sys.stderr)
         print(f"mode={mode}\ncrates={' '.join(crates)}")  # GITHUB_OUTPUT
         return 0
+    if args.crates is not None:
+        args.crate += args.crates.split(" ")  # an empty one is unknown, so fails
     if args.reconcile and (args.crate or args.base_ref):
         parser.error("--reconcile judges every crate against history: no --crate, no --base-ref")
     only = set(args.crate) or None
@@ -1061,15 +1234,19 @@ def main(argv: list[str] | None = None) -> int:
                 lambda crate: odd_source_paths(root, crate),
                 only,
             )
-        if args.base_ref:
-            base = base_baseline(root, args.base_ref)
-            if base is not None:
-                errors += compare_base(baseline, base, only)
+        base = base_baseline(root, args.base_ref) if args.base_ref else None
+        if base is not None:
+            errors += compare_base(baseline, base, only)
+        if only is not None:
+            # Asking about a name nobody knows must not pass with 0 crates.
+            listed, harness = crate_set(manifests, set(baseline.excluded))
+            known = {*listed, *harness, *baseline.crates, *(base.crates if base else ())}
+            errors += [f"{c!r}: not a crate of the gate, and not in its data" for c in sorted(only - known)]
         if args.reconcile:
             floor = lowest_totals(history_totals(root))
             errors += compare_totals(baseline.totals(), floor, "an earlier commit on main")
     except (PolicyError, subprocess.TimeoutExpired, OSError, RecursionError) as error:
-        print(f"mosaic capability gate: FAIL: {error}", file=sys.stderr)
+        print(f"mosaic capability gate: FAIL: {printable(str(error))}", file=sys.stderr)
         return 2
     if args.command == "inventory":
         # A crate that could not be measured must not read as a clean one.
@@ -1083,7 +1260,7 @@ def main(argv: list[str] | None = None) -> int:
     if errors:
         print(f"mosaic capability gate: FAIL ({len(errors)} problem(s))", file=sys.stderr)
         for error in errors:
-            print(f"  - {error}", file=sys.stderr)
+            print(f"  - {log_safe(error)}", file=sys.stderr)
         return 1
     total = sum(len(findings) for findings, _ in measured.values())
     print(f"mosaic capability gate: PASS ({len(measured)} crates, {total} recorded findings)")

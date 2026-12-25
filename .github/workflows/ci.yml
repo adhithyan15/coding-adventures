@@ -676,9 +676,15 @@ jobs:
           if [ "$RECONCILE" = "true" ]; then extra=(--reconcile); fi
           verdict="$(python3 code/scripts/mosaic_capability_policy.py select \
             --plan build-plan.json --diff-base="$DIFF_BASE" "${extra[@]}")"
-          # A missing verdict would skip the gate and read as green.
-          grep -Eqx 'mode=(none|crates|full|reconcile)' <<< "$(head -n 1 <<< "$verdict")"
-          printf '%s\n' "$verdict" >> "$GITHUB_OUTPUT"
+          # A missing verdict would skip the gate and read as green, and an
+          # extra line would override one already written. Exactly two lines.
+          mapfile -t lines <<< "$verdict"
+          mode_line='^mode=(none|crates|full|reconcile)$'
+          crates_line='^crates=[A-Za-z0-9_./ -]*$'
+          test "${#lines[@]}" -eq 2
+          [[ "${lines[0]}" =~ $mode_line ]]
+          [[ "${lines[1]}" =~ $crates_line ]]
+          printf '%s\n' "${lines[@]}" >> "$GITHUB_OUTPUT"
 
       - name: Detect Mosaic Compose runtime acceptance
         id: mosaic-compose-runtime
@@ -1488,10 +1494,8 @@ jobs:
           gate=code/scripts/mosaic_capability_policy.py
           case "$MODE" in
             crates)
-              args=()
-              for crate in $CRATES; do args+=(--crate "$crate"); done
-              test "${#args[@]}" -gt 0
-              python3 "$gate" check "${args[@]}" --base-ref origin/main ;;
+              # One argument: the gate splits it, so the shell never does.
+              python3 "$gate" check --crates="$CRATES" --base-ref origin/main ;;
             full)
               python3 "$gate" check --base-ref origin/main
               python3 -m unittest discover -s code/scripts/tests -p 'test_mosaic_capability_policy.py' ;;

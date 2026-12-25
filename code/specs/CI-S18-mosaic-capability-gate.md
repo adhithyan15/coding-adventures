@@ -53,8 +53,8 @@ A check fails when:
 - it has more findings of a kind than its data file records, or fewer (fixing
   a finding lowers the entry in the same change);
 - its manifest's capabilities or exceptions differ from the recorded ones;
-- it says `moved_from` a crate that still has a data file, or that another
-  crate also claims.
+- it says `moved_from` a crate that still has a data file or a `Cargo.toml`,
+  or that another crate also claims.
 
 With `--base-ref`, comparing its data file with the data at that ref:
 
@@ -86,6 +86,23 @@ chosen over a line in each crate's `BUILD`: a `BUILD` line runs on every
 platform, would rebuild or locate the analyzer 99 times, and a new crate could
 forget it.
 
+`select` also does these, on every run, at no cargo cost:
+
+- **Drift.** Crates that are in the set without a data file, or have a data
+  file without being in the set, are added to the crates to check. A new path
+  dependency, a `[patch]` or `[workspace.dependencies]` edit and a deleted
+  crate are caught this way, though no gated package is affected. A file in
+  the data directory that is no crate's data file means `full`.
+- **Names.** A pull request chooses directory names. Only
+  `code/(packages|programs)/[a-z0-9_-]+/[A-Za-z0-9_.-]+` is written out; any
+  other chosen crate means `full`. The workflow accepts exactly two verdict
+  lines, and passes the crate list as one quoted argument. `check` fails on a
+  crate that is neither in the set nor in the data at head or base.
+- **Wiring.** When `ci.yml` changed, its two steps and two job outputs are
+  compared with the text pinned in the script, and `select` fails if they
+  differ. This runs in `detect`, so removing the gate's step does not remove
+  the check on it.
+
 ## Reconciliation
 
 Two pull requests can each pass and still drift together, because neither was
@@ -106,7 +123,9 @@ run turns green again once the total is back down.
   only reconciliation sees it.
 - An analyzer change that detects more cannot raise the data; the same change
   has to fix what it found. A deliberate new baseline means changing the gate.
-- Renaming a crate so that it leaves the set removes it from the gate.
+- Renaming a crate's directory so that it leaves the set removes it from the
+  gate, and another crate in the same change can claim its counts with
+  `moved_from`: the gate cannot tell where the code went.
 
 ## Later phases
 

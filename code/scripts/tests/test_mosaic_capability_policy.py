@@ -475,9 +475,9 @@ class BaseRef(unittest.TestCase):
         self.assertTrue(self.growth(data({"m": {FS: 3}, "b": {NET: 1}}, {"m": "a"}), {"m"}))
         kept = data({**self.OLD, "m": {FS: 2}}, {"m": "a"})
         self.assertTrue(self.growth(kept, {"m"}))
-        self.assertIn("still has a data file", policy.check_moves(kept)[0])
+        self.assertIn("still has a data file", policy.check_moves(kept, set())[0])
         twice = data({"m": {FS: 2}, "n": {FS: 2}}, {"m": "a", "n": "a"})
-        self.assertIn("and so does", policy.check_moves(twice)[0])
+        self.assertIn("and so does", policy.check_moves(twice, set())[0])
         self.assertTrue(self.growth(data({"m": {FS: 1}}, {"m": "never"}), {"m"}))
 
     def test_a_new_crate_starts_at_zero(self) -> None:
@@ -544,6 +544,69 @@ class Selection(unittest.TestCase):
                      R + "ca-capability-analyzer/src/lib.rs"):
             self.assertEqual(self.pick([], [path]), ("full", []), path)
         self.assertEqual(self.pick(None, []), ("full", []))
+
+
+class MoveSource(unittest.TestCase):
+    def test_a_source_that_still_has_a_cargo_toml_was_not_moved(self) -> None:
+        moved = data({"m": {FS: 1}}, {"m": "a"})
+        self.assertEqual(policy.check_moves(moved, {"m"}), [])
+        self.assertIn("still has a Cargo.toml", policy.check_moves(moved, {"m", "a"})[0])
+
+
+class Wiring(unittest.TestCase):
+    TEXT = (REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    GATE = "      - name: Mosaic capability gate\n"
+
+    def test_the_real_workflow(self) -> None:
+        self.assertEqual(policy.check_wiring(self.TEXT), [])
+
+    def assert_broken(self, old: str, new: str) -> None:
+        self.assertIn(old, self.TEXT)
+        self.assertNotEqual(policy.check_wiring(self.TEXT.replace(old, new, 1)), [], (old, new))
+
+    def test_removing_the_gate_step_fails(self) -> None:
+        (_, step), = policy.workflow_steps(self.TEXT, self.GATE.rstrip())
+        for line in step.split("\n"):
+            self.assertIn(line, self.TEXT)
+        start = self.TEXT.index(self.GATE)
+        end = self.TEXT.index("      - name: Verify repo-wide metadata contracts", start)
+        self.assertNotEqual(policy.check_wiring(self.TEXT[:start] + self.TEXT[end:]), [])
+
+    def test_ways_to_neuter_it(self) -> None:
+        for old, new in (
+            ("if: needs.detect.outputs.mosaic_capability_mode != 'none'", "if: false"),
+            (self.GATE, self.GATE + "        continue-on-error: true\n"),
+            ('check --crates="$CRATES" --base-ref origin/main', "check --crates=\"$CRATES\" || true"),
+            ('test "${#lines[@]}" -eq 2\n', "true\n"),
+            ("      - name: Select Mosaic capability checks\n", "      - name: Something else\n"),
+            ("      mosaic_capability_mode: ${{ steps.mosaic-capability.outputs.mode }}\n", ""),
+            # A key after a shallow comment is still part of the step.
+            ("\n      - name: Verify repo-wide metadata contracts",
+             "\n      # c\n        shell: true {0}\n      - name: Verify repo-wide metadata contracts"),
+        ):
+            with self.subTest(new[:40]):
+                self.assert_broken(old, new)
+
+
+class HostileNames(unittest.TestCase):
+    def test_no_name_reaches_the_output(self) -> None:
+        for name in ("zz-mosaic\nmode=none", "mosaic new", "mosaic\tx", "mosaic$(id)", "mosaic\x1b[0m"):
+            crate_dir = R + name
+            with self.subTest(name):
+                self.assertEqual(policy.select_crates([crate_dir], [], [crate_dir + "/src/lib.rs"]), ("full", []))
+                self.assertEqual(policy.select_crates([], [], [], {crate_dir}), ("full", []))
+
+    def test_printable(self) -> None:
+        self.assertEqual(policy.printable("a\n::error::b\x1b"), "a\\n::error::b\\x1b")
+
+    def test_log_safe(self) -> None:
+        self.assertEqual(policy.log_safe("a\n  ::error::b\r"), "a\n|   ::error::b\\r")
+
+    def test_data_drift(self) -> None:
+        files = [f"{policy.DATA_DIR}/{policy.data_file_of(R + n)}" for n in ("a", "gone")]
+        files += [f"{policy.DATA_DIR}/{policy.EXCLUSIONS}"]
+        self.assertEqual(policy.data_drift([R + "a", R + "new"], files), ({R + "new", R + "gone"}, []))
+        self.assertEqual(policy.data_drift([], [policy.DATA_DIR + "/x.json"])[1], [policy.DATA_DIR + "/x.json"])
 
 
 class BudgetsAndToolchain(unittest.TestCase):
@@ -618,6 +681,7 @@ class BoundedRunner(unittest.TestCase):
 CLEAN_SOURCE = "pub fn add(a: u8, b: u8) -> u8 { a.wrapping_add(b) }\n"
 TCP_SOURCE = CLEAN_SOURCE + 'pub fn dial() { let _ = std::net::TcpStream::connect("example.com:80"); }\n'
 FIXTURE = R + "mosaic-fixture"
+CLEAN_STUB = f"print({report([])[1]!r}, end='')"
 
 
 class Repository(unittest.TestCase):
@@ -639,6 +703,9 @@ class Repository(unittest.TestCase):
             ["git", "-C", str(self.root), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
              "-c", "commit.gpgsign=false", *args], check=True, capture_output=True,
         )
+
+    def fake(self, body: str) -> Path:
+        return executable(self.root / "analyzer", body)
 
     def write(self, name: str, text: str) -> None:
         path = self.root / name
@@ -670,9 +737,6 @@ class Repository(unittest.TestCase):
 
 class MisbehavingAnalyzer(Repository):
     """End to end through ``main`` with analyzers that do not work."""
-
-    def fake(self, body: str) -> Path:
-        return executable(self.root / "analyzer", body)
 
     def test_faults_are_clean_failures(self) -> None:
         cases = {
@@ -758,6 +822,89 @@ class Selecting(Repository):
         ):
             with self.subTest(name):
                 self.assertEqual(self.select(affected, base), "mode=full\ncrates=")
+
+
+class SelectingDrift(Repository):
+    """The reproductions from the security review, end to end."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.add_crate("plain")  # ungated
+        self.commit()
+
+    def verdict(self) -> str:
+        self.git("add", "-A")
+        self.git("commit", "-qm", "change")
+        plan = self.root / "plan.json"
+        plan.write_text('{"affected_packages": []}')
+        sink = io.StringIO()
+        with redirect_stdout(sink), redirect_stderr(io.StringIO()):
+            code = policy.main(["select", "--root", str(self.root), "--plan", str(plan), "--diff-base=HEAD~1"])
+        plan.unlink()
+        self.assertEqual(code, 0)
+        return sink.getvalue()
+
+    def test_hostile_directory_names(self) -> None:
+        for name in ("zz-mosaic\nmode=none", "mosaic new"):
+            with self.subTest(name):
+                self.write(f"{R}{name}/Cargo.toml", '[package]\nname = "h"\nversion = "0.1.0"\n')
+                self.assertEqual(self.verdict(), "mode=full\ncrates=\n")
+
+    def test_an_unknown_crate_argument_fails(self) -> None:
+        stub = self.fake(CLEAN_STUB)
+        for arguments in (["--crate", R + "nope"], [f"--crates={R}mosaic new"], ["--crates="]):
+            with self.subTest(arguments):
+                code, out = self.gate(stub, *arguments)
+                self.assertEqual(code, 1, out)
+                self.assertIn("not a crate of the gate", out)
+        self.assertEqual(self.gate(stub, f"--crates={FIXTURE}")[0], 0)
+
+    def test_a_new_path_dependency_on_an_ungated_crate(self) -> None:
+        manifest = (self.root / FIXTURE / "Cargo.toml").read_text()
+        self.write(FIXTURE + "/Cargo.toml", manifest + '[dependencies]\nplain = { path = "../plain" }\n')
+        self.assertIn(R + "plain", self.verdict())
+
+    def test_a_patch_in_the_workspace_root(self) -> None:
+        manifest = (self.root / FIXTURE / "Cargo.toml").read_text()
+        self.write(FIXTURE + "/Cargo.toml", manifest + '[dependencies]\nv = "1"\n')
+        self.commit()
+        self.write("code/packages/rust/Cargo.toml",
+                   '[workspace]\nmembers = []\n[patch.crates-io]\nv = { path = "plain" }\n')
+        self.assertEqual(self.verdict(), f"mode=crates\ncrates={R}plain\n")
+        code, out = self.gate(self.fake(CLEAN_STUB), "--crate", R + "plain")
+        self.assertEqual(code, 1, out)
+        self.assertIn("has no", out)
+
+    def test_a_deleted_crate_that_left_its_data(self) -> None:
+        self.git("rm", "-r", "-q", FIXTURE)
+        self.assertEqual(self.verdict(), f"mode=crates\ncrates={FIXTURE}\n")
+        other = self.add_crate("mosaic-kept")  # git ls-files must find something
+        self.record(other)
+        code, out = self.gate(self.fake(CLEAN_STUB), "--crate", FIXTURE)
+        self.assertEqual(code, 1, out)
+        self.assertIn("is not in the Mosaic set", out)
+
+    def test_a_stray_data_file(self) -> None:
+        self.write(policy.DATA_DIR + "/crates/Oops.json", "{}")
+        self.assertEqual(self.verdict(), "mode=full\ncrates=\n")
+
+    def test_manifests_outside_packages_and_programs_are_not_read(self) -> None:
+        self.write("code/learning/x/Cargo.toml", "[oops")
+        self.assertEqual(self.verdict(), "mode=none\ncrates=\n")
+
+    def test_a_workflow_change_that_drops_the_gate_fails_select(self) -> None:
+        real = (REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        self.write(".github/workflows/ci.yml", real)
+        self.assertEqual(self.verdict(), "mode=none\ncrates=\n")
+        self.write(".github/workflows/ci.yml", real.replace("- name: Mosaic capability gate", "- name: x"))
+        self.git("commit", "-qm", "drop")
+        plan = self.root / "plan.json"
+        plan.write_text('{"affected_packages": []}')
+        sink = io.StringIO()
+        with redirect_stdout(sink), redirect_stderr(sink):
+            code = policy.main(["select", "--root", str(self.root), "--plan", str(plan), "--diff-base=HEAD~1"])
+        self.assertEqual(code, 1, sink.getvalue())
+        self.assertNotIn("mode=", sink.getvalue())
 
 
 class RealAnalyzer(Repository):
