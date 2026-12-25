@@ -110,6 +110,18 @@ fn on_vm(module: &IIRModule) -> (Outcome, String) {
     (outcome, stdout)
 }
 
+/// [`agrees`] for a trap case: the oracle itself must trap, so that two
+/// columns which both return normally cannot pass it.
+#[track_caller]
+fn both_trap(name: &str, module: IIRModule) {
+    let (outcome, _) = on_vm(&module);
+    assert!(
+        matches!(outcome, Outcome::Trapped(_)),
+        "{name}: vm-core gave {outcome:?}"
+    );
+    agrees(name, module);
+}
+
 #[track_caller]
 fn agrees(name: &str, module: IIRModule) {
     let (outcome, stdout) = on_vm(&module);
@@ -197,7 +209,7 @@ fn checked_arithmetic_and_its_traps_match_vm_core() {
         ("i64_mod_floor", 7, 0),
     ] {
         // Output written before the trap must survive it.
-        agrees(
+        both_trap(
             name,
             program(vec![
                 int("p", 7),
@@ -209,8 +221,8 @@ fn checked_arithmetic_and_its_traps_match_vm_core() {
             ]),
         );
     }
-    agrees("neg_ovf of MIN", unary("i64_neg_ovf", &[i64::MIN]));
-    agrees(
+    both_trap("neg_ovf of MIN", unary("i64_neg_ovf", &[i64::MIN]));
+    both_trap(
         "trap",
         program(vec![effect("trap", vec![text("Trap.User")], "void")]),
     );

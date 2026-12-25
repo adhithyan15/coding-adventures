@@ -531,7 +531,8 @@ and UMULH differ, and fetch and data are big-endian. `AArch64Simulator::native()
 is a second profile for code a real back end emits:
 
 - little-endian instruction fetch and data;
-- the Arm ARM encodings of the forms above;
+- the Arm ARM encodings of the forms above, and of the 64-bit REV (`opc = 11`)
+  and REV32 (`opc = 10`), which the teaching profile has the other way round;
 - LDP/STP of 64-bit registers (signed offset, pre- and post-index), with the
   CONSTRAINED UNPREDICTABLE forms refused;
 - ADR and ADRP;

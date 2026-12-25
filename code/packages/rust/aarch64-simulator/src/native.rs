@@ -8,6 +8,7 @@
 //! | fetch and data byte order | big-endian | little-endian |
 //! | ADD/SUB and logical immediate | the Spec 07v words | the ARM ARM words |
 //! | SMULH / UMULH | the Spec 07v words | the ARM ARM words |
+//! | 64-bit REV / REV32 | `opc` 10 / 11 | `opc` 11 / 10 (ARM ARM) |
 //! | STP/LDP, ADR/ADRP, UDF | refused | executed |
 //! | `SVC`, all-zero word | no-op, halt | refused (`UDF #0`) |
 //! | `SP` as a memory base | any value | must be 16-byte aligned |
@@ -183,11 +184,59 @@ pub(crate) fn execute(
         crate::write_gpr(next, bits(raw, 4, 0) as usize, high, 1);
         return Ok(Some(if signed { "smulh" } else { "umulh" }));
     }
+    // Data-processing (1 source). Decoded here because the teaching profile
+    // has REV and REV32 the other way round in the 64-bit class.
+    if bits(raw, 30, 30) == 1 && bits(raw, 29, 29) == 0 && bits(raw, 28, 21) == 0b1101_0110 {
+        return one_source(raw, before, next).map(Some);
+    }
     // SVC: generated code makes no system calls; calls go through host stubs.
     if bits(raw, 31, 21) == 0b110_1010_0000 {
         return Err(unknown);
     }
     Ok(None)
+}
+
+/// `sf 1 0 11010110 opcode2(5) opcode(6) Rn Rd`, with `opcode2 = 0`:
+///
+/// | opcode | 32-bit | 64-bit |
+/// |--------|--------|--------|
+/// | 000000 | RBIT   | RBIT   |
+/// | 000001 | REV16  | REV16  |
+/// | 000010 | REV    | REV32  |
+/// | 000011 | none   | REV    |
+/// | 000100 | CLZ    | CLZ    |
+fn one_source(
+    raw: u32,
+    before: &AArch64State,
+    next: &mut AArch64State,
+) -> Result<&'static str, AArch64Error> {
+    let unknown = AArch64Error::UnknownInstruction { raw, pc: before.pc };
+    if bits(raw, 20, 16) != 0 {
+        return Err(unknown);
+    }
+    let sf = bits(raw, 31, 31);
+    // For a 32-bit operation `value` has its upper half clear.
+    let value = crate::read_gpr(before, bits(raw, 9, 5) as usize, sf);
+    // Byte-swap each 32-bit half where it stands.
+    let rev_words = |v: u64| {
+        u64::from((v as u32).swap_bytes()) | (u64::from(((v >> 32) as u32).swap_bytes()) << 32)
+    };
+    let (result, mnemonic) = match (bits(raw, 15, 10), sf) {
+        (0, 0) => (u64::from((value as u32).reverse_bits()), "rbit"),
+        (0, _) => (value.reverse_bits(), "rbit"),
+        (1, _) => (
+            ((value & 0x00FF_00FF_00FF_00FF) << 8) | ((value >> 8) & 0x00FF_00FF_00FF_00FF),
+            "rev16",
+        ),
+        (2, 0) => (rev_words(value), "rev"),
+        (2, _) => (rev_words(value), "rev32"),
+        (3, 1) => (value.swap_bytes(), "rev"),
+        (4, 0) => (u64::from((value as u32).leading_zeros()), "clz"),
+        (4, _) => (u64::from(value.leading_zeros()), "clz"),
+        _ => return Err(unknown),
+    };
+    crate::write_gpr(next, bits(raw, 4, 0) as usize, result, sf);
+    Ok(mnemonic)
 }
 
 /// `LDP`/`STP` (64-bit): `10 101 0 mode(3) L imm7 Rt2 Rn Rt`, where mode 001

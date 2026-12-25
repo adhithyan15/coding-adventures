@@ -9,7 +9,8 @@
 ### Added
 
 - A native profile, `AArch64Simulator::native()`: little-endian fetch and data,
-  the Arm ARM encodings of ADD/SUB and logical immediate and of SMULH/UMULH,
+  the Arm ARM encodings of ADD/SUB and logical immediate, SMULH/UMULH and the
+  64-bit REV/REV32,
   64-bit LDP/STP (signed offset, pre- and post-index), ADR/ADRP, and SP
   alignment checking. `UDF`, including the all-zero word, is the typed
   `PermanentlyUndefined`; `SVC` and unmodelled words are `UnknownInstruction`.

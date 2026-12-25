@@ -412,3 +412,44 @@ fn hosted_runs_fail_closed() {
         Err(AArch64Error::StepLimitExceeded { max_steps: 10 })
     );
 }
+
+// ── Byte reversal ───────────────────────────────────────────────────────────
+
+/// ARM ARM "REV", "REV16", "REV32": in the 64-bit class, `opc = 10` is REV32
+/// and `opc = 11` is REV; in the 32-bit class `opc = 10` is REV. The words are
+/// as `llvm-mc` assembles them.
+#[test]
+fn byte_reversals_use_the_architectural_opcodes() {
+    const IN: u64 = 0x0102_0304_0506_0708;
+    for (word, rn, rd, want, what) in [
+        (
+            0xDAC0_0A1E_u32,
+            16,
+            30,
+            0x0403_0201_0807_0605_u64,
+            "rev32 x30, x16",
+        ),
+        (0xDAC0_0DB3, 13, 19, 0x0807_0605_0403_0201, "rev x19, x13"),
+        (0xDAC0_0420, 1, 0, 0x0201_0403_0605_0807, "rev16 x0, x1"),
+        (0x5AC0_0820, 1, 0, 0x0807_0605, "rev w0, w1"),
+    ] {
+        let cpu = run(&words(&[word]), |c| c.write_register(rn, IN).unwrap(), 1);
+        assert_eq!(x(&cpu, rd), want, "{what}");
+    }
+}
+
+/// There is no 32-bit `opc = 11`, and `Rm`/`opcode2` other than zero belong to
+/// instructions this profile does not model.
+#[test]
+fn unallocated_one_source_words_fail_closed() {
+    for word in [
+        0x5AC0_0C20, // sf=0, opc=000011
+        0xDAC1_0020, // pacia x0, x1
+        0xDAC0_1420, // cls x0, x1
+    ] {
+        assert!(
+            matches!(first_error(word), AArch64Error::UnknownInstruction { .. }),
+            "{word:08X}"
+        );
+    }
+}
