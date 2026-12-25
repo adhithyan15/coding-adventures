@@ -1,0 +1,92 @@
+{
+ "code_sha256": {
+  "crossyear.py": "c9395132ca53259d00ca6b06723e402a076e8abec73ddbd8c7f1f8fafa007e56",
+  "groups.py": "2480c320b167edd2f738366392d42ab07f741632d8ff7f4775ab2b7b1a578c3f"
+ },
+ "excluded_ids_file_sha256": "607d9be303c21a0e7df53ecc61199dab2726d1c0de401d60a6c72880620d98f6",
+ "excluded_rows_all_splits": 540,
+ "input_sha256": {
+  "reports_2018": "d00f87ed1983f2d9ad38bed062cc70e84f695ac54aec5ec75c784c2a5e40c4ff",
+  "reports_2019": "87468ea0858e370a9e8e6ba98695571738569de0533fcb8065530163b264b6be"
+ },
+ "method": {
+  "bands": 32,
+  "permutations": 128,
+  "reference_splits": [
+   "train",
+   "dev"
+  ],
+  "seed": "adj107-minhash-v1",
+  "shingle_words": 5,
+  "threshold": 0.8
+ },
+ "reference_rows_2019": 45638,
+ "splits": {
+  "dev": {
+   "date_answerable": {
+    "excluded": 0,
+    "total": 134
+   },
+   "labels": {
+    "excluded": 0,
+    "total": 561
+   },
+   "p_all": {
+    "excluded": 19,
+    "total": 3913
+   },
+   "phrase_answerable": {
+    "excluded": 0,
+    "total": 560
+   },
+   "rows": {
+    "excluded": 36,
+    "total": 5172
+   }
+  },
+  "test": {
+   "date_answerable": {
+    "excluded": 0,
+    "total": 112
+   },
+   "labels": {
+    "excluded": 0,
+    "total": 541
+   },
+   "p_all": {
+    "excluded": 17,
+    "total": 4082
+   },
+   "phrase_answerable": {
+    "excluded": 0,
+    "total": 541
+   },
+   "rows": {
+    "excluded": 20,
+    "total": 5358
+   }
+  },
+  "train": {
+   "date_answerable": {
+    "excluded": 0,
+    "total": 953
+   },
+   "labels": {
+    "excluded": 0,
+    "total": 4324
+   },
+   "p_all": {
+    "excluded": 252,
+    "total": 30878
+   },
+   "phrase_answerable": {
+    "excluded": 0,
+    "total": 4319
+   },
+   "rows": {
+    "excluded": 484,
+    "total": 41356
+   }
+  }
+ }
+}

@@ -1498,9 +1498,9 @@ on 2018: until that commit existed, nothing below had been run on 2018 data.
   other settings of 19.13 stand. The session's machine and library versions are
   recorded, and every checkpoint is copied into `~/src/medical-data/weights/`
   before its container ends (19.12).
-- **Cross-year duplicates (19.3 item 2): pending.** The exclusion needs the 2019
-  zip, which the owner is to supply. Until it is applied, the test population is
-  not defined and no arm is run or scored on 2018 test.
+- **Cross-year duplicates (19.3 item 2): done** (19.14). The owner supplied the
+  2019 zip, which matches the manifest. The primary test population is the 2018
+  test bucket without the excluded rows.
 
 ### 19.0 Why, and what is fixed
 
@@ -1605,9 +1605,10 @@ All three are drawn from the 2018 **test** bucket, after the exclusion in 19.3 i
 | **F (frontier)** | A frontier model through its provider's API, secondary. The same prompt bundle and the same JSON-schema output (answer, quote, days), temperature 0, one call per row, model ID pinned at the freeze. Proposed: `claude-opus-5-6`. Its output is scored by the same `score.py`. | none | shared 400 + answerable |
 
 Notes:
-- **Status on 25 December 2026:** neither the 2019 frozen weights nor the 2019
-  zip is available; they wait on other work. A+frozen and its retrain fallback
-  stand as written below, and A+frozen is **not scored** until then.
+- **Status on 25 December 2026:** the 2019 frozen weights are not available;
+  they wait on other work. The 2019 zip has been supplied. No retraining has been
+  done. A+frozen and its retrain fallback stand as written below, and A+frozen is
+  **not scored** until then.
 - **A+frozen needs the 2019 weights.** Trained weights are never committed
   (§6.6), and the 2019 runs used a 16 GB container (§18.5), so the checkpoints
   may not be on the owner's machine. The weights to use are v1:1000
@@ -1621,6 +1622,7 @@ Notes:
     It is then reported as "A+2019-retrained", not as the frozen arm.
   - The 2019 zip is not on the owner's machine either, so this path needs a
     second manual download, checked against its manifest digest `76a3690e...`.
+    (Supplied since; see the status above. It matches the manifest.)
 - **Encoder fairness:** E gets the same labels, the same train split, the same
   dev-only selection (checkpoint and threshold, by the §16.3 rule) and the same
   2,000-byte cut. Hyperparameters may be tuned on 2018 dev only, within a budget
@@ -1890,6 +1892,30 @@ pinned section-3 scripts (§3.1, digests unchanged) and are in the shape of §3.
 | `reports.jsonl` | 48,532,055 | `d00f87ed1983f2d9ad38bed062cc70e84f695ac54aec5ec75c784c2a5e40c4ff` |
 | `summary.json` | 1,636 | `953ab155c66cc32f213979b9d7f59544b808008f79c42f6c8016785d2890b909` |
 
+**Cross-year near-duplicates (19.3 item 2).** `builder/crossyear.py` compares each
+2018 row with the 45,638 rows of 2019 train and dev, with the shingles,
+hashes, bands and 0.8 threshold of `builder/groups.py`. It was written after the
+counts above had been seen; the method and threshold were fixed before (19.3).
+The 2019 build reproduced `results/2019/build_summary.json` exactly, and two runs
+of the comparison gave byte-identical files (`results/2018/crossyear.json`).
+
+| 2018 test population | before | excluded | **after** | also matching in train | in dev |
+|---|---:|---:|---:|---:|---:|
+| rows | 5,358 | 20 | 5,338 | 484 | 36 |
+| P-all | 4,082 | 17 | 4,065 | 252 | 19 |
+| labelled | 541 | 0 | 541 | 0 | 0 |
+| phrase-answerable | 541 | 0 | 541 | 0 | 0 |
+| date-answerable | 112 | 0 | 112 | 0 | 0 |
+
+540 rows match in all. Only the test rows leave a population; the train and dev
+matches are reported and nothing is done with them. No labelled or answerable row
+matches. The list of excluded ids stays local (sha256
+`607d9be303c21a0e7df53ecc61199dab2726d1c0de401d60a6c72880620d98f6`). The unit is the row (§3.7): a match does not
+remove the rest of its group. Each candidate in a band bucket is compared, not
+only the first member as `groups.py` does within a year. The E1 evaluator must
+apply this list, by its digest; every result is also reported with the rows
+included.
+
 **Arm A0 is not reported yet.** The frozen builder also writes A0's right, wrong
 and abstain counts on train and dev into `summary.json` (never on test). Those
 ten keys are left out of the committed `build_summary.json`. The builder also
@@ -1899,9 +1925,8 @@ The full local file is pinned by the digest above.
 
 **Still to do before any arm runs on 2018:**
 
-1. The cross-year near-duplicate exclusion (19.3 item 2). It needs the 2019 zip,
-   which is not available. The test population is not defined until it is done.
-2. The label precision gate (19.3 item 3), with the sampling fixed in 19.15.
+1. The label precision gate (19.3 item 3), with the sampling fixed in 19.15.
+2. The E arm's code and the E1 evaluator, with the checks listed in 19.15.
 
 "Nothing scored" means that no arm has been scored on test and no arm result has
 been used; the builder did compute A0 on train and dev, as above.
@@ -1965,8 +1990,9 @@ loader must verify them, load safetensors only, from the local directory only,
 with `trust_remote_code=False`, and refuse on any mismatch.
 
 **Code carried over.** 19.2 says each component is pinned by its 2019 digest.
-2019 did not record a digest for every file, so they are listed here. `builder/`
-and `extractor/` are unchanged since commit `ac950481f54`; `arms/` changed after
+2019 did not record a digest for every file, so they are listed here. Apart from
+`builder/crossyear.py` and its test, added for 19.14, `builder/` and `extractor/`
+are unchanged since commit `ac950481f54`; `arms/` changed after
 it (§18), and its digests are those of the files on this date.
 
 | File | sha256 |
