@@ -489,7 +489,8 @@ Every allocation the collector makes while collecting is fallible and reports a
 closed `GcError` naming the structure, the phase and the amount requested.
 
 - **Invariant:** each phase reserves its worst case before it mutates the heap,
-  so an `Err` means nothing was freed, moved or rewritten.
+  so an `Err` means nothing observable changed (transient header bits may be set;
+  the next classification clears them).
 - `collect*`, `incremental_start`, `incremental_finish`, `classify_mobility`
   and `frame_root_slots` return `Result`.
 - `incremental_step`, `incremental_rescan_roots` and `incremental_sweep_step`
