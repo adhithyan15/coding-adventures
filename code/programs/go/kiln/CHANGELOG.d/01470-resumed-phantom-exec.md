@@ -12,4 +12,4 @@ whole-line spelling, `execve(...) = ?`, is accepted under the same rules. It
 was seen once in 40,464 runs of the same loop here. Both readers share
 the helpers. A captured fixture (`testdata/phantom-resume.strace`) and negative
 controls for each rule pin it, and the fuzzers are seeded with it. The accept
-set grows, so `RecorderVersion` goes from 22 to 24 (23 is #22742's D51).
+set grows, so `RecorderVersion` goes from 23 (D51, #22742) to 24.
