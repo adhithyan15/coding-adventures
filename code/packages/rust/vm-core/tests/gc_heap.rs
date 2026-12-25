@@ -12,6 +12,7 @@ use interpreter_ir::function::IIRFunction;
 use interpreter_ir::instr::{IIRInstr, Operand};
 use interpreter_ir::module::IIRModule;
 use vm_core::core::VMCore;
+use vm_core::errors::VMError;
 use vm_core::value::Value;
 
 fn ins(op: &str, dest: Option<&str>, srcs: Vec<Operand>, ty: &str) -> IIRInstr {
@@ -770,4 +771,38 @@ fn gc_field_ops_trap_on_null_and_garbage_heap_refs() {
         assert_not_a_base_trap(probe_load(&mut vm, addr, 0), "gc_field_load");
         assert_not_a_base_trap(probe_store(&mut vm, addr, 0, Value::Int(1)), "gc_field_store");
     }
+}
+
+/// A collection that cannot get memory ends the program with a typed error that
+/// says which structure failed, and the same VM collects normally afterwards.
+#[test]
+fn a_collection_that_runs_out_of_memory_is_a_typed_error() {
+    let program = || {
+        let main = IIRFunction::new(
+            "main",
+            vec![],
+            "i64",
+            vec![
+                ins("gc_alloc", Some("keep"), vec![], "ref"),
+                ins("gc_collect", None, vec![], "void"),
+                ins("ret", None, vec![Operand::Int(7)], "i64"),
+            ],
+        );
+        let mut module = IIRModule::new("m", "test");
+        module.add_or_replace(main);
+        module
+    };
+    let mut vm = VMCore::new();
+    // Budget 0 refuses the root list; budget 1 gets past it and refuses the
+    // collector's worklist.
+    for (budget, code) in [(0, 3), (1, 1)] {
+        vm.set_gc_reservation_budget(Some(budget));
+        let error = vm.execute(&mut program(), "main", &[]).unwrap_err();
+        let VMError::Collection(gc) = error else { panic!("{error:?}") };
+        assert_eq!(gc.code(), code, "{gc}");
+        assert_eq!(vm.gc_heap().collection_count(), 0);
+    }
+    vm.set_gc_reservation_budget(None);
+    assert_eq!(vm.execute(&mut program(), "main", &[]).unwrap(), Some(Value::Int(7)));
+    assert_eq!(vm.gc_heap().collection_count(), 1);
 }

@@ -668,6 +668,14 @@ impl VMCore {
         &self.heap
     }
 
+    /// Fault-injection seam: limit how many more collector reservations this
+    /// VM's heap may make (`None`, the default, never refuses). A refused one
+    /// surfaces as [`VMError::Collection`]. See
+    /// [`gc_core::FlatHeap::set_reservation_budget`].
+    pub fn set_gc_reservation_budget(&mut self, budget: Option<usize>) {
+        self.heap.set_reservation_budget(budget);
+    }
+
     // ── LANG17: branch / loop / hot-function introspection ────────────────
 
     /// Names of functions called at least `threshold` times.
