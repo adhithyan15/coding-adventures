@@ -11,7 +11,8 @@ A ~350-line crate that wraps only the raw N-API functions needed to build Node.j
 | Category | Functions |
 |----------|-----------|
 | Strings | `str_to_js`, `str_from_js` |
-| Arrays | `array_new`, `vec_str_to_js`, `vec_str_from_js`, `vec_vec_str_to_js` |
+| Arrays | `array_new`, `vec_str_to_js`, `vec_str_from_js`, `strict_vec_str_from_js`, `vec_vec_str_to_js` |
+| Limits | `integer_in_range`, `MAX_JS_ARRAY_LEN`, the `bounded` module |
 | Booleans | `bool_to_js` |
 | Numbers | `usize_to_js` |
 | Arguments | `get_cb_info` |
