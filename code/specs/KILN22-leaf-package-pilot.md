@@ -1385,6 +1385,44 @@ campaign below any §10.6 minimum fails; removing a required action fails; a
 planted property failure prints no input bytes; removing a `dep:` input makes
 a traced run fail.
 
+#### Slice 4 as built (r7, in part)
+
+**Done:** the `property`, `fuzz` and `bounds` actions, `dep:pbt` and
+`dep:fuzz`, the §10.4 name check, `lz77/WEAKNESSES.md`.
+
+**Not done:** `integration`, `bench`, `audit` and their `dep:` actions.
+`integration` cannot be a `ts-node-test`: that rule compiles and measures
+`src/`, not `dist/`. `audit` needs a rule that hands the analyzer the source
+text. Both need new rules in the plugin. So the "Plant"s of §10.5 that name the
+analyzer (CWE-94, CWE-674, CWE-1321) have not been run.
+
+**Q7:** no. The TypeScript Warrant compiler (`parseWarrant`) refuses
+`lz77.warrant` at its header line. The 99 example and 45 claim tests are
+written by hand and are **not Warrant-derived**.
+
+Differences from the text above:
+
+- The plugin gained two things. A package may split its tests over several test
+  actions (each `*.test.ts` on disk must be run by some action). And
+  `warrant-names`: `unit` has exactly one `warrant example <name>` per example
+  block, `property` one `warrant claim <name>` per claim.
+- Each test action is judged on its own coverage of `src/`.
+- A Warrant test's name is fixed by the file, so it carries no CWE number.
+- `dep:pbt` and `dep:fuzz` need an explicit `files` list in those packages.
+  Both, the plugin change and a speed-up of `fuzzTarget`'s edge collection are
+  judge changes (§5.1), so they must reach `main` in their own pull request
+  before the lz77 one.
+- The `decompress` fuzz target re-frames half its inputs (drops a partial token
+  and fixes the count). Raw mutants reached only about 850 accepted decodes in
+  20,000 calls, under §10.6's 1,000.
+- `dep:rank-statistics` (for `bench`) will need `file:../rank-statistics` as a
+  fifth dev dependency: an action finds a sibling through the manifest.
+- Removing a `dep:` input fails at planning. A *traced* run cannot be shown to
+  fail: `kiln pilot run` does not trace yet.
+- §9 says `property` and `fuzz` output is not forwarded. `kiln pilot run` still
+  forwards the report of a failed action. The tests put no input in it, so
+  nothing leaks today, but the engine does not enforce it.
+
 ### Slice 5: the flip, in two pull requests
 
 **5a, native.** Marker `native`; `BUILD` stays and is still compared.
