@@ -72,7 +72,7 @@
 
 use crate::stackmap_registry;
 use core::ptr;
-use gc_core::frame_root_slots;
+use gc_core::{frame_root_slots, FlatHeap, GcError};
 
 /// Upper bound on frame-pointer-chain length, a corruption backstop. The strictly-
 /// increasing `caller_fp` check already forces termination (each step moves `fp`
@@ -112,13 +112,14 @@ const MAX_FRAMES: usize = 1 << 20;
 /// thread's `sp`/`base`; also exhaustively exercised by this module's synthetic-stack
 /// unit tests.
 pub(crate) unsafe fn build_precise_roots(
+    heap: &mut FlatHeap,
     start_fp: usize,
     sp: usize,
     base: usize,
     slots: &mut Vec<usize>,
     regions: &mut Vec<(*const u8, usize)>,
-) {
-    build_precise_roots_bounded(start_fp, sp, base, MAX_FRAMES, slots, regions)
+) -> Result<(), GcError> {
+    build_precise_roots_bounded(heap, start_fp, sp, base, MAX_FRAMES, slots, regions)
 }
 
 /// [`build_precise_roots`] with an explicit frame budget, so the `MAX_FRAMES`
@@ -129,16 +130,17 @@ pub(crate) unsafe fn build_precise_roots(
 ///
 /// Same contract as [`build_precise_roots`].
 unsafe fn build_precise_roots_bounded(
+    heap: &mut FlatHeap,
     start_fp: usize,
     sp: usize,
     base: usize,
     max_frames: usize,
     slots: &mut Vec<usize>,
     regions: &mut Vec<(*const u8, usize)>,
-) {
+) -> Result<(), GcError> {
     // Degenerate stack bounds (null, or non-increasing) — nothing safe to scan.
     if sp == 0 || sp >= base {
-        return;
+        return Ok(());
     }
     // A `start_fp` outside the live stack means the chain cannot be trusted at all.
     // Rather than the catastrophic failure of dropping *every* root (walking nothing),
@@ -146,14 +148,14 @@ unsafe fn build_precise_roots_bounded(
     // fully-conservative `__gc_collect`. This is defense-in-depth for the `asm!`
     // entry point that will feed real captured registers.
     if start_fp < sp || start_fp > base {
-        regions.push((sp as *const u8, base - sp));
-        return;
+        push_region(heap, regions, (sp as *const u8, base - sp))?;
+        return Ok(());
     }
     // `start_fp ∈ [sp, base]`. The collector's own frames, below the first frame
     // pointer, are never stack-mapped — scan `[sp, start_fp)` conservatively (empty
     // and skipped when `start_fp == sp`).
     if start_fp > sp {
-        regions.push((sp as *const u8, start_fp - sp));
+        push_region(heap, regions, (sp as *const u8, start_fp - sp))?;
     }
 
     let mut fp = start_fp;
@@ -169,7 +171,7 @@ unsafe fn build_precise_roots_bounded(
         // frame's saved-fp / return-address (never a heap pointer). Returning here —
         // the *sole* early exit that skips the remainder scan — is therefore sound.
         if fp < sp || fp.checked_add(16).is_none_or(|end| end > base) {
-            return;
+            return Ok(());
         }
 
         // SAFETY: `[fp, fp+16) ⊆ [sp, base)` is readable per the contract and the
@@ -187,12 +189,16 @@ unsafe fn build_precise_roots_bounded(
         }
 
         // The caller's frame occupies `[fp, caller_fp)`; `[fp+8]` is its safepoint.
-        match stackmap_registry::resolve(ret) {
+        let mapped = stackmap_registry::with_record(ret, |rec| {
+            heap.reserve_roots(slots, rec.slots.len())?;
+            frame_root_slots(caller_fp, rec, slots)
+        });
+        match mapped {
             // Mapped: precise slots relative to the caller's frame pointer. The
             // caller's span is *not* scanned conservatively — that is the precision.
-            Some(rec) => frame_root_slots(caller_fp, &rec, slots),
+            Some(result) => result?,
             // Unmapped: the caller's whole frame span is a conservative region.
-            None => regions.push((fp as *const u8, caller_fp - fp)),
+            None => push_region(heap, regions, (fp as *const u8, caller_fp - fp))?,
         }
 
         fp = caller_fp;
@@ -204,8 +210,21 @@ unsafe fn build_precise_roots_bounded(
     // whole remainder `[fp, base)` conservatively so no live reference is dropped.
     // (The top-of-stack case returned early above, so it never reaches here.)
     if fp >= sp && fp < base {
-        regions.push((fp as *const u8, base - fp));
+        push_region(heap, regions, (fp as *const u8, base - fp))?;
     }
+    Ok(())
+}
+
+/// Append one conservative region, reporting rather than aborting if the list
+/// cannot grow.
+fn push_region(
+    heap: &mut FlatHeap,
+    regions: &mut Vec<(*const u8, usize)>,
+    region: (*const u8, usize),
+) -> Result<(), GcError> {
+    heap.reserve_roots(regions, 1)?;
+    regions.push(region);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -296,7 +315,7 @@ mod tests {
             let mut slots = Vec::new();
             let mut regions = Vec::new();
             core::hint::black_box(&stack);
-            unsafe { build_precise_roots(fp0, sp, base, &mut slots, &mut regions) };
+            unsafe { build_precise_roots(&mut FlatHeap::new(), fp0, sp, base, &mut slots, &mut regions).unwrap() };
 
             assert!(slots.is_empty(), "no maps → no precise slots");
             // Expect: [sp, fp0) collector region, then [fp0, fp1) unmapped caller, then
@@ -335,7 +354,7 @@ mod tests {
             let mut slots = Vec::new();
             let mut regions = Vec::new();
             core::hint::black_box(&stack);
-            unsafe { build_precise_roots(fp0, sp, base, &mut slots, &mut regions) };
+            unsafe { build_precise_roots(&mut FlatHeap::new(), fp0, sp, base, &mut slots, &mut regions).unwrap() };
 
             // The mapped caller (fp1) contributes exact slot addresses, not a region.
             assert_eq!(
@@ -378,7 +397,7 @@ mod tests {
             let mut slots = Vec::new();
             let mut regions = Vec::new();
             core::hint::black_box(&stack);
-            unsafe { build_precise_roots(fp0, sp, base, &mut slots, &mut regions) };
+            unsafe { build_precise_roots(&mut FlatHeap::new(), fp0, sp, base, &mut slots, &mut regions).unwrap() };
 
             assert_eq!(slots, vec![fp2 + 16], "mapped outer frame's precise slot");
             let got: Vec<(usize, usize)> =
@@ -413,7 +432,7 @@ mod tests {
             let mut slots = Vec::new();
             let mut regions = Vec::new();
             core::hint::black_box(&stack);
-            unsafe { build_precise_roots(fp0, sp, base, &mut slots, &mut regions) };
+            unsafe { build_precise_roots(&mut FlatHeap::new(), fp0, sp, base, &mut slots, &mut regions).unwrap() };
 
             assert!(slots.is_empty());
             let got: Vec<(usize, usize)> =
@@ -439,7 +458,7 @@ mod tests {
             let mut slots = Vec::new();
             let mut regions = Vec::new();
             core::hint::black_box(&stack);
-            unsafe { build_precise_roots(fp0, sp, base, &mut slots, &mut regions) };
+            unsafe { build_precise_roots(&mut FlatHeap::new(), fp0, sp, base, &mut slots, &mut regions).unwrap() };
 
             assert!(slots.is_empty());
             let got: Vec<(usize, usize)> =
@@ -461,7 +480,7 @@ mod tests {
             // start_fp below the stack → full conservative fallback [sp, base).
             let mut slots = Vec::new();
             let mut regions = Vec::new();
-            unsafe { build_precise_roots(sp - 64, sp, base, &mut slots, &mut regions) };
+            unsafe { build_precise_roots(&mut FlatHeap::new(), sp - 64, sp, base, &mut slots, &mut regions).unwrap() };
             assert!(slots.is_empty());
             assert_eq!(
                 regions.iter().map(|&(b, l)| (b as usize, l)).collect::<Vec<_>>(),
@@ -472,7 +491,7 @@ mod tests {
             // start_fp above the base → same full fallback.
             let mut slots2 = Vec::new();
             let mut regions2 = Vec::new();
-            unsafe { build_precise_roots(base + 64, sp, base, &mut slots2, &mut regions2) };
+            unsafe { build_precise_roots(&mut FlatHeap::new(), base + 64, sp, base, &mut slots2, &mut regions2).unwrap() };
             assert_eq!(
                 regions2.iter().map(|&(b, l)| (b as usize, l)).collect::<Vec<_>>(),
                 vec![(sp, base - sp)]
@@ -481,7 +500,7 @@ mod tests {
             // Degenerate bounds (sp >= base) emit nothing (no usable stack).
             let mut slots3 = Vec::new();
             let mut regions3 = Vec::new();
-            unsafe { build_precise_roots(base, base, sp, &mut slots3, &mut regions3) };
+            unsafe { build_precise_roots(&mut FlatHeap::new(), base, base, sp, &mut slots3, &mut regions3).unwrap() };
             assert!(slots3.is_empty() && regions3.is_empty());
 
             core::hint::black_box(&stack);
@@ -512,7 +531,7 @@ mod tests {
             core::hint::black_box(&stack);
             // Budget of 1: process only frame fp0, then bail — but the remainder
             // [fp1, base) must still be scanned conservatively.
-            unsafe { build_precise_roots_bounded(fp0, sp, base, 1, &mut slots, &mut regions) };
+            unsafe { build_precise_roots_bounded(&mut FlatHeap::new(), fp0, sp, base, 1, &mut slots, &mut regions).unwrap() };
 
             assert!(slots.is_empty());
             let got: Vec<(usize, usize)> =
@@ -572,7 +591,7 @@ mod tests {
             let mut slots = Vec::new();
             let mut regions = Vec::new();
             core::hint::black_box(&stack);
-            unsafe { build_precise_roots(fp0, sp, base, &mut slots, &mut regions) };
+            unsafe { build_precise_roots(&mut FlatHeap::new(), fp0, sp, base, &mut slots, &mut regions).unwrap() };
 
             // The one precise slot is fp1 - 16 = &stack[4], which holds `live`.
             assert_eq!(slots, vec![(fp1 as isize - 16) as usize]);
@@ -581,7 +600,7 @@ mod tests {
             // slot and in no region (it sits inside the excluded mapped span). So
             // exactly one 16-byte object — `live` — must survive.
             let _ = dead; // its address is deliberately rooted nowhere
-            let stats = unsafe { heap.collect_mixed(&slots, &regions) };
+            let stats = unsafe { heap.collect_mixed(&slots, &regions) }.unwrap();
             assert_eq!(stats.freed, 1, "the unnamed local is reclaimed");
             assert_eq!(heap.object_count(), 1, "exactly one object survives");
             assert_eq!(heap.live_bytes(), 16, "the survivor is the 16-byte `live`");
@@ -626,11 +645,11 @@ mod tests {
             let mut slots = Vec::new();
             let mut regions = Vec::new();
             core::hint::black_box(&stack);
-            unsafe { build_precise_roots(fp0, sp, base, &mut slots, &mut regions) };
+            unsafe { build_precise_roots(&mut FlatHeap::new(), fp0, sp, base, &mut slots, &mut regions).unwrap() };
             assert_eq!(slots, vec![(fp1 as isize - 16) as usize]);
 
             let _ = dead;
-            let stats = unsafe { heap.collect_compacting(&slots, &regions) };
+            let stats = unsafe { heap.collect_compacting(&slots, &regions) }.unwrap();
             assert_eq!(stats.freed, 1, "the unnamed local is reclaimed");
             assert_eq!(heap.object_count(), 1, "exactly one object survives (relocated)");
             assert_eq!(heap.live_bytes(), 16, "live bytes preserved across the move");

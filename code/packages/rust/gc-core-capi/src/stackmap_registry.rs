@@ -38,7 +38,7 @@
 //! ## Why the functions form a sorted, non-overlapping table
 //!
 //! Real compiled functions occupy disjoint code ranges. Keeping the registry
-//! **sorted by `start`** lets [`resolve`] find the containing function by binary
+//! **sorted by `start`** lets [`with_record`] find the containing function by binary
 //! search (`O(log n)` per unwound frame) instead of scanning every function. A
 //! registration whose range would **overlap** an existing one is rejected (returns
 //! `0`) rather than silently corrupting the table — overlap can only come from a
@@ -71,9 +71,9 @@ struct FuncStackMap {
     len: usize,
     /// Live-reference records for this function, keyed by `pc_offset` from `start`.
     ///
-    /// Read by [`resolve`] — which the **precise stack walker** (a follow-up PR)
+    /// Read by [`with_record`] — which the **precise stack walker** (a follow-up PR)
     /// calls per unwound frame. `#[allow(dead_code)]` until that caller lands: the
-    /// registry is exercised through [`resolve`] in this crate's tests, but no
+    /// registry is exercised through [`with_record`] in this crate's tests, but no
     /// non-test path consults it yet, exactly as `gc-core` shipped
     /// [`StackMapTable`] ahead of its consumer.
     #[allow(dead_code)]
@@ -81,7 +81,7 @@ struct FuncStackMap {
 }
 
 /// Process-wide registry of every compiled function's stack maps, **sorted by
-/// `start`** and **non-overlapping** so [`resolve`] can binary-search by return
+/// `start`** and **non-overlapping** so [`with_record`] can binary-search by return
 /// address. Populated once at start-up by
 /// [`__gc_register_stackmap`](crate::__gc_register_stackmap); read by the precise
 /// stack walker at every collection. Empty until the first registration.
@@ -142,7 +142,7 @@ pub(crate) unsafe fn register(
     }
     // A `pc_offset` is a `u32` (distance of a safepoint from `func_start`). A
     // function longer than `u32::MAX` therefore cannot be fully described, and —
-    // worse — would let [`resolve`] compute `ret_addr - start` past `u32::MAX` and
+    // worse — would let [`with_record`] compute `ret_addr - start` past `u32::MAX` and
     // **truncate** it to a `u32` that could alias a *real* record's `pc_offset`,
     // handing the walker the wrong slot set (an under-marking → use-after-free).
     // Reject such a range outright, so `resolve`'s cast is always exact. Real
@@ -227,28 +227,28 @@ pub(crate) unsafe fn register(
 ///
 /// `#[allow(dead_code)]` until the precise stack walker (a follow-up PR) calls this
 /// per unwound frame; it is fully exercised by this module's unit tests today.
-#[allow(dead_code)]
-pub(crate) fn resolve(ret_addr: usize) -> Option<StackMapRecord> {
+pub(crate) fn with_record<R>(ret_addr: usize, f: impl FnOnce(&StackMapRecord) -> R) -> Option<R> {
     let reg = REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
-    // The containing function, if any, is the last one whose `start <= ret_addr`
-    // (functions are sorted and disjoint). `partition_point` yields the count of
-    // entries with `start <= ret_addr`, so `idx - 1` is that candidate.
     let idx = reg.partition_point(|f| f.start <= ret_addr);
     if idx == 0 {
         return None;
     }
-    let f = &reg[idx - 1];
-    // `start + len` cannot overflow — `register` rejected any range that would.
-    if ret_addr < f.start + f.len {
-        let pc = (ret_addr - f.start) as u32;
-        f.table.lookup(pc).cloned()
+    let func = &reg[idx - 1];
+    if ret_addr < func.start + func.len {
+        let pc = (ret_addr - func.start) as u32;
+        func.table.lookup(pc).map(f)
     } else {
-        None // in the gap after `f`, before the next function
+        None // in the gap after `func`, before the next function
     }
 }
 
-/// Number of functions currently registered. Introspection for tests and the
-/// walker's diagnostics.
+/// [`with_record`], cloning the record out. For tests; a collection must not
+/// use it, because the clone allocates.
+#[cfg(test)]
+pub(crate) fn resolve(ret_addr: usize) -> Option<StackMapRecord> {
+    with_record(ret_addr, StackMapRecord::clone)
+}
+
 pub(crate) fn count() -> i64 {
     REGISTRY.lock().unwrap_or_else(|e| e.into_inner()).len() as i64
 }
