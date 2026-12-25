@@ -39,6 +39,7 @@ use mosaic_package_artifact_builder::{
     build_package_with_experiments, compose_component_with_model, BuildExperiments,
     compose_component_with_model_in_package, Backend, BuildOptions, BuildProfile,
 };
+use mosaic_package_manifest::MosaicPackage;
 use mosaic_vm::MosaicVM;
 
 // ===========================================================================
@@ -473,15 +474,23 @@ fn require_pipeline_flag<'a>(name: &str, value: Option<&'a str>) -> &'a str {
     })
 }
 
+/// Load the manifest named by `--package-manifest`.
+///
+/// A manifest that was asked for and cannot be loaded is an error, never
+/// skipped: the reader's job is to refuse a misspelled key, and compiling
+/// without the manifest would throw that refusal away.
+fn load_package_manifest(path: &str) -> Result<MosaicPackage, String> {
+    mosaic_package_manifest::parse_path(Path::new(path))
+        .map_err(|error| format!("mosaic-compile: --package-manifest {path}: {error}"))
+}
+
 /// Build a `mosaic_emit_xaml::ComponentRegistry` that registers every
 /// component exported by the active package's manifest — minus the
 /// component currently being compiled (a component shouldn't reference
 /// itself).
 ///
-/// Returns `None` when `manifest_path` is `None` (the user didn't pass
-/// `--package-manifest`), or when the manifest fails to parse (we
-/// print a warning and continue without a registry — a single-file
-/// compile shouldn't be blocked by a malformed sibling-manifest).
+/// Returns `None` when there is no manifest (the user didn't pass
+/// `--package-manifest`), or it exports nothing besides the current component.
 ///
 /// The xmlns prefix derives from the manifest's `package.name`
 /// (lowercase, drops the `mosaic-pkg-` prefix). `mosaic-pkg-toolkit`
@@ -492,18 +501,11 @@ fn require_pipeline_flag<'a>(name: &str, value: Option<&'a str>) -> &'a str {
 /// Fix for the self-reference gap that blocked Field from
 /// referencing Input cleanly in `mosaic-pkg-toolkit`.
 fn build_self_package_registry(
-    manifest_path: Option<&str>,
+    manifest: Option<&MosaicPackage>,
     current_component: &str,
     csharp_namespace: &str,
 ) -> Option<mosaic_emit_xaml::ComponentRegistry> {
-    let path = manifest_path?;
-    let manifest = match mosaic_package_manifest::parse_path(std::path::Path::new(path)) {
-        Ok(m) => m,
-        Err(e) => {
-            eprintln!("mosaic-compile: warning: ignoring --package-manifest {path}: {e:?}");
-            return None;
-        }
-    };
+    let manifest = manifest?;
     let xmlns_prefix = manifest
         .package
         .name
@@ -713,6 +715,17 @@ fn run_pipeline(
     package_search_path: Option<&str>,
     fixtures: FixtureSource<'_>,
 ) {
+    // -- 0. Load the package manifest ---------------------------------------
+    //
+    // Once, up front and for every backend, including those that do not yet
+    // read it: a typo in it should not wait for a particular target.
+    let package_manifest = package_manifest_path.map(|path| {
+        load_package_manifest(path).unwrap_or_else(|error| {
+            eprintln!("{error}");
+            std::process::exit(1);
+        })
+    });
+
     // -- 1. Compile the mosmodel interface ----------------------------------
     //
     // The mosmodel compiler emits a JSON descriptor that the moslayout
@@ -817,8 +830,7 @@ fn run_pipeline(
         }
     }
     let local_package = if matches!(backend, "html" | "webcomponent" | "react" | "paint") {
-        package_manifest_path.and_then(|path| {
-            let manifest = mosaic_package_manifest::parse_path(Path::new(path)).ok()?;
+        package_manifest_path.zip(package_manifest.clone()).map(|(path, manifest)| {
             let root = Path::new(path)
                 .parent()
                 .filter(|parent| !parent.as_os_str().is_empty())
@@ -834,7 +846,7 @@ fn run_pipeline(
             } else {
                 pkg_backend_from_str(backend).expect("pipeline backend must map to package backend")
             };
-            Some((manifest, root, backend))
+            (manifest, root, backend)
         })
     } else {
         None
@@ -991,7 +1003,7 @@ fn run_pipeline(
             // currently-being-compiled component to avoid a useless
             // self-self-reference.
             let registry = build_self_package_registry(
-                package_manifest_path,
+                package_manifest.as_ref(),
                 &mosmodel_out.component.component,
                 &opts.namespace,
             );
@@ -2198,7 +2210,7 @@ version = "1"
         .unwrap();
 
         let r =
-            build_self_package_registry(Some(mpath.to_str().unwrap()), "Field", "Mosaic.Generated");
+            build_self_package_registry(Some(&loaded(&mpath)), "Field", "Mosaic.Generated");
         let reg = r.expect("registry built from valid manifest");
         assert!(
             reg.lookup("Button").is_some(),
@@ -2245,20 +2257,21 @@ version = "1"
         )
         .unwrap();
         let r =
-            build_self_package_registry(Some(mpath.to_str().unwrap()), "Card", "Mosaic.Generated");
+            build_self_package_registry(Some(&loaded(&mpath)), "Card", "Mosaic.Generated");
         assert!(r.is_none());
         std::fs::remove_dir_all(&tmp).ok();
     }
 
-    /// A missing manifest path produces a warning + None.
+    fn loaded(path: &std::path::Path) -> MosaicPackage {
+        load_package_manifest(path.to_str().unwrap()).expect("valid manifest")
+    }
+
+    /// A missing manifest is an error that names the path.
     #[test]
-    fn registry_is_none_when_manifest_missing() {
-        let r = build_self_package_registry(
-            Some("/this/path/definitely/does/not/exist.toml"),
-            "Field",
-            "Mosaic.Generated",
-        );
-        assert!(r.is_none());
+    fn a_missing_manifest_is_an_error() {
+        let path = "/this/path/definitely/does/not/exist.toml";
+        let error = load_package_manifest(path).expect_err("refused");
+        assert!(error.contains(path) && error.contains("io error"), "{error}");
     }
 
     // -- UI30 multi-layout — resolve_layout_path tests ----------------------
