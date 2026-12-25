@@ -42,6 +42,36 @@ module CodingAdventures
       end
     end
 
+    # A one-call append failed and could not settle its own reservation
+    # (D18P, "One-call append").
+    #
+    # Two things went wrong, so both are kept: +cause+ (Ruby's built-in
+    # Exception#cause) is why the commit failed, and +release+ is why the
+    # reservation could not then be settled. The portable +code+ is the
+    # commit's, because that is what the operation failed with.
+    #
+    # The channel may still refuse appends with +pending_append+. Once storage
+    # recovers, call +abandon_pending+; it consumes +sequence+ and removes
+    # nothing. Whether the message was stored may be unknown, so read that
+    # sequence before publishing the same payload again.
+    class ReservationNotReleasedError < ChannelProfileError
+      attr_reader :sequence, :release
+
+      def initialize(sequence, commit_failure, release)
+        super(commit_failure.is_a?(ChannelProfileError) ? commit_failure.code : "storage_error")
+        @sequence = sequence
+        @release = release
+      end
+
+      # Built from portable codes and the sequence only. The commit failure may
+      # be any StandardError, and its text could quote a backend record or
+      # other data that must not reach logs. It remains available as +cause+.
+      def message
+        release_code = release.is_a?(ChannelProfileError) ? release.code : "storage_error"
+        "#{code}; the reservation at sequence #{sequence} was not released (#{release_code})"
+      end
+    end
+
     class OriginatorIdentity
       def initialize(agent_id:, public_key:)
         @agent_id = Support.bytes(agent_id, "invalid_definition")
