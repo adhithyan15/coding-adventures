@@ -488,6 +488,7 @@ describe("weakness emulation", () => {
     new Gen((rng) => pick(rng, NOT_COUNTS)),
     (length) =>
       same(outcome(() => decode([token(0, 0, 65), token(1, length as number, 66)])), err("INVALID_TOKEN")) &&
+      same(outcome(() => serialiseTokens([token(1, length as number, 66)])), err("INVALID_TOKEN")) &&
       same(outcome(() => decodedSize([length as number], 0, MIB64)), err("INVALID_TOKEN")),
   );
 
