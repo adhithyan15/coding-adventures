@@ -95,6 +95,9 @@ var knownLanguages = map[string]bool{
 	"c": true, "cpp": true, "ocaml": true,
 	"wasm": true, "mosaic": true, "twig": true, "starlark": true,
 	"dotnet": true,
+	// ADJ rulebook packages (code/specs/ADJ-PACKAGES.md): data only, nested
+	// two or more directories below packages/adj.
+	"adj": true,
 }
 
 // skipDirs is the set of directory names that should never be traversed
@@ -294,6 +297,19 @@ func packageBoundary(path string) (kind, bucket string, ok bool) {
 	return kind, bucket, ok
 }
 
+// pathBelowBoundary returns the slash-separated path below the final
+// packages/<bucket> (or programs/<bucket>) boundary, or "" when the path is the
+// bucket directory itself.
+func pathBelowBoundary(path string) string {
+	parts := strings.Split(filepath.ToSlash(path), "/")
+	for index := len(parts) - 2; index >= 0; index-- {
+		if parts[index] == "packages" || parts[index] == "programs" {
+			return strings.Join(parts[index+2:], "/")
+		}
+	}
+	return ""
+}
+
 // inferLanguage accepts only canonical exact boundary buckets. A canonical
 // word elsewhere in the path cannot change an unknown bucket.
 func inferLanguage(path string) string {
@@ -317,8 +333,23 @@ func inferLanguage(path string) string {
 // distinct names and do not create a self-loop in the dependency graph:
 //
 //	"go/programs/grammar-tools"
+//
+// ADJ rulebook packages are the one bucket named by their WHOLE path below
+// code/packages/adj, not by the basename, because the namespace directory is
+// part of the package name (ADJ-PACKAGES §7):
+//
+//	code/packages/adj/facts/physics    -> "adj/facts/physics"
+//	code/packages/adj/formulas/physics -> "adj/formulas/physics"
+//
+// With basenames both would be "adj/physics" and discovery would stop with
+// DUPLICATE_PACKAGE_IDENTITY.
 func inferPackageName(path, language string) string {
 	kind, _, _ := packageBoundary(path)
+	if language == "adj" && kind == "packages" {
+		if below := pathBelowBoundary(path); below != "" {
+			return language + "/" + below
+		}
+	}
 	if kind == "programs" {
 		return language + "/programs/" + filepath.Base(path)
 	}

@@ -159,6 +159,11 @@ pub trait EventBackend {
 
     fn deregister(&mut self, source: SourceRef, token: Token) -> io::Result<()>;
 
+    /// Wait up to `timeout` for events.
+    ///
+    /// An empty answer does not prove that the whole timeout has passed: the
+    /// epoll and kqueue backends also give one when a signal cuts a bounded
+    /// wait short. A caller that keeps a deadline must check its own clock.
     fn poll(&mut self, timeout: PollTimeout) -> io::Result<Vec<NativeEvent>>;
 }
 
@@ -252,6 +257,45 @@ impl SourceRegistry {
     }
 }
 
+/// Run one blocking wait and deal with a signal interrupting it (EINTR).
+///
+/// EINTR is not a failure of the poller: no event was taken and nothing is
+/// broken, so it must not reach a caller that would treat it as fatal. What
+/// to do instead depends on the timeout, because the wait cannot be resumed,
+/// only started again from the beginning:
+///
+/// | timeout  | on EINTR                 | why                              |
+/// |----------|--------------------------|----------------------------------|
+/// | infinite | wait again               | there is no deadline to overrun  |
+/// | bounded  | report "no events" now   | waiting again would extend it    |
+///
+/// Ending a bounded wait early needs no clock, so this crate still asks for
+/// no capability. Every other outcome is returned from the first call.
+#[cfg(any(
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly",
+    test
+))]
+fn wait_through_interrupts<T>(
+    timeout: Option<Duration>,
+    mut wait: impl FnMut() -> io::Result<Vec<T>>,
+) -> io::Result<Vec<T>> {
+    loop {
+        match wait() {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {
+                if timeout.is_some() {
+                    return Ok(Vec::new());
+                }
+            }
+            outcome => return outcome,
+        }
+    }
+}
+
 #[cfg(target_os = "linux")]
 pub mod linux {
     use super::*;
@@ -304,9 +348,9 @@ pub mod linux {
         }
 
         fn poll(&mut self, timeout: PollTimeout) -> io::Result<Vec<NativeEvent>> {
-            let raw = self
-                .poller
-                .wait(self.sources.len().max(1), timeout.into_duration())?;
+            let capacity = self.sources.len().max(1);
+            let timeout = timeout.into_duration();
+            let raw = wait_through_interrupts(timeout, || self.poller.wait(capacity, timeout))?;
             Ok(raw
                 .into_iter()
                 .map(|event| {
@@ -412,9 +456,9 @@ pub mod bsd {
         }
 
         fn poll(&mut self, timeout: PollTimeout) -> io::Result<Vec<NativeEvent>> {
-            let raw = self
-                .poller
-                .wait((self.sources.len().max(1)) * 2, timeout.into_duration())?;
+            let capacity = self.sources.len().max(1) * 2;
+            let timeout = timeout.into_duration();
+            let raw = wait_through_interrupts(timeout, || self.poller.wait(capacity, timeout))?;
             Ok(raw
                 .into_iter()
                 .map(|event| {
@@ -581,6 +625,50 @@ mod tests {
         let interest = Interest::READABLE | Interest::WRITABLE;
         assert!(interest.is_readable());
         assert!(interest.is_writable());
+    }
+
+    /// A wait that answers from a script, counting the calls made of it. A
+    /// scripted EINTR stands in for a real signal.
+    fn scripted<'a>(
+        steps: &'a [Result<u8, io::ErrorKind>],
+        calls: &'a mut usize,
+    ) -> impl FnMut() -> io::Result<Vec<u8>> + 'a {
+        move || {
+            let step = steps[*calls];
+            *calls += 1;
+            step.map(|event| vec![event]).map_err(io::Error::from)
+        }
+    }
+
+    #[test]
+    fn an_interrupted_infinite_wait_is_retried() {
+        let interrupted = Err(io::ErrorKind::Interrupted);
+        let steps = [interrupted, interrupted, Ok(7)];
+        let mut calls = 0;
+        let events = wait_through_interrupts(None, scripted(&steps, &mut calls)).expect("events");
+        assert_eq!((events, calls), (vec![7], 3));
+    }
+
+    #[test]
+    fn an_interrupted_bounded_wait_ends_without_waiting_again() {
+        let steps = [Err(io::ErrorKind::Interrupted), Ok(7)];
+        for timeout in [Duration::ZERO, Duration::from_secs(5)] {
+            let mut calls = 0;
+            let events = wait_through_interrupts(Some(timeout), scripted(&steps, &mut calls))
+                .expect("an interruption is not an error");
+            assert_eq!((events, calls), (Vec::new(), 1));
+        }
+    }
+
+    #[test]
+    fn other_wait_errors_are_returned_at_once() {
+        let steps = [Err(io::ErrorKind::InvalidInput), Ok(7)];
+        for timeout in [None, Some(Duration::from_secs(5))] {
+            let mut calls = 0;
+            let error = wait_through_interrupts(timeout, scripted(&steps, &mut calls))
+                .expect_err("not retried");
+            assert_eq!((error.kind(), calls), (io::ErrorKind::InvalidInput, 1));
+        }
     }
 
     #[test]

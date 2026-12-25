@@ -1,0 +1,9 @@
+% temperature-body.query.adj — the temperature library applied to body temperature.
+%
+% A second application of `fahrenheit` lives here rather than in
+% `temperature.query.adj` because the CLI prints only the latest value for a
+% name, so asking twice in one program loses the first answer (issue #22612).
+
+import "temperature.adj"
+
+observe celsius(37)    ? fahrenheit(celsius)    % expect 98.6   (normal body temperature)

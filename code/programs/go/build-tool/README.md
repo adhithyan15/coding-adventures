@@ -296,6 +296,15 @@ On Windows, use the compiled `.exe`:
 | `-emit-results` | (none) | After the run, write the `kiln-legacy-results/1` record (status and step counts per package) to this path |
 | `-show-success-output` | (none) | Print captured stdout and stderr for one exact package after the report, only when it built successfully |
 
+### Package output on GitHub Actions
+
+Failed-package output, the report's package table and `-show-success-output`
+sections are chosen by packages, so on GitHub Actions each is printed between
+`::stop-commands::<token>` and `::<token>::`, with a fresh random token per
+block. The runner prints what is inside and obeys none of it. The tool's own
+`::error` annotations come after the closing line. If no token can be had that
+is absent from the text, the block is replaced by a plain-text notice.
+
 ### Command timeout
 
 Every BUILD command runs under a timer (`-command-timeout`, default 90 minutes,
@@ -979,8 +988,8 @@ Kiln runs, on the same counter (`guard.CountImportRefs` from
 `diagnostics/guard`). Per directory, it counts the references to `fmt`
 (`fmt.Errorf`, `fmt.Sprintf`, ...) in non-test files, `testdata` included,
 and compares them with `fmtBaseline` (`fmt_ratchet_baseline_test.go`). The
-baseline was 587 references in 11 directories, from 30 of the 53 non-test
-files:
+baseline started at 587 references in 11 directories, from 30 of the 53
+non-test files; the table shows the current entries:
 
 | Directory | References |
 |---|---:|
@@ -990,7 +999,7 @@ files:
 | `internal/plan` | 34 |
 | `internal/resolver` | 31 |
 | `internal/cigates` | 29 |
-| `internal/reporter` | 20 |
+| `internal/reporter` | 11 |
 | `internal/starlark` | 7 |
 | `internal/cmdrender` | 6 |
 | `internal/executor` | 6 |

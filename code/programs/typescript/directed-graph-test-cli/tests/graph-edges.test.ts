@@ -29,7 +29,9 @@ const SORTED = ["A>B", "A>C", "B>A", "B>C", "C>A"];
 
 /** The "from>to" pairs of a rendering, in the order they appear. */
 function pairs(text: string): string[] {
-  return [...text.matchAll(/([A-C]) --?>(?:\|[^|]*\|)? ?([A-C])/g)].map((m) => `${m[1]}>${m[2]}`);
+  // DOT quotes the names; Mermaid calls A, B and C n0, n1 and n2.
+  const plain = text.replace(/"/g, "").replace(/\bn([0-2])\b/g, (_, i) => "ABC"[Number(i)]);
+  return [...plain.matchAll(/([A-C]) --?>(?:\|[^|]*\|)? ?([A-C])/g)].map((m) => `${m[1]}>${m[2]}`);
 }
 
 describe("weighted edge errors", () => {
@@ -85,7 +87,7 @@ describe("deterministic ordering", () => {
   it("an empty label draws a bare arrow", () => {
     const g = new LabeledDirectedGraph();
     g.addEdge("A", "B", "");
-    expect(toDot(g)).toContain("A -> B;");
-    expect(toMermaid(g)).toContain("A --> B");
+    expect(toDot(g)).toContain('"A" -> "B";');
+    expect(toMermaid(g)).toContain("n0 --> n1");
   });
 });

@@ -146,7 +146,9 @@ func openDirectoryPath(dir string) (int, error) {
 	return fd, nil
 }
 
-func (i *Inventory) Close() error { return i.root.Close() }
+// Close releases the held root.  The handle is named by the caller's dir, so
+// its error is quoted like every other path error.
+func (i *Inventory) Close() error { return wrapPath(i.root.Name(), i.root.Close()) }
 
 func (i *Inventory) readIgnore() ([]string, error) {
 	pin, err := openNativeLeafPinAt(int(i.root.Fd()), IgnoreFile)
