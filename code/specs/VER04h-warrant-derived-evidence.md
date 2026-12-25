@@ -719,8 +719,12 @@ Further checks added by the security review (each has a falsification test in
 12. **Test and bench manifests are checked for staleness** against every
     `src/**/*.rs` (`source_sha256`, framing in section 8), like the proof
     manifest: editing `src/capabilities.rs` alone makes `--check` fail.
-13. **Spec and ids.** The spec path in both manifests must be exactly
-    `code/specs/<package>.warrant` (relative, no `..`), all three manifests must
+13. **Spec and ids.** The spec path in both manifests must be exactly the `spec`
+    line of the package's `evidence.bindings`, which must be
+    `code/specs/<package>.warrant` or the contract
+    `code/specs/contracts/<package>/<package>.warrant`
+    (`is_package_spec_path`, the rule `validate_paths` uses); a package without
+    bindings may name only the first. All three manifests must
     name the spec's module, evidence ids may not repeat within or across
     manifests, may not equal an attestation id, and may not start with
     `unverified::`; JSON objects with duplicate keys are rejected.
