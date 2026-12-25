@@ -2941,6 +2941,13 @@ func resolveWithTestTriggersAgainst(packages, known []discovery.Package, read ca
 				return nil, nil, err
 			}
 		}
+		// ADJ packages have no ecosystem manifest the resolver can lean on,
+		// so their hand-written dependencies are checked, not filtered.
+		if pkg.Language == "adj" {
+			if err := checkAdjDeps(pkg, known); err != nil {
+				return nil, nil, err
+			}
+		}
 		deps = append(deps, parseBuildToolDeps(pkg, knownPackageNames)...)
 
 		for _, depName := range deps {

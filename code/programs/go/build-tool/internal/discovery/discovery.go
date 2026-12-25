@@ -131,6 +131,12 @@ var skipDirs = map[string]bool{
 	".tools":        true, // CI receipt staging: BVMS-58 write-control runs materialize full source projections here mid-build, and the projected package copies surface as duplicate identities
 }
 
+// IsSkippedDirectory reports whether discovery never enters a directory of
+// this name, so that a check can refuse a package hidden inside one.
+func IsSkippedDirectory(name string) bool {
+	return skipDirs[name]
+}
+
 // readLines reads a file and returns non-blank, non-comment,
 // non-POSIX-strict-mode-preamble lines.
 //
