@@ -148,6 +148,7 @@ jobs:
               'code/packages/rust/lang-aot/CHANGELOG.d/*.md'
               'code/packages/rust/algol-iir-compiler/CHANGELOG.d/*.md'
               'code/specs/data/adj-facts-stdlib/CHANGELOG.d/*.md'
+              'code/specs/data/medical-shorthand/CHANGELOG.d/*.md'
               'code/packages/rust/mermaid-parser/CHANGELOG.d/*.md'
               'code/packages/rust/wasm-conformance/CHANGELOG.d/*.md'
               'code/packages/rust/diagram-ir/CHANGELOG.d/*.md'
@@ -348,6 +349,7 @@ jobs:
             code/packages/rust/lang-aot/CHANGELOG.md \
             code/packages/rust/algol-iir-compiler/CHANGELOG.md \
             code/specs/data/adj-facts-stdlib/CHANGELOG.md \
+            code/specs/data/medical-shorthand/CHANGELOG.md \
             code/packages/rust/mermaid-parser/CHANGELOG.md \
             code/packages/rust/wasm-conformance/CHANGELOG.md \
             code/packages/rust/diagram-ir/CHANGELOG.md \

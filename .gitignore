@@ -176,6 +176,7 @@ build_output.txt
 /code/packages/rust/lang-aot/CHANGELOG.md
 /code/packages/rust/algol-iir-compiler/CHANGELOG.md
 /code/specs/data/adj-facts-stdlib/CHANGELOG.md
+/code/specs/data/medical-shorthand/CHANGELOG.md
 /code/packages/rust/mermaid-parser/CHANGELOG.md
 /code/packages/rust/wasm-conformance/CHANGELOG.md
 /code/packages/rust/diagram-ir/CHANGELOG.md
