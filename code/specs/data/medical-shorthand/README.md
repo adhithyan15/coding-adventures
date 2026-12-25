@@ -15,6 +15,11 @@ extraction, byte evidence, emitted ADJ, CPU questions, a supplied answer, a CAS
 rule update and five cold replays. Its downloadable standalone viewer needs no
 model or server; the presenter guide includes real local rerun commands.
 
+The [first technical report](paper/README.md), v0.1, authored by Adhithya
+Rajasekaran as an independent researcher, records measured CPU results and the
+proposed GPU-free, data-local specialist architecture. It separates future
+private adaptation/PII-aware learning from demonstrated capabilities.
+
 Numerical reader/training dependencies stay in an explicitly selected local
 research environment. Standard CI installs no numerical Python packages and
 checks stdlib contracts plus native fixture replay. The complete numerical
