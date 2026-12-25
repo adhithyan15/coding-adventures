@@ -16,7 +16,7 @@
  * | ctSelectBytes picks | true -> a fresh copy of a; false -> of b       |
  * | ctEqU64 agrees      | BigInt equality after reduction to u64         |
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { checkProperty, genBool, genU64, type SplitMix64 } from "@coding-adventures/pbt";
 import { ctEq, ctEqU64, ctSelectBytes } from "../src/index";
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { ctEq, ctEqFixed, ctEqU64, ctSelectBytes } from "../src/index";
 
 describe("ctEq", () => {

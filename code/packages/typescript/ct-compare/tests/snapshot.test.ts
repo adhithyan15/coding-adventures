@@ -8,7 +8,7 @@
  * `left` was "converted", so two different inputs compared equal. Every
  * accepted input must now be a snapshot taken at conversion time.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { ctEq, ctSelectBytes } from "../src/index";
 
 /** A plain array whose element getter runs `sideEffect` once, then yields `values`. */

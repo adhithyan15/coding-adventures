@@ -9,7 +9,7 @@
  *
  * A "crash" is any disagreement with the oracle or any unexpected exception.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { CoverageBitmap, fuzzTarget, type FuzzOutcome } from "@coding-adventures/fuzz";
 import { ctEq, ctEqU64, ctSelectBytes } from "../src/index";
 

@@ -20,11 +20,11 @@
     "CHANGELOG.d"
   ],
   "scripts": {
-    "build": "tsc",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage",
-    "test:property": "vitest run tests/property.test.ts",
-    "test:fuzz": "vitest run tests/fuzz.test.ts",
+    "build": "node node_modules/typescript/bin/tsc",
+    "test": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=95 --test-coverage-branches=95 --test-timeout=120000 tests/*.test.ts",
+    "test:coverage": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=95 --test-coverage-branches=95 --test-timeout=120000 tests/*.test.ts",
+    "test:property": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --test-timeout=120000 tests/property.test.ts",
+    "test:fuzz": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --test-timeout=120000 tests/fuzz.test.ts",
     "bench": "node --experimental-strip-types tests/microbenchmarks.ts"
   },
   "author": "Adhithya Rajasekaran",
@@ -41,9 +41,8 @@
   "devDependencies": {
     "@coding-adventures/fuzz": "file:../fuzz",
     "@coding-adventures/pbt": "file:../pbt",
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
     "@coding-adventures/warrant-corpus": "file:../warrant-corpus",
-    "@vitest/coverage-v8": "^4.1.11",
-    "typescript": "^5.0.0",
-    "vitest": "^4.1.11"
+    "typescript": "^5.0.0"
   }
 }
