@@ -33,17 +33,46 @@ function failure(verdict: Verdict, id: string): string {
 }
 
 describe("a property that never ran is not a pass", () => {
-  for (const numTests of [0, -1, 0.5, Number.NaN]) {
-    it(`numTests=${numTests} fails as exhausted without evaluating`, () => {
+  const rejected: [string, unknown, string][] = [
+    ["0", 0, "got 0"],
+    ["-1", -1, "got -1"],
+    ["0.5", 0.5, "got 0.5"],
+    ["1.5", 1.5, "got 1.5"],
+    ["NaN", Number.NaN, "got NaN"],
+    ["Infinity", Number.POSITIVE_INFINITY, "got Infinity"],
+    ["2^53", 2 ** 53, "got 9007199254740992"],
+    ["the string 5", "5", "got of type string"],
+    ["true", true, "got of type boolean"],
+    ["null", null, "got of type object"],
+    ["a bigint", 5n, "got of type bigint"],
+    ["a symbol", Symbol("five"), "got of type symbol"],
+  ];
+  for (const [name, numTests, got] of rejected) {
+    it(`numTests=${name} fails as exhausted without generating or evaluating`, () => {
       let calls = 0;
-      const verdict = checkProperty(1n, { numTests }, () => 1, () => {
-        calls++;
-        return true;
-      });
-      assert.match(failure(verdict, FID_EXHAUSTED), /no cases were evaluated/);
+      const verdict = checkProperty(
+        1n,
+        { numTests } as PbtOptions,
+        () => ++calls,
+        () => {
+          calls++;
+          return true;
+        },
+      );
+      assert.equal(
+        failure(verdict, FID_EXHAUSTED),
+        `no cases were evaluated: numTests must be a safe integer of at least 1, ${got}`,
+      );
       assert.equal(calls, 0);
     });
   }
+
+  it("numTests=1 evaluates exactly once", () => {
+    let calls = 0;
+    const verdict = checkProperty(1n, { numTests: 1 }, () => ++calls, () => true);
+    assert.equal(verdict.status, "pass");
+    assert.equal(calls, 1);
+  });
 
   it("assertProperty throws for numTests=0", () => {
     assert.throws(
@@ -136,31 +165,163 @@ describe("CI mode says nothing that was thrown", () => {
   });
 });
 
-describe("CI mode defaults from the CI environment variable", () => {
-  /** Run one failing check while `globalThis.process` is replaced. */
-  function messageWith(host: unknown): string {
+describe("CI mode is injected and fails closed (VER05a §6.1)", () => {
+  /** The failure message of a falsified property under `options`. */
+  const message = (options: PbtOptions): string =>
+    failure(checkProperty(1n, options, () => 100, () => false), FID_COUNTEREXAMPLE);
+
+  /** Run `body` while `globalThis.process` is a getter that counts its reads. */
+  function countingProcessReads(body: () => void): number {
     const original = Object.getOwnPropertyDescriptor(globalThis, "process")!;
-    Object.defineProperty(globalThis, "process", { value: host, configurable: true, writable: true });
+    let reads = 0;
+    Object.defineProperty(globalThis, "process", {
+      configurable: true,
+      get() {
+        reads++;
+        return { env: { CI: "" } };
+      },
+    });
     try {
-      return failure(checkProperty(1n, {}, () => 100, () => false), FID_COUNTEREXAMPLE);
+      body();
     } finally {
       Object.defineProperty(globalThis, "process", original);
     }
+    return reads;
   }
 
-  it("redacts when CI is set", () => {
-    const message = messageWith({ env: { CI: "true" } });
-    assert.match(message, /repro-fnv: [0-9a-f]{16}/);
-    assert.doesNotMatch(message, /100/);
+  it("shows the witness only when isCi is false", () => {
+    assert.match(message({ isCi: false }), /minimal=100/);
   });
 
-  it("shows the witness when CI is unset", () => {
-    assert.match(messageWith({ env: {} }), /minimal=100/);
+  for (const isCi of [true, undefined, null, 0, "false"]) {
+    it(`redacts when isCi is ${JSON.stringify(isCi) ?? "absent"}`, () => {
+      const text = message({ isCi } as PbtOptions);
+      assert.match(text, /repro-fnv: [0-9a-f]{16}/);
+      assert.doesNotMatch(text, /100/);
+    });
+  }
+
+  it("ignores an inherited isCi", () => {
+    Object.defineProperty(Object.prototype, "isCi", { value: false, configurable: true });
+    try {
+      for (const options of [{}, Object.create({ isCi: false }) as PbtOptions]) {
+        const text = message(options);
+        assert.match(text, /repro-fnv/);
+        assert.doesNotMatch(text, /100/);
+      }
+    } finally {
+      delete (Object.prototype as { isCi?: boolean }).isCi;
+    }
+    assert.equal("isCi" in {}, false);
   });
 
-  it("shows the witness on a host with no process object", () => {
-    assert.match(messageWith(undefined), /minimal=100/);
+  it("never reads the host environment", () => {
+    let text = "";
+    const reads = countingProcessReads(() => {
+      text = message({});
+      message({ isCi: false });
+    });
+    assert.equal(reads, 0);
+    assert.doesNotMatch(text, /100/);
   });
+});
+
+describe("a hostile thrown value still yields a verdict (VER05a §6.3)", () => {
+  const hostile: [string, () => unknown][] = [
+    [
+      "a Proxy whose getPrototypeOf trap throws",
+      () =>
+        new Proxy(
+          {},
+          {
+            getPrototypeOf() {
+              throw new Error("trap-secret");
+            },
+          },
+        ),
+    ],
+    ["an object with no prototype", () => Object.create(null)],
+    [
+      "an Error whose message getter throws",
+      () =>
+        Object.defineProperty(new Error(), "message", {
+          get() {
+            throw new Error("getter-secret");
+          },
+        }),
+    ],
+  ];
+
+  for (const [name, make] of hostile) {
+    for (const isCi of [true, false]) {
+      const suffix = isCi ? "" : ": [unprintable thrown value]";
+
+      it(`from a generator: ${name}, isCi=${isCi}`, () => {
+        const verdict = checkProperty(1n, { isCi }, () => {
+          throw make();
+        }, () => true);
+        assert.equal(failure(verdict, FID_EXHAUSTED), `generator error at iteration 1${suffix}`);
+      });
+
+      it(`from a property: ${name}, isCi=${isCi}`, () => {
+        const verdict = checkProperty(1n, { isCi }, () => 1, () => {
+          throw make();
+        });
+        assert.equal(failure(verdict, FID_PANIC), `property evaluation panicked at iteration 1${suffix}`);
+      });
+    }
+  }
+});
+
+describe("the shrink step count is checked before it is printed", () => {
+  const secret = "secret-steps-7777";
+  for (const steps of [secret, 1.5, Number.NaN, Number.POSITIVE_INFINITY, undefined]) {
+    for (const isCi of [true, false]) {
+      it(`prints 0 for ${String(steps)}, isCi=${isCi}`, () => {
+        const verdict = checkProperty(
+          1n,
+          { numTests: 1, isCi },
+          () => 100,
+          () => false,
+          () => [10, steps as number],
+        );
+        const text = failure(verdict, FID_COUNTEREXAMPLE);
+        assert.match(text, isCi ? /shrunk in 0 steps/ : /after 0 shrink steps/);
+        assert.ok(!text.includes(secret));
+      });
+    }
+  }
+});
+
+describe("the shrink step count is clamped to the limit (VER05a §6.4)", () => {
+  const cases: [number | undefined, number, number][] = [
+    // maxShrinkSteps, reported by the shrinker, printed
+    [undefined, 4242, 1000],
+    [undefined, -7, 0],
+    [undefined, 1000, 1000],
+    [5, 4242, 5],
+    [5, 3, 3],
+    [0, 3, 0],
+    [2000, 1500, 1500],
+    [Number.NaN, 4242, 1000],
+    [-1, 4242, 1000],
+    [Number.POSITIVE_INFINITY, 4242, 1000],
+  ];
+  for (const [maxShrinkSteps, reported, printed] of cases) {
+    for (const isCi of [true, false]) {
+      it(`limit ${maxShrinkSteps}, reported ${reported}, isCi=${isCi}`, () => {
+        const verdict = checkProperty(
+          1n,
+          { numTests: 1, isCi, maxShrinkSteps },
+          () => 100,
+          () => false,
+          () => [10, reported],
+        );
+        const words = isCi ? `shrunk in ${printed} steps` : `after ${printed} shrink steps`;
+        assert.ok(failure(verdict, FID_COUNTEREXAMPLE).includes(words));
+      });
+    }
+  }
 });
 
 describe("reporting a value that cannot be serialised", () => {

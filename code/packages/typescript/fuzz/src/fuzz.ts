@@ -81,22 +81,53 @@ export function isFuzzFailureId(id: string): boolean {
 // --- Mutator Algebra (VER06 §3) ---------------------------------------------
 
 /**
+ * A flip window of `count` positions that wraps around a buffer of `length`
+ * positions.  Flipping twice is flipping not at all, so only the parity of the
+ * visits matters (VER06 §9.2):
+ *
+ *   count = 11, length = 4, base = 1
+ *   visits per position:  2 full passes (8) + positions 1, 2, 3 (the rest)
+ *   two passes cancel; only positions 1, 2, 3 are flipped
+ *
+ * The work is therefore at most two passes over the buffer, never `count`
+ * steps, so a huge count cannot hang the caller.
+ */
+function flipWindow(length: number, base: number, count: number, flip: (pos: number) => void): void {
+  const rest = count % length;
+  // Exact for every safe integer, unlike Math.floor(count / length).
+  const fullPasses = (count - rest) / length;
+  if (fullPasses % 2 === 1) {
+    for (let pos = 0; pos < length; pos++) flip(pos);
+  }
+  for (let i = 0; i < rest; i++) flip((base + i) % length);
+}
+
+/**
+ * Refuse anything but a whole number from 0 to `max`.  Nothing is coerced:
+ * `Number.isSafeInteger` is false for strings, `NaN` and `Infinity`.
+ */
+function requireInteger(name: string, value: number, max: number = Number.MAX_SAFE_INTEGER): void {
+  if (!Number.isSafeInteger(value) || value < 0 || value > max) {
+    throw new RangeError(`${name} must be a safe integer from 0 to ${max}`);
+  }
+}
+
+/**
  * Invert `count` consecutive bits starting at `bitOffset` modulo total bit length.
  * If `data` is empty, returns an empty Uint8Array.
  */
 export function bitFlip(data: Uint8Array, bitOffset: number, count: number = 1): Uint8Array {
+  requireInteger("bitOffset", bitOffset);
+  requireInteger("count", count);
   if (data.length === 0) {
     return new Uint8Array(0);
   }
   const buf = new Uint8Array(data);
   const totalBits = buf.length * 8;
-  const base = ((bitOffset % totalBits) + totalBits) % totalBits;
-  for (let i = 0; i < count; i++) {
-    const pos = (base + (i % totalBits)) % totalBits;
-    const byteIdx = Math.floor(pos / 8);
-    const bitIdx = pos % 8;
-    buf[byteIdx] ^= 1 << bitIdx;
-  }
+  const base = bitOffset % totalBits;
+  flipWindow(totalBits, base, count, (pos) => {
+    buf[Math.floor(pos / 8)] ^= 1 << (pos % 8);
+  });
   return buf;
 }
 
@@ -105,16 +136,17 @@ export function bitFlip(data: Uint8Array, bitOffset: number, count: number = 1):
  * If `data` is empty, returns an empty Uint8Array.
  */
 export function byteFlip(data: Uint8Array, byteOffset: number, count: number = 1): Uint8Array {
+  requireInteger("byteOffset", byteOffset);
+  requireInteger("count", count);
   if (data.length === 0) {
     return new Uint8Array(0);
   }
   const buf = new Uint8Array(data);
   const totalBytes = buf.length;
-  const base = ((byteOffset % totalBytes) + totalBytes) % totalBytes;
-  for (let i = 0; i < count; i++) {
-    const pos = (base + (i % totalBytes)) % totalBytes;
+  const base = byteOffset % totalBytes;
+  flipWindow(totalBytes, base, count, (pos) => {
     buf[pos] ^= 0xff;
-  }
+  });
   return buf;
 }
 
@@ -481,6 +513,12 @@ export function isDuplicateCrash(
 /**
  * Format privacy-preserving TAP failure line (VER00 §7.3 / VER06 §5.2).
  * Contains NO raw input bytes: only test number, target ID, failure vocabulary ID, and sig hash.
+ *
+ * Every argument is reduced to its own small alphabet (VER06 §9.3).  Without
+ * that, a newline in a target ID could start a second, forged line ("ok 2"),
+ * and a "#" could mark the failure as "# TODO" or "# SKIP":
+ *
+ *   "a\nok 2 - b"  ->  "a_ok_2_-_b"
  */
 export function formatTapFailure(
   testNum: number,
@@ -488,7 +526,14 @@ export function formatTapFailure(
   failureId: string,
   sigHash: string
 ): string {
-  return `not ok ${testNum} - ${targetId} [${failureId}:${sigHash}]`;
+  const num = Number.isSafeInteger(testNum) && testNum >= 0 ? testNum : 0;
+  // The types are not enforced at run time.  An object could bring its own
+  // `replace`, so only a string primitive is read, with the built-in method.
+  const replace = String.prototype.replace as (this: string, outside: RegExp, by: string) => string;
+  const only = (value: unknown, outside: RegExp): string =>
+    typeof value === "string" ? replace.call(value, outside, "_") : "_";
+  const id = (value: string): string => only(value, /[^A-Za-z0-9._/-]/g);
+  return `not ok ${num} - ${id(targetId)} [${id(failureId)}:${only(sigHash, /[^0-9a-f]/g)}]`;
 }
 
 // --- Energy Scheduling (VER06 §4.3) -----------------------------------------
@@ -543,13 +588,61 @@ export interface CrashRecord {
 }
 
 /**
+ * How the target calls of one phase ended.  `calls` is always the sum of the
+ * other four (VER06b §9.1), so no execution goes unaccounted.
+ */
+export interface FuzzPhaseStats {
+  calls: number;
+  pass: number;
+  crash: number;
+  timeout: number;
+  oom: number;
+}
+
+/**
+ * Most distinct crash signatures a campaign keeps records for.  A target whose
+ * signatures never repeat would otherwise grow memory with every iteration.
+ */
+export const MAX_RECORDED_CRASHES = 1024;
+
+/**
  * Summary report returned after a bounded fuzzing run.
  */
 export interface FuzzReport {
+  /** Mutation calls made; the same number as `mutation.calls`. */
   iterations: number;
   admittedSeeds: number;
   totalEdges: number;
+  /** One record per signature, at most `MAX_RECORDED_CRASHES` of them. */
   crashes: CrashRecord[];
+  /** Outcomes of the initial seeds. */
+  triage: FuzzPhaseStats;
+  /** Outcomes of the mutants. */
+  mutation: FuzzPhaseStats;
+  /** The caller's corpus was empty, so one zero byte stood in for it. */
+  usedFallbackSeed: boolean;
+  /**
+   * True only if the caller supplied a seed, at least one mutant ran, and every
+   * call passed.  A campaign that only timed out is not a clean one.
+   */
+  clean: boolean;
+  /** Crash outcomes whose new signature arrived after the record table filled. */
+  unrecordedCrashOutcomes: number;
+}
+
+/** Add one returned status to a ledger.  An unknown one is a broken target. */
+function countOutcome(stats: FuzzPhaseStats, status: FuzzOutcome["status"]): void {
+  stats.calls++;
+  switch (status) {
+    case "pass":
+    case "crash":
+    case "timeout":
+    case "oom":
+      stats[status]++;
+      break;
+    default:
+      throw new TypeError("target returned an unknown fuzz outcome");
+  }
 }
 
 /**
@@ -633,19 +726,33 @@ export function fuzzTarget(
   const seed = BigInt(opts.seed ?? 42);
   const maxInputLen = opts.maxInputLen ?? 4096;
   const baseEnergy = opts.baseEnergy ?? 10;
+  // Before any target call (VER06b §9.0).  A NaN energy would otherwise leave
+  // the loop below spinning without ever making a mutation call.
+  requireInteger("maxIterations", maxIterations, 100_000);
+  requireInteger("maxInputLen", maxInputLen, 1_048_576);
+  requireInteger("baseEnergy", baseEnergy, 65_536);
 
   const rng = new SplitMix64(seed);
   const cumulativeCoverage = new CoverageBitmap();
   const corpus: CorpusSeed[] = [];
-  const crashes: CrashRecord[] = [];
+  // Keyed by signature: constant-time lookup, and iteration keeps first-seen order.
+  const crashes = new Map<string, CrashRecord>();
+  let unrecordedCrashOutcomes = 0;
+  const triage: FuzzPhaseStats = { calls: 0, pass: 0, crash: 0, timeout: 0, oom: 0 };
+  const mutation: FuzzPhaseStats = { calls: 0, pass: 0, crash: 0, timeout: 0, oom: 0 };
 
   // One record per signature (VER06 §5.2), whether the crash came from an
   // initial seed or a mutant.  The shortest input seen is the one kept.
   const recordCrash = (kind: string, frames: string[], input: Uint8Array): void => {
     const signature = crashSignature(kind, frames);
-    const existing = crashes.find((c) => c.signature === signature);
+    const existing = crashes.get(signature);
     if (existing === undefined) {
-      crashes.push({ signature, kind, frames, minimalInput: new Uint8Array(input), hits: 1 });
+      if (crashes.size >= MAX_RECORDED_CRASHES) {
+        unrecordedCrashOutcomes++;
+        return;
+      }
+      // Copies: a target may reuse its frames array for the next outcome.
+      crashes.set(signature, { signature, kind, frames: [...frames], minimalInput: new Uint8Array(input), hits: 1 });
       return;
     }
     existing.hits++;
@@ -655,12 +762,16 @@ export function fuzzTarget(
   };
 
   // 1. Initial corpus triage
-  const seeds = initialCorpus.length === 0 ? [new Uint8Array(1)] : initialCorpus;
+  const usedFallbackSeed = initialCorpus.length === 0;
+  const seeds = usedFallbackSeed ? [new Uint8Array(1)] : initialCorpus;
 
   for (const s of seeds) {
     const stepCov = new CoverageBitmap();
     const outcome = target(s, stepCov);
-    if (outcome.status === "pass") {
+    // Read the status once, so the ledger and the decision below agree.
+    const status = outcome.status;
+    countOutcome(triage, status);
+    if (status === "pass") {
       const trace: number[] = [];
       for (let edge = 0; edge < COVERAGE_MAP_SIZE; edge++) {
         if (stepCov.hasEdge(edge)) {
@@ -675,24 +786,25 @@ export function fuzzTarget(
           generation: 0,
         });
       }
-    } else if (outcome.status === "crash") {
-      recordCrash(outcome.kind, outcome.frames, s);
+    } else if (status === "crash") {
+      const { kind, frames } = outcome as Extract<FuzzOutcome, { status: "crash" }>;
+      recordCrash(kind, frames, s);
     }
   }
 
   // 2. Fuzzing loop
-  let iterations = 0;
-  while (iterations < maxIterations && corpus.length > 0) {
+  // Timeouts and OOMs are counted in the ledger and otherwise left alone: their
+  // coverage is not admitted and they are never mutated.
+  while (mutation.calls < maxIterations && corpus.length > 0) {
     const seedIdx = rng.bounded(corpus.length);
     const chosenSeed = corpus[seedIdx];
     const totalCov = cumulativeCoverage.count();
     const energy = calculateEnergy(baseEnergy, chosenSeed.data.length, chosenSeed.newEdges, totalCov);
 
     for (let e = 0; e < energy; e++) {
-      if (iterations >= maxIterations) {
+      if (mutation.calls >= maxIterations) {
         break;
       }
-      iterations++;
 
       const mutationSteps = 1 + rng.bounded(4);
       const subSeedVal = rng.nextU64();
@@ -713,8 +825,10 @@ export function fuzzTarget(
 
       const stepCov = new CoverageBitmap();
       const outcome = target(candidate, stepCov);
+      const status = outcome.status;
+      countOutcome(mutation, status);
 
-      if (outcome.status === "pass") {
+      if (status === "pass") {
         const trace: number[] = [];
         for (let edge = 0; edge < COVERAGE_MAP_SIZE; edge++) {
           if (stepCov.hasEdge(edge)) {
@@ -729,16 +843,26 @@ export function fuzzTarget(
             generation: chosenSeed.generation + 1,
           });
         }
-      } else if (outcome.status === "crash") {
-        recordCrash(outcome.kind, outcome.frames, candidate);
+      } else if (status === "crash") {
+        const { kind, frames } = outcome as Extract<FuzzOutcome, { status: "crash" }>;
+        recordCrash(kind, frames, candidate);
       }
     }
   }
 
   return {
-    iterations,
+    iterations: mutation.calls,
     admittedSeeds: corpus.length,
     totalEdges: cumulativeCoverage.count(),
-    crashes,
+    crashes: [...crashes.values()],
+    triage,
+    mutation,
+    usedFallbackSeed,
+    clean:
+      !usedFallbackSeed &&
+      mutation.calls > 0 &&
+      triage.pass === triage.calls &&
+      mutation.pass === mutation.calls,
+    unrecordedCrashOutcomes,
   };
 }

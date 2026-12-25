@@ -52,15 +52,15 @@ function bytesToHex(bytes: Uint8Array): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-describe("Fuzz Engine Conformance Suite (VER06 / fuzz-v1)", () => {
-  const corpusPath = path.resolve(
-    __dirname,
-    "../../../../specs/fixtures/fuzz-v1/cases.json",
-  );
-  const corpusContent = fs.readFileSync(corpusPath, "utf-8");
-  const parsed = JSON.parse(corpusContent);
-  const cases: any[] = parsed.cases;
+// The corpus is read HERE, at module top level, and not inside `describe`.
+// node:test (v22) prints a throw from a `describe` body as a failed suite but
+// counts `fail 0` and exits 0, so an unreadable fixture would silently drop
+// every case in it.  A throw at top level fails the file and the run (#22716).
+const corpusPath = path.resolve(__dirname, "../../../../specs/fixtures/fuzz-v1/cases.json");
+const cases: any[] = JSON.parse(fs.readFileSync(corpusPath, "utf-8")).cases;
+if (!Array.isArray(cases)) throw new Error(`${corpusPath} has no "cases" array`);
 
+describe("Fuzz Engine Conformance Suite (VER06 / fuzz-v1)", () => {
   it("loads all canonical cases from fuzz-v1/cases.json", () => {
     assert.equal(cases.length, 25);
   });
