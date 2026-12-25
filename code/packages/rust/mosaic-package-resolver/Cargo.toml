@@ -9,11 +9,5 @@ mosaic-package-manifest = { path = "../mosaic-package-manifest" }
 moslayout-compiler = { path = "../moslayout-compiler" }
 mosmodel-compiler = { path = "../mosmodel-compiler" }
 
-# Only `libc`'s open-flag constants are used (`O_NOFOLLOW`, `O_NONBLOCK`,
-# `O_NOCTTY`, `O_CLOEXEC`), passed to std's `OpenOptionsExt::custom_flags`.
-# No libc function is called.
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"
-
 [dev-dependencies]
 tempfile = "3"

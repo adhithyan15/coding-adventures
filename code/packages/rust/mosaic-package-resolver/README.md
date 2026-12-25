@@ -357,9 +357,11 @@ The read itself cannot be redirected by swapping the file (the
 review of #22496 reproduced both races below before they were closed):
 
 - it is checked with `lstat`, so a link is seen as a link;
-- on Unix it is opened with `O_NOFOLLOW`, so a file swapped for a link
-  after its check fails to open, and `O_NONBLOCK`, so a file swapped for
-  a FIFO cannot block the open;
+- on Linux (x86_64, x86, aarch64, arm, riscv64) and macOS it is opened
+  with `O_NOFOLLOW`, so a file swapped for a link after its check fails to
+  open, and `O_NONBLOCK`, so a file swapped for a FIFO cannot block the
+  open (the flag values are constants in the crate, each taken from the
+  platform's header);
 - the open handle is checked again: a regular file within the limit and,
   on Unix, the same device and inode the first check saw.
 
@@ -368,6 +370,10 @@ between the check and the open. Closing that needs the reads behind an
 injected filesystem interface that opens relative to a held directory
 handle (CLAUDE.md rule 17), recorded as a follow-up. Off Unix, std has no
 file identity, so only the open handle's type and size are rechecked.
+On any other target (Android, iOS, the BSDs and other Linux
+architectures among them) the file is opened with no flags: there a FIFO
+swapped in after the check blocks the open for ever. A link swapped in is
+still refused on Unix by the device and inode check.
 One existence probe is also left: a link that leaves the package and
 comes back (`/probe/dir/../../<package root>/file`) resolves, and is read,
 only if `/probe/dir` exists, so a package can learn whether a directory

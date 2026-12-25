@@ -3162,10 +3162,86 @@ fn same_file(_: &std::fs::Metadata, _: &std::fs::Metadata) -> bool {
     true
 }
 
+/// The `open(2)` flag values this crate passes, for one platform.
+///
+/// std does not name these flags, and this repository takes no dependency
+/// for three integers, so they are written out here. A wrong number does
+/// not fail: it silently sets some *other* flag. So a value appears only
+/// for a platform whose own header was read for it, and every other target
+/// gets no flags at all ([`OPEN_FLAGS`] is `None` there).
+///
+/// | platform                 | `O_NOFOLLOW` | `O_NONBLOCK` | `O_NOCTTY` | header                                    |
+/// |--------------------------|--------------|--------------|------------|-------------------------------------------|
+/// | Linux x86_64, x86, riscv64 | `0o400000` | `0o4000`     | `0o400`    | Linux `include/uapi/asm-generic/fcntl.h`  |
+/// | Linux aarch64            | `0o100000`   | `0o4000`     | `0o400`    | `arch/arm64/include/uapi/asm/fcntl.h`, then asm-generic |
+/// | Linux arm                | `0o100000`   | `0o4000`     | `0o400`    | `arch/arm/include/uapi/asm/fcntl.h`, then asm-generic |
+/// | macOS x86_64, aarch64    | `0x100`      | `0x4`        | `0x20000`  | XNU `bsd/sys/fcntl.h`                     |
+///
+/// x86 and riscv64 have no `fcntl.h` of their own that changes these, so
+/// the generic header is theirs. Note that arm and aarch64 differ in
+/// `O_NOFOLLOW`: on them the generic value `0o400000` is `O_LARGEFILE`.
+///
+/// There is no `O_CLOEXEC` here because std sets it on every file it opens
+/// on Unix (`library/std/src/sys/fs/unix.rs`, `File::open_c`:
+/// `O_CLOEXEC | access mode | creation mode | custom flags`); a unit test
+/// checks that on Linux.
+#[derive(Clone, Copy)]
+struct OpenFlags {
+    nofollow: i32,
+    nonblock: i32,
+    noctty: i32,
+}
+
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "x86", target_arch = "riscv64")
+))]
+const OPEN_FLAGS: Option<OpenFlags> = Some(OpenFlags {
+    nofollow: 0o400000,
+    nonblock: 0o4000,
+    noctty: 0o400,
+});
+
+#[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
+const OPEN_FLAGS: Option<OpenFlags> = Some(OpenFlags {
+    nofollow: 0o100000,
+    nonblock: 0o4000,
+    noctty: 0o400,
+});
+
+#[cfg(all(
+    target_os = "macos",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+const OPEN_FLAGS: Option<OpenFlags> = Some(OpenFlags {
+    nofollow: 0x100,
+    nonblock: 0x4,
+    noctty: 0x2_0000,
+});
+
+/// Every other target, Unix or not: no flag values are known here.
+#[cfg(not(any(
+    all(
+        target_os = "linux",
+        any(
+            target_arch = "x86_64",
+            target_arch = "x86",
+            target_arch = "riscv64",
+            target_arch = "aarch64",
+            target_arch = "arm"
+        )
+    ),
+    all(
+        target_os = "macos",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    )
+)))]
+const OPEN_FLAGS: Option<OpenFlags> = None;
+
 /// Open `path` for reading without following a link at its last
 /// component and without blocking (#22496 review).
 ///
-/// On Unix:
+/// On the platforms in [`OpenFlags`]:
 ///
 /// | flag         | stops                                                    |
 /// |--------------|----------------------------------------------------------|
@@ -3175,19 +3251,37 @@ fn same_file(_: &std::fs::Metadata, _: &std::fs::Metadata) -> bool {
 /// |              | and the handle's check refuses it, instead of waiting    |
 /// |              | for ever for a writer. A regular file ignores the flag.  |
 /// | `O_NOCTTY`   | a terminal swapped in becoming the process's terminal    |
-/// | `O_CLOEXEC`  | the handle leaking into a child process                  |
 ///
-/// Only the flags' values come from `libc`; the open is std's. Elsewhere
-/// the file is opened plainly, and only the handle's check stands.
+/// Elsewhere the file is opened plainly, read-only. What that loses:
+///
+/// - **a FIFO swapped in between the check and the open blocks the open
+///   for ever** (a denial of service: the handle is checked only after the
+///   open returns);
+/// - a terminal swapped in may become the controlling terminal;
+/// - a link swapped in is followed by the open. On Unix the handle's
+///   device and inode check ([`read_opened`]) still refuses it before a
+///   byte is read; off Unix std has no file identity, so only the type and
+///   size of what was opened are checked.
+///
+/// Anything that is not a regular file is still refused after the open.
 fn open_unfollowed(path: &Path) -> std::io::Result<std::fs::File> {
+    open_with(path, OPEN_FLAGS)
+}
+
+/// Open `path` read-only with `flags`, or plainly when the platform has
+/// none. Taking them as an argument lets the plain open be tested on a
+/// platform that has flags.
+fn open_with(path: &Path, flags: Option<OpenFlags>) -> std::io::Result<std::fs::File> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
-    {
+    if let Some(flags) = flags {
         use std::os::unix::fs::OpenOptionsExt;
-        options
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY | libc::O_CLOEXEC);
+        options.custom_flags(flags.nofollow | flags.nonblock | flags.noctty);
     }
+    // Only Unix takes open flags through std.
+    #[cfg(not(unix))]
+    let _ = flags.map(|f| (f.nofollow, f.nonblock, f.noctty));
     options.open(path)
 }
 
@@ -5664,6 +5758,137 @@ mod tests {
         ));
         // Control: a regular file opens and reads.
         assert_eq!(read_bounded(&target, 100).ok().as_deref(), Some("outside"));
+    }
+
+    /// The flag numbers in [`OpenFlags`] are typed by hand, and a wrong
+    /// one sets another flag without any error. So each is proved by what
+    /// the kernel does with it, on the platform running the test. Set
+    /// `nofollow` to 0 and the link is followed; set `nonblock` to 0 and
+    /// the FIFO open never returns. (`noctty` has no observable effect
+    /// without a new session and a terminal, which need more than std: it
+    /// rests on the header alone.)
+    #[cfg(all(
+        any(target_os = "linux", target_os = "macos"),
+        any(
+            target_arch = "x86_64",
+            target_arch = "x86",
+            target_arch = "riscv64",
+            target_arch = "aarch64",
+            target_arch = "arm"
+        )
+    ))]
+    #[test]
+    fn the_open_flags_do_on_this_kernel_what_they_are_named_for() {
+        use std::io::Read;
+        use std::os::unix::fs::symlink;
+        // `ELOOP`: Linux `asm-generic/errno.h`, XNU `bsd/sys/errno.h`.
+        const ELOOP: i32 = if cfg!(target_os = "macos") { 62 } else { 40 };
+
+        let tmp = TempDir::new().unwrap();
+        let target = tmp.path().join("target");
+        let link = tmp.path().join("link");
+        let fifo = tmp.path().join("fifo");
+        fs::write(&target, "text").unwrap();
+        symlink(&target, &link).unwrap();
+        assert!(std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success());
+
+        let refused = open_unfollowed(&link).expect_err("the open followed a link");
+        assert_eq!(refused.raw_os_error(), Some(ELOOP), "{refused}");
+
+        // A FIFO with no writer. On a thread, so that a blocking open is a
+        // failure and not a hang.
+        let (done, outcome) = std::sync::mpsc::channel();
+        let opening = fifo.clone();
+        std::thread::spawn(move || {
+            let _ = done.send(open_unfollowed(&opening).map(drop));
+        });
+        outcome
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("opening a FIFO with no writer blocked")
+            .expect("a FIFO opens without blocking");
+
+        let mut text = String::new();
+        open_unfollowed(&target)
+            .unwrap()
+            .read_to_string(&mut text)
+            .unwrap();
+        assert_eq!(text, "text");
+    }
+
+    /// `O_CLOEXEC` is left to std; this is the check that std does set it,
+    /// with our flags and without. The kernel prints a handle's flags, in
+    /// octal, in `/proc/self/fdinfo`; `O_CLOEXEC` is `0o2000000` in
+    /// `asm-generic/fcntl.h`, which every architecture here uses.
+    #[cfg(all(
+        target_os = "linux",
+        any(
+            target_arch = "x86_64",
+            target_arch = "x86",
+            target_arch = "riscv64",
+            target_arch = "aarch64",
+            target_arch = "arm"
+        )
+    ))]
+    #[test]
+    fn std_opens_close_on_exec() {
+        let tmp = TempDir::new().unwrap();
+        // Canonical, to compare with what `/proc` says a handle is open on.
+        let path = fs::canonicalize(tmp.path()).unwrap().join("file");
+        fs::write(&path, "x").unwrap();
+        for flags in [OPEN_FLAGS, None] {
+            let _file = open_with(&path, flags).unwrap();
+            // This handle's number: the one entry of `/proc/self/fd` that
+            // links to the file, which no other test knows of.
+            let number = fs::read_dir("/proc/self/fd")
+                .unwrap()
+                .filter_map(Result::ok)
+                .find(|entry| fs::read_link(entry.path()).is_ok_and(|to| to == path))
+                .expect("the open handle is listed")
+                .file_name();
+            let info = fs::read_to_string(Path::new("/proc/self/fdinfo").join(number)).unwrap();
+            let octal = info
+                .lines()
+                .find_map(|line| line.strip_prefix("flags:"))
+                .expect("fdinfo has a flags line");
+            let bits = u32::from_str_radix(octal.trim(), 8).unwrap();
+            assert_ne!(bits & 0o2000000, 0, "no O_CLOEXEC in {bits:o}");
+        }
+    }
+
+    /// The open used where no flag values are known: a plain read-only
+    /// open. It reads a file, reports a missing one, and, as documented on
+    /// [`open_unfollowed`], follows a link. The handle check is then what
+    /// refuses the link.
+    #[test]
+    fn the_open_without_flags_reads_and_leaves_refusal_to_the_handle_check() {
+        let tmp = TempDir::new().unwrap();
+        let target = tmp.path().join("target");
+        fs::write(&target, "text").unwrap();
+        let before = fs::symlink_metadata(&target).unwrap();
+        let file = open_with(&target, None).unwrap();
+        let read = read_opened(&target, &before, file, 100);
+        assert_eq!(read.ok().as_deref(), Some("text"));
+        assert_eq!(
+            open_with(&tmp.path().join("absent"), None)
+                .unwrap_err()
+                .kind(),
+            std::io::ErrorKind::NotFound
+        );
+        #[cfg(unix)]
+        {
+            let link = tmp.path().join("link");
+            std::os::unix::fs::symlink(&target, &link).unwrap();
+            let checked = fs::symlink_metadata(&link).unwrap();
+            let file = open_with(&link, None).expect("a plain open follows the link");
+            assert!(matches!(
+                read_opened(&link, &checked, file, 100),
+                Err(Unread::Refused(_))
+            ));
+        }
     }
 
     /// Where a link leads decides `Escaped` or missing, and the answer for

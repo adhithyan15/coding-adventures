@@ -36,8 +36,8 @@ Now:
   open handle again: a regular file of at most the limit and, on Unix, the
   same device and inode (CWE-367). A file swapped at any moment for a
   link, a FIFO, a device, a bigger file or another file is refused, and a
-  swapped-in FIFO cannot block. `libc` is a new Unix-only dependency, for
-  those four constants only.
+  swapped-in FIFO cannot block. (How the flags are set is in the next
+  entry.)
 - `build()` reads every manifest through both, and charges them against
   one total. `build_with_read_limit(root, search, max)` sets it; `build`
   uses `ResolveBudget::DEFAULT.max_read_bytes` (16 MiB). Past it, the new
