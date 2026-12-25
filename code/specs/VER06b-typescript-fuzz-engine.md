@@ -303,24 +303,55 @@ An energy of `NaN` would never let the mutation loop advance.
 
 ### 9.2 Bounded crash records
 
-At most 1,024 distinct crash signatures are retained (`MAX_RECORDED_CRASHES`),
-looked up by signature in constant time. A crash whose signature is new once
-the table is full is counted in `unrecordedCrashOutcomes` (a count of crash
-outcomes, not of distinct signatures) and in its phase ledger. Retained
-signatures keep counting `hits`. A record holds its own copy of the frames and
-of the input. This bounds the number of records, not the size of one record's
-frames or input.
+| constant                      | value     | bounds                                    |
+|-------------------------------|-----------|-------------------------------------------|
+| `MAX_RECORDED_CRASHES`        | 1,024     | distinct signatures retained              |
+| `MAX_CRASH_FRAMES`            | 64        | frames kept per record (the first ones)   |
+| `MAX_CRASH_TEXT_UNITS`        | 256       | UTF-16 code units of `kind` and of a frame |
+| `MAX_CRASH_INPUT_BYTES`       | 1 MiB     | input bytes saved per record              |
+| `MAX_CRASH_INPUT_TOTAL_BYTES` | 32 MiB    | input bytes saved by all records together |
+| `MAX_SEED_BYTES`              | 1 MiB     | one initial seed                          |
+| `MAX_CORPUS_BYTES`            | 16 MiB    | all initial seeds together                |
 
-### 9.3 Mutators and TAP
+**Seeds.** Before the first target call, `fuzzTarget` requires the initial
+corpus to be an array of typed arrays within `MAX_SEED_BYTES` each and
+`MAX_CORPUS_BYTES` together: otherwise `TypeError` (wrong type) or `RangeError`
+(too large). Lengths are read with the typed-array intrinsic, not the seed's own
+`length`. The array is copied first, so a target that appends to the caller's
+array cannot extend triage. Mutants are already bounded by `maxInputLen`.
 
-- `bitFlip` and `byteFlip` require the offset and `count` to be non-negative
-  safe integers (`RangeError` otherwise, also for an empty buffer) and apply
-  wrapped windows by parity, so the cost is O(length) for any count.
+**Frames and kind.** `kind` and every frame must be strings, and `frames` an
+array (`TypeError` otherwise). Frames are copied with the `Array.prototype.slice`
+captured when the module loads, so the array's own `slice` and iterator are
+never used. `crashSignature` hashes the bounded details (the first 64 frames,
+each and `kind` cut to 256 code units), and a record stores exactly what was
+hashed, so `record.signature == crashSignature(record.kind, record.frames)`.
+Crashes that differ only beyond the caps share one record. The retained strings
+are rebuilt unit by unit, so they cannot keep a huge parent string alive.
+
+**Inputs.** A record saves its input only while it fits both input caps. When it
+does not, the record is still kept, with an empty `minimalInput` and
+`inputOmitted: true`; a later, shorter input for that signature may fill it.
+
+A crash whose signature is new once the table is full is counted in
+`unrecordedCrashOutcomes` (a count of crash outcomes, not of distinct
+signatures) and in its phase ledger. Retained signatures keep counting `hits`.
+
+### 9.3 Mutators, seeds and TAP
+
+- `bitFlip`, `byteFlip`, `byteArithmetic` and `boundaryInsert` require their
+  offset (and, for the flips, `count`) to be non-negative safe integers
+  (`RangeError` otherwise, also for an empty or too-short buffer). The flips
+  apply wrapped windows by parity, so the cost is O(length) for any count.
+- A seed (`fuzzTarget`, `mutateSequence`, `SplitMix64`) is a `bigint`, taken
+  modulo 2^64, or a safe integer; anything else is a `RangeError` naming `seed`.
 - `formatTapFailure` reduces each id to `[A-Za-z0-9._/-]` and the signature to
   lowercase hex, replacing every other character with `_`; a test number that
   is not a non-negative safe integer prints as 0. An id or signature that is not
   a string primitive prints as `_`; its own methods are never called. No
-  argument can add a TAP line or a `#` directive.
+  argument can add a TAP line or a `#` directive. It works character by
+  character with built-ins captured when the module loads, so patching
+  `String.prototype.replace`, `charCodeAt` or `RegExp` afterwards changes nothing.
 
 ### 9.4 Not done
 
