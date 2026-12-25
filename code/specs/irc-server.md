@@ -407,3 +407,58 @@ Tests live in `tests/`. Coverage target: 95%+.
   extension could serialize `ServerState` to disk on shutdown.
 - **Rate limiting**: per-client message rate limiting to prevent flood attacks. The `Client` struct
   would gain a token bucket or sliding window counter.
+
+---
+
+## Amendment: engine input limits (issue #22884)
+
+These rules apply to the Rust engine (`irc-server`, `irc-net-reactor`,
+`node-bridge`), and so to every language binding built on it. Lengths are in
+UTF-8 bytes.
+
+### Configuration
+
+`validate_settings` rejects, and the reactor's `bind` returns an invalid-input
+error for:
+
+| Setting | Limit |
+|---|---|
+| `server_name` | 1 to 63 bytes (RFC 2812 hostname limit), no space, CR, LF or NUL, no leading `:` |
+| `motd` | at most 1000 lines; no CR, LF or NUL; each resulting `372` line fits 512 bytes for a 9-character nick |
+| `oper_password` | at most 512 bytes; no CR, LF or NUL |
+
+### Client input
+
+Nothing is stripped or truncated. A refused message changes no server state and
+the sender is told why.
+
+| Input | Limit | Reply |
+|---|---|---|
+| any command or param containing CR or NUL (the framer already splits on LF) | none allowed | server `NOTICE` |
+| username (`USER`) | 1 to 64 bytes, usable as a middle param | `NOTICE` |
+| real name (`USER`) | at most 200 bytes | `417` |
+| channel name (`JOIN`, `INVITE`) | 1 to 50 bytes, usable as a middle param | `403` |
+| topic, away text, part, kick and quit reasons | at most 300 bytes | `417` |
+| `PRIVMSG`, `NOTICE`, `PING`, `MODE` whose relayed line would exceed 512 bytes | 512 with CRLF | `417` |
+
+`417` is `ERR_INPUTTOOLONG`. An error reply that would echo a value which is not
+a valid middle param of at most 50 bytes echoes `*` instead.
+
+Replies that list many items (`353`, `319`) are split across several lines.
+A connecting address that starts with `:` (for example `::1`) is written with a
+leading `0` so that it is a valid middle param.
+
+### Last line of defence
+
+A transport that gets an error from `serialize` sends nothing for that response
+and records it (the reactor counts them in `rejected_responses`).
+
+### Language bridge arrays
+
+`node-bridge` accepts JavaScript arrays of at most 1,048,576 elements
+(CWE-770). The length is checked before anything is allocated, the initial
+reservation is at most 4096 elements, later growth uses fallible reservation,
+and every failure is a JavaScript error. It never aborts the process. A host
+may apply a smaller cap: the IRC addon accepts at most 1000 MOTD lines, and
+rejects a port or connection count that is not an integer in range instead of
+converting it.

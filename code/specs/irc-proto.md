@@ -144,6 +144,37 @@ def serialize(msg: Message) -> bytes:
 
 ---
 
+## Amendment: outbound safety rules (issue #22884)
+
+`serialize` turns data into protocol bytes, and part of that data comes from
+remote users and embedding applications. It therefore **fails** instead of
+emitting a line that a peer would read differently from the `Message` it came
+from. The Rust engine (`irc-proto`, and everything built on it) implements
+these rules; the other language ports of `irc-proto` do not yet.
+
+`serialize(msg)` returns bytes or a typed error. It never repairs or strips.
+
+| Rule | Applies to | CWE |
+|---|---|---|
+| No CR (`0x0D`), LF (`0x0A`) or NUL (`0x00`) | prefix, command, every param including trailing | 93 |
+| Command is non-empty ASCII letters and digits | command | 20 |
+| Prefix, when present, is non-empty and has no space | prefix | 20 |
+| A middle (non-last) param is non-empty, has no space and does not start with `:` | params | 20 |
+| At most 15 params | params | 20 |
+| At most 512 bytes **including** CRLF | whole line | 400 |
+
+The length is computed before the output is allocated.
+
+**U+2028 LINE SEPARATOR and U+0085 NEXT LINE are allowed.** IRC frames on the
+bytes `CR LF` only. In UTF-8 these characters are `E2 80 A8` and `C2 85`,
+neither of which contains `0x0D` or `0x0A`, so no conforming IRC peer splits a
+line on them. Rejecting them would refuse legitimate text. An application that
+renders IRC text with Unicode line breaking must treat them as display data.
+
+`parse` is unchanged and stays lenient.
+
+---
+
 ## Numeric Reply Reference
 
 Servers send numeric replies to indicate success or error conditions. These are 3-digit strings
