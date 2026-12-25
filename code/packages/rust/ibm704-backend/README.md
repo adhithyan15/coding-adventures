@@ -33,5 +33,14 @@ The canonical big-endian transport is:
 01 40 00 00 02  00 00 00 00 00  00 00 00 00 2A
 ```
 
-The backend is still intentionally emit-only. RCPU-003 will wire this byte
-stream to the Rust IBM 704 functional simulator.
+`Backend::run` is still emit-only (it panics). The tests below run the byte
+stream on the Rust IBM 704 functional simulator.
+
+## Execution tests
+
+`tests/runs_on_simulator.rs` lowers IIR programs, runs the output on the
+repository's IBM 704 simulator and compares the result with `vm-core`. Only constants can be
+checked this way today: arithmetic, branches, loops and calls are refused.
+
+The target's row in `code/specs/iir-sim-targets.json` records this;
+`code/scripts/iir-sim-verify.sh` checks it.
