@@ -1861,6 +1861,25 @@ jobs:
           (cd code/packages/dart/trig && dart pub get && dart run test/conformance_fixture_test.dart)
           (cd code/packages/dart/wave && dart pub get && dart test test/conformance_fixture_test.dart)
 
+  # KILN22 slice 2: typescript/lz77 built by Kiln beside its BUILD file, by a
+  # judge built from the base commit. No `if:`, so it always runs; "CI gate"
+  # accepts only `success`. macOS joins on the daily cross-OS run only (no
+  # change waits on a hosted macOS runner; test_macos_daily_only_ci.py).
+  # `kiln pilot validate` holds this job's text fixed (KILN22 section 9.1):
+  # change the accepted form in internal/pilotgate/workflow.go first.
+  kiln-pilot:
+    name: Kiln pilot (${{ matrix.os }})
+    needs: detect
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.detect.outputs.cross_os_full == 'true' && '["ubuntu-latest", "macos-latest", "windows-2025"]' || '["ubuntu-latest", "windows-2025"]') }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/kiln-pilot.yml
+    with:
+      os: ${{ matrix.os }}
+
   # ── Job 3: D18F six-language message conformance ───────────────
   # Kiln's sandbox (KILN04 stage 3b) needs unprivileged user, mount, PID and
   # network namespaces. Its integration tests SKIP where the kernel refuses
@@ -1906,25 +1925,6 @@ jobs:
         !/code/learning/human-languages/
         /code/learning/human-languages/_fonts/
       full_build: ${{ inputs.full_build == true }}
-
-  # KILN22 slice 2: typescript/lz77 built by Kiln beside its BUILD file, by a
-  # judge built from the base commit. No `if:`, so it always runs; "CI gate"
-  # accepts only `success`. macOS joins on the daily cross-OS run only (no
-  # change waits on a hosted macOS runner; test_macos_daily_only_ci.py).
-  # `kiln pilot validate` holds this job's text fixed (KILN22 section 9.1):
-  # change the accepted form in internal/pilotgate/workflow.go first.
-  kiln-pilot:
-    name: Kiln pilot (${{ matrix.os }})
-    needs: detect
-    strategy:
-      fail-fast: false
-      matrix:
-        os: ${{ fromJSON(needs.detect.outputs.cross_os_full == 'true' && '["ubuntu-latest", "macos-latest", "windows-2025"]' || '["ubuntu-latest", "windows-2025"]') }}
-    permissions:
-      contents: read
-    uses: ./.github/workflows/kiln-pilot.yml
-    with:
-      os: ${{ matrix.os }}
 
   d18f-message-conformance:
     name: D18F message conformance
