@@ -1,5 +1,3 @@
-# Changelog — armv7-backend
-
 ## v0.1.0 — 2026-06-03 — Phase 5 of historical-arch backend migration
 
 Initial release.  Minimal viable Backend trait impl for ARMv7-A

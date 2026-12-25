@@ -595,6 +595,22 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     headingLevel: 2,
     newestFirst: true,
   },
+  // Historical-arch back ends, one release section per entry (#22983).
+  {
+    path: "code/packages/rust/armv7-backend/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/ibm704-backend/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/intel8008-backend/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
   {
     path: "code/programs/dotnet/build-tool-csharp/CHANGELOG.md",
     headingLevel: 2,
