@@ -1,0 +1,171 @@
+-- ITEM-41 -- Pure-Integer Branching Dialogue Graph, Quest Store & GDQ1 Codec (`dialogue-quest-vm`).
+--
+-- Warrant document for dialogue-quest-vm (VER04j and VER04m: state=explicit).
+-- Formal verification contract for bounded quest flags, counters, dialogue nodes,
+-- choices, effects, text lengths, auto-advance hop limits, and GDQ1 wire bounds
+-- (CWE-20 / CWE-117 / CWE-190 / CWE-345 / CWE-400 / CWE-835).
+
+warrant dialogue_quest_vm v1
+  error DialogueError = InvalidFlagId | InvalidCounterId | InvalidNodeId | InvalidChoiceIndex | ConditionNotMet | TextTooLong | InvalidTextByte | NodeCapacityExceeded | ChoiceCapacityExceeded | EffectCapacityExceeded | AutoHopLimitExceeded | NoActiveNode | AutoNextWithChoices | BufferTooSmall | InvalidMagic | UnsupportedVersion | InvalidWireHeader | TruncatedWire | TrailingBytes | IntegrityCheckFailed | InvalidConditionTag | InvalidEffectTag | InvalidOptionalNodeTag | InvalidWireLength
+
+  model Unit = Bool
+
+  -- Flag IDs bounded to [0, MAX_FLAGS - 1 = 255] (CWE-20 / CWE-400).
+  model valid_flag_id(flag_id: Nat) -> Bool = flag_id <= 255
+  -- Counter IDs bounded to [0, MAX_COUNTERS - 1 = 63] (CWE-20 / CWE-400).
+  model valid_counter_id(counter_id: Nat) -> Bool = counter_id <= 63
+  -- Dialogue node count bounded to [0, MAX_NODES = 256] (CWE-400).
+  model valid_node_count(node_count: Nat) -> Bool = node_count <= 256
+  -- Choices per node bounded to [0, MAX_CHOICES_PER_NODE = 6] (CWE-400).
+  model valid_choice_count(choice_count: Nat) -> Bool = choice_count <= 6
+  -- Effects per step bounded to [0, MAX_EFFECTS_PER_STEP = 4] (CWE-400).
+  model valid_effect_count(effect_count: Nat) -> Bool = effect_count <= 4
+  -- Printable ASCII text length bounded to [0, MAX_TEXT_LEN = 128] (CWE-400 / CWE-117).
+  model valid_text_len(text_len: Nat) -> Bool = text_len <= 128
+  -- GDQ1 wire codec version pinned strictly to 1 (CWE-20).
+  model valid_wire_version(version: Nat) -> Bool = version == 1
+  -- Auto-advance hop count bounded to [0, MAX_AUTO_HOPS = 16] (CWE-835).
+  model valid_auto_hops(hops: Nat) -> Bool = hops <= 16
+
+  op validate_flag_id(flag_id: Nat) -> Result<Unit, DialogueError>
+  op validate_counter_id(counter_id: Nat) -> Result<Unit, DialogueError>
+  op validate_node_count(node_count: Nat) -> Result<Unit, DialogueError>
+  op validate_choice_count(choice_count: Nat) -> Result<Unit, DialogueError>
+  op validate_effect_count(effect_count: Nat) -> Result<Unit, DialogueError>
+  op validate_text_len(text_len: Nat) -> Result<Unit, DialogueError>
+  op validate_wire_version(version: Nat) -> Result<Unit, DialogueError>
+  op validate_auto_hops(hops: Nat) -> Result<Unit, DialogueError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_flag_id:
+    flag_id public
+  labels validate_counter_id:
+    counter_id public
+  labels validate_node_count:
+    node_count public
+  labels validate_choice_count:
+    choice_count public
+  labels validate_effect_count:
+    effect_count public
+  labels validate_text_len:
+    text_len public
+  labels validate_wire_version:
+    version public
+  labels validate_auto_hops:
+    hops public
+
+  input validate_flag_id.flag_id:
+    hostile
+    ensures no_panic, terminates
+  input validate_counter_id.counter_id:
+    hostile
+    ensures no_panic, terminates
+  input validate_node_count.node_count:
+    hostile
+    ensures no_panic, terminates
+  input validate_choice_count.choice_count:
+    hostile
+    ensures no_panic, terminates
+  input validate_effect_count.effect_count:
+    hostile
+    ensures no_panic, terminates
+  input validate_text_len.text_len:
+    hostile
+    ensures no_panic, terminates
+  input validate_wire_version.version:
+    hostile
+    ensures no_panic, terminates
+  input validate_auto_hops.hops:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_flag_id:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_counter_id:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_node_count:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_choice_count:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_effect_count:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_text_len:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_wire_version:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_auto_hops:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+
+  example flag_id_min:
+    validate_flag_id(0) == Ok(true)
+  example flag_id_max:
+    validate_flag_id(255) == Ok(true)
+  example flag_id_over:
+    validate_flag_id(256) == Err(DialogueError.InvalidFlagId)
+  example counter_id_min:
+    validate_counter_id(0) == Ok(true)
+  example counter_id_max:
+    validate_counter_id(63) == Ok(true)
+  example counter_id_over:
+    validate_counter_id(64) == Err(DialogueError.InvalidCounterId)
+  example node_count_max:
+    validate_node_count(256) == Ok(true)
+  example node_count_over:
+    validate_node_count(257) == Err(DialogueError.NodeCapacityExceeded)
+  example choice_count_max:
+    validate_choice_count(6) == Ok(true)
+  example choice_count_over:
+    validate_choice_count(7) == Err(DialogueError.ChoiceCapacityExceeded)
+  example effect_count_max:
+    validate_effect_count(4) == Ok(true)
+  example effect_count_over:
+    validate_effect_count(5) == Err(DialogueError.EffectCapacityExceeded)
+  example text_len_max:
+    validate_text_len(128) == Ok(true)
+  example text_len_over:
+    validate_text_len(129) == Err(DialogueError.TextTooLong)
+  example wire_version_ok:
+    validate_wire_version(1) == Ok(true)
+  example wire_version_zero:
+    validate_wire_version(0) == Err(DialogueError.UnsupportedVersion)
+  example auto_hops_max:
+    validate_auto_hops(16) == Ok(true)
+  example auto_hops_over:
+    validate_auto_hops(17) == Err(DialogueError.AutoHopLimitExceeded)
+
+  claim validate_flag_id_agrees:
+    forall n: Nat. validate_flag_id(n) == (if valid_flag_id(n) then Ok(true) else Err(DialogueError.InvalidFlagId))
+  claim validate_counter_id_agrees:
+    forall n: Nat. validate_counter_id(n) == (if valid_counter_id(n) then Ok(true) else Err(DialogueError.InvalidCounterId))
+  claim validate_node_count_agrees:
+    forall n: Nat. validate_node_count(n) == (if valid_node_count(n) then Ok(true) else Err(DialogueError.NodeCapacityExceeded))
+  claim validate_choice_count_agrees:
+    forall n: Nat. validate_choice_count(n) == (if valid_choice_count(n) then Ok(true) else Err(DialogueError.ChoiceCapacityExceeded))
+  claim validate_effect_count_agrees:
+    forall n: Nat. validate_effect_count(n) == (if valid_effect_count(n) then Ok(true) else Err(DialogueError.EffectCapacityExceeded))
+  claim validate_text_len_agrees:
+    forall n: Nat. validate_text_len(n) == (if valid_text_len(n) then Ok(true) else Err(DialogueError.TextTooLong))
+  claim validate_wire_version_agrees:
+    forall v: Nat. validate_wire_version(v) == (if valid_wire_version(v) then Ok(true) else Err(DialogueError.UnsupportedVersion))
+  claim validate_auto_hops_agrees:
+    forall h: Nat. validate_auto_hops(h) == (if valid_auto_hops(h) then Ok(true) else Err(DialogueError.AutoHopLimitExceeded))

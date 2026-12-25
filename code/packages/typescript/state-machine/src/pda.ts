@@ -45,6 +45,8 @@
  * @module pda
  */
 
+import { assertNoNul } from "./types.js";
+
 /**
  * A single transition rule for a pushdown automaton.
  *
@@ -76,6 +78,27 @@ export interface PDATransition {
   readonly target: string;
   /** What to push onto the stack (replaces stackRead). */
   readonly stackPush: readonly string[];
+}
+
+/**
+ * The most end-of-input moves one run may make (the ceiling of the Warrant
+ * contract, `max_epsilon_steps`).
+ */
+export const MAX_EPSILON_STEPS = 65_536;
+
+/**
+ * The end-of-input moves of a run do not finish.
+ *
+ * The contract calls this EPSILON_LIMIT_EXCEEDED. It is an error and never a
+ * verdict: a machine that is still moving has neither accepted nor rejected.
+ * The message is fixed and repeats nothing from the input.
+ */
+export class EpsilonLimitError extends Error {
+  override name = "EpsilonLimitError";
+
+  constructor(reason: string) {
+    super(`EPSILON_LIMIT_EXCEEDED: ${reason}`);
+  }
 }
 
 /**
@@ -135,8 +158,8 @@ export class PushdownAutomaton {
   private readonly _accepting: ReadonlySet<string>;
 
   /**
-   * Index transitions for fast lookup: key is "state\0event\0stackTop"
-   * where event is "null" for epsilon transitions.
+   * Index transitions for fast lookup by (state, event, stackTop), where the
+   * event is null for epsilon transitions. See pdaTransitionKey.
    */
   private readonly _transitionIndex: Map<string, PDATransition>;
 
@@ -171,6 +194,10 @@ export class PushdownAutomaton {
     if (states.size === 0) {
       throw new Error("States set must be non-empty");
     }
+    // NUL is refused in every name, as in the other machines.
+    assertNoNul("State", states);
+    assertNoNul("Input symbol", inputAlphabet);
+    assertNoNul("Stack symbol", stackAlphabet);
     if (!states.has(initial)) {
       throw new Error(
         `Initial state '${initial}' is not in the states set`,
@@ -192,14 +219,54 @@ export class PushdownAutomaton {
     this._states = new Set(states);
     this._inputAlphabet = new Set(inputAlphabet);
     this._stackAlphabet = new Set(stackAlphabet);
-    this._transitions = [...transitions];
+    // --- Copy, then validate the rules ---
+    //
+    // We copy each field by name first, and then check and keep *that* copy.
+    // So the caller cannot edit a rule after it was checked, and what was
+    // checked is what is stored. (A spread, {...t}, would not do: it skips
+    // getters inherited from a class.)
+    const rules: PDATransition[] = transitions.map((t) => ({
+      source: t.source,
+      event: t.event,
+      stackRead: t.stackRead,
+      target: t.target,
+      stackPush: [...t.stackPush],
+    }));
+    //
+    // A rule that names something undeclared would take the machine out of its
+    // own definition: currentState could leave `states`. The messages name the
+    // rule by its position, not by the text it holds.
+    rules.forEach((t, index) => {
+      const refuse = (what: string): never => {
+        throw new Error(`PDA rule ${index} ${what}`);
+      };
+      if (!states.has(t.source)) {
+        refuse("has a source state that is not in the states set");
+      }
+      if (!states.has(t.target)) {
+        refuse("has a target state that is not in the states set");
+      }
+      if (t.event !== null && !inputAlphabet.has(t.event)) {
+        refuse("reads an input symbol that is not in the input alphabet");
+      }
+      if (!stackAlphabet.has(t.stackRead)) {
+        refuse("reads a stack symbol that is not in the stack alphabet");
+      }
+      for (const symbol of t.stackPush) {
+        if (!stackAlphabet.has(symbol)) {
+          refuse("pushes a stack symbol that is not in the stack alphabet");
+        }
+      }
+    });
+
+    this._transitions = rules;
     this._initial = initial;
     this._initialStackSymbol = initialStackSymbol;
     this._accepting = new Set(accepting);
 
     // Index transitions for fast lookup: (state, event_or_null, stack_top)
     this._transitionIndex = new Map();
-    for (const t of transitions) {
+    for (const t of this._transitions) {
       const key = pdaTransitionKey(t.source, t.event, t.stackRead);
       if (this._transitionIndex.has(key)) {
         throw new Error(
@@ -253,6 +320,11 @@ export class PushdownAutomaton {
   }
 
   // === Processing ===
+  //
+  // Input symbols must really be strings. The rule index is written as JSON,
+  // where undefined, NaN and Infinity all come out as `null` -- the mark for
+  // an end-of-input rule. Without this check, accepts([undefined]) would fire
+  // one.
 
   /**
    * Find a matching transition for the current state and stack top.
@@ -296,17 +368,77 @@ export class PushdownAutomaton {
     this._current = transition.target;
   }
 
+  // === End-of-input moves ===
+  //
+  // Epsilon rules consume no input, so nothing outside the machine forces them
+  // to stop. Because the PDA is deterministic, we can tell *exactly* when they
+  // never will. A rule is chosen by (state, top of stack) alone. So suppose we
+  // meet the same pair twice, and in between the stack was never shorter than
+  // it was the first time:
+  //
+  //     first visit      [ ... untouched ... | X ]            state q
+  //     later visit      [ ... untouched ... | ... | X ]      state q
+  //
+  // Nothing below that first X was ever read, so the moves that led from the
+  // first visit to the second will repeat for ever -- with the same stack (a
+  // plain loop) or a taller one (a loop that pushes). And every endless run
+  // contains such a pair, so no divergence escapes.
+  //
+  // If the stack did become shorter in between, the pair is forgotten: the
+  // machine may see it again while working its way down, which is progress.
+  //
+  // A run can also be finite but astronomically long (each symbol expanding
+  // into many others), so there is a budget as well: MAX_EPSILON_STEPS.
+
   /**
-   * Try to take an epsilon transition.
-   * @returns True if one was taken.
+   * Work out the end-of-input moves from a configuration, without touching
+   * this machine.
+   *
+   * @param state - The state to start from.
+   * @param stack - A scratch stack; it is left as the moves leave it.
+   * @returns The final state and the rules fired, in order.
+   * @throws EpsilonLimitError if the moves never finish or exceed the budget.
    */
-  private tryEpsilon(): boolean {
-    const t = this.findTransition(null);
-    if (t !== undefined) {
-      this.applyTransition(t);
-      return true;
+  private planEpsilon(
+    state: string,
+    stack: string[],
+  ): { state: string; rules: PDATransition[] } {
+    const rules: PDATransition[] = [];
+    // Pairs that could still prove a loop, with heights that never decrease.
+    const open: Array<{ height: number; pair: string }> = [];
+    const openPairs = new Set<string>();
+
+    while (stack.length > 0) {
+      const top = stack[stack.length - 1];
+      const rule = this._transitionIndex.get(
+        pdaTransitionKey(state, null, top),
+      );
+      if (rule === undefined) {
+        break;
+      }
+      // The stack dropped below these visits, so they prove nothing now.
+      while (open.length > 0 && open[open.length - 1].height > stack.length) {
+        openPairs.delete(open.pop()!.pair);
+      }
+      const pair = JSON.stringify([state, top]);
+      if (openPairs.has(pair)) {
+        throw new EpsilonLimitError("the end-of-input moves form a loop");
+      }
+      if (rules.length === MAX_EPSILON_STEPS) {
+        throw new EpsilonLimitError("too many end-of-input moves");
+      }
+      open.push({ height: stack.length, pair });
+      openPairs.add(pair);
+
+      stack.pop();
+      for (const symbol of rule.stackPush) {
+        stack.push(symbol);
+      }
+      state = rule.target;
+      rules.push(rule);
     }
-    return false;
+
+    return { state, rules };
   }
 
   /**
@@ -320,6 +452,7 @@ export class PushdownAutomaton {
    * @throws Error if no transition matches.
    */
   process(event: string): string {
+    assertInputSymbols([event]);
     const t = this.findTransition(event);
     if (t === undefined) {
       throw new Error(
@@ -337,17 +470,26 @@ export class PushdownAutomaton {
    * none are available (this handles acceptance transitions that
    * fire at end-of-input).
    *
+   * The end-of-input moves are worked out in full before any is applied, so
+   * if they never finish the machine is left as it was after the last input
+   * symbol.
+   *
    * @param events - List of input symbols.
    * @returns The trace entries generated during processing.
+   * @throws Error if a symbol has no rule.
+   * @throws EpsilonLimitError if the end-of-input moves do not finish.
    */
   processSequence(events: string[]): PDATraceEntry[] {
+    // Check every symbol before any is applied.
+    const symbols = [...events];
+    assertInputSymbols(symbols);
     const traceStart = this._trace.length;
-    for (const event of events) {
+    for (const event of symbols) {
       this.process(event);
     }
-    // Try epsilon transitions at end of input
-    while (this.tryEpsilon()) {
-      // keep going
+    // Epsilon transitions at end of input
+    for (const rule of this.planEpsilon(this._current, [...this._stack]).rules) {
+      this.applyTransition(rule);
     }
     return this._trace.slice(traceStart);
   }
@@ -362,13 +504,17 @@ export class PushdownAutomaton {
    *
    * @param events - List of input symbols.
    * @returns True if the PDA accepts.
+   * @throws EpsilonLimitError if the end-of-input moves do not finish. The
+   *   same rule as processSequence: there is no verdict for such a run.
    */
   accepts(events: string[]): boolean {
     // Simulate on copies of the mutable state
     let state = this._initial;
     const stack = [this._initialStackSymbol];
+    const symbols = [...events];
+    assertInputSymbols(symbols);
 
-    for (const event of events) {
+    for (const event of symbols) {
       if (stack.length === 0) {
         return false;
       }
@@ -386,25 +532,8 @@ export class PushdownAutomaton {
       state = t.target;
     }
 
-    // Try epsilon transitions at end of input
-    const maxEpsilon = this._transitions.length + 1; // bound to prevent infinite loops
-    for (let i = 0; i < maxEpsilon; i++) {
-      if (stack.length === 0) {
-        break;
-      }
-      const top = stack[stack.length - 1];
-      const t = this._transitionIndex.get(
-        pdaTransitionKey(state, null, top),
-      );
-      if (t === undefined) {
-        break;
-      }
-      stack.pop();
-      for (const symbol of t.stackPush) {
-        stack.push(symbol);
-      }
-      state = t.target;
-    }
+    // Epsilon transitions at end of input, by the same planner
+    state = this.planEpsilon(state, stack).state;
 
     return this._accepting.has(state);
   }
@@ -420,11 +549,26 @@ export class PushdownAutomaton {
 }
 
 /**
+ * Refuse input that is not text. The message is fixed: it does not repeat the
+ * value.
+ */
+function assertInputSymbols(events: readonly unknown[]): void {
+  for (const event of events) {
+    if (typeof event !== "string") {
+      throw new Error("Input symbols must be strings");
+    }
+  }
+}
+
+/**
  * Create a lookup key for the PDA transition index.
  *
- * Encodes (state, event, stackTop) as a single string using null byte
- * separators. The event is encoded as the string "null" for epsilon
- * transitions to distinguish from events that happen to be empty strings.
+ * The three parts are written as a JSON array. That keeps them apart whatever
+ * characters they hold, and writes "no event" as `null` without quotes, which
+ * no input string can produce (a string is always written with quotes):
+ *
+ *     ["q",null,"$"]      the end-of-input rule
+ *     ["q","null","$"]    a rule reading the four letters n-u-l-l
  *
  * @param state - The current state
  * @param event - The input event (null for epsilon)
@@ -436,6 +580,5 @@ function pdaTransitionKey(
   event: string | null,
   stackTop: string,
 ): string {
-  const eventStr = event === null ? "\0null" : event;
-  return `${state}\0${eventStr}\0${stackTop}`;
+  return JSON.stringify([state, event, stackTop]);
 }
