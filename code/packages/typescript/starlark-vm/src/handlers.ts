@@ -70,6 +70,8 @@ import {
   Op,
   isTruthy,
   starlarkRepr,
+  starlarkTypeName,
+  starlarkValueRepr,
 } from "./types.js";
 import {
   getOwn,
@@ -81,7 +83,12 @@ import {
   toKey,
   toText,
 } from "./isolation.js";
-import { requireInt, requireList, requireSequence } from "./arguments.js";
+import {
+  checkMethodArity,
+  requireInt,
+  requireList,
+  requireSequence,
+} from "./arguments.js";
 
 // =========================================================================
 // Numeric type check helper
@@ -356,7 +363,7 @@ export function handleAdd(
     vm.push(a + b);
   } else {
     throw new VMTypeError(
-      `Cannot add ${typeof a} and ${typeof b}`,
+      `Cannot add ${starlarkTypeName(a)} and ${starlarkTypeName(b)}`,
     );
   }
   vm.advancePc();
@@ -378,7 +385,7 @@ export function handleSub(
   const a = vm.pop();
   if (!isNumeric(a) || !isNumeric(b)) {
     throw new VMTypeError(
-      `Cannot subtract ${typeof b} from ${typeof a}`,
+      `Cannot subtract ${starlarkTypeName(b)} from ${starlarkTypeName(a)}`,
     );
   }
   vm.push(a - b);
@@ -416,7 +423,7 @@ export function handleMul(
     vm.push(a * b);
   } else {
     throw new VMTypeError(
-      `Cannot multiply ${typeof a} and ${typeof b}`,
+      `Cannot multiply ${starlarkTypeName(a)} and ${starlarkTypeName(b)}`,
     );
   }
   vm.advancePc();
@@ -438,7 +445,7 @@ export function handleDiv(
   const a = vm.pop();
   if (!isNumeric(a) || !isNumeric(b)) {
     throw new VMTypeError(
-      `Cannot divide ${typeof a} by ${typeof b}`,
+      `Cannot divide ${starlarkTypeName(a)} by ${starlarkTypeName(b)}`,
     );
   }
   if (b === 0) {
@@ -464,7 +471,7 @@ export function handleFloorDiv(
   const a = vm.pop();
   if (!isNumeric(a) || !isNumeric(b)) {
     throw new VMTypeError(
-      `Cannot floor-divide ${typeof a} by ${typeof b}`,
+      `Cannot floor-divide ${starlarkTypeName(a)} by ${starlarkTypeName(b)}`,
     );
   }
   if (b === 0) {
@@ -505,7 +512,7 @@ export function handleMod(
     vm.push(((a % b) + b) % b);
   } else {
     throw new VMTypeError(
-      `Cannot compute ${typeof a} % ${typeof b}`,
+      `Cannot compute ${starlarkTypeName(a)} % ${starlarkTypeName(b)}`,
     );
   }
   vm.advancePc();
@@ -524,7 +531,7 @@ export function handlePower(
   const a = vm.pop();
   if (!isNumeric(a) || !isNumeric(b)) {
     throw new VMTypeError(
-      `Cannot compute ${typeof a} ** ${typeof b}`,
+      `Cannot compute ${starlarkTypeName(a)} ** ${starlarkTypeName(b)}`,
     );
   }
   vm.push(Math.pow(a, b));
@@ -542,7 +549,7 @@ export function handleNegate(
 ): string | null {
   const a = vm.pop();
   if (!isNumeric(a)) {
-    throw new VMTypeError(`Cannot negate ${typeof a}`);
+    throw new VMTypeError(`Cannot negate ${starlarkTypeName(a)}`);
   }
   vm.push(-a);
   vm.advancePc();
@@ -564,7 +571,7 @@ export function handleBitAnd(
   const a = vm.pop();
   if (typeof a !== "number" || typeof b !== "number" || !Number.isInteger(a) || !Number.isInteger(b)) {
     throw new VMTypeError(
-      `Cannot bitwise AND ${typeof a} and ${typeof b}`,
+      `Cannot bitwise AND ${starlarkTypeName(a)} and ${starlarkTypeName(b)}`,
     );
   }
   vm.push(a & b);
@@ -584,7 +591,7 @@ export function handleBitOr(
   const a = vm.pop();
   if (typeof a !== "number" || typeof b !== "number" || !Number.isInteger(a) || !Number.isInteger(b)) {
     throw new VMTypeError(
-      `Cannot bitwise OR ${typeof a} and ${typeof b}`,
+      `Cannot bitwise OR ${starlarkTypeName(a)} and ${starlarkTypeName(b)}`,
     );
   }
   vm.push(a | b);
@@ -604,7 +611,7 @@ export function handleBitXor(
   const a = vm.pop();
   if (typeof a !== "number" || typeof b !== "number" || !Number.isInteger(a) || !Number.isInteger(b)) {
     throw new VMTypeError(
-      `Cannot bitwise XOR ${typeof a} and ${typeof b}`,
+      `Cannot bitwise XOR ${starlarkTypeName(a)} and ${starlarkTypeName(b)}`,
     );
   }
   vm.push(a ^ b);
@@ -622,7 +629,7 @@ export function handleBitNot(
 ): string | null {
   const a = vm.pop();
   if (typeof a !== "number" || !Number.isInteger(a)) {
-    throw new VMTypeError(`Cannot bitwise NOT ${typeof a}`);
+    throw new VMTypeError(`Cannot bitwise NOT ${starlarkTypeName(a)}`);
   }
   vm.push(~a);
   vm.advancePc();
@@ -641,7 +648,7 @@ export function handleLshift(
   const a = vm.pop();
   if (typeof a !== "number" || typeof b !== "number" || !Number.isInteger(a) || !Number.isInteger(b)) {
     throw new VMTypeError(
-      `Cannot left-shift ${typeof a} by ${typeof b}`,
+      `Cannot left-shift ${starlarkTypeName(a)} by ${starlarkTypeName(b)}`,
     );
   }
   vm.push(a << b);
@@ -661,7 +668,7 @@ export function handleRshift(
   const a = vm.pop();
   if (typeof a !== "number" || typeof b !== "number" || !Number.isInteger(a) || !Number.isInteger(b)) {
     throw new VMTypeError(
-      `Cannot right-shift ${typeof a} by ${typeof b}`,
+      `Cannot right-shift ${starlarkTypeName(a)} by ${starlarkTypeName(b)}`,
     );
   }
   vm.push(a >> b);
@@ -957,7 +964,15 @@ export function handleMakeFunction(
   }
 
   // Pop the CodeObject
-  const funcCode = vm.pop() as CodeObject;
+  const body = vm.pop();
+  // A string gets through only here: the compiler pushes the parameter names
+  // as one string *below* the body, the reverse of the order popped above, so
+  // for a ``def`` this value is that string. Calling such a function fails in
+  // ``executeFunction``.
+  if (!isCodeObject(body) && typeof body !== "string") {
+    throw new VMError(`Cannot make a function from ${starlarkTypeName(body)}`);
+  }
+  const funcCode = body as CodeObject;
 
   const defaults: VMValue[] = [];
 
@@ -965,16 +980,22 @@ export function handleMakeFunction(
     funcCode,
     defaults,
     "<function>",
-    paramNames.length > 0
-      ? paramNames.length
-      : funcCode.names
-        ? funcCode.names.length
-        : 0,
+    paramNames.length > 0 ? paramNames.length : (funcCode.names?.length ?? 0),
     paramNames,
   );
   vm.push(func as unknown as VMValue);
   vm.advancePc();
   return null;
+}
+
+/** Compiled bytecode: a record with the three pools a function body needs. */
+function isCodeObject(value: unknown): value is CodeObject {
+  return (
+    isDict(value) &&
+    Array.isArray(value["instructions"]) &&
+    Array.isArray(value["constants"]) &&
+    Array.isArray(value["names"])
+  );
 }
 
 /**
@@ -1013,7 +1034,7 @@ export function handleCallFunction(
     vm.push(result);
     vm.advancePc();
   } else {
-    throw new VMTypeError(`'${typeof func}' object is not callable`);
+    throw new VMTypeError(`'${starlarkTypeName(func)}' object is not callable`);
   }
 
   return null;
@@ -1034,6 +1055,10 @@ function executeFunction(
   func: StarlarkFunction,
   args: VMValue[],
 ): void {
+  if (!isCodeObject(func.code)) {
+    throw new VMError(`${func.name} has no compiled body to run`);
+  }
+
   // Save current execution state
   const savedPc = vm.pc;
   const savedHalted = vm.halted;
@@ -1166,7 +1191,7 @@ export function handleCallFunctionKw(
     vm.push(result);
     vm.advancePc();
   } else {
-    throw new VMTypeError(`'${typeof func}' object is not callable`);
+    throw new VMTypeError(`'${starlarkTypeName(func)}' object is not callable`);
   }
 
   return null;
@@ -1274,7 +1299,7 @@ export function handleListAppend(
   const value = vm.pop();
   const list = vm.peek();
   if (!Array.isArray(list)) {
-    throw new VMTypeError(`LIST_APPEND requires a list, got ${typeof list}`);
+    throw new VMTypeError(`LIST_APPEND requires a list, got ${starlarkTypeName(list)}`);
   }
   list.push(value);
   vm.advancePc();
@@ -1295,7 +1320,7 @@ export function handleDictSet(
   const key = vm.pop();
   const dict = vm.peek();
   if (!isDict(dict)) {
-    throw new VMTypeError(`DICT_SET requires a dict, got ${typeof dict}`);
+    throw new VMTypeError(`DICT_SET requires a dict, got ${starlarkTypeName(dict)}`);
   }
   setOwn(dict, toKey(key), value);
   vm.advancePc();
@@ -1341,7 +1366,7 @@ export function handleLoadSubscript(
     }
     vm.push(obj[k]);
   } else {
-    throw new VMError(`Cannot subscript ${typeof obj}`);
+    throw new VMError(`Cannot subscript ${starlarkTypeName(obj)}`);
   }
 
   vm.advancePc();
@@ -1373,7 +1398,7 @@ export function handleStoreSubscript(
   } else if (isDict(obj)) {
     setOwn(obj, toKey(key), value);
   } else {
-    throw new VMError(`Cannot store subscript on ${typeof obj}`);
+    throw new VMError(`Cannot store subscript on ${starlarkTypeName(obj)}`);
   }
 
   vm.advancePc();
@@ -1401,7 +1426,7 @@ export function handleLoadAttr(
 
   const method = getStarlarkAttr(obj, attrName);
   if (method === undefined) {
-    throw new VMError(`'${typeof obj}' has no attribute '${attrName}'`);
+    throw new VMError(`'${starlarkTypeName(obj)}' has no attribute '${attrName}'`);
   }
   vm.push(method);
   vm.advancePc();
@@ -1446,7 +1471,7 @@ export function handleLoadSlice(
     const result = sliceSequence(obj, start, stop, step);
     vm.push(result);
   } else {
-    throw new VMError(`Cannot slice ${typeof obj}`);
+    throw new VMError(`Cannot slice ${starlarkTypeName(obj)}`);
   }
 
   vm.advancePc();
@@ -1478,7 +1503,7 @@ export function handleGetIter(
     const keys = Object.keys(iterable);
     vm.push(new StarlarkIterator(keys) as unknown as VMValue);
   } else {
-    throw new VMTypeError(`'${typeof iterable}' is not iterable`);
+    throw new VMTypeError(`'${starlarkTypeName(iterable)}' is not iterable`);
   }
 
   vm.advancePc();
@@ -1538,7 +1563,7 @@ export function handleUnpackSequence(
   } else if (typeof seq === "string") {
     items = [...seq] as VMValue[];
   } else {
-    throw new VMError(`Cannot unpack ${typeof seq}`);
+    throw new VMError(`Cannot unpack ${starlarkTypeName(seq)}`);
   }
 
   if (items.length !== count) {
@@ -1723,7 +1748,7 @@ function containsValue(container: VMValue, element: VMValue): boolean {
   if (isDict(container)) {
     return hasOwn(container, toKey(element));
   }
-  throw new VMTypeError(`'${typeof element}' in '${typeof container}' is not supported`);
+  throw new VMTypeError(`'${starlarkTypeName(element)}' in '${starlarkTypeName(container)}' is not supported`);
 }
 
 /**
@@ -1786,15 +1811,34 @@ function normalizeIndex(index: number, length: number): number {
  */
 function getStarlarkAttr(obj: VMValue, name: string): VMValue | undefined {
   if (typeof obj === "string") {
-    return getStringAttr(obj, name);
+    return withArity("string", getStringAttr(obj, name));
   }
   if (Array.isArray(obj)) {
-    return getListAttr(obj, name);
+    return withArity("list", getListAttr(obj, name));
   }
   if (isDict(obj)) {
-    return getDictAttr(obj, name);
+    return withArity("dict", getDictAttr(obj, name));
   }
   return undefined;
+}
+
+/**
+ * Make a bound method check its argument count before it runs, so that no
+ * method ever reads a missing argument as ``undefined``.
+ */
+function withArity(
+  kind: "string" | "list" | "dict",
+  method: VMValue | undefined,
+): VMValue | undefined {
+  if (!isHostCallable(method)) return undefined;
+  const { name, implementation } = method;
+  return {
+    name,
+    implementation: (...args: VMValue[]) => {
+      checkMethodArity(kind, String(name), args.length);
+      return implementation(...args);
+    },
+  } as unknown as VMValue;
 }
 
 /**
@@ -1874,7 +1918,12 @@ function getStringAttr(s: string, name: string): VMValue | undefined {
       implementation: (...args: VMValue[]) => {
         let result = s;
         let idx = 0;
-        result = result.replace(/\{\}/g, () => toText(args[idx++] ?? ""));
+        result = result.replace(/\{\}/g, () => {
+          if (idx >= args.length) {
+            throw new VMTypeError("format() needs a value for every {}");
+          }
+          return toText(args[idx++]);
+        });
         return result;
       },
     } as unknown as VMValue,
@@ -1926,9 +1975,6 @@ function getListAttr(list: VMValue[], name: string): VMValue | undefined {
     insert: {
       name: "insert",
       implementation: (...args: VMValue[]) => {
-        if (args.length !== 2) {
-          throw new VMTypeError(`insert() takes exactly 2 arguments (${args.length} given)`);
-        }
         list.splice(requireInt("insert", args[0]), 0, args[1]);
         return null;
       },
@@ -1946,7 +1992,7 @@ function getListAttr(list: VMValue[], name: string): VMValue | undefined {
       name: "remove",
       implementation: (...args: VMValue[]) => {
         const idx = list.indexOf(args[0]);
-        if (idx === -1) throw new VMError(`${toText(args[0])} not in list`);
+        if (idx === -1) throw new VMError(`${starlarkValueRepr(args[0])} not in list`);
         list.splice(idx, 1);
         return null;
       },
@@ -1955,7 +2001,7 @@ function getListAttr(list: VMValue[], name: string): VMValue | undefined {
       name: "index",
       implementation: (...args: VMValue[]) => {
         const idx = list.indexOf(args[0]);
-        if (idx === -1) throw new VMError(`${toText(args[0])} not in list`);
+        if (idx === -1) throw new VMError(`${starlarkValueRepr(args[0])} not in list`);
         return idx;
       },
     } as unknown as VMValue,

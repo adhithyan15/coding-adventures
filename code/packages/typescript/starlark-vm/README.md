@@ -93,8 +93,17 @@ What this does **not** cover:
   entries are visible, and getters on it run. Inject data only.
 - Result dicts can have own keys named `__proto__`. Copy them with spread or
   `Object.defineProperty`, not `Object.assign`.
+- Returned dicts can carry own keys such as `toString` or `valueOf`. Do not
+  call `String()` on them, or join or interpolate them: JavaScript would try to
+  call that entry and throw. Use `starlarkRepr()`.
 - `@coding-adventures/starlark-interpreter` builds its own VM by default, which
   does not use these handlers and does not have these guarantees.
+
+## Known limitation
+
+A `def` compiled by `starlark-ast-to-bytecode-compiler` can be defined but not
+called: the compiler pushes the parameter names and the body in the opposite
+order to the one `MAKE_FUNCTION` pops. Calling it raises a `VMError`.
 
 ## Dependencies
 

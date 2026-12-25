@@ -373,8 +373,8 @@ describe("CWE-913: built-ins, functions and host objects are opaque", () => {
       a.load("type").load("len").op(Op.CALL_FUNCTION, 1).store("t");
       a.const(hostFunction).op(Op.PRINT);
     });
-    expect(vm.output).toEqual(["[object Object]", "<host function>"]);
-    expect(vm.variables["r"]).toBe("[object Object]");
+    expect(vm.output).toEqual(["<host object>", "<host function>"]);
+    expect(vm.variables["r"]).toBe("<host object>");
     expect(vm.variables["t"]).toBe("builtin_function_or_method");
   });
 
@@ -461,9 +461,9 @@ describe("CWE-913: built-ins, functions and host objects are opaque", () => {
       a.load("print").load("d").op(Op.CALL_FUNCTION, 1).op(Op.POP);
     });
     for (const variable of ["s", "m", "f", "j"]) {
-      expect(vm.variables[variable]).toBe("[object Object]");
+      expect(vm.variables[variable]).toBe('{"toString": 1, "valueOf": 2}');
     }
-    expect(vm.output).toEqual(["[object Object]"]);
+    expect(vm.output).toEqual(['{"toString": 1, "valueOf": 2}']);
   });
 });
 
@@ -476,12 +476,12 @@ describe("CWE-1321: keyword names and load() symbols", () => {
     it(`CWE-1321: f(${name}=1) is an unexpected keyword argument`, () => {
       expect(() =>
         run((a) => {
-          a.const(["x"]);
           a.const({ instructions: [], constants: [], names: ["x"] });
+          a.const(["x"]);
           a.op(Op.MAKE_FUNCTION, 0x08);
           a.const(1).const([name]).op(Op.CALL_FUNCTION_KW, 1);
         }),
-      ).toThrow(VMTypeError);
+      ).toThrow(`unexpected keyword argument '${name}'`);
     });
 
     it(`CWE-913: load(..., "${name}") finds no such symbol`, () => {

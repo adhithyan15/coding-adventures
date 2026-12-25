@@ -34,7 +34,7 @@ import type { VMValue } from "@coding-adventures/virtual-machine";
 import { VMTypeError } from "@coding-adventures/virtual-machine";
 
 import { starlarkTypeName, isTruthy, starlarkValueRepr } from "./types.js";
-import { hasOwn, isDict, setOwn, toKey, toText } from "./isolation.js";
+import { hasOwn, isDict, setOwn, toKey } from "./isolation.js";
 import {
   orderKey,
   requireInt,
@@ -136,14 +136,8 @@ export function builtinStr(...args: VMValue[]): VMValue {
     throw new VMTypeError(`str() takes exactly 1 argument (${args.length} given)`);
   }
   const value = args[0];
-  if (value === null || value === undefined) return "None";
-  if (typeof value === "boolean") return value ? "True" : "False";
-  if (typeof value === "string") return value;
-  if (typeof value === "number") return String(value);
-  if (Array.isArray(value)) {
-    return starlarkValueRepr(value);
-  }
-  return toText(value);
+  // A string is itself; everything else reads as it would inside a list.
+  return typeof value === "string" ? value : starlarkValueRepr(value);
 }
 
 // =========================================================================

@@ -36,7 +36,12 @@
 import type { VMValue } from "@coding-adventures/virtual-machine";
 import { VMTypeError } from "@coding-adventures/virtual-machine";
 
-import { StarlarkFunction, StarlarkIterator } from "./types.js";
+import {
+  StarlarkFunction,
+  StarlarkIterator,
+  starlarkTypeName,
+  starlarkValueRepr,
+} from "./types.js";
 
 /** True when ``key`` is a property of ``store`` itself, not of a prototype. */
 export function hasOwn(store: object, key: string): boolean {
@@ -109,7 +114,9 @@ export function toKey(key: unknown): string {
 /** A list or string index. Property names and fractions are refused. */
 export function toIndex(key: unknown): number {
   if (typeof key !== "number" || !Number.isInteger(key)) {
-    throw new VMTypeError(`Index must be an integer, not ${typeof key}`);
+    throw new VMTypeError(
+      `Index must be an integer, not ${starlarkTypeName(key as VMValue)}`,
+    );
   }
   return key;
 }
@@ -145,7 +152,8 @@ export function toText(value: unknown, seen: Set<unknown> = new Set()): string {
     if (value instanceof StarlarkFunction) return value.toString();
     if (value instanceof StarlarkIterator) return value.toString();
     if (isHostCallable(value)) return describeHostCallable(value);
-    return "[object Object]";
+    // A dict shows its entries. Anything else here was injected by the host.
+    return isDict(value) ? starlarkValueRepr(value) : "<host object>";
   }
   return String(value);
 }

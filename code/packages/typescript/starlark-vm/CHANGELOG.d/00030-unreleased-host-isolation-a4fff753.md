@@ -25,6 +25,11 @@
 - A dict or function used as a dict key is a `VMTypeError` (unhashable).
 - Built-ins, functions and iterators can no longer be subscripted or iterated.
 - `dict.update()` accepts only a dict.
+- Every string, list and dict method checks its argument count, and `format()`
+  needs a value for every `{}`.
+- Error messages use Starlark type names. `str()`, `%s`, `format()` and
+  `print()` show a dict's entries instead of `[object Object]`.
+- `MAKE_FUNCTION` on anything but compiled code is a `VMError`.
 - `min()` and `max()` of one argument require a list; `abs`, `range` and
   `enumerate` require numbers or ints (not bools); `hasattr` and `getattr`
   require a string name; `insert()` requires two arguments.
