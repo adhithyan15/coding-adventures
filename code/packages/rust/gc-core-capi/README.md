@@ -97,6 +97,10 @@ and writes directly. Tracing is conservative (raw + tag-stripped candidate words
 a live object is never freed. The heap is single-threaded (matching `twig_gc.c`), one
 process-wide instance.
 
+If the collector cannot get working memory, a collecting function returns a
+negative number (`-GcError::code()`, listed in `gc_core.h`) and frees and moves
+nothing.
+
 ## Usage (C)
 
 ```c
