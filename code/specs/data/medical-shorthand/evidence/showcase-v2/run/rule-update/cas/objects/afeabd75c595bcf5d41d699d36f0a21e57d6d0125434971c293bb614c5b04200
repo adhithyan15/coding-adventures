@@ -1,0 +1,11 @@
+import "cas/objects/e7f366b58dbb946018660222f654945d9d769001a282eea7b5b261e5aa43d1da"
+observe csf_glucose(low)
+    quote "CSF gluc low" at 33 snapshot "16b732912b28c66fbb69f8dd9a07b72f94125aec377d3c58901edaf66b58d646" source "Interpreted local source, unconfirmed" trust inferred
+observe csf_lactate(high)
+    quote "CSF lact high" at 62 snapshot "16b732912b28c66fbb69f8dd9a07b72f94125aec377d3c58901edaf66b58d646" source "Interpreted local source, unconfirmed" trust inferred
+observe csf_neutrophilic_pleocytosis(high)
+    quote "CSF PMN pleocytosis high" at 7 snapshot "16b732912b28c66fbb69f8dd9a07b72f94125aec377d3c58901edaf66b58d646" source "Interpreted local source, unconfirmed" trust inferred
+observe csf_protein(high)
+    quote "CSF prot high" at 47 snapshot "16b732912b28c66fbb69f8dd9a07b72f94125aec377d3c58901edaf66b58d646" source "Interpreted local source, unconfirmed" trust inferred
+observe csf_lymphocytic_pleocytosis(normal)
+    quote "Counterfactual only: csf_lymphocytic_pleocytosis(normal)" at 0 snapshot "36cf4a37bcef3b21755b26d833d808d18b007a4a8a9b5de52553d2c29a28ce56" source "Hypothetical branch, not patient evidence" trust inferred
