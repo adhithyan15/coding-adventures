@@ -609,7 +609,8 @@ uo_out<--| output port-latch (WRR/WMP drive pins)    Ingot-4X core      |
   and `uio` can all be I/O pins; the input pins pass a `sync2` stage.
 - **Demos.** Blink (output latch toggled by an `ISZ` delay loop), read a button (`RDR`), a BCD
   counter on seven-segment digits (`DAA`, `WMP`), a keypad scan (`KBP`), a key-and-display loop with
-  `shift-register`.
+  `shift-register`. From Nib, the ports are the built-ins `port_read` (`RDR`), `port_write` (`WRR`)
+  and `ram_port_write` (`WMP`) of NIB00 N18 (#22963).
 - **Not given.** No UART, timer or interrupts (Ingot-8M and later); 4-bit data; programs in
   assembly or Nib (Nib `static` to RAM is a compiler task, section 12).
 - **Silicon profile** is R1 (one RAM bank); area and shuttle cost are an owner matter.
@@ -627,6 +628,11 @@ uo_out<--| output port-latch (WRR/WMP drive pins)    Ingot-4X core      |
   `0/1/2/4` **in the same PR** as any oracle `DCL` correction (decided by the owner; default: not
   corrected). **Which statics could move to RAM** (PF46 Tier C note): statics beyond the free
   registers, and arrays; a compiler change (ING02 slice), not hardware.
+- **Nib ports** (NIB00 N18): `lang-aot --emit=intel4004` lowers the port built-ins to `SRC` plus
+  `RDR`/`WRR`/`WMP`. **Today the Nib 4004 code generator is straight-line only** (no loops, branches
+  or calls, #21446), so the looping forms of the demos above cannot yet be written in Nib; Ingot-4
+  (PF46) has no I/O instruction and refuses port programs. Reading a button needs settable input
+  pins (#22964).
 - **Packager:** Intel HEX loads unchanged into any `rom-cut` model.
 - **Backend profile:** the ING01 6.5 profile for `Ingot-4X` lists all 46 instructions; the
   `isa-table` for it is data checked against the decoder (ING01 4.4).

@@ -1,6 +1,12 @@
 # NIB00 — Nib Language Specification
 
-> Tracking: #21484 (this revision), epic #21471.
+> Tracking: #21484 (0.2.x), epic #21471; #22963 (0.4.0).
+>
+> **Revision 0.4.0 (2026-12-25): port I/O built-ins (N18, #22963).** `port_read`,
+> `port_write` and `ram_port_write` reach the MCS-4 ports (`RDR`, `WRR`, `WMP`).
+> A new id, `nib.E29-port-selector`, refuses a selector that is not an in-range
+> literal. A target without ports refuses such a program with
+> `target.<name>.no-ports`. The run result gains the port event log (N11, N18).
 >
 > **Revision 0.3.0 (2026-12-14): owner decisions 14a and 14b accepted.** The
 > conversion built-ins `lo`, `hi`, `widen` and `digit` (14a) and the refusal of
@@ -787,8 +793,9 @@ variable inside the parentheses is wrong).
 operator is evaluated, and its value *read*, before the right one is evaluated.
 The arguments of a call are evaluated in order, first to last, before the call
 runs, and each argument's value is fixed at the moment it is evaluated. In `x = e;`
-the expression `e` is evaluated, then stored. Only function calls can have side
-effects (by assigning to statics), so the order is observable through them.
+the expression `e` is evaluated, then stored. Only function calls and the port
+operations of N18 can have side effects (a call by assigning to statics or by
+using a port), so the order is observable through them.
 
 Test programs (result, then final statics, as N11 defines):
 
@@ -934,7 +941,8 @@ care: it must test the top value outside the loop, or use a wider loop type.
 ### N10. Functions and calls
 
 * A call `f(a1, ..., an)` must name a declared `fn` (else
-  `nib.E10-unknown-function`; the only built-ins are the four of N17,
+  `nib.E10-unknown-function`; the only built-ins are the four conversions of N17
+  and the three port operations of N18,
   so `print(x)` is an unknown function) and pass exactly as many arguments as `f`
   has parameters (else `nib.E07-arity`, for too few and for too many). Each
   argument must have *exactly* the declared parameter type, after literal typing
@@ -1277,6 +1285,139 @@ unlike C, so `a + b & c` means `a + (b & c)`, which most readers will misread. A
 refusal costs a pair of parentheses and removes the trap. Cost: every mixed
 expression needs explicit parentheses.
 
+### N18. Port I/O built-ins (normative; accepted 2026-12-25 by the owner, #22963)
+
+The MCS-4 family talks to the outside world through 4-bit ports: the I/O lines of a
+ROM chip (read with `RDR`, written with `WRR`) and the output lines of a RAM chip
+(written with `WMP`; they cannot be read). Three built-in functions reach them.
+
+| Built-in | Signature | Effect | 4004 instruction |
+|----------|-----------|--------|------------------|
+| `port_read(P)` | `(selector) -> u4` | reads ROM port `P` and returns the value | `RDR` |
+| `port_write(P, v)` | `(selector, u4)`, void | writes `v` to ROM port `P` | `WRR` |
+| `ram_port_write(P, v)` | `(selector, u4)`, void | writes `v` to RAM output port `P` | `WMP` |
+
+#### The selector
+
+`P` names a port. It is **not** a run-time value: it must be an integer literal,
+decimal or hexadecimal, optionally parenthesised. A name (even a `const`), an
+operator, or a call in that position is `nib.E29-port-selector`, and so is a literal
+out of range:
+
+| Built-in | Range of `P` | Why |
+|----------|--------------|-----|
+| `port_read`, `port_write` | 0 to 15 | `SRC` carries a 4-bit ROM chip number |
+| `ram_port_write` | 0 to 3 | the four RAM chips of RAM bank 0. Banks 1 to 3 are not offered because the 4004 `DCL` bank encoding is not settled between the oracles (ING04 finding F5) |
+
+The 4004 selects a port by putting an address in a register pair (`SRC`), so the
+number has to be known when the code is generated. A later revision may admit
+`const` names; no program that is valid today would change meaning.
+
+#### Names, types and calls
+
+The three names are in the function namespace exactly like the N17 built-ins: a
+`fn`, `const` or `static` of that name is `nib.E11-duplicate-global`, a local is
+`nib.E12-duplicate-local`, and the name used as a value is `nib.E09-unknown-name`.
+They are not call-graph edges (N10). Arity is `nib.E07-arity` (1 for `port_read`,
+2 for the writes), checked before the selector. The value `v` must have type `u4`
+exactly (`nib.E08-arg-type`; a literal takes type `u4` by N1, so `16` is
+`nib.E01-literal-range`). A `u8` is narrowed with `lo` or `hi`, a `bcd` digit with
+`digit`. `port_write` and `ram_port_write` are void, so using one as a value is
+`nib.E23-void-value`. `port_read(P);` as a statement is allowed: the port is read
+and the value is discarded. A port operation is a call, so it is never a constant
+expression (`nib.E24-nonconst-init`, `nib.E18-for-bound-nonconst`).
+
+#### Effects and order
+
+A port operation is an **effect**. Each time control reaches it, it happens exactly
+once, in program order (N6: left to right; the value `v` is fully evaluated first).
+An implementation must not fold, merge, duplicate, remove, reorder or hoist port
+operations. Two writes of the same value to the same port are two writes. A
+`port_read` whose value is unused still reads. A `port_read` inside a loop reads
+once per iteration, even though its selector is constant.
+
+#### What a run observes
+
+The result of a run (N11) becomes `(r, S, P)`, where `P` is the ordered list of
+port events: *(write ROM, port, value)*, *(write RAM, port, value)* and *(read,
+port, value returned)*. What a read returns is decided by the environment. The v1
+oracles (the reference interpreter, the IIR VM and `intel4004-simulator`) use the
+**loop-back** environment: a ROM port read returns the value last written to that
+port, and 0 before any write. `intel4004-simulator` models a single ROM port and
+one output port per RAM bank and does not decode the chip number, so it agrees
+with this model only for programs that use one ROM port number and one RAM port
+number. An input pin that the program did not drive (a button) cannot be modelled
+until the system simulator of #22964 exists.
+
+#### Targets
+
+| Target | Behaviour |
+|--------|-----------|
+| `intel4004` (`lang-aot --emit=intel4004`) | emits `SRC` plus `RDR` / `WRR` / `WMP` (lowering below) |
+| `vm` (`vm-core`, and the JIT through its interpreter) | loop-back port latches, no hardware |
+| reference interpreter (`nib-semantics`) | loop-back model; records `P` |
+| `ingot4` (PF46, 21 opcodes, **no I/O instruction**) | refused: `target.ingot4.no-ports` |
+| every other IIR target (native, LLVM, WASM, JVM, CLR, BEAM, RISC-V, ARM, 8008, ...) | refused: `target.<name>.no-ports` |
+| Route A compiler IR (`nib-compiler`, `nib-wasm-compiler`, `nib-jvm-compiler`, `nib-clr-compiler`) | refused: `target.route-a.no-ports` (frozen lane, LANG106: no new operations) |
+
+A refusal is a compile-time error that names the target and the reason. It is never
+a silent substitute, such as printing the value.
+
+The current `intel4004` code generator compiles **straight-line programs only**: no
+`for`, `if`, comparison or call (a limit that predates ports and is tracked by
+#21446). A port program that uses one of those is refused by the code generator.
+For a port program the generated `main` ends in a jump to itself, so the chip halts
+and the effects happen once; only `main` is emitted.
+
+#### IIR form
+
+No new IIR operation. The built-ins use the two I/O operations of LANG01:
+
+```text
+port_read(p)          io_in   dest, [p]            type_hint "u4"
+port_write(p, v)      io_out  [p, v]               type_hint "u4"
+ram_port_write(p, v)  io_out  [16 + p, v]          type_hint "u4"
+```
+
+`p` is an immediate integer operand. In the MCS-4 port numbering used here, IIR
+ports 0 to 15 are the ROM ports and 16 to 19 are RAM output ports 0 to 3. A
+two-operand `io_out` is a port write; it is not the one-operand print form that
+`iir-builtin-lowering` produces (#22959), and a backend that only implements print
+must refuse it.
+
+#### 4004 lowering
+
+`P0` (registers `R0`, `R1`) is reserved for addresses. `v` is in register `Rv`.
+
+```text
+port_write(p, v)      FIM P0, p<<4 ; SRC P0 ; LD Rv ; WRR
+port_read(p)          FIM P0, p<<4 ; SRC P0 ; RDR              (result in ACC)
+ram_port_write(p, v)  LDM 0 ; DCL ; FIM P0, p<<6 ; SRC P0 ; LD Rv ; WMP
+```
+
+(`LD Rv` is omitted when the value is already in the accumulator.)
+
+#### Worked example
+
+```nib
+fn main() {
+    let count: u4 = 0;
+    port_write(0, count);
+    count = count +% 1;
+    ram_port_write(1, count);
+    port_write(0, port_read(0) +% count);
+}
+```
+
+`r` = 0, `S` is empty, and with the loop-back environment `P` is:
+
+1. write ROM port 0, value 0
+2. write RAM port 1, value 1
+3. read ROM port 0, value 0
+4. write ROM port 0, value 1
+
+The read is evaluated before `count` is read (left to right), and happens once.
+
 ---
 
 ## Refusal catalogue
@@ -1294,7 +1435,8 @@ Any other example is the body of `fn main() -> u8 { BODY }`, and ends in its own
 `return`. **Every example breaks exactly one rule and gives exactly one id**; the
 first example of each row is its canonical one. Which id is reported for a program
 that breaks several rules is unspecified, so tests use single-violation programs.
-Which id a single violation gets is decided by the id precedence of N1. The built-in and E28 rows are the N17 decisions (14a, 14b).
+Which id a single violation gets is decided by the id precedence of N1. The built-in and E28 rows are the N17 decisions (14a, 14b); E29 and the
+port built-ins are N18.
 
 | Id | Rule | Single-violation example programs |
 |----|------|-----------------------------------|
@@ -1326,13 +1468,14 @@ Which id a single violation gets is decided by the id precedence of N1. The buil
 | `nib.E26-syntax` | Every other lexical or syntax error (N15), never a panic. | `let a: u8 = 1 return a;`; also `return $;` (also `#`, `@`, `"`, `[`), `let s: u8 = "hi"; return 0;`, `return -1;` (no unary minus), a source that begins with U+FEFF (BOM), a NUL or other control byte, `let é: u8 = 1; return 0;` (non-ASCII outside a comment), `return 0X1F;` (uppercase `X`), `return 2 * $;` (a lexical error beats E25), `let s: u8 = "a*b"; return 0;`, `return 1.5;`, `let x = 1; return 0;` (no type), `let a: x = 1; return 0;` (bad type name), `let a: u8[4] = 1; return 0;` (array type), `fn f() -> u8 { return; } fn main() -> u8 { return 0; }` (`return;` in a non-void function), `let a: bool = true; if a { } else if a { } return 0;` (no `else if`), `let a: u8 = 0; a += 1; return a;`, `let a: u8 = 0; return a[0];`, `for i: u8 in 0..3 { break; } return 0;` (reserved word), `let while: u8 = 1; return 0;` (reserved word; not E25), `let u8: u8 = 1; return 0;` (reserved word) |
 | `nib.E27-limit` | The program exceeds an implementation's documented limit, which is never below the guaranteed minimums of N16. Optional: an implementation may accept instead. | Test: `return`, then 1,000,000 `(`, then `0`, then 1,000,000 `)`, then `;`. The result must be the correct `(r, S)` or `nib.E27-limit`, and never a crash or a hang. Programs at or below the minimums must be accepted. |
 | `nib.E28-mixed-precedence` | An operator of the additive, shift or bitwise level is a direct, unparenthesised operand of an operator of another of those levels (N6). | `let a: u8 = 1; let b: u8 = 2; let c: u8 = 3; let d: u8 = a + b & c; return 0;`; also `let a: u8 = 1; let b: u8 = 2; let c: u8 = 3; let d: u8 = a & b + c; return 0;`, `let a: u8 = 1; let b: u8 = 2; let d: u8 = a << 1 + b; return 0;`, `let a: u8 = 1; let b: u8 = 2; let d: u8 = a & b << 1; return 0;`. Accepted: `(a + b) & c`, `a + (b & c)`, `a + b - c`, `a & b \| c`, `a << 1 << 2`, `~a & b`. |
+| `nib.E29-port-selector` | The selector of a port built-in is not an integer literal, or is out of range (N18). | `port_write(16, 1); return 0;`; also `let x: u4 = port_read(16); return 0;`, `ram_port_write(4, 1); return 0;`, `let p: u4 = 0; port_write(p, 1); return 0;`, `const P: u4 = 0; fn main() -> u8 { port_write(P, 1); return 0; }`, `port_write(1 + 1, 1); return 0;` |
 
 Notes on ids:
 
 * Ids are stable. A new rule gets a new number; a number is never reused, and
   deleting a rule leaves a gap.
 * Target-capacity refusals (`target.<name>.*`, for example Ingot-4
-  `statics-over-budget` and `bcd-arith-unspecified`) are separate (N12) and are not
+  `statics-over-budget` and `bcd-arith-unspecified`, or `no-ports`, N18) are separate (N12) and are not
   in this table. ING02 uses bare codes for these (see "Companion documents").
 * The harness verdict "not finished" (N16) is not an id and is not in this table.
 
@@ -1613,3 +1756,4 @@ document; the work is tracked in GitHub Issues.
 | 0.2.2   | 2026-12-14 | Second and third review rounds: acyclic-only call depth (E15 wins over E16), built-ins in the global function namespace, lexical errors win over E25, the six extra keywords carved out of `nib.tokens` until #21486, global visibility in bodies, the `for`-variable bound in E18, limited-quantity list, E05 for a literal returned from a void function, ING02 follow-ups 8 to 10, complete single-violation examples |
 | 0.2.3   | 2026-12-14 | From the reference-interpreter review: control characters and non-LF line breaks refused inside comments, any call in an initialiser is E24, a parenthesised void call is E23, the E25 `while` rule stated as brace depth 1 or more |
 | 0.3.0   | 2026-12-14 | Owner decisions 14a and 14b accepted and made normative: conversion built-ins `lo`, `hi`, `widen`, `digit` and `nib.E28-mixed-precedence`; all tags and rejected-alternatives removed, N17 is normative; implemented in the reference interpreter, production frontend tracked in #21520 (S22) |
+| 0.4.0   | 2026-12-25 | N18 port I/O built-ins `port_read`, `port_write`, `ram_port_write` (#22963, owner-approved), `nib.E29-port-selector`, `target.<name>.no-ports`, the port event log in the run result, the IIR and 4004 lowering |
