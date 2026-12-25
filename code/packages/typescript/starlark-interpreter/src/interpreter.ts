@@ -771,17 +771,31 @@ export function registerMiniStarlarkHandlers(vm: GenericVM): void {
           vm.locals.push(allArgs[i] as never);
         }
 
-        // Execute the function's code object inline
-        // We do this by running the function code on this VM
-        const savedPc = vm.pc;
+        // Run the callee on this VM, one instruction at a time, for only as
+        // long as its own frame is on the call stack.
+        //
+        //     depth = frames including the callee's
+        //     RETURN pops the frame  -> callStack.length < depth -> stop
+        //     inner call + return    -> callStack.length == depth -> go on
+        //
+        // RETURN restores `pc` to an index in the CALLER's instructions, so
+        // handing the callee to `vm.execute` would carry on inside the callee
+        // at that index whenever the callee is long enough to have one.
+        const depth = vm.callStack.length;
         vm.pc = 0;
         vm.halted = false;
 
-        const subTraces = vm.execute(funcCode);
+        while (
+          !vm.halted &&
+          vm.callStack.length >= depth &&
+          vm.pc < funcCode.instructions.length
+        ) {
+          vm.step(funcCode);
+        }
 
-        // The RETURN handler should have restored state.
-        // If we get here without a RETURN, push null.
-        if (vm.callStack.length > 0) {
+        // The RETURN handler should have restored state. If the callee ran off
+        // its end without one, its frame is still there: unwind it, push None.
+        if (vm.callStack.length >= depth) {
           const frame = vm.popFrame() as {
             returnPc: number;
             savedVariables: Record<string, unknown>;

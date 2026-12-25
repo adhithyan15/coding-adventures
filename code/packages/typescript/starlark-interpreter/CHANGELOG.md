@@ -4,6 +4,15 @@ All notable changes to this package will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- A user-defined function no longer keeps executing its own instructions after
+  `RETURN`. `CALL_FUNCTION` ran the callee with `vm.execute`, and `RETURN` sets
+  `pc` to an index in the caller, so a callee long enough to have that index
+  carried on there and could lose the result.
+- A function that calls another function no longer has its own frame popped
+  (and `None` pushed over its state) when the inner call returns.
+
 ### Changed
 
 - Tests run on Node's built-in test runner through

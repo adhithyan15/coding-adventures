@@ -1762,6 +1762,127 @@ describe("LOAD_MODULE without compile function", () => {
 });
 
 // =========================================================================
+// User-defined functions: MAKE_FUNCTION -> CALL_FUNCTION -> RETURN
+// =========================================================================
+//
+// A function body is its own CodeObject, with its own instruction indices.
+// The return address saved by CALL_FUNCTION is an index into the CALLER's
+// instructions, so once the callee returns, nothing more of the callee may
+// run, however long the callee is.
+
+const codeOf = (
+  instructions: CodeObject["instructions"],
+  constants: unknown[] = [],
+  names: string[] = [],
+): CodeObject => ({ instructions, constants: constants as never, names });
+
+/** `x = f(arg)` where `f` has the code `body`. */
+function callOnce(body: CodeObject, arg: number): CodeObject {
+  return codeOf(
+    [
+      { opcode: Op.LOAD_CONST, operand: 0 },
+      { opcode: Op.MAKE_FUNCTION, operand: 0 },
+      { opcode: Op.STORE_NAME, operand: 0 },
+      { opcode: Op.LOAD_NAME, operand: 0 },
+      { opcode: Op.LOAD_CONST, operand: 1 },
+      { opcode: Op.CALL_FUNCTION, operand: 1 },
+      { opcode: Op.STORE_NAME, operand: 1 },
+      { opcode: Op.HALT },
+    ],
+    [body, arg],
+    ["f", "x"],
+  );
+}
+
+describe("user-defined functions", () => {
+  /** `return n + 10` */
+  const addTen = codeOf(
+    [
+      { opcode: Op.LOAD_LOCAL, operand: 0 },
+      { opcode: Op.LOAD_CONST, operand: 0 },
+      { opcode: Op.ADD },
+      { opcode: Op.RETURN },
+    ],
+    [10],
+  );
+
+  it("passes arguments as locals and returns the result", () => {
+    expect(interpretBytecode(callOnce(addTen, 2)).variables["x"]).toBe(12);
+  });
+
+  it("returns None when the body has no RETURN", () => {
+    const body = codeOf([{ opcode: Op.LOAD_NONE }, { opcode: Op.POP }]);
+    expect(interpretBytecode(callOnce(body, 2)).variables["x"]).toBeNull();
+  });
+
+  it("runs nothing of the callee after its RETURN", () => {
+    // Instructions 6 onward sit past the caller's return address (6).
+    const earlyReturn = codeOf(
+      [
+        { opcode: Op.LOAD_LOCAL, operand: 0 },
+        { opcode: Op.RETURN },
+        ...Array.from({ length: 6 }, () => ({ opcode: Op.LOAD_NONE })),
+        { opcode: Op.PRINT },
+      ],
+    );
+    const result = interpretBytecode(callOnce(earlyReturn, 5));
+    expect(result.variables["x"]).toBe(5);
+    expect(result.output).toEqual([]);
+  });
+
+  it("keeps the outer frame when an inner function falls off its end", () => {
+    const inner = codeOf([{ opcode: Op.LOAD_NONE }, { opcode: Op.POP }]);
+    // def outer(n): inner(); return n
+    const outer = codeOf(
+      [
+        { opcode: Op.LOAD_CONST, operand: 0 },
+        { opcode: Op.MAKE_FUNCTION, operand: 0 },
+        { opcode: Op.CALL_FUNCTION, operand: 0 },
+        { opcode: Op.POP },
+        { opcode: Op.LOAD_LOCAL, operand: 0 },
+        { opcode: Op.RETURN },
+      ],
+      [inner],
+    );
+    expect(interpretBytecode(callOnce(outer, 7)).variables["x"]).toBe(7);
+  });
+
+  it("keeps the outer frame when an inner function returns", () => {
+    const inner = codeOf([{ opcode: Op.LOAD_NONE }, { opcode: Op.RETURN }]);
+    // def outer(n): inner(); return n
+    const outer = codeOf(
+      [
+        { opcode: Op.LOAD_CONST, operand: 0 },
+        { opcode: Op.MAKE_FUNCTION, operand: 0 },
+        { opcode: Op.CALL_FUNCTION, operand: 0 },
+        { opcode: Op.POP },
+        { opcode: Op.LOAD_LOCAL, operand: 0 },
+        { opcode: Op.RETURN },
+      ],
+      [inner],
+    );
+    expect(interpretBytecode(callOnce(outer, 7)).variables["x"]).toBe(7);
+  });
+
+  it("accepts default values", () => {
+    const program = codeOf(
+      [
+        { opcode: Op.BUILD_LIST, operand: 0 },
+        { opcode: Op.LOAD_CONST, operand: 0 },
+        { opcode: Op.MAKE_FUNCTION, operand: 1 },
+        { opcode: Op.LOAD_CONST, operand: 1 },
+        { opcode: Op.CALL_FUNCTION, operand: 1 },
+        { opcode: Op.STORE_NAME, operand: 0 },
+        { opcode: Op.HALT },
+      ],
+      [addTen, 1],
+      ["x"],
+    );
+    expect(interpretBytecode(program).variables["x"]).toBe(11);
+  });
+});
+
+// =========================================================================
 // The unhappy paths: wrong operand types and a load() without a compiler
 // =========================================================================
 
