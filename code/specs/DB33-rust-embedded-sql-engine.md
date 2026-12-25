@@ -1,0 +1,664 @@
+# DB33 — A layered embedded SQL engine in Rust
+
+Status: **spec, no code yet**. Parent: [DB00](DB00-database-backlog.md)
+(roadmap issues #20838, #20845). Finishes #13945. Covers the Rust side of
+**DB31** (SQL front end) and **DB33** (embedded profile: pager, rollback
+journal, later WAL), and is the Rust subject of the **DB-A05** audit.
+
+The Go reference keeps its own DB packages; nothing here changes a
+`go/storage-*` package. Words such as *visible*, *durable* and *flush* mean what
+[DB06b2a](DB06b2a-block-device-contract.md) says they mean.
+
+## 1. What we are building, and in what order of importance
+
+A database is a tower of translations. At the top, text; at the bottom, bytes
+on a medium that loses power, runs out of space and sometimes lies.
+
+This spec has two goals, and the first outranks the second.
+
+1. **A set of parts.** Every floor of the tower is a separate crate behind a
+   narrow interface, so it can be replaced without the floors above or below
+   noticing. A later engine (a Postgres-style heap with a write-ahead log, or
+   an ISAM-era engine) reuses most of them.
+2. **One first assembly: the SQLite profile.** A *profile* is a choice of
+   codecs and policies plugged into those parts. The SQLite profile reads and
+   writes files that real SQLite opens, including its rollback journal and its
+   file locks. It is the first profile, **not** the architecture.
+
+A rule that follows: a type, trait or crate *above the profile line* must not
+mention SQLite's page layout, journal, lock bytes, rowid or type system. If a
+second engine would have to imitate SQLite to use a part, the part is wrong.
+
+## 2. The layers
+
+The split of the original mini-sqlite (Python reference, ported to several
+languages) is kept: **lexer → parser → planner → optimizer → codegen → VM →
+backend**. This spec names each boundary and continues the split downwards,
+where the original had one storage package.
+
+```text
+   SQL text
+      │
+  [ sql-lexer ]     ── B1  tokens
+  [ sql-parser ]    ── B2  syntax tree
+  [ sql-planner ]   ── B3  logical plan        ◄── CatalogView (read schema)
+  [ sql-optimizer ] ── B4  optimized plan
+  [ sql-codegen ]   ── B5  program
+  [ sql-vm ]        ── B6  RELATION PORT  (today: `Backend`)
+══════╪════════════════════ engine line: above is "SQL", below is "storage"
+  [ relation engine ]   catalog, constraints, index upkeep
+      │             ── B7  ACCESS METHOD PORT   what stores and anchors rows
+  [ b-tree | heap | isam | hash ]      ◄── B8  codecs: record, key order, node layout
+      │             ── B9  PAGE STORE PORT      transactions over numbered pages
+  [ pager: cache, savepoints ]         ◄── B11 page seal (checksums)
+      │             ── B10 ATOMICITY PORT       rollback journal | WAL | shadow
+      │             ── B12 VFS PORT             files by role, bytes, sync, range locks
+  [ memory | crash disk | std files ]
+      │             ── B13 MEDIUM               RAM, a host file system, a block device
+```
+
+| Boundary | What crosses it | Owner crate | Who may depend on it |
+|---|---|---|---|
+| B1 tokens | `Token` stream with positions | `sql-lexer` | parser |
+| B2 syntax | syntax tree | `sql-parser` | planner |
+| B3 logical | `LogicalPlan`, `PlanError` | `sql-planner` | optimizer |
+| B4 optimized | `OptimizedPlan` | `sql-optimizer` | codegen |
+| B5 program | `Program` of instructions | `sql-codegen` | VM |
+| B6 relation | tables, rows, row ids, scans, transaction scopes | `sql-backend` | VM, planner (catalog half) |
+| B7 access | ordered or unordered collections of byte records | `db-access` (new) | relation engines |
+| B8 codecs | value and node encodings, comparison | profile (`sqlite-file`) | access methods, relation engine |
+| B9 page store | fixed-size pages, transactions, savepoints | `db-pagestore` (new) | access methods |
+| B10 atomicity | before and after images, commit, recovery | `db-journal` (new) | pager only |
+| B11 page seal | seal and verify one page | `db-pagestore` | pager, atomicity |
+| B12 VFS | roles, positional I/O, sync, range locks | `db-vfs` (new) | pager, atomicity |
+| B13 medium | host specific | adapters | VFS implementations only |
+
+`db-vfs` is the port that early notes called `sqlite-vfs`; it is named without
+"sqlite" because nothing in it is SQLite-specific.
+
+The front end is shared, but not fixed. A second SQL dialect supplies its own
+grammar files (`code/grammars/sql/…`) and, where meaning differs (affinity,
+NULL ordering, implicit row ids), a `Dialect` value injected into planner and
+VM. Parsers are generated from grammar files, never hand written.
+
+### 2.1 Gaps between today's crates and this picture
+
+Each is work for a milestone in §14.
+
+- `sql-planner` calls the parser itself (`plan_sql`). The composition must
+  accept a parser as a parameter and hand the planner a B2 tree.
+- The stages are free functions. Each gets a one-method trait (`Lex`, `Parse`,
+  `Plan`, `Optimize`, `Generate`, `Execute`), so a stage can be swapped or
+  wrapped in a fault injector.
+- `Backend` rows are string-keyed maps, row ids are `usize`, and the VM
+  buffers a whole table when it opens a scan.
+- `storage-sqlite` holds the whole file in memory, and `mini-sqlite` reads it
+  with `std::fs`. `sql-vm` reads the system clock.
+
+## 3. Ports
+
+Sketches, not final signatures. All ports return typed errors, never panic on
+input, and are object safe. Implementations arrive by constructor parameter;
+no reusable crate builds a concrete backend or reads an ambient service.
+
+### 3.1 B6: the relation port
+
+The `Backend` trait **may break**. The revised contract:
+
+```rust
+pub struct RowId(Vec<u8>);          // opaque: a rowid, a (page, slot) pair, a key
+pub trait RowCursor {               // lazy; holds at most bounded memory
+    fn next(&mut self) -> Result<Option<(RowId, Vec<SqlValue>)>, BackendError>;
+}
+pub trait Relations {
+    fn tables(&self) -> Result<Vec<String>, BackendError>;
+    fn describe(&self, table: &str) -> Result<TableDesc, BackendError>;
+    fn scan(&self, table: &str, range: &KeyRange, via: Path) -> Result<Box<dyn RowCursor>, BackendError>;
+    fn insert(&mut self, table: &str, row: Vec<SqlValue>) -> Result<RowId, BackendError>;
+    fn update(&mut self, table: &str, id: &RowId, row: Vec<SqlValue>) -> Result<(), BackendError>;
+    fn delete(&mut self, table: &str, id: &RowId) -> Result<(), BackendError>;
+    fn schema(&mut self, change: SchemaChange) -> Result<(), BackendError>;
+    fn begin(&mut self) -> Result<(), BackendError>;
+    fn savepoint(&mut self) -> Result<Scope, BackendError>;
+    fn release(&mut self, s: Scope) -> Result<(), BackendError>;
+    fn rollback_to(&mut self, s: Scope) -> Result<(), BackendError>;
+    fn commit(&mut self) -> Result<(), BackendError>;
+    fn rollback(&mut self) -> Result<(), BackendError>;
+}
+```
+
+The VM wraps **every statement** that writes in a scope. A cursor over a table
+being modified keeps the semantics the dialect promises (the VM collects row
+ids first, under a resource limit).
+
+### 3.2 B7: the access method port
+
+What stores rows and what anchors them.
+
+```rust
+pub trait RecordStore {             // rows anchored by an id: table b-tree, heap
+    fn insert(&mut self, rec: &[u8], hint: Option<&[u8]>) -> Result<RowId, AccessError>;
+    fn get(&self, id: &RowId) -> Result<Option<Vec<u8>>, AccessError>;
+    fn replace(&mut self, id: &RowId, rec: &[u8]) -> Result<RowId, AccessError>;
+    fn remove(&mut self, id: &RowId) -> Result<(), AccessError>;
+    fn scan(&self, from: Option<&RowId>) -> Result<Box<dyn EntryCursor>, AccessError>;
+}
+pub trait OrderedIndex {            // key -> payload: b-tree, ISAM, skip list
+    fn put(&mut self, key: &[u8], payload: &[u8]) -> Result<(), AccessError>;
+    fn delete(&mut self, key: &[u8]) -> Result<bool, AccessError>;
+    fn range(&self, range: &KeyRange, dir: Direction) -> Result<Box<dyn EntryCursor>, AccessError>;
+}
+```
+
+Key order comes from an injected comparator (B8), so collation is not baked
+into a tree. An access method sees pages only through B9 and knows nothing of
+journals, files or SQL. `b-tree` and `b-plus-tree` (in memory) serve as
+ordered-map oracles; they are not the paged tree.
+
+### 3.3 B9, B10, B11: pages, atomicity, seals
+
+```rust
+pub trait PageStore {
+    fn usable_size(&self) -> u32;
+    fn begin_read(&mut self) -> Result<(), PageError>;
+    fn begin_write(&mut self) -> Result<(), PageError>;
+    fn read(&mut self, page: PageNo) -> Result<PageRef, PageError>;
+    fn write(&mut self, page: PageNo) -> Result<PageMut, PageError>;
+    fn allocate(&mut self) -> Result<PageNo, PageError>;
+    fn free(&mut self, page: PageNo) -> Result<(), PageError>;
+    fn savepoint(&mut self) -> Result<Scope, PageError>;   // + release, rollback_to
+    fn commit(&mut self) -> Result<(), PageError>;
+    fn rollback(&mut self) -> Result<(), PageError>;
+}
+
+pub trait Atomicity {
+    fn recover(&mut self, main: &mut dyn VfsFile) -> Result<Recovery, TxnError>;
+    fn current(&mut self, page: PageNo) -> Option<PageImage>;  // newest committed copy (WAL); journals: None
+    fn before_change(&mut self, page: PageNo, old: &[u8]) -> Result<(), TxnError>;
+    fn spill(&mut self, main: &mut dyn VfsFile, dirty: &mut dyn DirtyPages) -> Result<(), TxnError>;
+    fn commit(&mut self, main: &mut dyn VfsFile, dirty: &mut dyn DirtyPages) -> Result<(), TxnError>;
+    fn rollback(&mut self, main: &mut dyn VfsFile) -> Result<(), TxnError>;
+}
+
+pub trait PageSeal {
+    fn seal(&self, page: &mut [u8]);
+    fn verify(&self, page: &[u8]) -> Result<(), Damaged>;
+}
+```
+
+A rollback journal saves *old* images and writes the database in place; a
+write-ahead log saves *new* images and copies them back later. Both fit
+`Atomicity`, and the pager cannot tell which it holds. The allocation policy
+behind `allocate`/`free` (SQLite's freelist, a free-space map) is a codec the
+profile supplies. Cache size is a fixed limit given at construction.
+
+### 3.4 B12: the VFS port
+
+```rust
+pub enum FileRole { Main, Journal, Wal }         // never a path or a name
+pub trait Vfs {
+    fn open(&mut self, role: FileRole, mode: OpenMode) -> Result<Box<dyn VfsFile>, VfsError>;
+    fn exists(&mut self, role: FileRole) -> Result<bool, VfsError>;
+    fn delete(&mut self, role: FileRole) -> Result<(), VfsError>;
+    fn sync_namespace(&mut self) -> Result<(), VfsError>;   // makes create and delete durable
+}
+pub trait VfsFile {
+    fn read_at(&mut self, offset: u64, buf: &mut [u8]) -> Result<usize, VfsError>;  // may be short
+    fn write_at(&mut self, offset: u64, data: &[u8]) -> Result<(), VfsError>;       // all or error
+    fn set_len(&mut self, len: u64) -> Result<(), VfsError>;
+    fn len(&mut self) -> Result<u64, VfsError>;
+    fn sync(&mut self) -> Result<(), VfsError>;
+    fn try_lock(&mut self, range: ByteRange, kind: LockKind) -> Result<bool, VfsError>;
+    fn unlock(&mut self, range: ByteRange) -> Result<(), VfsError>;
+    fn is_locked_by_other(&mut self, range: ByteRange) -> Result<bool, VfsError>;
+    fn sector_size(&self) -> u32;                                                   // 32..=65536
+}
+pub enum VfsError { NotFound, Exists, NoSpace, Io(i64), Denied, Unsupported, TooLarge }
+```
+
+One `Vfs` value **is** one database: its authority covers that main file and
+its sidecars and nothing else. Core code cannot name another file.
+
+### 3.5 Clocks and randomness
+
+| Need | Injected as | Rule |
+|---|---|---|
+| busy timeout, retry pacing | `mono_clock::{MonoClock, Pacer, Wait}` (DIO01) | never persisted; every wait has a deadline and a retry cap |
+| SQL `now` | `wall_clock::Clock` | read once per statement; never affects durability |
+| journal nonce | a one-method `NonceSource` | tests pass a seeded one |
+
+## 4. Fakes, faults and conformance suites
+
+**Every boundary has three things:** the port, a *conformance suite* (a
+function taking an implementation, run by real and fake alike), and a
+*fault-injecting implementation* that wraps or replaces the real one.
+Faults are scheduled only by `fault_plan::FaultPlan<Op, Effect>` (DIO00).
+`fault-plan` and `mono-clock` are used as published crates, not copied.
+
+| Boundary | Fake | Injected effects |
+|---|---|---|
+| B1–B5 stages | `Faulty<Stage>` wrapper | typed stage error, resource limit exceeded, cancellation |
+| B6 relations | `FaultyRelations` over an in-memory engine | error on the n-th call of each method, busy, full, corrupt, unknown commit outcome |
+| B7 access | `FaultyStore` over an in-memory ordered map | error mid-scan, split failure, full |
+| B8 codecs | hostile byte corpus, failing comparator wrapper | truncated, oversized, cyclic, wrong tag |
+| B9 pages | `FaultyPageStore` over memory pages | read/write/allocate errors, damaged page, commit unknown |
+| B10 atomicity | `FaultyAtomicity`; plus a no-op one as negative control | failure at each method |
+| B11 seal | rejecting seal | verification failure on a chosen page |
+| B12/B13 | `MemoryVfs`, `CrashDisk` | below |
+
+The rule for every injected fault has three parts: **inject it, assert it is
+handled (a typed error, no panic, invariants intact), assert recovery** (the
+same operation succeeds once the fault clears) **or a visible, sticky
+failure**. A stage error must reach the caller unchanged in kind, with no
+partial effect below B6.
+
+A wrong layer must be caught by the layer's suite, not by luck: each suite
+ships with at least one deliberately broken implementation it must reject.
+
+### 4.1 `CrashDisk`
+
+A simulated disk that keeps two images of each file: *visible* (what reads
+return) and *durable* (what survives). `sync` moves visible to durable. A crash
+throws away the fake's handles and builds the next image as: durable bytes,
+plus **any subset, in any order,** of the unsynced writes, chosen by seed or by
+exhaustive enumeration. The namespace (create, delete, length) is modelled the
+same way and made durable by `sync_namespace`.
+
+| Disk model | Effect |
+|---|---|
+| lost writes | unsynced writes vanish |
+| reordering | a later unsynced write survives an earlier one |
+| torn write | a prefix of sectors, or of bytes inside a sector, survives; the rest is old or garbage (two named modes) |
+| lying sync | `sync` reports success and does nothing |
+| failed sync | error; the fake may drop the dirty data, as real kernels do |
+| short read, short transfer | fewer bytes than asked |
+| I/O error | on any call, once or forever |
+| disk full | after a byte budget; restorable |
+| bit flip | in durable bytes, at a chosen role and offset |
+| lock contention | a second simulated client holds a range; releases, or dies holding it |
+
+It has two plans: `FaultPlan<VfsOp, VfsEffect>` for operation faults, and
+`FaultPlan<(), Crash>` consulted on **every** call, so a test runs a scenario
+once, reads `calls()`, then reruns it with `queue_after((), i, Crash)` for
+every `i`. The clock faults (jump, stall) come from the simulated clocks.
+The same seed always gives the same trace. The fake's own semantics have tests:
+a simulator that never loses anything would make every other test vacuous.
+
+## 5. Invariants
+
+Each gets a test and a named mutant that the test must catch.
+
+| Id | Invariant | Mutant |
+|---|---|---|
+| I1 atomicity | after any crash and recovery, the database equals the state before the transaction or after it | delete journal before database sync |
+| I2 durability | a commit that returned `Ok` survives any later crash on honest media | skip `sync_namespace` after delete |
+| I3 order | no byte of the main file changes before the images that undo it are durable | write page before journal sync |
+| I4 hot recovery | no read is served while a hot journal is unapplied | skip the hot check |
+| I5 recovery is repeatable | crashing during recovery any number of times reaches the same state | delete journal before database sync in recovery |
+| I6 never destroy evidence | a journal that could still be needed is never truncated, overwritten or deleted | create journal with truncate before the hot check |
+| I7 statement atomicity | a failed statement changes nothing | no statement scope |
+| I8 scope exactness | `rollback_to(s)` undoes exactly the work since `s` | roll back the whole transaction |
+| I9 isolation (v1) | while one writer is active no other client reads uncommitted bytes | write under RESERVED |
+| I10 no silent corruption | with page checksums on, a damaged page yields `Corrupt`, never rows | verify only page 1 |
+| I11 fail closed | an unsupported file feature, journal, statement or clause is refused before any effect | parse the first statement, ignore the rest |
+| I12 bounded | memory, recursion and work have limits that yield `ResourceLimit`, not an abort | unbounded expression chain |
+| I13 honest state | after an outcome that cannot be known (failed sync, failed undo) the connection refuses all work until reopened and recovered | retry the sync |
+| I14 names tell the truth | a file under a SQLite sidecar name is in SQLite's format | private journal format |
+| I15 layering | no crate above B7 depends on a profile crate; no core crate uses a host API | add the dependency (caught by a manifest check) |
+
+## 6. The SQLite profile
+
+Everything from here to §9 is one profile: a set of B8 codecs, one `Atomicity`,
+one `PageSeal` and one lock protocol. Reference: the SQLite file format and
+locking documents, checked against `pager.c` of release 3.51.0.
+
+Parts: record, varint, header and node codecs (`sqlite-file`, whose public API
+stays, since other packages consume it); table b-tree as `RecordStore`, index
+b-tree as `OrderedIndex`; schema table as the catalog; freelist as allocation
+policy. `storage-sqlite` **assembles** these and implements B6.
+
+### 6.1 Refusals
+
+Checked at open, before anything is written.
+
+| Found | v1 |
+|---|---|
+| header write or read version 2 (WAL), or a non-empty `-wal` file | refuse `Unsupported(Wal)` |
+| UTF-16 text encoding, unknown schema format | refuse |
+| auto-vacuum | read only (writing without pointer maps corrupts) |
+| a table with a dependent object we cannot maintain (trigger, partial or expression index, unknown collation, generated column) | read only for that table |
+| journal naming a super-journal (multi-database commit) | refuse; the journal is left for real SQLite |
+
+### 6.2 Rollback journal, byte exact
+
+All integers are big-endian. A journal is one or more *segments*; each starts
+on a multiple of the sector size.
+
+```text
+header (padded with zeros to sector_size):
+  0   8  magic  d9 d5 05 f9 20 a1 63 d7
+  8   4  nRec   records in this segment; 0xffffffff = "until end of file"
+ 12   4  nonce  checksum initialiser
+ 16   4  database size in pages before the transaction
+ 20   4  sector size   (power of two, 32..=65536)
+ 24   4  page size     (power of two, 512..=65536)
+record (page_size + 8 bytes), packed after the header:
+  page number (4) | original page image | checksum (4)
+
+checksum = nonce + sum of image[i] for i = page_size-200, page_size-400, … while i > 0
+           (unsigned bytes, 32-bit wrap)
+super-journal trailer (read only in order to refuse it):
+  lock-page number (4) | name | name length (4) | name checksum (4) | magic (8)
+```
+
+A segment is created with **magic and nRec zero**. They are written only after
+the records are synced. A journal whose first byte is zero is not hot.
+
+The checksum samples one byte in 200. It detects torn and stale data; it
+**cannot** detect most bit flips. §7 and §9 say what does.
+
+### 6.3 Commit, step by step
+
+`sync` is the VFS `sync`; `dir` is `sync_namespace`. Every numbered step is
+one or more VFS calls, and every call boundary is a crash point.
+
+| Step | Action | A crash here, after recovery, gives |
+|---|---|---|
+| C1 | take SHARED; check for a hot journal (§6.5) | old |
+| C2 | take RESERVED; read pages; change them in cache only | old |
+| C3 | create the journal; write header (magic, nRec zero) | old (not hot) |
+| C4 | before first change of a page, append its old image; also every page sharing its sector | old (not hot) |
+| C5 | sync journal; dir | old (not hot) |
+| C6 | write magic and nRec | old (not hot, or hot and replay is a no-op) |
+| C7 | sync journal | old |
+| C8 | take PENDING, then EXCLUSIVE (waits for readers, with deadline) | old |
+| C9 | write dirty pages; `set_len` if the database shrank (cut pages are journaled first) | old (replayed) |
+| C10 | sync database | old (replayed) |
+| C11 | delete journal | old or new |
+| C12 | dir: **commit point is durable**; acknowledge | new |
+| C13 | release locks | new |
+
+**Spill.** When the cache fills before commit, run C5 to C9 for the dirty
+pages, then start a new segment (as in C3) for later images. EXCLUSIVE is then
+held until the end.
+
+**Page 1** on every commit: increment the change counter (offset 24), set the
+size in pages (28) and version-valid-for (92).
+
+**Failure before C11** (disk full, I/O error): roll back from the journal
+(§6.4). **A failed sync at any step, or a failure in C11 or C12, or a failed
+rollback:** the outcome is unknown or the cache cannot be trusted. Return
+`CommitUnknown` or `RollbackFailed`, poison the connection (I13), and leave the
+journal in place.
+
+### 6.4 Rollback and savepoints
+
+Transaction rollback before C9 discards the cache and deletes the journal.
+After C9 it replays the journal as recovery does, then deletes it.
+
+Statement and savepoint scopes keep old images in a separate, size-bounded
+*sub-journal* (a private pager structure, never a file another program reads).
+Rolling back a scope restores those images in cache, and in the file only for
+pages whose original image is already durable in the main journal.
+
+### 6.5 Hot journals and recovery
+
+A journal is **hot** when all hold: it exists; no client holds RESERVED; the
+database is not empty (if it is, delete the journal under RESERVED); its first
+byte is not zero.
+
+| Step | Action |
+|---|---|
+| R1 | holding SHARED, detect a hot journal |
+| R2 | take PENDING then EXCLUSIVE, not through RESERVED |
+| R3 | check again that the journal exists and is hot |
+| R4 | **validate**: headers, every counted record's page number and checksum, page seals |
+| R5 | `set_len` the database to the original size |
+| R6 | write each image (skip page numbers beyond the original size) |
+| R7 | sync database |
+| R8 | delete journal; dir |
+| R9 | downgrade to SHARED |
+
+A crash anywhere in R1–R9 leaves either the journal (replay again, I5) or an
+already synced database.
+
+**Validation policy.** Records counted by `nRec` were synced before `nRec` was
+written, so on honest media with a fully syncing writer they are intact. The
+default policy, `Strict`, returns `Corrupt` without writing anything and keeps
+the journal when:
+
+- a counted record is missing or has a wrong checksum, or
+- a page seal in an image fails, or
+- the first byte is non-zero but the first 8 bytes are neither the magic nor a
+  prefix of it followed by zeros (a torn magic write).
+
+SQLite instead replays up to the first bad record. A writer running with
+`synchronous=NORMAL` or `OFF` can leave such a journal legitimately, so a
+caller may choose the `SqliteCompatible` policy at open. A torn magic means the
+database was never touched: discard and report it. `nRec = 0xffffffff` has no
+sync promise, so both policies stop at the first bad record. Every recovery
+returns a `Recovery` report (pages restored, or why discarded).
+
+### 6.6 Locks
+
+SQLite's four states, built from B12 range locks at its offsets. The page that
+contains them is never used.
+
+```text
+PENDING = 0x40000000   RESERVED = PENDING+1   SHARED = PENDING+2 .. +511 (510 bytes)
+
+  NONE ──► SHARED      shared(PENDING), shared(SHARED range), release PENDING
+  SHARED ─► RESERVED   exclusive(RESERVED)          one would-be writer; readers continue
+  RESERVED ► PENDING   exclusive(PENDING)           no new readers
+  PENDING ─► EXCLUSIVE exclusive(SHARED range)      readers have left
+```
+
+Busy is retried only with the injected `Pacer`, until a deadline; then `Busy`,
+with no change. A client that waits for RESERVED while holding SHARED fails at
+once, to avoid deadlock.
+
+v1 is **one connection**, but takes these locks from the start, so that a real
+`sqlite3` on the same file cannot trample it.
+
+The std adapter (separate crate, the only one with FFI) must use POSIX
+`fcntl` byte-range locks (`LockFileEx` on Windows), not `flock`. POSIX drops
+all of a process's locks on a file when any descriptor for it closes, so the
+adapter tracks open files in a registry **owned and passed in by the
+application**.
+
+## 7. Optional page checksums
+
+SQLite's format cannot detect a flipped bit in a page. The profile offers
+checksums in the layout of SQLite's own `cksumvfs` extension, so that a real
+SQLite with that extension verifies them and keeps them current.
+
+```text
+header byte 20 (reserved bytes per page) = 8
+page:  [ content: page_size - 8 bytes ][ s1: 4 ][ s2: 4 ]
+
+s1 = s2 = 0
+for each pair of little-endian u32 (a, b) in the content:
+    s1 = s1 + a + s2 ;  s2 = s2 + b + s1          (32-bit wrap)
+s1 and s2 are stored little-endian
+```
+
+| Option at open | Database has reserved = 8 | Otherwise |
+|---|---|---|
+| `Auto` (default) | verify every page read, seal every page written | no checksums; reserved bytes preserved |
+| `Require` | as above | refuse: the caller expected checksums |
+| `ReadUnverified` (salvage) | no verification, **read only** | — |
+
+Off by default: new databases have 0 reserved bytes unless the caller asks, and
+checksums can only be chosen at creation in v1. On, they fail closed.
+`Require` matters because one flipped bit in header byte 20 would otherwise
+turn verification off.
+
+Limits, stated plainly:
+
+- **Stock `sqlite3` reads such a file but does not maintain the checksums.**
+  After it writes, this engine reports `Corrupt` for the changed pages. Real
+  SQLite writers of a checksummed file need the extension.
+- The sum does not include the page number, so a stale or misdirected page
+  with a valid sum is not detected.
+- It is an error detector, not a defence against deliberate tampering.
+
+## 8. What the facade does
+
+`mini-sqlite` is the composition: the caller passes a `Vfs`, clocks and a
+nonce source; the facade wires stages and the profile. It opens no files and
+reads no clock itself. `:memory:` is the SQLite profile over `MemoryVfs` or
+the in-memory relation engine; both pass the B6 suite. `execute` accepts
+exactly one statement and refuses trailing text before running anything.
+
+Every crate is `#![forbid(unsafe_code)]` and declares `[]` in
+`required_capabilities.json`, except the std adapter, whose manifest names
+file read, write, create, delete and directory sync, **scoped to one database
+path and its sidecars**. Core crates aim for `no_std + alloc`.
+
+## 9. Fault matrix
+
+"Old or new" means I1 and I2.
+
+| Fault | Expected handling | Expected recovery or visible failure |
+|---|---|---|
+| power cut at any call in commit, spill, rollback, recovery | none possible | reopen gives old or new; an acknowledged commit is present |
+| unsynced writes lost or reordered | protocol ordering | same |
+| torn journal record or header | record checksum, magic rule | database untouched or replayed; no garbage applied |
+| torn database page | journal image replaces it | old |
+| torn page under a shared sector | whole sector journaled | old |
+| lying sync | **undetectable** | documented assumption; a test must show the loss being observed (negative control); seals catch damaged pages |
+| failed sync | poison; no retry | `CommitUnknown`; reopen recovers to old or new |
+| short read | loop; past end of file is `Corrupt` unless the protocol allows it | typed error |
+| short write, I/O error on read/write/truncate | typed error, roll back | succeeds after the fault clears |
+| I/O error on delete or dir sync | poison | `CommitUnknown`; reopen |
+| disk full while journaling, allocating or writing | abort statement or transaction, roll back | database intact; succeeds after space returns |
+| disk full or error during rollback or recovery | keep journal, poison | `RollbackFailed`; a later open completes it |
+| bit flip in database page, checksums on | seal fails | `Corrupt { page }`; never rows |
+| bit flip in database page, checksums off | structural checks only | no panic, no hang, bounded memory; `Corrupt` if structural; **silent data change possible, documented** |
+| bit flip in journal nonce, magic or sampled byte | Strict validation | `Corrupt`; journal kept |
+| bit flip in unsampled journal byte | seal check, if checksums on | on: `Corrupt`; off: undetectable, documented |
+| bit flip reducing journal `nRec` | none in the format | **residual risk, documented**, pinned by a test |
+| journal header invalid, first byte zero | not hot | ignored |
+| cycles, huge counts, hostile schema text | visited sets, checked arithmetic, limits | `Corrupt` or `ResourceLimit` |
+| hot journal or WAL present at open | recover, or refuse | never a dirty read |
+| lock held by another client | retry with deadline | `Busy`; succeeds when released |
+| lock holder dies | locks released by the OS | next open recovers its hot journal |
+| clock jumps or stalls | monotonic deadline plus retry cap | terminates; durability unaffected |
+| deep expression, large sort, group or join | depth and memory limits | `ResourceLimit`, connection usable |
+| failure or cancellation in any front-end stage | error propagates | no effect below B6; next statement works |
+
+## 10. Reproduced bugs this design must not repeat
+
+Found by probing the existing code. Each gets a regression test that fails
+first.
+
+| Bug | Invariant |
+|---|---|
+| Rust reader ignores a hot journal and returns uncommitted rows | I4 |
+| Rust reader ignores the WAL and returns old data | I11 |
+| Rust: a failing multi-row `INSERT` leaves earlier rows in | I7 |
+| Rust: `ROLLBACK TO s1` rolls back everything and reports success | I8, I11 |
+| Rust: a long flat `1+1+…` chain overflows the stack and aborts | I12 |
+| Rust: `SELECT 1; DROP TABLE t` silently ignores the second statement | I11 |
+| Rust: `INSERT INTO t(b)` with an `INTEGER PRIMARY KEY` fails `NOT NULL` | §11 differential parity |
+| Rust core uses `std::fs` and `SystemTime` | I15 |
+| Python: disk full mid-commit, then rollback, then commit, makes a partial transaction permanent | I1, I6, I13 |
+| Python: one flipped bit in a journal image is replayed silently | I10 (seals); §9 residual with checksums off |
+| Python: private journal format under SQLite's `-journal` name; real SQLite ignores it | I14 |
+| Python: no directory sync, no locking | I2, I9 |
+
+The Python package is fixed separately; the other language ports are frozen.
+
+## 11. Differential testing
+
+Real SQLite (`rusqlite`) is a **dev-dependency oracle only**; it never ships.
+It is a temporary exception to the from-scratch testing goal of VER00.
+
+| Direction | Check |
+|---|---|
+| same SQL to both | rows, column names, error or success |
+| SQLite writes, we read | every page size, overflow, index, freelist |
+| we write, SQLite reads | `PRAGMA integrity_check` after each generated history |
+| we crash, SQLite recovers | our crash images, journal replayed by SQLite, give old or new |
+| SQLite crashes, we recover | journals it leaves at spill points and between syncs |
+| checksums | `cksumvfs` verifies our pages and we verify its pages |
+
+Divergences live in an explicit ledger with a reason, never in a silent skip.
+The fixtures in `mini-sqlite-conformance/` grow by level: statement atomicity,
+savepoints, row id assignment, multi-statement refusal, affinity, collation,
+NULL order, reopen, byte fixtures (hot journal, WAL, corrupt pages), and crash
+histories (operations, crash point, allowed outcomes). A missing fixture fails
+the run. Fixture 12's "a file path is an error" applies to Level 0 ports only.
+
+## 12. Evidence bar
+
+The categories of [DB00](DB00-database-backlog.md#acceptance-and-reuse) apply
+to each crate. No gate may pass with zero tests or a silent skip. Line coverage
+is at least 95% for libraries.
+
+| Layer | Required evidence beyond unit tests |
+|---|---|
+| lexer, parser | grammar-generated; fuzz with time and memory budgets; depth and size limits |
+| planner, optimizer, codegen, VM | optimized and unoptimized plans agree; differential corpus; stage fault wrappers |
+| relation engine | stateful property tests against the in-memory engine and SQLite; B6 suite |
+| access methods | model tests against an ordered map; structure validator after every step; B7 suite |
+| codecs | exhaustive small domains (varint, serial types, header); fuzz; proof candidates |
+| pager, journal | **exhaustive** crash enumeration over small histories, including crash during recovery; seeded simulation for large ones; every invariant's mutant caught |
+| VFS | one suite run by memory, crash disk and std adapter; fake semantics tested |
+| composition | capability and dependency checks for I15 |
+
+Stateful claims are labelled tested, not proved, until a proof exists.
+
+## 13. Reusing the parts for other engines
+
+| Part | SQLite profile (v1) | Postgres-style | ISAM-era | Copy-on-write (LMDB-like) |
+|---|---|---|---|---|
+| B1–B5 front end | SQL grammar, SQLite dialect | SQL grammar, another dialect | replaced by a record API, or SQL above B6 | optional |
+| B6 relations | rowid tables | MVCC row versions, snapshot visibility | keyed records | key-value relations |
+| B7 access | table and index b-trees | **heap** `RecordStore` + b-tree indexes | ISAM `OrderedIndex` + data file | COW b-tree |
+| B8 codecs | SQLite record and page | tuple headers, slotted pages | fixed records | own |
+| B9 page store | pager | pager or shared buffer pool | pager | pager over shadow pages |
+| B10 atomicity | rollback journal | **write-ahead log**, checkpoints | journal, or none | shadow paging, dual meta pages |
+| B11 seal | optional `cksumvfs` | per-page checksum | optional | optional |
+| B12 VFS, CrashDisk | yes | yes (roles grow: segments) | yes | yes |
+| new parts needed | — | transaction ids, lock manager, vacuum, server protocol | overflow chains | reader table |
+
+Two assumptions would block this and are therefore forbidden above the profile
+line: that a row id is an integer, and that there is one writer. `RowId` is
+opaque; single-writer rules live in the profile's lock protocol. An LSM engine
+replaces everything below B6 and still reuses B1–B6, B12 and the crash disk.
+`FileRole` will gain variants when an engine needs them.
+
+## 14. Milestones
+
+Each row is one PR or a few; every PR ships its fake, faults and suite.
+
+| # | Unit |
+|---|---|
+| M0 | this spec |
+| M1 | fail closed in today's code: refuse hot journal and WAL; statement atomicity; refuse `ROLLBACK TO` and trailing text; bound expression chains; row id assignment; README |
+| M2 | `db-vfs`: port, `MemoryVfs`, `CrashDisk`, suite |
+| M3 | `db-pagestore` read side over VFS: bounded cache, seals; `FaultyPageStore` |
+| M4 | `db-journal`: format codec, then hot-journal recovery against journals real SQLite leaves |
+| M5 | write and commit, pages only; exhaustive crash enumeration |
+| M6 | savepoint and statement scopes |
+| M7 | `db-access` ports and suites; b-tree reader behind them |
+| M8 | table b-tree writing and freelist |
+| M9 | index b-tree writing, `WITHOUT ROWID` |
+| M10 | revised relation port (B6), suite, `FaultyRelations`; move the VM and in-memory engine to it |
+| M11 | writable `storage-sqlite`; facade takes injected `Vfs` and clocks; remove `std::fs` and `SystemTime` |
+| M12 | std adapter with locks; cross-process tests with real SQLite |
+| M13 | stage traits and fault wrappers for B1–B5; layering check |
+| M14+ | SQL surface, one grammar rule family per PR |
+
+M1, M13 and M14+ can run alongside the storage line.
+
+## 15. Out of scope for v1
+
+WAL mode (the `Atomicity` port is designed for it; separate spec); more than
+one connection from this engine, shared cache, busy handlers beyond a timeout;
+`ATTACH` and super-journals; `TRUNCATE`, `PERSIST`, `MEMORY` and `OFF` journal
+modes for writing (their leftovers are read correctly); UTF-16; writing
+auto-vacuum databases; changing page or reserved size of an existing database;
+virtual tables and loadable extensions; encryption; network file systems;
+any engine in §13 other than the SQLite profile; other language ports.
