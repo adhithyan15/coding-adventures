@@ -1,0 +1,171 @@
+# =============================================================================
+# IIR main reconciliation -- heavy checks that run on main, never on a PR
+# =============================================================================
+#
+# Owner's standing CI rule (#22957): no new global (every-PR) checks, and heavy
+# existing ones move to a local script plus a reconciliation run on main. This
+# workflow is the single home for the IIR reconciliations (#22579). Today it
+# runs `lang_matrix`; ratchets, the conformance ledger, Miri, benchmarks and the
+# rest each become another job here, added to `report.needs` below.
+#
+# It never blocks: it has no `pull_request` trigger and no job here is a
+# required check. A failure opens, or comments on, one tracking issue.
+#
+# Local equivalent: code/scripts/lang-matrix-local.sh
+
+name: IIR main reconciliation
+
+on:
+  push:
+    branches: [main]
+    # Only pushes that can move these results; a docs-only merge needs no run.
+    paths:
+      - 'code/packages/rust/**'
+      - 'code/grammars/**'
+      - 'code/specs/LANG-VM-FEATURE-COVERAGE.md'
+      - 'code/scripts/lang-matrix-local.sh'
+      - '.github/workflows/iir-main-reconcile.yml'
+  workflow_dispatch:
+
+# One run at a time and never cancel a running one: GitHub keeps only the newest
+# pending run, so a burst of merges costs two runs, not one per merge.
+concurrency:
+  group: iir-main-reconcile-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  lang-matrix:
+    name: lang_matrix
+    # A manual run from another branch would report that branch as main drift.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      RUST_BACKTRACE: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          filter: blob:none
+          # Same lean patterns as ci.yml: the human-languages corpus is not read.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/code/learning/human-languages/
+            /code/learning/human-languages/_fonts/
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        with:
+          toolchain: "1.100.0"
+
+      - name: Cache Cargo downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: iir-reconcile-cargo-${{ runner.os }}-${{ hashFiles('code/packages/rust/Cargo.lock') }}
+          restore-keys: iir-reconcile-cargo-${{ runner.os }}-
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "9.0.319"
+
+      # `ilasm` ships only in the RID-specific NuGet runtime pack (see the same
+      # step in ci.yml). If it cannot be restored the script's toolchain check
+      # fails the run, rather than letting the CLR column skip.
+      - name: Install ILAsm
+        run: |
+          set -euo pipefail
+          rid=$(dotnet --info | sed -n 's/^[[:space:]]*RID:[[:space:]]*//p' | head -1)
+          work=$(mktemp -d)
+          cat > "$work/ilasm.csproj" <<EOF
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <TargetFramework>net9.0</TargetFramework>
+            </PropertyGroup>
+            <ItemGroup>
+              <PackageDownload Include="runtime.$rid.Microsoft.NETCore.ILAsm" Version="[9.0.0]" />
+            </ItemGroup>
+          </Project>
+          EOF
+          dotnet restore "$work/ilasm.csproj"
+
+      - name: Set up Erlang
+        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
+        with:
+          elixir-version: '1.18.4'
+          otp-version: '27.3.4.11'
+          version-type: strict
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.23.5'
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.13.17'
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: '3.4.12'
+
+      - name: Run the filtered lang_matrix set
+        run: code/scripts/lang-matrix-local.sh
+
+  # ── Report ─────────────────────────────────────────────────────────────────
+  # No checkout; `gh` only, and the only job with `issues: write`. The text is
+  # fixed strings plus the commit id, run URL and job results. It is found by
+  # exact title and bot author, so there is only ever one open issue.
+  report:
+    name: report
+    needs: [lang-matrix]
+    if: always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMIT: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RESULT_LANG_MATRIX: ${{ needs.lang-matrix.result }}
+        run: |
+          set -euo pipefail
+          export TITLE="IIR main reconciliation is failing"
+          body="$(printf '%s\n' \
+            "The main-only IIR reconciliation did not pass. Nothing is blocked." \
+            "" \
+            "- Commit: $COMMIT" \
+            "- Run: $RUN_URL" \
+            "- lang_matrix: $RESULT_LANG_MATRIX" \
+            "" \
+            "Reproduce locally with code/scripts/lang-matrix-local.sh.")"
+          number="$(gh api --paginate "repos/$GH_REPO/issues?state=open&per_page=100" \
+            --jq '.[] | select(.pull_request == null and .user.login == "github-actions[bot]" and .title == env.TITLE) | .number' \
+            | sed -n 1p)"
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "$TITLE" --body "$body"
+          fi
