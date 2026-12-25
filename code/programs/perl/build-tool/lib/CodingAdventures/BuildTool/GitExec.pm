@@ -133,12 +133,15 @@ package CodingAdventures::BuildTool::GitExec;
 #   2. The program that runs is the found file with every symlink resolved
 #      (Cwd::abs_path), passed to exec as an absolute path. On Windows the
 #      resolved file must itself end in .exe.
-#   3. A program that is, or lies under, the repository root is refused, by
-#      three checks, any one of which refuses. Each looks at three paths
+#   3. A program that is, or lies under, the repository is refused. "The
+#      repository" is every enclosing work tree of the root, not the root
+#      alone (_repositories_above): a submodule, a nested worktree or a
+#      --root subdirectory leaves no part of the outer checkout trusted.
+#      Three checks, any one of which refuses. Each looks at three paths
 #      (the file as found, the file resolved, and the found file's directory
 #      resolved, so an alias outside the checkout that leads into it is
-#      seen) against both spellings of the root (as given, made absolute,
-#      and resolved):
+#      seen) against the work trees of both spellings of the root (as given,
+#      made absolute, and resolved):
 #
 #        spelling    the folded paths (slashes unified, case ignored),
 #                    compared on whole components: /work/repo2 is not
@@ -148,7 +151,11 @@ package CodingAdventures::BuildTool::GitExec;
 #                    the program: a bind mount or a case-insensitive alias
 #                    the spelling missed still matches
 #                    (skipped where stat reports no inode numbers, as on
-#                    older Windows perls; the other two checks still hold)
+#                    older Windows perls; the other two checks still hold.
+#                    There an alias no spelling undoes, such as a PATH entry
+#                    written as a UNC admin share (\\localhost\C$\...) into
+#                    a C:\ checkout, is not recognised. Only the operator's
+#                    own PATH can name one.)
 #
 #      A step that cannot be answered (a stat that fails, a root that does
 #      not resolve) also refuses.
@@ -354,6 +361,36 @@ sub _shares_dir_with {
     die "too deep: $program\n";
 }
 
+# _repositories_above -- every work tree holding $start (absolute),
+# innermost first: each directory with a .git entry (a directory, or the
+# file a submodule or linked worktree has), or $start alone when none has
+# one. The repository being built can be nested (a submodule, a worktree
+# inside another checkout, a --root subdirectory), and a build step there
+# can write the outer checkout too. The same walk as the TypeScript tool's
+# repositoriesAbove.
+#
+#   /work/outer/.git, /work/outer/sub/.git    (start /work/outer/sub)
+#     ('/work/outer/sub', '/work/outer')
+#   /work/plain                               (no .git above it)
+#     ('/work/plain')
+sub _repositories_above {
+    my ($start) = @_;
+    my @found;
+    my $dir = $start;
+    for (1 .. 4096) {
+        # -e follows symlinks and is false on an error, so a dangling .git
+        # link marks nothing.
+        push @found, $dir if -e File::Spec->catfile($dir, '.git');
+        my $up = File::Basename::dirname($dir);
+        # Stop at the top, and never step to a relative name (dirname of a
+        # bare drive can answer "."), which would be read against the
+        # current directory.
+        last if $up eq $dir || !File::Spec->file_name_is_absolute($up);
+        $dir = $up;
+    }
+    return @found ? @found : ($start);
+}
+
 # The most symlink hops _walks_outside follows, as the kernel bounds a
 # lookup (Linux allows 40).
 my $MAX_SYMLINK_HOPS = 40;
@@ -467,14 +504,25 @@ sub resolve_git {
     return undef unless defined $home && -d $home;
     # Both spellings of the root: as given (made absolute, so a relative
     # root such as '.' still compares) and resolved.
-    my @roots = (File::Spec->rel2abs($root), $real_root);
+    # Every enclosing work tree, found from the resolved root (compared by
+    # spelling and identity) and from the root as given (spelling only: a
+    # PATH entry written through the same alias is inside).
+    my @trees     = _repositories_above($real_root);
+    my @spellings = (@trees, _repositories_above(File::Spec->rel2abs($root)));
+    my $spelled_inside = sub {
+        my ($path) = @_;
+        return scalar grep { _inside($path, $_) } @spellings;
+    };
+    # Dies when a stat fails (see _shares_dir_with).
+    my $same_as_inside = sub {
+        my ($path) = @_;
+        return scalar grep { _shares_dir_with($path, $_) } @trees;
+    };
     for my $path ($found, $program, $home) {
-        for my $dir (@roots) {
-            return undef if _inside($path, $dir);
-        }
+        return undef if $spelled_inside->($path);
     }
     for my $path ($program, $home) {
-        my $shared = eval { _shares_dir_with($path, $real_root) };
+        my $shared = eval { $same_as_inside->($path) };
         return undef if !defined $shared || $shared;
     }
     # Every directory the lookup reads a name from, one hop at a time: a
@@ -482,8 +530,8 @@ sub resolve_git {
     # the repository.
     my $inside_root = sub {
         my ($dir) = @_;
-        return 1 if grep { _inside($dir, $_) } @roots;
-        return _shares_dir_with($dir, $real_root);
+        return 1 if $spelled_inside->($dir);
+        return $same_as_inside->($dir);
     };
     my $outside = eval { _walks_outside($found, $inside_root) };
     return undef unless $outside;
