@@ -20,7 +20,7 @@
   "devDependencies": {
     "@coding-adventures/human-language-data": "file:../human-language-data",
     "typescript": "^5.0.0",
-    "vite": "^8.4.4",
+    "vite": "^8.4.6",
     "vitest": "^4.1.11",
     "@vitest/coverage-v8": "^4.1.11",
     "jsdom": "^31.1.0",
