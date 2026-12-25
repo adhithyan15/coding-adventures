@@ -61,7 +61,26 @@ def crate(name: str, **tables: object) -> dict:
 
 
 def baseline(crates: list[str], findings: dict | None = None, excluded: dict | None = None) -> policy.Baseline:
-    return policy.Baseline(sorted(crates), excluded or {}, findings or {})
+    entries = {c: policy.Entry(dict((findings or {}).get(c, {}))) for c in crates}
+    return policy.Baseline(entries, excluded or {})
+
+
+def declaring(name: str, **more: object) -> str:
+    """The text of a manifest for ``code/packages/rust/<name>``."""
+
+    data = {"version": 1, "package": f"rust/{name}", "capabilities": [], "justification": "A test manifest."}
+    return json.dumps({**data, **more})
+
+
+def manifest_of(crate_dir: str) -> str:
+    return declaring(crate_dir.rsplit("/", 1)[-1])
+
+
+def no_odd_paths(_: str) -> list[str]:
+    return []
+
+
+NET_GRANT = {"category": "net", "action": "connect", "target": "*", "justification": "A test grant."}
 
 
 FS = "CAP001:fs:read:*"
@@ -103,6 +122,20 @@ class ParseReport(unittest.TestCase):
         for name, run in bad.items():
             with self.subTest(name), self.assertRaises(policy.PolicyError):
                 policy.parse_report(*run)
+
+    def test_a_file_name_cannot_choose_the_kind(self) -> None:
+        cap3 = "  CAP003: Unanalysable construct detected at {}:1:1 ('include'): why"
+        cap1 = "  CAP001: Undeclared capability 'fs:read:*' detected at {}:1:1 ('x')"
+        for line in (cap3, cap1):
+            for name in ("src/a.rs:9:9 ('$..::..'): z.rs", "src/a b.rs", "src/a'b.rs", "src/\u00e9.rs"):
+                text = f"FAIL: package 'x' has 1 capability violation(s):\n{line.format(name)}\n{SUMMARY}\n"
+                with self.subTest(line=line[:8], name=name), self.assertRaisesRegex(policy.PolicyError, "unsafe"):
+                    policy.parse_report(1, text)
+
+    def test_a_huge_line_is_refused_before_it_is_matched(self) -> None:
+        text = report([FS])[1].replace("std::fs::read", "x" * policy.MAX_LINE_BYTES)
+        with self.assertRaisesRegex(policy.PolicyError, "line over"):
+            policy.parse_report(1, text)
 
     def test_fuzz_is_total(self) -> None:
         """Mangled reports raise PolicyError or parse; they never crash."""
@@ -155,6 +188,61 @@ class CrateSet(unittest.TestCase):
         with self.assertRaisesRegex(policy.PolicyError, "not declared"):
             policy.crate_set(manifests, set())
 
+    def test_names_dependents_and_closure(self) -> None:
+        manifests = {
+            R + "engram-Mosaic-app": crate("engram-Mosaic-app", dependencies={"c": {"path": "../core"}}),
+            R + "core": crate("core"),
+            R + "MOSlayout": crate("x"),
+            R + "plain-name": crate("uses", dependencies={"m": {"path": "../MOSlayout"}}),
+            R + "plain-build": crate("b", **{"build-dependencies": {"m": {"path": "../MOSlayout"}}}),
+            R + "only-dev": crate("d", **{"dev-dependencies": {"m": {"path": "../MOSlayout"}}}),
+            R + "two-away": crate("t", dependencies={"p": {"path": "../plain-name"}}),
+        }
+        names = [c.removeprefix(R) for c in policy.crate_set(manifests, set())[0]]
+        self.assertEqual(names, ["MOSlayout", "core", "engram-Mosaic-app", "plain-build", "plain-name"])
+
+    def test_patch_paths_are_followed(self) -> None:
+        manifests = {
+            "code/packages/rust": {"workspace": {}, "patch": {"crates-io": {"v": {"path": "patched"}}}},
+            R + "mos-a": crate("mos-a", dependencies={"v": "1"}, patch={"crates-io": {"w": {"path": "../own"}}}),
+            R + "other": crate("other", dependencies={"unrelated": "1"}),
+            R + "patched": crate("patched"),
+            R + "own": crate("own"),
+        }
+        names = [c.removeprefix(R) for c in policy.crate_set(manifests, set())[0]]
+        self.assertEqual(names, ["mos-a", "own", "patched"])
+
+    def test_malformed_shapes_are_clean_errors(self) -> None:
+        bad = {
+            "path = 1": {"dependencies": {"d": {"path": 1}}},
+            "deps is a string": {"dependencies": "s"},
+            "dep is a number": {"dependencies": {"d": 1}},
+            "target is a string": {"target": "s"},
+            "target entry is a string": {"target": {"cfg(unix)": "s"}},
+            "patch is a string": {"patch": "s"},
+            "patch source is a string": {"patch": {"crates-io": "s"}},
+            "patch entry is a string": {"patch": {"crates-io": {"d": "s"}}},
+        }
+        for name, tables in bad.items():
+            with self.subTest(name), self.assertRaises(policy.PolicyError):
+                policy.crate_set({R + "mos-a": crate("mos-a", **tables)}, set())
+        for name, manifests in {
+            "package is a string": {R + "mos-a": {"package": "s"}},
+            "workspace is a string": {
+                "code/packages/rust": {"workspace": "s"},
+                R + "mos-a": crate("mos-a", dependencies={"d": {"workspace": True}}),
+            },
+            "workspace.dependencies is a string": {
+                "code/packages/rust": {"workspace": {"dependencies": "s"}},
+                R + "mos-a": crate("mos-a", dependencies={"d": {"workspace": True}}),
+            },
+        }.items():
+            with self.subTest(name), self.assertRaises(policy.PolicyError):
+                policy.crate_set(manifests, set())
+        for text in ("[package", "a = " + "[" * 100000):
+            with self.subTest(text[:12]), self.assertRaises(policy.PolicyError):
+                policy.parse_toml("x", text)
+
     def test_bad_dependency_paths(self) -> None:
         for path in ("../nowhere", "../../../../../etc", "/etc"):
             manifests = {R + "mos-a": crate("mos-a", dependencies={"d": {"path": path}})}
@@ -171,31 +259,72 @@ class CrateSet(unittest.TestCase):
             policy.crate_set(manifests, {R + "mos6502"})
 
 
-class DataFile(unittest.TestCase):
-    GOOD: ClassVar[dict] = {"schema_version": 1, "_comment": "c", "crates": ["a", "b"], "excluded": {"e": "why"},
-            "findings": {"a": {FS: 2, "CAP003:$..::..": 1}}}
+class Declared(unittest.TestCase):
+    def test_reads_capabilities_and_exceptions(self) -> None:
+        text = declaring("x", capabilities=[NET_GRANT], banned_construct_exceptions=[{"construct": "unsafe_code"}])
+        self.assertEqual(
+            policy.parse_declarations(R + "x", text),
+            policy.Declarations(("net:connect:*",), ("unsafe_code",)),
+        )
 
-    def test_good(self) -> None:
-        self.assertEqual(policy.parse_baseline(json.dumps(self.GOOD)).findings["a"][FS], 2)
+    def test_the_package_must_name_the_directory(self) -> None:
+        wrapper = "code/packages/wasm/x"
+        policy.parse_declarations(wrapper, declaring("x", package="wasm/x"))
+        policy.parse_declarations("code/programs/rust/x", declaring("x"))
+        for crate_dir, package in ((R + "x", "rust/y"), (R + "x", "wasm/x"), (wrapper, "rust/x"), (R + "x", 1)):
+            with self.subTest(package=package), self.assertRaisesRegex(policy.PolicyError, "'package' must be"):
+                policy.parse_declarations(crate_dir, declaring("x", package=package))
 
-    def test_every_typo_is_rejected(self) -> None:
-        def with_(**changes: object) -> str:
-            return json.dumps({**self.GOOD, **changes})
-
+    def test_malformed(self) -> None:
         bad = [
-            "", "[]", "{", "null", '{"crates": []}', "[" * 100000,
-            with_(extra=1), with_(schema_version=2), with_(schema_version=True), with_(schema_version="1"),
-            with_(crates="a"), with_(crates=[1]), with_(crates=["b", "a"]), with_(crates=["a", "a"]),
-            with_(excluded=[]), with_(excluded={"e": " "}), with_(findings=[]),
-            with_(findings={"z": {FS: 1}}), with_(findings={"a": {}}), with_(findings={"a": 1}),
-            with_(findings={"a": {"CAP01:fs:read:*": 1}}), with_(findings={"a": {"CAP001:fs:read": 1}}),
-            with_(findings={"a": {FS: 0}}), with_(findings={"a": {FS: -1}}), with_(findings={"a": {FS: True}}),
-            with_(findings={"a": {FS: 1.0}}),
-            json.dumps(self.GOOD).replace('"findings":', '"excluded": {}, "findings":'),
+            "", "{", "[]", "[" * 100000, declaring("x", capabilities="all"), declaring("x", capabilities=[1]),
+            declaring("x", capabilities=[{"category": "net"}]),
+            declaring("x", banned_construct_exceptions={}),
+            declaring("x")[:-1] + ', "capabilities": []}',
         ]
         for text in bad:
-            with self.subTest(text[:80]), self.assertRaises(policy.PolicyError):
-                policy.parse_baseline(text)
+            with self.subTest(text[:60]), self.assertRaises(policy.PolicyError):
+                policy.parse_declarations(R + "x", text)
+
+
+EMPTY_ENTRY = {"findings": {}, "capabilities": [], "exceptions": []}
+
+
+class DataFiles(unittest.TestCase):
+    A = "crates/packages/rust/a.json"
+
+    def files(self, entry: object = None, **more: str) -> dict[str, str]:
+        text = entry if isinstance(entry, str) else json.dumps(entry or EMPTY_ENTRY)
+        return {"exclusions.json": "{}", self.A: text, **more}
+
+    def test_good(self) -> None:
+        entry = {**EMPTY_ENTRY, "findings": {FS: 2, "CAP003:$..::..": 1}, "capabilities": ["net:connect:*"]}
+        parsed = policy.parse_baseline(self.files(entry))
+        self.assertEqual(parsed.crates[R + "a"].findings[FS], 2)
+        self.assertEqual(parsed.crates[R + "a"].declared.capabilities, ("net:connect:*",))
+        self.assertEqual(policy.data_file_of(R + "a"), self.A)
+
+    def test_every_typo_is_rejected(self) -> None:
+        def entry(**changes: object) -> dict[str, str]:
+            return self.files({**EMPTY_ENTRY, **changes})
+
+        bad = [
+            {}, {self.A: json.dumps(EMPTY_ENTRY)},
+            self.files("{"), self.files("[]"), self.files("[" * 100000), self.files({"findings": {}}),
+            entry(extra=1), entry(findings=[]), entry(findings={"CAP01:fs:read:*": 1}),
+            entry(findings={"CAP001:fs:read": 1}), entry(findings={FS: 0}), entry(findings={FS: -1}),
+            entry(findings={FS: True}), entry(findings={FS: 1.0}), entry(capabilities="x"),
+            entry(capabilities=["b", "a"]), entry(exceptions=[1]),
+            self.files('{"findings": {}, "findings": {}, "capabilities": [], "exceptions": []}'),
+            entry(moved_from=None), entry(moved_from="x"), entry(moved_from="code/elsewhere"),
+            {"exclusions.json": "[]"}, {"exclusions.json": '{"e": " "}'},
+            self.files(**{"crates/packages/rust/a.jsonc": "{}"}),
+            self.files(**{"crates/other/rust/a.json": "{}"}),
+            self.files(**{"allowlist.json": "{}"}),
+        ]
+        for files in bad:
+            with self.subTest(str(files)[:80]), self.assertRaises(policy.PolicyError):
+                policy.parse_baseline(files)
 
 
 class Verdict(unittest.TestCase):
@@ -204,7 +333,8 @@ class Verdict(unittest.TestCase):
     def judge(self, run: tuple[int, str], recorded: int, *, manifest: bool = True) -> list[str]:
         entry = {self.A: {FS: recorded}} if recorded else {}
         errors, _ = policy.evaluate(
-            {self.A: crate("mosaic-a")}, baseline([self.A], entry), lambda _: manifest, lambda _: run
+            {self.A: crate("mosaic-a")}, baseline([self.A], entry),
+            lambda c: manifest_of(c) if manifest else None, lambda _: run, no_odd_paths,
         )
         return errors
 
@@ -244,26 +374,43 @@ class Verdict(unittest.TestCase):
             entries = {c: {k: n for k, n in v.items() if n} for c, v in recorded.items()}
             errors, _ = policy.evaluate(
                 {c: crate(c.removeprefix(R)) for c in names},
-                baseline(names, {c: v for c, v in entries.items() if v}),
-                lambda _: True,
+                baseline(names, entries),
+                manifest_of,
                 lambda c, table=measured: report([k for k, n in table[c].items() for _ in range(n)]),
+                no_odd_paths,
             )
             wrong = [(c, k) for c in names for k in kinds if measured[c][k] != recorded[c][k]]
             with self.subTest(case=case):
                 self.assertEqual(len(errors), len(wrong), errors)
 
-    def test_the_list_must_match_the_computed_set(self) -> None:
+    def test_declarations_must_be_recorded(self) -> None:
+        def judge(manifest: str, recorded: policy.Declarations) -> list[str]:
+            data = policy.Baseline({self.A: policy.Entry({}, recorded)}, {})
+            return policy.evaluate(
+                {self.A: crate("mosaic-a")}, data, lambda _: manifest, lambda _: report([]), no_odd_paths
+            )[0]
+
+        granted = declaring("mosaic-a", capabilities=[NET_GRANT])
+        waived = declaring("mosaic-a", banned_construct_exceptions=[{"construct": "unsafe_code"}])
+        recorded = policy.Declarations(("net:connect:*",))
+        self.assertIn("does not record", judge(granted, policy.Declarations())[0])
+        self.assertIn("unsafe_code", judge(waived, policy.Declarations())[0])
+        self.assertEqual(judge(granted, recorded), [])
+        self.assertIn("no longer declares", judge(declaring("mosaic-a"), recorded)[0])
+
+    def test_the_data_files_must_match_the_computed_set(self) -> None:
         manifests = {self.A: crate("mosaic-a")}
-        missing, _ = policy.evaluate(manifests, baseline([]), lambda _: True, lambda _: report([]))
+        run = (manifest_of, lambda _: report([]), no_odd_paths)
+        missing, _ = policy.evaluate(manifests, baseline([]), *run)
         self.assertIn("add it", missing[0])
-        extra, _ = policy.evaluate(manifests, baseline([self.A, "gone"]), lambda _: True, lambda _: report([]))
+        extra, _ = policy.evaluate(manifests, baseline([self.A, R + "gone"]), *run)
         self.assertIn("remove it", extra[0])
 
     def test_a_new_crate_with_findings_and_no_entry_fails(self) -> None:
         manifests = {self.A: crate("mosaic-a"), R + "mosaic-new": crate("mosaic-new")}
         errors, _ = policy.evaluate(
-            manifests, baseline([self.A]), lambda _: True,
-            lambda c: report([FS] if c.endswith("new") else []),
+            manifests, baseline([self.A]), manifest_of,
+            lambda c: report([FS] if c.endswith("new") else []), no_odd_paths,
         )
         self.assertEqual(len(errors), 2, errors)  # not listed, and unrecorded finding
 
@@ -275,27 +422,154 @@ class Verdict(unittest.TestCase):
 
         names = [self.A, R + "mosaic-b"]
         errors, measured = policy.evaluate(
-            {c: crate(c.removeprefix(R)) for c in names}, baseline(names), lambda _: True, analyze
+            {c: crate(c.removeprefix(R)) for c in names}, baseline(names), manifest_of, analyze, no_odd_paths
         )
         self.assertEqual(len(errors), 2, errors)
         self.assertEqual(list(measured), [R + "mosaic-b"])
 
-    def test_harness_crates_need_no_manifest_and_allow_no_finding(self) -> None:
+    def test_odd_paths_refuse_the_crate(self) -> None:
+        errors, _ = policy.evaluate(
+            {self.A: crate("mosaic-a")}, baseline([self.A]), manifest_of, lambda _: report([]),
+            lambda _: ["src/a b.rs"],
+        )
+        self.assertIn("unsafe characters", errors[0])
+
+    def test_harness_crates_allow_no_finding_and_no_grant(self) -> None:
         harness = "code/programs/mosaic/app"
         manifests = {harness: crate("app")}
-        clean, _ = policy.evaluate(manifests, baseline([]), lambda _: False, lambda _: report([]))
-        self.assertEqual(clean, [])
-        dirty, _ = policy.evaluate(manifests, baseline([]), lambda _: False, lambda _: report([NET]))
-        self.assertIn("harness", dirty[0])
+
+        def judge(manifest: str | None, kinds: list[str]) -> list[str]:
+            return policy.evaluate(
+                manifests, baseline([]), lambda _: manifest, lambda _: report(kinds), no_odd_paths
+            )[0]
+
+        self.assertEqual(judge(None, []), [])
+        self.assertEqual(judge(declaring("app"), []), [])
+        self.assertIn("harness", judge(None, [NET])[0])
+        self.assertIn("declare nothing", judge(declaring("app", capabilities=[NET_GRANT]), [])[0])
+
+
+def data(findings: dict, moved: dict | None = None, excluded: dict | None = None) -> policy.Baseline:
+    entries = {c: policy.Entry(dict(v), moved_from=(moved or {}).get(c)) for c, v in findings.items()}
+    return policy.Baseline(entries, excluded or {})
 
 
 class BaseRef(unittest.TestCase):
-    def test_growth_is_judged_only_for_crates_that_existed(self) -> None:
-        old = baseline(["a"], {"a": {FS: 1}})
-        new = baseline(["a", "b"], {"a": {FS: 2, NET: 1}, "b": {FS: 1}}, {"x": "why"})
-        self.assertEqual(len(policy.compare_base(new, old, lambda c: c != "b")), 3)
-        self.assertEqual(len(policy.compare_base(new, old, lambda _: True)), 4)
-        self.assertEqual(policy.compare_base(old, new, lambda _: True), [])
+    OLD: ClassVar[dict] = {"a": {FS: 2}, "b": {NET: 1}}
+
+    def growth(self, new: policy.Baseline, only: set[str] | None = None) -> list[str]:
+        return policy.compare_base(new, data(self.OLD), only)
+
+    def test_unchanged_and_shrunk_pass(self) -> None:
+        self.assertEqual(self.growth(data(self.OLD)), [])
+        self.assertEqual(self.growth(data({"a": {FS: 1}, "b": {}})), [])
+
+    def test_a_move_names_its_source(self) -> None:
+        moved = data({"m": {FS: 2}, "b": {NET: 1}}, {"m": "a"})
+        self.assertEqual(self.growth(moved), [])
+        self.assertEqual(self.growth(moved, {"m"}), [])
+        unsaid = data({"m": {FS: 2}, "b": {NET: 1}})
+        self.assertIn("starts at zero", self.growth(unsaid, {"m"})[0])
+
+    def test_a_move_cannot_gain_or_copy(self) -> None:
+        self.assertTrue(self.growth(data({"m": {FS: 3}, "b": {NET: 1}}, {"m": "a"}), {"m"}))
+        kept = data({**self.OLD, "m": {FS: 2}}, {"m": "a"})
+        self.assertTrue(self.growth(kept, {"m"}))
+        self.assertIn("still has a data file", policy.check_moves(kept)[0])
+        twice = data({"m": {FS: 2}, "n": {FS: 2}}, {"m": "a", "n": "a"})
+        self.assertIn("and so does", policy.check_moves(twice)[0])
+        self.assertTrue(self.growth(data({"m": {FS: 1}}, {"m": "never"}), {"m"}))
+
+    def test_a_new_crate_starts_at_zero(self) -> None:
+        born = data({**self.OLD, "c": {FS: 1}})
+        self.assertIn("starts at zero", self.growth(born, {"c"})[0])
+        self.assertEqual(self.growth(data({**self.OLD, "c": {}}), {"c"}), [])
+        self.assertEqual(self.growth(born, {"a"}), [])  # not one of the crates asked about
+
+    def test_an_existing_crate_may_not_grow(self) -> None:
+        self.assertIn("grew from 0", self.growth(data({"a": {FS: 1, NET: 1}, "b": {}}), {"a"})[0])
+
+    def test_a_new_exclusion_fails_and_a_removed_one_passes(self) -> None:
+        self.assertIn("exclusions only shrink", self.growth(data(self.OLD, excluded={"x": "why"}), set())[0])
+        old = data({}, excluded={"x": "why"})
+        self.assertEqual(policy.compare_base(data({}), old), [])
+
+    def test_lowest_totals(self) -> None:
+        history = [policy.Counter({FS: 3}), policy.Counter({FS: 2, NET: 1}), policy.Counter({FS: 5})]
+        self.assertEqual(policy.lowest_totals(history), {FS: 2, NET: 0})
+        self.assertEqual(policy.lowest_totals([]), {})
+
+    def test_property_matches_reference_model(self) -> None:
+        rng = random.Random(3)
+        names = ["a", "b", "c"]
+        for case in range(600):
+            def table() -> dict:
+                chosen = rng.sample(names, rng.randint(0, 3))
+                return {c: {k: rng.randint(1, 2) for k in (FS, NET) if rng.random() < 0.5} for c in chosen}
+
+            old, new = table(), table()
+            grew = any(new[c].get(k, 0) > old.get(c, {}).get(k, 0) for c in new for k in (FS, NET)) or any(
+                sum(v.get(k, 0) for v in new.values()) > sum(v.get(k, 0) for v in old.values()) for k in (FS, NET)
+            )
+            errors = policy.compare_base(data(new), data(old))
+            with self.subTest(case=case):
+                self.assertEqual(bool(errors), grew, (old, new, errors))
+
+
+class Selection(unittest.TestCase):
+    CORE, APP, PROGRAM = R + "mosaic-core", R + "mosaic-app", "code/programs/rust/mosaic-dev"
+    GATED: ClassVar[list] = [CORE, APP, PROGRAM, "code/packages/mosaic/pkg"]
+
+    def pick(self, affected: list[str] | None, changed: list[str]) -> tuple[str, list[str]]:
+        return policy.select_crates(self.GATED, affected, changed)
+
+    def test_unrelated_change_runs_nothing(self) -> None:
+        self.assertEqual(self.pick(["python/logic-gates", "rust/logic-gates"], ["README.md"]), ("none", []))
+        self.assertEqual(self.pick([], ["code/specs/CI-S18-mosaic-capability-gate.md"]), ("none", []))
+
+    def test_affected_packages_pick_crates_and_dependents(self) -> None:
+        affected = ["rust/mosaic-core", "rust/mosaic-app", "rust/programs/mosaic-dev", "mosaic/pkg", "rust/other"]
+        self.assertEqual(self.pick(affected, []), ("crates", sorted(self.GATED)))
+        self.assertEqual(self.pick(["rust/mosaic-app"], []), ("crates", [self.APP]))
+
+    def test_changed_files_and_data_files(self) -> None:
+        shard = f"{policy.DATA_DIR}/{policy.data_file_of(self.APP)}"
+        self.assertEqual(self.pick([], [shard]), ("crates", [self.APP]))
+        self.assertEqual(self.pick([], [self.CORE + "/src/lib.rs"]), ("crates", [self.CORE]))
+        gone = f"{policy.DATA_DIR}/crates/packages/rust/removed.json"
+        self.assertEqual(self.pick([], [gone]), ("crates", [R + "removed"]))
+
+    def test_the_gate_itself_or_no_plan_checks_everything(self) -> None:
+        for path in ("code/scripts/mosaic_capability_policy.py", policy.DATA_DIR + "/exclusions.json",
+                     R + "ca-capability-analyzer/src/lib.rs"):
+            self.assertEqual(self.pick([], [path]), ("full", []), path)
+        self.assertEqual(self.pick(None, []), ("full", []))
+
+
+class BudgetsAndToolchain(unittest.TestCase):
+    def test_deadline(self) -> None:
+        now = [100.0]
+        deadline = policy.Deadline(10, clock=lambda: now[0])
+        self.assertEqual(deadline.limit(3), 3)
+        now[0] = 108.0
+        self.assertEqual(deadline.limit(3), 2)
+        now[0] = 110.0
+        with self.assertRaisesRegex(policy.PolicyError, "out of time"):
+            deadline.limit(3)
+
+    def test_the_pinned_toolchain_is_installed_before_use(self) -> None:
+        installed: list[str] = []
+        command = policy.cargo_command(REPO, which=lambda name: f"/bin/{name}", ensure=installed.append)
+        self.assertEqual(command, ["/bin/cargo", f"+{installed[0]}"])
+
+    def test_toolchain_faults(self) -> None:
+        def failing(_: str) -> None:
+            raise subprocess.CalledProcessError(1, "rustup")
+
+        with self.assertRaisesRegex(policy.PolicyError, "cannot install"):
+            policy.cargo_command(REPO, which=lambda name: name, ensure=failing)
+        with self.assertRaisesRegex(policy.PolicyError, "not installed"):
+            policy.cargo_command(REPO, which=lambda _: None, ensure=failing)
 
 
 def executable(path: Path, body: str) -> Path:
@@ -322,7 +596,8 @@ class BoundedRunner(unittest.TestCase):
             # A grandchild holds the output open too: the group must be killed.
             self.run_python("import os,time; os.fork(); time.sleep(60)", timeout=0.5)
         with self.assertRaisesRegex(policy.PolicyError, "more than"):
-            self.run_python("print('x' * 100)", limit=10)
+            # Endless output: stopped by the byte cap, long before the timeout.
+            self.run_python("while True: print('x' * 1000)", limit=100_000)
         with self.assertRaisesRegex(policy.PolicyError, "UTF-8"):
             self.run_python("import sys; sys.stdout.buffer.write(b'\\xff')")
         with self.assertRaisesRegex(policy.PolicyError, "cannot start"):
@@ -340,8 +615,6 @@ class BoundedRunner(unittest.TestCase):
                 policy.read_text(path)
 
 
-MANIFEST = {"version": 1, "package": "rust/mosaic-fixture", "capabilities": [],
-            "justification": "A pure fixture crate with no capability."}
 CLEAN_SOURCE = "pub fn add(a: u8, b: u8) -> u8 { a.wrapping_add(b) }\n"
 TCP_SOURCE = CLEAN_SOURCE + 'pub fn dial() { let _ = std::net::TcpStream::connect("example.com:80"); }\n'
 FIXTURE = R + "mosaic-fixture"
@@ -357,8 +630,9 @@ class Repository(unittest.TestCase):
         self.git("init", "-q")
         self.write(FIXTURE + "/Cargo.toml", '[package]\nname = "mosaic-fixture"\nversion = "0.1.0"\nedition = "2021"\n')
         self.write(FIXTURE + "/src/lib.rs", CLEAN_SOURCE)
-        self.write(FIXTURE + "/required_capabilities.json", json.dumps(MANIFEST))
-        self.record({})
+        self.write(FIXTURE + "/required_capabilities.json", declaring("mosaic-fixture"))
+        self.write(f"{policy.DATA_DIR}/exclusions.json", "{}")
+        self.record()
 
     def git(self, *args: str) -> None:
         subprocess.run(
@@ -372,11 +646,20 @@ class Repository(unittest.TestCase):
         path.write_text(text)
         self.git("add", name)
 
-    def record(self, findings: dict, crates: list[str] | None = None) -> None:
-        self.write(policy.DATA_FILE, json.dumps({
-            "schema_version": 1, "_comment": "test", "crates": crates or [FIXTURE], "excluded": {},
-            "findings": findings,
-        }))
+    def add_crate(self, name: str, source: str = CLEAN_SOURCE) -> str:
+        directory = R + name
+        self.write(directory + "/Cargo.toml", f'[package]\nname = "{name}"\nversion = "0.1.0"\nedition = "2021"\n')
+        self.write(directory + "/src/lib.rs", source)
+        self.write(directory + "/required_capabilities.json", declaring(name))
+        return directory
+
+    def record(self, crate_dir: str = FIXTURE, findings: dict | None = None, **declared: object) -> None:
+        entry = {"findings": findings or {}, "capabilities": [], "exceptions": [], **declared}
+        self.write(f"{policy.DATA_DIR}/{policy.data_file_of(crate_dir)}", json.dumps(entry))
+
+    def commit(self) -> None:
+        self.git("add", "-A")
+        self.git("commit", "-qm", "base")
 
     def gate(self, analyzer: Path, *extra: str, command: str = "check") -> tuple[int, str]:
         sink = io.StringIO()
@@ -411,7 +694,7 @@ class MisbehavingAnalyzer(Repository):
         self.assertIn("cannot start", out)
 
     def test_malformed_data_file(self) -> None:
-        self.write(policy.DATA_FILE, "{oops")
+        self.write(f"{policy.DATA_DIR}/exclusions.json", "{oops")
         code, out = self.gate(self.fake("pass"))
         self.assertEqual(code, 2, out)
         self.assertIn("not valid JSON", out)
@@ -422,14 +705,59 @@ class MisbehavingAnalyzer(Repository):
 
     def test_bad_base_ref(self) -> None:
         passing = self.fake(f"print({PASS_HEAD!r}); print({SUMMARY!r})")
+        self.commit()
         for ref in ("no-such-ref", "--all"):
             code, out = self.gate(passing, f"--base-ref={ref}")
             self.assertEqual(code, 2, out)
+
+    def test_the_whole_run_has_a_deadline(self) -> None:
+        code, out = self.gate(self.fake("import time; time.sleep(60)"), "--deadline", "1")
+        self.assertEqual(code, 1, out)
+        self.assertRegex(out, "timed out|out of time")
+
+    def test_a_git_failure_is_not_an_answer(self) -> None:
+        with self.assertRaisesRegex(policy.PolicyError, "git .* failed"):
+            policy.git(self.root, "cat-file", "-e", "HEAD:nothing")
 
     def test_inventory_refuses_a_partial_answer(self) -> None:
         code, out = self.gate(self.fake("raise SystemExit(2)"), command="inventory")
         self.assertEqual(code, 1, out)
         self.assertIn("not measured", out)
+
+
+class Selecting(Repository):
+    """``select`` end to end: what CI reads into ``GITHUB_OUTPUT``."""
+
+    def select(self, affected: object, base: str = "HEAD~1", *extra: str) -> str:
+        plan = self.root / "build-plan.json"
+        plan.write_text(affected if isinstance(affected, str) else json.dumps({"affected_packages": affected}))
+        sink = io.StringIO()
+        with redirect_stdout(sink), redirect_stderr(io.StringIO()):
+            code = policy.main(
+                ["select", "--root", str(self.root), "--plan", str(plan), f"--diff-base={base}", *extra]
+            )
+        self.assertEqual(code, 0)
+        return sink.getvalue().strip()
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.commit()
+        self.write("code/notes.txt", "x")
+        self.git("commit", "-qm", "change")
+
+    def test_verdicts(self) -> None:
+        self.assertEqual(self.select([]), "mode=none\ncrates=")
+        self.assertEqual(self.select(["rust/mosaic-fixture"]), f"mode=crates\ncrates={FIXTURE}")
+        self.assertEqual(self.select([], "HEAD~1", "--reconcile"), "mode=reconcile\ncrates=")
+
+    def test_no_answer_means_check_everything(self) -> None:
+        for name, affected, base in (
+            ("no base", [], ""), ("bad base", [], "no-such-ref"), ("option", [], "--all"),
+            ("not json", "{", "HEAD~1"), ("no key", "{}", "HEAD~1"), ("wrong type", "7", "HEAD~1"),
+            ("bad names", [1], "HEAD~1"), ("null", None, "HEAD~1"),
+        ):
+            with self.subTest(name):
+                self.assertEqual(self.select(affected, base), "mode=full\ncrates=")
 
 
 class RealAnalyzer(Repository):
@@ -451,9 +779,9 @@ class RealAnalyzer(Repository):
         self.assertRegex(out, r"net:connect.*\n.*src/lib.rs:2:")
 
     def test_invalid_target_makes_the_analyzer_exit_2(self) -> None:
-        bad = {**MANIFEST, "capabilities": [{"category": "net", "action": "connect", "target": "a b\n",
-                                             "justification": "An invalid target."}]}
-        self.write(FIXTURE + "/required_capabilities.json", json.dumps(bad))
+        bad = {**NET_GRANT, "target": "a b\n"}
+        self.write(FIXTURE + "/required_capabilities.json", declaring("mosaic-fixture", capabilities=[bad]))
+        self.record(capabilities=["net:connect:a b\n"])
         code, out = self.gate(self.binary)
         self.assertEqual(code, 1, out)
         self.assertIn("exit 2", out)
@@ -465,37 +793,183 @@ class RealAnalyzer(Repository):
         self.assertEqual(code, 1, out)
         self.assertIn("is missing", out)
 
-    def test_stale_entry_new_crate_and_base_growth(self) -> None:
-        self.record({FIXTURE: {NET: 1}})
-        code, out = self.gate(self.binary)
-        self.assertIn("shrink-only", out)
-        self.assertEqual(code, 1)
+    def counts(self, crate_dir: str) -> dict:
+        _, out = self.gate(self.binary, command="inventory")
+        return json.loads(out)[crate_dir]["findings"]
 
-        self.record({})
-        self.git("commit", "-qm", "base")
-        self.write(FIXTURE + "/src/lib.rs", TCP_SOURCE)
-        code, out = self.gate(self.binary, command="inventory")
-        counts = json.loads(out)
-        self.record(counts)
-        self.assertEqual(self.gate(self.binary)[0], 0)
+    def assert_base_rejects(self, message: str) -> None:
+        """The tree agrees with its own data, and only ``--base-ref`` objects."""
+
+        code, out = self.gate(self.binary)
+        self.assertEqual(code, 0, out)
         code, out = self.gate(self.binary, "--base-ref", "HEAD")
         self.assertEqual(code, 1, out)
-        self.assertIn("grew from 0", out)
+        self.assertIn(message, out)
 
-        self.write(R + "mosaic-second/Cargo.toml", '[package]\nname = "mosaic-second"\nversion = "0.1.0"\n')
+    def test_stale_entry_and_unlisted_crate(self) -> None:
+        self.record(findings={NET: 1})
         code, out = self.gate(self.binary)
-        self.assertIn("mosaic-second: in the Mosaic set but not in 'crates'", out)
+        self.assertEqual(code, 1)
+        self.assertIn("shrink-only", out)
+        self.record()
+        self.add_crate("mosaic-second")
+        _, out = self.gate(self.binary)
+        self.assertIn("mosaic-second: in the Mosaic set but has no", out)
+
+    def test_only_the_asked_for_crate_is_checked(self) -> None:
+        other = self.add_crate("mosaic-other", TCP_SOURCE)  # unrecorded: would fail
+        self.record(other)
+        code, out = self.gate(self.binary, "--crate", FIXTURE)
+        self.assertEqual(code, 0, out)
+        self.assertIn("(1 crates", out)
+        self.assertEqual(self.gate(self.binary, "--crate", other)[0], 1)
+
+    def test_growth_in_an_existing_crate(self) -> None:
+        self.commit()
+        self.write(FIXTURE + "/src/lib.rs", TCP_SOURCE)
+        self.record(findings=self.counts(FIXTURE))
+        self.assert_base_rejects("grew from 0")
+        self.assertEqual(self.gate(self.binary, "--crate", FIXTURE, "--base-ref", "HEAD")[0], 1)
+
+    def test_a_new_crate_born_with_findings(self) -> None:
+        self.commit()
+        born = self.add_crate("mosaic-born", TCP_SOURCE)
+        self.record(born)
+        self.record(born, self.counts(born))
+        code, out = self.gate(self.binary, "--crate", born, "--base-ref", "HEAD")
+        self.assertEqual(code, 1, out)
+        self.assertIn("starts at zero", out)
+
+    def move(self, source: str, name: str, findings: dict) -> str:
+        """Copy ``source`` to a new crate that says it was moved from there."""
+
+        moved = self.add_crate(name, TCP_SOURCE)
+        self.record(moved, findings, moved_from=source)
+        if (self.root / source).exists():
+            self.git("rm", "-r", "-q", source, f"{policy.DATA_DIR}/{policy.data_file_of(source)}")
+        return moved
+
+    def test_a_crate_moves_with_its_findings(self) -> None:
+        self.write(FIXTURE + "/src/lib.rs", TCP_SOURCE)
+        found = self.counts(FIXTURE)
+        self.record(findings=found)
+        self.commit()
+        moved = self.move(FIXTURE, "mosaic-renamed", found)
+        for extra in (("--crate", moved), ()):
+            code, out = self.gate(self.binary, *extra, "--base-ref", "HEAD")
+            self.assertEqual(code, 0, out)
+        self.record(moved, found)  # without moved_from it is a new crate
+        self.assertIn("starts at zero", self.gate(self.binary, "--crate", moved, "--base-ref", "HEAD")[1])
+
+    def test_reconciliation_catches_drift_that_each_change_passed(self) -> None:
+        """Two branches each move the same crate; together they double it."""
+
+        self.write(FIXTURE + "/src/lib.rs", TCP_SOURCE)
+        found = self.counts(FIXTURE)
+        self.record(findings=found)
+        self.commit()
+        self.git("branch", "-M", "main")
+        for branch, name in (("one", "mosaic-one"), ("two", "mosaic-two")):
+            self.git("checkout", "-q", "-b", branch, "main")
+            moved = self.move(FIXTURE, name, found)
+            self.commit()
+            code, out = self.gate(self.binary, "--crate", moved, "--base-ref", "main")
+            self.assertEqual(code, 0, out)
+        self.git("checkout", "-q", "main")
+        # Land both, as resolving their rename conflict by keeping both would.
+        self.git("merge", "-q", "--no-ff", "one")
+        second = R + "mosaic-two"
+        self.git("checkout", "two", "--", second, f"{policy.DATA_DIR}/{policy.data_file_of(second)}")
+        self.commit()
+        code, out = self.gate(self.binary, "--reconcile")
+        self.assertEqual(code, 1, out)
+        self.assertIn("grew from 1 to 2 since an earlier commit", out)
+        self.assertIn("and so does", out)
+
+        # Without the claim, the totals alone still catch it.
+        self.record(R + "mosaic-two", found)
+        _, out = self.gate(self.binary, "--reconcile")
+        self.assertIn("grew from 1 to 2", out)
+
+        # Fixed forward, it is green again.
+        self.write(R + "mosaic-two/src/lib.rs", CLEAN_SOURCE)
+        self.record(R + "mosaic-two")
+        code, out = self.gate(self.binary, "--reconcile")
+        self.assertEqual(code, 0, out)
+
+    def test_reconciliation_finds_orphan_and_missing_data(self) -> None:
+        self.record(R + "gone")
+        unrecorded = self.add_crate("mosaic-new")
+        self.commit()
+        _, out = self.gate(self.binary, "--reconcile")
+        self.assertIn(f"{R}gone: has a data file but is not", out)
+        self.assertIn(f"{unrecorded}: in the Mosaic set but has no", out)
+
+    def test_reconciliation_in_a_blobless_clone(self) -> None:
+        self.record(findings={FS: 2})
+        self.commit()
+        self.record(findings={FS: 1})
+        self.commit()
+        self.git("config", "uploadpack.allowFilter", "true")
+        with tempfile.TemporaryDirectory() as scratch:
+            clone = Path(scratch) / "clone"
+            subprocess.run(
+                ["git", "clone", "-q", "--filter=blob:none", f"file://{self.root}", str(clone)],
+                check=True, capture_output=True, timeout=60,
+            )
+            history = policy.history_totals(clone)
+            shallow = Path(scratch) / "shallow"
+            subprocess.run(
+                ["git", "clone", "-q", "--depth=1", f"file://{self.root}", str(shallow)],
+                check=True, capture_output=True, timeout=60,
+            )
+            with self.assertRaisesRegex(policy.PolicyError, "shallow"):
+                policy.history_totals(shallow)
+        self.assertEqual([t[FS] for t in history], [1, 2])
+        self.assertEqual(policy.lowest_totals(history), {FS: 1})
+
+    def test_a_new_exclusion(self) -> None:
+        self.commit()
+        hidden = self.add_crate("mos-hidden", TCP_SOURCE)
+        self.write(f"{policy.DATA_DIR}/exclusions.json", json.dumps({hidden: "not ours"}))
+        self.assert_base_rejects("a new exclusion")
+
+    def test_a_declaration_cannot_silence_a_finding_unseen(self) -> None:
+        self.commit()
+        self.write(FIXTURE + "/src/lib.rs", TCP_SOURCE)
+        granted = declaring("mosaic-fixture", capabilities=[NET_GRANT])
+        self.write(FIXTURE + "/required_capabilities.json", granted)
+        for extra in ((), ("--base-ref", "HEAD")):
+            code, out = self.gate(self.binary, *extra)
+            self.assertEqual(code, 1, out)
+            self.assertIn("declares capability 'net:connect:*'", out)
+        self.record(capabilities=["net:connect:*"])  # now the data diff shows it
+        self.assertEqual(self.gate(self.binary, "--base-ref", "HEAD")[0], 0)
+
+    def test_a_crafted_file_name_is_refused(self) -> None:
+        self.write(FIXTURE + "/src/a.rs:1:1 ('x').rs", "")
+        code, out = self.gate(self.binary)
+        self.assertEqual(code, 1, out)
+        self.assertIn("unsafe characters", out)
+
+    def test_base_without_data_is_not_a_comparison(self) -> None:
+        self.git("rm", "-r", "-q", "--cached", policy.DATA_DIR)
+        self.git("commit", "-qm", "before the gate")
+        self.assertEqual(self.gate(self.binary, "--base-ref", "HEAD")[0], 0)
 
 
 class TheRepository(unittest.TestCase):
-    """The committed data file agrees with the committed tree."""
+    """The committed data files agree with the committed tree."""
 
-    def test_list_and_manifests(self) -> None:
-        data = policy.parse_baseline(policy.read_text(REPO / policy.DATA_FILE))
+    def test_set_manifests_and_declarations(self) -> None:
+        data = policy.read_data(REPO)
         listed, _ = policy.crate_set(policy.load_manifests(REPO), set(data.excluded))
-        self.assertEqual(listed, data.crates)
+        self.assertEqual(listed, sorted(data.crates))
         for name in listed:
-            self.assertTrue((REPO / name / "required_capabilities.json").is_file(), name)
+            text = policy.read_manifest_file(REPO, name)
+            self.assertIsNotNone(text, name)
+            self.assertEqual(policy.parse_declarations(name, text), data.crates[name].declared, name)
+            self.assertEqual(policy.odd_source_paths(REPO, name), [], name)
 
 
 if __name__ == "__main__":

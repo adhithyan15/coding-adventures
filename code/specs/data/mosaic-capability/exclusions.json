@@ -1,0 +1,7 @@
+{
+  "code/packages/rust/mos6502-backend": "MOS 6502 processor hardware: MOS as in metal-oxide-semiconductor, not Mosaic.",
+  "code/packages/rust/mos6502-encoder": "MOS 6502 processor hardware: MOS as in metal-oxide-semiconductor, not Mosaic.",
+  "code/packages/rust/mos6502-gatelevel": "MOS 6502 processor hardware: MOS as in metal-oxide-semiconductor, not Mosaic.",
+  "code/packages/rust/mos6502-simulator": "MOS 6502 processor hardware: MOS as in metal-oxide-semiconductor, not Mosaic.",
+  "code/packages/rust/mosfet-models": "MOSFET transistor models for circuit simulation, not Mosaic."
+}

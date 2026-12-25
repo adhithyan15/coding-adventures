@@ -1,0 +1,9 @@
+{
+  "findings": {
+    "CAP001:stdout:write:*": 1,
+    "CAP001:thread:spawn:*": 3,
+    "CAP001:time:read:*": 3
+  },
+  "capabilities": [],
+  "exceptions": []
+}

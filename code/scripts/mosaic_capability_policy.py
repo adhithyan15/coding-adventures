@@ -15,12 +15,13 @@ The shape of it
 
 ::
 
-    Cargo.toml files ──► crate set (seeds + in-repo dependency closure)
-                              │  must equal the reviewed list in the data file
+    Cargo.toml files ──► crate set (mosaic-named crates, their dependents
+                              │    and the in-repo dependency closure)
+                              │  must equal the per-crate data files
                               ▼
     build the analyzer ──► run it on every crate ──► counts per finding kind
                                                           │
-                       data file (the recorded counts) ──►│ compare
+                       data files (counts, declarations) ─►│ compare
                                                           ▼
                                           pass, or every reason it failed
 
@@ -30,28 +31,53 @@ The ratchet
 A finding's *kind* is its code plus what was found (``CAP001:fs:read:*``).
 For one kind in one crate:
 
-=================  ========
+==================  ========
 measured, recorded  verdict
-=================  ========
+==================  ========
 equal               pass
 measured higher     fail (new finding)
 measured lower      fail (stale entry: lower it in this change)
-=================  ========
+==================  ========
 
 A missing entry counts as recorded 0.  Anything that stops a crate from being
 measured (no manifest, a manifest that does not load, a crash, a timeout,
 output we do not understand) fails; it is never a count of zero.
 
+A declaration in a manifest silences a finding, so what each manifest
+declares is recorded too and must match.
+
+With ``--base-ref`` the recorded numbers may not grow: not in a crate that was
+in the base data, a crate new to the data starts at zero (unless it says which
+removed crate it was moved from), and no new exclusion.
+
+When it runs
+============
+
+No check here runs on every pull request.  ``select`` reads the build tool's
+plan and says what to check:
+
+=========  ==========================================================
+mode       what runs
+=========  ==========================================================
+none       nothing: no gated crate is affected
+crates     the affected crates only, each against its own data file
+full       every crate (the gate or the analyzer itself changed)
+reconcile  every crate, and no kind's total may exceed what it was at
+           any earlier commit on main (full builds of main only)
+=========  ==========================================================
+
 Fail closed
 ===========
 
 Every unknown is an error.  The parser below accepts exactly the analyzer's
-report format and nothing else, and the data file may not carry an unknown or
+report format and nothing else, and the data files may not carry an unknown or
 repeated key, so a typo cannot silently switch a check off.
 
 Usage::
 
-    python3 code/scripts/mosaic_capability_policy.py check [--base-ref origin/main]
+    python3 code/scripts/mosaic_capability_policy.py select --plan build-plan.json --diff-base REF [--reconcile]
+    python3 code/scripts/mosaic_capability_policy.py check [--crate DIR ...] [--base-ref origin/main]
+    python3 code/scripts/mosaic_capability_policy.py check --reconcile
     python3 code/scripts/mosaic_capability_policy.py inventory   # measured counts
 
 Standard library only.
@@ -63,11 +89,13 @@ import argparse
 import json
 import os
 import re
+import selectors
 import shutil
 import signal
 import subprocess
 import sys
 import tempfile
+import time
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -75,10 +103,18 @@ from pathlib import Path, PurePosixPath
 
 import tomllib
 
-DATA_FILE = "code/specs/data/mosaic-capability/allowlist.json"
-SCHEMA_VERSION = 1
+# The runner starts scripts with ``-I``, which leaves this directory off the
+# path; the toolchain installer is shared with the lockfile check, not copied.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-#: A crate whose directory or package name starts with this is a seed.
+import cargo_lockfiles
+
+DATA_DIR = "code/specs/data/mosaic-capability"
+EXCLUSIONS = "exclusions.json"
+
+#: A crate is a seed if its directory or package name, case-folded, contains
+#: ``mosaic`` or starts with ``mos`` (moslayout, mosmodel, mosstyle).
+SEED_WORD = "mosaic"
 SEED_PREFIX = "mos"
 
 #: Component packages whose Cargo.toml only hosts tests.  Analysed, not listed.
@@ -93,6 +129,13 @@ BUILD_TIMEOUT_SECONDS = 900
 RUN_TIMEOUT_SECONDS = 120
 MAX_OUTPUT_BYTES = 4 * 1024 * 1024
 MAX_INPUT_BYTES = 1024 * 1024
+MAX_LINE_BYTES = 4096
+#: The whole run, build included.
+TOTAL_DEADLINE_SECONDS = 900
+
+#: A path the report may name.  Anything else (quotes, spaces, colons) could
+#: be read as part of the report's own punctuation.
+_SAFE_PATH = re.compile(r"[A-Za-z0-9_./-]+")
 
 
 class PolicyError(Exception):
@@ -105,7 +148,8 @@ class PolicyError(Exception):
 
 _PASS_HEAD = re.compile(r"PASS: package '[^']*' capability check succeeded \(\d+ files scanned, \d+ bytes\)")
 _FAIL_HEAD = re.compile(r"FAIL: package '[^']*' has (\d+) capability violation\(s\):")
-_SITE = r" detected at .+?:\d+:\d+ \('"
+_SITE = r" detected at (.+?):\d+:\d+ \('"
+_LOCATION = re.compile(r":\d+:\d+ \('")
 _CAP001 = re.compile(r"  CAP001: Undeclared capability '([a-z]+:[a-z]+:\*)'" + _SITE + r".*'\)")
 _CAP002 = re.compile(r"  CAP002: Banned construct '([a-z_]+)'" + _SITE + r".*'\)")
 _CAP003 = re.compile(r"  CAP003: Unanalysable construct" + _SITE + r"(.*?)'\): .+")
@@ -134,6 +178,10 @@ def parse_report(code: int, text: str) -> list[Finding]:
         how = f"was killed by signal {-code}" if code < 0 else f"exited {code}"
         raise PolicyError(f"the analyzer {how}: {text.strip()[-300:]}")
     lines = text.split("\n")
+    for line in lines:
+        # Checked before any pattern runs, so no line can make one expensive.
+        if len(line.encode("utf-8", "replace")) > MAX_LINE_BYTES:
+            raise PolicyError(f"the analyzer printed a line over {MAX_LINE_BYTES} bytes")
     if len(lines) < 3 or lines[-1] != "" or not lines[-2].startswith("SUMMARY "):
         raise PolicyError("the analyzer output has no closing SUMMARY line")
     head, body = lines[0], lines[1:-2]
@@ -155,7 +203,14 @@ def parse_report(code: int, text: str) -> list[Finding]:
         for code_name, pattern in (("CAP001", _CAP001), ("CAP002", _CAP002), ("CAP003", _CAP003)):
             hit = pattern.fullmatch(line)
             if hit:
-                findings.append(Finding(f"{code_name}:{hit.group(1)}", line.strip()))
+                # A file name can imitate the text around it, and so choose the
+                # finding's kind.  Refuse the line instead of guessing.
+                what, path = hit.group(1), hit.group(2)
+                if code_name == "CAP003":
+                    what, path = hit.group(2), hit.group(1)
+                if len(_LOCATION.findall(line)) != 1 or not _SAFE_PATH.fullmatch(path):
+                    raise PolicyError(f"a finding names a file with unsafe characters: {line[:200]!r}")
+                findings.append(Finding(f"{code_name}:{what}", line.strip()))
                 break
         else:
             raise PolicyError(f"unrecognised violation line: {line[:200]!r}")
@@ -172,13 +227,23 @@ def parse_report(code: int, text: str) -> list[Finding]:
 def parse_toml(where: str, text: str) -> dict:
     try:
         return tomllib.loads(text)
-    except tomllib.TOMLDecodeError as error:
-        raise PolicyError(f"{where}: not valid TOML: {error}") from error
+    except (ValueError, RecursionError) as error:
+        raise PolicyError(f"{where}: not valid TOML: {type(error).__name__}: {str(error)[:200]}") from error
 
 
-def _join(base: str, relative: str) -> str:
+def _table(where: str, value: object) -> dict:
+    """``value`` if it is a TOML table; a wrong shape is an error, not a crash."""
+
+    if not isinstance(value, dict):
+        raise PolicyError(f"{where}: expected a table, found {type(value).__name__}")
+    return value
+
+
+def _join(base: str, relative: object) -> str:
     """``base/relative`` as a normalised repo-relative path, never outside it."""
 
+    if not isinstance(relative, str) or relative.startswith("/"):
+        raise PolicyError(f"{base}: dependency path {relative!r} is not a relative path")
     parts: list[str] = []
     for part in (PurePosixPath(base) / relative).parts:
         if part == "..":
@@ -186,49 +251,76 @@ def _join(base: str, relative: str) -> str:
                 raise PolicyError(f"{base}: dependency path {relative!r} leaves the repository")
             parts.pop()
         elif part != ".":
-            if part.startswith("/"):
-                raise PolicyError(f"{base}: dependency path {relative!r} is absolute")
             parts.append(part)
     return "/".join(parts)
 
 
-def path_dependencies(crate: str, manifests: dict[str, dict]) -> set[str]:
-    """In-repository crates that ``crate`` ships with (no dev-dependencies)."""
+def _workspaces(crate: str, manifests: dict[str, dict]) -> list[tuple[str, dict]]:
+    """``(directory, manifest)`` of every workspace at or above ``crate``, nearest first."""
 
-    manifest = manifests[crate]
-    tables = [manifest]
-    tables += [t for t in manifest.get("target", {}).values() if isinstance(t, dict)]
-    found: set[str] = set()
-    for table in tables:
-        for section in ("dependencies", "build-dependencies", "build_dependencies"):
-            for name, spec in table.get(section, {}).items():
-                if not isinstance(spec, dict):
-                    continue
-                base = crate
-                if spec.get("workspace") is True:
-                    base, spec = _workspace_dependency(crate, name, manifests)
-                if "path" not in spec:
-                    continue
-                target = _join(base, spec["path"])
-                if target not in manifests:
-                    raise PolicyError(f"{crate}: path dependency {name!r} has no tracked Cargo.toml at {target}")
-                found.add(target)
+    parts = crate.split("/")
+    roots = ["/".join(parts[:depth]) for depth in range(len(parts), 0, -1)]
+    return [(r, manifests[r]) for r in roots if "workspace" in manifests.get(r, {})]
+
+
+def _workspace_dependency(crate: str, name: str, manifests: dict[str, dict]) -> tuple[str, object]:
+    """Resolve ``name.workspace = true`` against the nearest ancestor workspace."""
+
+    for root, manifest in _workspaces(crate, manifests)[:1]:
+        workspace = _table(f"{root}: workspace", manifest["workspace"])
+        declared = _table(f"{root}: workspace.dependencies", workspace.get("dependencies", {}))
+        if name in declared:
+            return root, declared[name]
+    raise PolicyError(f"{crate}: workspace dependency {name!r} is not declared by any workspace")
+
+
+def _patches(where: str, manifest: dict) -> list[tuple[str, dict]]:
+    """``(name, spec)`` of every ``[patch.<source>]`` entry."""
+
+    found = []
+    for source, entries in _table(f"{where}: patch", manifest.get("patch", {})).items():
+        for name, spec in _table(f"{where}: patch.{source}", entries).items():
+            found.append((name, _table(f"{where}: patch.{source}.{name}", spec)))
     return found
 
 
-def _workspace_dependency(crate: str, name: str, manifests: dict[str, dict]) -> tuple[str, dict]:
-    """Resolve ``name.workspace = true`` against the nearest ancestor workspace."""
+def path_dependencies(crate: str, manifests: dict[str, dict]) -> set[str]:
+    """In-repository crates that ``crate`` ships with (no dev-dependencies).
 
-    parts = crate.split("/")
-    for depth in range(len(parts), 0, -1):
-        root = "/".join(parts[:depth])
-        workspace = manifests.get(root, {}).get("workspace")
-        if isinstance(workspace, dict):
-            spec = workspace.get("dependencies", {}).get(name)
-            if spec is None:
-                break
-            return root, spec if isinstance(spec, dict) else {}
-    raise PolicyError(f"{crate}: workspace dependency {name!r} is not declared by any workspace")
+    A ``[patch]`` path counts too: every entry of the crate's own manifest,
+    and an entry of an enclosing workspace for a name the crate depends on.
+    """
+
+    manifest = manifests[crate]
+    tables = [manifest]
+    for name, target in _table(f"{crate}: target", manifest.get("target", {})).items():
+        tables.append(_table(f"{crate}: target.{name}", target))
+    edges: list[tuple[str, str, object]] = []  # (dependency name, base directory, path)
+    names: set[str] = set()
+    for table in tables:
+        for section in ("dependencies", "build-dependencies", "build_dependencies"):
+            for name, spec in _table(f"{crate}: {section}", table.get(section, {})).items():
+                base = crate
+                if isinstance(spec, dict) and "workspace" in spec:
+                    base, spec = _workspace_dependency(crate, name, manifests)
+                if isinstance(spec, str):
+                    names.add(name)
+                    continue
+                spec = _table(f"{crate}: dependency {name}", spec)
+                names.add(str(spec.get("package", name)))
+                if "path" in spec:
+                    edges.append((name, base, spec["path"]))
+    edges += [(n, crate, s["path"]) for n, s in _patches(crate, manifest) if "path" in s]
+    for root, workspace in _workspaces(crate, manifests):
+        if root != crate:
+            edges += [(n, root, s["path"]) for n, s in _patches(root, workspace) if n in names and "path" in s]
+    found: set[str] = set()
+    for name, base, path in edges:
+        target = _join(base, path)
+        if target not in manifests:
+            raise PolicyError(f"{crate}: path dependency {name!r} has no tracked Cargo.toml at {target}")
+        found.add(target)
+    return found
 
 
 def _is_harness(crate: str) -> bool:
@@ -236,25 +328,32 @@ def _is_harness(crate: str) -> bool:
 
 
 def _is_seed(crate: str, manifest: dict) -> bool:
-    package = manifest.get("package")
-    if not isinstance(package, dict):
+    if "package" not in manifest:
         return False  # a bare workspace root
+    package = _table(f"{crate}: package", manifest["package"])
     names = (crate.rsplit("/", 1)[-1], str(package.get("name", "")))
-    return any(name.startswith(SEED_PREFIX) for name in names)
+    folded = [name.casefold() for name in names]
+    return any(SEED_WORD in name or name.startswith(SEED_PREFIX) for name in folded)
 
 
 def crate_set(manifests: dict[str, dict], excluded: set[str]) -> tuple[list[str], list[str]]:
     """``(mosaic crates, harness crates)``, both sorted.
 
     ``manifests`` maps each crate directory to its parsed ``Cargo.toml``.
-    Exclusion only stops a crate being a *seed*; if something in the set
-    depends on it, it is in the set.
+    The set is the seeds, every crate that ships with a path dependency on a
+    seed, and everything either of those ships with.  Exclusion only stops a
+    crate being a *seed*; if something in the set depends on it, it is in.
     """
 
-    seeds = {c for c, m in manifests.items() if _is_seed(c, m) and not _is_harness(c)}
+    seeds = {c for c, m in manifests.items() if not _is_harness(c) and _is_seed(c, m)}
     for crate in sorted(excluded - seeds):
-        raise PolicyError(f"excluded entry {crate} is not a crate whose name starts with {SEED_PREFIX!r}; delete it")
-    todo = list(seeds - excluded)
+        raise PolicyError(f"excluded entry {crate} is not a crate the name rule picks; delete it")
+    seeds -= excluded
+    dependents = {
+        c for c, m in manifests.items()
+        if "package" in m and not _is_harness(c) and path_dependencies(c, manifests) & seeds
+    }
+    todo = list(seeds | dependents)
     closure: set[str] = set()
     while todo:
         crate = todo.pop()
@@ -262,69 +361,153 @@ def crate_set(manifests: dict[str, dict], excluded: set[str]) -> tuple[list[str]
             closure.add(crate)
             todo.extend(path_dependencies(crate, manifests))
     for crate in sorted(excluded & closure):
-        raise PolicyError(f"{crate} is excluded but a Mosaic crate depends on it; list it instead")
+        raise PolicyError(f"{crate} is excluded but a Mosaic crate depends on it; delete the exclusion")
     harness = [c for c, m in manifests.items() if _is_harness(c) and "package" in m]
     return sorted(closure), sorted(harness)
 
 
 # ---------------------------------------------------------------------------
-# The data file
+# Manifests: what a crate declares
 # ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class Baseline:
-    """The reviewed set, its exclusions, and the recorded counts."""
-
-    crates: list[str]
-    excluded: dict[str, str]
-    findings: dict[str, dict[str, int]]
 
 
 def _no_duplicates(pairs: list[tuple[str, object]]) -> dict:
     keys = [key for key, _ in pairs]
     if len(keys) != len(set(keys)):
         repeated = sorted(k for k, n in Counter(keys).items() if n > 1)
-        raise PolicyError(f"data file repeats the key(s) {repeated}")
+        raise PolicyError(f"JSON repeats the key(s) {repeated}")
     return dict(pairs)
 
 
-_KIND = re.compile(r"CAP001:[a-z]+:[a-z]+:\*|CAP002:[a-z_]+|CAP003:.*")
-
-
-def parse_baseline(text: str) -> Baseline:
-    """Strict reading of the data file: unknown keys and odd types are errors."""
-
+def parse_json(where: str, text: str) -> object:
     try:
-        data = json.loads(text, object_pairs_hook=_no_duplicates)
+        return json.loads(text, object_pairs_hook=_no_duplicates)
     except (ValueError, RecursionError) as error:
-        raise PolicyError(f"data file is not valid JSON: {error}") from error
-    wanted = {"schema_version", "_comment", "crates", "excluded", "findings"}
-    if not isinstance(data, dict) or set(data) != wanted:
-        raise PolicyError(f"data file must have exactly the keys {sorted(wanted)}")
-    version = data["schema_version"]
-    if type(version) is not int or version != SCHEMA_VERSION:
-        raise PolicyError(f"data file schema_version must be {SCHEMA_VERSION}")
-    crates, excluded, findings = data["crates"], data["excluded"], data["findings"]
-    if not isinstance(crates, list) or not all(isinstance(c, str) for c in crates):
-        raise PolicyError("'crates' must be a list of crate directories")
-    if crates != sorted(set(crates)):
-        raise PolicyError("'crates' must be sorted and free of repeats")
-    if not isinstance(excluded, dict) or not all(isinstance(r, str) and r.strip() for r in excluded.values()):
-        raise PolicyError("'excluded' must map each crate directory to a reason")
+        raise PolicyError(f"{where}: not valid JSON: {str(error)[:200]}") from error
+
+
+@dataclass(frozen=True)
+class Declarations:
+    """What a manifest permits: ``category:action:target`` and waived constructs."""
+
+    capabilities: tuple[str, ...] = ()
+    exceptions: tuple[str, ...] = ()
+
+
+def parse_declarations(crate: str, text: str) -> Declarations:
+    """The declarations of ``crate``'s manifest, which must name that crate."""
+
+    where = f"{crate}/required_capabilities.json"
+    data = parse_json(where, text)
+    wasm = crate.startswith("code/packages/wasm/")
+    expected = f"{'wasm' if wasm else 'rust'}/{crate.rsplit('/', 1)[-1]}"
+    if not isinstance(data, dict) or data.get("package") != expected:
+        raise PolicyError(f"{where}: 'package' must be {expected!r}")
+
+    def entries(key: str, fields: tuple[str, ...]) -> tuple[str, ...]:
+        items = data.get(key, [])
+        if not isinstance(items, list) or not all(
+            isinstance(i, dict) and all(isinstance(i.get(f), str) for f in fields) for i in items
+        ):
+            raise PolicyError(f"{where}: {key!r} must be a list of objects with {list(fields)}")
+        return tuple(sorted(":".join(i[f] for f in fields) for i in items))
+
+    return Declarations(
+        entries("capabilities", ("category", "action", "target")),
+        entries("banned_construct_exceptions", ("construct",)),
+    )
+
+
+# ---------------------------------------------------------------------------
+# The data files
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Entry:
+    """One crate's data file: its recorded counts and declarations."""
+
+    findings: dict[str, int]
+    declared: Declarations = Declarations()
+    moved_from: str | None = None
+
+
+@dataclass(frozen=True)
+class Baseline:
+    """Every data file.  ``crates`` is keyed by crate directory."""
+
+    crates: dict[str, Entry]
+    excluded: dict[str, str]
+
+    def totals(self) -> Counter:
+        total: Counter = Counter()
+        for entry in self.crates.values():
+            total.update(entry.findings)
+        return total
+
+
+_KIND = re.compile(r"CAP001:[a-z]+:[a-z]+:\*|CAP002:[a-z_]+|CAP003:.*")
+_CRATE_FILE = re.compile(r"crates/((?:packages|programs)/[a-z0-9_-]+/[a-z0-9_-]+)\.json")
+
+
+def data_file_of(crate: str) -> str:
+    """``code/packages/rust/x`` keeps its data in ``crates/packages/rust/x.json``."""
+
+    return f"crates/{crate.removeprefix('code/')}.json"
+
+
+def _sorted_strings(where: str, value: object) -> tuple[str, ...]:
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value) or value != sorted(value):
+        raise PolicyError(f"{where} must be a sorted list of strings")
+    return tuple(value)
+
+
+def parse_entry(where: str, text: str) -> Entry:
+    """Strict reading of one crate's file: unknown keys and odd types are errors."""
+
+    data = parse_json(where, text)
+    wanted = {"findings", "capabilities", "exceptions"}
+    if not isinstance(data, dict) or set(data) - {"moved_from"} != wanted:
+        raise PolicyError(f"{where} must have exactly the keys {sorted(wanted)}, and may add 'moved_from'")
+    moved_from = data.get("moved_from")
+    if "moved_from" in data and not (
+        isinstance(moved_from, str) and moved_from.startswith("code/")
+        and _CRATE_FILE.fullmatch(data_file_of(moved_from))
+    ):
+        raise PolicyError(f"{where}: 'moved_from' must be a crate directory")
+    findings = data["findings"]
     if not isinstance(findings, dict):
-        raise PolicyError("'findings' must be an object")
-    for crate, kinds in findings.items():
-        if crate not in crates:
-            raise PolicyError(f"'findings' names {crate}, which is not in 'crates'")
-        if not isinstance(kinds, dict) or not kinds:
-            raise PolicyError(f"'findings' for {crate} must be a non-empty object; delete it when clean")
-        for kind, count in kinds.items():
-            if not _KIND.fullmatch(kind):
-                raise PolicyError(f"{crate}: {kind!r} is not a finding kind")
-            if type(count) is not int or count < 1:
-                raise PolicyError(f"{crate}: the count for {kind} must be a positive integer")
-    return Baseline(crates, excluded, findings)
+        raise PolicyError(f"{where}: 'findings' must be an object")
+    for kind, count in findings.items():
+        if not _KIND.fullmatch(kind):
+            raise PolicyError(f"{where}: {kind!r} is not a finding kind")
+        if type(count) is not int or count < 1:
+            raise PolicyError(f"{where}: the count for {kind} must be a positive integer")
+    return Entry(
+        findings,
+        Declarations(
+            _sorted_strings(f"{where}: 'capabilities'", data["capabilities"]),
+            _sorted_strings(f"{where}: 'exceptions'", data["exceptions"]),
+        ),
+        moved_from,
+    )
+
+
+def parse_baseline(files: dict[str, str]) -> Baseline:
+    """``files`` maps each path under the data directory to its text."""
+
+    if EXCLUSIONS not in files:
+        raise PolicyError(f"the data directory has no {EXCLUSIONS}")
+    excluded = parse_json(EXCLUSIONS, files[EXCLUSIONS])
+    if not isinstance(excluded, dict) or not all(isinstance(r, str) and r.strip() for r in excluded.values()):
+        raise PolicyError(f"{EXCLUSIONS} must map each crate directory to a reason")
+    crates = {}
+    for name in sorted(set(files) - {EXCLUSIONS}):
+        match = _CRATE_FILE.fullmatch(name)
+        if not match:
+            raise PolicyError(f"unexpected file in the data directory: {name}")
+        crates[f"code/{match.group(1)}"] = parse_entry(name, files[name])
+    return Baseline(crates, excluded)
 
 
 # ---------------------------------------------------------------------------
@@ -352,43 +535,132 @@ def compare(crate: str, findings: list[Finding], recorded: dict[str, int]) -> li
     return errors
 
 
-def compare_base(now: Baseline, base: Baseline, existed: Callable[[str], bool]) -> list[str]:
-    """Growth relative to the base ref, for crates that already existed there."""
+def compare_declarations(crate: str, declared: Declarations, recorded: Declarations) -> list[str]:
+    """A manifest and its data file must declare the same things."""
+
+    errors = []
+    for what, have, said in (
+        ("capability", declared.capabilities, recorded.capabilities),
+        ("banned-construct exception", declared.exceptions, recorded.exceptions),
+    ):
+        for item in sorted((Counter(have) - Counter(said)).elements()):
+            errors.append(f"{crate}: the manifest declares {what} {item!r}, which its data file does not record")
+        for item in sorted((Counter(said) - Counter(have)).elements()):
+            errors.append(f"{crate}: the data file records {what} {item!r}, which the manifest no longer declares")
+    return errors
+
+
+def check_moves(now: Baseline) -> list[str]:
+    """A move leaves nothing behind, and one crate is moved to one place."""
 
     errors: list[str] = []
-    for crate, kinds in sorted(now.findings.items()):
-        for kind, count in sorted(kinds.items()):
-            before = base.findings.get(crate, {}).get(kind, 0)
-            if count > before and existed(crate):
-                errors.append(f"{crate}: {kind} grew from {before} to {count} since the base ref; the list only shrinks")
-    for crate in sorted(set(now.excluded) - set(base.excluded)):
-        if existed(crate):
-            errors.append(f"{crate}: newly excluded, but it existed at the base ref")
+    claimed: dict[str, str] = {}
+    for crate, entry in sorted(now.crates.items()):
+        source = entry.moved_from
+        if source is None:
+            continue
+        if source in now.crates:
+            errors.append(f"{crate}: says it was moved from {source}, which still has a data file")
+        if source in claimed:
+            errors.append(f"{crate}: says it was moved from {source}, and so does {claimed[source]}")
+        claimed[source] = crate
     return errors
+
+
+def compare_base(now: Baseline, base: Baseline, only: set[str] | None = None) -> list[str]:
+    """Growth of the recorded numbers relative to the base ref's data.
+
+    Judged crate by crate, so one affected crate can be checked alone.  A
+    crate "existed" if the base data has it: it may not grow.  A crate new to
+    the data starts at zero, unless it names the crate it was moved from, the
+    base data has that crate, and this change removes its data file; then it
+    may carry at most what the source had.
+
+    ``only`` limits the judgement to those crates.  Without it every crate is
+    judged, and so are the totals.
+    """
+
+    errors: list[str] = []
+    for crate, entry in sorted(now.crates.items()):
+        if only is not None and crate not in only:
+            continue
+        before = base.crates.get(crate)
+        if before is None and entry.moved_from is not None and entry.moved_from not in now.crates:
+            before = base.crates.get(entry.moved_from)
+        for kind, count in sorted(entry.findings.items()):
+            allowed = 0 if before is None else before.findings.get(kind, 0)
+            if count <= allowed:
+                continue
+            if before is None:
+                errors.append(
+                    f"{crate}: new to the data, so it starts at zero, but records {count} of {kind}. "
+                    "Fix them, or add 'moved_from' and remove the source's data file in this change."
+                )
+            else:
+                errors.append(f"{crate}: {kind} grew from {allowed} to {count} since the base ref")
+    if only is None:
+        errors += compare_totals(now.totals(), base.totals(), "the base ref")
+    errors += [f"{c}: a new exclusion; exclusions only shrink" for c in sorted(set(now.excluded) - set(base.excluded))]
+    return errors
+
+
+def compare_totals(now: Counter, floor: dict[str, int], since: str) -> list[str]:
+    return [
+        f"total of {kind} across all crates grew from {floor.get(kind, 0)} to {now[kind]} since {since}; it only shrinks"
+        for kind in sorted(now)
+        if now[kind] > floor.get(kind, 0)
+    ]
+
+
+def lowest_totals(history: list[Counter]) -> dict[str, int]:
+    """The least each kind has ever totalled; absent from a state means zero."""
+
+    kinds = set().union(*history) if history else set()
+    return {kind: min(state.get(kind, 0) for state in history) for kind in kinds}
 
 
 def evaluate(
     manifests: dict[str, dict],
     baseline: Baseline,
-    has_manifest: Callable[[str], bool],
+    read_manifest: Callable[[str], str | None],
     analyze: Callable[[str], tuple[int, str]],
-) -> tuple[list[str], dict[str, list[Finding]]]:
+    odd_paths: Callable[[str], list[str]],
+    only: set[str] | None = None,
+) -> tuple[list[str], dict[str, tuple[list[Finding], Declarations]]]:
     """Run the gate.  Every collaborator is passed in; nothing here does I/O.
 
-    Returns every reason to fail (all crates are judged, so one log shows every
-    problem) and the findings measured for each listed crate.
+    ``read_manifest`` gives a crate's ``required_capabilities.json`` or
+    ``None`` if it has none; ``odd_paths`` gives its source paths that a
+    report could not name safely.  Returns every reason to fail (all crates
+    are judged, so one log shows every problem) and what was measured for
+    each listed crate.  ``only`` limits the run to those crates.
     """
 
     listed, harness = crate_set(manifests, set(baseline.excluded))
-    errors = [f"{c}: in the Mosaic set but not in 'crates'; add it" for c in sorted(set(listed) - set(baseline.crates))]
-    errors += [f"{c}: in 'crates' but not in the Mosaic set; remove it" for c in sorted(set(baseline.crates) - set(listed))]
-    measured: dict[str, list[Finding]] = {}
+    recorded = set(baseline.crates)
+    if only is not None:
+        listed = [c for c in listed if c in only]
+        harness = [c for c in harness if c in only]
+        recorded &= only
+    errors = [f"{c}: in the Mosaic set but has no {data_file_of(c)}; add it"
+              for c in sorted(set(listed) - recorded)]
+    every = set(listed if only is None else crate_set(manifests, set(baseline.excluded))[0])
+    errors += [f"{c}: has a data file but is not in the Mosaic set; remove it"
+               for c in sorted(recorded - every)]
+    errors += check_moves(baseline)
+    measured: dict[str, tuple[list[Finding], Declarations]] = {}
     for crate in listed + harness:
         in_harness = crate in harness
-        if not in_harness and not has_manifest(crate):
-            errors.append(f"{crate}: required_capabilities.json is missing")
-            continue
         try:
+            odd = odd_paths(crate)
+            if odd:
+                raise PolicyError(f"source paths with unsafe characters: {odd[:5]}")
+            text = read_manifest(crate)
+            if text is None and not in_harness:
+                raise PolicyError("required_capabilities.json is missing")
+            declared = Declarations() if text is None else parse_declarations(crate, text)
+            if in_harness and declared != Declarations():
+                raise PolicyError("a harness crate may declare nothing: no capability, no exception")
             findings = parse_report(*analyze(crate))
         except PolicyError as error:
             errors.append(f"{crate}: {error}")
@@ -396,9 +668,131 @@ def evaluate(
         if in_harness:
             errors += [f"{crate}: a harness crate may have no findings: {f.line}" for f in findings]
             continue
-        measured[crate] = findings
-        errors += compare(crate, findings, baseline.findings.get(crate, {}))
+        measured[crate] = (findings, declared)
+        entry = baseline.crates.get(crate, Entry({}))
+        errors += compare(crate, findings, entry.findings)
+        errors += compare_declarations(crate, declared, entry.declared)
     return errors, measured
+
+
+# ---------------------------------------------------------------------------
+# What to check
+# ---------------------------------------------------------------------------
+
+#: Changing one of these changes the verdict for every crate, so every crate
+#: is checked.  A trailing slash means everything under the directory.
+GATE_PATHS = (
+    "code/packages/rust/ca-capability-analyzer/",
+    "code/scripts/cargo_lockfiles.py",
+    "code/scripts/mosaic_capability_policy.py",
+    "code/scripts/tests/test_mosaic_capability_policy.py",
+    f"{DATA_DIR}/{EXCLUSIONS}",
+)
+
+
+def package_name(crate: str) -> str:
+    """The build tool's name for a crate directory."""
+
+    _, kind, language, name = crate.split("/")[:4]
+    return f"{language}/programs/{name}" if kind == "programs" else f"{language}/{name}"
+
+
+def changed_data_crate(path: str) -> str | None:
+    match = _CRATE_FILE.fullmatch(path.removeprefix(DATA_DIR + "/")) if path.startswith(DATA_DIR + "/") else None
+    return f"code/{match.group(1)}" if match else None
+
+
+def select_crates(gated: list[str], affected: list[str] | None, changed: list[str]) -> tuple[str, list[str]]:
+    """``(mode, crates)`` for a change.
+
+    ``gated`` is the crate set, harness included; ``affected`` is the build
+    plan's ``affected_packages`` (changed packages and their dependents), or
+    ``None`` when the planner could not narrow the build; ``changed`` is the
+    list of changed files, which catches what is not a package (data files,
+    and crates without a BUILD file).
+    """
+
+    for path in changed:
+        if any(path == p or (p.endswith("/") and path.startswith(p)) for p in GATE_PATHS):
+            return "full", []
+    if affected is None:
+        return "full", []
+    chosen = {c for c in gated if package_name(c) in set(affected)}
+    chosen |= {c for c in gated if any(path.startswith(c + "/") for path in changed)}
+    # A data file that changed or went away: check its crate, gated or not.
+    chosen |= {c for c in map(changed_data_crate, changed) if c is not None}
+    return ("crates", sorted(chosen)) if chosen else ("none", [])
+
+
+def select(root: Path, plan: Path, diff_base: str) -> tuple[str, list[str], str]:
+    """``(mode, crates, why)``.  When unsure, check everything."""
+
+    try:
+        if not diff_base or diff_base.startswith("-"):
+            raise PolicyError(f"no usable diff base: {diff_base!r}")
+        out = git(root, "diff", "--name-only", "--no-renames", "-z", f"{diff_base}...HEAD")
+        data = parse_json(str(plan), read_text(plan, limit=64 * MAX_INPUT_BYTES))
+        if not isinstance(data, dict) or "affected_packages" not in data:
+            raise PolicyError("the build plan has no affected_packages")
+        affected = data["affected_packages"]
+        if affected is not None and not (isinstance(affected, list) and all(isinstance(a, str) for a in affected)):
+            raise PolicyError("affected_packages must be a list of names or null")
+        listed, harness = crate_set(load_manifests(root), excluded_crates(root))
+        mode, crates = select_crates(listed + harness, affected, [n for n in out.split("\0") if n])
+    except (PolicyError, subprocess.TimeoutExpired, OSError, RecursionError, ValueError) as error:
+        return "full", [], f"cannot tell what is affected, so every crate is checked: {error}"
+    why = {
+        "none": "not run: no gated crate is affected",
+        "full": "the gate or the analyzer changed, or the build was not narrowed: every crate",
+        "crates": f"{len(crates)} affected crate(s)",
+    }[mode]
+    return mode, crates, why
+
+
+def excluded_crates(root: Path) -> set[str]:
+    data = parse_json(EXCLUSIONS, read_text(root / DATA_DIR / EXCLUSIONS))
+    if not isinstance(data, dict):
+        raise PolicyError(f"{EXCLUSIONS} must be an object")
+    return set(data)
+
+
+def history_totals(root: Path) -> list[Counter]:
+    """Per-kind totals of the data at every first-parent commit that changed it."""
+
+    if git(root, "rev-parse", "--is-shallow-repository").strip() != "false":
+        raise PolicyError("reconciliation needs the full history; this clone is shallow")
+    commits = git(root, "log", "--first-parent", "--format=%H", "HEAD", "--", f"{DATA_DIR}/crates").split()
+    states: list[list[str]] = []  # the blob ids of the data files, per commit
+    for commit in commits:
+        listing = git(root, "ls-tree", "-r", "-z", commit, "--", f"{DATA_DIR}/crates")
+        ids = [line.split("\t", 1)[0].split()[2] for line in listing.split("\0") if line]
+        if ids:  # a commit that removed the data says nothing about totals
+            states.append(ids)
+    prefetch(root, sorted({blob for ids in states[1:] for blob in ids} - set(states[0] if states else [])))
+    counts: dict[str, Counter] = {}
+    for blob in {blob for ids in states for blob in ids}:
+        data = parse_json(f"blob {blob}", git(root, "cat-file", "blob", blob))
+        found = data.get("findings") if isinstance(data, dict) else None
+        if not isinstance(found, dict) or not all(type(n) is int for n in found.values()):
+            raise PolicyError(f"blob {blob}: an old data file has no usable 'findings'")
+        counts[blob] = Counter(found)
+    return [sum((counts[blob] for blob in ids), Counter()) for ids in states]
+
+
+def prefetch(root: Path, blobs: list[str]) -> None:
+    """In a blobless clone (CI's), fetch the old data files in one request.
+
+    Without this git fetches them one at a time as they are read.  It is only
+    an optimisation: if it fails, reading them still fetches or fails closed.
+    """
+
+    promisor = git(root, "config", "--default", "false", "--get", "remote.origin.promisor").strip()
+    if promisor != "true" or not blobs:
+        return
+    try:
+        git(root, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--filter=blob:none", "origin", *blobs)
+    except (PolicyError, subprocess.TimeoutExpired) as error:
+        print(f"note: could not prefetch old data files ({error}); reading them one by one", file=sys.stderr)
 
 
 # ---------------------------------------------------------------------------
@@ -406,61 +800,106 @@ def evaluate(
 # ---------------------------------------------------------------------------
 
 
-def run_bounded(argv: list[str], cwd: Path, timeout: float, limit: int = MAX_OUTPUT_BYTES) -> tuple[int, str]:
-    """``(exit code, stdout+stderr)``, bounded in time and in bytes read.
+class Deadline:
+    """One time budget for the whole run; every child gets what is left of it."""
 
-    Output goes to a file, so a flood cannot exhaust memory, and the child gets
-    its own process group, so a timeout takes its children with it.
+    def __init__(self, seconds: float, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._end = clock() + seconds
+
+    def limit(self, timeout: float) -> float:
+        left = self._end - self._clock()
+        if left <= 0:
+            raise PolicyError("the gate ran out of time")
+        return min(timeout, left)
+
+
+def _kill_group(child: subprocess.Popen) -> None:
+    try:
+        os.killpg(child.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass  # already gone
+    child.wait()
+
+
+def run_bounded(argv: list[str], cwd: Path, timeout: float, limit: int = MAX_OUTPUT_BYTES) -> tuple[int, str]:
+    """``(exit code, stdout+stderr)``, bounded in time and in bytes.
+
+    Output is read from a pipe and counted, so a flood is stopped at the limit
+    instead of filling memory or disk.  The child has its own process group,
+    so stopping it takes its children with it.
     """
 
-    with tempfile.TemporaryFile() as sink:
+    end = time.monotonic() + timeout
+    try:
+        child = subprocess.Popen(
+            argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+    except OSError as error:
+        raise PolicyError(f"cannot start {argv[0]}: {error}") from error
+    raw = bytearray()
+    finished = False
+    try:
+        assert child.stdout is not None
+        with selectors.DefaultSelector() as ready:
+            ready.register(child.stdout, selectors.EVENT_READ)
+            while True:
+                left = end - time.monotonic()
+                if left <= 0:
+                    raise PolicyError(f"{argv[0]} timed out after {timeout}s")
+                if not ready.select(left):
+                    continue
+                chunk = os.read(child.stdout.fileno(), 65536)
+                if not chunk:
+                    break
+                raw += chunk
+                if len(raw) > limit:
+                    raise PolicyError(f"{argv[0]} printed more than {limit} bytes")
         try:
-            child = subprocess.Popen(
-                argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=sink, stderr=subprocess.STDOUT,
-                start_new_session=True,
-            )
-        except OSError as error:
-            raise PolicyError(f"cannot start {argv[0]}: {error}") from error
-        try:
-            code = child.wait(timeout=timeout)
+            code = child.wait(timeout=max(end - time.monotonic(), 0.01))
         except subprocess.TimeoutExpired as error:
-            if hasattr(os, "killpg"):
-                os.killpg(child.pid, signal.SIGKILL)
-            else:  # pragma: no cover - Windows has no process groups here
-                child.kill()
-            child.wait()
             raise PolicyError(f"{argv[0]} timed out after {timeout}s") from error
-        sink.seek(0)
-        raw = sink.read(limit + 1)
-    if len(raw) > limit:
-        raise PolicyError(f"{argv[0]} printed more than {limit} bytes")
+        finished = True
+    finally:
+        if not finished:
+            _kill_group(child)
+        if child.stdout is not None:
+            child.stdout.close()
     try:
         return code, raw.decode("utf-8")
     except UnicodeDecodeError as error:
         raise PolicyError(f"{argv[0]} printed bytes that are not UTF-8") from error
 
 
-def read_text(path: Path) -> str:
+def read_text(path: Path, limit: int = MAX_INPUT_BYTES) -> str:
     try:
         with path.open("rb") as handle:
-            raw = handle.read(MAX_INPUT_BYTES + 1)
-        if len(raw) > MAX_INPUT_BYTES:
-            raise PolicyError(f"{path}: larger than {MAX_INPUT_BYTES} bytes")
+            raw = handle.read(limit + 1)
+        if len(raw) > limit:
+            raise PolicyError(f"{path}: larger than {limit} bytes")
         return raw.decode("utf-8")
     except (OSError, UnicodeDecodeError) as error:
         raise PolicyError(f"cannot read {path}: {error}") from error
 
 
-def git(root: Path, *args: str) -> tuple[int, str]:
-    done = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=False, timeout=120)
-    return done.returncode, done.stdout
+def git(root: Path, *args: str) -> str:
+    """git's output.  Any failure is a PolicyError: no answer is not "no"."""
+
+    done = subprocess.run(["git", "-C", str(root), *args], capture_output=True, check=False, timeout=120)
+    if done.returncode != 0:
+        raise PolicyError(f"git {' '.join(args)} failed: {done.stderr.decode('utf-8', 'replace').strip()[:300]}")
+    try:
+        return done.stdout.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise PolicyError(f"git {args[0]} listed a name that is not UTF-8") from error
 
 
 def load_manifests(root: Path) -> dict[str, dict]:
     """Every tracked ``Cargo.toml`` under ``code/``, parsed."""
 
-    code, out = git(root, "ls-files", "-z", "--", "code/*Cargo.toml")
-    if code != 0 or not out:
+    out = git(root, "ls-files", "-z", "--", "code/*Cargo.toml")
+    if not out:
         raise PolicyError("git ls-files found no Cargo.toml under code/")
     manifests = {}
     for name in out.split("\0"):
@@ -470,21 +909,59 @@ def load_manifests(root: Path) -> dict[str, dict]:
     return manifests
 
 
-def cargo_command(root: Path) -> list[str]:
-    """``cargo``, on the exact toolchain ``mise.toml`` pins when rustup is here."""
+def read_data(root: Path) -> Baseline:
+    directory = root / DATA_DIR
+    files = {p.relative_to(directory).as_posix(): read_text(p) for p in sorted(directory.rglob("*")) if not p.is_dir()}
+    return parse_baseline(files)
 
-    cargo = shutil.which("cargo")
+
+def read_manifest_file(root: Path, crate: str) -> str | None:
+    path = root / crate / "required_capabilities.json"
+    return read_text(path) if path.exists() else None
+
+
+def odd_source_paths(root: Path, crate: str) -> list[str]:
+    """Rust sources whose path a report line could not carry unambiguously."""
+
+    top = root / crate
+    odd = []
+    for directory, subdirectories, names in os.walk(top):
+        if Path(directory) == top:
+            subdirectories[:] = [d for d in subdirectories if d not in ("target", "node_modules")]
+        for name in names:
+            relative = (Path(directory) / name).relative_to(top).as_posix()
+            if name.endswith(".rs") and not _SAFE_PATH.fullmatch(relative):
+                odd.append(relative)
+    return sorted(odd)
+
+
+def cargo_command(
+    root: Path,
+    which: Callable[[str], str | None] = shutil.which,
+    ensure: Callable[[str], None] = cargo_lockfiles.ensure_toolchain,
+) -> list[str]:
+    """``cargo`` on the toolchain ``mise.toml`` pins, installing it if needed.
+
+    Installing here means the gate does not depend on an earlier CI step
+    having done it.
+    """
+
+    cargo = which("cargo")
     if cargo is None:
         raise PolicyError("cargo is not installed, so the analyzer cannot be built")
-    pins = root / "mise.toml"
-    if pins.is_file() and shutil.which("rustup"):
-        version = parse_toml("mise.toml", read_text(pins)).get("tools", {}).get("rust")
-        if isinstance(version, str) and re.fullmatch(r"\d+\.\d+\.\d+", version):
-            return [cargo, f"+{version}"]
-    return [cargo]
+    version = cargo_lockfiles.pinned_rust_version(root)
+    if version is None or which("rustup") is None:
+        return [cargo]
+    try:
+        ensure(version)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise PolicyError(f"cannot install Rust {version}: {error}") from error
+    return [cargo, f"+{version}"]
 
 
-def build_analyzer(root: Path, cargo: list[str], target_dir: str | None) -> Path:
+def build_analyzer(
+    root: Path, cargo: list[str], target_dir: str | None, timeout: float = BUILD_TIMEOUT_SECONDS
+) -> Path:
     """Build the analyzer from this checkout and return the binary cargo made."""
 
     argv = cargo + [
@@ -493,7 +970,7 @@ def build_analyzer(root: Path, cargo: list[str], target_dir: str | None) -> Path
     ]
     if target_dir is not None:
         argv += ["--target-dir", target_dir]
-    code, out = run_bounded(argv, root, BUILD_TIMEOUT_SECONDS, limit=4 * MAX_OUTPUT_BYTES)
+    code, out = run_bounded(argv, root, timeout, limit=4 * MAX_OUTPUT_BYTES)
     if code != 0:
         raise PolicyError(f"building the analyzer failed (exit {code}):\n{out[-3000:]}")
     for line in out.splitlines():
@@ -510,32 +987,61 @@ def build_analyzer(root: Path, cargo: list[str], target_dir: str | None) -> Path
 
 
 def base_baseline(root: Path, ref: str) -> Baseline | None:
-    """The data file at ``ref``; ``None`` only if the file is not there yet."""
+    """The data at ``ref``; ``None`` only if ``ref`` has no data directory."""
 
-    if ref.startswith("-") or git(root, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")[0] != 0:
+    if ref.startswith("-"):
         raise PolicyError(f"base ref {ref!r} is not a commit")
-    code, listing = git(root, "ls-tree", "--name-only", ref, "--", DATA_FILE)
-    if code != 0:
-        raise PolicyError(f"cannot list {DATA_FILE} at {ref}")
-    if not listing.strip():
+    git(root, "rev-parse", "--verify", f"{ref}^{{commit}}")
+    listing = git(root, "ls-tree", "-r", "-z", "--name-only", ref, "--", DATA_DIR)
+    names = [n for n in listing.split("\0") if n]
+    if not names:
         return None
-    code, text = git(root, "show", f"{ref}:{DATA_FILE}")
-    if code != 0:
-        raise PolicyError(f"cannot read {DATA_FILE} at {ref}")
-    return parse_baseline(text)
+    return parse_baseline({n.removeprefix(DATA_DIR + "/"): git(root, "show", f"{ref}:{n}") for n in names})
+
+
+def inventory(measured: dict[str, tuple[list[Finding], Declarations]]) -> dict[str, dict]:
+    """What each crate's data file should hold today."""
+
+    return {
+        crate: {
+            "findings": dict(sorted(Counter(f.kind for f in findings).items())),
+            "capabilities": list(declared.capabilities),
+            "exceptions": list(declared.exceptions),
+        }
+        for crate, (findings, declared) in sorted(measured.items())
+    }
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("command", choices=("check", "inventory"))
+    parser.add_argument("command", choices=("check", "inventory", "select"))
+    parser.add_argument("--plan", type=Path, help="select: the build tool's build-plan.json")
+    parser.add_argument("--diff-base", default="", help="select: the ref the change is compared with")
+    parser.add_argument("--reconcile", action="store_true", help="a full build of main: every crate, and history")
+    parser.add_argument("--crate", action="append", default=[], help="check only this crate (repeatable)")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--base-ref")
     parser.add_argument("--analyzer", type=Path, help="use this binary instead of building one")
     parser.add_argument("--timeout", type=float, default=RUN_TIMEOUT_SECONDS)
+    parser.add_argument("--deadline", type=float, default=TOTAL_DEADLINE_SECONDS)
     args = parser.parse_args(argv)
     root = args.root.resolve()
+    if args.command == "select":
+        if args.reconcile:
+            mode, crates, why = "reconcile", [], "full build of main: reconciliation"
+        elif args.plan is None:
+            parser.error("select needs --plan")
+        else:
+            mode, crates, why = select(root, args.plan, args.diff_base)
+        print(f"mosaic capability gate: {why}", file=sys.stderr)
+        print(f"mode={mode}\ncrates={' '.join(crates)}")  # GITHUB_OUTPUT
+        return 0
+    if args.reconcile and (args.crate or args.base_ref):
+        parser.error("--reconcile judges every crate against history: no --crate, no --base-ref")
+    only = set(args.crate) or None
     try:
-        baseline = parse_baseline(read_text(root / DATA_FILE))
+        deadline = Deadline(args.deadline)
+        baseline = read_data(root)
         manifests = load_manifests(root)
         with tempfile.TemporaryDirectory(prefix="mosaic-capability-") as target:
             if args.analyzer:
@@ -544,40 +1050,42 @@ def main(argv: list[str] | None = None) -> int:
                 # A private target directory unless the caller chose one, so the
                 # gate leaves nothing behind in the checkout.
                 private = None if "CARGO_TARGET_DIR" in os.environ else target
-                binary = build_analyzer(root, cargo_command(root), private)
+                binary = build_analyzer(root, cargo_command(root), private, deadline.limit(BUILD_TIMEOUT_SECONDS))
             errors, measured = evaluate(
                 manifests,
                 baseline,
-                lambda crate: (root / crate / "required_capabilities.json").is_file(),
-                lambda crate: run_bounded([str(binary), "--dir", str(root / crate)], root, args.timeout),
+                lambda crate: read_manifest_file(root, crate),
+                lambda crate: run_bounded(
+                    [str(binary), "--dir", str(root / crate)], root, deadline.limit(args.timeout)
+                ),
+                lambda crate: odd_source_paths(root, crate),
+                only,
             )
         if args.base_ref:
             base = base_baseline(root, args.base_ref)
             if base is not None:
-                errors += compare_base(
-                    baseline,
-                    base,
-                    lambda crate: git(root, "cat-file", "-e", f"{args.base_ref}:{crate}/Cargo.toml")[0] == 0,
-                )
-    except (PolicyError, subprocess.TimeoutExpired, OSError) as error:
+                errors += compare_base(baseline, base, only)
+        if args.reconcile:
+            floor = lowest_totals(history_totals(root))
+            errors += compare_totals(baseline.totals(), floor, "an earlier commit on main")
+    except (PolicyError, subprocess.TimeoutExpired, OSError, RecursionError) as error:
         print(f"mosaic capability gate: FAIL: {error}", file=sys.stderr)
         return 2
     if args.command == "inventory":
         # A crate that could not be measured must not read as a clean one.
-        unmeasured = sorted(set(baseline.crates) - set(measured))
+        unmeasured = sorted((only or set(baseline.crates)) - set(measured))
         if unmeasured:
             print("\n".join(f"  - {e}" for e in errors), file=sys.stderr)
             print(f"mosaic capability gate: FAIL: {len(unmeasured)} crate(s) not measured", file=sys.stderr)
             return 1
-        counts = {c: dict(sorted(Counter(f.kind for f in fs).items())) for c, fs in sorted(measured.items()) if fs}
-        print(json.dumps(counts, indent=2))
+        print(json.dumps(inventory(measured), indent=2))
         return 0
     if errors:
         print(f"mosaic capability gate: FAIL ({len(errors)} problem(s))", file=sys.stderr)
         for error in errors:
             print(f"  - {error}", file=sys.stderr)
         return 1
-    total = sum(len(f) for f in measured.values())
+    total = sum(len(findings) for findings, _ in measured.values())
     print(f"mosaic capability gate: PASS ({len(measured)} crates, {total} recorded findings)")
     return 0
 

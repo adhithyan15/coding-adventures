@@ -1,0 +1,19 @@
+{
+  "findings": {
+    "CAP001:fs:delete:*": 6,
+    "CAP001:time:read:*": 2
+  },
+  "capabilities": [
+    "env:read:MOSAIC_STYLE_FINDINGS",
+    "env:read:args",
+    "env:read:current_dir",
+    "env:read:current_exe",
+    "fs:create:*",
+    "fs:list:*",
+    "fs:read:*",
+    "fs:write:*",
+    "proc:signal:own-exit-status",
+    "stdout:write:*"
+  ],
+  "exceptions": []
+}

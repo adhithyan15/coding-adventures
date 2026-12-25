@@ -11,58 +11,102 @@ workflow ran it, so nothing noticed. A manifest that could not even be loaded
 
 ## The set of crates
 
-1. **Seeds.** Every tracked `Cargo.toml` whose directory name or package name
-   starts with `mos`. The broad prefix is deliberate: a new `mos…` crate is in
-   the gate unless somebody writes it into `excluded`, with a reason. Today the
-   exclusions are the MOS-transistor and MOS 6502 hardware crates, which share
-   the letters and nothing else.
-2. **Closure.** Every in-repository `path` dependency of a seed, transitively:
-   normal, build and per-target tables, optional ones included. Dev-dependencies
-   are left out, because they are not shipped. A crate reached this way cannot
-   be excluded.
-3. **Listed.** The data file's `crates` list must equal the computed set, in
-   both directions, so the set is reviewed and cannot drift.
+1. **Named.** Every tracked `Cargo.toml` whose directory or package name,
+   case-folded, contains `mosaic` or starts with `mos` (moslayout, mosmodel,
+   mosstyle). A new such crate is in the gate unless it is excluded with a
+   reason. The exclusions are the MOS-transistor and MOS 6502 hardware crates.
+2. **Dependents.** Every crate with a normal or build path dependency on a
+   named crate.
+3. **Closure.** Every in-repository path dependency of those, transitively:
+   normal, build and per-target tables, optional ones and `[patch]` paths
+   included. Dev-dependencies are left out, because they are not shipped. A
+   crate reached this way cannot be excluded.
 
 **Harness crates** under `code/packages/mosaic/` and `code/programs/mosaic/`
-are component sources with a `Cargo.toml` that only hosts tests. They are not
-listed. The analyzer still runs on each and must report no finding.
+are component sources with a `Cargo.toml` that only hosts tests. They have no
+data file. The analyzer must report no finding on them, and a harness
+manifest, if there is one, declares nothing.
 
-## Rules
+## The data
+
+`code/specs/data/mosaic-capability/`:
+
+- `crates/<path under code/>.json`, one per crate in the set, with the keys
+  `findings` (kind to count), `capabilities` (`category:action:target`),
+  `exceptions` (banned constructs) and, for a moved crate only, `moved_from`;
+- `exclusions.json`, crate directory to reason.
+
+One file per crate, so two changes that fix different crates do not conflict.
+
+## Rules for a checked crate
 
 A check fails when:
 
-- a listed crate has no `required_capabilities.json`, or the analyzer cannot
-  load it or analyse the crate (exit `2`);
-- the analyzer cannot be built, crashes, times out, or prints anything this
-  script does not fully understand;
-- a crate has more findings of a kind than its entry records, including a kind
-  or a crate with no entry;
-- an entry is higher than the measured count, so fixing a finding lowers the
-  entry in the same change;
-- with `--base-ref`, a crate that already existed at that ref gains a kind, a
-  higher count or an exclusion.
+- the crate has no data file or no `required_capabilities.json`, or its
+  manifest's `package` is not `<rust|wasm>/<directory name>`;
+- the analyzer cannot load or analyse it (exit `2`), cannot be built, crashes,
+  times out, or prints anything this script does not fully understand. A run
+  has one 15-minute deadline, output is capped in bytes and report lines in
+  length;
+- it has a source path with characters outside `[A-Za-z0-9_./-]`, because a
+  file name could then imitate the report's punctuation;
+- it has more findings of a kind than its data file records, or fewer (fixing
+  a finding lowers the entry in the same change);
+- its manifest's capabilities or exceptions differ from the recorded ones;
+- it says `moved_from` a crate that still has a data file, or that another
+  crate also claims.
+
+With `--base-ref`, comparing its data file with the data at that ref:
+
+- a crate that had a data file may not raise any kind;
+- a crate new to the data starts at zero, unless `moved_from` names a crate
+  the base had and this change removes; it then carries at most that much;
+- no new exclusion.
 
 A finding's **kind** is its code plus what was found: `CAP001:fs:read:*`,
 `CAP002:unsafe_code`, `CAP003:$..::..`. Counting by kind, not by crate, means
-a `net:connect` cannot be swapped in for a removed `fs:read`.
+a `net:connect` cannot be swapped in for a removed `fs:read`. A manifest
+declaration silences a finding, so it is recorded in the data file, where
+review sees it.
 
-## Wiring
+## When it runs
 
-`code/scripts/portfolio_checks.d/mosaic-capability.json`, run by the
-`contracts` job. That job has no `if:` and no path filter and is listed in
-`ci-gate.needs`, so every pull request runs the gate and no filter can miss a
-crate.
+No check runs on every pull request. In `detect`,
+`mosaic_capability_policy.py select` turns the build plan into one verdict:
+
+| mode | when | what runs, in the `contracts` job |
+| --- | --- | --- |
+| `none` | no gated crate is affected | nothing; the step shows as skipped and the selector prints `not run` |
+| `crates` | the build plan's `affected_packages`, a changed file, or a changed data file names a gated crate | those crates only |
+| `full` | the analyzer, the gate, its tests, `cargo_lockfiles.py` or the exclusions changed, or the plan was not narrowed, or the question cannot be answered | every crate, the totals against the base ref, and the unit tests |
+| `reconcile` | a full build of `main` (the schedules, or a manual full build) | every crate, the history rule below, and the unit tests |
+
+The analyzer is built once per run. A step keyed on the affected set was
+chosen over a line in each crate's `BUILD`: a `BUILD` line runs on every
+platform, would rebuild or locate the analyzer 99 times, and a new crate could
+forget it.
+
+## Reconciliation
+
+Two pull requests can each pass and still drift together, because neither was
+checked against the other. A full build of `main` therefore judges the whole
+set: missing and orphan data files, stale entries, the closure, and the
+totals. No kind's total may exceed **the lowest it has been** at any
+first-parent commit that changed the data. No ceiling file is needed, and the
+run turns green again once the total is back down.
 
 ## Limits
 
 - The baseline records findings; it does not judge them.
 - The analyzer does not look at `tests/`, `benches/`, `examples/` or
   third-party dependencies (VER08a G-1, G-5).
-- Declaring a capability or a banned-construct exception in a manifest lowers
-  a count. That is a manifest change and is reviewed as one.
 - Two findings of one kind in one crate are interchangeable.
-- An analyzer change that detects more fails under `--base-ref`; the same
-  change has to fix what it found.
+- A crate's findings can change because something else did (a dependency edge
+  that puts a new crate in the set, say); if the build plan does not reach it,
+  only reconciliation sees it.
+- An analyzer change that detects more cannot raise the data; the same change
+  has to fix what it found. A deliberate new baseline means changing the gate.
+- Renaming a crate so that it leaves the set removes it from the gate.
 
 ## Later phases
 

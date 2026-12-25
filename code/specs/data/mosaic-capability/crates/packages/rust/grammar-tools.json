@@ -1,0 +1,7 @@
+{
+  "findings": {},
+  "capabilities": [
+    "fs:read:*"
+  ],
+  "exceptions": []
+}

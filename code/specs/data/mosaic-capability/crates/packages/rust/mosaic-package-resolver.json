@@ -1,0 +1,11 @@
+{
+  "findings": {
+    "CAP001:fs:create:*": 43,
+    "CAP001:fs:write:*": 4
+  },
+  "capabilities": [
+    "fs:list:*",
+    "fs:read:*"
+  ],
+  "exceptions": []
+}

@@ -1,0 +1,7 @@
+{
+  "findings": {
+    "CAP001:fs:write:*": 1
+  },
+  "capabilities": [],
+  "exceptions": []
+}

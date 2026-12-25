@@ -1,0 +1,7 @@
+{
+  "findings": {
+    "CAP001:stdout:write:*": 4
+  },
+  "capabilities": [],
+  "exceptions": []
+}

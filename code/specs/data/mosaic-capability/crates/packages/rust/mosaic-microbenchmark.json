@@ -1,0 +1,17 @@
+{
+  "findings": {
+    "CAP001:fs:delete:*": 2,
+    "CAP001:proc:exec:*": 6
+  },
+  "capabilities": [
+    "env:read:GITHUB_SHA",
+    "env:read:GIT_REVISION",
+    "env:read:args",
+    "fs:create:*",
+    "fs:read:*",
+    "fs:write:*",
+    "stdout:write:*",
+    "time:read:*"
+  ],
+  "exceptions": []
+}
