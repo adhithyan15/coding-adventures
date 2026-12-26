@@ -98,6 +98,10 @@ A replayed case number must be below the case count, so replaying a case of a lo
 needs the same `INGOT4X_FUZZ_CASES`. More than 1,000,000 cases needs
 `INGOT4X_FUZZ_UNBOUNDED=1`.
 
+A replayed case must either agree on at least one step, or end on a checked refusal: an
+undefined byte, or a two-byte instruction at `0xFFF` that only the model can run. A case that
+reaches the step limit with no agreed step is refused.
+
 ## Status
 
 **Tested** (VER31): agreement with the two 4004 oracles by lock-step and fuzz. It says nothing

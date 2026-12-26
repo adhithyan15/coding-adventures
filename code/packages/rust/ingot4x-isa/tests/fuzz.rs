@@ -12,8 +12,8 @@
 //!
 //! A run ends at the step limit, at `HLT`, at an undefined byte (both oracles must refuse with
 //! `UnknownOpcode` and leave their state alone) or where no oracle votes (a two-byte
-//! instruction at `0xFFF`: the model's step is then checked against the spec's rule). A step on which only
-//! one oracle can vote is counted as such and never reported as agreement.
+//! instruction at `0xFFF`: the model's step is then checked against the spec's rule). A step
+//! on which only one oracle can vote is counted as such and never reported as agreement.
 //!
 //! **Vacuity guards** fail the run if any counter that shows the fuzz exercised something is
 //! zero; **sensitivity controls** plant each `Defect` and require the same fuzz to report a
@@ -26,7 +26,11 @@
 //! | `INGOT4X_FUZZ_CASES` | number of cases (512 to 1,000,000; smaller values are raised to 512) |
 //! | `INGOT4X_FUZZ_UNBOUNDED` | `1` allows more than 1,000,000 cases |
 //! | `INGOT4X_FUZZ_SEED` | the seed (decimal or `0x` hex) |
-//! | `INGOT4X_FUZZ_CASE` | replay one case only, below the case count (vacuity guards are then skipped; at least one step must be agreed) |
+//! | `INGOT4X_FUZZ_CASE` | replay one case only, below the case count (see the replay rule below) |
+//!
+//! **Replay rule:** a replayed case (vacuity guards skipped) must either agree on at least one
+//! step, or end on a checked refusal: an undefined byte or a two-byte instruction at `0xFFF`.
+//! A case that ends at the step limit with no agreed step is refused.
 
 mod common;
 
@@ -676,8 +680,8 @@ fn state_randomised_differential_fuzz() {
     );
     if replay.is_some() {
         assert!(
-            total.agreed_steps > 0,
-            "the replayed case agreed on no step: nothing was checked"
+            total.agreed_steps > 0 || total.undefined_ends + total.model_only_refusals == 1,
+            "the replayed case did no checked work: {total:?}"
         );
         println!("replay of one case: vacuity guards skipped");
         return;
