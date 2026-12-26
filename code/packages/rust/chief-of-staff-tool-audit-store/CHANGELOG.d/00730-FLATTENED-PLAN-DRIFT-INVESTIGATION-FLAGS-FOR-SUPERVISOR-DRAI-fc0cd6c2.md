@@ -1,0 +1,1 @@
+- Flattened plan-drift investigation flags for supervisor drain run summaries.

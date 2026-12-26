@@ -147,7 +147,25 @@ runner families.
 `.github/workflows/build-ocaml.yml` runs on pushes to `main` and on pull
 requests into `main`, and only when a path it owns changes: OCaml packages and
 programs, this spec family, the toolchain lock and its tests and fixtures, the
-scaffold fixtures, or the workflow itself. It does **not** watch
+scaffold fixtures, or the workflow itself. It also runs once a day on a
+`schedule` (`37 7 * * *`, UTC) and on manual `workflow_dispatch`.
+
+Which targets run depends on the event:
+
+| Event | Targets |
+|---|---|
+| `pull_request`, `push` | `linux-x64`, `windows-x64` |
+| `schedule`, `workflow_dispatch` | `linux-x64`, `macos-arm64`, `windows-x64` |
+
+The `macos-arm64` row runs only on the daily and manual runs because hosted
+macOS runners are scarce: when every OCaml pull request queued one, those rows
+waited hours and were usually cancelled before a runner picked them up, and
+they took runners from the required macOS legs of other workflows. A
+macOS-only OCaml regression is therefore caught by the next daily run, up to a
+day after it merges. The matrix's `include` is one expression; the lock
+contract builds it from the reviewed targets
+(`scheduled_matrix_include_expression`) and requires the workflow to carry it
+exactly in both matrix jobs, and it pins the daily `schedule`. It does **not** watch
 `.github/workflows/ci.yml`. The generic workflow's OCaml wiring is validated by
 `ci.yml` itself: its unconditional `contracts` job runs
 `test_ocaml_toolchain_lock.py`, which checks that wiring, on every change. The
@@ -186,8 +204,9 @@ with other work for runners. The lock contract pins the narrower triggers.
 
 ## Workflow behavior and security
 
-`.github/workflows/build-ocaml.yml` runs a fail-fast-disabled three-target
-matrix. It has read-only repository permissions, uses no repository- or
+`.github/workflows/build-ocaml.yml` runs a fail-fast-disabled target matrix:
+all three targets on the daily and manual runs, Linux and Windows on each
+change (see "Triggers"). It has read-only repository permissions, uses no repository- or
 user-supplied secrets, and uses only commit-pinned actions. The automatic
 read-only GitHub token may appear only as the setup action's exact
 `github-token` input because the action requires authentication; checkout MUST
@@ -225,7 +244,9 @@ Repository tests MUST reject:
 - path traversal, symlinks, missing evidence, or digest mismatches;
 - non-identical library/program opam inputs;
 - lock evidence that omits an exact direct dependency;
-- a missing three-platform matrix, weak permissions, mutable action reference,
+- a matrix that is not the reviewed scheduled expression (macOS dropped from
+  the daily run, or added back to every change), a missing or altered daily
+  schedule, weak permissions, mutable action reference,
   cache substitution, secret use, automatic-token use outside the two reviewed
   setup inputs, or skip-success construct; and
 - any fixture BUILD file that omits formatting, tests, coverage, or contains a

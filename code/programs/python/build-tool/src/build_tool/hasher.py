@@ -225,7 +225,7 @@ def _repository_relative_package_path(package: Package) -> str:
     identity = package.name.split("/")
     if len(identity) == 3 and identity[1] == "programs":
         return "/".join(("code", "programs", identity[0], identity[2]))
-    if len(identity) == 2:
+    if len(identity) == 2 or (len(identity) > 2 and identity[0] == "adj"):
         return "/".join(("code", "packages", *identity))
     raise ValueError(f"cannot derive repository path for package {package.name!r}")
 

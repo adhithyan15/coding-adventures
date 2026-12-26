@@ -102,26 +102,31 @@ fn speleothem_growth_surface_settles_the_classic_confusion() {
 }
 
 #[test]
-fn speleothem_growth_surface_carries_both_grounding_sentences() {
-    let dir = scratch("cites");
-    place(&dir);
-    std::fs::write(
-        dir.join("case.adj"),
-        "import \"speleothem-growth-surface.adj\"\n\
-         ? speleothem_growth_surface(stalactite, $S)\n",
-    )
-    .unwrap();
-
-    let (ok, out) = run(&dir.join("case.adj"));
-    assert!(ok, "cli should succeed: {out}");
-    // Two rows from two different sentences: one `source`, one `cites`.
-    for sentence in [
-        "they resemble icicles or carrots hanging from cave ceilings.",
-        "Stalagmites are convex floor deposits built up by water dripping from an overhead stalactite",
+fn speleothem_growth_surface_cites_the_row_that_answered() {
+    for (speleothem, own, other) in [
+        ("stalactite", "Stalactites are the most common and most familiar of all speleothems; they resemble icicles or carrots hanging from cave ceilings.", "Stalagmites are convex floor deposits"),
+        ("stalagmite", "Stalagmites are convex floor deposits built up by water dripping from an overhead stalactite or from the cave ceiling.", "Stalactites are the most common"),
     ] {
+        let dir = scratch("cites");
+        place(&dir);
+        std::fs::write(
+            dir.join("case.adj"),
+            format!(
+                "import \"speleothem-growth-surface.adj\"\n\
+                 ? speleothem_growth_surface({speleothem}, $S)\n"
+            ),
+        )
+        .unwrap();
+
+        let (ok, out) = run(&dir.join("case.adj"));
+        assert!(ok, "cli should succeed: {out}");
         assert!(
-            out.contains(sentence),
-            "grounding sentence carried: {sentence}: {out}"
+            out.contains(&format!("\"source\":\"{own}\"")),
+            "{speleothem} cites its own sentence: {out}"
+        );
+        assert!(
+            !out.contains(other),
+            "{speleothem} must not carry the other row's sentence: {out}"
         );
     }
 }

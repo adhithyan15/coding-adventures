@@ -15,10 +15,12 @@
 %     ? part_function(trachea, $Function)      % main_airway
 %
 % This is a native `table` (ADJ-TABLES RS-5): each `row` lowers to a ground
-% relation `part_function(part, function)` carrying the table's citation, so the
-% lookup above is the ordinary SLD binding query — the engine returns the stated
-% function WITH its source, on the CPU, with zero model calls, and abstains on a
-% word that is not one of these respiratory parts (it never invents a function).
+% relation `part_function(part, function)` carrying the provenance that row
+% states in its own `{ … }` block, and the envelope's for whatever the row does
+% not state, so the lookup above is the ordinary SLD binding query — the engine
+% returns the stated function WITH its source, on the CPU, with zero model
+% calls, and abstains on a word that is not one of these respiratory parts (it
+% never invents a function).
 %
 % Each part of the respiratory system and the function / role its source states
 % for it, as a little truth table (roughly nose-to-alveoli, then the muscle that

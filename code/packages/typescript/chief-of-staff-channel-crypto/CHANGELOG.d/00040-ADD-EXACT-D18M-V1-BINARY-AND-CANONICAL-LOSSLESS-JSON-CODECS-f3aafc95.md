@@ -1,0 +1,1 @@
+- Add exact D18M v1 binary and canonical lossless JSON codecs.

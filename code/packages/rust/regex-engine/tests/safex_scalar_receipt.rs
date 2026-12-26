@@ -47,7 +47,7 @@ const KERNEL_VERSION: &str = "0.1.0";
 const PINNED_SOURCE_MANIFEST: [(&str, &str); 8] = [
     (
         "ast.rs",
-        "defa660fd090dbce606efb2f04ad815c36ee10296bde13c062812f974eec2eb3",
+        "a1002d82fe3f8471aa5113dcb8672ece12fe0aef906bc6588e4fb7cf96bc823e",
     ),
     (
         "casefold.rs",
@@ -55,7 +55,7 @@ const PINNED_SOURCE_MANIFEST: [(&str, &str); 8] = [
     ),
     (
         "checked.rs",
-        "7c84d33c2a00f238193f6b4b2ef2b328ece9cfc000e5c0ddf71b7f22ee74d080",
+        "d98131e1d1eea70cf8570c71c161413cf845171cca5ba7c90b411201ac693a67",
     ),
     (
         "checked/runtime.rs",

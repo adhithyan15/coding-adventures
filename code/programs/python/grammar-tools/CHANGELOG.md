@@ -2,7 +2,19 @@
 
 ## [Unreleased]
 
+### Added (F12 phase 2 — `relex:` sections, issue #21952)
+- Tests that the commands handle a `.grammar` file's `relex:` section
+  through the grammar-tools library: `validate` accepts one and reports a
+  rule naming an undefined token or a lexer mode that is not a group in the
+  `.tokens` file; a malformed section is a parse error for `validate` and
+  `compile-grammar`; `compile-grammar` carries the rules into the generated
+  module (`PARSER_GRAMMAR.relex`). No code change was needed: the commands
+  already go through the library. This program has no Twig command, so there
+  is nothing to refuse (the Go program's `compile-grammar-twig` refuses a
+  grammar with the section, because a Twig parser cannot re-read tokens).
+
 ### Changed
+- `tests/test_cli.py`: an unused `noqa` directive removed (ruff RUF100).
 
 - Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
 

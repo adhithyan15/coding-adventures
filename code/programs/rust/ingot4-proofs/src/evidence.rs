@@ -675,6 +675,19 @@ fn claim_json(path: &str, r: &ReceiptRow, rung: Rung) -> Result<String, String> 
 /// Compare a committed manifest with a regenerated one, byte for byte. The message names the
 /// first differing line, clipped, so a hostile file cannot shape it.
 pub fn compare(committed: &str, regenerated: &str) -> Result<(), String> {
+    compare_named("evidence manifest", "gen-evidence", committed, regenerated)
+}
+
+/// [`compare`] for any generated text: `noun` names what is stale ("the <noun> is stale") and
+/// `verb` is the command that regenerates it. The nouns are passed in, not substituted into
+/// another function's message, so a change of wording there can never silently leave the wrong
+/// verb in a message.
+pub fn compare_named(
+    noun: &str,
+    verb: &str,
+    committed: &str,
+    regenerated: &str,
+) -> Result<(), String> {
     if committed == regenerated {
         return Ok(());
     }
@@ -691,7 +704,7 @@ pub fn compare(committed: &str, regenerated: &str) -> Result<(), String> {
         .find(|&i| a.get(i) != b.get(i))
         .unwrap_or(0);
     Err(format!(
-        "the evidence manifest is stale: line {} differs; committed {:?}, regenerated {:?}; run `ingot4-proofs gen-evidence`",
+        "the {noun} is stale: line {} differs; committed {:?}, regenerated {:?}; run `ingot4-proofs {verb}`",
         first + 1,
         clip(a.get(first).copied().unwrap_or("<end of file>")),
         clip(b.get(first).copied().unwrap_or("<end of file>"))
