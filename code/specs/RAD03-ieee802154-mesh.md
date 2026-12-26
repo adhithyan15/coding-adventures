@@ -60,7 +60,9 @@ A device runs Thread **or** Zigbee on one radio in v1, not both.
 10. MAC management and data are separate interfaces, so a layer that sends
     datagrams does not also hold a second data path. IPv6 and UDP are owned by a
     separate brick (section 17, decision 4); the mesh defines only a narrow
-    datagram port. MLE and commissioning send through that port and take
+    datagram port. The datagram port carries the link source and
+    `LinkSecurity`, and takes a security request. MLE and commissioning send
+    through that port and take
     `MacManagement`, never `MacData`.
 
 ## 3. What exists, and what each brick adds
@@ -127,8 +129,11 @@ Thread and Zigbee see only these two interfaces.
 - An acknowledgement is matched on sequence number (and address where the frame
   version carries one). No match by the deadline: retransmit the **identical**
   secured bytes (RAD-I12) up to a bounded count, then `NoAck`.
-- Seal at first transmission, not at enqueue; at most one sealed unacknowledged
-  frame per destination. Counters then leave in the order they were taken.
+- Seal at first transmission, not at enqueue. At most one sealed unacknowledged
+  frame at a time across all destinations; no broadcast is sealed while one is
+  outstanding. Counters then leave in the order they were taken. The cost: a
+  frame that goes unacknowledged holds back other secured sends until it is
+  acknowledged or expires (section 17, decision 6).
 - The capability record of the radio port says whether hardware does CSMA-CA,
   acknowledgements or retries. The MAC does exactly what the hardware does not.
 - Duplicate suppression: the last sequence number per source, at most 32
@@ -150,15 +155,15 @@ Thread and Zigbee see only these two interfaces.
   child, each expiring. It sets "frame pending" in the acknowledgement to that
   child's poll and sends one frame per poll.
 - A forged poll must not drain a secured child's frames: a held frame is removed
-  only on a poll that authenticates or on an end-to-end confirmation. Otherwise
-  it stays, is resent byte for byte, and expires. Which polls can be
-  authenticated is to verify (V21).
-- **A needed port addition.** Where hardware sends the acknowledgement, the MAC
-  cannot set "frame pending" in time. `Ieee802154RadioPort` needs
-  `set_pending(address, bool)` over a bounded table, with a capability bit; a
-  radio without it either sets the bit for every poll or does not serve sleepy
-  children. When the `set_pending` table is full, pending is set for all.
-  RAD02 must be amended (section 15).
+  only when acknowledged after a poll that authenticated. Otherwise it stays
+  and expires. Which polls can be authenticated is to verify (V21).
+- **The pending bit** is RAD02 §5.1's: the MAC uses `set_pending` and
+  `set_pending_all`, and sets the entry before treating a frame as queued. A
+  full table returns `TooLarge`; the MAC then sets all until the entry fits. A
+  new epoch starts with all set, and `acked_pending` showing a clear bit while
+  data waits keeps the data queued. Where `set_pending` is `Unsupported` every
+  poll is answered with the bit set; a radio that cannot do that serves no
+  sleepy children.
 
 ### 5.4 Security
 
@@ -182,9 +187,17 @@ Thread and Zigbee see only these two interfaces.
   block before anything is received (RAD-I13).
 - A window is dropped only if that source must then prove freshness before
   anything is delivered; a source with no window and no stored ceiling is
-  treated the same way. Zigbee has no such handshake (to verify, V21), so it
-  retains ceilings: its table is sized per key generation, and a full table
-  refuses new peers.
+  treated the same way.
+- Thread: until a source proves freshness, only the MLE challenge and response
+  from it are processed. Zigbee: the first authenticated frame from a never-seen
+  source creates its window and ceiling; a captured frame may therefore be
+  accepted once by a device that has not heard that source (stated residual).
+  Zigbee entries are never dropped while their key is accepted, including across
+  factory reset. Zigbee's table is sized per key generation, and a full table
+  refuses new peers. That Zigbee has no freshness handshake is to verify (V21).
+- A corrupt, unreadable or unexpectedly blank ceiling store means nothing
+  secured is accepted until freshness is proven or the keys are replaced
+  (RAD-F2).
 - **Radio hardware encryption is never used.** Frames are sealed and opened only
   by `ieee802154-security`, so nonces and counters have one owner.
 - The minimum level has no default. Levels without integrity are refused where
@@ -195,18 +208,30 @@ Thread and Zigbee see only these two interfaces.
 ### 5.5 The counter store
 
 `FrameCounterStore` (`load`, `compare_and_store`) is implemented over RAD02's
-`TwoSlot`. One counter per source address is shared by **all** keys and layers
-(MAC, MLE, Zigbee NWK and APS), which is safe because it only rises.
+`RotatingStore`, under RAD02 §6.4 (counter profile). One counter per source
+address is shared by **all** keys and layers (MAC, MLE, Zigbee NWK and APS),
+which is safe because it only rises.
 
-The counter record lives in its own flash region. Leave, factory reset, rekey
-and recommissioning never erase or reformat it. If it is lost or exhausted, the
-device sends nothing secured under that extended address; it recovers only with
-a new extended address where the protocol allows one, or after the network
-operator attests that the network and link keys were replaced.
+The counter region is a separate attenuated sub-region running its own
+`RotatingStore`. Only the counter adapter holds its handle; factory reset and
+physical reset code never receive it, and RAD02 §6.4 step 1 is never applied to
+it after first provisioning. So leave, factory reset, rekey and recommissioning
+never erase or reformat the record. If open finds any non-current slot not
+blank, a failed read or a failed scrub, the adapter durably raises the record by
+at least one block before any reservation (RAD-I13).
+
+If the record is lost or exhausted, the device sends nothing secured under that
+extended address; it recovers only with a new extended address where the
+protocol allows one, or after the network operator attests that the network and
+link keys were replaced.
 
 The record is first created only by an explicit provisioning step for an
-extended address that has never sent a secured frame; no reset path does it, and
-a blank, missing or corrupt record is never taken as zero. The block
+extended address that has never sent a secured frame, or whose network and link
+keys the operator attests were all replaced. A blank, missing or corrupt record
+is never taken as zero. `Unformatted` does not prove the address never sent: a
+chip erase or reflash gives the same state, so provisioning after first
+manufacture needs the same attestation or new address as a lost record. The
+block
 size trades flash wear against values skipped per reset (default 1,024).
 
 ### 5.6 Unsecured input
@@ -215,8 +240,17 @@ Unsecured frames are accepted only for: beacons/scan, association, MLE
 discovery, joiner DTLS on the joiner port, Zigbee join/rejoin and initial
 Transport-Key. Each goes only to its state machine, under a deadline and rate
 limit, never to routing or application. A joiner router relays only to the
-commissioner, with bounded sessions. Which of these frames each standard sends
-unsecured is to verify (V21).
+commissioner, with bounded sessions. The initial Transport-Key is APS-secured
+under the install-code link key and accepted only while no network key is held.
+
+A MAC-unsecured data frame goes only to the Zigbee NWK parser, or through
+6LoWPAN's unsecured class to the MLE or joiner port. That layer delivers it only
+after its own security check, or if it is one of the listed kinds. The list and
+its rate limit apply to frames with no security at any layer.
+
+Residual: an attacker can occupy the single unsecured reassembly buffer and
+delay joins. Which of these frames each standard sends unsecured, and at which
+layer it secures them, is to verify (V21).
 
 ## 6. What `ieee802154-security` still lacks for this stack
 
@@ -243,7 +277,8 @@ implementation can be made. Until the branch merges, nothing secured is built.
 ## 7. 6LoWPAN
 
 `MeshDatagram` is its upward interface: send and receive whole IPv6 datagrams of
-up to **1,280 bytes** between link addresses.
+up to **1,280 bytes** between link addresses. Each received datagram carries the
+link source and `LinkSecurity`; each send takes a security request.
 
 - IPHC and UDP header compression (RFC 6282) and fragmentation (RFC 4944).
   Compression contexts come from the network layer; an unknown context id drops
@@ -349,7 +384,9 @@ a separate composition, not Thread commissioning.
   policy. Transport-Key, Switch-Key and Remove are accepted only APS-secured
   under the trust-centre link key, from its address. A key or sequence already
   held changes nothing and resets no window. Unsecured trust-centre rejoin is
-  refused unless the device has a unique link key. (These command rules are to
+  refused unless the device has a unique link key. The initial Transport-Key is
+  APS-secured under the install-code link key and accepted only while no network
+  key is held. (These command rules are to
   verify against the standard, V21.) Touchlink is
   refused. Dynamic link key establishment in the newest revision is
   `Unsupported`.
@@ -396,8 +433,8 @@ scripted fault that never fires fails the test (AIR-F4).
 | M-F5 | association flood; address conflict; lost response | bounded table; `TransactionOverflow` or timeout | honest device associates |
 | M-F6 | sleepy child misses polls; wakes late; clock drift at the limit | frame expires; `TransactionExpired` | next frame delivered on poll |
 | M-F7 | radio reset, missed completion interrupt, queue overflow | `RadioFault`; epoch ends; nothing resent above | new radio handle, rejoin |
-| M-F8 | a forged secured frame with the next sequence number, then the genuine one; several frames queued to one destination | forgery does not open and leaves the duplicate table alone; one sealed frame outstanding, sealed when sent | genuine frame delivered |
-| M-F9 | unsecured data, routing and command frames, also as a flood and through a joiner router | only the listed kinds reach their state machine, rate limited; nothing routed or delivered; relay only to the commissioner | secured traffic unaffected; an honest joiner joins |
+| M-F8 | a forged secured frame with the next sequence number, then the genuine one; frames queued to several destinations, and a broadcast, with one unacknowledged | forgery does not open and leaves the duplicate table alone; one sealed frame outstanding in all, sealed when sent; the broadcast waits unsealed | genuine frame delivered; queue drains in order |
+| M-F9 | unsecured data, routing and command frames, also as a flood, as fragments and through a joiner router | parsed only by the NWK parser or 6LoWPAN's unsecured class; delivered only after that layer's own security check or as a listed kind, rate limited; relay only to the commissioner | secured traffic unaffected; an honest joiner joins once the flood stops |
 | M-F10 | forged polls for a secured child; `set_pending` table full; unauthenticated association left idle | frames stay queued until authenticated poll, confirmation or expiry; pending set for all; association expires | the real child receives its frame |
 
 ### 11.2 Security and persistence
@@ -405,13 +442,17 @@ scripted fault that never fires fails the test (AIR-F4).
 | Id | Inject | Expected handling | Expected recovery |
 |---|---|---|---|
 | M-S1 | power cut at every counter store step | no counter used twice; block skipped | sends above every earlier value |
-| M-S2 | store full, unreadable, corrupt, rolled back | `CounterUnavailable`; nothing secured sent; rollback retires keys where detectable | repair or new keys |
+| M-S2 | store full, unreadable, corrupt, rolled back | `CounterUnavailable`; nothing secured sent; rollback retires keys where detectable | repair the medium, then as M-S8: a new extended address where allowed, or the operator attests new network and link keys |
 | M-S3 | power cut at every replay-ceiling write | a frame accepted before is never accepted again | freshness re-established or sender passes the ceiling |
 | M-S4 | forged high counter, then the genuine frame | genuine delivered | |
 | M-S5 | wrong key, altered header or payload, weaker level, unsecured frame | not delivered | right frame delivered |
 | M-S6 | key rotation in mid-traffic, lost switch message | current and next accepted only | laggard catches up or rejoins |
 | M-S7 | entropy failure | no key, challenge or join | healthy source works |
 | M-S8 | leave, factory reset, rekey, recommissioning; counter record blank, corrupt or exhausted | the record is untouched by every reset path; lost or exhausted: `CounterUnavailable`, nothing secured sent | a new extended address where allowed, or the operator attests new network and link keys |
+| M-S9 | a stale older slot with an unreadable newest slot; a failed scrub; chip erase or reflash | the record is raised by at least a block before any reservation; an erased region reads `Unformatted` and nothing secured is sent | sends above every earlier value; after erase: new address or attestation |
+| M-S10 | a captured Zigbee frame from a source never heard; factory reset, then a replay | the first authenticated frame creates window and ceiling (may be accepted once: stated residual); entries survive factory reset, so the replay is refused | genuine later frames delivered |
+| M-S11 | ceiling store corrupt, unreadable or unexpectedly blank | nothing secured accepted | freshness proven, or keys replaced |
+| M-S12 | ceiling store or table full | a new source is refused; a ceiling that cannot be persisted means no delivery; nothing evicted | room after a key is destroyed or a peer removed with its keys |
 
 ### 11.3 6LoWPAN
 
@@ -453,6 +494,7 @@ scripted fault that never fires fails the test (AIR-F4).
 | M-Z8 | coordinator absent; partition; sleepy device outlasts its parent entry | stated failure; rejoin with back-off | network restored |
 | M-Z9 | Transport-Key, Switch-Key or Remove not APS-secured, under another key or from another address; a repeat of a held key or sequence | ignored; no window or key changed | the trust centre's genuine command works |
 | M-Z10 | unsecured trust-centre rejoin by a device without a unique link key | refused | secured rejoin, or an install-code join |
+| M-Z11 | an initial Transport-Key not APS-secured under the install-code link key, or one arriving while a network key is held | ignored; no key or window changes | the trust centre's genuine first key is accepted |
 
 ## 12. Properties
 
@@ -483,9 +525,9 @@ Each is a test with a `cfg(test)` mutant that must make it fail.
 | MS-P21 | keys and secrets appear in no error, event, trace or `Debug` text | derived `Debug` |
 | MS-P22 | the same seed gives the same network trace | iteration over an unordered map |
 | MS-P23 | no leave, reset, rekey or recommissioning lowers, erases or recreates the frame counter record | factory reset reprovisions 0 |
-| MS-P24 | frames to one destination are sealed when first sent, one unacknowledged at a time | sealed at enqueue |
+| MS-P24 | a frame is sealed when first sent; at most one sealed frame is unacknowledged across all destinations, and no broadcast is sealed meanwhile | sealed at enqueue; one outstanding per destination |
 | MS-P25 | a secured frame enters the duplicate table only after it opens | inserted before the open |
-| MS-P26 | an unsecured frame reaches only the state machine for its kind, never routing or application | unsecured frame routed |
+| MS-P26 | a MAC-unsecured frame is delivered only after the upper layer's own security check or as a listed kind, never otherwise to routing or application | unsecured frame routed |
 | MS-P27 | unsecured input cannot touch, discard or exhaust secured reassembly buffers | one shared buffer pool |
 | MS-P28 | key and removal commands act only when APS-secured under the trust-centre link key from its address, and a held key changes nothing | NWK security alone accepted; repeated key resets the window |
 | MS-P29 | no network key is delivered under a well-known or shared link key | well-known key used for an unsecured rejoin |
@@ -493,6 +535,10 @@ Each is a test with a `cfg(test)` mutant that must make it fail.
 | MS-P31 | a forged poll removes no frame held for a secured child; a full pending table sets pending for all | dequeue on any poll; new child left unset |
 | MS-P32 | a key handle of one purpose cannot seal or open for another | one handle type for all purposes |
 | MS-P33 | after leader loss the remaining connected nodes have one leader within a stated bound | no new election after timeout |
+| MS-P34 | a recovered or rolled-back counter record is raised by a block before use | rolled-back record used as is |
+| MS-P35 | Zigbee replay entries last as long as their key is accepted, across factory reset | entries cleared by factory reset |
+| MS-P36 | a corrupt, unreadable or unexpectedly blank ceiling store accepts nothing secured | read as no ceilings |
+| MS-P37 | the initial Transport-Key is accepted only under the install-code link key and only while no network key is held | accepted again while a key is held |
 
 Exhaustive or proof candidates: frame addressing combinations, fragment offset
 arithmetic, counter block arithmetic. Fuzz every decoder and byte-decoded
@@ -579,8 +625,8 @@ for Zigbee; HMAC-SHA-256 for Thread key derivation; P-256, EC J-PAKE and DTLS
 for commissioning (with PBKDF2 and AES-CMAC where RAD00 section 6.1 lists
 them). Which primitive each standard uses is to verify (V14, V16, V21).
 
-**Amendment RAD02 needs:** `set_pending` on `Ieee802154RadioPort` with a
-capability bit (section 5.3).
+**From RAD02 §5.1:** `set_pending`, `set_pending_all`, `TooLarge`, all set in a
+new epoch, and `acked_pending` (section 5.3).
 
 ## 16. Left out of v1, and open questions
 
@@ -603,7 +649,8 @@ Each default is what the spec does until the owner decides otherwise.
 | # | Decision | Default taken | Trade-off |
 |---|---|---|---|
 | 1 | the frame counter record is lost | send nothing secured until the network and link keys are replaced, or take a new extended address where Thread allows one (to verify, V21) | a device can need an operator; guessing a counter would reuse a nonce |
-| 2 | the Zigbee replay table is full | refuse new peers; no forced rekey | a large network needs a larger table; forced rekey would disturb every device |
+| 2 | the Zigbee replay table is full | refuse new peers; no forced rekey | a large network needs a larger table; a network that churns devices will eventually refuse new peers until keys are replaced; forced rekey would disturb every device |
 | 3 | the well-known link key | not allowed in v1; if allowed later, opt-in per join window and reported as an event | devices without install codes cannot join |
 | 4 | who owns IPv6 and UDP | a separate brick, coordinated with the TCP/IP stack under review (#22797); the mesh defines only a narrow datagram port | the Thread bricks wait for that port |
 | 5 | access to the standards' text | required before the MLE and Zigbee security bricks start; those issues are blocked until then | delays them; building from memory would only agree with itself |
+| 6 | sealed frames in flight | at most one unacknowledged across all destinations | counters leave in order; one silent or sleeping destination delays every secured send until its frame expires |
