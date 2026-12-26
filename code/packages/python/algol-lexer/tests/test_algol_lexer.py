@@ -34,7 +34,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
+from coding_adventures_test_bootstrap import Suite, raises, register_namespace, run_main
 from grammar_tools.compiler import compile_token_grammar
 from grammar_tools.token_grammar import parse_token_grammar
 from lexer import GrammarLexer, Token
@@ -142,7 +142,7 @@ class TestFactory:
 
     def test_unknown_version_is_rejected(self) -> None:
         """Unknown ALGOL versions fail before falling back to stale files."""
-        with pytest.raises(ValueError, match="Unknown ALGOL version 'algol68'"):
+        with raises(ValueError, match="Unknown ALGOL version 'algol68'"):
             resolve_version("algol68")
 
 
@@ -952,3 +952,14 @@ class TestEOF:
         tokens = tokenize_algol("   \t\n  ")
         assert len(tokens) == 1
         assert token_type_name(tokens[0]) == "EOF"
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all algol_lexer tests into ``suite``."""
+    register_namespace(suite, "algol_lexer", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

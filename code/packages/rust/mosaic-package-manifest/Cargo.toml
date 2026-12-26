@@ -10,6 +10,8 @@ toml  = "0.8"
 regex-engine = { path = "../regex-engine" }
 
 [dev-dependencies]
+# In-repo property and fuzz harness (no third-party code).
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
 # Pins EnvironmentAxis::wire_name to the runtime's Environment keys (UI48 §7.5).
 mosaic-app-runtime = { path = "../mosaic-app-runtime" }
 regex = "1"

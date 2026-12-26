@@ -29,6 +29,7 @@ from __future__ import annotations
 
 from fractions import Fraction as F
 
+from coding_adventures_test_bootstrap import Suite, register_namespace, run_main
 from symbolic_ir import (
     ADD,
     COS,
@@ -2214,3 +2215,14 @@ class TestSolveOdeVopDispatch:
         nodes = _walk_nodes(result)
         assert C1 in nodes
         assert C2 in nodes
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all ode tests into ``suite``."""
+    register_namespace(suite, "ode", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

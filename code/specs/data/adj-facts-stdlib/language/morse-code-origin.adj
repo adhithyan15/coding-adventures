@@ -9,10 +9,10 @@
 % standard_id)`): a new `morse_code_origin(code_system, originator, year)`
 % table names who proposed the improved code the international standard was
 % derived from, and when, decoded from a clause already sitting unused
-% inside `morse-code.adj`'s own `source` field -- no new WebFetch. That
-% table's schema has room for only a letter and its pattern; the
-% already-quoted sentence also names the originator and year, which never
-% made it into a row:
+% inside `morse-code.adj`'s own `source` field -- copied, not re-checked
+% against the page at authoring. That table's schema has room for only a letter
+% and its pattern; the already-quoted sentence also names the originator and
+% year, which never made it into a row:
 %
 %   international_morse_code → friedrich_gerke, 1848
 %     "The Morse code, as specified in the current international standard,
@@ -47,12 +47,12 @@
 % Provenance: reproduces, byte-for-byte, the SAME span already quoted inside
 % `morse-code.adj`'s own `source` field (and already reused, verbatim, by
 % the sibling `morse-code-standard.adj`), from the SAME Wikipedia "Morse
-% code" article that table already cites -- no new WebFetch, only a
-% different schema decoding a different part of that quote -- verified against
-% the page byte-for-byte as of installment 4f, which restored an NBSP earlier
-% sweeps could not see. `trust consensus` -- the same tier both siblings
-% already carry (an encyclopedia reproducing the ITU chart is a secondary
-% reference, not the primary ITU document itself).
+% code" article that table already cites -- copied and not re-checked against
+% the page at authoring; only the schema differs, decoding a different part of
+% that quote -- later verified against the page byte-for-byte as of installment 4f,
+% which restored an NBSP earlier sweeps could not see. `trust consensus` -- the
+% same tier both siblings already carry (an encyclopedia reproducing the ITU
+% chart is a secondary reference, not the primary ITU document itself).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

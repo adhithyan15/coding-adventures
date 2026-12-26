@@ -1,0 +1,1 @@
+- Re-export manifest types from the shared strict agent-manifest package.

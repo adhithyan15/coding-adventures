@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:coding_adventures_excel_lexer/coding_adventures_excel_lexer.dart'
     show ExcelLexerException, tokenizeExcel;
 import 'package:coding_adventures_excel_parser/coding_adventures_excel_parser.dart';
+import 'package:coding_adventures_parser/parser.dart'
+    show GrammarDepthExceededError, GrammarParser;
 import 'package:test/test.dart';
 
 Token _token(String type, String value, int column) =>
@@ -97,8 +99,9 @@ void main() {
         ];
         expect(() => parseExcelTokens(bracketTokens), _nestingTooDeep());
 
-        // Mixed delimiters share a single ceiling.
-        final mixed = '(' * 22 + '{' * 21 + '[' * 22;
+        // Mixed delimiters share a single ceiling: a third of each kind.
+        final third = over ~/ 3;
+        final mixed = '(' * third + '{' * third + '[' * (over - 2 * third);
         final mixedTokens = [
           for (var i = 0; i < mixed.length; i++)
             _token(
@@ -128,6 +131,71 @@ void main() {
         );
       },
     );
+
+    // The ceiling is 20, not Excel's own 64, for now (#22210). The shared
+    // grammar parser keeps four times headroom below the smallest stack
+    // overflow measured on the Dart VM, and refuses a parse that would hold
+    // more than its fixed frame budget. On the old engine, 64 levels had
+    // only about 2 to 2.7 times headroom for ordinary nesting, and 1.6 for
+    // the worst shape below. 20 is the deepest that worst shape parses
+    // under the new budget; see `maxNestingDepth`. The engine-slimming
+    // follow-up #22369 is expected to bring 64 back.
+    group('Class 3 (cont.): the ceiling fits the parser budget', () {
+      // The costliest nesting found: one operator per precedence level in
+      // front of each nested call, with a reference union innermost.
+      // [levels] counts delimiters, as the pre-parse check does.
+      String worstCase(int levels) => '=${'1=1&1+1*1^-IF(1,' * (levels - 1)}'
+          '(A1,B1)${',0)%' * (levels - 1)}';
+
+      test('the worst case parses at the ceiling', () {
+        expect(parseExcel(worstCase(maxNestingDepth)).ruleName, 'formula');
+      });
+
+      test('one level more is refused cleanly by the pre-parse check', () {
+        expect(
+          () => parseExcel(worstCase(maxNestingDepth + 1)),
+          _nestingTooDeep(),
+        );
+      });
+
+      test('the ceiling is tight: the parser itself refuses one level more',
+          () {
+        // Bypass the pre-parse check to show what it guards against. When
+        // the engine is slimmed this starts to parse, and the ceiling can
+        // be raised.
+        final tokens = normalizeExcelReferenceTokens(
+          tokenizeExcel(worstCase(maxNestingDepth + 1)),
+        );
+        expect(
+          () => GrammarParser(
+            tokens,
+            loadExcelParserGrammar(),
+            options: const GrammarParserOptions(maxDepth: maxRuleDepth),
+          ).parse(),
+          throwsA(isA<GrammarDepthExceededError>()),
+        );
+      });
+
+      test('options without a maxDepth still get maxRuleDepth', () {
+        final options = GrammarParserOptions(trace: true, traceWriter: (_) {});
+        expect(
+          parseExcel(worstCase(maxNestingDepth), options: options).ruleName,
+          'formula',
+        );
+      });
+
+      test("the parser's own depth error never reaches the caller", () {
+        // A caller-chosen maxDepth below what the formula needs makes the
+        // parser refuse; the caller still sees the package's clean error.
+        expect(
+          () => parseExcel(
+            '=${'(' * 5}1${')' * 5}',
+            options: const GrammarParserOptions(maxDepth: 8),
+          ),
+          _nestingTooDeep(),
+        );
+      });
+    });
 
     test('Class 4: CWE-209 Payload-Blind Diagnostics & Confidentiality', () {
       try {

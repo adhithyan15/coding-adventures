@@ -196,16 +196,19 @@ void main() {
       expect(tryParseJ(trainSource(5000)), isNull);
     });
 
+    // The three boundaries below are one less than the reference's:
+    // a probe that cannot match is refused at the cap here, and the
+    // refusal is fatal (#22210; see `maxRuleDepth`).
     test('nesting up to cap still parses', () {
       expect(
-        tryParseJ(nestedParenSource(32)),
+        tryParseJ(nestedParenSource(31)),
         isNotNull,
-        reason: '32 levels must stay under the cap',
+        reason: '31 levels must stay under the cap',
       );
-      final ast = tryParseJ(nestedParenSource(32))!;
+      final ast = tryParseJ(nestedParenSource(31))!;
       expect(ast.ruleName, equals('program'));
       expect(
-        tryParseJ(nestedParenSource(33)),
+        tryParseJ(nestedParenSource(32)),
         isNull,
         reason: 'one nesting level past the cap must fail',
       );
@@ -213,12 +216,12 @@ void main() {
 
     test('flat chain up to cap still parses', () {
       expect(
-        tryParseJ(flatChainSource(63)),
+        tryParseJ(flatChainSource(62)),
         isNotNull,
-        reason: '63 terms must stay under the cap',
+        reason: '62 terms must stay under the cap',
       );
       expect(
-        tryParseJ(flatChainSource(64)),
+        tryParseJ(flatChainSource(63)),
         isNull,
         reason: 'one chain term past the cap must fail',
       );
@@ -226,12 +229,12 @@ void main() {
 
     test('train up to cap still parses', () {
       expect(
-        tryParseJ(trainSource(61)),
+        tryParseJ(trainSource(60)),
         isNotNull,
-        reason: '61 teeth must stay under the cap',
+        reason: '60 teeth must stay under the cap',
       );
       expect(
-        tryParseJ(trainSource(62)),
+        tryParseJ(trainSource(61)),
         isNull,
         reason: 'one tooth past the cap must fail',
       );

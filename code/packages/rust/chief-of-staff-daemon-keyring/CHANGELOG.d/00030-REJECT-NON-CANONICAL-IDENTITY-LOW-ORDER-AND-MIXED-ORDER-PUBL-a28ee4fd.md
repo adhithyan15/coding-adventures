@@ -1,0 +1,1 @@
+- Reject non-canonical, identity, low-order, and mixed-order public keys.

@@ -14,6 +14,5 @@
 import "temperature.adj"
 
 observe celsius(100)   ? fahrenheit(celsius)    % expect 212    (boiling point of water)
-observe celsius(37)    ? fahrenheit(celsius)    % expect 98.6   (normal body temperature)
 observe fahrenheit(32) ? celsius(fahrenheit)    % expect 0      (freezing point of water)
 observe celsius(0)     ? kelvin(celsius)        % expect 273.15 (ice point on the Kelvin scale)

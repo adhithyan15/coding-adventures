@@ -337,7 +337,7 @@ public let sharedPrefixes: [String] = []
 
 public func toolchainForPackageLanguage(_ language: String) -> String {
     switch language {
-    case "wasm":
+    case "wasm", "adj":
         return "rust"
     case "csharp", "fsharp", "dotnet":
         return "dotnet"

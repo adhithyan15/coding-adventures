@@ -1,0 +1,1 @@
+- Next-checkpoint timestamp and call-id scalar accessors for checkpoint pages.

@@ -646,13 +646,20 @@ step. The matrix planner must publish both the selected canonical identifier lis
 and its required boolean; an unconditional final outcome guard must reject
 malformed, duplicate, unknown, mismatched, missing, skipped, cancelled, or failed
 native results when any core package was selected. The planner must assert that
-this selection produces exactly one unsharded `windows-2025` row for an
-incremental PR; the final result gate must require success of the selected
-Windows build aggregate. A green required aggregate with the Windows row omitted
-or the native test skipped is insufficient evidence.
+this selection produces Windows rows of which exactly one runs the VOS runtime
+step: the unsharded `windows-2025` row, or Windows PR shard index 0 when the
+Windows leg is split (see "Adaptive Windows pull-request sharding" in
+[`build-plan-sharding.md`](build-plan-sharding.md)). The runtime step and its
+unconditional outcome guard are both conditioned on that primary row
+(`matrix.pr_shard != true || matrix.shard_index == 0`), so the guard runs
+exactly where the step runs and still rejects a skipped or failed result
+there. The final result gate must require success of the selected Windows
+build aggregate, which covers every Windows shard. A green required aggregate
+with the Windows rows omitted, the primary row missing, or the native test
+skipped is insufficient evidence.
 
 This bounded step applies only to incremental pull requests, including
-adaptive-sharded PRs (where the Windows row remains one unsharded row). Preserve
+adaptive-sharded PRs, whether only Linux or also Windows is split. Preserve
 Linux and macOS plans and the meaning of existing full-build, push, manual, and
 schedule workflows. In particular, do not repeat this step on all 15 Windows
 cross-OS full-build shards; existing full-build package recipes retain their
@@ -662,19 +669,44 @@ the production matrix planner and assert selector-to-Windows-row, selector-to-
 Rust-setup, selector-to-runtime-command, and strict outcome-to-required-build
 rollup behavior, including false-green mutations. They must cover Windows
 override/fallback, empty/unbounded/malformed selections, an unrelated Rust
-package, and preservation of the two/three-shard adaptive Linux matrix.
+package, and preservation of the two/three-shard adaptive Linux matrix. They
+must also cover a split Windows leg: a planner mutation that leaves no primary
+Windows row, or that makes two rows primary, must be rejected, and a step
+condition that drops the primary-row predicate must fail the contract test.
 
-### Go capability analyzer native macOS tests
+**Amended 2026-12-22 (owner decision).** This section previously read: "The
+planner must assert that this selection produces exactly one unsharded
+`windows-2025` row for an incremental PR" and "This bounded step applies only
+to incremental pull requests, including adaptive-sharded PRs (where the Windows
+row remains one unsharded row)." That wording was written when the Windows PR
+leg was never split. It made Windows sharding impossible for exactly the deep
+Rust changes that need it: a replay of #21934's lexer change selects all five
+core packages, and that PR's single Windows job hit the 6-hour job limit. What
+the rule protects is that the native runtime runs once, on one row, and that
+its result cannot be lost; "exactly one row runs the step" keeps that, and the
+gate still requires every Windows shard to succeed, so VOS coverage does not
+weaken.
 
-The `build-macos-os-suites` gate MUST include `go/ca-capability-analyzer`.
-Its package tests exercise path and architecture behavior that differs on macOS,
-including physical test-owned temporary roots and the native architecture
-selector. An affected analyzer package MUST set `RUN_MACOS_OS_SUITES`, which
-retains `macos-latest` in the PR build matrix; the normal affected-package build
-then runs the module tests on that runner. This is package-specific: unrelated
-Go-only changes MUST NOT add the macOS leg. The real registry evaluator MUST
-have a positive analyzer-package case and an unrelated-Go negative case, and
-the production build-matrix planner MUST replay both selections.
+### Go capability analyzer native macOS tests (daily only)
+
+No registry gate may add a macOS row to a pull-request build matrix. The
+`build-macos-os-suites` gate that used to do so (for `go/ca-capability-analyzer`,
+`typescript/forme-sandbox-core`, `typescript/forme-sandbox-macos`, the ADJ
+containment script and FM02) was removed: GitHub-hosted macOS runners are scarce
+enough that PR macOS legs queued for hours and were mostly cancelled before a
+runner picked them up, so they held pull requests without producing evidence.
+
+The analyzer's package tests still exercise path and architecture behavior that
+differs on macOS, including physical test-owned temporary roots and the native
+architecture selector, and the Forme and ADJ suites remain gated on
+`runner.os == 'macOS'`. They run in the daily cross-OS full build
+(`cross_os_full`), which repeats every Linux shard on `macos-latest`. A
+macOS-only regression therefore reaches main and is caught by that run, up to a
+day later, and is fixed forward. The real registry evaluator MUST show that no
+gate id names macOS and that analyzer, Forme-sandbox and ADJ-containment changes
+fire no such gate, and the production build-matrix planner MUST emit no
+`macos-latest` row for a pull request, even with a stale `RUN_MACOS_OS_SUITES`
+flag in its environment.
 
 ### Portable evaluation boundary
 
@@ -834,7 +866,12 @@ them distinct from the existing `needs_<lang>` toolchain flags, which
 
 The Go build tool has an OS-sensitive Cargo path and manifest resolver. A change
 to `code/programs/go/build-tool` must schedule a focused native resolver suite on
-`macos-latest` and `windows-2025`; the ordinary Linux build remains in place.
+`windows-2025`; the ordinary Linux build remains in place. The `macos-latest`
+leg of the same job runs only in the daily cross-OS full build
+(`cross_os_full`): hosted macOS runners are scarce enough that this 3-minute
+leg was waiting one to three hours on every selected pull request and main
+push, so a macOS-only resolver regression is caught by the daily run, up to a
+day after it merges.
 This is a distinct gate, not a reason to run every affected Go package on every
 platform. The job key is `go-build-tool-native-resolver`, and its registry entry
 uses the exact owning package `go/programs/build-tool` plus raw changed-path

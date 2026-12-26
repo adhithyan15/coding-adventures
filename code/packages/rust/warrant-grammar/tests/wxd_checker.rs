@@ -23,6 +23,9 @@
 //!   twelve names as an identifier (section 1.2: "the WX-D1 slice re-checks
 //!   mechanically").
 
+#[path = "support/warrant_docs.rs"]
+mod warrant_docs;
+
 use std::path::{Path, PathBuf};
 
 use coding_adventures_warrant_grammar::checker::{
@@ -32,6 +35,7 @@ use coding_adventures_warrant_grammar::checker::{
 use coding_adventures_warrant_grammar::layout::{capture_layout, LayoutLimits, LayoutTokenKind};
 use coding_adventures_warrant_grammar::parser::{parse_document, ParserLimits, Version};
 use coding_adventures_warrant_grammar::source::{SourceDocument, SourceLimits};
+use warrant_docs::warrant_documents;
 
 const D1: [&str; 7] = [
     "take",
@@ -601,7 +605,7 @@ fn warrant_files(dir: &Path) -> Vec<PathBuf> {
 fn no_in_repository_v1_document_uses_an_ungenerated_wx_d_name() {
     let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = warrant_files(&crate_dir.join("tests/fixtures"));
-    files.extend(warrant_files(&crate_dir.join("../../../specs")));
+    files.extend(warrant_documents(&crate_dir.join("../../../specs")).expect("specs"));
     let mut v1_docs = 0;
     for path in &files {
         let text = std::fs::read_to_string(path).expect("read");

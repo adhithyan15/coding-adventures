@@ -7,7 +7,13 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
-import pytest
+from coding_adventures_test_bootstrap import (
+    Suite,
+    parametrize,
+    raises,
+    register_namespace,
+    run_main,
+)
 from PIL import Image
 from pixel_container import PixelContainer  # type: ignore[import-untyped]
 
@@ -49,8 +55,9 @@ def _chunks(png: bytes) -> list[tuple[str, bytes]]:
 
 
 def _expect_error(expected: str, action: Callable[[], object]) -> None:
-    with pytest.raises(PngError) as raised:
+    with raises(PngError) as raised:
         action()
+    assert isinstance(raised.value, PngError)
     assert raised.value.code == expected
     assert str(raised.value) == expected
 
@@ -63,8 +70,7 @@ def test_pins_public_contract() -> None:
     assert len(CASES) == 85
 
 
-@pytest.mark.parametrize("case", CASES, ids=[cast(str, case["id"]) for case in CASES])
-def test_portable_case(case: dict[str, Any]) -> None:
+def check_portable_case(case: dict[str, Any]) -> None:
     operation = cast(str, case["operation"])
     expected = cast(dict[str, Any], case["expected"])
     options = cast(dict[str, Any] | None, case.get("options"))
@@ -113,3 +119,21 @@ def test_portable_case(case: dict[str, Any]) -> None:
 
     assert operation == "adler32"
     assert f"{adler32(bytes.fromhex(cast(str, case['input_hex']))):08x}" == expected["adler32_hex"]
+
+
+def register_tests(suite: Suite) -> None:
+    """Register the contract pin and one test per portable fixture case."""
+    register_namespace(suite, "portable", globals())
+    parametrize(
+        suite,
+        "portable/test_portable_case",
+        CASES,
+        check_portable_case,
+        ids=[cast(str, case["id"]) for case in CASES],
+    )
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

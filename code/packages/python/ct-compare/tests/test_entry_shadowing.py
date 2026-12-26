@@ -18,9 +18,15 @@ import importlib.machinery
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
-import pytest
+from coding_adventures_test_bootstrap import (
+    Suite,
+    parametrize,
+    register_namespace,
+    run_main,
+)
 
 ENTRY = Path(__file__).resolve().parent / "warrant_evidence.py"
 STDLIB_NAMES = ("shutil", "subprocess", "tempfile")
@@ -58,49 +64,82 @@ def run(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
-def test_the_planted_module_really_shadows_a_plain_script(tmp_path: Path) -> None:
-    # The control: nothing special protects an ordinary script in that directory.
-    marker = tmp_path / "marker"
-    (tmp_path / "shutil.py").write_text(planted_source(marker), encoding="utf-8")
-    (tmp_path / "plain.py").write_text("import shutil\n", encoding="utf-8")
-    done = run([str(tmp_path / "plain.py")], tmp_path)
-    assert marker.exists()
-    assert done.returncode == 97
+def test_the_planted_module_really_shadows_a_plain_script() -> None:
+    with tempfile.TemporaryDirectory() as raw_tmp:
+        tmp_path = Path(raw_tmp)
+        # The control: nothing special protects an ordinary script in that directory.
+        marker = tmp_path / "marker"
+        (tmp_path / "shutil.py").write_text(planted_source(marker), encoding="utf-8")
+        (tmp_path / "plain.py").write_text("import shutil\n", encoding="utf-8")
+        done = run([str(tmp_path / "plain.py")], tmp_path)
+        assert marker.exists()
+        assert done.returncode == 97
 
 
-@pytest.mark.parametrize("name", STDLIB_NAMES)
-def test_a_planted_source_module_is_never_imported(tmp_path: Path, name: str) -> None:
-    marker = tmp_path / "marker"
-    entry = copy_entry(tmp_path)
-    (entry.parent / f"{name}.py").write_text(planted_source(marker), encoding="utf-8")
-    done = run([str(entry), "exec", "-m", "this"], tmp_path)
-    assert not marker.exists(), done.stderr
-    assert done.returncode == 0, done.stderr
-    assert "Zen of Python" in done.stdout  # the real stdlib ran the command
+def check_a_planted_source_module_is_never_imported(name: str) -> None:
+    with tempfile.TemporaryDirectory() as raw_tmp:
+        tmp_path = Path(raw_tmp)
+        marker = tmp_path / "marker"
+        entry = copy_entry(tmp_path)
+        planted = entry.parent / f"{name}.py"
+        planted.write_text(planted_source(marker), encoding="utf-8")
+        done = run([str(entry), "exec", "-m", "this"], tmp_path)
+        assert not marker.exists(), done.stderr
+        assert done.returncode == 0, done.stderr
+        assert "Zen of Python" in done.stdout  # the real stdlib ran the command
 
 
-@pytest.mark.parametrize("suffix", [*importlib.machinery.EXTENSION_SUFFIXES, ".pyd"])
-def test_a_planted_extension_module_is_never_imported(
-    tmp_path: Path, suffix: str
-) -> None:
-    # Not a valid library: if the import system reached it, the import would fail.
-    entry = copy_entry(tmp_path)
-    for name in STDLIB_NAMES:
-        (entry.parent / f"{name}{suffix}").write_bytes(b"not a shared object")
-    done = run([str(entry), "exec", "-m", "this"], tmp_path)
-    assert done.returncode == 0, done.stderr
-    assert "Zen of Python" in done.stdout
+EXTENSION_SUFFIXES = [*importlib.machinery.EXTENSION_SUFFIXES, ".pyd"]
 
 
-def test_a_planted_module_is_not_imported_from_the_working_directory(
-    tmp_path: Path,
-) -> None:
-    # `-P` in the re-run also keeps the working directory off sys.path.
-    marker = tmp_path / "marker"
-    cwd = tmp_path / "cwd"
-    cwd.mkdir()
-    (cwd / "shutil.py").write_text(planted_source(marker), encoding="utf-8")
-    entry = copy_entry(tmp_path)
-    done = run([str(entry), "exec", "-m", "this"], cwd)
-    assert not marker.exists(), done.stderr
-    assert done.returncode == 0, done.stderr
+def check_a_planted_extension_module_is_never_imported(suffix: str) -> None:
+    with tempfile.TemporaryDirectory() as raw_tmp:
+        tmp_path = Path(raw_tmp)
+        # Not a valid library: if the import system reached it, the import would fail.
+        entry = copy_entry(tmp_path)
+        for name in STDLIB_NAMES:
+            (entry.parent / f"{name}{suffix}").write_bytes(b"not a shared object")
+        done = run([str(entry), "exec", "-m", "this"], tmp_path)
+        assert done.returncode == 0, done.stderr
+        assert "Zen of Python" in done.stdout
+
+
+def test_a_planted_module_is_not_imported_from_the_working_directory() -> None:
+    with tempfile.TemporaryDirectory() as raw_tmp:
+        tmp_path = Path(raw_tmp)
+        # `-P` in the re-run also keeps the working directory off sys.path.
+        marker = tmp_path / "marker"
+        cwd = tmp_path / "cwd"
+        cwd.mkdir()
+        (cwd / "shutil.py").write_text(planted_source(marker), encoding="utf-8")
+        entry = copy_entry(tmp_path)
+        done = run([str(entry), "exec", "-m", "this"], cwd)
+        assert not marker.exists(), done.stderr
+        assert done.returncode == 0, done.stderr
+
+
+def register_tests(suite: Suite) -> None:
+    """Register the entry-shadowing tests, expanding the former parameter lists."""
+    register_namespace(suite, "entry_shadowing", globals())
+    parametrize(
+        suite,
+        "entry_shadowing/test_a_planted_source_module_is_never_imported",
+        STDLIB_NAMES,
+        check_a_planted_source_module_is_never_imported,
+        ids=list(STDLIB_NAMES),
+    )
+    # ".pyd" can already be listed in EXTENSION_SUFFIXES (Windows), so the
+    # position keeps every test id unique.
+    parametrize(
+        suite,
+        "entry_shadowing/test_a_planted_extension_module_is_never_imported",
+        EXTENSION_SUFFIXES,
+        check_a_planted_extension_module_is_never_imported,
+        ids=[f"{index}{suffix}" for index, suffix in enumerate(EXTENSION_SUFFIXES)],
+    )
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

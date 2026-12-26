@@ -54,6 +54,7 @@ use std::os::unix::fs::{FileExt, MetadataExt};
 #[cfg(windows)]
 use std::os::windows::fs::{FileExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use coding_adventures_sha256::Sha256Hasher;
 
@@ -99,6 +100,22 @@ impl std::fmt::Display for VerifyError {
 
 impl std::error::Error for VerifyError {}
 
+/// Asked before each read [`VerifiedExecutable`] makes while it hashes
+/// (issue 22659).
+///
+/// Verifying a binary costs time in proportion to its size, and more on a
+/// slow disk, so where that time is spent matters to whoever launches it.
+/// A gate lets a caller stand in that spot: pace the reads, or, in a test,
+/// hold them as a stalled disk would.
+///
+/// It can only delay a read or fail it. It never sees or supplies bytes,
+/// so no gate can make a binary pass that would not pass without one.
+pub trait ReadGate: std::fmt::Debug + Send + Sync {
+    /// Called before the read at `offset`. An error fails the
+    /// verification ([`VerifyError::Unreadable`]).
+    fn before_read(&self, offset: u64) -> io::Result<()>;
+}
+
 /// An executable, open, whose contents matched a pinned SHA-256 when it was
 /// opened and match it again before every launch.
 ///
@@ -110,11 +127,30 @@ pub struct VerifiedExecutable {
     file: File,
     path: PathBuf,
     digest: [u8; 32],
+    gate: Option<Arc<dyn ReadGate>>,
 }
 
 impl VerifiedExecutable {
     /// Open `path` and check it against `expected` SHA-256.
     pub fn open(path: &Path, expected: [u8; 32]) -> Result<Self, VerifyError> {
+        Self::open_through(path, expected, None)
+    }
+
+    /// [`Self::open`], with `gate` asked before every read of every
+    /// verification, this first one and each launch's.
+    pub fn open_gated(
+        path: &Path,
+        expected: [u8; 32],
+        gate: Arc<dyn ReadGate>,
+    ) -> Result<Self, VerifyError> {
+        Self::open_through(path, expected, Some(gate))
+    }
+
+    fn open_through(
+        path: &Path,
+        expected: [u8; 32],
+        gate: Option<Arc<dyn ReadGate>>,
+    ) -> Result<Self, VerifyError> {
         if !path.is_absolute() {
             return Err(VerifyError::NotAbsolute);
         }
@@ -123,6 +159,7 @@ impl VerifiedExecutable {
             file,
             path: path.to_path_buf(),
             digest: expected,
+            gate,
         };
         verified.verify()?;
         Ok(verified)
@@ -162,6 +199,10 @@ impl VerifiedExecutable {
         let mut buffer = vec![0u8; 64 * 1024];
         let mut offset = 0u64;
         loop {
+            if let Some(gate) = &self.gate {
+                gate.before_read(offset)
+                    .map_err(|_| VerifyError::Unreadable)?;
+            }
             let read = match read_at(&self.file, &mut buffer, offset) {
                 Ok(read) => read,
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,

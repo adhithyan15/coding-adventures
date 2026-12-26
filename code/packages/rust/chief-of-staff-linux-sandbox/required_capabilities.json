@@ -10,6 +10,12 @@
       "justification": "Reads the agent executable's ELF program headers to find its interpreter (PT_INTERP), which the Landlock ruleset must allow."
     },
     {
+      "category": "time",
+      "action": "read",
+      "target": "*",
+      "justification": "The parent's exec-once thread reads the monotonic clock so that system calls retried after a signal share one 30 s wait budget."
+    },
+    {
       "category": "ffi",
       "action": "call",
       "target": "libc syscall landlock_create_ruleset, landlock_add_rule, openat2, open, fstat, read, fcntl, socketpair, recvmsg, poll and the seccomp notification ioctls in the parent; prctl, open, getdents64, fcntl, landlock_restrict_self, seccomp, sendmsg, readlinkat, close, dup2, _exit and execveat in the forked child before exec",

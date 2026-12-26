@@ -70,6 +70,30 @@ func additive(paths ...string) gitdiff.ChangeStatuses {
 	return statuses
 }
 
+// checkedOut writes a regular file for every path the statuses call
+// modified that the fixture has not created, as a real checkout would have.
+// The host vetoes a modified path it cannot show is a regular file
+// (change_kinds.go), so a fixture that only names its changes would make
+// every metadata edit propagate.
+func checkedOut(t *testing.T, root string, statuses gitdiff.ChangeStatuses) {
+	t.Helper()
+	for path := range statuses {
+		if !statuses.Modified(path) {
+			continue
+		}
+		abs := filepath.Join(root, filepath.FromSlash(path))
+		if _, err := os.Lstat(abs); err == nil {
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(abs, []byte("checked out\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // planFor composes the top-level affected set the way run() does and emits a
 // plan the way the detect job does, returning the top-level list and each
 // platform's list.
@@ -79,6 +103,7 @@ func planFor(t *testing.T, root string, packages []discovery.Package, changed []
 	if err != nil {
 		t.Fatal(err)
 	}
+	checkedOut(t, root, statuses)
 	roots, local, err := selectPackageRoots(changed, statuses, packages, root, "linux", "all")
 	if err != nil {
 		t.Fatal(err)
@@ -282,6 +307,7 @@ func TestPackageLocalMetadataBesideNonSelectedBuildFront(t *testing.T) {
 					t.Fatalf("%s affected = %v, want %v", platform, got, want)
 				}
 			}
+			checkedOut(t, root, tc.statuses)
 			for _, goos := range []string{"linux", "darwin", "windows"} {
 				roots, local, err := selectPackageRoots(tc.changed, tc.statuses, packages, root, goos, "all")
 				if err != nil {
@@ -301,6 +327,7 @@ func TestSelectPackageRootsSeparatesLocalFromSeeds(t *testing.T) {
 		t.Fatalf("nil change list = %v, %v, %v; want nil (no Git answer)", roots, local, err)
 	}
 	changed := []string{"code/packages/rust/meta/CHANGELOG.md", "code/packages/rust/other/CHANGELOG.md", "code/packages/rust/other/src/lib.rs"}
+	checkedOut(t, root, additive(changed...))
 	roots, local, err := selectPackageRoots(changed, additive(changed...), packages, root, "linux", "all")
 	if err != nil {
 		t.Fatal(err)

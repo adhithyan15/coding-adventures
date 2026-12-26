@@ -2,7 +2,7 @@
   "evidence_seed": "5498692050031166798",
   "module": "logic_engine",
   "schema": "warrant-test-evidence-v1",
-  "source_sha256": "fd6be44bb8b1a75b5c8b1688e5d0d088ea46f03046a0007c801dcec397dd89d5",
+  "source_sha256": "2a92cd6a6d3870eeee33e887df44e602bf7c1103ec53c8f0824eabaec4cf55ac",
   "spec": "code/specs/logic-engine.warrant",
   "spec_sha256": "4af9446c425a0e2e2fdca5bfa629abe58ace198167974954a72389e367362fcc",
   "tests": [

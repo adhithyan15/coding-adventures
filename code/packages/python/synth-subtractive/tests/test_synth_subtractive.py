@@ -4,6 +4,12 @@ from __future__ import annotations
 
 import math
 
+from coding_adventures_test_bootstrap import (
+    Suite,
+    register_namespace,
+    run_main,
+)
+
 from synth_subtractive import (
     SUBNORMAL_THRESHOLD,
     AdsrConfig,
@@ -255,3 +261,14 @@ def test_subtractive_synth_mpe_svf_and_release_to_idle() -> None:
         assert not synth.voice_slots()[0].held
         synth.reset()
         assert synth.active_voices() == 0
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every ``test_*`` function of this module into ``suite``."""
+    register_namespace(suite, "synth-subtractive/test_synth_subtractive", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

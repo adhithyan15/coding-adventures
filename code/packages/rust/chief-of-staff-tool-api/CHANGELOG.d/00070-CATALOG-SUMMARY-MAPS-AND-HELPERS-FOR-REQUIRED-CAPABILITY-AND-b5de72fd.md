@@ -1,0 +1,1 @@
+- Catalog summary maps and helpers for required-capability and tag coverage.

@@ -9,6 +9,8 @@
 import { Value, Verdict } from "./types.js";
 import { SplitMix64, fnv1a64 } from "./prng.js";
 import { isRegisteredFailureId } from "./verdict.js";
+import { AssertionError } from "./matchers.js";
+import { assertionMustFail, NEVER_PASS_MESSAGE } from "./sabotage.js";
 
 // --- Closed Failure Vocabulary (VER05 §5.1) --------------------------------
 
@@ -460,7 +462,26 @@ export interface PbtOptions {
   seed?: bigint | number;
   maxRetries?: number;
   maxShrinkSteps?: number;
-  isCi?: boolean;
+  /**
+   * Put the raw counterexample, and the text of anything thrown, in the failure
+   * message.  Defaults to false: a failure then carries only a digest, because
+   * output may be public and a reproducing input must never be in it (TF01 §7,
+   * VER00 §7.3).  Turn it on only to debug on your own machine.
+   */
+  revealCounterexamples?: boolean;
+}
+
+/**
+ * A value as JSON text.  `JSON.stringify` throws on a cycle, and runs the
+ * value's own `toJSON`, whose error may quote the input: nothing of what it
+ * throws is kept.
+ */
+function serialise(value: unknown): string {
+  try {
+    return String(JSON.stringify(value, (_, v) => (typeof v === "bigint" ? v.toString() : v)));
+  } catch {
+    return "unserializable";
+  }
 }
 
 export function checkProperty<T>(
@@ -472,9 +493,14 @@ export function checkProperty<T>(
 ): Verdict {
   const rng = new SplitMix64(seed);
   const numTests = options.numTests ?? 100;
-  const envCi = (globalThis as unknown as { process?: { env?: Record<string, string> } })
-    .process?.env?.CI;
-  const isCi = options.isCi ?? Boolean(envCi);
+  // Only the exact value `true` reveals.  It is the caller's choice; this library
+  // does not look at the host's environment.
+  const reveal = options.revealCounterexamples === true;
+
+  // What was thrown may quote the input (a failed `expect` does), so its text is
+  // as sensitive as the input itself.
+  const thrown = (err: unknown): string =>
+    reveal ? `: ${err instanceof Error ? err.message : String(err)}` : "";
 
   for (let iteration = 1; iteration <= numTests; iteration++) {
     let candidate: T;
@@ -491,7 +517,7 @@ export function checkProperty<T>(
       return {
         status: "fail",
         failureId: FID_EXHAUSTED,
-        message: `generator error at iteration ${iteration}: ${err instanceof Error ? err.message : String(err)}`,
+        message: `generator error at iteration ${iteration}${thrown(err)}`,
       };
     }
 
@@ -502,7 +528,7 @@ export function checkProperty<T>(
       return {
         status: "fail",
         failureId: FID_PANIC,
-        message: `property evaluation panicked at iteration ${iteration}: ${err instanceof Error ? err.message : String(err)}`,
+        message: `property evaluation panicked at iteration ${iteration}${thrown(err)}`,
       };
     }
 
@@ -517,8 +543,8 @@ export function checkProperty<T>(
         }
       }
 
-      if (isCi) {
-        const reproStr = `iter:${iteration};steps:${steps};shrunk:${JSON.stringify(minimal, (_, v) => typeof v === "bigint" ? v.toString() : v)}`;
+      if (!reveal) {
+        const reproStr = `iter:${iteration};steps:${steps};shrunk:${serialise(minimal)}`;
         const encoder = new TextEncoder();
         const digest = fnv1a64(encoder.encode(reproStr));
         return {
@@ -531,7 +557,7 @@ export function checkProperty<T>(
       return {
         status: "fail",
         failureId: FID_COUNTEREXAMPLE,
-        message: `property falsified at iteration ${iteration}: initial=${JSON.stringify(candidate, (_, v) => typeof v === "bigint" ? v.toString() : v)}, minimal=${JSON.stringify(minimal, (_, v) => typeof v === "bigint" ? v.toString() : v)} after ${steps} shrink steps`,
+        message: `property falsified at iteration ${iteration}: initial=${serialise(candidate)}, minimal=${serialise(minimal)} after ${steps} shrink steps`,
       };
     }
   }
@@ -544,6 +570,8 @@ export function assertProperty<T>(
   prop: (val: T) => boolean | void,
   options?: PbtOptions,
 ): void {
+  // Sabotage (see sabotage.ts): a property assertion is an assertion too.
+  if (assertionMustFail()) throw new AssertionError(NEVER_PASS_MESSAGE);
   const seed = options?.seed ?? 42n;
   const verdict = checkProperty(
     seed,

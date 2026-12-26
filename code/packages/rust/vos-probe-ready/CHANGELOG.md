@@ -2,6 +2,14 @@
 
 All notable changes to this package are documented here.
 
+## Unreleased — panic hook removed from the evidence harness (CI-S16)
+
+- `tests/generated/warrant_evidence.rs` no longer installs the silent
+  `std::panic::set_hook` from the shared evidence prelude (issue
+  #21974). Both BUILD fronts now declare the python toolchain and run
+  the monkey-patch policy scoped to this package; its CI-S16
+  allowlist entry is deleted. Verdicts and TAP output are unchanged.
+
 ## [0.1.0] - Unreleased
 - Regenerate the source-bound Warrant evidence harness for the shared manifest writer contract: requested manifest write failures now produce exit status 1 after complete TAP output.
 

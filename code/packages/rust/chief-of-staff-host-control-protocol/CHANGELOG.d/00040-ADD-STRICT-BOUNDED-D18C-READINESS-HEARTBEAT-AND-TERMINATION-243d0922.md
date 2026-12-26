@@ -1,0 +1,1 @@
+- Add strict bounded `D18C` readiness, heartbeat, and termination records.

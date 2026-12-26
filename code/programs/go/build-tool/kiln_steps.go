@@ -53,6 +53,7 @@ import (
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/executor"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/logtext"
 )
 
 // requireKilnConsumers makes the graph export refuse a repository whose
@@ -143,16 +144,16 @@ func marshalKilnLegacySteps(steps *kilnLegacySteps) ([]byte, error) {
 func emitKilnLegacySteps(packages []discovery.Package, repoRoot, outputPath string) int {
 	steps, err := buildKilnLegacySteps(packages, repoRoot, runtime.GOOS)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error building Kiln legacy steps: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Error building Kiln legacy steps: %v\n", logtext.Inert(err.Error()))
 		return 1
 	}
 	data, err := marshalKilnLegacySteps(steps)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error encoding Kiln legacy steps: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Error encoding Kiln legacy steps: %v\n", logtext.Inert(err.Error()))
 		return 1
 	}
 	if err := writeFileAtomically(outputPath, data); err != nil {
-		fmt.Fprintf(os.Stderr, "Error writing Kiln legacy steps %s: %v\n", outputPath, err)
+		fmt.Fprintf(os.Stderr, "Error writing Kiln legacy steps %s: %v\n", logtext.Inert(outputPath), logtext.Inert(err.Error()))
 		return 1
 	}
 	fmt.Printf("Kiln legacy steps written to %s (%d packages)\n", outputPath, len(steps.Packages))

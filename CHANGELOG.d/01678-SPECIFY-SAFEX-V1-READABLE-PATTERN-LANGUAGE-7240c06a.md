@@ -1,0 +1,35 @@
+### Specify SafeX v1: a readable pattern language (SAFEX20) over a separate pattern VM (SAFEX21)
+
+- Add SAFEX20, which defines SafeX v1's source language before any implementation:
+  - word-based syntax parsed only through the shared `.tokens`/`.grammar` tools;
+  - a mandatory scope line (`whole text`, `anywhere in the text`, `at the start of the text`, `each line`) in place of mode-dependent anchors;
+  - literal-only strings, so SafeX has no metacharacters;
+  - named character sets;
+  - inclusive bounds written out;
+  - `text up to X` in place of lazy quantifiers.
+- Make unambiguity a compile-time property. A pattern may give a text at most one result; the compiler shows a shortest witness for each result-changing ambiguity and suggests a fix, and harmless splits are warnings. The check is a squared-automaton functionality test under a new budget, and the compiler fails closed.
+- Replace what lookaround, backreferences, recursion and conditionals are used for with bounded job primitives: `all of`, `except`, `as a whole word`, `after`/`before`, `the same NAME`, `the same count of`, `the same text as` (fixed-start scopes only for now), `a run of the same character`, bounded `nested`, and `optionally wrapped in`. Each has a stated cost factor.
+- Specify `explain`, which reads SafeX source or a foreign regex in a declared dialect, reports hidden issues and translates where possible, never executing foreign source.
+- Add SAFEX21, which separates the engine from the language:
+  - a closed, versioned pattern IR with an untrusted-input interchange form;
+  - core checks that no front end can turn off;
+  - per-front-end policies (match policy, ambiguity, scope, captures, lazy repetition);
+  - VM instruction set v1, the v0 Pike VM opcodes plus `Scan`, `Look`, `EqualText` and `SamePrev`, each with a weight and a cost factor;
+  - an extended program validator.
+- Let other syntaxes and existing regex dialects compile to the same VM. Regex front ends aim to keep their dialect meaning on an explicit allowlist (as far as differential evidence shows) and reject what cannot run safely at compile time.
+- SAFEX21 also:
+  - fixes a lost-match bug in the first VM draft: `Scan` and `Look` now use position-only lookahead and lookbehind windows, so thread deduplication is designed to be exact;
+  - adds IR placement rules, a pattern header with the extent, allowed-operations sets, closed assertion and case-mode sets, and per-dialect allowlists that reject everything else;
+  - states the compiler-trust boundary plainly.
+- Add an evidence-status table (SAFEX21 §12) that labels every v1 claim `not-live` or modelled until its VER evidence passes, and shows what v0 has today.
+- Plan SAFEX22, a standard library of primitives drawn from published corpora of real-world regexes.
+- Close the remaining security-review notes:
+  - parameter instantiation re-checks everything;
+  - foreign regexes get no safety verdict;
+  - invisible and bidi characters are rejected;
+  - `ignoring case` is ASCII-only by default;
+  - line positions are defined;
+  - `text up to` is decided once per position through a lookahead window;
+  - equality primitives compare raw, always-present captures.
+- State the order of work: finish v1 in Rust, then ship native extensions for Node, Python and Ruby from the same core. Point SAFEX00 at SAFEX20; its rules are unchanged.
+- Specification only: no code, grammar files or engine changes.

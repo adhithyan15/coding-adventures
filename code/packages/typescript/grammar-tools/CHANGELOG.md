@@ -6,6 +6,11 @@ All notable changes to this package will be documented in this file.
 
 ### Added
 
+- **`MAX_RELEX_PAIRS = 4096`** (#22384). A `relex:` section may declare at
+  most 4096 (target, from) pairs in all. The rule cap and the per-rule
+  source cap alone allowed 262,144, and the parser's tables grow with the
+  pairs. Over the cap: `Line N: Too many relex (target, from) pairs (max
+  4096)`, the same text as the Python and Go ports.
 - **F12 `relex:` section** (#21879). `.grammar` files may declare rules of
   the form `TARGET from A | B in mode MODE`. `parseParserGrammar` cuts the
   section out before the EBNF tokenizer runs (keeping line numbers) and

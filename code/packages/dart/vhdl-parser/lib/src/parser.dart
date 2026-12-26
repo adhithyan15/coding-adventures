@@ -168,14 +168,26 @@ class VhdlParser {
 
   /// Parses the token stream into a generic [ASTNode] parse tree.
   ///
-  /// Throws [VhdlParseException] on syntax errors or recursion limits. A stack
-  /// overflow that slips past the pre-parse nesting check is reported as
-  /// [VhdlParseException.nestingTooDeep] rather than crashing the caller.
+  /// Throws [VhdlParseException] on syntax errors or recursion limits.
+  ///
+  /// The grammar parser runs with [maxRuleDepth] unless the caller's
+  /// [options] choose a `maxDepth` of their own. If the parser's depth limit
+  /// is reached anyway (a caller chose a lower `maxDepth`, or a shape cost
+  /// more than the measured worst case), the caller sees the same
+  /// [VhdlParseException.nestingTooDeep] the pre-parse check raises. A stack
+  /// overflow that slips past both is reported the same way rather than
+  /// crashing the caller.
   ASTNode parse() {
     final grammar = loadVhdlParserGrammar(version: version);
-    final parser = GrammarParser(tokens, grammar, options: options);
+    final parser = GrammarParser(
+      tokens,
+      grammar,
+      options: _withRuleDepth(options),
+    );
     try {
       return parser.parse();
+    } on GrammarDepthExceededError {
+      throw const VhdlParseException.nestingTooDeep();
     } on GrammarParseError catch (e) {
       throw VhdlParseException.syntaxError(
         line: e.token?.line,
@@ -185,6 +197,24 @@ class VhdlParser {
       throw const VhdlParseException.nestingTooDeep();
     }
   }
+}
+
+/// [options] with [maxRuleDepth] filled in when no `maxDepth` was chosen.
+///
+/// The trace settings are kept as given; a `maxDepth` the caller chose is
+/// respected, lower or higher.
+GrammarParserOptions _withRuleDepth(GrammarParserOptions? options) {
+  if (options == null) {
+    return const GrammarParserOptions(maxDepth: maxRuleDepth);
+  }
+  if (options.maxDepth != null) {
+    return options;
+  }
+  return GrammarParserOptions(
+    trace: options.trace,
+    traceWriter: options.traceWriter,
+    maxDepth: maxRuleDepth,
+  );
 }
 
 /// Creates a configured [VhdlParser] for the given [source] text.

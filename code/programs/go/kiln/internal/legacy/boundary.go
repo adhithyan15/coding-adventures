@@ -2,7 +2,6 @@ package legacy
 
 import (
 	"encoding/json"
-	"fmt"
 	"strings"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/kiln/internal/key"
@@ -42,28 +41,28 @@ type appliesTo struct {
 func parseBoundaries(data []byte) ([]boundary, error) {
 	var bf boundaryFile
 	if err := json.Unmarshal(data, &bf); err != nil {
-		return nil, fmt.Errorf("%s: %w", BoundaryPath, err)
+		return nil, wrap(BoundaryPath, err)
 	}
 	if bf.SchemaVersion != 1 {
-		return nil, fmt.Errorf("%s: schema_version %d, want 1", BoundaryPath, bf.SchemaVersion)
+		return nil, errBoundarySchemaVersion(BoundaryPath, bf.SchemaVersion)
 	}
 	out := make([]boundary, 0, len(bf.Boundaries))
 	for _, b := range bf.Boundaries {
 		var at appliesTo
 		if err := strictDecode(b.AppliesTo, &at); err != nil {
-			return nil, fmt.Errorf("%s: boundary %q applies_to: %w", BoundaryPath, short(b.ID), err)
+			return nil, errBoundaryField(BoundaryPath, short(b.ID), msgAppliesTo, err)
 		}
 		bd := boundary{exact: at.ExactRoots, descendant: at.DescendantRoots, excluded: at.ExcludedRoots}
 		for _, r := range [][]string{at.ExactRoots, at.DescendantRoots, at.ExcludedRoots} {
 			for _, p := range r {
 				if err := key.ValidatePath(p); err != nil {
-					return nil, fmt.Errorf("%s: boundary %q root: %w", BoundaryPath, short(b.ID), err)
+					return nil, errBoundaryField(BoundaryPath, short(b.ID), msgRootWord, err)
 				}
 			}
 		}
 		for _, in := range b.Inputs {
 			if err := key.ValidatePath(in.Path); err != nil {
-				return nil, fmt.Errorf("%s: boundary %q input: %w", BoundaryPath, short(b.ID), err)
+				return nil, errBoundaryField(BoundaryPath, short(b.ID), msgInputWord, err)
 			}
 			bd.inputs = append(bd.inputs, in.Path)
 		}

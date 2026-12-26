@@ -1,0 +1,1 @@
+- Flattened no-host-investigation flags for supervisor drain run summaries.

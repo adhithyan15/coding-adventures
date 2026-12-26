@@ -1,0 +1,14 @@
+-- expect: W0203
+-- row: VER04y 3.2 a record containing itself is W0203
+-- phase: check
+-- message: CyclicDependency("Rec -> Rec")
+warrant t v1 profile machine
+  record Rec(a: Bits<4>, r: Option<Rec>)
+  record I(x: Bits<4>)
+  model s_init(s: Rec) -> Bool = true
+  model s_step(s: Rec, e: I) -> Rec = s
+  machine M:
+    state Rec
+    inputs I
+    init s_init
+    step s_step

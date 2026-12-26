@@ -166,10 +166,13 @@ fn a_computation_without_a_question_cannot_receive_the_strongest_verdict() {
     std::fs::write(&program, source.replace("? total(a, b)\n", "")).unwrap();
     let (ok, output) = verify(&program, &dir.join("snapshots"));
 
-    assert!(ok, "the computation itself still replays: {output}");
-    assert!(output.contains("\"verified\":true"), "{output}");
+    // Without the `? total(a, b)` application nothing is computed at all, so
+    // there is nothing to replay and the run fails closed (§E.5.1).
+    assert!(!ok, "nothing was checked: {output}");
+    assert!(output.contains("\"verified\":false"), "{output}");
+    assert!(output.contains("\"reason\":\"nothing_checked\""), "{output}");
+    assert!(output.contains("\"computations\":0"), "{output}");
     assert!(output.contains("\"fully_verified\":false"), "{output}");
-    assert!(output.contains("\"query_computations\":0"), "{output}");
 }
 
 #[test]

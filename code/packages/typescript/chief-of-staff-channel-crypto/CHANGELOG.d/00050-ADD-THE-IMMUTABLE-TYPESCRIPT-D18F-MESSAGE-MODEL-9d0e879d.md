@@ -1,0 +1,1 @@
+- Add the immutable TypeScript D18F message model.

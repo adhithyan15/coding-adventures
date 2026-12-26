@@ -1,6 +1,8 @@
 import { valuesEqual, toValue } from "./deep_equal.js";
 import { asymmetric, equalsDeep, formatValue, isAsymmetric, type AsymmetricMatcher } from "./equality.js";
 import { callOrderOk, isMockFunction, type Mock } from "./mock.js";
+import { strictEquals } from "./strict_equal.js";
+import { assertionMustFail, NEVER_PASS_MESSAGE } from "./sabotage.js";
 
 export class AssertionError extends Error {
   readonly actual: unknown;
@@ -35,6 +37,9 @@ export interface MatcherResult {
   expected?: unknown;
 }
 
+/** A result whose message is written only if it is needed. */
+type Pending = Omit<MatcherResult, "message"> & { message: string | (() => string) };
+
 export class Expectation<T = unknown> {
   private readonly isNot: boolean;
 
@@ -56,12 +61,17 @@ export class Expectation<T = unknown> {
     return makeAsync(this.actual, "rejects", this.isNot) as AsyncMatchers<T>;
   }
 
-  private assert(result: MatcherResult): void {
+  // `message` may be a function: describing a value runs its getters and
+  // `toJSON`, which a passing assertion must not do.
+  private assert(result: Pending): void {
+    // Sabotage beats the real verdict, negated or not (see sabotage.ts).
+    if (assertionMustFail()) {
+      throw new AssertionError(NEVER_PASS_MESSAGE, result.actual, result.expected);
+    }
     const passed = this.isNot ? !result.pass : result.pass;
     if (!passed) {
-      const msg = this.isNot
-        ? `not ${result.message}`
-        : result.message;
+      const text = typeof result.message === "function" ? result.message() : result.message;
+      const msg = this.isNot ? `not ${text}` : text;
       throw new AssertionError(msg, result.actual, result.expected);
     }
   }
@@ -70,7 +80,7 @@ export class Expectation<T = unknown> {
     const pass = Object.is(this.actual, expected);
     this.assert({
       pass,
-      message: `expected ${String(this.actual)} to be ${String(expected)}`,
+      message: () => `expected ${String(this.actual)} to be ${String(expected)}`,
       actual: this.actual,
       expected,
     });
@@ -81,21 +91,27 @@ export class Expectation<T = unknown> {
     const pass = equalsDeep(this.actual, expected, false);
     this.assert({
       pass,
-      message: `expected ${formatValue(this.actual)} to equal ${formatValue(expected)}`,
+      message: () => `expected ${formatValue(this.actual)} to equal ${formatValue(expected)}`,
       actual: this.actual,
       expected,
     });
   }
 
+  /** Like `toEqual`, but type, prototype, holes and `undefined` all count (strict_equal.ts). */
   toStrictEqual(expected: unknown): void {
-    this.toEqual(expected);
+    this.assert({
+      pass: strictEquals(this.actual, expected),
+      message: () => `expected ${formatValue(this.actual)} to strictly equal ${formatValue(expected)}`,
+      actual: this.actual,
+      expected,
+    });
   }
 
   toBeTruthy(): void {
     const pass = Boolean(this.actual);
     this.assert({
       pass,
-      message: `expected ${String(this.actual)} to be truthy`,
+      message: () => `expected ${String(this.actual)} to be truthy`,
       actual: this.actual,
     });
   }
@@ -104,7 +120,7 @@ export class Expectation<T = unknown> {
     const pass = !this.actual;
     this.assert({
       pass,
-      message: `expected ${String(this.actual)} to be falsy`,
+      message: () => `expected ${String(this.actual)} to be falsy`,
       actual: this.actual,
     });
   }
@@ -113,7 +129,7 @@ export class Expectation<T = unknown> {
     const pass = this.actual === null;
     this.assert({
       pass,
-      message: `expected ${String(this.actual)} to be null`,
+      message: () => `expected ${String(this.actual)} to be null`,
       actual: this.actual,
       expected: null,
     });
@@ -123,7 +139,7 @@ export class Expectation<T = unknown> {
     const pass = this.actual === undefined;
     this.assert({
       pass,
-      message: `expected ${String(this.actual)} to be undefined`,
+      message: () => `expected ${String(this.actual)} to be undefined`,
       actual: this.actual,
       expected: undefined,
     });
@@ -133,7 +149,7 @@ export class Expectation<T = unknown> {
     const pass = this.actual !== undefined;
     this.assert({
       pass,
-      message: `expected value to be defined`,
+      message: () => `expected value to be defined`,
       actual: this.actual,
     });
   }
@@ -142,7 +158,7 @@ export class Expectation<T = unknown> {
     const pass = this.actual instanceof cls;
     this.assert({
       pass,
-      message: `expected value to be instance of ${(cls as { name?: string }).name ?? "Function"}`,
+      message: () => `expected value to be instance of ${(cls as { name?: string }).name ?? "Function"}`,
       actual: this.actual,
     });
   }
@@ -151,7 +167,7 @@ export class Expectation<T = unknown> {
     const pass = typeof this.actual === "number" && Number.isNaN(this.actual);
     this.assert({
       pass,
-      message: `expected ${String(this.actual)} to be NaN`,
+      message: () => `expected ${String(this.actual)} to be NaN`,
       actual: this.actual,
     });
   }
@@ -160,7 +176,7 @@ export class Expectation<T = unknown> {
     const pass = (this.actual as number | bigint) > n;
     this.assert({
       pass,
-      message: `expected ${String(this.actual)} > ${String(n)}`,
+      message: () => `expected ${String(this.actual)} > ${String(n)}`,
       actual: this.actual,
       expected: n,
     });
@@ -170,7 +186,7 @@ export class Expectation<T = unknown> {
     const pass = (this.actual as number | bigint) >= n;
     this.assert({
       pass,
-      message: `expected ${String(this.actual)} >= ${String(n)}`,
+      message: () => `expected ${String(this.actual)} >= ${String(n)}`,
       actual: this.actual,
       expected: n,
     });
@@ -180,7 +196,7 @@ export class Expectation<T = unknown> {
     const pass = (this.actual as number | bigint) < n;
     this.assert({
       pass,
-      message: `expected ${String(this.actual)} < ${String(n)}`,
+      message: () => `expected ${String(this.actual)} < ${String(n)}`,
       actual: this.actual,
       expected: n,
     });
@@ -190,7 +206,7 @@ export class Expectation<T = unknown> {
     const pass = (this.actual as number | bigint) <= n;
     this.assert({
       pass,
-      message: `expected ${String(this.actual)} <= ${String(n)}`,
+      message: () => `expected ${String(this.actual)} <= ${String(n)}`,
       actual: this.actual,
       expected: n,
     });
@@ -201,7 +217,7 @@ export class Expectation<T = unknown> {
     const pass = Math.abs((this.actual as number) - expected) < tolerance;
     this.assert({
       pass,
-      message: `expected ${String(this.actual)} to be close to ${String(expected)} within tolerance ${tolerance}`,
+      message: () => `expected ${String(this.actual)} to be close to ${String(expected)} within tolerance ${tolerance}`,
       actual: this.actual,
       expected,
     });
@@ -223,7 +239,7 @@ export class Expectation<T = unknown> {
     }
     this.assert({
       pass,
-      message: `expected collection to contain ${String(item)}`,
+      message: () => `expected collection to contain ${String(item)}`,
       actual: this.actual,
       expected: item,
     });
@@ -234,7 +250,7 @@ export class Expectation<T = unknown> {
     const pass = actualLen === expectedLength;
     this.assert({
       pass,
-      message: `expected length ${expectedLength}, got ${actualLen}`,
+      message: () => `expected length ${expectedLength}, got ${actualLen}`,
       actual: actualLen,
       expected: expectedLength,
     });
@@ -272,7 +288,7 @@ export class Expectation<T = unknown> {
       const pass = errMessage.includes(expected);
       this.assert({
         pass,
-        message: `expected error message to include ${JSON.stringify(expected)}, got ${JSON.stringify(errMessage)}`,
+        message: () => `expected error message to include ${JSON.stringify(expected)}, got ${JSON.stringify(errMessage)}`,
         actual: errMessage,
         expected,
       });
@@ -280,7 +296,7 @@ export class Expectation<T = unknown> {
       const pass = expected.test(errMessage);
       this.assert({
         pass,
-        message: `expected error message to match ${String(expected)}, got ${JSON.stringify(errMessage)}`,
+        message: () => `expected error message to match ${String(expected)}, got ${JSON.stringify(errMessage)}`,
         actual: errMessage,
         expected: String(expected),
       });
@@ -288,13 +304,13 @@ export class Expectation<T = unknown> {
       const pass = caught instanceof expected;
       this.assert({
         pass,
-        message: `expected error to be instance of ${(expected as { name?: string }).name ?? "Error"}`,
+        message: () => `expected error to be instance of ${(expected as { name?: string }).name ?? "Error"}`,
         actual: caught,
       });
     } else if (isAsymmetric(expected)) {
       this.assert({
         pass: expected.asymmetricMatch(caught),
-        message: `expected thrown value to match ${expected.describe()}, got ${formatValue(caught)}`,
+        message: () => `expected thrown value to match ${expected.describe()}, got ${formatValue(caught)}`,
         actual: caught,
       });
     } else if (expected instanceof Error) {
@@ -302,7 +318,7 @@ export class Expectation<T = unknown> {
       const pass = caught instanceof Error && caught.message === expected.message;
       this.assert({
         pass,
-        message: `expected error message ${JSON.stringify(expected.message)}, got ${JSON.stringify(errMessage)}`,
+        message: () => `expected error message ${JSON.stringify(expected.message)}, got ${JSON.stringify(errMessage)}`,
         actual: errMessage,
         expected: expected.message,
       });
@@ -327,7 +343,7 @@ export class Expectation<T = unknown> {
         : new RegExp(expected).test(this.actual as string));
     this.assert({
       pass,
-      message: isStr
+      message: () => isStr
         ? `expected ${formatValue(this.actual)} to match ${String(expected)}`
         : `expected a string for toMatch, got ${formatValue(this.actual)}`,
       actual: this.actual,
@@ -340,7 +356,7 @@ export class Expectation<T = unknown> {
       typeof this.actual === "object" && this.actual !== null && equalsDeep(this.actual, expected, true);
     this.assert({
       pass,
-      message: `expected ${formatValue(this.actual)} to match object ${formatValue(expected)}`,
+      message: () => `expected ${formatValue(this.actual)} to match object ${formatValue(expected)}`,
       actual: this.actual,
       expected,
     });
@@ -355,7 +371,7 @@ export class Expectation<T = unknown> {
     const pass = items !== null && items.some((x) => equalsDeep(x, item, false));
     this.assert({
       pass,
-      message: `expected ${formatValue(this.actual)} to contain an item equal to ${formatValue(item)}`,
+      message: () => `expected ${formatValue(this.actual)} to contain an item equal to ${formatValue(item)}`,
       actual: this.actual,
       expected: item,
     });
@@ -380,7 +396,7 @@ export class Expectation<T = unknown> {
     const pass = found && (value.length === 0 || equalsDeep(cur, value[0], false));
     this.assert({
       pass,
-      message: found && value.length > 0
+      message: () => found && value.length > 0
         ? `expected property ${keys.join(".")} to equal ${formatValue(value[0])}, got ${formatValue(cur)}`
         : `expected ${formatValue(this.actual)} to have property ${keys.join(".")}`,
       actual: found ? cur : undefined,
@@ -391,7 +407,7 @@ export class Expectation<T = unknown> {
   toBeTypeOf(type: "string" | "number" | "bigint" | "boolean" | "symbol" | "undefined" | "object" | "function"): void {
     this.assert({
       pass: typeof this.actual === type,
-      message: `expected typeof ${formatValue(this.actual)} to be ${type}`,
+      message: () => `expected typeof ${formatValue(this.actual)} to be ${type}`,
       actual: typeof this.actual,
       expected: type,
     });
@@ -408,14 +424,14 @@ export class Expectation<T = unknown> {
 
   toHaveBeenCalled(): void {
     const n = this.mockState("toHaveBeenCalled").calls.length;
-    this.assert({ pass: n > 0, message: `expected mock to have been called (called ${n} times)`, actual: n });
+    this.assert({ pass: n > 0, message: () => `expected mock to have been called (called ${n} times)`, actual: n });
   }
 
   toHaveBeenCalledTimes(times: number): void {
     const n = this.mockState("toHaveBeenCalledTimes").calls.length;
     this.assert({
       pass: n === times,
-      message: `expected mock to have been called ${times} times, got ${n}`,
+      message: () => `expected mock to have been called ${times} times, got ${n}`,
       actual: n,
       expected: times,
     });
@@ -430,7 +446,7 @@ export class Expectation<T = unknown> {
     const pass = calls.some((c) => equalsDeep(c, args, false));
     this.assert({
       pass,
-      message: `expected mock to have been called with ${formatValue(args)}; calls: ${formatValue(calls)}`,
+      message: () => `expected mock to have been called with ${formatValue(args)}; calls: ${formatValue(calls)}`,
       actual: calls,
       expected: args,
     });
@@ -441,7 +457,7 @@ export class Expectation<T = unknown> {
     const last = calls[calls.length - 1];
     this.assert({
       pass: last !== undefined && equalsDeep(last, args, false),
-      message: `expected last call to be ${formatValue(args)}, got ${formatValue(last)}`,
+      message: () => `expected last call to be ${formatValue(args)}, got ${formatValue(last)}`,
       actual: last,
       expected: args,
     });
@@ -453,7 +469,7 @@ export class Expectation<T = unknown> {
     const nth = calls[n - 1];
     this.assert({
       pass: nth !== undefined && equalsDeep(nth, args, false),
-      message: `expected call ${n} to be ${formatValue(args)}, got ${formatValue(nth)}`,
+      message: () => `expected call ${n} to be ${formatValue(args)}, got ${formatValue(nth)}`,
       actual: nth,
       expected: args,
     });
@@ -463,7 +479,7 @@ export class Expectation<T = unknown> {
   toHaveBeenCalledBefore(other: Mock): void {
     this.mockState("toHaveBeenCalledBefore");
     const r = callOrderOk([this.actual as Mock, other]);
-    this.assert({ pass: r.ok, message: `expected spy to have been called before the other spy (${r.detail})` });
+    this.assert({ pass: r.ok, message: () => `expected spy to have been called before the other spy (${r.detail})` });
   }
 }
 
@@ -558,6 +574,7 @@ export const expect: ExpectFunction = Object.assign(
   asymmetric,
   {
     fail(message?: string): never {
+      assertionMustFail(); // always throws anyway; counted as an assertion
       throw new AssertionError(message ?? "expect.fail()");
     },
   },
@@ -582,5 +599,6 @@ Object.freeze(expect);
  */
 export function expectCallOrder(...spiesInOrder: Mock[]): void {
   const r = callOrderOk(spiesInOrder);
+  if (assertionMustFail()) throw new AssertionError(NEVER_PASS_MESSAGE);
   if (!r.ok) throw new AssertionError(`expected spies to be called in order: ${r.detail}`);
 }

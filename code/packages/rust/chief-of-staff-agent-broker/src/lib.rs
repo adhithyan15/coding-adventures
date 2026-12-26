@@ -626,8 +626,7 @@ impl ChannelBroker {
             .get(&channel)
             .is_none_or(|used| sequence > *used);
         if !sound {
-            self.abandon(id, channel, sequence, callbacks)?;
-            return Ok(Attempt::Done(Err(DataPlaneFailure::Internal)));
+            return self.abandon(id, channel, sequence, DataPlaneFailure::Internal, callbacks);
         }
         self.high_water.insert(channel, sequence);
         let message = match encrypt_message_with_header(
@@ -638,8 +637,7 @@ impl ChannelBroker {
         ) {
             Ok(message) => message,
             Err(_) => {
-                self.abandon(id, channel, sequence, callbacks)?;
-                return Ok(Attempt::Done(Err(DataPlaneFailure::Channel)));
+                return self.abandon(id, channel, sequence, DataPlaneFailure::Channel, callbacks);
             }
         };
         match ask(
@@ -658,12 +656,11 @@ impl ChannelBroker {
             // A refused commit leaves the reservation pending; give it back,
             // or every later publish on the channel would wait behind it.
             Answer::Failed(failure) => {
-                self.abandon(id, channel, sequence, callbacks)?;
-                return Ok(Attempt::Done(Err(failure)));
+                return self.abandon(id, channel, sequence, failure, callbacks);
             }
             Answer::Changed => {
-                self.abandon(id, channel, sequence, callbacks)?;
-                return Ok(Attempt::Done(Err(DataPlaneFailure::Unauthorized)));
+                let failure = DataPlaneFailure::Unauthorized;
+                return self.abandon(id, channel, sequence, failure, callbacks);
             }
         }
         Ok(Attempt::Done(Ok(DataPlaneResponse::Published {
@@ -674,8 +671,15 @@ impl ChannelBroker {
         })))
     }
 
-    /// Give a reservation back. A refusal here changes nothing for the host:
-    /// the request has already failed.
+    /// Give a reservation back, and end the publish with `failure`.
+    ///
+    /// If the daemon refuses to take it back, the answer is `Unavailable`
+    /// instead: whatever went wrong first, the channel is now held by this
+    /// reservation, and the thing for the host to do is try again later.
+    /// The broker does not retry or exit. The daemon owns the storage, and
+    /// gives back what a finished request left open (D18S P2.6d): the fault
+    /// that refused the abandon would most likely refuse a retry made at
+    /// once, and ending the broker would cost the agent its host.
     ///
     /// Delivery is at least once. A commit can be refused after its message
     /// was stored (only the pending header failed to clear). Abandoning then
@@ -687,17 +691,24 @@ impl ChannelBroker {
         id: RequestId,
         channel: ChannelId,
         sequence: Sequence,
+        failure: DataPlaneFailure,
         callbacks: &mut dyn ChannelCallbacks,
-    ) -> Result<(), BrokerError> {
-        ask(
+    ) -> Result<Attempt, BrokerError> {
+        let failure = match ask(
             callbacks,
             id,
             Callback::AbandonAppend {
                 channel_id: channel,
                 sequence: sequence.0,
             },
-        )?;
-        Ok(())
+        )? {
+            // `abandoned: false` means nothing was pending there, which is
+            // as good as given back.
+            Answer::Reply(CallbackReply::Abandoned { .. }) => failure,
+            Answer::Reply(_) => return Err(BrokerError::WrongReply),
+            Answer::Failed(_) | Answer::Changed => DataPlaneFailure::Unavailable,
+        };
+        Ok(Attempt::Done(Err(failure)))
     }
 
     fn acknowledge(

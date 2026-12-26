@@ -1,7 +1,8 @@
 /// Port of the reference `rust/axiom-parser` unit suite (all 58
 /// tests, with all four recursion-shape boundaries re-measured on
-/// this engine: parens 13/14, nested calls 13/14, unary chain
-/// 130/131, power 65/66 — identical to the reference) plus
+/// this engine: parens 12/13, nested calls 12/13, unary chain
+/// 128/129, power 64/65 — one level below the reference, two for the
+/// unary chain, see `maxRuleDepth`) plus
 /// nullable-twin and error-shape tests.
 library;
 
@@ -436,20 +437,22 @@ void main() {
     });
 
     test('headroom boundary for every shape', () {
-      // Re-measured on this engine via scratch binary-search
-      // probes, all identical to the reference: parens 13/14,
-      // nested calls 13/14, unary chain 130/131, power 65/66.
-      expect(tryParseAxiom(nestedParenSource(13)) != null, isTrue);
-      expect(tryParseAxiom(nestedParenSource(14)), isNull);
+      // Re-measured on this engine: parens 12/13, nested calls
+      // 12/13, unary chain 128/129, power 64/65. The reference's are
+      // one level later (two for the unary chain): a probe that
+      // cannot match is refused at the cap here, and the refusal is
+      // fatal (#22210; see `maxRuleDepth`).
+      expect(tryParseAxiom(nestedParenSource(12)) != null, isTrue);
+      expect(tryParseAxiom(nestedParenSource(13)), isNull);
 
-      expect(tryParseAxiom(nestedCallSource(13)) != null, isTrue);
-      expect(tryParseAxiom(nestedCallSource(14)), isNull);
+      expect(tryParseAxiom(nestedCallSource(12)) != null, isTrue);
+      expect(tryParseAxiom(nestedCallSource(13)), isNull);
 
-      expect(tryParseAxiom(unaryPrefixChainSource(130)) != null, isTrue);
-      expect(tryParseAxiom(unaryPrefixChainSource(131)), isNull);
+      expect(tryParseAxiom(unaryPrefixChainSource(128)) != null, isTrue);
+      expect(tryParseAxiom(unaryPrefixChainSource(129)), isNull);
 
-      expect(tryParseAxiom(powerChainSource(65)) != null, isTrue);
-      expect(tryParseAxiom(powerChainSource(66)), isNull);
+      expect(tryParseAxiom(powerChainSource(64)) != null, isTrue);
+      expect(tryParseAxiom(powerChainSource(65)), isNull);
     });
   });
 

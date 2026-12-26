@@ -24,5 +24,5 @@ print(minimum_spanning_tree(g))
 
 ```bash
 cargo build --release
-PYTHONPATH=src python -m pytest tests -v
+PYTHONPATH="src:../test-bootstrap/src" python3 tests/test_graph.py
 ```

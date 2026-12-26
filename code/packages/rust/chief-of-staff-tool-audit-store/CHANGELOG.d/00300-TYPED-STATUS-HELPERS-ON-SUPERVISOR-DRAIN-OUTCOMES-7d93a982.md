@@ -1,0 +1,1 @@
+- Typed status helpers on supervisor drain outcomes.

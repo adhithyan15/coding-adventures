@@ -3,7 +3,7 @@ package nativeaction
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
+	"errors"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/kiln/internal/nativecapture"
 )
@@ -49,32 +49,32 @@ func validateExpected(s nativecapture.Snapshot, expected Request) error {
 	if !validID(expected.ExpandedPlan, 16<<20, false) ||
 		!validID(expected.FrozenBuild, 1<<20, false) ||
 		!validID(expected.Runner, 64<<20, true) {
-		return fmt.Errorf("expected identity bounds")
+		return errors.New(msgExpectedIdentityBounds)
 	}
 	if expected.RunnerMode > 4095 || expected.RunnerMode != 320 {
-		return fmt.Errorf("expected runner mode")
+		return errors.New(msgExpectedRunnerMode)
 	}
 	validateSourceRows := func(rows []ExpectedSource) error {
 		if len(rows) > 4096 {
-			return fmt.Errorf("expected source count")
+			return errors.New(msgExpectedSourceCount)
 		}
 		for i, row := range rows {
 			if len(row.Path) > 4096 || row.Mode > 4095 || !validID(row.Identity, 16<<20, false) {
-				return fmt.Errorf("expected source bounds")
+				return errors.New(msgExpectedSourceBounds)
 			}
 			if i > 0 && rows[i-1].Path >= row.Path {
-				return fmt.Errorf("expected source order")
+				return errors.New(msgExpectedSourceOrder)
 			}
 		}
 		return nil
 	}
 	validateStepRows := func(rows []ExpectedStep) error {
 		if len(rows) > 256 {
-			return fmt.Errorf("expected step count")
+			return errors.New(msgExpectedStepCount)
 		}
 		for _, row := range rows {
 			if row.Index > 255 || !validID(row.Argv, 16<<20, false) || !validID(row.Cwd, 4096, false) {
-				return fmt.Errorf("expected step bounds")
+				return errors.New(msgExpectedStepBounds)
 			}
 		}
 		return nil
@@ -95,46 +95,46 @@ func validateExpected(s nativecapture.Snapshot, expected Request) error {
 		return err
 	}
 	if len(expected.TestProducts) > 256 {
-		return fmt.Errorf("expected product count")
+		return errors.New(msgExpectedProductCount)
 	}
 	var productsTotal uint64
 	for _, row := range expected.TestProducts {
 		if len(row.Path) > 256 || row.Mode > 4095 || !validID(row.Identity, 16<<20, false) {
-			return fmt.Errorf("expected product bounds")
+			return errors.New(msgExpectedProductBounds)
 		}
 		if !add(&productsTotal, uint64(row.Identity.Size)) || productsTotal > 64<<20 {
-			return fmt.Errorf("expected product total")
+			return errors.New(msgExpectedProductTotal)
 		}
 	}
 	if expected.Package != s.Package || expected.Target != s.Target ||
 		expected.RunnerMode != uint32(s.Runner.Mode) || expected.ExpandedPlan != s.ExpandedPlan ||
 		expected.FrozenBuild != s.FrozenBuild || expected.Runner != s.Runner.Identity {
-		return fmt.Errorf("request identity")
+		return errors.New(msgRequestIdentity)
 	}
 	checkSources := func(actual []nativecapture.SourceInput, want []ExpectedSource) error {
 		if len(actual) != len(want) {
-			return fmt.Errorf("source rows")
+			return errors.New(msgSourceRows)
 		}
 		for i, input := range actual {
 			row := want[i]
 			if row.Path != input.Path || row.Mode != uint32(input.Mode) {
-				return fmt.Errorf("source mismatch")
+				return errors.New(msgSourceMismatch)
 			}
 			file, ok := findSource(s.SourceFiles, input.Path)
 			if !ok || row.Identity != file.Identity {
-				return fmt.Errorf("source identity")
+				return errors.New(msgSourceIdentity)
 			}
 		}
 		return nil
 	}
 	checkSteps := func(actual []nativecapture.Step, want []ExpectedStep) error {
 		if len(actual) != len(want) {
-			return fmt.Errorf("step rows")
+			return errors.New(msgStepRows)
 		}
 		for i, step := range actual {
 			row := want[i]
 			if row.Index != uint32(step.Index) || row.Kind != step.Kind || row.Name != step.Name || row.Argv != step.Argv || row.Cwd != step.Cwd {
-				return fmt.Errorf("step mismatch")
+				return errors.New(msgStepMismatch)
 			}
 		}
 		return nil
@@ -153,12 +153,12 @@ func validateExpected(s nativecapture.Snapshot, expected Request) error {
 	}
 	products := s.Phases[1].ProductInputs
 	if len(products) != len(expected.TestProducts) {
-		return fmt.Errorf("product rows")
+		return errors.New(msgProductRows)
 	}
 	for i, product := range products {
 		row := expected.TestProducts[i]
 		if row.Path != product.Path || row.Identity != product.Identity || row.Mode != uint32(product.Mode) {
-			return fmt.Errorf("product mismatch")
+			return errors.New(msgProductMismatch)
 		}
 	}
 	return nil
@@ -182,14 +182,14 @@ func validateExpectedSourceUnion(build, test []ExpectedSource) error {
 		default:
 			row = build[i]
 			if row.Identity != test[j].Identity {
-				return fmt.Errorf("expected shared source identity")
+				return errors.New(msgExpectedSharedSourceIdentity)
 			}
 			i++
 			j++
 		}
 		count++
 		if count > 4096 || !add(&total, uint64(row.Identity.Size)) || total > 256<<20 {
-			return fmt.Errorf("expected source union bounds")
+			return errors.New(msgExpectedSourceUnionBounds)
 		}
 	}
 	return nil
@@ -205,7 +205,7 @@ func validateExpectedSourceUnion(build, test []ExpectedSource) error {
 // retained, and errors return nil output rather than partially encoded bytes.
 func MakeNativeRequestReceipt(prepared *nativecapture.Prepared, products []nativecapture.ProductInput, expected Request) ([]byte, error) {
 	if prepared == nil {
-		return nil, fmt.Errorf("nil prepared")
+		return nil, errors.New(msgNilPrepared)
 	}
 	s, snapshot, _, err := prepared.Complete(products)
 	if err != nil {
@@ -249,7 +249,7 @@ func MakeNativeRequestReceipt(prepared *nativecapture.Prepared, products []nativ
 	out := &writer{b: make([]byte, 0, int(outputLength))}
 	emitAudit(out, s, snapshotHex, keys)
 	if out.err != nil || out.n != outputLength {
-		return nil, fmt.Errorf("receipt encoding")
+		return nil, errors.New(msgReceiptEncoding)
 	}
 	return out.b, nil
 }
@@ -308,7 +308,7 @@ func writeOwnedSources(w *writer, s nativecapture.Snapshot, phase nativecapture.
 		}
 		file, ok := findSource(s.SourceFiles, input.Path)
 		if !ok {
-			w.err = fmt.Errorf("unjoined source input")
+			w.err = errors.New(msgUnjoinedSourceInput)
 			return
 		}
 		w.sourceInput(input, file)
@@ -360,7 +360,7 @@ func measureAudit(s nativecapture.Snapshot) (uint64, error) {
 	counter := &writer{}
 	emitAudit(counter, s, placeholder, [2]string{placeholder, placeholder})
 	if counter.err != nil || counter.n > 256<<10 {
-		return 0, fmt.Errorf("receipt size")
+		return 0, errors.New(msgReceiptSize)
 	}
 	return counter.n, nil
 }

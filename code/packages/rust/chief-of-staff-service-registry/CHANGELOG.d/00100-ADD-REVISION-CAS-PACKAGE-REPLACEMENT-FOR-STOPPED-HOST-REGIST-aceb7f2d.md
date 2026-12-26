@@ -1,0 +1,1 @@
+- Add revision-CAS package replacement for stopped host registrations.

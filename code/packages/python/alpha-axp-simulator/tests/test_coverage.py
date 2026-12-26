@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import struct
 
-import pytest
+from coding_adventures_test_bootstrap import raises
 
 from alpha_axp_simulator import AlphaSimulator
 
@@ -383,7 +383,7 @@ class TestAlphaStateImmutability:
         import dataclasses
         sim = AlphaSimulator()
         state = sim.get_state()
-        with pytest.raises((dataclasses.FrozenInstanceError, TypeError)):
+        with raises((dataclasses.FrozenInstanceError, TypeError)):
             state.pc = 99  # type: ignore[misc]
 
     def test_mutating_sim_does_not_change_snapshot(self):

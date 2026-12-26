@@ -1,0 +1,1 @@
+- Resolve explicit home-relative paths without consulting process environment.

@@ -1,0 +1,1 @@
+- Validate host identity and package hashes before dispatch.

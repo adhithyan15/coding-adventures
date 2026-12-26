@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Ported the test suite (106 tests: 20 in `test_png.py` and 86 in
+  `test_portable_conformance.py`, unchanged) off `pytest` / `pytest-cov` onto the
+  zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner
+  (`tests/run_tests.py`) with the shared `raises`, `parametrize` and
+  `register_namespace` helpers. Each former parametrized case is now a named test. `BUILD` / `BUILD_windows` keep the venv (Pillow is still
+  needed by the foreign-decoder check) and now run the standalone runner; mypy sees
+  the harness through `MYPYPATH`.
+
 ## 0.1.0 - 2026-08-21
 
 ### Added

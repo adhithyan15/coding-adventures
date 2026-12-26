@@ -686,3 +686,14 @@ describe("whole-stream features are refused", () => {
     expect(() => lexer.nextToken()).toThrow(refusal);
   });
 });
+
+describe("claim()", () => {
+  it("succeeds once, and changes nothing about lexing", () => {
+    const lexer = new GrammarLexer("a b", slashGrammar(false));
+    expect(lexer.claim()).toBe(true);
+    expect(lexer.claim()).toBe(false);
+    expect(lexer.claim()).toBe(false);
+    expect(lexer.offset()).toBe(0);
+    expect(pullAll(lexer)).toEqual(new GrammarLexer("a b", slashGrammar(false)).tokenize());
+  });
+});
