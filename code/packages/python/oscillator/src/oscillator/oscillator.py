@@ -14,7 +14,7 @@ or clock-edge packages can consume.
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Sized
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import floor, isfinite
 from numbers import Integral, Real
 from typing import Protocol
@@ -52,6 +52,28 @@ def _safe_repr(value: object) -> str:
             return f"<str len={len(value)}>"
         return repr(value)
     return f"<{type(value).__name__}>"
+
+
+def _sample_limit(given: int | None) -> int:
+    """The sample cap in force when a caller asks for ``given``.
+
+    A caller may only *tighten* the built-in cap, never loosen it:
+
+    ======  =====================
+    given   limit in force
+    ======  =====================
+    None    ``MAX_SAMPLES``
+    10      min(MAX_SAMPLES, 10)
+    huge    ``MAX_SAMPLES``
+    0, -1   error
+    2.5     error (so is ``True``)
+    ======  =====================
+    """
+    if given is None:
+        return MAX_SAMPLES
+    if type(given) is not int or given <= 0:
+        raise ValueError("max_samples must be a positive int")
+    return min(MAX_SAMPLES, given)
 
 
 def _finite_float(name: str, value: Real) -> float:
@@ -131,7 +153,12 @@ def nyquist_frequency(sample_rate_hz: Real) -> float:
     return _sample_rate("sample_rate_hz", sample_rate_hz) / 2.0
 
 
-def sample_count_for_duration(duration_seconds: Real, sample_rate_hz: Real) -> int:
+def sample_count_for_duration(
+    duration_seconds: Real,
+    sample_rate_hz: Real,
+    *,
+    max_samples: int | None = None,
+) -> int:
     """
     Return the default sample count for a half-open sampling interval.
 
@@ -139,7 +166,10 @@ def sample_count_for_duration(duration_seconds: Real, sample_rate_hz: Real) -> i
     integer tolerance prevents floating-point spelling accidents such as
     `479.99999999999994` becoming 479 when the intended mathematical product is
     480.
+
+    ``max_samples`` optionally tightens ``MAX_SAMPLES``.
     """
+    limit = _sample_limit(max_samples)
     duration = _duration("duration_seconds", duration_seconds)
     sample_rate = _sample_rate("sample_rate_hz", sample_rate_hz)
     raw_count = duration * sample_rate
@@ -150,8 +180,8 @@ def sample_count_for_duration(duration_seconds: Real, sample_rate_hz: Real) -> i
     else:
         count = int(floor(raw_count))
 
-    if count > MAX_SAMPLES:
-        raise ValueError(f"sample count {count} exceeds MAX_SAMPLES={MAX_SAMPLES}")
+    if count > limit:
+        raise ValueError(f"sample count {count} exceeds MAX_SAMPLES={limit}")
     return count
 
 
@@ -287,8 +317,14 @@ class SampleBuffer:
     samples: tuple[float, ...]
     sample_rate_hz: float
     start_time_seconds: float = 0.0
+    # Optional, tighter than MAX_SAMPLES. It is kept (but left out of repr and
+    # equality) so that dataclasses.replace() carries it to the new buffer.
+    max_samples: int | None = field(
+        default=None, kw_only=True, repr=False, compare=False
+    )
 
     def __post_init__(self) -> None:
+        limit = _sample_limit(self.max_samples)
         if isinstance(self.samples, (str, bytes, bytearray)) or not isinstance(
             self.samples, Iterable
         ):
@@ -301,16 +337,16 @@ class SampleBuffer:
                 declared_len = len(self.samples)
             except OverflowError as exc:
                 raise ValueError(
-                    f"sample count exceeds MAX_SAMPLES={MAX_SAMPLES}"
+                    f"sample count exceeds MAX_SAMPLES={limit}"
                 ) from exc
-            if declared_len > MAX_SAMPLES:
+            if declared_len > limit:
                 raise ValueError(
-                    f"sample count {declared_len} exceeds MAX_SAMPLES={MAX_SAMPLES}"
+                    f"sample count {declared_len} exceeds MAX_SAMPLES={limit}"
                 )
         converted_list: list[float] = []
         for index, sample in enumerate(self.samples):
-            if index >= MAX_SAMPLES:
-                raise ValueError(f"sample count exceeds MAX_SAMPLES={MAX_SAMPLES}")
+            if index >= limit:
+                raise ValueError(f"sample count exceeds MAX_SAMPLES={limit}")
             converted_list.append(_finite_float(f"samples[{index}]", sample))
         converted_samples = tuple(converted_list)
         object.__setattr__(self, "samples", converted_samples)

@@ -6,6 +6,7 @@ import ast
 import itertools
 import sys
 from collections.abc import Iterator
+from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
 
@@ -24,6 +25,7 @@ from oscillator import (
     sample_count_for_duration,
     time_at_sample,
 )
+from oscillator.oscillator import _sample_limit
 
 
 class _LyingSizedIterable:
@@ -150,10 +152,6 @@ class TestCwe400ResourceExhaustionAndGeneratorDos:
                 SampleBuffer(samples=bad, sample_rate_hz=4.0)  # type: ignore[arg-type]
 
     def test_sample_buffer_aborts_infinite_generator_without_oom(self) -> None:
-        import oscillator.oscillator as osc_mod
-
-        prev = osc_mod.MAX_SAMPLES
-        osc_mod.MAX_SAMPLES = 16
         yielded = 0
 
         def _gen() -> Iterator[float]:
@@ -162,26 +160,50 @@ class TestCwe400ResourceExhaustionAndGeneratorDos:
                 yielded += 1
                 yield 0.0
 
-        try:
-            with raises(ValueError, match="MAX_SAMPLES"):
-                SampleBuffer(samples=_gen(), sample_rate_hz=4.0)  # type: ignore[arg-type]
-            assert yielded == 17
-        finally:
-            osc_mod.MAX_SAMPLES = prev
+        with raises(ValueError, match="MAX_SAMPLES"):
+            SampleBuffer(samples=_gen(), sample_rate_hz=4.0, max_samples=16)  # type: ignore[arg-type]
+        assert yielded == 17
 
     def test_sample_buffer_aborts_lying_sized_iterable(self) -> None:
-        import oscillator.oscillator as osc_mod
+        with raises(ValueError, match="MAX_SAMPLES"):
+            SampleBuffer(
+                samples=_LyingSizedIterable(),  # type: ignore[arg-type]
+                sample_rate_hz=4.0,
+                max_samples=8,
+            )
 
-        prev = osc_mod.MAX_SAMPLES
-        osc_mod.MAX_SAMPLES = 8
-        try:
-            with raises(ValueError, match="MAX_SAMPLES"):
-                SampleBuffer(
-                    samples=_LyingSizedIterable(),  # type: ignore[arg-type]
-                    sample_rate_hz=4.0,
-                )
-        finally:
-            osc_mod.MAX_SAMPLES = prev
+    def test_larger_limit_cannot_loosen_the_builtin_cap(self) -> None:
+        class _OneTooMany:
+            def __len__(self) -> int:
+                return MAX_SAMPLES + 1
+
+            def __iter__(self) -> Iterator[float]:
+                raise AssertionError("must be refused before iteration")
+
+        cap = f"MAX_SAMPLES={MAX_SAMPLES}"
+        with raises(ValueError, match=cap):
+            SampleBuffer(
+                samples=_OneTooMany(),  # type: ignore[arg-type]
+                sample_rate_hz=4.0,
+                max_samples=MAX_SAMPLES * 10,
+            )
+        # The duration and rate caps stop sample_count_for_duration() short of
+        # MAX_SAMPLES, so check the limit it would apply.
+        assert _sample_limit(10**12) == MAX_SAMPLES
+
+    def test_limit_must_be_a_positive_int(self) -> None:
+        for bad in (0, -1, 2.0, True, "8"):
+            with raises(ValueError, match="max_samples must be a positive int"):
+                SampleBuffer((0.0,), 4.0, max_samples=bad)  # type: ignore[arg-type]
+            with raises(ValueError, match="max_samples must be a positive int"):
+                sample_count_for_duration(1.0, 4.0, max_samples=bad)  # type: ignore[arg-type]
+
+    def test_a_tightened_limit_survives_replace(self) -> None:
+        tight = SampleBuffer((0.0,), 4.0, max_samples=2)
+        with raises(ValueError, match="MAX_SAMPLES=2"):
+            replace(tight, samples=(0.0, 0.0, 0.0))
+        assert tight == SampleBuffer((0.0,), 4.0)
+        assert "max_samples" not in repr(tight)
 
     def test_sample_buffer_rejects_huge_len_overflow_without_overflow_error(
         self,

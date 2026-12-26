@@ -104,6 +104,10 @@ At 4 Hz for one second, the sample times are:
 The endpoint `1.00` is not included because the sampler uses the half-open
 interval `[start, end)`.
 
+`SampleBuffer` and `sample_count_for_duration()` take an optional
+`max_samples` keyword. It can only tighten the built-in `MAX_SAMPLES`: zero,
+negative and non-`int` values raise `ValueError`.
+
 ## Aliasing
 
 The sampler exposes the Nyquist frequency:

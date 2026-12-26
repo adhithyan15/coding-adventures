@@ -273,15 +273,8 @@ class TestValidationAndHardening:
             sample_count_for_duration(duration_seconds, sample_rate_hz)
 
     def test_sample_count_helper_rejects_oversized_allocation(self) -> None:
-        import oscillator.oscillator as osc_mod
-
-        prev = osc_mod.MAX_SAMPLES
-        osc_mod.MAX_SAMPLES = 100
-        try:
-            with raises(ValueError, match="MAX_SAMPLES"):
-                sample_count_for_duration(1.0, 1000.0)
-        finally:
-            osc_mod.MAX_SAMPLES = prev
+        with raises(ValueError, match="MAX_SAMPLES"):
+            sample_count_for_duration(1.0, 1000.0, max_samples=100)
 
     def test_time_at_sample_rejects_invalid_index(self, index: int) -> None:
         with raises(ValueError):
