@@ -21,13 +21,20 @@ old template cannot quietly reintroduce the exposure.
 
 Some go further and keep the write token out of the building job altogether:
 
-    build   (contents: read)   checkout -> npm ci -> build -> upload dist/
+    build   (contents: read)   checkout -> npm ci -> build -> check -> upload
     publish (contents: write)  download -> peaceiris        (nothing else)
 
-Every ``deploy-*.yml`` that publishes through peaceiris is held to that shape,
-except those still listed in ``code/specs/data/deploy-split/exempt.json``. That
-list only shrinks: it may not gain an entry relative to ``origin/main``, and an
-entry for a workflow that no longer needs it is an error.
+Every workflow that publishes through peaceiris or ``actions/deploy-pages``,
+whatever its file name, is held to that shape, except those still listed by
+path in ``code/specs/data/deploy-split/exempt.json``. That list only shrinks: it
+may not gain an entry relative to ``origin/main``, and an entry for a workflow
+that no longer needs it is an error. A renamed file is a new path, so renaming
+an exempt workflow fails.
+
+The shape is an ALLOW-list. It names the keys, steps and command lines that may
+appear, and reports everything else, so a new way of skipping the check or of
+widening what gets published does not need its own rule first. A workflow that
+needs something new changes this file in the same review.
 
 The split rules read a real YAML parse (PyYAML, which the runner's system
 ``python3`` ships), so quoting and layout cannot change their meaning.
@@ -35,6 +42,7 @@ The split rules read a real YAML parse (PyYAML, which the runner's system
 
 from __future__ import annotations
 
+import functools
 import json
 import re
 import subprocess
@@ -49,6 +57,10 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 EXEMPT_FILE = "code/specs/data/deploy-split/exempt.json"
 BASE_REF = "origin/main"
 PUBLISHER = re.compile(r"peaceiris/actions-gh-pages@", re.IGNORECASE)
+# Either way of putting a site on Pages, as the value of a `uses:`.
+PAGES_ACTION = re.compile(
+    r"(?:peaceiris/actions-gh-pages|actions/deploy-pages)[/@]", re.IGNORECASE
+)
 
 
 # Any spelling GitHub accepts: quoted or not, extra spaces, any letter case
@@ -62,15 +74,35 @@ WITH_DROPS_CREDENTIALS = re.compile(
 )
 
 
-# Everything the job with the write token may use, each pinned to a commit.
+# The only actions the two jobs may use, each pinned to a commit.
+CHECKOUT_ACTION = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+SETUP_NODE_ACTION = "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1"
+UPLOAD_ACTION = "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
 PUBLISH_ACTIONS = (
     "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
     "peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453",
 )
-# Keys allowed on that job and its steps. Anything else (`if`, `env`,
-# `container`, `run`, `continue-on-error`, ...) can change what runs or when.
-PUBLISH_JOB_KEYS = {"name", "needs", "runs-on", "timeout-minutes", "permissions", "steps"}
-PUBLISH_STEP_KEYS = {"name", "uses", "with"}
+# The only keys allowed, level by level. What is missing matters: `env`,
+# `defaults`, `shell`, `if`, `continue-on-error`, `container` and
+# `working-directory` can each change what a command does or whether it runs.
+# PyYAML reads the `on:` key as the boolean True.
+WORKFLOW_KEYS = {"name", True, "permissions", "concurrency", "jobs"}
+JOB_KEYS = {"name", "needs", "runs-on", "timeout-minutes", "permissions", "steps"}
+USES_STEP_KEYS = {"name", "uses", "with"}
+RUN_STEP_KEYS = {"name", "run"}
+
+# One line of an install or build step.
+COMMAND = re.compile(
+    r"\(cd code/(?:packages|programs)/typescript/[a-z0-9][a-z0-9-]*"
+    r" && npm (?:ci --ignore-scripts|run build)\)"
+)
+BUILD_COMMAND = re.compile(
+    r"\(cd code/programs/typescript/(?P<app>[a-z0-9][a-z0-9-]*) && npm run build\)"
+)
+NODE_VERSION = re.compile(r"\d+(?:\.\d+){0,2}")
+# A relative path of plain names: no `..`, no leading or trailing `/`.
+DESTINATION = re.compile(r"[a-z0-9][a-z0-9-]*(?:/[a-z0-9][a-z0-9-]*)*")
+TOKEN = "${{ secrets.GITHUB_TOKEN }}"
 
 EXPRESSION = re.compile(r"\$\{\{(.*?)\}\}", re.DOTALL)
 SECRET = re.compile(r"\bsecrets\b(?:\s*\.\s*([A-Za-z0-9_-]+))?", re.IGNORECASE)
@@ -82,30 +114,45 @@ NPM_INSTALL = re.compile(
 )
 
 
-def strings(value: object, key: str = "") -> Iterator[tuple[str, str]]:
-    """Every (nearest mapping key, string) in a parsed document."""
+def strings(value: object, path: tuple = ()) -> Iterator[tuple[tuple, str]]:
+    """Every (path, string) in a parsed document, mapping keys included."""
     if isinstance(value, str):
-        yield key, value
+        yield path, value
     elif isinstance(value, dict):
         for name, item in value.items():
-            yield from strings(item, str(name))
+            if isinstance(name, str):
+                yield (*path, "<key>"), name
+            yield from strings(item, (*path, name))
     elif isinstance(value, list):
-        for item in value:
-            yield from strings(item, key)
+        for index, item in enumerate(value):
+            yield from strings(item, (*path, index))
 
 
 def secret_problems(document: object) -> list[str]:
-    """Uses of any secret other than ``GITHUB_TOKEN``."""
+    """Any mention of ``secrets`` beyond the one the publish action needs.
+
+    This does not parse expressions. A string holding both ``${{`` and
+    ``secrets`` is reported unless it is exactly the ``GITHUB_TOKEN``
+    expression handed to a step of ``publish``.
+    """
     problems = []
-    for key, text in strings(document):
+    for path, text in strings(document):
+        if path[-1:] == ("<key>",) and text == "secrets":
+            problems.append("secrets are handed on with a `secrets:` key")
+            continue
+        lowered = text.lower()
         # `if:` is an expression with or without `${{ }}`.
-        bodies = [text] if key == "if" else EXPRESSION.findall(text)
-        if key == "secrets":
-            problems.append(f"secrets are handed on: {text}")
-        for body in bodies:
-            for match in SECRET.finditer(body):
-                if (match[1] or "").upper() != "GITHUB_TOKEN":
-                    problems.append(f"uses a secret other than GITHUB_TOKEN: {body.strip()}")
+        expression = "${{" in text or path[-1:] == ("if",)
+        if not (expression and "secrets" in lowered):
+            continue
+        handed_to_publisher = (
+            text == TOKEN
+            and len(path) == 6
+            and path[:3] == ("jobs", "publish", "steps")
+            and path[4:] == ("with", "github_token")
+        )
+        if not handed_to_publisher:
+            problems.append(f"uses a secret outside the publish step: {text.strip()}")
     return problems
 
 
@@ -145,11 +192,121 @@ def writes(permissions: object) -> bool:
     return str(permissions).strip().lower() == "write-all"
 
 
+def command_lines(step: dict) -> list[str]:
+    return str(step.get("run", "")).splitlines()
+
+
+def key_problems(where: str, mapping: dict, allowed: set) -> list[str]:
+    return [f"{where} may not set `{key}`" for key in mapping if key not in allowed]
+
+
+def build_problems(build: dict) -> list[str]:
+    """Why ``build`` is not: checkout, Node, installs, build, check, upload."""
+    problems = key_problems("`build`", build, JOB_KEYS)
+    if build.get("runs-on") != "ubuntu-latest":
+        problems.append("`build` must run on `ubuntu-latest`")
+    if build.get("permissions") != {"contents": "read"}:
+        problems.append("`build` does not declare exactly `contents: read`")
+
+    steps = build.get("steps") or []
+    order = "`build` must install, build, check, then upload"
+    if len(steps) < 6:
+        return [*problems, order]
+    checkout, node, *installs, compile_step, check, upload = steps
+
+    for step, keys in [
+        (checkout, USES_STEP_KEYS),
+        (node, USES_STEP_KEYS),
+        *((step, RUN_STEP_KEYS) for step in [*installs, compile_step, check]),
+        (upload, USES_STEP_KEYS),
+    ]:
+        problems += key_problems("`build`", step, keys)
+
+    if checkout.get("uses") != CHECKOUT_ACTION or checkout.get("with") != {
+        "persist-credentials": False
+    }:
+        problems.append("`build` must start with the pinned, credential-free checkout")
+    version = node.get("with") or {}
+    if (
+        node.get("uses") != SETUP_NODE_ACTION
+        or set(version) != {"node-version"}
+        or not NODE_VERSION.fullmatch(str(version["node-version"]))
+    ):
+        problems.append("the second step must be the pinned Node setup, with a version")
+
+    installed = []
+    for step in installs:
+        lines = command_lines(step)
+        installed += lines
+        if not str(step.get("name", "")).startswith("Install") or not lines:
+            problems.append("every step between Node setup and build is an `Install` step")
+        for line in lines:
+            if not COMMAND.fullmatch(line):
+                problems.append(f"not an allowed install command: {line!r}")
+
+    built = command_lines(compile_step)
+    match = BUILD_COMMAND.fullmatch(built[0]) if len(built) == 1 else None
+    if match is None:
+        return [*problems, order]
+    app = f"code/programs/typescript/{match['app']}"
+    if f"(cd {app} && npm ci --ignore-scripts)" not in installed:
+        problems.append(f"{app} is built without being installed")
+
+    expected = [
+        f"cd {app}",
+        "node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist",
+    ]
+    if command_lines(check) != expected:
+        problems.append(f"the check step must be exactly {expected}")
+    if upload.get("uses") != UPLOAD_ACTION or upload.get("with") != {
+        "name": "site",
+        "path": f"{app}/dist",
+        "include-hidden-files": True,
+        "if-no-files-found": "error",
+        "retention-days": 1,
+    }:
+        problems.append(f"the upload must be pinned and take exactly {app}/dist")
+    return problems
+
+
+def publish_problems(publish: dict) -> list[str]:
+    """Why ``publish`` is not: download the site, hand it to peaceiris."""
+    problems = key_problems("`publish`", publish, JOB_KEYS)
+    if publish.get("needs") not in ("build", ["build"]):
+        problems.append("`publish` does not need `build` alone")
+    if publish.get("runs-on") != "ubuntu-latest":
+        problems.append("`publish` must run on `ubuntu-latest`")
+    if publish.get("permissions") != {"contents": "write"}:
+        problems.append("`publish` permissions are not exactly `contents: write`")
+    steps = publish.get("steps") or []
+    for step in steps:
+        problems += key_problems("a `publish` step", step, USES_STEP_KEYS)
+    used = tuple(str(step.get("uses")) for step in steps)
+    if used != PUBLISH_ACTIONS:
+        return [*problems, f"`publish` uses {list(used)}"]
+
+    download, deploy = (step.get("with") or {} for step in steps)
+    if download != {"name": "site", "path": "site"}:
+        problems.append("the download takes exactly `name` and `path`, both `site`")
+    if set(deploy) != {"github_token", "publish_dir", "destination_dir", "keep_files"}:
+        problems.append(f"the publish action may not take {sorted(deploy)}")
+    if deploy.get("github_token") != TOKEN:
+        problems.append("the publish action takes the job's `GITHUB_TOKEN`")
+    if deploy.get("publish_dir") != "site":
+        problems.append("`publish_dir` must be `site`")
+    if not DESTINATION.fullmatch(str(deploy.get("destination_dir", ""))):
+        problems.append("`destination_dir` must be a plain relative name")
+    if deploy.get("keep_files") is not True:
+        problems.append("`keep_files` must be true")
+    return problems
+
+
 def split_problems(text: str) -> list[str]:
     """Why ``text`` does not keep the write token away from the build."""
     document = yaml.safe_load(text)
     jobs = document.get("jobs") or {}
     problems = secret_problems(document)
+    problems += key_problems("the workflow", document, WORKFLOW_KEYS)
 
     if document.get("permissions") != {"contents": "read"}:
         problems.append("the workflow default is not exactly `contents: read`")
@@ -157,58 +314,42 @@ def split_problems(text: str) -> list[str]:
     if writers != ["publish"]:
         problems.append(f"write access belongs to `publish` alone, not {writers}")
 
-    publish = jobs.get("publish") or {}
-    steps = publish.get("steps") or []
-    if publish.get("needs") not in ("build", ["build"]):
-        problems.append("`publish` does not need `build` alone")
-    if publish.get("permissions") != {"contents": "write"}:
-        problems.append("`publish` permissions are not exactly `contents: write`")
-    for extra in sorted(set(publish) - PUBLISH_JOB_KEYS):
-        problems.append(f"`publish` may not set `{extra}`")
-    for step in steps:
-        for extra in sorted(set(step) - PUBLISH_STEP_KEYS):
-            problems.append(f"a `publish` step may not set `{extra}`")
-        download = "download-artifact@" in str(step.get("uses"))
-        if download and set(step.get("with") or {}) != {"name", "path"}:
-            problems.append("the download takes exactly `name` and `path`")
-    used = tuple(str(step.get("uses")) for step in steps)
-    if used != PUBLISH_ACTIONS:
-        problems.append(f"`publish` uses {list(used)}")
+    build = jobs.get("build") or {}
+    problems += build_problems(build)
+    problems += publish_problems(jobs.get("publish") or {})
     if publish_steps_are_flow(text):
         problems.append("`publish` must be written in block style")
+
+    # Another job may only run before `build`, never beside or after it, where
+    # it could replace the artifact that `publish` downloads.
+    needs = build.get("needs") or []
+    needs = {needs} if isinstance(needs, str) else set(needs)
+    if needs != set(jobs) - {"build", "publish"}:
+        problems.append("every job besides `build` and `publish` must be needed by `build`")
 
     for name, job in jobs.items():
         for step in [job, *(job.get("steps") or [])]:
             run = str(step.get("run", "")).replace("\\\n", " ")
             if NPM_INSTALL.search(run):
                 problems.append(f"`{name}` uses `npm install` where `npm ci` belongs")
-
-    build = jobs.get("build") or {}
-    if build.get("permissions") != {"contents": "read"}:
-        problems.append("`build` does not declare exactly `contents: read`")
-    build_steps = build.get("steps") or []
-    for step in [build, *build_steps]:
-        # Either one lets the check be skipped or its failure be ignored.
-        for key in ("continue-on-error", "if"):
-            if key in step:
-                problems.append(f"`build` may not set `{key}`")
-    described = [f"{step.get('run', '')} {step.get('uses', '')}" for step in build_steps]
-    order = [
-        next((i for i, step in enumerate(described) if wanted in step), -1)
-        for wanted in ("npm ci", "npm run build", "check-dist-cli.mjs dist", "actions/upload-artifact@")
-    ]
-    if -1 in order or order != sorted(order):
-        problems.append("`build` must install, build, check, then upload")
     return problems
 
 
-def publishing_deploys() -> dict[str, str]:
-    """``deploy-*.yml`` files that publish through peaceiris: name -> text."""
+def publishes_to_pages(text: str) -> bool:
+    return any(
+        path[-1:] == ("uses",) and PAGES_ACTION.match(value)
+        for path, value in strings(yaml.safe_load(text))
+    )
+
+
+@functools.cache
+def publishing_workflows() -> dict[str, str]:
+    """Every workflow that publishes to Pages: repository path -> text."""
     found = {}
-    for path in sorted(WORKFLOWS.glob("deploy-*.y*ml")):
+    for path in workflow_files():
         text = path.read_text(encoding="utf-8")
-        if PUBLISHER.search(text):
-            found[path.name] = text
+        if publishes_to_pages(text):
+            found[path.relative_to(ROOT).as_posix()] = text
     return found
 
 
@@ -287,6 +428,20 @@ def checkout_steps(text: str):
         yield number + 1, "\n".join(block)
 
 
+CODE39 = ".github/workflows/deploy-code39.yml"
+SPLIT = (
+    "arithmetic",
+    "code39",
+    "crypto",
+    "electronics-visualizers",
+    "eniac",
+    "logic-gates",
+    "ml-learning",
+    "nib-web",
+    "transistors",
+)
+
+
 class DeployWorkflowsDropCheckoutCredentialsTests(unittest.TestCase):
     def test_publishing_workflows_exist(self) -> None:
         # Guards the test itself: if the publisher were renamed, every check
@@ -314,18 +469,19 @@ class DeployWorkflowsDropCheckoutCredentialsTests(unittest.TestCase):
 
     def test_deploy_workflows_are_split_or_listed(self) -> None:
         exempt = parse_exempt((ROOT / EXEMPT_FILE).read_text(encoding="utf-8"))
-        workflows = publishing_deploys()
+        workflows = publishing_workflows()
         self.assertGreaterEqual(len(workflows), 10)
         self.assertEqual(exemption_problems(exempt, base_exempt(BASE_REF), workflows), [])
 
-    def test_the_four_split_workflows_are_not_exempt(self) -> None:
-        workflows = publishing_deploys()
-        for name in ("code39", "crypto", "ml-learning", "nib-web"):
+    def test_the_split_workflows_are_not_exempt(self) -> None:
+        workflows = publishing_workflows()
+        for name in SPLIT:
             with self.subTest(workflow=name):
-                self.assertEqual(split_problems(workflows[f"deploy-{name}.yml"]), [])
+                path = f".github/workflows/deploy-{name}.yml"
+                self.assertEqual(split_problems(workflows[path]), [])
 
     def test_exemption_list_rules_can_fail(self) -> None:
-        good = publishing_deploys()["deploy-code39.yml"]
+        good = publishing_workflows()[CODE39]
         bad = good.replace("    needs: build\n", "")
         self.assertEqual(exemption_problems(["a.yml"], ["a.yml"], {"a.yml": bad}), [])
         cases = {
@@ -345,7 +501,7 @@ class DeployWorkflowsDropCheckoutCredentialsTests(unittest.TestCase):
     # Negative controls: each edit to a good workflow must be reported, and
     # for the stated reason.
     def assert_reported(self, reason: str, old: str, new: str) -> None:
-        good = publishing_deploys()["deploy-code39.yml"]
+        good = publishing_workflows()[CODE39]
         self.assertEqual(split_problems(good), [])
         self.assertIn(old, good)
         problems = split_problems(good.replace(old, new, 1))
@@ -378,13 +534,14 @@ class DeployWorkflowsDropCheckoutCredentialsTests(unittest.TestCase):
             "        with:\n          name: site\n          path: site\n",
             "        with: {name: site, path: site}\n",
         )
-        good = publishing_deploys()["deploy-code39.yml"]
+        good = publishing_workflows()[CODE39]
         head, _, _ = good.partition("\n  publish:\n")
         flow = (
             head + "\n  publish:\n    needs: build\n    runs-on: ubuntu-latest\n"
             "    permissions:\n      contents: write\n"
             f"    steps: [{{uses: '{PUBLISH_ACTIONS[0]}', with: {{name: site, path: site}}}},"
-            f" {{uses: '{PUBLISH_ACTIONS[1]}'}}]\n"
+            f" {{uses: '{PUBLISH_ACTIONS[1]}', with: {{github_token: '{TOKEN}',"
+            " publish_dir: site, destination_dir: code39, keep_files: true}}]\n"
         )
         self.assertEqual(split_problems(flow), ["`publish` must be written in block style"])
 
@@ -431,7 +588,94 @@ class DeployWorkflowsDropCheckoutCredentialsTests(unittest.TestCase):
 
     def test_reports_a_missing_dependency_or_check(self) -> None:
         self.assert_reported("does not need", "    needs: build\n", "")
-        self.assert_reported("then upload", "check-dist-cli.mjs dist", "true")
+        self.assert_reported("check step must be exactly", "check-dist-cli.mjs dist", "true")
+
+    def test_reports_a_check_whose_failure_is_swallowed(self) -> None:
+        self.assert_reported(
+            "check step must be exactly",
+            "check-dist-cli.mjs dist\n",
+            "check-dist-cli.mjs dist || true\n",
+        )
+
+    def test_reports_a_check_that_is_only_echoed(self) -> None:
+        self.assert_reported(
+            "check step must be exactly",
+            "          node ../../../packages/typescript/vite-plugin-lattice/",
+            "          echo node ../../../packages/typescript/vite-plugin-lattice/",
+        )
+
+    def test_reports_a_shell_that_does_not_stop_on_errors(self) -> None:
+        check = "      - name: Check the built output\n"
+        self.assert_reported(
+            "may not set `shell`", check, check + "        shell: bash {0}\n"
+        )
+        self.assert_reported(
+            "may not set `defaults`",
+            "\njobs:\n",
+            "\ndefaults:\n  run:\n    shell: bash {0}\n\njobs:\n",
+        )
+        self.assert_reported(
+            "may not set `defaults`",
+            "  build:\n",
+            "  build:\n    defaults: {run: {shell: 'bash {0}'}}\n",
+        )
+
+    def test_reports_an_upload_of_more_than_dist(self) -> None:
+        self.assert_reported(
+            "upload must be pinned",
+            "path: code/programs/typescript/code39-visualizer/dist\n",
+            "path: .\n",
+        )
+
+    def test_reports_extra_publish_inputs(self) -> None:
+        keep = "          keep_files: true\n"
+        self.assert_reported(
+            "may not take", keep, keep + "          publish_branch: main\n"
+        )
+        for escape in ("../x", "/x", "a/../b", "."):
+            with self.subTest(destination=escape):
+                self.assert_reported(
+                    "plain relative name",
+                    "destination_dir: code39\n",
+                    f"destination_dir: {escape}\n",
+                )
+
+    def test_reports_a_secret_hidden_behind_braces(self) -> None:
+        hidden = "${{ format('}}{0}', secrets.PAT) }}"
+        anchor = '          node-version: "20.20.2"\n'
+        self.assert_reported(
+            "outside the publish step", anchor, anchor + f'          token: "{hidden}"\n'
+        )
+        self.assert_reported(
+            "outside the publish step",
+            "  build:\n",
+            f'  other:\n    env:\n      A: "{hidden}"\n  build:\n',
+        )
+
+    def test_reports_a_job_that_could_run_beside_build(self) -> None:
+        self.assert_reported(
+            "needed by `build`",
+            "  publish:\n",
+            "  extra:\n    runs-on: ubuntu-latest\n    steps: []\n  publish:\n",
+        )
+
+    def test_renaming_an_exempt_workflow_does_not_escape(self) -> None:
+        unsplit = publishing_workflows()[CODE39].replace("    needs: build\n", "")
+        old, new = ".github/workflows/a.yml", ".github/workflows/b.yaml"
+        # Renamed with the list left alone: the new path is not listed.
+        self.assertNotEqual(exemption_problems([old], [old], {new: unsplit}), [])
+        # Renamed with the list following it: the list has grown.
+        self.assertEqual(
+            exemption_problems([new], [old], {new: unsplit}),
+            [f"{new}: the exemption list may only shrink"],
+        )
+
+    def test_both_pages_actions_are_found_under_any_name(self) -> None:
+        for action in ("Peaceiris/actions-gh-pages@v4", "actions/deploy-pages@v4"):
+            with self.subTest(action=action):
+                text = f"jobs:\n  x:\n    steps:\n      - uses: '{action}'\n"
+                self.assertTrue(publishes_to_pages(text))
+        self.assertFalse(publishes_to_pages("jobs:\n  x:\n    steps: []\n"))
 
     def test_step_reader_sees_both_step_shapes(self) -> None:
         text = (

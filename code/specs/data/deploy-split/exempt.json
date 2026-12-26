@@ -2,18 +2,18 @@
   "schema": 1,
   "reason": "Publishing deploy workflows that still build in the job holding the write token. Entries are only removed.",
   "entries": [
-    "deploy-arm1-web.yml",
-    "deploy-busicom.yml",
-    "deploy-commonmark.yml",
-    "deploy-electronics-visualizers.yml",
-    "deploy-engram-docs.yml",
-    "deploy-engram.yml",
-    "deploy-journal.yml",
-    "deploy-lattice-docs.yml",
-    "deploy-macsyma.yml",
-    "deploy-mosaic-docs.yml",
-    "deploy-task-app.yml",
-    "deploy-unix-history.yml",
-    "deploy-visicalc.yml"
+    ".github/workflows/deploy-arm1-web.yml",
+    ".github/workflows/deploy-busicom.yml",
+    ".github/workflows/deploy-commonmark.yml",
+    ".github/workflows/deploy-engram-docs.yml",
+    ".github/workflows/deploy-engram.yml",
+    ".github/workflows/deploy-journal.yml",
+    ".github/workflows/deploy-lattice-docs.yml",
+    ".github/workflows/deploy-macsyma.yml",
+    ".github/workflows/deploy-mosaic-docs.yml",
+    ".github/workflows/deploy-task-app.yml",
+    ".github/workflows/deploy-unix-history.yml",
+    ".github/workflows/deploy-visicalc.yml",
+    ".github/workflows/human-languages-books.yml"
   ]
 }
