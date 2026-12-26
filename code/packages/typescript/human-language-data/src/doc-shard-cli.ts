@@ -602,6 +602,14 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     entryShape: "bullet",
   },
 
+  // Forme/Lattice tooling: one `## Unreleased` section and one release.
+  // Level 2 keeps each dated or titled section whole; new ones go on top.
+  {
+    path: "code/packages/typescript/vite-plugin-lattice/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+
   // D21l histories retain their existing section order while adopting the
   // repository's sharded-changelog standard. Only the generator is newest-first;
   // native tool integration notes were appended to their complete prior history.
