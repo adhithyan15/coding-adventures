@@ -1,0 +1,19 @@
+commit: 3f3f136e5fdc39aa995db20c2a2cce9bbf708c69
+full start: 2026-12-26T06:22:10Z
+load before:  06:22:10 up 10:58,  0 user,  load average: 0.49, 2.68, 2.57
+email 714
+fse18-npm 349559
+fse18-pypi 63343
+full_date 51
+hex_colour 183
+ipv4 322
+semver 309
+uuid 172
+    Finished `release` profile [optimized] target(s) in 1.19s
+     Running `/home/user/coding-adventures/.claude/worktrees/safex-final/code/packages/rust/target/release/safex-bench run --full --candidates /root/safex-results-final/candidates.jsonl --out /root/safex-results-final`
+H1 ...
+H2 ...
+H4 ...
+wrote /root/safex-results-final/results.json and /root/safex-results-final/report.md
+full exit: 0
+full end: 2026-12-26T18:46:36Z
