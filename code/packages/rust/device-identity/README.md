@@ -17,7 +17,14 @@ need to know about each other to share it. `no_std + alloc`. The IEEE 1284
 `admit_name(device_id, text)` is the check `apply_device_id` applies to names,
 for a caller that holds raw descriptor strings: it returns the text made to
 fit, or `None` if it may identify the unit (a serial, its ending or a cut copy,
-a value under an unknown key, or a serial-shaped word, with or without an ID).
+a value under an unknown key, or serial-shaped text, with or without an ID).
+
+The shape is judged on the letters and digits alone, as one string (6 digits in
+a row, or 5 digits in 8 or more), so spaces, punctuation, combining marks,
+variation selectors and zero-width characters cannot break a serial into
+harmless pieces. Command sets are judged one command at a time. A length header
+is recognised whatever its bytes: unless the answer starts with a key we know,
+a first byte of 0x20 or more is read both as text and as a header.
 
 ## Usage
 
@@ -55,10 +62,10 @@ reported**, including a too-short announced length.
 ## What remains
 
 Typed text (never formatted output) can still hold a serial number that is
-under no serial or unknown key and is short, mostly letters or digits split
-into short groups; a copy from the middle of a serial; or a copy in lookalike
-characters other than full-width, mathematical, superscript, subscript and
-circled forms. Treat typed text as private.
+under no serial or unknown key and is short or mostly letters, or (in a command
+list) split by commas; a copy from the middle of a serial; or a copy in
+lookalike characters other than full-width, mathematical, superscript,
+subscript and circled forms. Treat typed text as private.
 
 An identity is a **claim** by the device. Do not authorize anything by it.
 
@@ -147,5 +154,5 @@ CWE-191 and 1284 are covered by rows 190 and 20, CWE-770 by row 400.
 
 `tests/properties.rs`, `review.rs`, `fail_closed.rs`, `fingerprint.rs`, `budget.rs`,
 `serial.rs`, `hostile.rs` and `fuzz_targets.rs` (100,000 cases). Measured
-2026-12-25 with `cargo llvm-cov --branch`: lines and branches of `src/lib.rs`
-100%. No gate enforces it.
+2026-12-26 with `cargo llvm-cov --branch`: lines of `src/lib.rs` 100%, branches
+99% (117 of 118). No gate enforces it.
