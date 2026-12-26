@@ -114,7 +114,7 @@
 - After implementation, verify: tests pass, coverage high, README exists, CHANGELOG updated, spec still accurate
 - If implementation diverged from spec, update spec and note divergence in commit message
 - Push early and often — create PRs as soon as a branch has meaningful work, keep pushing commits into the same PR as work progresses
-- **Whenever CI is contended, follow [the warehouse pattern](code/specs/CI-warehouse-pattern.md)**: keep producing finished, PR-ready branches, back each one up to origin without a PR once its security review passes (at most 2 branches per `git push`), and open PRs only as CI can absorb them. It overrides "push early and often" above and the remote-branch step of worktree cleanup below.
+- **Whenever CI is contended, follow [the warehouse pattern](code/specs/CI-warehouse-pattern.md)**: keep producing finished, PR-ready branches, back each one up to origin without a PR once its security review passes (at most 2 branches per `git push`), and open PRs only as CI can absorb them. It overrides "push early and often" above. Never remove a worktree whose branch has commits that are not on origin, unless the owner has acknowledged that the branch stays local-only.
 - **Never sit idle waiting on CI.** Backpressure means stop opening PRs, not stop working.
 - Keep the todo list updated — check off items as they're completed, add new items as they're discovered
 - **Before pushing code, always run `/security-review` to have a sub-agent perform a security code review. Do not push until the review passes.**

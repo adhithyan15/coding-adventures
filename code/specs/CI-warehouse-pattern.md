@@ -61,6 +61,11 @@ them, then go back to producing.
 | **Backup** | Pushing a crate to `origin` without opening a PR (section 5.4). |
 | **Drain** | Releasing crates to CI: opening their PRs. |
 
+Placeholders in this document are not free text. `<slug>` **must** match
+`^[a-z0-9][a-z0-9-]*$`, and `<n>` is an integer. In shell snippets, paths and
+refs are **always** double-quoted; set the values first, for example
+`slug=my-change`.
+
 ## 4. The crate checklist
 
 A branch is push-ready only when everything needed to open its PR **already
@@ -102,8 +107,9 @@ work session.
 | `python3 -m unittest discover -s code/scripts/tests -p 'test_safex_rust_qualification.py'` | When an input of the `safex-rust-qualification` gate in `code/specs/data/ci-gates.json` changed. It needs the pinned Rust 1.100.0; with another `rustc`, some tests fail for that reason alone. |
 
 The same CI step also runs other gates (for example `silent_skip_policy.py` and
-`rust_build_test_policy.py`, both `check --base-ref origin/main`). Run whichever
-your change can trip.
+`rust_build_test_policy.py`, both `check --base-ref origin/main`). Every check
+whose trigger condition matches the change **must** run and pass, and a skipped
+check counts as a failed check.
 
 `code/scripts/build_tool_boundary_sync.py --check` is **not** a check: that file
 is a helper module with no command-line entry point, so running it exits 0
@@ -113,12 +119,15 @@ without doing anything
 ### 4.3 Review
 
 - The security review required by `CLAUDE.md` (`/security-review`) **must** have
-  passed.
+  passed. The agent that wrote the code **may not** attest its own review.
+- The record **must** cite the security-review sub-agent's report: its verdict
+  line, the report text or a path to it, and the head or patch-id it reviewed.
+  A bare "passed" is not a review record.
 - The record **must** note the branch's own patch-id, so that a later merge of
   main can be told apart from a real change:
 
   ```sh
-  git diff $(git merge-base origin/main HEAD) HEAD | git patch-id --stable
+  git diff "$(git merge-base "origin/main" HEAD)" HEAD | git patch-id --stable
   ```
 
   For a stacked branch, use the base branch in place of `origin/main`.
@@ -139,13 +148,14 @@ fine. A branch with WIP commits is not yet a crate, but it is safe.
 
 ### 5.2 Branches are cheap, worktrees are not
 
-A worktree plus its build output is 1-20 GB. A branch costs almost nothing. Once
-a warehoused branch is committed and its checks have passed, you **should**
-remove its worktree (`git worktree remove <path>`, only when
+A worktree plus its build output is 1-20 GB. A branch costs almost nothing. A
+worktree **may** be removed only after its branch is backed up to `origin`
+(section 5.4), or after the owner has acknowledged that the branch stays
+local-only. You **must not** remove a worktree whose branch has commits that are
+not on `origin`, unless that acknowledgement covers it. Once removal is allowed,
+you **should** remove it (`git worktree remove "$path"`, only when
 `git status --porcelain` is empty) and re-add it when it is time to drain
-(`git worktree add <path> claude/<slug>`). This is the exception to the
-`CLAUDE.md` rule that every commit be on a remote branch first: the branch
-keeps the commits, locally and in its backup (section 5.4).
+(`git worktree add "$path" "claude/$slug"`).
 
 You **must not** delete a warehoused branch before its PR has merged, and you
 **must not** remove a worktree that is locked or in use by another session.
@@ -154,17 +164,25 @@ You **must not** delete a warehoused branch before its PR has merged, and you
 
 Metadata **must** live somewhere that outlasts the worktree and the session's
 scratch directory. The recommended place is a `warehouse/` directory inside the
-shared Git directory, which every worktree sees and which is never tracked:
+shared Git directory, which every worktree sees and which is never tracked. It
+**must** be private, with mode 0700:
 
 ```sh
-W="$(git rev-parse --git-common-dir)/warehouse"; mkdir -p "$W"
-# $W/<slug>.md      the crate record
-# $W/<slug>.pr.md   the PR body, ready for `gh pr create --body-file`
+W="$(git rev-parse --git-common-dir)/warehouse"
+mkdir -p "$W" && chmod 700 "$W"
+# "$W/$slug.md"      the crate record
+# "$W/$slug.pr.md"   the PR body, ready for `gh pr create --body-file`
 ```
 
 It survives exactly as long as the local branches do. If your harness forbids
-writing there, use another session-durable directory outside the tree and say
-where in your report.
+writing there, use another private directory with mode 0700 outside the tree,
+such as one under `$HOME` or the session scratchpad (which may not outlast the
+session), and say where in your report. Never use a shared or world-readable
+path.
+
+Records **must not** contain raw command output that may hold tokens, such as
+`gh api` responses with headers or environment dumps. Record the command and its
+result.
 
 Record template:
 
@@ -174,7 +192,9 @@ base: origin/main            # or claude/<other-slug>
 head: <full sha>
 title: feat(scope): ...
 issues: Part of #<n>
-security-review: passed <date>, patch-id <id>
+security-review: <sub-agent verdict line>, <date>
+review-report: <report text, or path to it>
+reviewed: <head sha or patch-id>
 checks: <command> -> <result>, one per line, with the date
 created: <date>
 state: ready                 # wip | ready | pushed (PR open) | merged
@@ -186,7 +206,7 @@ The inventory can always be rebuilt from Git alone, oldest first:
 
 ```sh
 git for-each-ref --sort=committerdate \
-  --format='%(committerdate:iso8601) %(refname:short) %(subject)' refs/heads/claude/
+  --format='%(committerdate:iso8601) %(refname:short) %(subject)' "refs/heads/claude/"
 ```
 
 `committerdate` is the date of the branch's latest commit, so a merge of main
@@ -227,7 +247,7 @@ Conditions:
   (implementer agents, section 11), hand the branch to the coordinator for backup.
 
 ```sh
-git push -u origin claude/<slug>
+git push -u origin "claude/$slug:refs/heads/claude/$slug"
 ```
 
 A backed-up branch has been pushed, so section 6 applies to it: merge, do not
@@ -287,7 +307,8 @@ not contention.
 
 1. Fetch and merge current `origin/main`.
 2. Recompute the patch-id (section 4.3). If it is unchanged, the earlier
-   security review stands. If it changed, review the delta and record the new id.
+   security review stands. If it changed, have the security-review sub-agent
+   review the delta and record its report and the new id (section 4.3).
 3. Re-run the affected BUILDs and the applicable checks of section 4.2.
 4. Look for an existing PR for the same work, so that you do not duplicate it.
 5. Push the branch if it has commits that `origin` lacks.
@@ -295,8 +316,18 @@ not contention.
 ### 7.5 After the push
 
 1. Open the PR from the drafted title and body.
-2. Enable auto-merge with squash: `gh pr merge <n> --auto --squash`. The required
-   contexts are `CI gate` and `Human Languages Books gate`.
+2. Enable auto-merge with squash, **only where the owner has instructed it**. In
+   this repository the owner has, as a standing instruction: "Please set the PRs
+   to auto-merge when all checks pass". Auto-merge merges only once every
+   required check passes; the required contexts are `CI gate` and
+   `Human Languages Books gate`. Use either form (the REST one works in sessions
+   that cannot use `gh pr`):
+
+   ```sh
+   gh pr merge "$n" --auto --squash
+   gh api -X PUT "repos/{owner}/{repo}/pulls/$n/ccr/auto_merge" -f merge_method=squash
+   ```
+
 3. Subscribe to or monitor the PR (`/babysit-pr`). Monitoring must not stop
    production.
 4. Set the record's `state` to `pushed`.
@@ -337,9 +368,13 @@ Disk is the only limit on the warehouse.
 - Check with `df -h .` before starting a crate and before a large build.
 - Agents **must** keep at least **7 GB** free. The coordinator treats **6 GB** as
   its hard floor: below it, stop starting work and clean up first.
-- Delete your build target directories after each crate is checked. Never delete
-  another session's.
-- Remove the worktrees of finished crates (section 5.2).
+- Delete your build output after each crate is checked. Delete only untracked,
+  regenerable build output, such as a `target/` directory or a
+  `CARGO_TARGET_DIR` you created yourself. Never `rm -rf` a path you have not
+  verified, and never delete another session's.
+- Remove the worktrees of finished crates (section 5.2). Worktree removal follows
+  `CLAUDE.md`: no `--force` unless the only dirt is untracked build output you
+  have confirmed is regenerable.
 - Cap the number of parallel agents by free disk, not by CI.
 
 ## 11. Roles
