@@ -438,12 +438,18 @@ positions where a thread would have advanced, whose cost is not a constant, so
 it cannot be charged exactly.
 
 **The scan behind the skip.** Looking for the next byte of the set is one
-interface, `StartScan`: given the text up to the window's end, an offset, a
-limit on the bytes to pass and the set of lead bytes, it answers where to
-resume and how many characters lie between. The built-in implementation is safe
+interface, `StartScan`: given the text, an offset, a limit on the bytes to
+pass and the set of lead bytes, it answers where to resume and how many
+characters lie between. The built-in implementation is safe
 code (fixed-size chunk loops the compiler can vectorise, checked against the
 exact set), so `safex-vm` keeps `forbid(unsafe_code)` and needs no dependency
 and no host authority. An application may inject another one.
+
+**Scanner work is not metered. It is bounded by the bytes handed over.** The
+text given to a scanner ends at the last character boundary at or below the
+offset plus the limit (and no later than the search's window), so that even a
+scanner that reads everything it is given reads no more than the budget can
+pay for. This holds for the built-in scan and for an injected one.
 
 The contract of an implementation:
 - the landing is at or after the offset, at most the limit beyond it, not past
@@ -526,10 +532,14 @@ The workspace formula is over **fixed sizes**, written as constants: 32 bytes
 a thread, 16 a closure stack entry or `EqualText` state, 24 a kept state
 entry, 8 a word or a `Scan` bit word, and 48 a scanner. They are what the
 `safex-vm` structures measure on a 64-bit target, but they are not read from
-the build, so `Usage.workspace_bytes`, and which patterns `compile` admits, do
-not move when a layout changes, and are the same on every target. A test on
-64-bit targets compares each constant with the structure it prices; a
-structure that grows past its constant must raise it, as a deliberate change.
+the build, so `Usage.workspace_bytes`, and which patterns `compile` admits
+against the workspace limit, do not move when a layout changes, and are the
+same on every target. That claim is about the workspace limit only:
+`max_program_bytes` and the memo's prices still follow `size_of`, so what they
+admit, and `Usage.memo_bytes`, can differ between builds. On every target a
+compile-time check keeps each structure within its constant, and on 64-bit
+targets a test compares the two; a structure that grows past its constant must
+raise it, as a deliberate change.
 
 **Keyword tries under `leftmost-first`.** There the order of the branches is
 the result (`ab|a` on `ab` is `ab`; `a|ab` is `a`), and a trie tries a shorter
@@ -1219,9 +1229,16 @@ For the start skip (§5.2):
 
 | Claim | Tests | Status |
 |---|---|---|
-| The skip keeps answers, `Usage` and errors | Differential runs, skip on and off, over generated patterns and texts and every budget up to the usage (sampled on long texts); six broken variants as negative controls | `tested` (`skip_tests.rs`, `skip_scan.rs`); exactness is modelled |
+| The skip keeps answers, `Usage` and errors | Differential runs, skip on and off, over generated patterns and texts. The first of each case's three texts, and the long-run texts, are also run under every smaller step, decode-step and live-thread limit (a sample of them when the use is above 800); six broken variants as negative controls | `tested` (`skip_tests.rs`, `skip_scan.rs`); exactness is modelled |
 | The built-in byte scan passes no possible match and counts exactly | Against a walk over `char`s and against the byte-at-a-time loop, every set shape, across chunk edges and caps inside characters; five wrong scans as negative controls | `tested` (`skip_scan.rs`) |
-| An injected scanner cannot change a checked search | Scanners that land late, miscount, pass the cap or stop inside a character; the trusted route rejects all but the late one | `tested` (`skip_tests.rs`, `conformance`) |
+| An injected scanner cannot change a checked search | Scanners that land late, before the offset, past the cap or past the text, inside a character, or miscount, also absurdly; the trusted route rejects all but the late one, which still cannot be charged past a limit |
+| A scanner is handed no more than the budget pays for | A recording scanner under a small step budget, on both routes; a skip that ignores the budget and one that hands over the whole window as negative controls | `tested` (`skip_tests.rs`, `conformance`) |
+
+The sweep does not take the workspace, output or result budgets, which the
+skip cannot move: the workspace is admitted before the search; the one charge
+against it during a search is `EqualText`'s, and a `search` pattern refuses
+that instruction; the skip never writes the memo; and output and result bytes
+follow the matches.
 
 ### 12.1 Work a match call does that no step pays for
 
