@@ -281,7 +281,13 @@ impl PrintDevice for ScriptedDevice {
         self.signals.extend(signals);
         if let Step::Finished(outcome) = &step {
             // Only `acknowledge_in_doubt` clears the latch.
-            self.in_doubt |= matches!(outcome, JobOutcome::InDoubt(_));
+            // A cancel that may have left paper latches when it is delivered,
+            // so an acknowledgement given before then does not count.
+            self.in_doubt |= match outcome {
+                JobOutcome::InDoubt(_) => true,
+                JobOutcome::Failed(f) => f.kind == FailureKind::Cancelled && f.effect_started,
+                _ => false,
+            };
             self.running = None;
         }
         step

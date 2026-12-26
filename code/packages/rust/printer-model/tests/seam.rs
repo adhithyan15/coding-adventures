@@ -490,3 +490,29 @@ fn a_reconciled_doubt_latches() {
     d.acknowledge_in_doubt();
     prints(&mut d, &mut job());
 }
+
+/// Acknowledging before the cancel's outcome has been delivered does not count:
+/// the outcome latches the device when it arrives.
+#[test]
+fn an_early_acknowledge_cannot_clear_a_cancels_latch() {
+    let mut d = device();
+    let mut j = job();
+    let ticket = JobTicket::default();
+    d.script(Script::Run(vec![(Step::Working, vec![])]));
+    d.start(&mut j, &ticket, Wait::NoWait).unwrap();
+    d.step(&mut j, Wait::NoWait);
+    d.answer_cancel(Ok(CancelOutcome::Cancelled));
+    d.cancel().unwrap();
+    d.acknowledge_in_doubt();
+    let early = d.start(&mut j, &ticket, Wait::NoWait).unwrap_err();
+    assert_eq!(early.kind, FailureKind::NotReady, "not yet delivered");
+    assert!(matches!(
+        d.step(&mut j, Wait::NoWait),
+        Step::Finished(JobOutcome::Failed(_))
+    ));
+    assert!(d.needs_acknowledgement());
+    let refused = d.start(&mut j, &ticket, Wait::NoWait).unwrap_err();
+    assert_eq!(refused.kind, FailureKind::PreviousJobInDoubt);
+    d.acknowledge_in_doubt();
+    prints(&mut d, &mut j);
+}

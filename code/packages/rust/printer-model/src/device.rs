@@ -193,6 +193,21 @@ pub enum DeviceSignal {
 }
 
 /// One printer, as the job owner sees it.
+///
+/// ## The latch every driver keeps
+///
+/// A driver sets [`needs_acknowledgement`](PrintDevice::needs_acknowledgement)
+/// when:
+///
+/// * a job ends `InDoubt` (a page that fails once anything may have been sent
+///   is one such end);
+/// * a job is cancelled after any step ran;
+/// * [`reconcile`](PrintDevice::reconcile) answers with an in-doubt outcome.
+///
+/// Only [`acknowledge_in_doubt`](PrintDevice::acknowledge_in_doubt), called
+/// after that outcome has been delivered, clears it. An acknowledgement given
+/// earlier does not: the latch is set again on delivery. While it is set,
+/// `start` answers `PreviousJobInDoubt`.
 pub trait PrintDevice {
     fn identity(&self) -> &DeviceIdentity;
     fn capabilities(&self) -> &PrinterCapabilities;

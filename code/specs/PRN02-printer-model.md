@@ -284,7 +284,11 @@ Rules every implementation keeps (the effect line):
 2. From the first job byte handed to a link, a failure that is not an error
    reported by the device is `InDoubt`.
 3. Nothing retries `InDoubt`. After it, `start` returns `PreviousJobInDoubt`
-   until `acknowledge_in_doubt` is called.
+   until `acknowledge_in_doubt` is called. A driver latches this way after an
+   `InDoubt` outcome (including a page that fails once anything may have been
+   sent), after a cancel once any step ran, and after a `reconcile` that
+   answers in doubt. Only an `acknowledge_in_doubt` given after the outcome
+   was delivered clears the latch; an earlier one does not.
 4. `Failed` with `effect_started` means partial output may exist. PRN09 treats
    it as in doubt: nothing retries or reprints it without a person.
 5. `Reconcile::Unknown` is the answer for every device with no job history, and

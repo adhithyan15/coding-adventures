@@ -32,3 +32,5 @@
   (`DeviceKind::ReasonsOverflowed`, replayed by `PrinterStatus::apply`).
 - `CapabilityReport::loaded` is `Option<Loaded>`, so a report can say that
   nothing is loaded.
+- Acknowledging before a cancelled job's outcome is delivered no longer
+  clears the latch; the latch contract is stated on `PrintDevice`.
