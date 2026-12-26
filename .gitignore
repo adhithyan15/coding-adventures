@@ -291,6 +291,9 @@ build_output.txt
 /code/packages/typescript/forme-plugin-host/CHANGELOG.md
 /code/packages/rust/jit-loader-macos/CHANGELOG.md
 /code/packages/rust/twig-aot/CHANGELOG.md
+/code/packages/rust/glyph-parser/CHANGELOG.md
+/code/packages/rust/font-subset/CHANGELOG.md
+/code/packages/rust/pdf/CHANGELOG.md
 # These three had plans but no line here (found at REPO01 1a-ii, now pinned by
 # doc-shard.test.ts through `git check-ignore`, which also sees nested files).
 /code/packages/go/storage-leveldb-read-write/CHANGELOG.md

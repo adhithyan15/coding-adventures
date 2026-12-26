@@ -171,6 +171,11 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/rust/tls-platform/CHANGELOG.md": 4,
   // Three version sections; sharded before the #22843 change.
   "code/packages/rust/jit-loader-macos/CHANGELOG.md": 2,
+  // REPO01 1c: sharded before recording the font move. Each floor is the
+  // entry count at sharding minus one.
+  "code/packages/rust/glyph-parser/CHANGELOG.md": 1,
+  "code/packages/rust/font-subset/CHANGELOG.md": 2,
+  "code/packages/rust/pdf/CHANGELOG.md": 5,
   "code/sites/landing-page/CHANGELOG.md": 5,
   "code/sites/blog/CHANGELOG.md": 5,
   "code/packages/go/storage-lsm-run-store/CHANGELOG.md": 4,

@@ -527,6 +527,25 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     headingLevel: 2,
     newestFirst: true,
   },
+  // REPO01 1c moved these crates' test fonts to code/fixtures/fonts. Each
+  // was sharded first so the entry recording the move is its own file. The
+  // glyph parser's releases are level-2 sections; the other two keep one
+  // Unreleased section whose level-3 entries are the units of change.
+  {
+    path: "code/packages/rust/glyph-parser/CHANGELOG.md",
+    headingLevel: 2,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/font-subset/CHANGELOG.md",
+    headingLevel: 3,
+    newestFirst: true,
+  },
+  {
+    path: "code/packages/rust/pdf/CHANGELOG.md",
+    headingLevel: 3,
+    newestFirst: true,
+  },
   {
     path: "code/programs/dotnet/build-tool-csharp/CHANGELOG.md",
     headingLevel: 2,
