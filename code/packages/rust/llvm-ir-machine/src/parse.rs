@@ -20,7 +20,7 @@ use std::collections::HashMap;
 
 use crate::error::{LoadCode, LoadError};
 use crate::ir::*;
-use crate::lex::{tokenize, Tok};
+use crate::lex::{tokenize, LexError, Tok};
 use crate::shims::{signature_of, SHIMS};
 use crate::types::*;
 use crate::LoadLimits;
@@ -50,10 +50,10 @@ struct Cur<'a> {
 
 impl<'a> Cur<'a> {
     fn new(text: &'a str, line: u32) -> Result<Self, LoadError> {
-        let toks = tokenize(text).map_err(|why| reject(LoadCode::Syntax, "", line, why))?;
-        if toks.len() > MAX_TOKENS {
-            return Err(LoadError::Limit { what: "tokens in a line", line });
-        }
+        let toks = tokenize(text, MAX_TOKENS).map_err(|e| match e {
+            LexError::Bad(why) => reject(LoadCode::Syntax, "", line, why),
+            LexError::TooMany => LoadError::Limit { what: "tokens in a line", line },
+        })?;
         Ok(Cur { toks, at: 0, line })
     }
 
@@ -154,7 +154,7 @@ impl<'a> Cur<'a> {
             }
             let mut done = match self.next() {
                 Some(Tok::Punct('[')) => {
-                    let n = self.word()?.parse().map_err(|_| self.err("bad array length"))?;
+                    let n = integer(self.word()?).ok_or_else(|| self.err("bad array length"))?;
                     self.keyword("x")?;
                     stack.push(Open::Array(n));
                     continue;
@@ -179,6 +179,10 @@ impl<'a> Cur<'a> {
             // Fold the finished type into whatever is open around it.
             loop {
                 let line = self.line;
+                // LLVM has no array or struct of `void`.
+                if done == VOID && !stack.is_empty() {
+                    return Err(reject(LoadCode::Type, "", line, "void inside an aggregate"));
+                }
                 let too_big = || LoadError::Limit { what: "type size", line };
                 match stack.pop() {
                     None => return Ok(done),
@@ -206,6 +210,14 @@ impl<'a> Cur<'a> {
 
 pub(crate) fn reject(code: LoadCode, function: &str, line: u32, detail: &str) -> LoadError {
     LoadError::Rejected { code, function: function.to_string(), line, detail: detail.to_string() }
+}
+
+/// A decimal integer as LLVM writes one: Rust would also take `+5`.
+fn integer<T: std::str::FromStr>(w: &str) -> Option<T> {
+    if w.starts_with('+') {
+        return None;
+    }
+    w.parse().ok()
 }
 
 /// A `0x…` or decimal `double` literal as its bits.
@@ -333,7 +345,7 @@ fn parse_global(cur: &mut Cur<'_>, types: &mut Types) -> Result<Global, LoadErro
         }
     };
     let ty = cur.ty(types)?;
-    let size = types.size(ty);
+    let (size, mut align) = (types.size(ty), types.align(ty));
     let init = parse_init(cur, types, ty)?;
     if cur.eat(',') {
         cur.keyword("align")?;
@@ -341,9 +353,10 @@ fn parse_global(cur: &mut Cur<'_>, types: &mut Types) -> Result<Global, LoadErro
         if !(private && constant) || cur.word()? != "8" {
             return Err(cur.unmodelled("`align` anywhere but `align 8` on a private constant"));
         }
+        align = align.max(8);
     }
     cur.end()?;
-    Ok(Global { size, init, constant })
+    Ok(Global { size, align, init, constant })
 }
 
 /// A global's initial bytes. Aggregates are one level deep, which is all the
@@ -384,7 +397,7 @@ fn parse_scalar_init(cur: &mut Cur<'_>, types: &Types, ty: TyId) -> Result<Vec<u
             Ok(bytes)
         }
         (Ty::Int(bits), Some(Tok::Word(w))) => {
-            let v: i128 = w.parse().map_err(|_| bad(cur))?;
+            let v: i128 = integer(w).ok_or_else(|| bad(cur))?;
             if !fits(v, bits) {
                 return Err(bad(cur));
             }
@@ -537,10 +550,12 @@ impl Body<'_> {
             },
             Some(Tok::Word("null")) => Ok(Operand::Null),
             Some(Tok::Word(w)) => {
-                if let Ok(v) = w.parse::<i128>() {
+                if let Some(v) = integer::<i128>(w) {
                     Ok(Operand::Int(v))
                 } else if let Some(bits) = double_bits(w) {
                     Ok(Operand::Double(bits))
+                } else if w.starts_with('+') {
+                    Err(cur.err("`+` on an integer"))
                 } else {
                     Err(cur.unmodelled(format!("constant `{}`", clip(w))))
                 }
@@ -707,12 +722,14 @@ impl Body<'_> {
                         break;
                     }
                 }
+                // By predecessor, for the interpreter's search.
+                incoming.sort_by_key(|(_, from)| *from);
                 (Op::Phi { ty, incoming }, Some(ty))
             }
             "extractvalue" => {
                 let (agg_ty, agg) = self.typed(cur)?;
                 cur.punct(',')?;
-                let index: u32 = cur.word()?.parse().map_err(|_| cur.err("bad index"))?;
+                let index: u32 = integer(cur.word()?).ok_or_else(|| cur.err("bad index"))?;
                 let member = match self.module.types.get(agg_ty) {
                     Ty::Struct(m) => m.get(index as usize).copied(),
                     _ => None,
@@ -756,14 +773,21 @@ impl Body<'_> {
         // The written function type of a variadic call.
         let written = if cur.eat('(') {
             let (mut params, mut variadic) = (Vec::new(), false);
-            while !cur.eat(')') {
-                if cur.peek() == Some(&Tok::Ellipsis) {
-                    cur.next();
-                    variadic = true;
-                } else {
+            if !cur.eat(')') {
+                loop {
+                    // `...` is last, and types are separated by commas.
+                    if cur.peek() == Some(&Tok::Ellipsis) {
+                        cur.next();
+                        variadic = true;
+                        cur.punct(')')?;
+                        break;
+                    }
                     params.push(cur.ty(&mut self.module.types)?);
+                    if !cur.eat(',') {
+                        cur.punct(')')?;
+                        break;
+                    }
                 }
-                cur.eat(',');
             }
             Some((params, variadic))
         } else {

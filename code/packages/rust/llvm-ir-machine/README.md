@@ -33,6 +33,9 @@ println!("{:?}", report.outcome);                  // Returned | Aborted | Trapp
 - Load checks: one terminator per block, types, `phi` edges, SSA dominance,
   call signatures, the pinned triple `x86_64-unknown-linux-gnu`.
 - Memory with a provenance per object, and per-byte unwritten and poison marks.
+  Each object sits at exactly its ABI alignment (a `[N x i8]` at an odd
+  address), and a stored pointer keeps its provenance until its bytes are
+  overwritten.
 - The external functions in `shims::SHIMS`, each with an exact signature. The
   C runtime sources they model are pinned by digest.
 
@@ -42,10 +45,15 @@ Anything else is `Unmodelled`: other flags (`nsw`, `nuw`, `exact`, fast-math),
 `float`, `undef`, `switch`, attributes, Windows constructors, and the calls
 `llvm.sin/cos/log/exp.f64`, `atan`, `tan`, `pow` (their last bit is the C
 library's) and the collector diagnostics. A program that runs out of the heap
-this machine never collects is `Unmodelled("no-gc")`.
+this machine never collects is `Unmodelled("no-gc")`. Valid LLVM the back end
+does not write, such as `icmp` on `ptr` or an aggregate `load`, is
+`Unmodelled`, not rejected; so is an entry point that returns a pointer or an
+aggregate.
 
 ## Known limits
 
+- A pointer copied byte by byte or as an integer comes back without
+  provenance, and is checked like an `inttoptr` result.
 - `inttoptr` checks only that the address is inside a live object, which is
   weaker than LLVM's provenance rules.
 - Uninitialised loads are treated as poison: reported where the value is
