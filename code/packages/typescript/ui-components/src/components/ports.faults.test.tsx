@@ -12,6 +12,9 @@ import { Table } from "./Table.js";
 import { CalendarView } from "./CalendarView.js";
 import { fakeCanvas, fakeDragTarget, fakeResize, fakeStyle, fakeTableHost } from "../testing/fakes.js";
 import {
+  backingRatio,
+  initialCanvasWidth,
+  MAX_BACKING_WIDTH,
   MAX_CANVAS_WIDTH,
   MAX_STYLE_VALUE_LENGTH,
   safeCanvasWidth,
@@ -347,14 +350,16 @@ describe("observeResize faults", () => {
       return stop;
     };
     const host = () => ({ ...fakeCanvas(), observeResize: recording });
-    const { rerender, unmount } = render(<CanvasTable host={host()} columns={columns} data={data} />);
+    // The component takes the frame port of the host it was mounted with.
+    const first = host();
+    const { rerender, unmount } = render(<CanvasTable host={first} columns={columns} data={data} />);
     rerender(<CanvasTable host={host()} columns={columns} data={data} />);
     expect([stops.length, observeResize.listening()]).toEqual([1, 1]);
     unmount();
     expect([observeResize.stopped(), observeResize.listening()]).toEqual([1, 0]);
     stops[0]!();
     reports[0]!(10);
-    expect(observeResize.listening()).toBe(0);
+    expect([observeResize.listening(), first.frames.pending()]).toEqual([0, 0]);
   });
 
   it("CWE-755: a subscribe or a stop that throws reaches the caller", () => {
@@ -386,5 +391,35 @@ describe("canvas header hit testing over the drag target", () => {
     expect(screen.getByRole("separator").getAttribute("aria-valuenow")).toBe("130");
     act(() => dragTarget.fire("mouseup"));
     expect(dragTarget.count()).toBe(0);
+  });
+});
+
+describe("canvas width limits", () => {
+  it("CWE-1284: the first width read from the container is capped like a reported one", () => {
+    expect([0, 640, 1e12, -1, Number.NaN].map((clientWidth) => initialCanvasWidth({ clientWidth }))).toEqual([
+      800,
+      640,
+      MAX_CANVAS_WIDTH,
+      800,
+      800,
+    ]);
+  });
+
+  it("CWE-400, CWE-1284: a wide canvas lowers its ratio so the backing store fits", () => {
+    for (const [width, scale] of [[20_000, MAX_BACKING_WIDTH / 20_000], [1000, 4]] as const) {
+      const host = fakeCanvas({ ratio: 4 });
+      const { container } = render(
+        <CanvasTable host={host} columns={[{ id: "n", header: "N", accessor: "name", width }]} data={data} />,
+      );
+      const canvas = container.querySelector("canvas")!;
+      const logical = parseFloat(canvas.style.width);
+      expect(canvas.width <= MAX_BACKING_WIDTH).toBe(true);
+      expect(canvas.width).toBe(Math.floor(logical * Math.min(4, MAX_BACKING_WIDTH / logical)));
+      if (width === 20_000) {
+        expect(host.calls.find(([name]) => name === "setTransform")![1]).toEqual([scale, 0, 0, scale, 0, 0]);
+      }
+      cleanup();
+    }
+    expect(backingRatio(2, 0)).toBe(2);
   });
 });

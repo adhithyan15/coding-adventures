@@ -57,7 +57,7 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import type { TableBaseProps, ColumnDef } from "./Table.js";
-import { safeCanvasWidth, safePixelRatio, type CanvasHost } from "../ports.js";
+import { backingRatio, initialCanvasWidth, safeCanvasWidth, safePixelRatio, type CanvasHost } from "../ports.js";
 import { resolveCellValue } from "./Table.js";
 import { useCanvasTheme, type CanvasTheme } from "../hooks/useCanvasTheme.js";
 import { useGridKeyboard } from "../hooks/useGridKeyboard.js";
@@ -501,7 +501,7 @@ export function CanvasTable<T>({
     const container = containerRef.current;
     if (!container) return;
 
-    widthRef.current = container.clientWidth || 800;
+    widthRef.current = initialCanvasWidth(container);
 
     const { frames, observeResize } = hostRef.current;
     let pending: number | null = null;
@@ -544,7 +544,7 @@ export function CanvasTable<T>({
     const ctx = host.canvas.context(canvas);
     if (!ctx) return;
 
-    const dpr = safePixelRatio(host.canvas.pixelRatio());
+    const ratio = safePixelRatio(host.canvas.pixelRatio());
     const widths = resolveWidths(columns, getColumnWidth, resizable);
     const layouts = computeColumnLayout(widths, widthRef.current);
     const logicalW = Math.max(
@@ -552,6 +552,9 @@ export function CanvasTable<T>({
       widthRef.current,
     );
     const logicalH = ROW_HEIGHT + data.length * ROW_HEIGHT;
+
+    // A very wide table is scaled by less, so that it still draws.
+    const dpr = backingRatio(ratio, logicalW);
 
     // Set canvas dimensions for DPR
     canvas.width = logicalW * dpr;

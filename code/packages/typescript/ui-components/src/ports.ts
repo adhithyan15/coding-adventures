@@ -184,3 +184,19 @@ export const MAX_CANVAS_WIDTH = 16_384;
 export function safeCanvasWidth(width: number, previous: number): number {
   return Number.isFinite(width) && width >= 0 ? Math.min(width, MAX_CANVAS_WIDTH) : previous;
 }
+
+/** The width a container starts at: 800 where it has none, and capped. */
+export function initialCanvasWidth(container: { readonly clientWidth: number }): number {
+  return safeCanvasWidth(container.clientWidth || 800, 800);
+}
+
+/** The widest backing store a browser reliably gives a canvas, in device pixels. */
+export const MAX_BACKING_WIDTH = 32_767;
+
+/**
+ * `ratio`, lowered where `logicalWidth` times it would pass
+ * {@link MAX_BACKING_WIDTH}: past that a browser leaves the canvas blank.
+ */
+export function backingRatio(ratio: number, logicalWidth: number): number {
+  return logicalWidth * ratio > MAX_BACKING_WIDTH ? MAX_BACKING_WIDTH / logicalWidth : ratio;
+}
