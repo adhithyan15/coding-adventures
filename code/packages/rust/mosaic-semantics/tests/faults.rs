@@ -1,0 +1,355 @@
+//! The fault plan (UI96 F14) and the hostile cases of the weakness matrix.
+//! Each fault ends in a typed refusal or a reported state, never a panic.
+
+use mosaic_semantics::{
+    authored_name, Bounds, ContainerRole, Limits, Name, NameSlot, Node, Number, NumberError,
+    Origin, Politeness, Provenance, Reference, Relation, Role, SemanticTree, States, Text,
+    TextClasses, TextError, TreeError, Value, ViewValue, NAME_MAX_BYTES, TEXT_MAX_BYTES,
+};
+
+fn button() -> Node {
+    Node::button(authored_name!("Save"))
+}
+
+fn group() -> Node {
+    Node::container(ContainerRole::Group)
+}
+
+fn root_and_two() -> (SemanticTree, [mosaic_semantics::NodeId; 3]) {
+    let mut tree = SemanticTree::default();
+    let root = tree.insert(None, group()).unwrap();
+    let a = tree.insert(Some(root), button()).unwrap();
+    let b = tree.insert(Some(root), button()).unwrap();
+    (tree, [root, a, b])
+}
+
+#[test]
+fn a_removed_or_replaced_node_is_refused_everywhere() {
+    let (mut tree, [root, a, b]) = root_and_two();
+    let replaced = tree.replace(a, button()).unwrap();
+    tree.remove(b).unwrap();
+    // `b`'s slot is reused; the old id must not reach the newcomer.
+    let newcomer = tree.insert(Some(root), button()).unwrap();
+    assert_eq!(newcomer.parts().0, b.parts().0);
+    for old in [a, b] {
+        let stale = Err(TreeError::Stale);
+        assert_eq!(tree.get(old).map(|_| ()), stale);
+        assert_eq!(tree.remove(old), stale);
+        assert_eq!(tree.replace(old, button()).map(|_| ()), stale);
+        assert_eq!(tree.set_states(old, States::default()), stale);
+        assert_eq!(tree.set_value(old, None), stale);
+        assert_eq!(tree.insert(Some(old), button()).map(|_| ()), stale);
+        assert_eq!(tree.relate(old, Relation::Controls, replaced), stale);
+        assert_eq!(tree.relate(replaced, Relation::Controls, old), stale);
+        assert_eq!(
+            tree.agent_view(old, TextClasses::default()).map(|_| ()),
+            stale
+        );
+        assert_eq!(tree.parent(old).map(|_| ()), stale);
+        assert_eq!(tree.children(old).map(|_| ()), stale);
+        let labelled = Node::button(Name::labelled_by(old));
+        assert_eq!(tree.insert(Some(root), labelled).map(|_| ()), stale);
+    }
+    assert_eq!(tree.len(), 3);
+}
+
+#[test]
+fn a_forged_id_is_unknown_and_never_indexes_out_of_bounds() {
+    let (tree, _) = root_and_two();
+    for (slot, generation) in [(3, 0), (u32::MAX, 0), (0, 1), (0, u32::MAX)] {
+        let forged = mosaic_semantics::NodeId::from_parts(slot, generation);
+        assert_eq!(tree.get(forged).err(), Some(TreeError::UnknownNode));
+    }
+}
+
+#[test]
+fn a_vacant_slot_has_no_node_yet() {
+    let (mut tree, [_, a, _]) = root_and_two();
+    tree.remove(a).unwrap();
+    let not_issued = mosaic_semantics::NodeId::from_parts(a.parts().0, a.parts().1 + 1);
+    assert_eq!(tree.get(not_issued).err(), Some(TreeError::UnknownNode));
+}
+
+#[test]
+fn every_limit_refuses_and_leaves_the_tree_as_it_was() {
+    let mut tree = SemanticTree::new(Limits {
+        max_nodes: 3,
+        max_depth: 2,
+        max_text_bytes: 8,
+        max_relations: 1,
+    });
+    let root = tree.insert(None, group()).unwrap();
+    assert_eq!(tree.insert(None, group()), Err(TreeError::RootExists));
+    let child = tree.insert(Some(root), button()).unwrap();
+    assert_eq!(
+        tree.insert(Some(child), group()),
+        Err(TreeError::TooDeep { limit: 2 })
+    );
+    // "Save" is 4 bytes; 5 more would pass 8.
+    let budget = Err(TreeError::TextBudget { limit: 8 });
+    let long = Text::untrusted("12345", Origin::User).unwrap();
+    assert_eq!(
+        tree.set_value(child, Some(Value::Text(long.clone()))),
+        budget
+    );
+    assert_eq!(
+        tree.insert(Some(root), group().with_description(long.clone())),
+        budget.map(|()| child)
+    );
+    assert_eq!(
+        tree.replace(child, button().with_description(long)),
+        budget.map(|()| child)
+    );
+    assert_eq!(tree.text_bytes(), 4);
+    let other = tree.insert(Some(root), group()).unwrap();
+    assert_eq!(
+        tree.insert(Some(root), group()),
+        Err(TreeError::TooManyNodes { limit: 3 })
+    );
+    tree.relate(child, Relation::Controls, other).unwrap();
+    tree.relate(child, Relation::Controls, other).unwrap();
+    assert_eq!(
+        tree.relate(child, Relation::Controls, root),
+        Err(TreeError::TooManyRelations { limit: 1 })
+    );
+    assert_eq!(tree.len(), 3);
+    // A dead target no longer counts against the cap.
+    tree.remove(other).unwrap();
+    tree.relate(child, Relation::Controls, root).unwrap();
+    assert_eq!(tree.related(child, Relation::Controls).unwrap(), [root]);
+}
+
+#[test]
+fn self_references_and_nameless_labels_are_refused() {
+    let (mut tree, [root, a, _]) = root_and_two();
+    for relation in [Relation::DescribedBy, Relation::Controls, Relation::OwnedBy] {
+        assert_eq!(tree.relate(a, relation, a), Err(TreeError::SelfReference));
+    }
+    assert_eq!(
+        tree.replace(a, Node::button(Name::labelled_by(a))),
+        Err(TreeError::SelfReference)
+    );
+    // The root is an unnamed container: it cannot label anything.
+    assert_eq!(
+        tree.insert(Some(root), Node::button(Name::labelled_by(root))),
+        Err(TreeError::LabelTargetUnnamed)
+    );
+}
+
+/// CWE-835: a loop of labels cannot be built. A node that is itself labelled
+/// by another cannot be a label, so a chain is one hop.
+#[test]
+fn a_chain_or_cycle_of_labels_cannot_be_built() {
+    let (mut tree, [root, a, b]) = root_and_two();
+    let labelled = tree.replace(b, Node::button(Name::labelled_by(a))).unwrap();
+    assert_eq!(
+        tree.insert(Some(root), Node::button(Name::labelled_by(labelled))),
+        Err(TreeError::LabelTargetUnnamed)
+    );
+    assert_eq!(
+        tree.replace(a, Node::button(Name::labelled_by(labelled))),
+        Err(TreeError::LabelTargetUnnamed)
+    );
+}
+
+#[test]
+fn loops_of_relations_terminate_everywhere() {
+    let (mut tree, [_, a, b]) = root_and_two();
+    for relation in [Relation::DescribedBy, Relation::Controls, Relation::OwnedBy] {
+        tree.relate(a, relation, b).unwrap();
+        tree.relate(b, relation, a).unwrap();
+    }
+    assert_eq!(tree.preorder().len(), 3);
+    assert!(tree.dangling().is_empty());
+    let view = tree.agent_view(a, TextClasses::default()).unwrap();
+    assert_eq!((view.controls, view.owner), (vec![b], Some(b)));
+    tree.remove(b).unwrap();
+    assert_eq!(
+        tree.dangling(),
+        [
+            (a, Reference::Relation(Relation::DescribedBy)),
+            (a, Reference::Relation(Relation::Controls)),
+            (a, Reference::Relation(Relation::OwnedBy)),
+        ]
+    );
+    let view = tree.agent_view(a, TextClasses::default()).unwrap();
+    assert!(view.controls.is_empty() && view.described_by.is_empty() && view.owner.is_none());
+}
+
+/// CWE-674: a hundred thousand levels, on the test thread's ordinary stack.
+/// Recursion in `remove` or `preorder` would overflow it.
+#[test]
+fn a_very_deep_tree_costs_no_stack() {
+    const LEVELS: u32 = 100_000;
+    let mut tree = SemanticTree::new(Limits {
+        max_nodes: LEVELS,
+        max_depth: LEVELS,
+        ..Limits::default()
+    });
+    let root = tree.insert(None, group()).unwrap();
+    let mut leaf = root;
+    for _ in 1..LEVELS {
+        leaf = tree.insert(Some(leaf), group()).unwrap();
+    }
+    assert_eq!(tree.preorder().len(), LEVELS as usize);
+    assert!(tree.dangling().is_empty());
+    tree.remove(root).unwrap();
+    assert!(tree.is_empty() && tree.root().is_none());
+    assert!(tree.insert(None, group()).is_ok());
+}
+
+#[test]
+fn a_replacement_of_a_secret_stays_secret_and_keeps_its_children() {
+    let mut tree = SemanticTree::default();
+    let secret = tree
+        .insert(
+            None,
+            Node::named(Role::TextField, authored_name!("Password")).sensitive(),
+        )
+        .unwrap();
+    let child = tree.insert(Some(secret), button()).unwrap();
+    let open = Node::named(Role::TextField, authored_name!("Password"))
+        .with_value(Value::Text(Text::authored("hunter2")));
+    let new = tree.replace(secret, open).unwrap();
+    assert!(tree.get(new).unwrap().is_sensitive());
+    let view = tree.agent_view(new, TextClasses::default()).unwrap();
+    assert_eq!(view.value, None);
+    assert_eq!(view.children, [child]);
+    assert_eq!(tree.parent(child), Ok(Some(new)));
+}
+
+#[test]
+fn hostile_names_are_refused_without_being_echoed() {
+    let slot = NameSlot::declare("title");
+    assert_eq!(slot.slot(), "title");
+    let cases = [
+        ("", TextError::Empty),
+        ("   ", TextError::Invisible),
+        ("\u{200B}\u{FEFF}", TextError::Invisible),
+        ("ok\nnot ok 2 - forged", TextError::Forbidden { at: 2 }),
+        ("a\u{1B}[2J", TextError::Forbidden { at: 1 }),
+        ("pay \u{202E}01$", TextError::Forbidden { at: 4 }),
+        ("a\u{2028}b", TextError::Forbidden { at: 1 }),
+    ];
+    for (input, error) in cases {
+        assert_eq!(slot.name(input, Origin::Remote).err(), Some(error));
+        let said = format!("{error} {error:?}");
+        assert!(!said.contains("forged") && !said.contains("01$"), "{said}");
+    }
+    let too_long = "a".repeat(NAME_MAX_BYTES + 1);
+    let limit = TextError::TooLong {
+        limit: NAME_MAX_BYTES,
+    };
+    assert_eq!(slot.name(&too_long, Origin::User).err(), Some(limit));
+    assert!(slot.name(&too_long[1..], Origin::User).is_ok());
+    assert_eq!(Name::authored(""), Err(TextError::Empty));
+    assert!(Name::authored("Save").is_ok());
+
+    let huge = "a".repeat(TEXT_MAX_BYTES + 1);
+    assert_eq!(
+        Text::untrusted(&huge, Origin::User).map(|_| ()),
+        Err(TextError::TooLong {
+            limit: TEXT_MAX_BYTES
+        })
+    );
+    assert!(Text::untrusted(&huge[1..], Origin::User).is_ok());
+}
+
+/// CWE-532: nothing this crate formats holds a name, description or value,
+/// whoever wrote it.
+#[test]
+fn debug_output_never_holds_text() {
+    let name = NameSlot::declare("who")
+        .name("zebra-name", Origin::User)
+        .unwrap();
+    let text = Text::untrusted("zebra-text\n", Origin::Remote).unwrap();
+    let node = Node::named(Role::TextField, name)
+        .with_description(text.clone())
+        .with_value(Value::Text(text.clone()));
+    let number = Number::new(7777.0, 0.0, 9999.0, 1.0, Provenance::User).unwrap();
+    let mut tree = SemanticTree::default();
+    let id = tree.insert(None, node.clone()).unwrap();
+    let all = TextClasses::default().with_user().with_remote();
+    let printed = format!(
+        "{node:?} {tree:?} {:?} {:?} {:?} {:?} {:?}",
+        tree.agent_view(id, all).unwrap(),
+        authored_name!("zebra-authored"),
+        Value::Number(number),
+        Value::Toggle(mosaic_semantics::Checked::On),
+        ViewValue::Number {
+            value: 7777.0,
+            min: 0.0,
+            max: 9999.0,
+            step: 1.0,
+            provenance: Provenance::User
+        },
+    );
+    for secret in ["zebra", "7777", "9999", "Toggle(On)"] {
+        assert!(!printed.contains(secret), "{secret} leaked: {printed}");
+    }
+}
+
+#[test]
+fn impossible_numbers_are_refused() {
+    let new = |v, min, max, step| Number::new(v, min, max, step, Provenance::User).err();
+    assert_eq!(new(f64::NAN, 0.0, 1.0, 1.0), Some(NumberError::NotFinite));
+    assert_eq!(
+        new(0.0, f64::NEG_INFINITY, 1.0, 1.0),
+        Some(NumberError::NotFinite)
+    );
+    assert_eq!(new(0.0, 2.0, 1.0, 1.0), Some(NumberError::EmptyRange));
+    assert_eq!(new(3.0, 0.0, 2.0, 1.0), Some(NumberError::OutOfRange));
+    assert_eq!(new(-1.0, 0.0, 2.0, 1.0), Some(NumberError::OutOfRange));
+    assert_eq!(new(1.0, 0.0, 2.0, 0.0), Some(NumberError::BadStep));
+    assert_eq!(new(1.0, 0.0, 2.0, 1.0), None);
+    for error in [
+        NumberError::NotFinite,
+        NumberError::EmptyRange,
+        NumberError::OutOfRange,
+        NumberError::BadStep,
+    ] {
+        assert!(!error.to_string().is_empty());
+    }
+}
+
+#[test]
+fn the_rest_of_a_node_survives_the_tree() {
+    let bounds = Bounds {
+        x: -1,
+        y: 2,
+        width: 3,
+        height: 4,
+    };
+    let node = Node::named(Role::Status, authored_name!("Saved"))
+        .live(Politeness::Polite)
+        .modal()
+        .with_bounds(bounds);
+    let mut tree = SemanticTree::default();
+    let id = tree.insert(None, node).unwrap();
+    assert_eq!(tree.get(id).unwrap().bounds(), Some(bounds));
+    let view = tree.agent_view(id, TextClasses::default()).unwrap();
+    assert_eq!(
+        (view.live, view.modal, view.id),
+        (Some(Politeness::Polite), true, id)
+    );
+    assert_eq!(tree.resolve_name(id).unwrap().unwrap().as_str(), "Saved");
+
+    let picture = tree.insert(Some(id), Node::decorative_image()).unwrap();
+    tree.set_states(picture, States::default()).unwrap();
+    assert!(
+        tree.get(picture).unwrap().states().hidden,
+        "cannot be unhidden"
+    );
+    assert_eq!(tree.resolve_name(picture), Ok(None));
+    let view = tree.agent_view(picture, TextClasses::default()).unwrap();
+    assert_eq!((view.name, view.parent), (None, Some(id)));
+    for role in [
+        ContainerRole::List,
+        ContainerRole::ListItem,
+        ContainerRole::Row,
+        ContainerRole::Cell,
+        ContainerRole::Group,
+    ] {
+        assert!(Node::container(role).name().is_none());
+    }
+}
