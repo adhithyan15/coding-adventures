@@ -587,7 +587,8 @@ encoder and every in-repo decoder followed the wrong number, so in-repo tests
 passed while V8 rejected the output. See W33's struct opcode numbering
 addendum.
 
-The `iir-to-wasm` lowering will define helper constants for these byte sequences.
+The numbers come from `wasm-opcodes` (`GcOp`, the one table every writer and
+reader shares).
 
 **`alloc ref<LispyPair>` + 2 `field_store` → `struct.new`:**
 

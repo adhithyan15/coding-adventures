@@ -219,6 +219,8 @@ gaps in the repo's own pre-existing table**, and neither gap falls in the
 `0x04`/`0x05` range of the struct.get_u/struct.set swap (since corrected,
 see W33), so no analogous deviation risk applies here.
 
+All `0xFB` numbers now come from `wasm-opcodes`' `GcOp` table (#23711).
+
 ### Text-format grammar (fetched from `/text/instructions.html`, cross-checked against every module in the pinned corpus that uses each instruction — every real corpus call site matches this grammar exactly, no repo-specific deviation observed):
 
 ```text

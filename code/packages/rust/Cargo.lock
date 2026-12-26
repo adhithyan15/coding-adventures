@@ -8723,6 +8723,7 @@ dependencies = [
  "wasm-execution",
  "wasm-leb128",
  "wasm-module-encoder",
+ "wasm-opcodes",
  "wasm-runtime",
  "wasm-types",
 ]
@@ -17505,6 +17506,7 @@ version = "0.2.14"
 dependencies = [
  "wasm-leb128",
  "wasm-module-parser",
+ "wasm-opcodes",
  "wasm-types",
 ]
 
