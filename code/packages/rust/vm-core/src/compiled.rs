@@ -29,6 +29,8 @@
 //! also reserves the register slot the interpreter would have created for
 //! the instruction's `dest`.
 
+use std::collections::HashMap;
+
 use crate::dispatch::CompiledContext;
 use crate::errors::VMError;
 use crate::value::Value;
@@ -75,6 +77,8 @@ pub trait Activation: Send + std::fmt::Debug {
 }
 
 /// Starts one call of a compiled function, or `None` when the compiled code
-/// cannot carry these arguments, in which case that one call is interpreted.
-pub type CompiledFunction =
-    Box<dyn Fn(&[Value]) -> Option<Box<dyn Activation>> + Send + Sync>;
+/// cannot carry these arguments, or was built on something the globals (the
+/// second parameter) no longer bear out. That one call is then interpreted.
+pub type CompiledFunction = Box<
+    dyn Fn(&[Value], &HashMap<String, Value>) -> Option<Box<dyn Activation>> + Send + Sync,
+>;

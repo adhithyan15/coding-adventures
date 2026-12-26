@@ -219,6 +219,18 @@ for name in module.function_names() {
 jit.execute(&mut vm, &mut module, "main", &[])?;
 ```
 
+A call result's kind rests on three things, and each is enforced:
+
+- vm-core keeps globals between runs, so compiled code checks on entry that
+  each global still holds a kind this module could have stored.
+- An opcode extension may redefine any op, so a VM with one compiles no
+  `call`, and registering one drops compiled functions.
+- A callee changed after compiling is refused at run time with
+  `CompiledKindMismatch`, never converted and never ignored.
+
+The analysis has a fixed budget of instruction visits per module pass. Past
+it, everything is unknown and callers stay interpreted.
+
 ## CIRInstr mnemonic conventions
 
 | Category | Pattern | Examples |

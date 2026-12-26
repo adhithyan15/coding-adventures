@@ -82,7 +82,7 @@ use vm_core::errors::VMError;
 
 use crate::backend::{Backend, FunctionContext};
 use crate::cache::{JITCache, JITCacheEntry};
-use crate::callees::ModuleCallees;
+use crate::callees::{global_admits, Callees, ModuleCallees};
 use crate::errors::{JITError, UnspecializableError};
 use crate::optimizer::CIROptimizer;
 use crate::specialise::{specialise, specialise_metered};
@@ -217,10 +217,12 @@ impl JITCore {
             .map(|f| f.name.clone())
             .collect();
 
-        for name in fully_typed_names {
-            if let Some(fn_) = module.get_function(&name) {
-                let fn_ = fn_.clone();
-                self.compile_fn(vm, module, &fn_);
+        // One analysis of the module serves the whole pass, so its work is
+        // done, and bounded, once.
+        let mut callees = ModuleCallees::new(module);
+        for name in &fully_typed_names {
+            if let Some(fn_) = module.get_function(name) {
+                self.compile_fn(vm, &mut callees, fn_);
             }
         }
 
@@ -257,7 +259,7 @@ impl JITCore {
             Some(f) => f.clone(),
             None => return Ok(false),
         };
-        Ok(self.compile_fn(vm, module, &fn_))
+        Ok(self.compile_fn(vm, &mut ModuleCallees::new(module), &fn_))
     }
 
     /// Execute `fn_name` using the compiled binary or the interpreter.
@@ -417,8 +419,9 @@ impl JITCore {
             }).cloned()
             .collect();
 
+        let mut callees = ModuleCallees::new(module);
         for fn_ in to_compile {
-            self.compile_fn(vm, module, &fn_);
+            self.compile_fn(vm, &mut callees, &fn_);
         }
     }
 
@@ -430,7 +433,12 @@ impl JITCore {
     ///    instructions bypass the interpreter.
     ///
     /// Returns `true` on success, `false` on any failure.
-    fn compile_fn(&mut self, vm: &mut VMCore, module: &IIRModule, fn_: &IIRFunction) -> bool {
+    fn compile_fn(
+        &mut self,
+        vm: &mut VMCore,
+        callees: &mut ModuleCallees<'_>,
+        fn_: &IIRFunction,
+    ) -> bool {
         let t0 = Instant::now();
 
         // LANG83 PR5b (security review L2): a raw-byte literal is a string
@@ -485,8 +493,13 @@ impl JITCore {
             params: &fn_.params,
             return_type: &fn_.return_type,
         };
-        let mut callees = ModuleCallees::new(module);
-        let binary = match self.backend.compile_linked(&ctx, &opt_cir, &mut callees) {
+        // Opcode extensions may redefine any op, so on such a VM nothing is
+        // known about a callee.
+        let calls = fn_.instructions.iter().any(|i| i.op == "call");
+        if resumable && calls && vm.has_opcode_extensions() {
+            return false;
+        }
+        let binary = match self.backend.compile_linked(&ctx, &opt_cir, callees) {
             Some(b) => b,
             None => return false,
         };
@@ -526,8 +539,11 @@ impl JITCore {
             // Each call is a VM frame; one whose arguments the code cannot
             // carry is interpreted in that frame.
             let binary: Arc<[u8]> = binary.into();
-            vm.register_compiled_function(&fn_.name, move |args| {
-                if !backend.accepts_args(&binary, args) {
+            // What the kind of each call result rests on, checked on entry.
+            let assumed = if calls { callees.global_assumptions() } else { Vec::new() };
+            vm.register_compiled_function(&fn_.name, move |args, globals| {
+                let holds = |(name, kinds): &(String, u8)| global_admits(*kinds, globals.get(name));
+                if !backend.accepts_args(&binary, args) || !assumed.iter().all(holds) {
                     return None;
                 }
                 let activation = backend.activate(&binary, args);

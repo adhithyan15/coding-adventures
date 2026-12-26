@@ -39,12 +39,17 @@
 //! byte is stored only from constants and arithmetic on a byte read, so its
 //! loads are known to be `Int`, and code that reads input compiles.
 //!
+//! A global may also be left over from an earlier run on the same VM, so
+//! compiled code resting on these bounds checks them on entry
+//! ([`global_admits`]).
+//!
 //! Recursion is solved as a fixed point. Every summary starts empty ("no
 //! value seen to come back yet") and only ever gains bits, so the iteration
 //! ends.
 
 use std::collections::{HashMap, HashSet};
 
+use vm_core::Value;
 use interpreter_ir::function::IIRFunction;
 use interpreter_ir::module::IIRModule;
 use interpreter_ir::{IIRInstr, Operand};
@@ -59,7 +64,12 @@ const ANY: u8 = KIND_INT | KIND_BOOL | KIND_OTHER;
 
 /// More distinct (function, argument kinds) pairs than this and the rest are
 /// assumed to return anything: a bound on compile time for untrusted IIR.
-const MAX_SUMMARIES: usize = 256;
+const MAX_SUMMARIES: usize = 1024;
+
+/// The most instruction visits one [`ModuleCallees`] makes. Fixed points are
+/// quadratic on a chain written backwards, so hostile IIR must be cut off;
+/// past this every answer is "anything", which only refuses compilation.
+const MAX_VISITS: usize = 4_000_000;
 
 /// The facts about other functions that compiling a `call` needs.
 pub trait Callees {
@@ -70,28 +80,74 @@ pub trait Callees {
     /// May a call to `callee` read or write the VM's flat memory? A compiled
     /// function with a tape of its own must not call one that does.
     fn may_touch_memory(&mut self, callee: &str) -> bool;
+
+    /// The globals the answers given so far rest on, each with the kinds it
+    /// may hold. Compiled code built on them must run only when the VM's
+    /// globals agree ([`global_admits`]).
+    fn global_assumptions(&self) -> Vec<(String, u8)> {
+        Vec::new()
+    }
 }
 
-/// [`Callees`] read from the module the function is compiled from.
+/// [`Callees`] read from the module the functions are compiled from.
+///
+/// One value serves a whole compilation pass over a module: what it learns
+/// about one function is reused for the next, and its work is bounded once.
+///
+/// # What the answers assume
+///
+/// * The module that runs is the module analysed. A call result that breaks
+///   this is refused at run time, never converted.
+/// * The VM has no opcode extensions, which may redefine any op (`JITCore`
+///   compiles no `call` on a VM that has one).
+/// * Each global holds, on entry to compiled code, a kind this module could
+///   have stored ([`Callees::global_assumptions`]). `VMCore` keeps globals
+///   between runs, so this is checked each time, not assumed.
 pub struct ModuleCallees<'m> {
     module: &'m IIRModule,
     /// `(function, argument kinds) → return kinds`, growing to a fixed point.
     summaries: HashMap<(&'m str, Vec<u8>), u8>,
+    /// Summaries added since the last fixed point. Settled ones never change:
+    /// they depend only on each other.
+    unsettled: Vec<(&'m str, Vec<u8>)>,
     /// What each global may hold; computed at the first `global_load`.
     globals: Option<HashMap<&'m str, u8>>,
+    /// Instruction visits left. At zero every answer is "anything".
+    budget: usize,
 }
 
 impl<'m> ModuleCallees<'m> {
     /// Facts about the functions of `module`.
     pub fn new(module: &'m IIRModule) -> Self {
-        ModuleCallees { module, summaries: HashMap::new(), globals: None }
+        Self::with_budget(module, MAX_VISITS)
+    }
+
+    /// [`Self::new`] with its own bound on instruction visits.
+    pub fn with_budget(module: &'m IIRModule, budget: usize) -> Self {
+        ModuleCallees {
+            module,
+            summaries: HashMap::new(),
+            unsettled: Vec::new(),
+            globals: None,
+            budget,
+        }
+    }
+
+    /// Spend `visits` of the budget. False once it is gone.
+    fn spend(&mut self, visits: usize) -> bool {
+        self.budget = self.budget.saturating_sub(visits);
+        self.budget > 0
     }
 
     /// The summary for one call, adding it (empty) if it is new.
     fn summary(&mut self, callee: &str, args: &[u8]) -> u8 {
         // A call of a name the module does not define fails in the VM; say it
         // may give anything, so nothing is built on it.
-        let Some(function) = self.module.get_function(callee) else { return ANY };
+        let module: &'m IIRModule = self.module;
+        if !self.spend(1 + args.len() + module.functions.len()) {
+            return ANY;
+        }
+        let Some(function) = module.get_function(callee) else { return ANY };
         let key = (function.name.as_str(), args.to_vec());
         if let Some(&kinds) = self.summaries.get(&key) {
             return kinds;
@@ -99,12 +155,18 @@ impl<'m> ModuleCallees<'m> {
         if self.summaries.len() >= MAX_SUMMARIES {
             return ANY;
         }
+        self.unsettled.push(key.clone());
         self.summaries.insert(key, 0);
         0
     }
 
     /// One abstract run of `function`, using the summaries so far.
-    fn evaluate(&mut self, function: &IIRFunction, args: &[u8]) -> u8 {
+    fn evaluate(&mut self, function: &'m IIRFunction, args: &[u8]) -> u8 {
+        // `store_reg` writes a register by number, so any name may hold
+        // anything, a returned one included.
+        if writes_by_index(function) {
+            return ANY;
+        }
         let mut regs: HashMap<&str, u8> = HashMap::new();
         for (i, (name, _)) in function.params.iter().enumerate() {
             // A parameter with no argument holds `Null`.
@@ -113,6 +175,9 @@ impl<'m> ModuleCallees<'m> {
         // Flow-insensitive: a register may hold anything any instruction
         // writes to it. Repeat until no set grows.
         while self.sweep(function, &mut regs) {}
+        if !self.spend(function.instructions.len()) {
+            return ANY;
+        }
         let mut returned = 0;
         for instr in &function.instructions {
             match instr.op.as_str() {
@@ -132,8 +197,11 @@ impl<'m> ModuleCallees<'m> {
     }
 
     /// Add to `regs` what each instruction of `function` may write. True if
-    /// a set grew.
+    /// a set grew; false too once the budget is gone.
     fn sweep<'f>(&mut self, function: &'f IIRFunction, regs: &mut HashMap<&'f str, u8>) -> bool {
+        if !self.spend(function.instructions.len()) {
+            return false;
+        }
         let mut changed = false;
         for instr in &function.instructions {
             let Some(dest) = instr.dest.as_deref() else { continue };
@@ -148,16 +216,80 @@ impl<'m> ModuleCallees<'m> {
     /// The kinds global `name` may hold.
     fn global(&mut self, name: &str) -> u8 {
         if self.globals.is_none() {
-            self.globals = Some(global_kinds(self.module));
+            let found = self.global_kinds();
+            self.globals = Some(found);
         }
-        let stored = self.globals.as_ref().and_then(|g| g.get(name).copied());
-        KIND_INT | stored.unwrap_or(0)
+        let known = self.globals.as_ref().and_then(|g| g.get(name).copied());
+        known.unwrap_or(ANY)
+    }
+
+    /// What every global the module names may hold: `Int(0)` if never
+    /// written, or what some `global_store` writes, assuming nothing about
+    /// parameters or calls. Sets only grow, so a global stored from another
+    /// settles too. Without the budget to finish, anything.
+    fn global_kinds(&mut self) -> HashMap<&'m str, u8> {
+        let module: &'m IIRModule = self.module;
+        let mut globals: HashMap<&str, u8> = HashMap::new();
+        for instr in module.functions.iter().flat_map(|f| &f.instructions) {
+            if let ("global_load" | "global_store", Some(Operand::Str(name))) =
+                (instr.op.as_str(), instr.srcs.first())
+            {
+                globals.insert(name, KIND_INT);
+            }
+        }
+        let mut changed = true;
+        while changed {
+            changed = false;
+            for function in &module.functions {
+                // `written` with the globals found so far.
+                let mut local = ModuleCallees::with_budget(module, self.budget);
+                local.globals = Some(globals.clone());
+                let by_index = writes_by_index(function);
+                let mut regs: HashMap<&str, u8> = function
+                    .params
+                    .iter()
+                    .map(|(name, _)| (name.as_str(), ANY))
+                    .collect();
+                // A call result is `ANY`, the top: the sweep cannot change
+                // it, so it asks nothing about any callee.
+                for instr in &function.instructions {
+                    if let (true, Some(dest)) = (instr.op == "call", instr.dest.as_deref()) {
+                        regs.insert(dest, ANY);
+                    }
+                }
+                while local.sweep(function, &mut regs) {}
+                self.budget = local.budget;
+                if !self.spend(function.instructions.len() + globals.len()) {
+                    return globals.into_keys().map(|name| (name, ANY)).collect();
+                }
+                for instr in &function.instructions {
+                    if instr.op != "global_store" {
+                        continue;
+                    }
+                    let (Some(Operand::Str(name)), Some(value)) =
+                        (instr.srcs.first(), instr.srcs.get(1))
+                    else {
+                        continue;
+                    };
+                    let kinds = globals.entry(name).or_insert(KIND_INT);
+                    let stored = match value {
+                        Operand::Var(_) if by_index => ANY,
+                        value => operand(value, &regs),
+                    };
+                    changed |= *kinds | stored != *kinds;
+                    *kinds |= stored;
+                }
+            }
+        }
+        globals
     }
 
     /// What `instr` may write to its `dest`, after vm-core's handler for it.
     fn written(&mut self, instr: &IIRInstr, regs: &HashMap<&str, u8>) -> u8 {
         let src = |i: usize| instr.srcs.get(i).map_or(KIND_OTHER, |o| operand(o, regs));
         let both = src(0) | src(1);
+        // vm-core computes in floating point for either float hint.
+        let float_hint = matches!(instr.type_hint.as_str(), "f64" | "f32");
         match instr.op.as_str() {
             "const" | "mov" => src(0),
             "global_load" => match instr.srcs.first() {
@@ -165,19 +297,18 @@ impl<'m> ModuleCallees<'m> {
                 _ => ANY,
             },
             "cmp_eq" | "cmp_ne" | "cmp_lt" | "cmp_le" | "cmp_gt" | "cmp_ge" => KIND_BOOL,
-            // A float operand (or an `f64` hint) computes a float.
             "add" | "sub" | "mul" | "div" | "mod" => {
-                if instr.type_hint == "f64" || both & KIND_OTHER != 0 {
+                if float_hint || both & KIND_OTHER != 0 {
                     KIND_INT | KIND_OTHER
                 } else {
                     KIND_INT
                 }
             }
-            "neg" if src(0) & KIND_OTHER != 0 => KIND_INT | KIND_OTHER,
+            "neg" if float_hint || src(0) & KIND_OTHER != 0 => KIND_INT | KIND_OTHER,
             "neg" | "not" | "and" | "or" | "xor" | "shl" | "shr" | "i64_div_floor"
             | "i64_mod_floor" | "i64_add_ovf" | "i64_sub_ovf" | "i64_mul_ovf" | "i64_neg_ovf"
-            | "str_len" | "str_index" | "array_len" | "host_read_byte" | "f64_class" | "f64_signbit"
-            | "f64_digits" | "f64_exp10" => KIND_INT,
+            | "str_len" | "str_index" | "array_len" | "host_read_byte" | "f64_class"
+            | "f64_signbit" | "f64_digits" | "f64_exp10" => KIND_INT,
             "call" => {
                 let Some(Operand::Var(callee)) = instr.srcs.first() else { return ANY };
                 let args: Vec<u8> = (1..instr.srcs.len()).map(src).collect();
@@ -193,55 +324,20 @@ impl<'m> ModuleCallees<'m> {
     }
 }
 
-/// What every global of `module` may be given by a `global_store`, assuming
-/// nothing about parameters or calls. Sets start empty and only grow, so a
-/// global stored from another global settles too.
-fn global_kinds(module: &IIRModule) -> HashMap<&str, u8> {
-    let mut globals: HashMap<&str, u8> = HashMap::new();
-    loop {
-        let mut changed = false;
-        for function in &module.functions {
-            // `written` with the globals found so far. A `call` may give
-            // anything: nothing is summarised here.
-            let mut local = ModuleCallees {
-                module,
-                summaries: HashMap::new(),
-                globals: Some(globals.clone()),
-            };
-            let mut regs: HashMap<&str, u8> = function
-                .params
-                .iter()
-                .map(|(name, _)| (name.as_str(), ANY))
-                .collect();
-            for instr in &function.instructions {
-                if instr.op == "call" {
-                    if let Some(dest) = instr.dest.as_deref() {
-                        regs.insert(dest, ANY);
-                    }
-                }
-            }
-            // Call results are already `ANY`, the top: the sweep cannot
-            // change them, so it asks nothing about any callee.
-            while local.sweep(function, &mut regs) {}
-            for instr in &function.instructions {
-                if instr.op != "global_store" {
-                    continue;
-                }
-                let (Some(Operand::Str(name)), Some(value)) =
-                    (instr.srcs.first(), instr.srcs.get(1))
-                else {
-                    continue;
-                };
-                let kinds = globals.entry(name).or_insert(0);
-                let stored = operand(value, &regs);
-                changed |= *kinds | stored != *kinds;
-                *kinds |= stored;
-            }
-        }
-        if !changed {
-            return globals;
-        }
-    }
+/// May a global holding `value` (`None`: never written) be trusted to stay
+/// within `kinds`?
+pub fn global_admits(kinds: u8, value: Option<&Value>) -> bool {
+    let held = match value {
+        None | Some(Value::Int(_)) => KIND_INT,
+        Some(Value::Bool(_)) => KIND_BOOL,
+        Some(_) => KIND_OTHER,
+    };
+    kinds & held != 0
+}
+
+/// Does `function` write registers by number?
+fn writes_by_index(function: &IIRFunction) -> bool {
+    function.instructions.iter().any(|i| i.op == "store_reg")
 }
 
 /// The kinds of an operand. A register not written yet has none.
@@ -256,40 +352,48 @@ fn operand(op: &Operand, regs: &HashMap<&str, u8>) -> u8 {
 
 impl Callees for ModuleCallees<'_> {
     fn return_kinds(&mut self, callee: &str, args: &[u8]) -> u8 {
-        // Every summary left by an earlier query is already at its fixed
-        // point (the sweep below covers all of them), so only a new one needs
-        // work. Compiling a module asks the same questions many times.
-        let known = self.summaries.len();
         let kinds = self.summary(callee, args);
-        if self.summaries.len() == known {
-            return kinds;
-        }
-        loop {
+        let module = self.module;
+        while !self.unsettled.is_empty() {
             let mut changed = false;
             // A summary added during a sweep has not been evaluated yet.
-            let known = self.summaries.len();
-            let keys: Vec<_> = self.summaries.keys().cloned().collect();
-            for key in keys {
-                let Some(function) = self.module.get_function(key.0) else { continue };
+            let known = self.unsettled.len();
+            for at in 0..known {
+                let key = self.unsettled[at].clone();
+                let Some(function) = module.get_function(key.0) else { continue };
                 let found = self.evaluate(function, &key.1);
                 let kinds = self.summaries.entry(key).or_insert(0);
                 changed |= *kinds | found != *kinds;
                 *kinds |= found;
             }
-            if !changed && known == self.summaries.len() {
-                break;
+            // Out of budget every evaluation is `ANY`, so this still ends.
+            if !changed && known == self.unsettled.len() {
+                self.unsettled.clear();
             }
+        }
+        if self.budget == 0 {
+            return ANY;
+        }
+        if kinds == ANY {
+            return ANY;
         }
         self.summary(callee, args)
     }
 
     fn may_touch_memory(&mut self, callee: &str) -> bool {
+        let module = self.module;
         let mut seen: HashSet<&str> = HashSet::new();
         let mut pending = vec![callee];
         while let Some(name) = pending.pop() {
-            let Some(function) = self.module.get_function(name) else { return true };
+            if !self.spend(1 + module.functions.len()) {
+                return true;
+            }
+            let Some(function) = module.get_function(name) else { return true };
             if !seen.insert(function.name.as_str()) {
                 continue;
+            }
+            if !self.spend(function.instructions.len()) {
+                return true;
             }
             for instr in &function.instructions {
                 match instr.op.as_str() {
@@ -303,6 +407,17 @@ impl Callees for ModuleCallees<'_> {
             }
         }
         false
+    }
+
+    fn global_assumptions(&self) -> Vec<(String, u8)> {
+        let Some(globals) = &self.globals else { return Vec::new() };
+        let mut assumed: Vec<(String, u8)> = globals
+            .iter()
+            .filter(|(_, &kinds)| kinds != ANY)
+            .map(|(name, &kinds)| (name.to_string(), kinds))
+            .collect();
+        assumed.sort();
+        assumed
     }
 }
 
@@ -421,5 +536,108 @@ mod tests {
         assert_eq!(kinds(vec![load("f")]), KIND_INT);
         assert_eq!(kinds(vec![load("f"), store(Operand::Bool(true))]), KIND_INT | KIND_BOOL);
         assert_eq!(kinds(vec![load("f"), store(Operand::Float(1.5))]), KIND_INT | KIND_OTHER);
+    }
+
+    fn instr(op: &str, dest: &str, srcs: Vec<Operand>, ty: &str) -> IIRInstr {
+        IIRInstr::new(op, Some(dest.into()), srcs, ty)
+    }
+
+    fn returns(body: Vec<IIRInstr>) -> u8 {
+        let mut module = IIRModule::new("m", "test");
+        module.add_or_replace(function("f", &[], body));
+        ModuleCallees::new(&module).return_kinds("f", &[])
+    }
+
+    /// vm-core computes a float for either float hint, `neg` included.
+    #[test]
+    fn a_float_hint_of_either_width_may_give_a_float() {
+        let one = || instr("const", "a", vec![Operand::Int(1)], "i64");
+        let ret = || IIRInstr::new("ret", None, vec![var("b")], "i64");
+        for ty in ["f32", "f64"] {
+            let add = instr("add", "b", vec![var("a"), var("a")], ty);
+            assert_eq!(returns(vec![one(), add, ret()]), KIND_INT | KIND_OTHER, "add {ty}");
+            let neg = instr("neg", "b", vec![var("a")], ty);
+            assert_eq!(returns(vec![one(), neg, ret()]), KIND_INT | KIND_OTHER, "neg {ty}");
+        }
+        // Negative control: integer hints stay `Int`.
+        let neg = instr("neg", "b", vec![var("a")], "i32");
+        assert_eq!(returns(vec![one(), neg, ret()]), KIND_INT);
+    }
+
+    #[test]
+    fn a_write_by_register_number_makes_everything_unknown() {
+        let mut body = vec![
+            instr("const", "a", vec![Operand::Int(1)], "i64"),
+            IIRInstr::new("ret", None, vec![var("a")], "i64"),
+        ];
+        assert_eq!(returns(body.clone()), KIND_INT);
+        let store = vec![Operand::Int(0), Operand::Bool(true)];
+        body.insert(1, IIRInstr::new("store_reg", None, store, "any"));
+        assert_eq!(returns(body), ANY);
+        // ... and a global stored from a register of such a function.
+        let g = || Operand::Str("g".into());
+        let mut module = IIRModule::new("m", "test");
+        module.add_or_replace(function(
+            "f",
+            &[],
+            vec![
+                instr("global_load", "v", vec![g()], "i64"),
+                IIRInstr::new("ret", None, vec![var("v")], "i64"),
+            ],
+        ));
+        module.add_or_replace(function(
+            "s",
+            &[],
+            vec![
+                instr("const", "a", vec![Operand::Int(1)], "i64"),
+                IIRInstr::new("store_reg", None, vec![Operand::Int(0), var("a")], "any"),
+                IIRInstr::new("global_store", None, vec![g(), var("a")], "void"),
+            ],
+        ));
+        assert_eq!(ModuleCallees::new(&module).return_kinds("f", &[]), ANY);
+    }
+
+    /// `x0 = x1; x1 = x2; …; xn = 1`: one sweep settles one register.
+    #[test]
+    fn a_chain_written_backwards_is_cut_off_by_the_budget() {
+        let chain = |n: usize| {
+            let mut body: Vec<IIRInstr> = (0..n)
+                .map(|i| instr("mov", &format!("x{i}"), vec![var(&format!("x{}", i + 1))], "i64"))
+                .collect();
+            body.push(instr("const", &format!("x{n}"), vec![Operand::Int(1)], "i64"));
+            body.push(IIRInstr::new("ret", None, vec![var("x0")], "i64"));
+            returns(body)
+        };
+        // Negative control: a short chain is solved exactly.
+        assert_eq!(chain(20), KIND_INT);
+        let start = std::time::Instant::now();
+        assert_eq!(chain(50_000), ANY);
+        assert!(start.elapsed().as_secs() < 30, "{:?}", start.elapsed());
+    }
+
+    /// Every argument-kind combination of a wide function, all calling each
+    /// other: the summaries and the work are both bounded.
+    #[test]
+    fn summaries_of_hostile_recursion_are_bounded() {
+        let names: Vec<String> = (0..24).map(|i| format!("p{i}")).collect();
+        let params: Vec<&str> = names.iter().map(String::as_str).collect();
+        let body: Vec<IIRInstr> = (0..24)
+            .map(|flip| {
+                let mut srcs = vec![var("f")];
+                for (i, name) in params.iter().enumerate() {
+                    srcs.push(if i == flip { Operand::Bool(true) } else { var(name) });
+                }
+                instr("call", "r", srcs, "i64")
+            })
+            .collect();
+        let mut module = IIRModule::new("m", "test");
+        module.add_or_replace(function("f", &params, body));
+        let mut callees = ModuleCallees::new(&module);
+        callees.return_kinds("f", &[KIND_INT; 24]);
+        assert!(callees.summaries.len() <= MAX_SUMMARIES);
+        // Out of budget, everything is unknown, settled or not.
+        let mut broke = ModuleCallees::with_budget(&module, 1);
+        assert_eq!(broke.return_kinds("f", &[KIND_INT; 24]), ANY);
+        assert!(broke.may_touch_memory("f"));
     }
 }

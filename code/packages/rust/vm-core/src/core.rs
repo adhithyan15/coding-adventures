@@ -416,7 +416,10 @@ impl VMCore {
     /// built from it.
     pub fn register_compiled_function<F>(&mut self, fn_name: impl Into<String>, function: F)
     where
-        F: Fn(&[Value]) -> Option<Box<dyn Activation>> + Send + Sync + 'static,
+        F: Fn(&[Value], &HashMap<String, Value>) -> Option<Box<dyn Activation>>
+            + Send
+            + Sync
+            + 'static,
     {
         self.compiled_fns.insert(fn_name.into(), Box::new(function));
     }
@@ -462,8 +465,18 @@ impl VMCore {
     ///
     /// Entries here shadow the standard opcode table.  Use this to add
     /// language-specific opcodes (e.g. `"tetrad.move"`) without subclassing.
+    ///
+    /// A handler may redefine any op, so compiled functions built on what
+    /// the standard ops do ([`Self::register_compiled_function`]) are
+    /// dropped: they run interpreted from here on.
     pub fn register_opcode(&mut self, op: impl Into<String>, handler: OpcodeHandler) {
+        self.compiled_fns.clear();
         self.extra_opcodes.insert(op.into(), handler);
+    }
+
+    /// Has a language registered an opcode of its own?
+    pub fn has_opcode_extensions(&self) -> bool {
+        !self.extra_opcodes.is_empty()
     }
 
     /// Return a mutable reference to the built-in registry.
@@ -571,7 +584,8 @@ impl VMCore {
             root_frame.registers[i] = arg.clone();
         }
         // A compiled entry point runs in the root frame.
-        root_frame.compiled = self.compiled_fns.get(fn_name).and_then(|f| f(args));
+        root_frame.compiled =
+            self.compiled_fns.get(fn_name).and_then(|f| f(args, &self.globals));
         if root_frame.compiled.is_some() {
             self.metrics_jit_hits += 1;
         }

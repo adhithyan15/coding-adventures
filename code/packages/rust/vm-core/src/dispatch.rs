@@ -2216,7 +2216,8 @@ fn perform_call(
         VMFrame::for_call(callee, ret_dest, slots_below, ctx.max_register_slots)?;
     // A compiled callee takes the same frame, after the same checks; one
     // that declines these arguments is interpreted in it.
-    callee_frame.compiled = ctx.compiled_fns.get(&fn_name).and_then(|f| f(&args));
+    callee_frame.compiled =
+        ctx.compiled_fns.get(&fn_name).and_then(|f| f(&args, ctx.globals));
     if callee_frame.compiled.is_some() {
         *ctx.metrics_jit_hits += 1;
     }

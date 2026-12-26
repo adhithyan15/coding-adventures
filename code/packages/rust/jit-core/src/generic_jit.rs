@@ -768,8 +768,11 @@ impl Registers {
     /// caller was compiled ([`crate::callees`]); a value of another kind
     /// (the module was changed since) is refused, never converted.
     fn receive(&mut self, returned: Option<Value>) -> Result<(), VMError> {
-        let (Some((dst, kind)), Some(value)) = (self.pending.take(), returned) else {
-            return Ok(());
+        let Some((dst, kind)) = self.pending.take() else { return Ok(()) };
+        // A callee proved to return a value returned none: keeping the
+        // register's old word would be a wrong result nobody sees.
+        let Some(value) = returned else {
+            return Err(kind_mismatch("call result".into(), kind, &Value::Null));
         };
         self.regs[usize::from(dst)] = match (kind, &value) {
             (ARG_INT | ARG_EITHER, Value::Int(n)) => *n,

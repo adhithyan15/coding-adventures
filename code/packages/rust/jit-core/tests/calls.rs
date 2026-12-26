@@ -293,6 +293,93 @@ fn a_float_argument_refuses_the_caller() {
     }
 }
 
+// ── What the compiler assumed, broken ─────────────────────────────────────
+
+/// `main = f(); r + 1`, where `f` returns the global `g`.
+fn reads_a_global() -> IIRModule {
+    let g = Operand::Str("g".into());
+    let f = function(
+        "f",
+        &[],
+        "i64",
+        vec![def("v", "global_load", vec![g], "i64"), ret(var("v"))],
+    );
+    let main = function("main", &[], "i64", vec![call("r", "f", &[]), ret(var("r"))]);
+    module(vec![main, f])
+}
+
+/// Run a function that stores `value`, then `main` of [`reads_a_global`],
+/// on the same VM.
+fn after_storing(value: Operand, compile: bool) -> (String, u64) {
+    let g = Operand::Str("g".into());
+    let mut setup = module(vec![function(
+        "setup",
+        &[],
+        "void",
+        vec![act("global_store", vec![g, value]), act("ret_void", vec![])],
+    )]);
+    let mut m = reads_a_global();
+    let mut vm = VMCore::new();
+    let mut jit = JITCore::new(&mut vm, Box::new(GenericCirJit::new()));
+    if compile {
+        assert!(jit.compile(&mut vm, &m, "main").unwrap());
+    }
+    vm.execute(&mut setup, "setup", &[]).unwrap();
+    let result = ending(vm.execute(&mut m, "main", &[]));
+    let ran = jit.cache_stats().get("main").map_or("0".into(), |s| s["exec_count"].clone());
+    (result, ran.parse().unwrap())
+}
+
+/// `VMCore` keeps globals between runs. A value left there of a kind the
+/// module never stores sends the caller to the interpreter instead of
+/// aborting; one of a kind it could have stored does not.
+#[test]
+fn a_global_left_by_an_earlier_run_is_checked_on_entry() {
+    for value in [Operand::Float(2.5), Operand::Bool(true), Operand::Str("s".into())] {
+        let (interpreted, _) = after_storing(value.clone(), false);
+        assert_eq!(after_storing(value.clone(), true), (interpreted, 0), "{value:?}");
+    }
+    // Negative control: an integer is what the compiler assumed.
+    assert_eq!(after_storing(int(9), true), ("ok Some(Int(9))".into(), 1));
+}
+
+/// An opcode extension may redefine any op, so a VM with one compiles no
+/// `call`, and registering one later drops the compiled code.
+#[test]
+fn an_extended_vm_compiles_no_calls() {
+    let m = module(vec![main_calling("fib", &[int(5)]), fib()]);
+    let mut vm = VMCore::new();
+    let mut jit = JITCore::new(&mut vm, Box::new(GenericCirJit::new()));
+    assert!(jit.compile(&mut vm, &m, "main").unwrap());
+    assert!(vm.is_jit_compiled("main"));
+    vm.register_opcode("noop", Box::new(|_, _, _| Ok(None)));
+    assert!(!vm.is_jit_compiled("main"));
+    let mut jit = JITCore::new(&mut vm, Box::new(GenericCirJit::new()));
+    assert!(!jit.compile(&mut vm, &m, "main").unwrap());
+    assert!(jit.compile(&mut vm, &m, "fib").is_ok());
+}
+
+/// A callee replaced after compiling, so that it now returns nothing: the
+/// caller stops with a typed error and never keeps the register's old word.
+#[test]
+fn a_callee_that_stops_returning_a_value_is_refused() {
+    let old = function("f", &[], "i64", vec![ret(int(7))]);
+    let new = function("f", &[], "void", vec![act("ret_void", vec![])]);
+    let main = function(
+        "main",
+        &[],
+        "i64",
+        vec![def("r", "const", vec![int(1)], "i64"), call("r", "f", &[]), ret(var("r"))],
+    );
+    let compiled_against = module(vec![main.clone(), old]);
+    let mut run = module(vec![main, new]);
+    let mut vm = VMCore::new();
+    let mut jit = JITCore::new(&mut vm, Box::new(GenericCirJit::new()));
+    assert!(jit.compile(&mut vm, &compiled_against, "main").unwrap());
+    let error = vm.execute(&mut run, "main", &[]).unwrap_err();
+    assert!(matches!(error, VMError::CompiledKindMismatch { .. }), "{error}");
+}
+
 // ── Traps and budgets ─────────────────────────────────────────────────────
 
 /// Writes `!`, then traps two calls down.

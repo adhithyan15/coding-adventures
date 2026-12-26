@@ -57,7 +57,7 @@ fn module() -> IIRModule {
 
 fn compiled_vm(declines_below: i64) -> VMCore {
     let mut vm = VMCore::new();
-    vm.register_compiled_function("down", move |args| match args {
+    vm.register_compiled_function("down", move |args, _globals| match args {
         [Value::Int(n)] if *n >= declines_below => {
             Some(Box::new(Down { n: *n, waiting: false }) as Box<dyn Activation>)
         }
