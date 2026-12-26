@@ -11,6 +11,11 @@
 // so allow the too_many_arguments lint crate-wide.
 #![allow(clippy::too_many_arguments)]
 
+mod open_stack;
+#[cfg(test)]
+mod scaling_tests;
+
+use open_stack::OpenElementStack;
 use coding_adventures_html_lexer::{
     apply_html_lex_context, create_html_lexer_with_context, Attribute as LexerAttribute,
     Diagnostic, DoctypeSeed, HtmlLexContext, HtmlLexer, HtmlScriptingMode, HtmlTokenizerState,
@@ -4543,7 +4548,13 @@ impl DocumentTailMode {
 #[derive(Debug)]
 pub struct HtmlParser {
     document: Document,
-    open_elements: Vec<Vec<usize>>,
+    open_elements: OpenElementStack,
+    /// Whether any HTML `frameset` element has ever been put in the tree. Only
+    /// a `<frameset>` start tag (or a `frameset` fragment context) can do that,
+    /// and it leaves the element open, so this is set in one place. It lets
+    /// [`Self::document_has_closed_frameset`] answer "no" without walking the
+    /// whole document on every token (issue #23130).
+    frameset_inserted: bool,
     pending_formatting_reconstruction: Vec<(String, Vec<Attribute>)>,
     template_suspended_formatting: Vec<Vec<(String, Vec<Attribute>)>>,
     table_marker_suspended_formatting: Vec<TableMarkerSuspendedFormatting>,
@@ -4577,7 +4588,8 @@ impl Default for HtmlParser {
     fn default() -> Self {
         Self {
             document: Document::new(),
-            open_elements: Vec::new(),
+            open_elements: Default::default(),
+            frameset_inserted: false,
             pending_formatting_reconstruction: Vec::new(),
             template_suspended_formatting: Vec::new(),
             table_marker_suspended_formatting: Vec::new(),
@@ -4642,7 +4654,8 @@ impl HtmlParser {
 
         Self {
             document,
-            open_elements: vec![vec![0], vec![0, 1]],
+            open_elements: vec![vec![0], vec![0, 1]].into(),
+            frameset_inserted: false,
             pending_formatting_reconstruction: Vec::new(),
             template_suspended_formatting: Vec::new(),
             table_marker_suspended_formatting: Vec::new(),
@@ -4691,7 +4704,8 @@ impl HtmlParser {
 
         Self {
             document,
-            open_elements,
+            open_elements: open_elements.into(),
+            frameset_inserted: context_element == "frameset",
             pending_formatting_reconstruction: Vec::new(),
             template_suspended_formatting: Vec::new(),
             table_marker_suspended_formatting: Vec::new(),
@@ -4759,8 +4773,8 @@ impl HtmlParser {
         if self.has_unmarked_table_or_template_after_last_fragment_marker() {
             return false;
         }
-        let Some(context_element) = self.open_elements.iter().rev().find_map(|path| {
-            let element = element_ref_at_path(&self.document, path)?;
+        let Some(context_element) = self.open_elements.resolve(&self.document).iter().rev().find_map(|path| {
+            let element = path.element?;
             has_fragment_context_marker(element).then_some(element)
         }) else {
             return false;
@@ -4826,8 +4840,8 @@ impl HtmlParser {
     }
 
     fn open_fragment_context_name(&self) -> Option<&str> {
-        self.open_elements.iter().rev().find_map(|path| {
-            let element = element_ref_at_path(&self.document, path)?;
+        self.open_elements.resolve(&self.document).iter().rev().find_map(|path| {
+            let element = path.element?;
             fragment_marker_value(element)
         })
     }
@@ -4842,25 +4856,21 @@ impl HtmlParser {
     }
 
     fn open_marked_fragment_shell_element_matches(&self, name: &str) -> bool {
-        self.open_elements
-            .iter()
-            .rev()
-            .find_map(|path| {
-                let element = element_ref_at_path(&self.document, path)?;
+        self.open_elements.resolve(&self.document).iter().rev().find_map(|path| {
+                let element = path.element?;
                 (element.namespace.is_none() && element.name == name)
                     .then_some(has_fragment_context_marker(element))
-            })
-            .unwrap_or(false)
+            }).unwrap_or(false)
     }
 
     fn has_unmarked_table_or_template_after_last_fragment_marker(&self) -> bool {
-        let Some(marker_index) = self.open_elements.iter().rposition(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(has_fragment_context_marker)
+        let Some(marker_index) = self.open_elements.resolve(&self.document).iter().rposition(|path| {
+            path.element.is_some_and(has_fragment_context_marker)
         }) else {
             return false;
         };
-        self.open_elements[marker_index + 1..].iter().any(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
+        self.open_elements.resolve(&self.document)[marker_index + 1..].iter().any(|path| {
+            path.element.is_some_and(|element| {
                 matches!(element.name.as_str(), "table" | "template")
                     && !has_fragment_context_marker(element)
             })
@@ -4886,7 +4896,13 @@ impl HtmlParser {
                         name,
                         attributes,
                         self_closing,
-                    } => self.append_start_tag(name, attributes, self_closing),
+                    } => {
+                        let is_frameset = name == "frameset";
+                        self.append_start_tag(name, attributes, self_closing);
+                        if is_frameset && !self.frameset_inserted {
+                            self.frameset_inserted = self.has_open_html_element("frameset");
+                        }
+                    }
                     Token::EndTag { name } => self.handle_end_tag(&name),
                     Token::Comment(comment) => self.append_comment(comment),
                     Token::ProcessingInstruction { target, data } => {
@@ -5756,8 +5772,8 @@ impl HtmlParser {
             if let Some(select_index) = self.open_html_element_in_scope_index("select") {
                 self.generate_implied_end_tags_above(select_index);
                 let has_open_select_group =
-                    self.open_elements[select_index + 1..].iter().any(|path| {
-                        element_at_path(&self.document, path)
+                    self.open_elements.resolve(&self.document)[select_index + 1..].iter().any(|path| {
+                        path.name()
                             .is_some_and(|name| matches!(name, "option" | "optgroup"))
                     });
                 if has_open_select_group {
@@ -6804,13 +6820,9 @@ impl HtmlParser {
     }
 
     fn insert_node_under_last_open_element(&mut self, element_name: &str, node: Node) -> bool {
-        let Some(path) = self
-            .open_elements
-            .iter()
-            .rfind(|path| {
-                element_at_path(&self.document, path).is_some_and(|name| name == element_name)
-            })
-            .cloned()
+        let Some(path) = self.open_elements.resolve(&self.document).iter().rfind(|path| {
+                path.name().is_some_and(|name| name == element_name)
+            }).map(|open| open.path).cloned()
         else {
             return false;
         };
@@ -6833,13 +6845,9 @@ impl HtmlParser {
         element_name: &str,
         attributes: &[Attribute],
     ) -> bool {
-        let Some(path) = self
-            .open_elements
-            .iter()
-            .rposition(|path| {
-                element_at_path(&self.document, path).is_some_and(|name| name == element_name)
-            })
-            .map(|index| self.open_elements[index].clone())
+        let Some(path) = self.open_elements.resolve(&self.document).iter().rposition(|path| {
+                path.name().is_some_and(|name| name == element_name)
+            }).map(|index| self.open_elements[index].clone())
         else {
             return false;
         };
@@ -7016,11 +7024,7 @@ impl HtmlParser {
 
     fn truncate_open_elements(&mut self, new_len: usize) {
         while let Some((marker_path, _)) = self.table_marker_suspended_formatting.last() {
-            let marker_is_closed = self
-                .open_elements
-                .iter()
-                .position(|path| path == marker_path)
-                .is_none_or(|index| index >= new_len);
+            let marker_is_closed = self.open_elements.resolve(&self.document).iter().position(|path| path.path == marker_path).is_none_or(|index| index >= new_len);
             if !marker_is_closed {
                 break;
             }
@@ -7232,20 +7236,16 @@ impl HtmlParser {
         if self.pending_formatting_reconstruction.is_empty() {
             return None;
         }
-        let table_path = self
-            .open_elements
-            .iter()
-            .rfind(|path| element_at_path(&self.document, path).is_some_and(|name| name == "table"))
-            .cloned()?;
+        let table_path = self.open_elements.resolve(&self.document).iter().rfind(|path| path.name().is_some_and(|name| name == "table")).map(|open| open.path).cloned()?;
         let mut path = if element_ref_at_path(&self.document, &table_path)
             .is_some_and(has_fragment_context_marker)
         {
             let (pending_name, pending_attributes) =
                 self.pending_formatting_reconstruction.first()?;
-            let marker_path = self.open_elements.iter().rev().find(|path| {
-                element_ref_at_path(&self.document, path)
+            let marker_path = self.open_elements.resolve(&self.document).iter().rev().find(|path| {
+                path.element
                     .is_some_and(has_fragment_context_marker)
-            })?;
+            }).map(|open| open.path)?;
             let marker = element_ref_at_path(&self.document, marker_path)?;
             let child_index = marker.children.iter().rposition(|node| {
                 matches!(
@@ -7286,9 +7286,9 @@ impl HtmlParser {
     }
 
     fn current_parent_is_fostered_before_open_table(&self) -> bool {
-        let Some(table_path) = self.open_elements.iter().rfind(|path| {
-            element_at_path(&self.document, path).is_some_and(|name| name == "table")
-        }) else {
+        let Some(table_path) = self.open_elements.resolve(&self.document).iter().rfind(|path| {
+            path.name().is_some_and(|name| name == "table")
+        }).map(|open| open.path) else {
             return false;
         };
         !self.current_parent_path().starts_with(table_path)
@@ -7324,11 +7324,7 @@ impl HtmlParser {
         if !matches!(pending_name.as_str(), "a" | "nobr") {
             return;
         }
-        let Some(table_path) = self
-            .open_elements
-            .iter()
-            .rfind(|path| element_at_path(&self.document, path).is_some_and(|name| name == "table"))
-            .cloned()
+        let Some(table_path) = self.open_elements.resolve(&self.document).iter().rfind(|path| path.name().is_some_and(|name| name == "table")).map(|open| open.path).cloned()
         else {
             return;
         };
@@ -7340,10 +7336,10 @@ impl HtmlParser {
                 .and_then(|path| element_ref_at_path(&self.document, path))
                 .is_some_and(has_fragment_context_marker)
         {
-            let Some(marker_path) = self.open_elements.iter().rev().find_map(|path| {
-                element_ref_at_path(&self.document, path)
+            let Some(marker_path) = self.open_elements.resolve(&self.document).iter().rev().find_map(|path| {
+                path.element
                     .is_some_and(has_fragment_context_marker)
-                    .then_some(path.clone())
+                    .then_some(path.path.clone())
             }) else {
                 return;
             };
@@ -7399,24 +7395,14 @@ impl HtmlParser {
     }
 
     fn insert_node_before_open_table(&mut self, node: Node) -> Option<Vec<usize>> {
-        let last_template = self
-            .open_elements
-            .iter()
-            .enumerate()
-            .rfind(|(_, path)| {
-                element_ref_at_path(&self.document, path).is_some_and(|element| {
+        let last_template = self.open_elements.resolve(&self.document).iter().enumerate().rfind(|(_, path)| {
+                path.element.is_some_and(|element| {
                     element.namespace.is_none() && element.name == "template"
                 })
-            })
-            .map(|(index, path)| (index, path.clone()));
-        let last_table = self
-            .open_elements
-            .iter()
-            .enumerate()
-            .rfind(|(_, path)| {
-                element_at_path(&self.document, path).is_some_and(|name| name == "table")
-            })
-            .map(|(index, path)| (index, path.clone()));
+            }).map(|(index, path)| (index, path.path.clone()));
+        let last_table = self.open_elements.resolve(&self.document).iter().enumerate().rfind(|(_, path)| {
+                path.name().is_some_and(|name| name == "table")
+            }).map(|(index, path)| (index, path.path.clone()));
 
         let foster_into_template = last_template.as_ref().is_some_and(|(template_index, _)| {
             last_table
@@ -7444,16 +7430,10 @@ impl HtmlParser {
         if element_ref_at_path(&self.document, &table_path)
             .is_some_and(has_fragment_context_marker)
         {
-            let insertion_parent_path = self
-                .open_elements
-                .iter()
-                .rev()
-                .find(|path| {
-                    element_ref_at_path(&self.document, path)
+            let insertion_parent_path = self.open_elements.resolve(&self.document).iter().rev().find(|path| {
+                    path.element
                         .is_some_and(has_fragment_context_marker)
-                })
-                .cloned()
-                .unwrap_or_else(|| table_path.clone());
+                }).map(|open| open.path).cloned().unwrap_or_else(|| table_path.clone());
             let children =
                 children_at_path_mut(&mut self.document.children, &insertion_parent_path)?;
             if let Node::Text(text) = node {
@@ -7502,11 +7482,7 @@ impl HtmlParser {
         &mut self,
         node: Node,
     ) -> Option<Vec<usize>> {
-        let table_path = self
-            .open_elements
-            .iter()
-            .rfind(|path| element_at_path(&self.document, path).is_some_and(|name| name == "table"))
-            .cloned()?;
+        let table_path = self.open_elements.resolve(&self.document).iter().rfind(|path| path.name().is_some_and(|name| name == "table")).map(|open| open.path).cloned()?;
         let (&table_index, parent_path) = table_path.split_last()?;
         let previous_index = table_index.checked_sub(1)?;
         let siblings = children_at_path_mut(&mut self.document.children, parent_path)?;
@@ -7608,7 +7584,7 @@ impl HtmlParser {
         let Some((&b_index, b_parent_path)) = b_path.split_last() else {
             return false;
         };
-        let Some(b_stack_index) = self.open_elements.iter().rposition(|path| path == b_path) else {
+        let Some(b_stack_index) = self.open_elements.resolve(&self.document).iter().rposition(|path| path.path == b_path) else {
             return false;
         };
 
@@ -7649,8 +7625,8 @@ impl HtmlParser {
         if !starts_table_context(incoming_name) {
             return;
         }
-        let Some(table_stack_index) = self.open_elements.iter().rposition(|path| {
-            element_at_path(&self.document, path).is_some_and(|name| name == "table")
+        let Some(table_stack_index) = self.open_elements.resolve(&self.document).iter().rposition(|path| {
+            path.name().is_some_and(|name| name == "table")
         }) else {
             return;
         };
@@ -7697,8 +7673,8 @@ impl HtmlParser {
         if !starts_table_context(incoming_name) {
             return;
         }
-        let Some(table_stack_index) = self.open_elements.iter().rposition(|path| {
-            element_at_path(&self.document, path).is_some_and(|name| name == "table")
+        let Some(table_stack_index) = self.open_elements.resolve(&self.document).iter().rposition(|path| {
+            path.name().is_some_and(|name| name == "table")
         }) else {
             return;
         };
@@ -8886,24 +8862,17 @@ impl HtmlParser {
         let template_lower_bound = if name == "template" {
             0
         } else {
-            self.open_elements
-                .iter()
-                .rposition(|path| {
-                    element_at_path(&self.document, path).is_some_and(|n| n == "template")
-                })
-                .map_or(0, |index| index + 1)
+            self.open_elements.resolve(&self.document).iter().rposition(|path| {
+                    path.name().is_some_and(|n| n == "template")
+                }).map_or(0, |index| index + 1)
         };
-        let fragment_lower_bound = self
-            .open_elements
-            .iter()
-            .rposition(|path| {
-                element_ref_at_path(&self.document, path)
+        let fragment_lower_bound = self.open_elements.resolve(&self.document).iter().rposition(|path| {
+                path.element
                     .is_some_and(has_fragment_context_marker)
-            })
-            .map_or(0, |index| index + 1);
+            }).map_or(0, |index| index + 1);
         let lower_bound = template_lower_bound.max(fragment_lower_bound);
-        if let Some(relative_index) = self.open_elements[lower_bound..].iter().rposition(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
+        if let Some(relative_index) = self.open_elements.resolve(&self.document)[lower_bound..].iter().rposition(|path| {
+            path.element.is_some_and(|element| {
                 element.name.eq_ignore_ascii_case(name)
                     && (!is_table_context_element(name) || element.namespace.is_none())
             })
@@ -8915,8 +8884,8 @@ impl HtmlParser {
             )
             .is_some_and(|element| element.namespace.is_some())
                 && self.current_namespace().is_none()
-                && self.open_elements.iter().skip(index + 1).any(|path| {
-                    element_ref_at_path(&self.document, path).is_some_and(|element| {
+                && self.open_elements.resolve(&self.document).iter().skip(index + 1).any(|path| {
+                    path.element.is_some_and(|element| {
                         element.namespace.is_some() && is_ordinary_scope_boundary(element)
                     })
                 });
@@ -9232,8 +9201,8 @@ impl HtmlParser {
         {
             return false;
         }
-        let Some(table_stack_index) = self.open_elements.iter().rposition(|path| {
-            element_at_path(&self.document, path).is_some_and(|candidate| candidate == "table")
+        let Some(table_stack_index) = self.open_elements.resolve(&self.document).iter().rposition(|path| {
+            path.name().is_some_and(|candidate| candidate == "table")
         }) else {
             return false;
         };
@@ -9338,8 +9307,8 @@ impl HtmlParser {
     }
 
     fn report_non_current_caption_recovery(&mut self, token: &str) {
-        let Some(table_index) = self.open_elements.iter().rposition(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
+        let Some(table_index) = self.open_elements.resolve(&self.document).iter().rposition(|path| {
+            path.element.is_some_and(|element| {
                 element.namespace.is_none()
                     && matches!(element.name.as_str(), "table" | "template")
             })
@@ -9350,18 +9319,16 @@ impl HtmlParser {
             return;
         }
         let Some(relative_caption_index) =
-            self.open_elements[table_index + 1..]
-                .iter()
-                .rposition(|path| {
-                    element_at_path(&self.document, path).is_some_and(|name| name == "caption")
+            self.open_elements.resolve(&self.document)[table_index + 1..].iter().rposition(|path| {
+                    path.name().is_some_and(|name| name == "caption")
                 })
         else {
             return;
         };
         let caption_index = table_index + 1 + relative_caption_index;
         let current_after_implied_end_tags_is_caption =
-            self.open_elements[caption_index + 1..].iter().all(|path| {
-                element_at_path(&self.document, path).is_some_and(is_implied_end_tag_element)
+            self.open_elements.resolve(&self.document)[caption_index + 1..].iter().all(|path| {
+                path.name().is_some_and(is_implied_end_tag_element)
             });
         if !current_after_implied_end_tags_is_caption {
             self.diagnostics.push(
@@ -9383,18 +9350,14 @@ impl HtmlParser {
     }
 
     fn close_open_table_context_element_if(&mut self, predicate: impl Fn(&str) -> bool) -> bool {
-        let lower_bound = self
-            .open_elements
-            .iter()
-            .rposition(|path| {
-                element_ref_at_path(&self.document, path).is_some_and(|element| {
+        let lower_bound = self.open_elements.resolve(&self.document).iter().rposition(|path| {
+                path.element.is_some_and(|element| {
                     element.namespace.is_none()
                         && matches!(element.name.as_str(), "table" | "template")
                 })
-            })
-            .map_or(0, |index| index + 1);
-        let Some(relative_index) = self.open_elements[lower_bound..].iter().rposition(|path| {
-            element_ref_at_path(&self.document, path)
+            }).map_or(0, |index| index + 1);
+        let Some(relative_index) = self.open_elements.resolve(&self.document)[lower_bound..].iter().rposition(|path| {
+            path.element
                 .is_some_and(|element| element.namespace.is_none() && predicate(&element.name))
         }) else {
             return false;
@@ -9617,26 +9580,26 @@ impl HtmlParser {
         self.pending_formatting_reconstruction
             .iter()
             .any(|(name, _)| name == "a")
-            || self.open_elements.iter().any(|path| {
+            || self.open_elements.resolve(&self.document).iter().any(|path| {
                 if self
                     .anchors_below_closed_formatting_markers
                     .iter()
-                    .any(|inactive| inactive == path)
+                    .any(|inactive| inactive == path.path)
                 {
                     return false;
                 }
-                element_ref_at_path(&self.document, path)
+                path.element
                     .is_some_and(|element| element.namespace.is_none() && element.name == "a")
             })
     }
 
     fn open_anchor_below_active_formatting_marker(&self) -> Option<Vec<usize>> {
-        let (index, path) = self.open_elements.iter().enumerate().rfind(|(_, path)| {
-            element_ref_at_path(&self.document, path)
+        let (index, path) = self.open_elements.resolve(&self.document).into_iter().enumerate().rfind(|(_, path)| {
+            path.element
                 .is_some_and(|element| element.namespace.is_none() && element.name == "a")
         })?;
         self.has_active_formatting_marker_above(index)
-            .then(|| path.clone())
+            .then(|| path.path.clone())
     }
 
     fn apply_select_implied_contexts(&mut self, incoming_name: &str) -> bool {
@@ -9671,8 +9634,8 @@ impl HtmlParser {
     }
 
     fn pop_head_descendants(&mut self) {
-        let Some(head_index) = self.open_elements.iter().rposition(|path| {
-            element_ref_at_path(&self.document, path)
+        let Some(head_index) = self.open_elements.resolve(&self.document).iter().rposition(|path| {
+            path.element
                 .is_some_and(|element| element.namespace.is_none() && element.name == "head")
         }) else {
             return;
@@ -9715,8 +9678,8 @@ impl HtmlParser {
                 return;
             }
         }
-        let Some(index) = self.open_elements.iter().rposition(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
+        let Some(index) = self.open_elements.resolve(&self.document).iter().rposition(|path| {
+            path.element.is_some_and(|element| {
                 element.namespace.is_none()
                     && element.name == "menuitem"
                     && !has_fragment_context_marker(element)
@@ -9740,11 +9703,7 @@ impl HtmlParser {
                 .at_emission(self.current_token_emission_position),
             );
         }
-        if self
-            .open_elements
-            .iter()
-            .skip(index + 1)
-            .any(|path| element_at_path(&self.document, path).is_some_and(|name| name == "p"))
+        if self.open_elements.resolve(&self.document).iter().skip(index + 1).any(|path| path.name().is_some_and(|name| name == "p"))
         {
             return;
         }
@@ -9788,8 +9747,8 @@ impl HtmlParser {
     }
 
     fn open_list_item_in_scope_index(&self) -> Option<usize> {
-        for (index, path) in self.open_elements.iter().enumerate().rev() {
-            let Some(element) = element_ref_at_path(&self.document, path) else {
+        for (index, path) in self.open_elements.resolve(&self.document).iter().enumerate().rev() {
+            let Some(element) = path.element else {
                 continue;
             };
             if element.namespace.is_none()
@@ -9808,8 +9767,8 @@ impl HtmlParser {
     }
 
     fn open_list_item_in_button_scope_index(&self) -> Option<usize> {
-        for (index, path) in self.open_elements.iter().enumerate().rev() {
-            let Some(element) = element_ref_at_path(&self.document, path) else {
+        for (index, path) in self.open_elements.resolve(&self.document).iter().enumerate().rev() {
+            let Some(element) = path.element else {
                 continue;
             };
             if element.namespace.is_none()
@@ -9912,8 +9871,8 @@ impl HtmlParser {
     }
 
     fn open_html_heading_in_scope_index(&self) -> Option<usize> {
-        for (index, path) in self.open_elements.iter().enumerate().rev() {
-            let Some(element) = element_ref_at_path(&self.document, path) else {
+        for (index, path) in self.open_elements.resolve(&self.document).iter().enumerate().rev() {
+            let Some(element) = path.element else {
                 continue;
             };
             if element.namespace.is_none()
@@ -9930,15 +9889,12 @@ impl HtmlParser {
     }
 
     fn close_open_formatting_element_silently(&mut self, name: &str) -> bool {
-        let Some(index) = self
-            .open_elements
-            .iter()
-            .rposition(|path| element_at_path(&self.document, path).is_some_and(|n| n == name))
+        let Some(index) = self.open_elements.resolve(&self.document).iter().rposition(|path| path.name().is_some_and(|n| n == name))
         else {
             return false;
         };
-        if self.open_elements.iter().skip(index + 1).any(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
+        if self.open_elements.resolve(&self.document).iter().skip(index + 1).any(|path| {
+            path.element.is_some_and(|element| {
                 element.namespace.is_some() && is_ordinary_scope_boundary(element)
             })
         }) {
@@ -9956,31 +9912,21 @@ impl HtmlParser {
     }
 
     fn formatting_above_open_element(&self, name: &str) -> Vec<(String, Vec<Attribute>)> {
-        let Some(index) = self
-            .open_elements
-            .iter()
-            .rposition(|path| element_at_path(&self.document, path).is_some_and(|n| n == name))
+        let Some(index) = self.open_elements.resolve(&self.document).iter().rposition(|path| path.name().is_some_and(|n| n == name))
         else {
             return Vec::new();
         };
 
-        self.open_elements
-            .iter()
-            .skip(index + 1)
-            .filter_map(|path| {
-                let element = element_ref_at_path(&self.document, path)?;
+        self.open_elements.resolve(&self.document).iter().skip(index + 1).filter_map(|path| {
+                let element = path.element?;
                 is_formatting_element(&element.name)
                     .then(|| (element.name.clone(), element.attributes.clone()))
-            })
-            .collect()
+            }).collect()
     }
 
     fn adopt_open_formatting_element_silently(&mut self, name: &str) -> bool {
-        let Some(index) = self
-            .open_elements
-            .iter()
-            .rposition(|path| {
-                element_ref_at_path(&self.document, path).is_some_and(|element| {
+        let Some(index) = self.open_elements.resolve(&self.document).iter().rposition(|path| {
+                path.element.is_some_and(|element| {
                     element.namespace.is_none()
                         && element.name == name
                         && !has_fragment_context_marker(element)
@@ -9989,8 +9935,8 @@ impl HtmlParser {
         else {
             return false;
         };
-        if self.open_elements.iter().skip(index + 1).any(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
+        if self.open_elements.resolve(&self.document).iter().skip(index + 1).any(|path| {
+            path.element.is_some_and(|element| {
                 element.namespace.is_some() && is_ordinary_scope_boundary(element)
             })
         }) {
@@ -10003,8 +9949,8 @@ impl HtmlParser {
     }
 
     fn adopt_b_end_tag_across_cite_div(&mut self) -> bool {
-        let Some(b_stack_index) = self.open_elements.iter().rposition(|path| {
-            element_at_path(&self.document, path).is_some_and(|name| name == "b")
+        let Some(b_stack_index) = self.open_elements.resolve(&self.document).iter().rposition(|path| {
+            path.name().is_some_and(|name| name == "b")
         }) else {
             return false;
         };
@@ -10068,8 +10014,8 @@ impl HtmlParser {
     }
 
     fn close_open_element_if(&mut self, predicate: impl Fn(&str) -> bool) -> bool {
-        let Some(index) = self.open_elements.iter().rposition(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
+        let Some(index) = self.open_elements.resolve(&self.document).iter().rposition(|path| {
+            path.element.is_some_and(|element| {
                 element.namespace.is_none() && predicate(&element.name)
             })
         }) else {
@@ -10094,15 +10040,11 @@ impl HtmlParser {
     }
 
     fn populate_selectedcontent_for_open_selects(&mut self) {
-        let select_paths = self
-            .open_elements
-            .iter()
-            .filter(|path| {
-                element_ref_at_path(&self.document, path).is_some_and(|element| {
+        let select_paths = self.open_elements.resolve(&self.document).iter().filter(|path| {
+                path.element.is_some_and(|element| {
                     element.namespace.is_none() && element.name == "select"
                 })
-            })
-            .cloned()
+            }).map(|open| open.path.clone())
             .collect::<Vec<_>>();
 
         for path in select_paths {
@@ -10120,8 +10062,8 @@ impl HtmlParser {
     }
 
     fn close_open_foreign_element_before_html_boundary(&mut self, name: &str) -> bool {
-        for (index, path) in self.open_elements.iter().enumerate().rev() {
-            let Some(element) = element_ref_at_path(&self.document, path) else {
+        for (index, path) in self.open_elements.resolve(&self.document).iter().enumerate().rev() {
+            let Some(element) = path.element else {
                 continue;
             };
             if has_fragment_context_marker(element) {
@@ -10139,16 +10081,16 @@ impl HtmlParser {
     }
 
     fn has_open_foreign_fragment_context(&self) -> bool {
-        self.open_elements.iter().rev().any(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
+        self.open_elements.resolve(&self.document).iter().rev().any(|path| {
+            path.element.is_some_and(|element| {
                 has_fragment_context_marker(element) && element.namespace.is_some()
             })
         })
     }
 
     fn handle_html_template_end_tag(&mut self) {
-        if let Some(index) = self.open_elements.iter().rposition(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
+        if let Some(index) = self.open_elements.resolve(&self.document).iter().rposition(|path| {
+            path.element.is_some_and(|element| {
                 element.name == "template"
                     && element.namespace.is_none()
                     && !has_fragment_context_marker(element)
@@ -10253,12 +10195,8 @@ impl HtmlParser {
     }
 
     fn capture_formatting_above(&mut self, element_index: usize) {
-        let formatting = self
-            .open_elements
-            .iter()
-            .skip(element_index + 1)
-            .filter_map(|path| {
-                let element = element_ref_at_path(&self.document, path)?;
+        let formatting = self.open_elements.resolve(&self.document).iter().skip(element_index + 1).filter_map(|path| {
+                let element = path.element?;
                 is_formatting_element(&element.name)
                     .then(|| (element.name.clone(), element.attributes.clone()))
             })
@@ -10271,12 +10209,8 @@ impl HtmlParser {
     }
 
     fn capture_active_formatting_above(&mut self, element_index: usize) {
-        let formatting = self
-            .open_elements
-            .iter()
-            .skip(element_index + 1)
-            .filter_map(|path| {
-                let element = element_ref_at_path(&self.document, path)?;
+        let formatting = self.open_elements.resolve(&self.document).iter().skip(element_index + 1).filter_map(|path| {
+                let element = path.element?;
                 is_adoption_agency_element(&element.name)
                     .then(|| (element.name.clone(), element.attributes.clone()))
             })
@@ -10293,20 +10227,14 @@ impl HtmlParser {
         formatting_index: usize,
         furthest_block_index: usize,
     ) -> Vec<(String, Vec<Attribute>)> {
-        self.open_elements
-            .iter()
-            .enumerate()
-            .take(furthest_block_index)
-            .skip(formatting_index + 1)
-            .filter_map(|(index, path)| {
+        self.open_elements.resolve(&self.document).iter().enumerate().take(furthest_block_index).skip(formatting_index + 1).filter_map(|(index, path)| {
                 if furthest_block_index - index > 3 {
                     return None;
                 }
-                let element = element_ref_at_path(&self.document, path)?;
+                let element = path.element?;
                 is_adoption_agency_element(&element.name)
                     .then(|| (element.name.clone(), element.attributes.clone()))
-            })
-            .collect()
+            }).collect()
     }
 
     fn remove_pending_formatting_reconstruction(&mut self, name: &str) {
@@ -10318,10 +10246,7 @@ impl HtmlParser {
         &self,
         name: &str,
     ) -> Option<(String, Vec<Attribute>)> {
-        let index = self
-            .open_elements
-            .iter()
-            .rposition(|path| element_at_path(&self.document, path).is_some_and(|n| n == name))?;
+        let index = self.open_elements.resolve(&self.document).iter().rposition(|path| path.name().is_some_and(|n| n == name))?;
         if index + 1 >= self.open_elements.len() {
             return None;
         }
@@ -10364,23 +10289,14 @@ impl HtmlParser {
         };
         let formatting_name = formatting_element.name.clone();
         let formatting_attributes = formatting_element.attributes.clone();
-        let pending_formatting_reconstruction = self
-            .open_elements
-            .iter()
-            .skip(formatting_index + 1)
-            .filter_map(|path| {
-                let element = element_ref_at_path(&self.document, path)?;
+        let pending_formatting_reconstruction = self.open_elements.resolve(&self.document).iter().skip(formatting_index + 1).filter_map(|path| {
+                let element = path.element?;
                 (is_formatting_element(&element.name) && element.name != formatting_name)
                     .then(|| (element.name.clone(), element.attributes.clone()))
             })
             .collect::<Vec<_>>();
 
-        let Some(paragraph_path) = self
-            .open_elements
-            .iter()
-            .skip(formatting_index + 1)
-            .find(|path| element_at_path(&self.document, path).is_some_and(|name| name == "p"))
-            .cloned()
+        let Some(paragraph_path) = self.open_elements.resolve(&self.document).iter().skip(formatting_index + 1).find(|path| path.name().is_some_and(|name| name == "p")).map(|open| open.path).cloned()
         else {
             return false;
         };
@@ -10446,12 +10362,7 @@ impl HtmlParser {
         let formatting_name = formatting_element.name.clone();
         let formatting_attributes = formatting_element.attributes.clone();
 
-        let Some(paragraph_path) = self
-            .open_elements
-            .iter()
-            .skip(formatting_index + 1)
-            .find(|path| element_at_path(&self.document, path).is_some_and(|name| name == "p"))
-            .cloned()
+        let Some(paragraph_path) = self.open_elements.resolve(&self.document).iter().skip(formatting_index + 1).find(|path| path.name().is_some_and(|name| name == "p")).map(|open| open.path).cloned()
         else {
             return false;
         };
@@ -10532,15 +10443,9 @@ impl HtmlParser {
         let formatting_name = formatting_element.name.clone();
         let formatting_attributes = formatting_element.attributes.clone();
 
-        let Some((first_div_index, first_div_path)) = self
-            .open_elements
-            .iter()
-            .enumerate()
-            .skip(formatting_index + 1)
-            .find(|(_, path)| {
-                element_at_path(&self.document, path).is_some_and(|name| name == "div")
-            })
-            .map(|(index, path)| (index, path.clone()))
+        let Some((first_div_index, first_div_path)) = self.open_elements.resolve(&self.document).iter().enumerate().skip(formatting_index + 1).find(|(_, path)| {
+                path.name().is_some_and(|name| name == "div")
+            }).map(|(index, path)| (index, path.path.clone()))
         else {
             return false;
         };
@@ -10567,16 +10472,10 @@ impl HtmlParser {
             return false;
         }
 
-        let furthest_div_path = self
-            .open_elements
-            .iter()
-            .skip(first_div_index + 1)
-            .rfind(|path| {
-                path.starts_with(&first_div_path)
-                    && element_at_path(&self.document, path).is_some_and(|name| name == "div")
-            })
-            .cloned()
-            .unwrap_or_else(|| first_div_path.clone());
+        let furthest_div_path = self.open_elements.resolve(&self.document).iter().skip(first_div_index + 1).rfind(|path| {
+                path.path.starts_with(&first_div_path)
+                    && path.name().is_some_and(|name| name == "div")
+            }).map(|open| open.path).cloned().unwrap_or_else(|| first_div_path.clone());
 
         let Some(mut div) = remove_node_at_path(&mut self.document.children, &first_div_path)
         else {
@@ -10649,23 +10548,11 @@ impl HtmlParser {
         let pending_anchor_reconstruction = if formatting_name == "a" {
             None
         } else {
-            self.open_elements
-                .iter()
-                .skip(formatting_index + 1)
-                .rev()
-                .filter_map(|path| element_ref_at_path(&self.document, path))
-                .find(|element| element.name == "a")
-                .map(|element| (element.name.clone(), element.attributes.clone()))
+            self.open_elements.resolve(&self.document).iter().skip(formatting_index + 1).rev().filter_map(|path| path.element).find(|element| element.name == "a").map(|element| (element.name.clone(), element.attributes.clone()))
         };
-        let Some((first_div_index, first_div_path)) = self
-            .open_elements
-            .iter()
-            .enumerate()
-            .skip(formatting_index + 1)
-            .find(|(_, path)| {
-                element_at_path(&self.document, path).is_some_and(is_target_block)
-            })
-            .map(|(index, path)| (index, path.clone()))
+        let Some((first_div_index, first_div_path)) = self.open_elements.resolve(&self.document).iter().enumerate().skip(formatting_index + 1).find(|(_, path)| {
+                path.name().is_some_and(is_target_block)
+            }).map(|(index, path)| (index, path.path.clone()))
         else {
             return false;
         };
@@ -10674,12 +10561,8 @@ impl HtmlParser {
         {
             return false;
         }
-        let pending_formatting_reconstruction = self
-            .open_elements
-            .iter()
-            .skip(first_div_index + 1)
-            .filter_map(|path| {
-                let element = element_ref_at_path(&self.document, path)?;
+        let pending_formatting_reconstruction = self.open_elements.resolve(&self.document).iter().skip(first_div_index + 1).filter_map(|path| {
+                let element = path.element?;
                 (is_adoption_agency_element(&element.name) && element.name != formatting_name)
                     .then(|| (element.name.clone(), element.attributes.clone()))
             })
@@ -10697,27 +10580,18 @@ impl HtmlParser {
             wrapper_elements.push((element.name.clone(), element.attributes.clone()));
         }
 
-        let furthest_div_path = self
-            .open_elements
-            .iter()
-            .skip(formatting_index + 1)
-            .rfind(|path| {
-                path.starts_with(&first_div_path)
-                    && element_at_path(&self.document, path).is_some_and(|name| {
+        let furthest_div_path = self.open_elements.resolve(&self.document).iter().skip(formatting_index + 1).rfind(|path| {
+                path.path.starts_with(&first_div_path)
+                    && path.name().is_some_and(|name| {
                         matches!(name, "div" | "p") || is_non_div_adoption_special_block(name)
                     })
-            })
-            .cloned()
-            .unwrap_or_else(|| first_div_path.clone());
+            }).map(|open| open.path).cloned().unwrap_or_else(|| first_div_path.clone());
 
         let boundary_child_index = if wrapper_elements.is_empty() {
-            self.open_elements
-                .iter()
-                .skip(formatting_index + 1)
-                .find_map(|path| {
-                    if path.len() == first_div_path.len() + 1 && path.starts_with(&first_div_path) {
-                        let child_index = *path.last()?;
-                        element_at_path(&self.document, path)
+            self.open_elements.resolve(&self.document).iter().skip(formatting_index + 1).find_map(|path| {
+                    if path.path.len() == first_div_path.len() + 1 && path.path.starts_with(&first_div_path) {
+                        let child_index = *path.path.last()?;
+                        path.name()
                             .is_some_and(|name| name == "p" || is_paragraph_boundary_element(name))
                             .then_some(child_index)
                     } else {
@@ -10829,29 +10703,21 @@ impl HtmlParser {
         let clone_intervening_formatting_wrappers =
             formatting_name == "b" && element_has_em_with_foo_chain_depth(formatting_element, 2);
 
-        let Some(block_path) = self
-            .open_elements
-            .iter()
-            .skip(formatting_index + 1)
-            .find(|path| {
-                path.starts_with(&formatting_path)
-                    && element_at_path(&self.document, path).is_some_and(|name| {
+        let Some(block_path) = self.open_elements.resolve(&self.document).iter().skip(formatting_index + 1).find(|path| {
+                path.path.starts_with(&formatting_path)
+                    && path.name().is_some_and(|name| {
                         (is_paragraph_boundary_element(name) && !matches!(name, "div" | "p"))
                             || is_heading_element(name)
                             || matches!(name, "dd" | "dt" | "li")
                     })
-            })
-            .cloned()
+            }).map(|open| open.path).cloned()
         else {
             return false;
         };
 
         let formatting_wrappers = if clone_intervening_formatting_wrappers {
-            self.open_elements[formatting_index + 1..]
-                .iter()
-                .take_while(|path| path.as_slice() != block_path.as_slice())
-                .filter_map(|path| {
-                    let element = element_ref_at_path(&self.document, path)?;
+            self.open_elements.resolve(&self.document)[formatting_index + 1..].iter().take_while(|path| path.path.as_slice() != block_path.as_slice()).filter_map(|path| {
+                    let element = path.element?;
                     is_formatting_element(&element.name)
                         .then(|| (element.name.clone(), element.attributes.clone()))
                 })
@@ -10927,17 +10793,11 @@ impl HtmlParser {
                 || matches!(name, "dd" | "dt" | "li")
         };
 
-        let Some((outer_index, outer_path)) = self
-            .open_elements
-            .iter()
-            .enumerate()
-            .skip(formatting_index + 1)
-            .find(|(_, path)| {
-                path.starts_with(&formatting_path)
-                    && path.len() == formatting_path.len() + 1
-                    && element_at_path(&self.document, path).is_some_and(is_nested_boundary)
-            })
-            .map(|(index, path)| (index, path.clone()))
+        let Some((outer_index, outer_path)) = self.open_elements.resolve(&self.document).iter().enumerate().skip(formatting_index + 1).find(|(_, path)| {
+                path.path.starts_with(&formatting_path)
+                    && path.path.len() == formatting_path.len() + 1
+                    && path.name().is_some_and(is_nested_boundary)
+            }).map(|(index, path)| (index, path.path.clone()))
         else {
             return false;
         };
@@ -10953,19 +10813,14 @@ impl HtmlParser {
             return false;
         }
 
-        let Some(inner_path) = self
-            .open_elements
-            .iter()
-            .skip(outer_index + 1)
-            .rfind(|path| {
-                path.starts_with(&outer_path)
-                    && path.len() > outer_path.len()
-                    && (outer_path.len() + 1..=path.len()).all(|depth| {
-                        element_at_path(&self.document, &path[..depth])
+        let Some(inner_path) = self.open_elements.resolve(&self.document).iter().skip(outer_index + 1).rfind(|path| {
+                path.path.starts_with(&outer_path)
+                    && path.path.len() > outer_path.len()
+                    && (outer_path.len() + 1..=path.path.len()).all(|depth| {
+                        element_at_path(&self.document, &path.path[..depth])
                             .is_some_and(is_nested_boundary)
                     })
-            })
-            .cloned()
+            }).map(|open| open.path).cloned()
         else {
             return false;
         };
@@ -11020,32 +10875,23 @@ impl HtmlParser {
         let formatting_name = formatting_element.name.clone();
         let formatting_attributes = formatting_element.attributes.clone();
 
-        let Some((container_index, container_path, container_name)) = self
-            .open_elements
-            .iter()
-            .enumerate()
-            .skip(formatting_index + 1)
-            .find_map(|(index, path)| {
-                let name = element_at_path(&self.document, path)?;
-                (path.starts_with(&formatting_path)
-                    && path.len() == formatting_path.len() + 1
+        let Some((container_index, container_path, container_name)) = self.open_elements.resolve(&self.document).iter().enumerate().skip(formatting_index + 1).find_map(|(index, path)| {
+                let name = path.name()?;
+                (path.path.starts_with(&formatting_path)
+                    && path.path.len() == formatting_path.len() + 1
                     && matches!(name, "dl" | "ol" | "ul"))
-                .then(|| (index, path.clone(), name.to_string()))
+                .then(|| (index, path.path.clone(), name.to_string()))
             })
         else {
             return false;
         };
-        let Some(item_path) = self
-            .open_elements
-            .iter()
-            .skip(container_index + 1)
-            .rfind(|path| {
-                if !path.starts_with(&container_path) || path.len() <= container_path.len() {
+        let Some(item_path) = self.open_elements.resolve(&self.document).iter().skip(container_index + 1).rfind(|path| {
+                if !path.path.starts_with(&container_path) || path.path.len() <= container_path.len() {
                     return false;
                 }
                 let mut parent_name = container_name.as_str();
-                for depth in container_path.len() + 1..=path.len() {
-                    let Some(name) = element_at_path(&self.document, &path[..depth]) else {
+                for depth in container_path.len() + 1..=path.path.len() {
+                    let Some(name) = element_at_path(&self.document, &path.path[..depth]) else {
                         return false;
                     };
                     let valid_step = match parent_name {
@@ -11060,8 +10906,7 @@ impl HtmlParser {
                     parent_name = name;
                 }
                 matches!(parent_name, "dd" | "dt" | "li")
-            })
-            .cloned()
+            }).map(|open| open.path).cloned()
         else {
             return false;
         };
@@ -11140,14 +10985,12 @@ impl HtmlParser {
     }
 
     fn has_open_element(&self, name: &str) -> bool {
-        self.open_elements
-            .iter()
-            .any(|path| element_at_path(&self.document, path).is_some_and(|n| n == name))
+        self.open_elements.resolve(&self.document).iter().any(|path| path.name().is_some_and(|n| n == name))
     }
 
     fn has_authored_open_element(&self, name: &str) -> bool {
-        self.open_elements.iter().any(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
+        self.open_elements.resolve(&self.document).iter().any(|path| {
+            path.element.is_some_and(|element| {
                 !has_fragment_context_marker(element) && element.name.eq_ignore_ascii_case(name)
             })
         })
@@ -11157,23 +11000,23 @@ impl HtmlParser {
         let Some(select_index) = self.open_html_element_in_scope_index("select") else {
             return false;
         };
-        self.open_elements[..select_index].iter().any(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
+        self.open_elements.resolve(&self.document)[..select_index].iter().any(|path| {
+            path.element.is_some_and(|element| {
                 element.namespace.is_none() && is_table_context_element(&element.name)
             })
         })
     }
 
     fn has_disallowed_open_element_for_body_end_tag(&self) -> bool {
-        self.open_elements.iter().any(|path| {
-            element_ref_at_path(&self.document, path)
+        self.open_elements.resolve(&self.document).iter().any(|path| {
+            path.element
                 .is_some_and(is_disallowed_open_element_for_body_end)
         })
     }
 
     fn has_disallowed_authored_open_element_for_eof_before(&self, limit: usize) -> bool {
-        self.open_elements[..limit].iter().any(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
+        self.open_elements.resolve(&self.document)[..limit].iter().any(|path| {
+            path.element.is_some_and(|element| {
                 !has_fragment_context_marker(element)
                     && is_disallowed_open_element_for_body_end(element)
             })
@@ -11197,8 +11040,8 @@ impl HtmlParser {
     }
 
     fn first_authored_open_template_index(&self) -> Option<usize> {
-        self.open_elements.iter().position(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
+        self.open_elements.resolve(&self.document).iter().position(|path| {
+            path.element.is_some_and(|element| {
                 element.name == "template"
                     && element.namespace.is_none()
                     && !has_fragment_context_marker(element)
@@ -11207,8 +11050,8 @@ impl HtmlParser {
     }
 
     fn has_open_html_element_after_last_authored_template(&self, name: &str) -> bool {
-        let Some(template_index) = self.open_elements.iter().rposition(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
+        let Some(template_index) = self.open_elements.resolve(&self.document).iter().rposition(|path| {
+            path.element.is_some_and(|element| {
                 element.name == "template"
                     && element.namespace.is_none()
                     && !has_fragment_context_marker(element)
@@ -11216,8 +11059,8 @@ impl HtmlParser {
         }) else {
             return self.has_open_html_element(name);
         };
-        self.open_elements[template_index + 1..].iter().any(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
+        self.open_elements.resolve(&self.document)[template_index + 1..].iter().any(|path| {
+            path.element.is_some_and(|element| {
                 element.namespace.is_none() && element.name == name
             })
         })
@@ -11228,8 +11071,8 @@ impl HtmlParser {
     }
 
     fn has_open_html_element(&self, name: &str) -> bool {
-        self.open_elements.iter().any(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
+        self.open_elements.resolve(&self.document).iter().any(|path| {
+            path.element.is_some_and(|element| {
                 element.namespace.is_none() && element.name == name
             })
         })
@@ -11248,16 +11091,13 @@ impl HtmlParser {
     }
 
     fn authored_open_template_count(&self) -> usize {
-        self.open_elements
-            .iter()
-            .filter(|path| {
-                element_ref_at_path(&self.document, path).is_some_and(|element| {
+        self.open_elements.resolve(&self.document).iter().filter(|path| {
+                path.element.is_some_and(|element| {
                     element.name == "template"
                         && element.namespace.is_none()
                         && !has_fragment_context_marker(element)
                 })
-            })
-            .count()
+            }).count()
     }
 
     fn eof_open_element_prefix_is_in_table(&self, limit: usize) -> bool {
@@ -11280,9 +11120,7 @@ impl HtmlParser {
     }
 
     fn open_element_prefix_has_name(&self, limit: usize, name: &str) -> bool {
-        self.open_elements[..limit]
-            .iter()
-            .any(|path| element_at_path(&self.document, path).is_some_and(|open| open == name))
+        self.open_elements.resolve(&self.document)[..limit].iter().any(|path| path.name().is_some_and(|open| open == name))
     }
 
     fn open_element_prefix_current_is(&self, limit: usize, name: &str) -> bool {
@@ -11419,8 +11257,11 @@ impl HtmlParser {
     }
 
     fn document_has_closed_frameset(&self) -> bool {
-        if self.open_elements.iter().any(|path| {
-            element_ref_at_path(&self.document, path)
+        if !self.frameset_inserted {
+            return false;
+        }
+        if self.open_elements.resolve(&self.document).iter().any(|path| {
+            path.element
                 .is_some_and(|element| element.namespace.is_none() && element.name == "frameset")
         }) {
             return false;
@@ -11432,8 +11273,11 @@ impl HtmlParser {
     }
 
     fn document_has_closed_html_frameset(&self) -> bool {
-        if self.open_elements.iter().any(|path| {
-            element_ref_at_path(&self.document, path)
+        if !self.frameset_inserted {
+            return false;
+        }
+        if self.open_elements.resolve(&self.document).iter().any(|path| {
+            path.element
                 .is_some_and(|element| element.namespace.is_none() && element.name == "frameset")
         }) {
             return false;
@@ -11452,11 +11296,8 @@ impl HtmlParser {
     }
 
     fn has_table_context_above(&self, element_index: usize) -> bool {
-        self.open_elements
-            .iter()
-            .skip(element_index + 1)
-            .any(|path| {
-                element_ref_at_path(&self.document, path)
+        self.open_elements.resolve(&self.document).iter().skip(element_index + 1).any(|path| {
+                path.element
                     .is_some_and(is_html_table_context_element)
             })
     }
@@ -11465,12 +11306,10 @@ impl HtmlParser {
         let Some(path) = self.open_elements.get(element_index) else {
             return false;
         };
-        let Some(table_path) = self.open_elements[..element_index]
-            .iter()
-            .rfind(|candidate| {
-                element_ref_at_path(&self.document, candidate)
+        let Some(table_path) = self.open_elements.resolve(&self.document)[..element_index].iter().rfind(|candidate| {
+                candidate.element
                     .is_some_and(is_html_table_context_element)
-            })
+            }).map(|open| open.path)
         else {
             return false;
         };
@@ -11478,34 +11317,34 @@ impl HtmlParser {
     }
 
     fn has_open_table_context(&self) -> bool {
-        self.open_elements.iter().any(|path| {
-            element_ref_at_path(&self.document, path)
+        self.open_elements.resolve(&self.document).iter().any(|path| {
+            path.element
                 .is_some_and(is_html_table_context_element)
         })
     }
 
     fn current_parent_has_table_ancestor(&self) -> bool {
         let current_parent_path = self.current_parent_path();
-        self.open_elements.iter().any(|path| {
-            current_parent_path.starts_with(path)
-                && element_ref_at_path(&self.document, path)
+        self.open_elements.resolve(&self.document).iter().any(|path| {
+            current_parent_path.starts_with(path.path)
+                && path.element
                     .is_some_and(is_html_table_context_element)
         })
     }
 
     fn current_parent_has_table_cell_ancestor(&self) -> bool {
         let current_parent_path = self.current_parent_path();
-        self.open_elements.iter().any(|path| {
-            current_parent_path.starts_with(path)
-                && element_ref_at_path(&self.document, path).is_some_and(|element| {
+        self.open_elements.resolve(&self.document).iter().any(|path| {
+            current_parent_path.starts_with(path.path)
+                && path.element.is_some_and(|element| {
                     element.namespace.is_none() && matches!(element.name.as_str(), "td" | "th")
                 })
         })
     }
 
     fn open_html_element_in_scope_index(&self, target_name: &str) -> Option<usize> {
-        for (index, path) in self.open_elements.iter().enumerate().rev() {
-            let Some(element) = element_ref_at_path(&self.document, path) else {
+        for (index, path) in self.open_elements.resolve(&self.document).iter().enumerate().rev() {
+            let Some(element) = path.element else {
                 continue;
             };
             if element.namespace.is_none()
@@ -11530,8 +11369,8 @@ impl HtmlParser {
         {
             return false;
         }
-        for path in self.open_elements.iter().rev() {
-            let Some(element) = element_ref_at_path(&self.document, path) else {
+        for path in self.open_elements.resolve(&self.document).iter().rev() {
+            let Some(element) = path.element else {
                 continue;
             };
             if element.namespace.is_none() && element.name == "html" {
@@ -11545,8 +11384,8 @@ impl HtmlParser {
     }
 
     fn open_html_element_in_button_scope_index(&self, target_name: &str) -> Option<usize> {
-        for (index, path) in self.open_elements.iter().enumerate().rev() {
-            let Some(element) = element_ref_at_path(&self.document, path) else {
+        for (index, path) in self.open_elements.resolve(&self.document).iter().enumerate().rev() {
+            let Some(element) = path.element else {
                 continue;
             };
             if element.namespace.is_none()
@@ -11565,8 +11404,8 @@ impl HtmlParser {
     }
 
     fn has_authored_open_html_element(&self, target_name: &str) -> bool {
-        self.open_elements.iter().any(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
+        self.open_elements.resolve(&self.document).iter().any(|path| {
+            path.element.is_some_and(|element| {
                 element.namespace.is_none()
                     && element.name == target_name
                     && !has_fragment_context_marker(element)
@@ -11575,8 +11414,8 @@ impl HtmlParser {
     }
 
     fn has_authored_open_html_heading(&self) -> bool {
-        self.open_elements.iter().any(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
+        self.open_elements.resolve(&self.document).iter().any(|path| {
+            path.element.is_some_and(|element| {
                 element.namespace.is_none()
                     && is_heading_element(&element.name)
                     && !has_fragment_context_marker(element)
@@ -11586,52 +11425,42 @@ impl HtmlParser {
 
     fn current_parent_has_element_in_table_scope(&self, target_name: &str) -> bool {
         let current_parent_path = self.current_parent_path();
-        let Some(table_index) = self.open_elements.iter().rposition(|path| {
-            current_parent_path.starts_with(path)
-                && element_ref_at_path(&self.document, path)
+        let Some(table_index) = self.open_elements.resolve(&self.document).iter().rposition(|path| {
+            current_parent_path.starts_with(path.path)
+                && path.element
                     .is_some_and(is_html_table_context_element)
         }) else {
             return false;
         };
-        self.open_elements.iter().skip(table_index + 1).any(|path| {
-            current_parent_path.starts_with(path)
-                && element_at_path(&self.document, path).is_some_and(|name| name == target_name)
+        self.open_elements.resolve(&self.document).iter().skip(table_index + 1).any(|path| {
+            current_parent_path.starts_with(path.path)
+                && path.name().is_some_and(|name| name == target_name)
         })
     }
 
     fn has_special_element_above(&self, element_index: usize) -> bool {
-        self.open_elements
-            .iter()
-            .skip(element_index + 1)
-            .any(|path| {
-                element_at_path(&self.document, path).is_some_and(is_special_scope_boundary_element)
+        self.open_elements.resolve(&self.document).iter().skip(element_index + 1).any(|path| {
+                path.name().is_some_and(is_special_scope_boundary_element)
             })
     }
 
     fn non_current_foreign_scope_boundary_matches(&self, name: &str) -> bool {
-        self.open_elements
-            .iter()
-            .enumerate()
-            .rfind(|(_, path)| {
-                element_ref_at_path(&self.document, path).is_some_and(|element| {
+        self.open_elements.resolve(&self.document).iter().enumerate().rfind(|(_, path)| {
+                path.element.is_some_and(|element| {
                     !has_fragment_context_marker(element)
                         && element.namespace.is_some()
                         && element.name.eq_ignore_ascii_case(name)
                 })
-            })
-            .is_some_and(|(index, path)| {
+            }).is_some_and(|(index, path)| {
                 index + 1 < self.open_elements.len()
-                    && element_ref_at_path(&self.document, path)
+                    && path.element
                         .is_some_and(is_ordinary_scope_boundary)
             })
     }
 
     fn has_active_formatting_marker_above(&self, element_index: usize) -> bool {
-        self.open_elements
-            .iter()
-            .skip(element_index + 1)
-            .any(|path| {
-                element_ref_at_path(&self.document, path).is_some_and(|element| {
+        self.open_elements.resolve(&self.document).iter().skip(element_index + 1).any(|path| {
+                path.element.is_some_and(|element| {
                     element.namespace.is_none()
                         && matches!(element.name.as_str(), "applet" | "marquee" | "object")
                 })
@@ -11639,10 +11468,7 @@ impl HtmlParser {
     }
 
     fn has_element_above(&self, element_index: usize, predicate: impl Fn(&str) -> bool) -> bool {
-        self.open_elements
-            .iter()
-            .skip(element_index + 1)
-            .any(|path| element_at_path(&self.document, path).is_some_and(&predicate))
+        self.open_elements.resolve(&self.document).iter().skip(element_index + 1).any(|path| path.name().is_some_and(&predicate))
     }
 
     fn pop_current_if(&mut self, predicate: impl FnOnce(&str) -> bool) {
@@ -11679,8 +11505,8 @@ impl HtmlParser {
     }
 
     fn has_open_element_before_namespace_boundary(&self, name: &str) -> bool {
-        for path in self.open_elements.iter().rev() {
-            let Some(element) = element_ref_at_path(&self.document, path) else {
+        for path in self.open_elements.resolve(&self.document).iter().rev() {
+            let Some(element) = path.element else {
                 continue;
             };
             if element.namespace.is_some() {
@@ -11858,10 +11684,10 @@ impl HtmlParser {
         let Some(current_path) = self.open_elements.last() else {
             return false;
         };
-        self.open_elements.iter().any(|path| {
-            path != current_path
-                && current_path.starts_with(path)
-                && element_at_path(&self.document, path).is_some_and(is_formatting_element)
+        self.open_elements.resolve(&self.document).iter().any(|path| {
+            path.path != current_path
+                && current_path.starts_with(path.path)
+                && path.name().is_some_and(is_formatting_element)
         })
     }
 
@@ -12004,8 +11830,8 @@ impl HtmlParser {
     }
 
     fn has_open_svg_html_integration_point(&self) -> bool {
-        self.open_elements.iter().any(|path| {
-            element_ref_at_path(&self.document, path).is_some_and(|element| {
+        self.open_elements.resolve(&self.document).iter().any(|path| {
+            path.element.is_some_and(|element| {
                 element.namespace.as_deref() == Some("svg")
                     && matches!(
                         element.name.as_str(),
@@ -12017,8 +11843,8 @@ impl HtmlParser {
 
     fn has_open_foreign_integration_point(&self) -> bool {
         self.has_open_svg_html_integration_point()
-            || self.open_elements.iter().any(|path| {
-                element_ref_at_path(&self.document, path).is_some_and(|element| {
+            || self.open_elements.resolve(&self.document).iter().any(|path| {
+                path.element.is_some_and(|element| {
                     element.namespace.as_deref() == Some("math")
                         && (matches!(
                             element.name.as_str(),
@@ -12699,6 +12525,8 @@ fn element_ref_at_path<'a>(
     document: &'a Document,
     path: &[usize],
 ) -> Option<&'a dom_core::Element> {
+    #[cfg(test)]
+    open_stack::work::add(path.len());
     let mut nodes = document.children.as_slice();
     let mut current = None;
 
@@ -13773,6 +13601,8 @@ fn node_contains_element_named(node: &Node, name: &str) -> bool {
 }
 
 fn node_contains_html_element_named(node: &Node, name: &str) -> bool {
+    #[cfg(test)]
+    open_stack::work::add(1);
     let Node::Element(element) = node else {
         return false;
     };
