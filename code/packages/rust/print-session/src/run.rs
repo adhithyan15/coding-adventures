@@ -1,6 +1,7 @@
 //! The state of a job that has passed preflight.
 
 use mono_clock::Ticks;
+use printer_model::{DeviceJob, JobTag};
 
 /// Where a running job is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -22,6 +23,8 @@ pub(crate) enum Phase {
 }
 
 pub(crate) struct Run<E, V> {
+    /// The job preflight passed. No other is read from.
+    pub tag: JobTag,
     pub encoder: E,
     /// The gate: every chunk passes it before it is written.
     pub validator: V,
@@ -43,6 +46,12 @@ pub(crate) struct Run<E, V> {
 }
 
 impl<E, V> Run<E, V> {
+    /// Whether `job` is the one preflight passed. Two jobs under one tag
+    /// cannot be told apart.
+    pub(crate) fn is_for(&self, job: &dyn DeviceJob) -> bool {
+        *job.tag() == self.tag || flawed!(other_job_accepted)
+    }
+
     /// The printer has reported every page complete.
     pub(crate) fn all_confirmed(&self) -> bool {
         self.reported && self.pages_completed == self.total_pages

@@ -21,6 +21,7 @@ use mono_clock::{MonoClock, Pacer, SimClock, Ticks, Wait};
 use print_media::{Hmm, Media, MediaForm, MediaLength, MediaRequest, MediaShape};
 use printer_dialect::testing::toy::*;
 use printer_dialect::*;
+use printer_model::testing::ScriptedJob;
 use printer_model::*;
 
 use crate::{Command, Event, Input, Lapse, Session, SessionConfig, SessionCore};
@@ -962,4 +963,350 @@ fn ps_p22_an_abandoned_job_is_in_doubt_and_latched() {
             && s.core_mut().abandon().is_none()
     }
     holds_and_kills(small, prop, on(|f| f.abandoned_unsent_is_clean = true));
+}
+
+// ---- PS-P23 to PS-P30: writes and words that belong to something else ------
+
+/// The toy language with connect bytes, and an encoder that may leave a
+/// page's end unmarked.
+struct Odd {
+    inner: ToyDialect,
+    forget_end_of: Option<u32>,
+}
+
+struct Forgets {
+    inner: ToyEncoder,
+    page: Option<u32>,
+}
+
+impl JobEncoder for Forgets {
+    fn next(&mut self, job: &mut dyn DeviceJob, out: &mut [u8]) -> Result<Emit, EncodeError> {
+        Ok(match self.inner.next(job, out)? {
+            Emit::Bytes {
+                len,
+                boundary: Boundary::PageEnd { page, .. },
+            } if Some(page) == self.page => Emit::Bytes {
+                len,
+                boundary: Boundary::Command,
+            },
+            emit => emit,
+        })
+    }
+}
+
+impl StreamDialect for Odd {
+    type Frame = <ToyDialect as StreamDialect>::Frame;
+    type Encoder = Forgets;
+    fn name(&self) -> &'static str {
+        self.inner.name()
+    }
+    fn completion_needs_busy(&self) -> bool {
+        self.inner.completion_needs_busy()
+    }
+    fn capabilities(&self, id: &DeviceIdentity) -> PrinterCapabilities {
+        self.inner.capabilities(id)
+    }
+    fn status_model(&self, id: &DeviceIdentity) -> StatusModel {
+        self.inner.status_model(id)
+    }
+    fn connect_bytes(&self, _: &DeviceIdentity) -> &[u8] {
+        b"HELLO"
+    }
+    fn status_request(
+        &mut self,
+        id: &DeviceIdentity,
+        phase: JobPhase,
+        out: &mut [u8],
+    ) -> Option<usize> {
+        self.inner.status_request(id, phase, out)
+    }
+    fn reset_framing(&mut self) {
+        self.inner.reset_framing();
+    }
+    fn frame_status(&mut self, bytes: &[u8]) -> Framed<Self::Frame> {
+        self.inner.frame_status(bytes)
+    }
+    fn interpret(&mut self, frame: &Self::Frame, phase: JobPhase) -> Report {
+        self.inner.interpret(frame, phase)
+    }
+    fn begin_job(
+        &mut self,
+        header: &JobHeader<'_>,
+        media: &ResolvedMedia,
+        ticket: &JobTicket,
+    ) -> Result<Forgets, DialectError> {
+        Ok(Forgets {
+            inner: self.inner.begin_job(header, media, ticket)?,
+            page: self.forget_end_of,
+        })
+    }
+    fn expectations(
+        &self,
+        header: &JobHeader<'_>,
+        media: &ResolvedMedia,
+        ticket: &JobTicket,
+    ) -> Expectations {
+        self.inner.expectations(header, media, ticket)
+    }
+}
+
+/// A shell over the core that performs one effect a turn.
+struct Bench {
+    core: SessionCore<Odd, ToyGate>,
+    job: ScriptedJob,
+    printer: ToyPrinter,
+    clock: SimClock,
+    out: Outbox<PortRequest, Event>,
+    queued: Vec<Input>,
+    wake: Option<Ticks>,
+    events: Vec<Event>,
+    writes: Vec<Vec<u8>>,
+}
+
+impl Bench {
+    fn new(forget_end_of: Option<u32>, pages: u32) -> Self {
+        let clock = SimClock::new();
+        let printer = printer(&clock, Completion::Reported);
+        let dialect = Odd {
+            inner: ToyDialect::new(status_model(Completion::Reported)),
+            forget_end_of,
+        };
+        let core = SessionCore::new(
+            dialect,
+            printer.link.properties(),
+            identity(),
+            ToyGate,
+            config(),
+        );
+        Bench {
+            core,
+            job: job(pages),
+            printer,
+            clock,
+            out: Outbox::new(),
+            queued: Vec::new(),
+            wake: None,
+            events: Vec::new(),
+            writes: Vec::new(),
+        }
+    }
+
+    fn feed(&mut self, input: Input) {
+        let now = self.clock.now();
+        self.core
+            .handle(input, now, Some(&mut self.job), &mut self.out);
+        self.events.extend(self.out.take_events());
+        for (id, request) in self.out.take_effects() {
+            let result = match request.call {
+                PortCall::Write { bytes } => {
+                    self.writes.push(bytes.clone());
+                    PortResult::Wrote(self.printer.write(&bytes, Wait::NoWait))
+                }
+                _ => {
+                    let mut buf = vec![0; 512];
+                    let read = self.printer.read(&mut buf, Wait::NoWait);
+                    PortResult::Read(read.map(|n| buf[..n].to_vec()))
+                }
+            };
+            self.queued.push(Input::Port(PortInput::Done(id, result)));
+        }
+        self.wake = self.out.take_wake().or(self.wake);
+    }
+
+    fn turn(&mut self) -> bool {
+        if let Some(input) = self.queued.pop() {
+            self.feed(input);
+        } else if let Some(wake) = self.wake.take() {
+            self.clock.advance(wake.saturating_since(self.clock.now()));
+            self.feed(Input::Port(PortInput::Timer));
+        } else {
+            return false;
+        }
+        true
+    }
+
+    fn run(&mut self) {
+        for _ in 0..2_000 {
+            if !self.turn() {
+                return;
+            }
+        }
+    }
+
+    /// Starts a self-driven print and takes it `turns` past its start.
+    fn print_for(&mut self, turns: u32) {
+        self.feed(Input::Command(Command::Print {
+            ticket: plain(),
+            limit: Wait::NoWait,
+        }));
+        while !self.events.contains(&Event::Started(Ok(()))) && self.turn() {}
+        for _ in 0..turns {
+            self.turn();
+        }
+    }
+
+    fn ended(&self) -> Option<&JobOutcome> {
+        finished(&self.events)
+    }
+
+    fn reply(&mut self, model: u8, event: u8) {
+        let reply = toy_reply(model, event, 0, TOY_WIDTH_MM);
+        self.printer.link.push_incoming(&reply);
+    }
+}
+
+#[test]
+fn ps_p23_no_connect_bytes_while_anything_is_at_stake() {
+    fn prop(&(turns, at_stake): &(u32, u32)) -> bool {
+        let mut b = Bench::new(None, 2);
+        match at_stake {
+            0 => b.print_for(turns),
+            1 => b.core.assume_in_doubt(),
+            _ => b.core.assume_printing(),
+        }
+        if at_stake == 0 && b.ended().is_some() {
+            return true;
+        }
+        let written = b.writes.len();
+        b.feed(Input::Command(Command::Connect));
+        b.writes.len() == written
+            && b.events.last() == Some(&Event::Connected(Err(DeviceError::Busy)))
+    }
+    holds_and_kills(
+        |rng| (rng.bounded(6) as u32, rng.bounded(3) as u32),
+        prop,
+        on(|f| f.connect_while_held = true),
+    );
+}
+
+#[test]
+fn ps_p24_a_refused_start_leaves_the_running_job_alone() {
+    fn prop(&turns: &u32) -> bool {
+        let mut b = Bench::new(None, 2);
+        b.print_for(turns);
+        if b.ended().is_some() {
+            return true;
+        }
+        b.feed(Input::Command(Command::Start {
+            ticket: plain(),
+            limit: Wait::NoWait,
+        }));
+        b.run();
+        b.ended() == Some(&JobOutcome::Printed)
+    }
+    holds_and_kills(
+        |rng| rng.bounded(6) as u32,
+        prop,
+        on(|f| f.refused_start_takes_over = true),
+    );
+}
+
+#[test]
+fn ps_p25_another_job_is_not_read_from() {
+    fn prop(&turns: &u32) -> bool {
+        let mut b = Bench::new(None, 2);
+        b.print_for(turns);
+        if b.ended().is_some() {
+            return true;
+        }
+        b.job = ScriptedJob::new(JobTag::new("other-job").unwrap(), vec![]);
+        let written = b.writes.len();
+        b.run();
+        b.writes.len() == written
+            && b.ended() == Some(&JobOutcome::InDoubt(Doubt::JobSource))
+            && b.core.needs_acknowledgement()
+    }
+    holds_and_kills(
+        |rng| rng.bounded(6) as u32,
+        prop,
+        on(|f| f.other_job_accepted = true),
+    );
+}
+
+#[test]
+fn ps_p26_saved_doubt_keeps_a_new_session_quiet() {
+    fn prop(&pages: &u32) -> bool {
+        let mut b = Bench::new(None, 1 + pages);
+        b.core.assume_in_doubt();
+        b.feed(Input::Command(Command::Connect));
+        b.print_for(0);
+        b.run();
+        b.writes.is_empty() && b.core.needs_acknowledgement()
+    }
+    holds_and_kills(small, prop, on(|f| f.persisted_doubt_dropped = true));
+}
+
+#[test]
+fn ps_p27_each_page_has_to_be_heard_to_start() {
+    fn prop(&event: &u8) -> bool {
+        let mut b = Bench::new(None, 2);
+        b.printer.pages.push_back(Page::Ok);
+        b.printer.pages.push_back(Page::Silent);
+        b.print_for(0);
+        while b.printer.printed() < 2 && b.turn() {}
+        // Page 1's report again, while page 2 is out.
+        b.reply(TOY_MODEL, event);
+        b.run();
+        b.ended() == Some(&JobOutcome::InDoubt(Doubt::NoCompletion))
+    }
+    holds_and_kills(
+        |rng| [event::PAGE_DONE, event::JOB_DONE][rng.bounded(2) as usize],
+        prop,
+        on(|f| f.busy_counts_for_every_page = true),
+    );
+}
+
+#[test]
+fn ps_p28_busy_before_the_first_byte_sends_nothing() {
+    fn prop(&pages: &u32) -> bool {
+        let mut b = Bench::new(None, 1 + pages);
+        b.feed(Input::Command(Command::Start {
+            ticket: plain(),
+            limit: Wait::NoWait,
+        }));
+        b.run();
+        let written = b.writes.len();
+        b.reply(TOY_MODEL, event::BUSY);
+        b.feed(Input::Command(Command::Step));
+        b.run();
+        b.writes.len() == written
+            && matches!(b.ended(), Some(JobOutcome::Failed(f)) if !f.effect_started)
+            && b.core.may_be_printing()
+    }
+    holds_and_kills(small, prop, on(|f| f.last_look_busy_ignored = true));
+}
+
+#[test]
+fn ps_p29_a_page_never_marked_as_sent_is_not_printed() {
+    fn prop(&pages: &u32) -> bool {
+        let mut b = Bench::new(Some(pages), 1 + pages);
+        b.print_for(0);
+        b.run();
+        b.ended() == Some(&JobOutcome::InDoubt(Doubt::NoCompletion))
+    }
+    holds_and_kills(small, prop, on(|f| f.missing_pages_are_printed = true));
+}
+
+#[test]
+fn ps_p30_another_models_reply_mid_job_stops_it() {
+    fn prop(&turns: &u32) -> bool {
+        let mut b = Bench::new(None, 3);
+        b.print_for(turns);
+        if b.ended().is_some() {
+            return true;
+        }
+        b.reply(TOY_MODEL + 1, event::CONTINUE);
+        b.run();
+        // In doubt, or refused outright if no job byte had gone.
+        match b.ended() {
+            Some(JobOutcome::InDoubt(_)) => b.core.needs_acknowledgement(),
+            Some(JobOutcome::Failed(f)) => !f.effect_started,
+            _ => false,
+        }
+    }
+    holds_and_kills(
+        |rng| rng.bounded(4) as u32,
+        prop,
+        on(|f| f.other_model_accepted = true),
+    );
 }

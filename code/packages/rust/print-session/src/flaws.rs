@@ -28,6 +28,13 @@ pub(crate) struct Flaws {
     pub other_model_accepted: bool,
     pub stale_completion_counted: bool,
     pub busy_latch_ignored: bool,
+    pub connect_while_held: bool,
+    pub refused_start_takes_over: bool,
+    pub other_job_accepted: bool,
+    pub persisted_doubt_dropped: bool,
+    pub busy_counts_for_every_page: bool,
+    pub last_look_busy_ignored: bool,
+    pub missing_pages_are_printed: bool,
     pub abandoned_unsent_is_clean: bool,
 }
 

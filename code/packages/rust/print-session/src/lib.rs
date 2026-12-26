@@ -95,7 +95,8 @@ pub use session::Session;
 /// bounded by `max_polls`, so it ends even if the clock stops.
 ///
 /// The defaults suit any dialect. [`SessionConfig::brother_ql`] carries the
-/// numbers tried on a QL-800 (spec PRN32 section 11.1).
+/// numbers tried on a QL-800 with the earlier prototype (spec PRN32 section
+/// 11.1); no printer has been run with this crate.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct SessionConfig {
     /// One status query and its reply.

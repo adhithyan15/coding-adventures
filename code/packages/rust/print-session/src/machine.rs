@@ -71,7 +71,8 @@ use crate::run::{Phase, Run};
 use crate::{JobDetail, SessionConfig};
 
 /// Reads are this size: a multiple of every USB bulk packet size, because a
-/// shorter buffer lost replies on real hardware.
+/// shorter buffer lost replies on hardware (seen with the earlier prototype this
+/// crate's rules come from, PRN32 section 11.1; this crate has driven none).
 const READ_BYTES: usize = 512;
 /// The least time a read is given, so that a tiny or zero `poll_pause` does
 /// not make every read lapse before it is made.
@@ -282,6 +283,8 @@ pub struct SessionCore<D: StreamDialect, V: ValidatorFactory> {
     printing: bool,
     /// The running job: the printer reported it began to print,
     printing_seen: bool,
+    /// that it began the page now awaited,
+    page_busy: bool,
     /// its last word says it is no longer printing,
     stopped: bool,
     /// and some of its replies were no frame.
@@ -323,6 +326,7 @@ impl<D: StreamDialect, V: ValidatorFactory> SessionCore<D, V> {
             wrong_model: false,
             printing: false,
             printing_seen: false,
+            page_busy: false,
             stopped: false,
             garbled: false,
             read_errors: 0,
@@ -353,6 +357,15 @@ impl<D: StreamDialect, V: ValidatorFactory> SessionCore<D, V> {
     /// A person looked. Sends nothing.
     pub fn acknowledge_in_doubt(&mut self) {
         self.in_doubt = false;
+    }
+
+    /// Carries an unanswered doubt over from an earlier session with the same
+    /// printer: nothing is sent until [`acknowledge_in_doubt`]. Call it before
+    /// the first command.
+    ///
+    /// [`acknowledge_in_doubt`]: Self::acknowledge_in_doubt
+    pub fn assume_in_doubt(&mut self) {
+        self.in_doubt = !flawed!(persisted_doubt_dropped);
     }
 
     /// Whether the printer may still be printing something we gave up on.
@@ -512,7 +525,10 @@ impl<D: StreamDialect, V: ValidatorFactory> SessionCore<D, V> {
         match command {
             Command::Connect => {
                 let hello = self.dialect.connect_bytes(&self.identity).to_vec();
-                if !idle {
+                // Connect bytes may reset a printer: not while anything may be
+                // on its way to paper, nor while a person has yet to look.
+                let held = self.run.is_some() || self.in_doubt || self.wrong_model || self.printing;
+                if !idle || held && !flawed!(connect_while_held) {
                     out.event(Event::Connected(Err(DeviceError::Busy)));
                 } else if hello.is_empty() {
                     out.event(Event::Connected(Ok(())));
@@ -532,7 +548,7 @@ impl<D: StreamDialect, V: ValidatorFactory> SessionCore<D, V> {
                 }
             }
             Command::Start { ticket, limit } => {
-                if idle {
+                if idle && (self.run.is_none() || flawed!(refused_start_takes_over)) {
                     self.drives_itself = false;
                 }
                 self.start(ticket, limit, now, job, out);
@@ -737,6 +753,7 @@ impl<D: StreamDialect, V: ValidatorFactory> SessionCore<D, V> {
             _ => {
                 if report.verdict == Verdict::Busy {
                     self.printing_seen = true;
+                    self.page_busy = true;
                     self.stopped = false;
                 }
                 if matches!(
@@ -1039,6 +1056,7 @@ impl<D: StreamDialect, V: ValidatorFactory> SessionCore<D, V> {
             Ok(run) => {
                 self.run = Some(run);
                 self.printing_seen = false;
+                self.page_busy = false;
                 self.stopped = false;
                 self.garbled = false;
                 out.event(Event::Started(Ok(())));
@@ -1175,6 +1193,7 @@ impl<D: StreamDialect, V: ValidatorFactory> SessionCore<D, V> {
         let validator = self.gate.for_job(&expect).map_err(gate_failure)?;
         let model = self.dialect.status_model(&self.identity);
         Ok(Run {
+            tag,
             encoder,
             validator,
             phase: Phase::Sending,
@@ -1199,6 +1218,9 @@ impl<D: StreamDialect, V: ValidatorFactory> SessionCore<D, V> {
             out.event(Event::Stepped(Step::Idle));
             return;
         };
+        if job.as_deref().is_some_and(|job| !run.is_for(job)) {
+            return self.foreign_job(out);
+        }
         if now >= run.limit && !run.all_confirmed() {
             return self.fail(FailureKind::DeadlinePassed, Doubt::Deadline, out);
         }
@@ -1293,6 +1315,13 @@ impl<D: StreamDialect, V: ValidatorFactory> SessionCore<D, V> {
                 Heard::Link(e) => self.finish(JobOutcome::InDoubt(Doubt::Read(e)), out),
             },
             At::LastLook { count } => match heard {
+                // It is printing something: not ours, since nothing was sent.
+                Heard::Report(report)
+                    if report.verdict == Verdict::Busy && !flawed!(last_look_busy_ignored) =>
+                {
+                    self.printing = true;
+                    self.fail(FailureKind::NotReady, Doubt::HeldByDevice, out)
+                }
                 Heard::Report(report) => match self.terminal(&report) {
                     Some(outcome) => self.finish(outcome, out),
                     None if count + 1 < LAST_LOOK => {
@@ -1326,7 +1355,8 @@ impl<D: StreamDialect, V: ValidatorFactory> SessionCore<D, V> {
 
     /// Whether a "completed" report heard now is about this job.
     fn counts_completion(&self) -> bool {
-        self.printing_seen
+        self.page_busy
+            || flawed!(busy_counts_for_every_page) && self.printing_seen
             || !self.dialect.completion_needs_busy()
             || flawed!(stale_completion_counted)
     }
@@ -1456,6 +1486,8 @@ impl<D: StreamDialect, V: ValidatorFactory> SessionCore<D, V> {
     }
 
     fn back_to_sending(&mut self, now: Ticks, out: &mut Out) {
+        // The next page has to be heard to start on its own account.
+        self.page_busy = false;
         if let Some(run) = self.run.as_mut() {
             run.phase = Phase::Sending;
         }
@@ -1468,6 +1500,9 @@ impl<D: StreamDialect, V: ValidatorFactory> SessionCore<D, V> {
         let (Some(run), Some(job)) = (self.run.as_mut(), job) else {
             return self.fail(FailureKind::JobSource, Doubt::JobSource, out);
         };
+        if !run.is_for(job) {
+            return self.foreign_job(out);
+        }
         let mut chunk = vec![0; config.chunk_bytes.max(MIN_CHUNK)];
         let (len, boundary) = match run.encoder.next(job, &mut chunk) {
             Ok(Emit::Bytes { len, boundary }) => (len, boundary),
@@ -1588,11 +1623,12 @@ impl<D: StreamDialect, V: ValidatorFactory> SessionCore<D, V> {
         }
         if run.reported {
             // Each page was already reported complete.
-            let outcome = if run.pages_completed == run.total_pages {
-                JobOutcome::Printed
-            } else {
-                JobOutcome::InDoubt(Doubt::NoCompletion)
-            };
+            let outcome =
+                if run.pages_completed == run.total_pages || flawed!(missing_pages_are_printed) {
+                    JobOutcome::Printed
+                } else {
+                    JobOutcome::InDoubt(Doubt::NoCompletion)
+                };
             return self.finish(outcome, out);
         }
         // Look once for an error the printer may already have sent.
@@ -1628,6 +1664,12 @@ impl<D: StreamDialect, V: ValidatorFactory> SessionCore<D, V> {
             let outcome = self.broken(run, kind, doubt);
             self.finish(outcome, out);
         }
+    }
+
+    /// The job handed in is not the one that is running. Nothing more is
+    /// written, and what reached the paper is for a person to see.
+    fn foreign_job(&mut self, out: &mut Out) {
+        self.finish(JobOutcome::InDoubt(Doubt::JobSource), out);
     }
 
     /// Records the end of a job, and what it leaves behind.

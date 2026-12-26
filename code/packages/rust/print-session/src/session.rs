@@ -31,6 +31,8 @@ pub struct Session<D: StreamDialect, L, C, P, V: ValidatorFactory> {
     pacer: P,
     out: Outbox<PortRequest, Event>,
     config: SessionConfig,
+    /// The connect bytes have gone, or there are none.
+    connected: bool,
 }
 
 /// The core with its job lent for one call.
@@ -157,18 +159,68 @@ where
         gate: V,
         config: SessionConfig,
     ) -> Result<Self, DeviceError> {
+        let mut session = Self::unconnected(dialect, link, identity, clock, pacer, gate, config);
+        session.connect().map(|()| session)
+    }
+
+    /// A session over state saved as in doubt: it starts latched, and sends
+    /// nothing, not even the connect bytes, until
+    /// [`acknowledge_in_doubt`](PrintDevice::acknowledge_in_doubt). They then
+    /// go ahead of the next `start` or `status`.
+    #[allow(clippy::too_many_arguments)] // each one is an injected dependency
+    pub fn new_in_doubt(
+        dialect: D,
+        link: L,
+        identity: DeviceIdentity,
+        clock: C,
+        pacer: P,
+        gate: V,
+        config: SessionConfig,
+    ) -> Self {
+        let mut session = Self::unconnected(dialect, link, identity, clock, pacer, gate, config);
+        session.core.assume_in_doubt();
+        session
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn unconnected(
+        dialect: D,
+        link: L,
+        identity: DeviceIdentity,
+        clock: C,
+        pacer: P,
+        gate: V,
+        config: SessionConfig,
+    ) -> Self {
         let core = SessionCore::new(dialect, link.properties(), identity, gate, config);
-        let mut session = Session {
+        Session {
             core,
             link,
             clock,
             pacer,
             out: Outbox::new(),
             config,
-        };
-        match session.call(Command::Connect, None) {
-            Some(Event::Connected(result)) => result.map(|()| session),
+            connected: false,
+        }
+    }
+
+    /// Sends the connect bytes, if that is still owed.
+    fn connect(&mut self) -> Result<(), DeviceError> {
+        if self.connected {
+            return Ok(());
+        }
+        match self.call(Command::Connect, None) {
+            Some(Event::Connected(result)) => result.map(|()| self.connected = true),
             _ => Err(DeviceError::Timeout),
+        }
+    }
+
+    /// Connects before a command, unless the core would refuse the command
+    /// anyway: then it says why.
+    fn connect_if_free(&mut self) -> Result<(), DeviceError> {
+        match self.core.needs_acknowledgement() || self.core.may_be_printing() {
+            true => Ok(()),
+            false => self.connect(),
         }
     }
 
@@ -238,6 +290,13 @@ where
         self.link.close()
     }
 
+    /// See [`SessionCore::assume_in_doubt`]. A session made with
+    /// [`new`](Self::new) has already sent its connect bytes: where the
+    /// dialect has any, use [`new_in_doubt`](Self::new_in_doubt).
+    pub fn assume_in_doubt(&mut self) {
+        self.core.assume_in_doubt();
+    }
+
     /// Whether the printer may still be printing something we gave up on.
     pub fn may_be_printing(&self) -> bool {
         self.core.may_be_printing()
@@ -266,6 +325,7 @@ where
     }
 
     fn status(&mut self, _wait: Wait) -> Result<PrinterStatus, DeviceError> {
+        self.connect_if_free()?;
         match self.call(Command::Status, None) {
             Some(Event::Status(result)) => result,
             _ => {
@@ -281,6 +341,9 @@ where
         ticket: &JobTicket,
         limit: Wait,
     ) -> Result<(), StartError> {
+        if self.connect_if_free().is_err() {
+            return Err(Failure::before_effect(FailureKind::Unreachable, None));
+        }
         let command = Command::Start {
             ticket: ticket.clone(),
             limit,
