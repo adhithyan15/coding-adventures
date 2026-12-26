@@ -644,7 +644,7 @@ fn hidden_text_cannot_ride_in_a_name() {
 }
 
 /// The joiners ZWNJ and ZWJ spell Persian and Indic words and build emoji, so
-/// they are allowed, but only with something visible on each side.
+/// they are allowed, but only after something visible.
 #[test]
 fn joiners_are_allowed_only_inside_a_name() {
     let slot = NameSlot::declare("subject");
@@ -663,14 +663,10 @@ fn joiners_are_allowed_only_inside_a_name() {
     for (name, at) in [
         ("\u{200D}Save", 0),
         ("\u{200C}Save", 0),
-        ("Save\u{200D}", 4),
-        ("Save\u{200C}", 4),
-        ("Sa\u{200D}\u{200D}ve", 2),
-        ("Sa\u{200C}\u{200D}ve", 2),
+        ("Sa\u{200D}\u{200D}ve", 5),
+        ("Sa\u{200C}\u{200D}ve", 5),
         ("Sa \u{200C}ve", 3),
-        ("Sa\u{200C} ve", 2),
         ("\u{0301}\u{200D}a", 0),
-        ("a\u{200D}\u{0301}", 1),
     ] {
         let refused = Some(TextError::Forbidden { at });
         assert_eq!(slot.name(name, Origin::Remote).err(), refused, "{name:?}");
@@ -821,4 +817,34 @@ fn a_private_use_byte_alphabet_is_refused() {
     ] {
         assert_refused_at(&[(&format!("Save{c}"), 4), (&format!("{c}Save"), 0)]);
     }
+}
+
+/// Real words end in a joiner: Malayalam old-style chillu letters, Bengali
+/// khanda-ta, a virama kept visible by ZWNJ, a Persian letter form. Refusing
+/// them would leave those elements without their names.
+#[test]
+fn a_word_may_end_in_a_joiner() {
+    let slot = NameSlot::declare("label");
+    for name in [
+        // Malayalam old chillu, at the end and before a space.
+        "\u{0D05}\u{0D35}\u{0D28}\u{0D4D}\u{200D}",
+        "\u{0D05}\u{0D35}\u{0D28}\u{0D4D}\u{200D} \u{0D35}",
+        // Bengali khanda-ta.
+        "\u{09B8}\u{09A4}\u{09CD}\u{200D}",
+        // Telugu, Kannada and Devanagari virama with ZWNJ.
+        "\u{0C2B}\u{0C4D}\u{200C} \u{0C2E}",
+        "\u{0CAB}\u{0CCD}\u{200C}",
+        "\u{0915}\u{094D}\u{200C}",
+        // Persian ZWNJ before a space, and heh with ZWJ at the end.
+        "\u{0647}\u{0627}\u{200C} \u{0631}\u{0627}",
+        "\u{06F1} \u{0647}\u{200D}",
+    ] {
+        assert!(slot.name(name, Origin::User).is_ok(), "{name:?}");
+    }
+    assert_refused_at(&[
+        ("\u{200D}\u{0915}", 0),
+        ("\u{0915} \u{200C}", 4),
+        ("\u{0915}\u{094D}\u{200C}\u{200C}", 9),
+        ("\u{0915}\u{200D}\u{094D}\u{200D}", 9),
+    ]);
 }

@@ -21,7 +21,7 @@
 //! | `Save` | accepted | |
 //! | (empty) | [`TextError::Empty`] | a nameless element |
 //! | only spaces or blank characters, combining marks | [`TextError::Invisible`] | looks and reads as nameless |
-//! | a format character (zero-width space, byte-order mark, tag and annotation characters), bar ZWNJ and ZWJ inside a word | [`TextError::Forbidden`] | carries or hides text that no one sees |
+//! | a format character (zero-width space, byte-order mark, tag and annotation characters), bar ZWNJ and ZWJ after something visible | [`TextError::Forbidden`] | carries or hides text that no one sees |
 //! | a private-use character | [`TextError::Forbidden`] | means what a font says, and can carry data |
 //! | a noncharacter such as U+FFFF | [`TextError::Forbidden`] | never valid text |
 //! | a newline, NUL, ESC, any control | [`TextError::Forbidden`] | forges lines in logs and terminals (CWE-117, CWE-150) |
@@ -243,20 +243,22 @@ const fn is_invisible(c: u32) -> bool {
 /// The name rule, written over bytes so it can run in a `const` context.
 /// The input is a `str`, so the UTF-8 decoding below is always well formed.
 ///
-/// A joiner needs a visible character on each side. A combining mark or
+/// A joiner needs a visible character before it. A combining mark or
 /// variation selector belongs to the character before it, so it is stepped
-/// over when looking for that character:
+/// over when looking for that character. Nothing is asked of what follows,
+/// because words end in joiners (Malayalam chillu, Bengali khanda-ta, a
+/// virama kept visible by ZWNJ):
 ///
 /// ```text
-///   mi <ZWNJ> khaham       heart <VS16> <ZWJ> fire      allowed
-///   <ZWJ> ab    ab <ZWJ>   a <ZWJ><ZWJ> b               refused
+///   mi <ZWNJ> khaham    heart <VS16> <ZWJ> fire    na <virama> <ZWJ>    allowed
+///   <ZWJ> ab            ab <space> <ZWJ>           a <ZWJ><ZWJ> b       refused
 /// ```
 ///
 /// Where a mark, selector or blank letter may stand is [`is_misplaced`].
 ///
 /// **What a name can still carry unseen.** Each place where a joiner is
-/// allowed is one bit (there or not), and each visible character may carry one
-/// variation selector, up to eight bits. Narrowing either to particular
+/// allowed has three states (none, ZWJ or ZWNJ), and each visible character
+/// may carry one variation selector, up to eight bits. Narrowing either to particular
 /// scripts would refuse honest names, so a name is not proof that nothing is
 /// hidden in it.
 const fn check_name(text: &str) -> Result<(), TextError> {
@@ -271,10 +273,9 @@ const fn check_name(text: &str) -> Result<(), TextError> {
     }
     let mut at = 0;
     let mut visible = false;
-    // Whether the last character that was not a mark can be seen; where an
-    // unanswered joiner stands; and where the first misplaced one stood.
+    // Whether the last character that was not a mark can be seen, and where
+    // the first misplaced character stood.
     let mut after_visible = false;
-    let mut waiting: Option<usize> = None;
     let mut stray: Option<usize> = None;
     let mut previous: Option<u32> = None;
     // Marks since the last character that was neither a mark nor a joiner.
@@ -307,17 +308,8 @@ const fn check_name(text: &str) -> Result<(), TextError> {
         if !is_mark(c) {
             let seen = !is_invisible(c);
             visible = visible || seen;
-            if let Some(joiner) = waiting {
-                if !seen && stray.is_none() {
-                    stray = Some(joiner);
-                }
-                waiting = None;
-            }
-            if is_joiner(c) {
-                if !after_visible && stray.is_none() {
-                    stray = Some(at);
-                }
-                waiting = Some(at);
+            if is_joiner(c) && !after_visible && stray.is_none() {
+                stray = Some(at);
             }
             after_visible = seen;
         }
@@ -326,9 +318,9 @@ const fn check_name(text: &str) -> Result<(), TextError> {
     if !visible {
         return Err(TextError::Invisible);
     }
-    match (stray, waiting) {
-        (Some(at), _) | (None, Some(at)) => Err(TextError::Forbidden { at }),
-        (None, None) => Ok(()),
+    match stray {
+        Some(at) => Err(TextError::Forbidden { at }),
+        None => Ok(()),
     }
 }
 
@@ -568,8 +560,7 @@ mod tests {
             buffer.clear();
             buffer.push('a');
             buffer.push(c);
-            // A joiner at the end has nothing on its far side.
-            let expected = if is_forbidden(code) || is_joiner(code) {
+            let expected = if is_forbidden(code) {
                 Err(TextError::Forbidden { at: 1 })
             } else {
                 Ok(())
