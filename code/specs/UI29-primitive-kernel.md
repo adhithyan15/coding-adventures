@@ -631,7 +631,11 @@ while reading: at most one byte more is ever read.
 
 A table written as anything but a table is refused too (`kernel = ["1"]`),
 since its values would carry no key names to check. Error messages are at
-most 1024 bytes, however large the offending key or value is.
+most 1024 bytes, however large the offending key or value is. So is an
+error's debug form. Neither carries a control, format, line-separator or
+paragraph-separator character raw (Unicode Cc, Cf, Zl, Zp; a TOML syntax
+error keeps its own newlines and tabs), and a value quoted in a message
+cannot contain a raw backtick.
 
 This table is checked against the parser by a test
 (`mosaic-package-manifest`, `schema::tests`), so a new key is added here
