@@ -162,8 +162,10 @@ flowchart TB
   M --> L
   L --> V1["verify: Portable stage"]
   V1 --> O["optimizer passes<br/>portable in, portable out"]
-  O --> E["engines<br/>(iir-semantics, vm-core, jit-core)"]
-  O --> LW["column lowering passes"]
+  O --> CL["shared core lowering (§17)"]
+  CL --> VC["verify: Core stage"]
+  VC --> E["engines<br/>(iir-semantics, vm-core, jit-core)"]
+  VC --> LW["column lowering passes"]
   LW --> V2["verify: Lowered(column) stage"]
   V2 --> C["native / LLVM / Wasm /<br/>JVM / CLR / BEAM / tiny"]
   E --> H["host interfaces"]
@@ -180,9 +182,11 @@ Rules:
 
 - A front end MUST emit portable IIR. It MUST NOT emit column IIR.
 - A pass or lowering MUST NOT change what a program means.
-- `verify` runs at two named stages: **Portable** at front-end exit (and after each pass), and
-  **Lowered(column)** before each consumer. LANG107 §2.11 owns who calls it.
+- `verify` runs at three named stages: **Portable** at front-end exit (and after each portable
+  pass), **Core** after the shared lowering layer (and after each core pass, §17.3), and
+  **Lowered(column)** before a column consumes its own IIR. LANG107 §2.11 owns who calls it.
 - The oracle judges portable IIR. It never judges a column's representation.
+- Engines and column lowerings consume `Core`, never `Portable` (§17.2).
 - Meaning lives in the prelude. `LangBinding` MUST NOT be the cross-column contract (§13.3).
 
 ### 2.3 Lisp-flavoured or not
@@ -280,6 +284,7 @@ The serialised module header records:
 | `registry_version` | the `REGISTRY_VERSION` the module was written against |
 | `features` | the required feature tags |
 | `scalar_types` | the scalar types the module uses, including the widest integer |
+| `host_functions` | the host-function declarations (§17.1 HC02): `IIRModule::host_functions: Vec<HostFunctionDecl>`, each a name and a `HostSignature` (LANG107 §3.2) |
 
 Feature tags, one per `OpSpec` (§11.3):
 
@@ -294,6 +299,7 @@ Feature tags, one per `OpSpec` (§11.3):
 | `BigInt` | arbitrary-precision integers |
 | `TailCalls` | guaranteed tail calls |
 | `Concurrency` | tasks and channels |
+| `HostFunctions` | `host_call` to an embedder's functions (§17.1 HF rules) |
 
 Later features (`identity_swap`, `heap_snapshot`, `reflection`) get their own tags when they are
 specified.
@@ -385,7 +391,9 @@ A prelude is a library of portable IIR, built with `iir-builder` and linked with
 - There is one prelude per language, with no per-column variant and no column-conditional code; FI06
   to FI11 bind preludes. Passes and column lowering treat it as ordinary IIR: they MUST NOT recognise
   a prelude function by name, symbol, module or language, nor substitute an implementation.
-- It reaches the outside world only through builtins backed by injected interfaces (O8).
+  The one exception is a proven intrinsic for the shared core prelude (§17.4).
+- It reaches the outside world only through host calls and `rich` forms, backed by injected
+  interfaces (O8, §17.1).
 
 The IIR supplies representation-neutral primitives only. It learns no language's rules.
 
@@ -461,8 +469,8 @@ Each moves into a prelude, a neutral pass selected by declared features, or a ne
 
 ### 6.4 The boundary table
 
-The stages are: front end, builder, Portable verify, optimizer, column lowering, Lowered verify,
-engine or back end, host (#22866). Each stage consumes **only** the published contract of the stage before
+The stages are: front end, builder, Portable verify, optimizer, shared core lowering, Core verify,
+core passes, engine or column lowering, Lowered verify, back end, host (#22866, §17). Each stage consumes **only** the published contract of the stage before
 it. Nothing skips a stage, and nothing reaches back. Names marked "proposed" do not exist yet.
 
 | Boundary | Interface | Owner crate | What may cross |
@@ -471,18 +479,19 @@ it. Nothing skips a stage, and nothing reaches back. Names marked "proposed" do 
 | builder to linker | `iir_linker::link` | `iir-linker` | portable modules, imports, exports |
 | linker to verifier | portable `IIRModule` in, `VerifiedModule<Portable>` out (proposed) | `interpreter-ir` | a portable module and its manifest; or a `VerifyReport` |
 | verifier to optimizer | `IirPass` (§7.1, proposed) | contract in `interpreter-ir`; pass manager in its own crate | `VerifiedModule<Portable>` both ways, or a typed `PassError` |
-| portable module to engine | `IirEngine` (§8.1, proposed) | `interpreter-ir` | a verified module, arguments, a `Host`, `Limits`; an `Outcome` or `EngineError` |
-| portable module to column lowering | a column lowering trait (proposed), with its tables (§4.2) | contract in `interpreter-ir`; each back end implements it | `VerifiedModule<Portable>` in; `VerifiedModule<Lowered>` for that column, or a typed refusal |
+| optimizer to shared lowering | the lowering layer (§17.3, proposed) | `iir-builtin-lowering`; the core prelude in `interpreter-ir` | `VerifiedModule<Portable>` in; `VerifiedModule<Core>` out, or a typed error |
+| core module to engine | `IirEngine` (§8.1, proposed) | `interpreter-ir` | a `VerifiedModule<Core>`, arguments, the granted host interfaces, `Limits`; an `Outcome` or `EngineError` |
+| core module to column lowering | a column lowering trait (proposed), with its tables (§4.2) | contract in `interpreter-ir`; each back end implements it | `VerifiedModule<Core>` in; `VerifiedModule<Lowered>` for that column, or a typed refusal |
 | lowering to emitter | `VerifiedModule<Lowered>` for that column | inside one back end | column IIR; never visible outside that column |
 | runtime to collector | `BlockSource` and `GcSchedule` (LANG107 §7.2, proposed) | `gc-core` | opaque references; typed out-of-memory errors |
 | engine or artifact to host | the platform interfaces of LANG107 §6 (`ProgramOutput`, `FileStore`, `MonotonicClock`, `NativeLinker`, `CodeMemory`, ...) | as #22825 decides | bytes, typed errors, scoped capabilities |
 | driver | the composition root | each program or test harness | the only code that names concrete implementations |
 
-An interpreting engine takes portable IIR. Any lowering it needs is private to it, and its result is
-still verified at the Lowered stage.
+An interpreting engine takes a `Core` module (§17.2). Any further lowering it needs is private to it,
+and its result is still verified at the Lowered stage.
 
-`VerifiedModule<S: Stage>` is LANG107 §2.11's typestate. `S` is `Portable` or `Lowered`; a `Lowered`
-value carries its column as a value (`.column()`). It can be built only by verifying. It offers no
+`VerifiedModule<S: Stage>` is LANG107 §2.11's typestate. `S` is `Portable`, `Core` or `Lowered`; a
+`Lowered` value carries its column as a value (`.column()`). It can be built only by verifying. It offers no
 way to change instructions; only profiler fields are writable. `profile_slots_mut` is
 engine-private: no profile data from one engine reaches another. To change a module, take it out and
 verify it again. The matching run-time choice of stage, which `verify_with` takes, is the enum
@@ -500,7 +509,7 @@ records it, and the `Portable` stage refuses them. *(Proposed default; owner may
 | `load_reg`, `store_reg` | lowered-only | registers by index; portable code uses opaque handles |
 | `alloc`, `field_load`, `field_store` | portable | the record ops behind `b.new_record` and `b.field_get` |
 | `ref<Name>` | portable only when `Name` is a record type the module declares, or `any` or `exception` | heap-kind names are otherwise a leak |
-| `call_builtin` to a name not in the registry | lowered-only | otherwise an unregistered name is a private front-end-to-runtime channel; `Host` has no method for one |
+| `call_builtin` to a name not in the registry | lowered-only | otherwise an unregistered name is a private front-end-to-runtime channel; no host interface has a method for one. After the §17.5 cutover the only portable `call_builtin` names are `rich` rows, and a `Core` module holds no `call_builtin` at all (DE08) |
 | the type hint `any` | lowered-only | the builder's `Type` has no `any` |
 
 The builder offers no lowered-only op.
@@ -531,7 +540,7 @@ An optimizer runs on any front end's IIR. It does not know or care who wrote it.
 
 | ID | Rule |
 |---|---|
-| OP01 | Optimization is its own stage with one interface: `VerifiedModule<Portable>` in, `VerifiedModule<Portable>` out. The output is verified again. |
+| OP01 | Optimization is its own stage with one interface shape: a verified module of one stage in, the same stage out, verified again. Portable passes run before the shared lowering (`Portable` to `Portable`); core passes run after it (`Core` to `Core`, §17.3 CL08). Every OP rule binds both. |
 | OP02 | A pass may use only the IIR specification (LANG01, LANG83, LANG107) and the module's declared features. |
 | OP03 | A pass MUST NOT read `module.language`. |
 | OP04 | A pass MUST NOT match front-end idioms by name: register-name schemes, emitted symbol names, representation names. |
@@ -551,6 +560,7 @@ pub trait IirPass {
 }
 ```
 
+The sketch shows the portable pass. A core pass has the same shape over `VerifiedModule<Core>`.
 The input is borrowed, so an error cannot damage it. The return type cannot be built without
 `verify`, so OP01 holds by construction. A **pass manager** runs a list of passes chosen by the
 driver (within OP14). A rewrite function inside a pass may return a plain `IIRModule` (LANG107 §2.11); the pass
@@ -631,10 +641,15 @@ A proposed shape:
 pub trait IirEngine {
     fn run(
         &mut self,
-        module: &VerifiedModule<Portable>,
+        module: &VerifiedModule<Core>,
         entry: &str,
         args: &[Value],          // contract values, not an engine's values
-        host: &mut dyn Host,     // the only way to have an effect
+        // One narrow interface per facility. `None` means "not granted" (§17.1 DE11).
+        input: Option<&mut dyn ByteInput>,
+        stdout: Option<&mut dyn ByteOutput>,
+        stderr: Option<&mut dyn ByteOutput>,
+        ports: Option<&mut dyn Ports>,
+        host: Option<&mut dyn HostFunctions>,   // the embedder's functions (§17.1 HF)
         limits: Limits,          // fuel, max_call_depth, max_heap_bytes
     ) -> Result<Outcome, EngineError>;
 }
@@ -644,14 +659,17 @@ Choices behind the shape:
 
 - The trait and its contract types live in `interpreter-ir`. So `iir-semantics` can implement it
   and still depend on `interpreter-ir` only (LANG107 §3.7).
-- It takes a `Portable` verified module, so no engine can be handed an unchecked one. A runner
-  inside the engine that needs a `Lowered` stage (LANG107 §2.11) lowers and verifies privately.
+- It takes a `Core` verified module (§17.2), so no engine can be handed an unchecked one or a form
+  it must give its own meaning. A runner inside the engine that needs a `Lowered` stage (LANG107
+  §2.11) lowers and verifies privately.
 - Each `run` starts from fresh program state. A REPL needs state that lasts across calls; that is a
   separate session interface with its own contract.
 - Debugging, profiling and coverage are not on this trait (§8.2).
-- `Host`, `Limits`, `Outcome`, `Ending`, `EngineError` and the contract `Value` are those of LANG107
-  §3.2, and live in `interpreter-ir`. `Host` is defined over the contract `Value`. No engine's
-  internal value type crosses this trait.
+- `ByteInput`, `ByteOutput`, `Ports`, `HostFunctions`, `Limits`, `Outcome`, `Ending`, `EngineError` and the contract
+  `Value` are those of LANG107 §3.2, and live in `interpreter-ir`. `Ports` is defined over the
+  contract `Value`. No engine's internal value type crosses this trait.
+- There is no single host object. A driver injects each facility on its own, and only the ones the
+  module's capability manifest names and the driver chooses to grant (§17.1).
 - Exceeding `fuel`, `max_call_depth` or `max_heap_bytes` is a typed budget outcome. The point at
   which a limit is hit is unspecified, because engines count differently.
 
@@ -662,13 +680,14 @@ Choices behind the shape:
 | HL04 | The observable contract is **closed**. The table below is the whole of it. |
 | HL05 | Everything else is **UNSPECIFIED** and may change without notice. No caller may rely on it. |
 | HL05a | `EngineError`, `Outcome` and their codes come from one engine-neutral table in `interpreter-ir`. A layer-specific code (`VmError`, `JitError`, `Internal`) never crosses `IirEngine`. An error's `Location` and value fields are diagnostics: unspecified, and they change under optimization. |
-| HL05b | The diagnostics interface is readable only by composition roots and per-engine tests; no test under the swap drill asserts on it, and an engine MAY return nothing. No `Host` builtin or diagnostic exposes engine identity to a program. |
+| HL05b | The diagnostics interface is readable only by composition roots and per-engine tests; no test under the swap drill asserts on it, and an engine MAY return nothing. No host call or diagnostic exposes engine identity to a program. |
 
 | Observable | Detail |
 |---|---|
-| output bytes | program output written through `Host::write_stdout` and `Host::write_stderr`, each stream in order; interleaving between the two streams and the chunking of writes are unspecified |
+| output bytes | program output written through the `stdout` and `stderr` `ByteOutput`s, each stream in order; interleaving between the two streams and the chunking of writes are unspecified |
 | outcome kind | returned, trapped, out of fuel, call depth exceeded, heap limit exceeded, or refused |
-| port traffic | the ordered sequence of `(port, value)` writes (`io_out`) and of `io_in` requests made through `Host`; its interleaving with stdout and stderr is unspecified |
+| port traffic | the ordered sequence of `(port, value)` writes (`io_out`) and of `io_in` requests made through `Ports`; its interleaving with stdout and stderr is unspecified |
+| host calls | each `host_call` an engine makes: the function name and the argument values, in program order (§17.1 HC05) |
 | trap kind and error code | the closed trap table (LANG83) and stable error codes |
 | returned values | the abstract value of §3, with floats bit for bit and all NaNs as one |
 
@@ -692,8 +711,8 @@ own. They are never part of program semantics. A language that promises an order
 order) MUST build it in its prelude.
 
 An error still carries its location and values, for people to read (O7). Programs and tests match on
-the code. Through `IirEngine` the trap kind is only in `Outcome`; an engine never writes it to the
-`Host`. The driver prints the human `trap: <kind>` line to stderr from `Outcome`. A compiled artifact
+the code. Through `IirEngine` the trap kind is only in `Outcome`; an engine never writes it to an
+output interface. The driver prints the human `trap: <kind>` line to stderr from `Outcome`. A compiled artifact
 prints its own line, and that column's parser strips it (LANG107 §2.13 E7). Neither line is program
 output.
 
@@ -864,7 +883,7 @@ has an effect, so passes obey OP12 from the same table, and whether it is lowere
 
 | Stage | Meaning |
 |---|---|
-| `experimental` | accepted only with an opt-in in `VerifyOptions`; shapes may change; outside the pause-lift count (LANG107 §9) |
+| `experimental` | accepted only with an opt-in in `VerifyOptions`; shapes may change; not yet part of the stable set |
 | `stable` | covered by the oracle, conformance programs and every column table |
 | `deprecated` | still accepted; the builder stops offering it; removed by a later spec |
 
@@ -881,7 +900,8 @@ A PR that adds a stable op MUST also add:
 4. a `Lowered` or `Refused` entry in every column table.
 
 A test fails if a stable, portable registry op has no oracle rule. Lowered-only ops (§6.5) are
-exempt: the oracle never sees them (LANG107 §2.4). LANG83 amendment A2 (#22861) closed the data-op gaps that LANG107 §3.9 listed.
+exempt: the oracle never sees them (LANG107 §2.4). So are `rich` rows, whose meaning is their core
+prelude function. LANG83 amendment A2 (#22861) closed the data-op gaps that LANG107 §3.9 listed.
 An experimental op has at least its row and a refusal in every column that does not lower it.
 
 While the LANG107 pause holds, no new feature lands, except what an owner decision requires or
@@ -1093,7 +1113,7 @@ language and a column. Preludes are.
 
 LANG107 already carries what these rules rely on: an abstract `Dyn` in the oracle, the trap rule and
 three integer families, all ops in the registry, two verifier stages, `dyn` in the type grammar,
-closures in the oracle before the pause lifts, and the `perturbation-divergent` ledger class.
+closures in the oracle, and the `perturbation-divergent` ledger class.
 
 ## 14. Decisions
 
@@ -1121,7 +1141,7 @@ swappability and optimizer rules; their order follows their blockers, not their 
 | # | Slice | Scope | Status |
 |---|---|---|---|
 | 1 | LANG108 spec | this document | unblocked |
-| 2 | LANG107 amendments | the items listed in §13.4; typestate `VerifiedModule<S>`, pass signature, `Host::write_stderr`, `IirEngine::run(&VerifiedModule<Portable>)`, engine-neutral codes (HL05a) | unblocked (in the LANG107 draft) |
+| 2 | LANG107 amendments | the items listed in §13.4; typestate `VerifiedModule<S>`, pass signature, a stderr output, `IirEngine::run(&VerifiedModule<Core>)` with separate host interfaces (§17), engine-neutral codes (HL05a) | unblocked (in the LANG107 draft) |
 | 3 | Registry absorbs the allow-list ops; adds `feature`, `since`, `lifecycle`, version | data only; lands with #22812 | unblocked |
 | 4 | Wrap and promote ops | registry, all columns, oracle | blocked: #22814 |
 | 4a | P0 overflow trap #22826, with the fold and dead-code fix #22868 in the same PR | `vm-core` checked `add`/`sub`/`mul`/`neg`, `jit-core` fold and DCE; regression tests against `op_conformance` expectations; does not wait for the oracle | blocked: #22867 (LANG107 merge) |
@@ -1321,3 +1341,264 @@ keeps its complete log, not a filtered tail, following the contract of
 | PE26 | A workload's verdict class drops when it leaves `faster` (for example to `equivalent`, `inconclusive` or `not-jitted`), or becomes `slower`. Only runs of the same pair on the same runner class are compared. |
 | PE27 | The main-only job compares its run with an earlier one. A drop that a fresh confirmation run repeats files a P2 issue with both reports. |
 | PE28 | The watch never blocks a PR (PE04, CK03). |
+
+## 17. Dumb engines: the engine contract and the shared lowering layer
+
+The owner decided on 2026-12-26 that **back ends are dumb**: highly optimised for running a small,
+precise IIR core, with no language feature and no builtin in them. Rich behaviour is compiled away
+above them, in one shared, language-blind layer. It is not done separately in each front end, which
+would make every language write the same things again and drift.
+
+The evidence is this week's. Almost every cross-engine divergence was in a builtin or a special-case
+op, not in core arithmetic or control flow:
+
+| Finding | Issue |
+|---|---|
+| `call_builtin "+"` lowered as fixed-width arithmetic (300 became 44) | |
+| `getchar`, `input_i64`, `input_str` and `input_more` differ on end of input, parsing, overflow, line limits and peek | #23334 |
+| the CLR decoded input as UTF-8 and printed numbers by locale | #23323 |
+| `BrainfuckVM` overrode the memory ops, and the JIT ignored language-registered opcodes | #22864 |
+| the `py_*` builtins are known to some engines only | |
+
+Each builtin is written again for the VM, the JIT, Wasm, JVM, CLR, BEAM, LLVM, native and the
+simulators, and every copy drifts.
+
+The registry side of this section, with the exact semantics of the host calls and of every `rich`
+form, is [LANG83](LANG83-iir-standard-operation-registry.md) Amendment A3. No code has landed.
+It is an owner decision, so the LANG107 §9 pause does not block it (§11.5).
+
+### 17.1 The engine contract
+
+| ID | Rule |
+|---|---|
+| DE01 | An engine or back end consumes **core ops** and **host calls**, and calls between the module's own functions. Nothing else. There is no `call_builtin` in the engine contract. |
+| DE02 | A core op is a registry row of tier `core` (LANG83 A3). Each has one bit-exact meaning, including its traps. The control-flow, call, memory and record ops are core. The named exceptions are `f64_sin`, `f64_cos`, `f64_ln`, `f64_exp`, `f64_atan`, `f64_tan` and `f64_pow`: they stay `core` but are **not bit-exact** across host math libraries. No other op may join the list without an amendment. Until they move to the prelude, the swap drill leaves a program that holds one out of its bit comparison and reports it as `inexact`, never as passing; and no pass constant-folds them. |
+| DE03 | The host calls are a closed, minimal set of rows of tier `host`: `host_read_byte` (`0..=255`; at end of input `-1`, or the value its operand gives, LANG83 A3), `host_write_byte`, the A2 port ops, and `host_call` for an embedding application's own functions (HF rules). A host MUST open its byte streams in binary mode. Clock and file calls come later, each by amendment and behind a capability (Spec 13; CLAUDE.md rules 16 to 19). |
+| DE04 | An engine MUST NOT give a builtin, an opcode or a function name a meaning of its own: no builtin table, no registration by name, no override of a core op, no behaviour chosen by language. An embedder cannot register a builtin: the APIs for it (`register_builtin`, `builtins_mut().register`) do not exist. An embedding application reaches its own code only through `host_call` (HF rules). The one exception to the rule on names is a proven intrinsic, matched by name **and** digest (IN07). |
+| DE05 | An engine MUST implement each core op and host call exactly, or refuse with a typed error before the first effect (§4.3). |
+| DE06 | The language runtimes (GC, dynamic dispatch, closures, the `dyn_*` family) stay as **core ops whose implementation lives in shared runtime crates** behind narrow interfaces (§17.6, decision 5). They are never inside one engine, and no engine holds code specific to a language. |
+| DE07 | IIR MAY grow richer forms, at the front-end-facing level only. A rich form is a registry row of tier `rich`, and it lands together with its lowering to the core. So the engine contract stays small. |
+
+Two things do not change. A column MAY lower core IIR into its own column IIR, with calls into its
+private runtime (§2.2); that stays invisible outside the column. A column MAY also refuse core ops
+it has not implemented, as its tables say (§4.2).
+
+**Host services are injected one by one, and only as granted.** The signature is in §8.1 and the
+traits are in LANG107 §3.2.
+
+| ID | Rule |
+|---|---|
+| DE11 | Input, output and ports are separate narrow interfaces: `ByteInput`, `ByteOutput` (write and `flush`; `stdout` and `stderr` are two injections of it), `Ports` and `HostFunctions`. No single `Host` object carries them (LANG107 PI05). An engine constructs none of them and has no default. `None` means not granted. |
+| DE12 | The verifier derives a **capability manifest** from the `Core` module: the union, over every instruction of every function, of the capability **set** each host op declares (read input, write stdout, write stderr, port read, port write), plus one entry for each declared host function (HC03). The driver checks the manifest against its grants and refuses a missing or denied capability **before the first effect** (DE05). The engine checks it too: a needed interface that is `None` ends the run with `EngineError::Host` (`Denied`) before the first instruction. A runtime `Denied` from an interface, such as a port outside its scope, stays as defence in depth. |
+| DE13 | **Flush.** A **read** is a call of `ByteInput` or `Ports::io_in`. Before a read, the engine calls `flush` on every output stream, `stdout` **and** `stderr`, that holds an unflushed write, since it cannot know that the read will not block. It does the same before `run` returns any ending: returned, trapped, out of fuel, call depth or heap limit exceeded, or a run-time refusal. A failed flush there turns the ending into `EngineError::Host` (`WriteFailed`). A `host_call` is treated as a read for flushing. On a read, port or host-call `HostError` the engine flushes, then reports that first error even if the flush fails too. After a `WriteFailed` it makes no further write or flush call. A compiled artifact obeys the same rules. |
+
+Reading input is Spec 13's `stdin:read:*`. Writing `stdout` **or** `stderr` is `stdout:write:*`:
+Spec 13's `stdout` category covers both streams. The manifest and the two injections still keep them
+apart, which is finer than a `required_capabilities.json` can say. Spec 13 has no pair
+for ports; that is a recorded gap, and a spec amendment there closes it before a port capability can
+appear in a `required_capabilities.json`.
+
+**Embedder host functions.** An application that embeds an engine (a Flash player, a game bridge)
+has functions of its own that the program calls: read a variable of the movie, stop the timeline,
+read a game global. These are host bindings, not language builtins, so no compiler can absorb them.
+They have one generic op, `host_call` (LANG83 A3), and nothing else.
+
+| ID | Rule |
+|---|---|
+| HC01 | `dest <- host_call f, a1, …, an` calls the embedder's function `f`. The engine does nothing but forward `f` and the argument values to an injected `HostFunctions` interface (LANG107 §3.2) and store the result. It holds no table of names and gives no name a meaning. |
+| HC02 | **Declared ahead.** The module carries a list of host-function declarations: name, parameter types and result type. A name is `[A-Za-z_][A-Za-z0-9_.]*`. A type is a `HostType` (LANG107 §3.2): an integer type, `f64`, `bool`, `str` or `dyn`, spelled as the existing type hint (LANG107 §2.9); a result may also be `void`. Only values cross: a `dyn` holds an integer, float, boolean, string or nil. No reference, array, closure, symbol or pair crosses, and there is no callback into the engine. Arity is fixed: a variadic function becomes several calls. The verifier checks every `host_call` against its declaration (LANG107 V29, V30). The list is part of the serialised module (§4.1). |
+| HC03 | **Capability scoped.** Each declaration adds its own entry, `host:<name>`, to the capability manifest (DE12). The driver grants names one by one and injects a `HostFunctions` that binds only the granted ones (CLAUDE.md rules 16 to 19). Before the first effect, the driver and the engine refuse a missing interface or a denied grant (`Denied`), a declared name with no binding (`Unbound`) and a binding whose signature differs (`SignatureMismatch`). This holds for every declaration, called or not. Spec 13 has no category for an embedder's functions: that is a recorded gap, closed by a spec amendment before such an entry appears in a `required_capabilities.json`. |
+| HC04 | **Typed errors.** A wrong argument at run time traps as a checked value does: `Trap.Type` for the wrong kind, `Trap.Overflow` for a value outside the parameter's type. A function that fails returns `HostError` (`CallFailed` or `Denied`); a result that does not match the declaration is `BadResult`, and so is a value returned for a `void` signature, or none for a non-`void` one. Each ends the run with `EngineError::Host`; none is a trap, and a program cannot catch it. |
+| HC05 | **Swap-unobservable.** The engine adds no semantics. It calls exactly once for each executed `host_call`, in program order, and no pass removes, repeats, reorders, speculates or constant-folds one. It flushes output before the call, as before a read (DE13). So the same binding, giving the same answers, gives the same result on every engine. The oracle and the conformance harness use a scripted fake. |
+| HC06 | **Who implements it.** `vm-core`, `jit-core` and the oracle do. A compiled column does only if its embedding model has a host callback, through an import or ABI symbol that its ABI document defines; until then it refuses the module, typed, before the first effect (DE05, §4.3). Before an AOT column may lower `host_call`, its ABI document MUST hold the symbol naming, the `str` and `dyn` marshalling, the error channel and a start-up binding check. Until then the column refuses. The `HostFunctions` feature tag carries this, and it is a published limit for HL16. |
+| HC07 | **Never for language builtins.** Language-neutral behaviour belongs in the core prelude, and a language's behaviour in its front end or language prelude. `host_call` is only for what the embedding application itself owns. The core prelude holds none. A front end emits it only for the declared interface of an embedding. The verifier refuses a name in the `__prelude_` namespace and a name that is a registry op or builtin (V29). HC08 says which names may be bound at all. |
+| HC08 | A host function reads or writes state the embedding application owns and IIR cannot reach. One whose result depends only on its arguments is language behaviour and is forbidden. V29 also refuses every name in `REMOVED_BUILTINS`, the frozen list written at the cutover. Each embedder commits a table of its host functions, naming the state each touches; a test in that crate fails on an unlisted binding. |
+| HC09 | **Linking.** When `iir-linker` joins modules, it merges their host-function lists by name. Two declarations of one name merge only if their parameter and result types are identical; any difference is a typed link error that names the function and both modules. The merged list is the result module's declaration list, so HC02 and HC03 apply to it unchanged. |
+
+### 17.2 Three stages
+
+The contract is enforced by a third `VerifiedModule` stage, **`Core`** (the stage is not the
+`Core` feature tag of §4.1).
+
+```mermaid
+flowchart TB
+  FE["front end + language prelude"] --> P["verify: Portable<br/>core, host and rich forms"]
+  P --> O["portable passes (§7)"]
+  O --> CL["shared core lowering<br/>+ core prelude"]
+  CL --> C["verify: Core<br/>core ops and host calls"]
+  C --> CP["core passes (inlining)"]
+  CP --> C2["verify: Core again"]
+  C2 --> E["engines: oracle, vm-core, jit-core"]
+  C2 --> LW["column lowering"]
+  LW --> L["verify: Lowered(column)"]
+  L --> B["native / LLVM / Wasm /<br/>JVM / CLR / BEAM / simulators"]
+```
+
+| ID | Rule |
+|---|---|
+| DE08 | `VerifiedModule<Core>` (LANG107 §2.11 typestate) is the `Portable` rules, except that shipped prelude code may use reserved names, plus: no row of tier `rich`; **no `call_builtin`** (if PR 2 is split, from the last split, §17.5); no extension op; and every function named `__prelude_*` is byte for byte the shipped definition in canonical form (§5.4), and every global so named is one the shipped prelude declares. |
+| DE09 | Every engine and every column lowering takes `&VerifiedModule<Core>`. That includes the oracle: it runs the same prelude as everyone else, so no rich form has a second definition. |
+| DE10 | A `Lowered(column)` module MUST NOT hold a `rich` row. A column lowering cannot bring one back. |
+
+**The `__prelude_` namespace is reserved for functions and globals.** At `Portable`, a module that
+defines, imports, exports, calls, loads or stores a `__prelude_` name is rejected, so user code
+cannot read or `global_store` prelude state. The lowering layer is what adds those names. Its output
+is checked so that no function other than a `__prelude_` one touches a `__prelude_` global
+(`verify_core`). Only a core pass that inlines prelude code may move such an access into a user
+function.
+
+**Inlined access versus forged access.** User code cannot forge one: it is rejected at `Portable`,
+and `verify_core` rejects it on the lowering layer's output. The one other way to a `Core` module is
+`verify_core_pass(input, output)`, and it judges `output` against its verified `input`, so it needs
+no tag in the IIR that a module could claim for itself. A non-`__prelude_` function `f` of `output`
+may hold a `global_load` or `global_store` of prelude global `g` only if `f` is in `input` and that
+same access, load or store, of `g` is in `f` or in a function `f` reaches through direct `call`s in
+`input`. So a function that never reached the prelude gains no access, and a pass cannot add one in
+a new function. An extra access inside a function that already reaches `g` is a miscompile, which
+translation validation (OP09) is there to catch.
+
+### 17.3 The shared lowering layer
+
+| ID | Rule |
+|---|---|
+| CL01 | The layer is one pass plus one **core prelude**: portable IIR functions that define each rich form using core ops and host calls only. The pass grows `iir-builtin-lowering`, which depends only on `interpreter-ir` and already rewrites builtins and adds helper functions. The prelude definitions live beside the registry in `interpreter-ir`, so the verifier can compare them (DE08). Its column-specific passes remain column lowering. |
+| CL02 | It takes `VerifiedModule<Portable>` and returns `VerifiedModule<Core>`, or a typed error that names the form it cannot lower. It rewrites every `rich` row into a `call` of its prelude function. |
+| CL03 | It is **language-blind and column-blind**. It MUST NOT read `module.language`, take a column or target, or recognise a front end's names or shapes (FI12, OP03 to OP05). Where a rich form needs several definitions, it chooses by operand type only. |
+| CL04 | It is deterministic. It links only the prelude functions the module reaches. The same module gives the same canonical output. |
+| CL05 | The core prelude is ordinary IIR. Every engine runs the identical definition, and the prelude is versioned with the registry (§11.1). |
+| CL06 | What is language-neutral goes in the core prelude, once. What is a language's rule stays in that language's prelude (§5.3) or compiler output, which reaches the core through the same forms. |
+| CL07 | A trap raised inside a prelude function is the program's trap, with the same kind. Its `Location` is a diagnostic (HL05a) and SHOULD name the caller's instruction. Prelude frames and fuel count against `Limits`; where a budget runs out is already unspecified (§8.1). |
+
+The prelude does not make a small target accept more. A prelude function that needs `i64` is refused
+by a column that has only `u8`, from its type table, like any other function. A front end whose
+values are already bytes emits the host calls directly, links no prelude function, and runs there:
+`host_write_byte` of a `u8`, and `host_read_byte` with an end-of-input operand (LANG83 A3).
+
+**Optimising after linking.** The portable passes of §7 run before the prelude is linked, so they
+cannot inline it. A second, core-preserving optimisation stage runs after linking.
+
+| ID | Rule |
+|---|---|
+| CL08 | A **core pass** takes `VerifiedModule<Core>` and returns `VerifiedModule<Core>`, verified again. It is language-blind and column-blind and obeys every OP rule (§7). It MAY inline prelude functions into their callers and drop functions that nothing references. |
+| CL09 | A core pass MUST NOT change, add or rename a `__prelude_` function that remains (DE08), so a remaining function still has the digest an intrinsic matches. An inlined call no longer has an intrinsic: that costs speed, never meaning. The registry MAY mark a prelude function `out_of_line`, and a pass then keeps its calls. |
+
+### 17.4 Intrinsics
+
+Speed comes back through intrinsics. **An intrinsic is an optimisation that must prove itself. It is
+never a second definition.** §5.3 says a pass or column lowering does not recognise or substitute a
+prelude function; an intrinsic is the one exception, for the core prelude only, under these rules.
+
+| ID | Rule |
+|---|---|
+| IN01 | A back end or JIT MAY replace a core prelude function with a native fast path. It MUST NOT add behaviour that no prelude function or core op defines. |
+| IN02 | The IIR definition is the meaning. Where the two differ, the intrinsic is wrong. |
+| IN03 | An intrinsic MUST be equivalent to the definition over every **sequence** of calls, not only single calls: the same observable output, the same ending (§8.2; trap kind and code, or host error code) and the same returned values, and after every call that returns the same **post-state**: the input position (the bytes the program has taken under the definition, and the prelude's peek global), every other global, and the heap reachable from globals, arguments and results, up to object identity. An engine's read-ahead from the underlying stream is unspecified and is not the input position. So an intrinsic reads through the same injected `ByteInput` and buffer as the IIR, and keeps prelude state in the same globals, so a following IIR call sees exactly what it would have. |
+| IN04 | It is proven by **differential tests** against the IIR definition: an equivalence corpus of boundary cases (for numbers: `0`, `-1`, `MIN`, `MAX`; for input: end of input, a line with no newline, an overlong line, all 256 byte values; for hosts: injected read and write faults) plus fuzzed **call sequences**, with `input_more` interleaved among the other input forms and the intrinsic switched on for some calls and off for others within one run. Output, ending and post-state are compared. Both sides run on the same engine, and both against the oracle. |
+| IN05 | An **unproven intrinsic is refused**. Each one is declared with the digest of what it was proven against: the canonical form of the function, of the **transitive closure of the prelude functions it calls** and of the prelude globals they use, together with `REGISTRY_VERSION` (LANG83 A3). The committed proof artifact embeds that digest. A test fails a declaration with no passing proof, and any change in the closure makes the digest stale, so the back end runs the IIR until the intrinsic is proven again. Because `REGISTRY_VERSION` is in the digest, **any** registry bump invalidates **every** proof, on purpose: the digest covers the prelude's IIR, not what its ops mean, the registry is where that meaning lives, and tracking which op changes touch which function would be one more thing to get wrong. The change that bumps the version re-runs the proofs or removes the declarations, which costs speed only. |
+| IN06 | Every engine can run with all intrinsics off. On and off are a perturbation dimension (§8.3), and the swap drill (§8.4) covers both. |
+| IN07 | A back end matches a prelude function by name **and** digest, never by the shape of user code (PE20). |
+| IN08 | Negative controls: a planted intrinsic that is wrong on one boundary case, and one that returns the right value but consumes one byte too many, MUST each turn the proof red. |
+| IN09 | An engine MAY offer a **shadow mode**, an injected option that is off by default, as defence in depth. It runs the IIR definition for real, runs the intrinsic against a copy of the state with the same input and a captured output, compares output, ending and post-state, and ends the run with an engine-neutral internal error on a difference. It does not replace the proof. |
+
+### 17.5 Cutover
+
+The owner decided on 2026-12-26, replacing the gradual migration drafted earlier the same day:
+"Take a sledgehammer to it and remove the existing built ins and move them to the compiler and
+other places." And: "None of this code is released. So, I am fine with taking the risk. It might
+break. But that is okay."
+
+So there is **no gradual migration and no backward compatibility**. Builtins are removed from every
+engine in one cutover. Behaviour that is language-neutral moves into the shared lowering layer (the
+core prelude in `interpreter-ir` and the pass in `iir-builtin-lowering`). Behaviour that belongs to
+a language moves into that language's `*-to-IIR` front end.
+
+After the cutover an engine implements core ops and host calls, and nothing else (DE01). The host
+calls are `host_read_byte`, `host_write_byte`, `io_in`/`io_out` through `Ports`, and `host_call` for
+an embedding application's own functions (HF rules).
+
+**`call_builtin` leaves the engine contract entirely.** The alternative was to keep it at `Core` for
+the functions that have intrinsics. That is not needed: an intrinsic replaces a `call` of a prelude
+function, matched by name and digest (IN07), so it needs no second call form. Keeping it would keep
+an open string namespace and a name table in every engine, which is where the drift came from. What
+is left of the spelling:
+
+- at `Portable`, `call_builtin "<name>"` is how a front end writes a `rich` row of kind Builtin. It
+  names a prelude function, and no engine sees it;
+- at `Core` there is none (DE08). The `dyn_*` rows, spelled as builtins until now, are re-spelled as
+  ops, which is the mechanical change of decision 5, made at the cutover;
+- inside one column's `Lowered` IIR, a call into that column's private runtime MAY keep the
+  spelling, subject to CO06. It is invisible outside the column (§2.2), and no module or embedder
+  can add to the set.
+
+| ID | Rule |
+|---|---|
+| CO01 | No engine, column, harness host or runtime serves a builtin after the cutover. There is no compatibility tier, path or deprecated signature. |
+| CO02 | Each PR is self-contained and leaves CI green. A test that relied on a removed builtin is converted in the same PR, or its expectation is changed to the new typed refusal. |
+| CO03 | The PR that replaces a builtin **deletes** every implementation of it in the same PR, in engines, column runtimes, harness hosts and embedders. The two never coexist. Native code for it may return only as a proven intrinsic (§17.4). |
+| CO04 | **What may break is accepted.** A front end or program that uses a removed builtin and is not converted in the same PR is **recorded as broken** in the ledgers, with an issue. It is refused, typed, before the first effect. It is not protected. |
+| CO05 | Every engine and column implements the core and host rows the core prelude uses, or refuses them with a typed error (DE05). |
+| CO06 | Below `Core`, a `call_builtin` arm MAY match only a closed, listed set of that column's private runtime names. Any other name is a typed refusal before the first effect: no catch-all, no no-op, no placeholder. PR 2 deletes the catch-alls in `ge225-backend` and `cir-to-compiler-ir`. A negative control, `call_builtin "nope"`, MUST be refused on every column and CIR back end. |
+
+The plan has at most four PRs.
+
+| PR | Scope | Deletes | Waits for |
+|---|---|---|---|
+| 1. Host ops | `tier` and `capabilities` on the registry; `host_read_byte`, `host_write_byte`, `host_call` and the port ops as `host` rows; `ByteInput`, `ByteOutput`, `Ports`, `HostFunctions`, `HostSignature`, `HostType`, `HostError`, `IIRModule::host_functions` (§4.1), the capability manifest (below) and the flush rules; the ops lowered on every engine and column (or refused, HC06), and in the oracle. No front end emits the two byte calls or `host_call` yet. V29 and V30 land with #22812; they MAY land in PR 2. | nothing | registry slice 3 |
+| 2. The sledgehammer | the `Core` stage; `str_from_bytes`; the core prelude and the lowering pass; `dyn_*` re-spelled as ops; every front end switched to emit core ops, host calls or `rich` rows for what is language-neutral; the embedders converted to `host_call` (below); tests rewritten | every engine's builtin implementations and builtin tables, the registration APIs, the three Brainfuck opcode overrides (#22864), and the builtin code in harness hosts and column runtimes; the catch-alls in `ge225-backend` (`src/lib.rs:271`, any name becomes `LDA 0`) and `cir-to-compiler-ir` (`src/lowering.rs:694`, a bare `Syscall`) (CO06) | PR 1; #22812, #22813 |
+| 3. Language builtins | the `py_*` builtins and every other language's own builtins become code in that language's front end or language prelude (§5.3); programs that PR 2 recorded as broken are restored and their tests converted, except those that need a paused feature | what is left of them outside their front ends | PR 2 |
+| 4. Intrinsics (optional) | native fast paths for hot prelude functions, each only with its proof (IN rules) | nothing | PR 2 |
+
+**PR 1's form of the manifest and the check.** `VerifiedModule<Core>` arrives in PR 2, so in PR 1
+the capability manifest is a function over the module,
+`required_capabilities(module: &IIRModule) -> CapabilitySet`. Engines check each `host_call`
+against its declaration at load (V30's conditions) and refuse with a typed error before the first
+effect. That check stays as defence in depth after PR 2.
+
+If PR 2 is too big for one review, it MAY be split by builtin family: first input and output
+together (`putchar`, `write_i64`, `print_i64`, `print_str`, `i64_to_str`, `getchar`, `input_more`,
+`input_i64`, `input_str`, with the `Core` stage, the prelude, the lowering pass and
+`str_from_bytes`), then strings and everything else. Input and output MUST land in one PR. DE13
+flushes the injected `ByteOutput`s before a `ByteInput` read, and an old builtin uses neither: with
+output moved first, an old input builtin reads without that flush; with input moved first, the flush
+cannot reach what an old output builtin buffered. The four input forms also share one input
+position. Each split still deletes its family's engine code in the PR that adds the replacement
+(CO03). `call_builtin`, the registration APIs and the catch-alls go with the last split, and DE08's
+"no `call_builtin`" and CO06 apply from it.
+
+The cutover is **done** when PRs 1 to 3 have merged. A program that needs a paused feature (LANG107
+§9; for example the G15 `Dyn` kinds) stays recorded as broken, and does not hold PR 3 or the
+pause-lift. PR 2 is not finished until the Brainfuck
+conformance corpus of #23329 and a corpus for #23334 give identical results on every engine, with
+the negative controls red.
+
+**The embedders are converted, not left broken.** PR 2 deletes the registration APIs, so the same
+PR (or the split that deletes them) converts `flash-player-host` and `actionscript-compiler` (the
+`flash_*` names), `avm-bytecode-lifter` and `bsp3d-quake-c-bridge` (the `qc_*` names). Each name is
+split by what it is. State the application owns (trace output, movie variables and objects, timeline
+control, Quake-C globals) becomes a `HostFunctions` binding called by `host_call`. A language's own
+rule (ActionScript add and comparison, Quake-C vector and truth tests) becomes IIR from its front
+end or language prelude (HC07). Where that needs a `Dyn` float or string kind (G15) that has not
+landed, only that part is recorded as broken (CO04), with an issue.
+
+Brainfuck keeps its own rule that end of input stores `0`. Its front end says so in the call,
+`host_read_byte 0`, so the rule is in the front end (CL06) and its `u8` cells need no `-1`.
+
+Two consequences are accepted with the decision. Some columns are slower after PR 2, since a byte
+per host call is expensive on BEAM and on a managed host; a host runtime MAY buffer, within DE13,
+and PR 4 restores fast paths. And an embedder's own function is served by `host_call` only if it
+fits HC02: one that takes or returns a reference, an array or a closure, or that calls back into the
+engine, has no replacement until an amendment adds one.
+
+### 17.6 Decisions
+
+Each was an open question with a recommended default. **The owner approved all six defaults on
+2026-12-26.**
+
+| # | Question | Decision (approved by the owner, 2026-12-26) |
+|---|---|---|
+| 1 | `input_i64` on a bad line or at end of input | `Trap.ConvRange` (LANG83 A3). Today every engine gives `0` or a prefix. This conflates end of input with a malformed line, so a program guards with `input_more`; a language that needs more reads a string and parses it. It is a behaviour change, and the cutover updates the tests that expect the old result. |
+| 2 | CR in an input line | CR is data in `input_str`, and `input_i64` accepts one trailing CR. Some hosts strip it today. Hosts open stdin in binary mode (DE03), so the program sees the bytes as sent. |
+| 3 | Float digits and transcendental math | `f64_digits` and `f64_sin` to `f64_pow` stay `core`. The transcendentals are the named DE02 exception. A later amendment moves them to the core prelude, with host math as intrinsics only if it passes IN04. |
+| 4 | Port ops | Keep `io_in` and `io_out` as host calls for hardware targets. |
+| 5 | `dyn_*` | They stay `core` rows, and become ops at the cutover (PR 2), a mechanical change. |
+| 6 | Intrinsics for language preludes | None. Only the core prelude may be replaced. |
