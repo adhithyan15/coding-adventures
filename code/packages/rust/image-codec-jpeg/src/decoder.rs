@@ -30,6 +30,7 @@ use crate::entropy::{
     CHROMA_AC_BITS, CHROMA_AC_HUFFVAL, CHROMA_DC_BITS, CHROMA_DC_HUFFVAL,
     LUMA_AC_BITS, LUMA_AC_HUFFVAL, LUMA_DC_BITS, LUMA_DC_HUFFVAL,
 };
+use crate::limits::{DecodeLimits, FrameLayout};
 use crate::quantize::{dequantize, IZIGZAG};
 
 // ---------------------------------------------------------------------------
@@ -54,8 +55,8 @@ const M_APP0: u8 = 0xE0;
 
 /// Internal state accumulated while parsing the JPEG header segments.
 struct DecoderState {
-    width:  u32,
-    height: u32,
+    // Frame geometry from SOF0, present only once it has passed the limits.
+    frame: Option<FrameLayout>,
 
     // Quantization tables (index 0 = luma, 1 = chroma).
     // We support up to 4 tables (indices 0–3), but IC04 only needs 0 and 1.
@@ -72,8 +73,7 @@ struct DecoderState {
 impl DecoderState {
     fn new() -> Self {
         Self {
-            width: 0,
-            height: 0,
+            frame: None,
             qtables: [None, None, None, None],
             dc_tables: [None, None],
             ac_tables: [None, None],
@@ -91,6 +91,14 @@ impl DecoderState {
 /// Returns `Err` with a human-readable message if the input is not valid
 /// baseline JFIF as produced by our encoder.
 pub fn decode_jpeg_inner(data: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
+    decode_within(data, &DecodeLimits::default())
+}
+
+/// [`decode_jpeg_inner`] with the caller's resource limits.
+pub(crate) fn decode_within(
+    data: &[u8],
+    limits: &DecodeLimits,
+) -> Result<(u32, u32, Vec<u8>), String> {
     if data.len() < 4 {
         return Err("JPEG: data too short to be a valid file".to_string());
     }
@@ -136,7 +144,7 @@ pub fn decode_jpeg_inner(data: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
             M_SOF0 => {
                 // Start of Frame: contains image dimensions and component layout.
                 let seg = read_segment(data, &mut pos)?;
-                parse_sof0(seg, &mut state)?;
+                parse_sof0(seg, limits, &mut state)?;
             }
 
             M_DQT => {
@@ -199,15 +207,18 @@ fn read_segment<'a>(data: &'a [u8], pos: &mut usize) -> Result<&'a [u8], String>
 }
 
 /// Parse an SOF0 segment to extract image dimensions and component info.
-fn parse_sof0(seg: &[u8], state: &mut DecoderState) -> Result<(), String> {
+///
+/// The frame size is judged here, before anything is sized from it.
+fn parse_sof0(seg: &[u8], limits: &DecodeLimits, state: &mut DecoderState) -> Result<(), String> {
     // SOF0 layout: precision(1) + height(2) + width(2) + num_components(1) +
     //              [component_id(1) + sampling(1) + qtable_id(1)] × num_components
     if seg.len() < 6 {
         return Err("SOF0: segment too short".to_string());
     }
     let _precision = seg[0]; // should be 8 for baseline
-    state.height = u16::from_be_bytes([seg[1], seg[2]]) as u32;
-    state.width  = u16::from_be_bytes([seg[3], seg[4]]) as u32;
+    let height = u16::from_be_bytes([seg[1], seg[2]]) as u32;
+    let width  = u16::from_be_bytes([seg[3], seg[4]]) as u32;
+    state.frame = Some(FrameLayout::plan(width, height, limits)?);
     let n_components = seg[5] as usize;
     if seg.len() < 6 + n_components * 3 {
         return Err("SOF0: not enough bytes for component data".to_string());
@@ -350,11 +361,11 @@ fn decode_scan(
     entropy_data: &[u8],
     state: &DecoderState,
 ) -> Result<(u32, u32, Vec<u8>), String> {
-    let w = state.width as usize;
-    let h = state.height as usize;
-    if w == 0 || h == 0 {
-        return Err("JPEG: zero dimensions in SOF0".to_string());
-    }
+    let frame = state
+        .frame
+        .ok_or_else(|| "JPEG: no SOF0 frame header before the scan".to_string())?;
+    let w = frame.width as usize;
+    let h = frame.height as usize;
     let n_components = state.components.len();
     if n_components != 3 {
         return Err(format!("JPEG: expected 3 components, got {n_components}"));
@@ -396,12 +407,9 @@ fn decode_scan(
     }
 
     // Allocate planes for decoded samples (one per component, padded to 8×8 blocks).
-    let blocks_wide = w.div_ceil(8);
-    let blocks_tall = h.div_ceil(8);
-    let padded_w = blocks_wide * 8;
-    let padded_h = blocks_tall * 8;
+    let FrameLayout { blocks_wide, blocks_tall, padded_width: padded_w, .. } = frame;
 
-    let mut planes: Vec<Vec<f32>> = vec![vec![0.0f32; padded_w * padded_h]; 3];
+    let mut planes: Vec<Vec<f32>> = vec![vec![0.0f32; frame.plane_len]; 3];
 
     // DC differential state per component.
     let mut prev_dc = [0i16; 3];
@@ -469,7 +477,7 @@ fn decode_scan(
     }
 
     // ── Convert YCbCr → RGBA and crop to actual image dimensions ─────────────
-    let mut rgba = vec![0u8; w * h * 4];
+    let mut rgba = vec![0u8; frame.rgba_len];
     for row in 0..h {
         for col in 0..w {
             let y_val  = planes[0][row * padded_w + col];
@@ -484,5 +492,5 @@ fn decode_scan(
         }
     }
 
-    Ok((state.width, state.height, rgba))
+    Ok((frame.width, frame.height, rgba))
 }

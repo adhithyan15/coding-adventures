@@ -44,6 +44,7 @@
 //   entropy.rs  — Huffman tables, bit I/O, DC/AC encode/decode
 //   encoder.rs  — encode_jpeg_inner: assembles complete JFIF file
 //   decoder.rs  — decode_jpeg_inner: parses JFIF and reconstructs pixels
+//   limits.rs   — DecodeLimits: the frame-size checks on untrusted input
 //
 // ## Quality parameter
 //
@@ -61,6 +62,7 @@ mod color;
 mod decoder;
 mod encoder;
 mod entropy;
+mod limits;
 mod quantize;
 
 use pixel_container::{ImageCodec, PixelContainer};
@@ -68,6 +70,7 @@ use pixel_container::{ImageCodec, PixelContainer};
 // Re-export the inner functions for users who want direct access.
 pub use decoder::decode_jpeg_inner;
 pub use encoder::encode_jpeg_inner;
+pub use limits::DecodeLimits;
 
 // ---------------------------------------------------------------------------
 // JpegCodec — implements the ImageCodec trait
@@ -152,7 +155,8 @@ pub fn encode_jpeg(pixels: &PixelContainer) -> Vec<u8> {
 /// Decode JPEG bytes into a `PixelContainer`.
 ///
 /// Returns `Err` with a human-readable message if the bytes are not valid
-/// baseline JFIF JPEG.
+/// baseline JFIF JPEG, or if the frame is larger than the default
+/// [`DecodeLimits`].
 ///
 /// # Examples
 ///
@@ -164,6 +168,17 @@ pub fn encode_jpeg(pixels: &PixelContainer) -> Vec<u8> {
 /// ```
 pub fn decode_jpeg(bytes: &[u8]) -> Result<PixelContainer, String> {
     JpegCodec::new(75).decode(bytes)
+}
+
+/// [`decode_jpeg`] with the caller's own [`DecodeLimits`].
+///
+/// Use it to allow less than the default, or deliberately more.
+pub fn decode_jpeg_with_limits(
+    bytes: &[u8],
+    limits: &DecodeLimits,
+) -> Result<PixelContainer, String> {
+    let (w, h, rgba) = decoder::decode_within(bytes, limits)?;
+    Ok(PixelContainer::from_data(w, h, rgba))
 }
 
 // ---------------------------------------------------------------------------

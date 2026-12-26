@@ -40,6 +40,20 @@ let decoded = decode_jpeg(&jpeg_bytes).expect("invalid JPEG");
 println!("{}×{}", decoded.width, decoded.height);
 ```
 
+## Decoding untrusted bytes
+
+A JPEG states its own size, so a tiny file can ask for gigabytes. The decoder
+rejects a frame of more than `4096 * 4096` pixels (the cap the GIF decoder
+uses) before allocating anything from the header. Set your own cap with
+`DecodeLimits`:
+
+```rust
+use image_codec_jpeg::{decode_jpeg_with_limits, DecodeLimits};
+
+let limits = DecodeLimits { max_pixels: 1920 * 1080 };
+assert!(decode_jpeg_with_limits(b"not a jpeg", &limits).is_err());
+```
+
 ## JPEG basics
 
 JPEG compression has five stages:

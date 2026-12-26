@@ -7,3 +7,9 @@ description = "Baseline JPEG encoder/decoder — IC04: YCbCr, 8×8 DCT, standard
 [dependencies]
 pixel-container = { path = "../pixel-container" }
 dsp-dct         = { path = "../dsp-dct" }
+
+[dev-dependencies]
+# The repository's own test tools: a counting allocator (to show a hostile
+# header costs no large allocation), a PRNG and the fuzz engine. No runtime
+# dependency is added.
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
