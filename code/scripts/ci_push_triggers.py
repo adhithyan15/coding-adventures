@@ -16,7 +16,16 @@ reads every workflow and fails when one would.
 One YAML trap: a bare `on:` key is YAML 1.1 for the boolean true, so a loaded
 workflow usually has the key `True`, not `"on"`. Both are read.
 
-Anything the check cannot read is a failure, never a pass.
+Another trap: PyYAML silently keeps the LAST of two equal keys, so a file
+could show this check a harmless trigger while another reader sees the first
+one. The loader below refuses a repeated key in any mapping, at any depth.
+
+    on: push
+    true: {pull_request: null}     -> refused (`on` and `true` are one key)
+
+Anything the check cannot read is a failure, never a pass. An error in the
+check itself is not caught: it ends the run with a traceback and a non-zero
+status.
 
 The decision is a pure function of the loaded documents. `main` receives the
 workflow reader and the printer; only the block at the bottom touches the host
@@ -33,6 +42,48 @@ from pathlib import Path
 import yaml
 
 ALLOWED_BRANCH = "main"
+_MERGE_TAG = "tag:yaml.org,2002:merge"
+_VALUE_TAG = "tag:yaml.org,2002:value"
+
+
+class DuplicateKey(yaml.YAMLError):
+    """A mapping spells the same key twice."""
+
+
+class _UniqueKeyLoader(yaml.SafeLoader):
+    """`SafeLoader` that refuses duplicate mapping keys.
+
+    Only this subclass is changed; `yaml`'s own classes are left alone. The
+    check runs as each mapping is *composed* (read into nodes), not as it is
+    constructed, for two reasons:
+
+    * a mapping written inline as a merge source (`<<: {a: 1, a: 2}`) is
+      folded into its parent without ever being constructed by itself;
+    * the keys are still exactly those written. A key that a `<<` merge
+      supplies and the mapping then overrides is legal, not a duplicate.
+
+    Keys are compared by the value they load as, so `on`, `true` and `yes` are
+    one key (all the boolean true in YAML 1.1), while `"on"` in quotes is the
+    string and is a different one.
+    """
+
+    def compose_mapping_node(self, anchor):
+        node = super().compose_mapping_node(anchor)
+        seen = set()
+        for key_node, _ in node.value:
+            # A list or mapping used as a key cannot be hashed, and the
+            # constructor refuses it later.
+            if not isinstance(key_node, yaml.ScalarNode):
+                continue
+            # `<<` and `=` have no constructor of their own.
+            if key_node.tag in (_MERGE_TAG, _VALUE_TAG):
+                key = (key_node.tag, key_node.value)
+            else:
+                key = self.construct_object(key_node)
+            if key in seen:
+                raise DuplicateKey
+            seen.add(key)
+        return node
 
 
 def _names(value: object) -> list[str] | None:
@@ -95,17 +146,27 @@ def problems(document: object) -> list[str]:
     return found
 
 
-def check(workflows: Mapping[str, str]) -> list[str]:
-    """`workflows` maps a file name to its text; returns "name: reason" lines."""
+def check(
+    workflows: Mapping[str, str],
+    *,
+    inspect: Callable[[object], list[str]] = problems,
+) -> list[str]:
+    """`workflows` maps a file name to its text; returns "name: reason" lines.
+
+    Only loading is guarded: whatever a file holds, failing to load it is a
+    finding. `inspect` runs outside the guard, so a bug in it is raised.
+    """
     if not workflows:
         return ["no workflow files found"]
     found = []
     for name, text in sorted(workflows.items()):
         try:
-            reasons = problems(yaml.safe_load(text))
+            # A SafeLoader subclass, so no more powerful than `safe_load`.
+            document = yaml.load(text, Loader=_UniqueKeyLoader)
         except Exception as error:  # noqa: BLE001 - any failure refuses, named
-            reasons = [f"cannot parse: {type(error).__name__}"]
-        found += [f"{name}: {reason}" for reason in reasons]
+            found.append(f"{name}: cannot parse: {type(error).__name__}")
+            continue
+        found += [f"{name}: {reason}" for reason in inspect(document)]
     return found
 
 

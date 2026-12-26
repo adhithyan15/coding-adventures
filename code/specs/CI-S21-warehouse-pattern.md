@@ -122,7 +122,13 @@ fails on:
 * a `create` trigger, which fires when a branch is first pushed;
 * a trigger, branch or tag entry that is not a string, or a document with both
   an `"on"` key and a `true` key;
+* a mapping that repeats a key, at any depth (YAML 1.1 `on` and `true` are the
+  same key), because a loader that keeps only the last value would hide the
+  first;
 * a workflow it cannot read or parse, or finding no workflows at all.
+
+Only reading and parsing are turned into findings. An error in the check's own
+rules is left to end the run with a traceback and a non-zero status.
 
 Changing this invariant means changing this spec first.
 

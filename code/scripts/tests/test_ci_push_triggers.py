@@ -11,6 +11,8 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
+import yaml
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import ci_push_triggers as triggers
@@ -61,6 +63,51 @@ ALLOWED = (
 )
 
 
+# Each of these would load "successfully" with `safe_load`, dropping one value.
+DUPLICATES = {
+    "`on` then `true`": "on: push\ntrue: {pull_request: null}\n",
+    "`on` then `True`": "on: push\nTrue: {pull_request: null}\n",
+    "`on` then `yes`": "on: push\nyes: {pull_request: null}\n",
+    "repeated `on`": "on: push\non: workflow_dispatch\n",
+    "repeated quoted `on`": "'on': push\n\"on\": workflow_dispatch\n",
+    "repeated `push`": "on:\n  push:\n  push:\n    branches: [main]\n",
+    "repeated `branches`": (
+        "on:\n  push:\n    branches: ['**']\n    branches: [main]\n"
+    ),
+    "deep, far from `on`": (
+        "on: workflow_dispatch\njobs:\n  a:\n    steps:\n      - {run: x, run: y}\n"
+    ),
+    "inside an inline merge source": (
+        "on: workflow_dispatch\nenv:\n  <<: {a: 1, a: 2}\n"
+    ),
+    "repeated merge key": (
+        "on: workflow_dispatch\nx: &x {a: 1}\nenv:\n  <<: *x\n  <<: *x\n"
+    ),
+    "equal numbers": "on: workflow_dispatch\nenv: {1: a, 1.0: b}\n",
+}
+
+# Normal workflows that the duplicate-key rule must not catch.
+NOT_DUPLICATES = {
+    "same key in sibling mappings": (
+        "on:\n  push:\n    branches: [main]\n  pull_request:\n"
+        "    branches: [main]\n"
+        "jobs:\n  a: {runs-on: x}\n  b: {runs-on: x}\n"
+    ),
+    "anchor and alias": (
+        "on: workflow_dispatch\nenv: &e {a: 1}\njobs:\n  a:\n    env: *e\n"
+    ),
+    "merge then override": (
+        "on: workflow_dispatch\nx: &x {a: 1}\nenv:\n  <<: *x\n  a: 2\n"
+    ),
+    "merge of two maps sharing a key": (
+        "on: workflow_dispatch\nx: &x {a: 1}\ny: &y {a: 2}\nenv:\n  <<: [*x, *y]\n"
+    ),
+    "quoted and merge-like keys": (
+        "on: workflow_dispatch\nenv: {'<<': a, '=': b, 'true': c, true: d}\n"
+    ),
+}
+
+
 def invoke(read):
     lines: list[str] = []
     return triggers.main(read_workflows=read, out=lines.append), "\n".join(lines)
@@ -74,6 +121,41 @@ class PushTriggerTest(unittest.TestCase):
                 self.assertEqual(status, 1)
                 self.assertIn("x.yml: ", output)
                 self.assertIn(reason, output)
+
+    def test_duplicate_keys_are_refused(self):
+        for case, text in DUPLICATES.items():
+            with self.subTest(case):
+                self.assertEqual(
+                    triggers.check({"x.yml": text}),
+                    ["x.yml: cannot parse: DuplicateKey"],
+                )
+
+    def test_keys_that_only_look_repeated_pass(self):
+        for case, text in NOT_DUPLICATES.items():
+            with self.subTest(case):
+                self.assertEqual(triggers.check({"x.yml": text}), [])
+
+    def test_the_shared_yaml_loader_is_left_alone(self):
+        text = "on: push\non: workflow_dispatch\n"
+        self.assertEqual(yaml.safe_load(text), {True: "workflow_dispatch"})
+
+    def test_a_list_used_as_a_key_is_refused(self):
+        found = triggers.check({"x.yml": "on: push\n? [a]\n: b\n"})
+        self.assertEqual(found, ["x.yml: cannot parse: ConstructorError"])
+
+    def test_a_bug_in_the_inspection_is_not_reported_as_bad_yaml(self):
+        def broken(document):
+            raise KeyError("bug")
+
+        with self.assertRaises(KeyError):
+            triggers.check({"x.yml": ALLOWED[0]}, inspect=broken)
+
+    def test_a_file_that_will_not_load_does_not_hide_the_others(self):
+        found = triggers.check({"a.yml": "on: [push", "b.yml": "on: push"})
+        self.assertEqual(
+            found,
+            ["a.yml: cannot parse: ParserError", "b.yml: push has no branch filter"],
+        )
 
     def test_main_only_and_tag_only_pass(self):
         for text in ALLOWED:
