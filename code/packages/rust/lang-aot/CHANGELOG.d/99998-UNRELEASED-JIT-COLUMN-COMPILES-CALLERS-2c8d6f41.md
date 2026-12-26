@@ -7,4 +7,4 @@
   floats in its calls, stays interpreted; both are renamed to
   `..._run_with_only_main_interpreted_by_the_jit`.
 - The Nib ledger's JIT column is regenerated: 281 cells pass compiled (201
-  before), 48 are partial (113) and 76 interpreted (91).
+  before), 51 are partial (113) and 73 interpreted (91).
