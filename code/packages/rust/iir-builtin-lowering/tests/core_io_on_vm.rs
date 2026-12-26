@@ -276,3 +276,31 @@ fn a_lowered_looking_module_still_cannot_use_reserved_names() {
     imported.imports.push(IIRImport::new("other", "__prelude_peek_helper", "i64"));
     assert!(matches!(lower_core_io(&mut imported), Err(CoreIoError::ReservedName { .. })));
 }
+
+/// The already-lowered path accepts a `call` of a prelude function only when
+/// the function is in the module. Here one shipped function makes the module
+/// look lowered, and the call (or a shipped body's own call) has no target.
+#[test]
+fn a_call_of_an_absent_prelude_function_is_a_typed_error() {
+    use interpreter_ir::core_prelude::function;
+    // The module's own code calls an absent function.
+    let mut own = module(vec![IIRInstr::new(
+        "call", None, vec![var("__prelude_write_i64"), var("x")], "void",
+    )]);
+    own.add_or_replace(function("__prelude_next_byte").unwrap());
+    // A shipped body calls one: `print_i64` without `write_i64`.
+    let mut shipped = module(vec![]);
+    shipped.add_or_replace(function("__prelude_print_i64").unwrap());
+
+    for (mut m, caller) in [(own, "main"), (shipped, "__prelude_print_i64")] {
+        let count = m.functions.len();
+        assert_eq!(
+            lower_core_io(&mut m),
+            Err(CoreIoError::MissingPrelude {
+                function: caller.into(),
+                name: "__prelude_write_i64".into(),
+            })
+        );
+        assert_eq!(m.functions.len(), count, "a refused module is left alone");
+    }
+}

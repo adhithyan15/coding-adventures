@@ -492,9 +492,10 @@ pub fn validate_iir_for_clr(module: &IIRModule) -> Vec<String> {
             //
             // `call_builtin` is conditionally accepted: the builtin name
             // carried in `srcs[0]` as `Operand::Var` must be in
-            // [`CALL_BUILTIN_SUPPORTED_NAMES`].  This lets Brainfuck's
-            // `putchar` / `getchar` flow through while still rejecting
-            // unknown / unsafe builtins.
+            // [`CALL_BUILTIN_SUPPORTED_NAMES`].  No I/O builtin is on it:
+            // `putchar`, `getchar` and the other rich forms are lowered to
+            // core prelude calls before this backend runs (LANG108), so one
+            // that arrives here is refused like any unknown builtin.
             if instr.op == "str_len" {
                 match (instr.dest.as_ref(), instr.srcs.as_slice(), instr.type_hint.as_str()) {
                     (Some(_), [Operand::Var(_)], "i64" | "i32") => {
