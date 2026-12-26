@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft for owner review, r1, 2026-12-26. Specification only: no code, gate change or workflow lands with it. |
+| **Status** | r2, 2026-12-26: approved by the owner as drafted, with Q1–Q4 answered yes (§8). Specification only: no code, gate change or workflow lands with it. |
 | **Amends** | [VER31](VER31-tiered-release-standard.md) §5 (F2, F5, F8, F13) and §6.2 (lane packages); proposes how REPO01 step 1d is met. |
 | **Adopts** | [VER37](VER37-contract-packages-shattering-test-kits-and-action-rebuilds.md) (contract packages, test kits, composers) as the shape of every published TypeScript package. |
 | **Extends** | [VER08b](VER08b-runtime-capability-conformance.md) §12 with a live TypeScript/Node lane. |
@@ -199,7 +199,9 @@ Each step is its own pull request, with tests and at least one negative control.
 - A Node baseline that is too wide weakens ring 1; each entry is reviewed, and ring 2 and the
   observer are there because any single ring can be wrong.
 
-## 8. Open questions for the owner
+## 8. Owner decisions (2026-12-26: "Approve as drafted")
+
+Each question below was answered **yes**.
 
 - **Q1.** Pilot `directed-graph` first instead of VER37's in-memory file system?
 - **Q2.** Publish the generated test kits too, so outside consumers can test against the same
@@ -212,3 +214,4 @@ Each step is its own pull request, with tests and at least one negative control.
 ## 9. Change record
 
 - r1, 2026-12-26: first draft.
+- r2, 2026-12-26: owner approved as drafted; Q1–Q4 answered yes.
