@@ -621,11 +621,21 @@ layout's component name is not exactly the interface's (names are compared
 byte for byte, so `card`, `Cards` and `Card ` all differ from `Card`), the
 emitter emits nothing and refuses with
 `component name mismatch: mosmodel says '<interface>', moslayout says '<layout>'`.
-Each name is echoed with control, format and quote characters escaped, and is
-cut after 80 characters with `…`, so a hostile name cannot forge diagnostic
-lines or flood a log. One conformance table in `mosaic-compile`
-(`tests/emitter_name_mismatch.rs`) runs every emitter entry point against this
-rule.
+Two names that differ must never read the same, since a name that only
+looks right is the typo this rule exists to catch. So each echoed name:
+
+- escapes every non-ASCII character (`Cаrd` with a Cyrillic `а` reads
+  `C\u{430}rd`), as well as ASCII control, quote and backslash characters,
+  which also means a hostile name cannot forge diagnostic lines;
+- is cut after 80 characters, followed by `…(+N chars)` with the number left
+  out, so it cannot flood a log;
+- when the two cut echoes would still be equal, adds ` [index I is C]`: the
+  first position (counting from 0) where the names differ, and the character
+  each has there.
+
+Every emitter checks the names before it does anything else. One conformance
+table in `mosaic-compile` (`tests/emitter_name_mismatch.rs`) runs every emitter
+entry point against this rule.
 
 ### §6.2 Style → interface/layout compatibility
 
