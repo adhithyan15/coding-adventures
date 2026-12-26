@@ -281,3 +281,25 @@ fn parameter_bounds_are_total() {
     );
     assert_eq!(params(8, 4, true, true).state_bits(), 15);
 }
+
+#[test]
+fn the_spec_machine_alone_runs_free_like_the_closed_form() {
+    for (cnt_w, pre_w, compare, reload) in [
+        (2, 0, true, true),
+        (3, 1, true, false),
+        (2, 2, false, false),
+    ] {
+        let p = Params {
+            cnt_w,
+            pre_w,
+            compare,
+            reload,
+        };
+        let (runs, clocks) = brick_models::models::timer::check_free_running(p).unwrap();
+        // one run per mode, compare value and clear_flag level
+        let modes = 1 + u64::from(reload);
+        let cmps = if compare { 1 << cnt_w } else { 1 };
+        assert_eq!(runs, modes * cmps * 2);
+        assert_eq!(clocks, runs * (2 * (1 << (cnt_w + pre_w)) + 3));
+    }
+}

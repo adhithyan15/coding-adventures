@@ -151,3 +151,13 @@ fn parameter_bounds_are_total() {
     }
     assert_eq!(Params { div_w: 16 }.state_bits(), 16);
 }
+
+#[test]
+fn the_spec_machine_alone_pulses_like_the_closed_form() {
+    for div_w in [1u64, 3, 5] {
+        let (runs, clocks) =
+            brick_models::models::clock_enable_div::check_held_divisors(Params { div_w }).unwrap();
+        assert_eq!(runs, 1 << div_w);
+        assert_eq!(clocks, (0..runs).map(|d| 3 * d + 3).sum::<u64>());
+    }
+}
