@@ -298,7 +298,9 @@ impl StreamDialect for ToyDialect {
                 status.reasons.insert(Reason { kind, severity });
             }
         }
-        if code == event::ERROR && !status.has_error() {
+        // A bit this dialect does not know is an error, never ignored.
+        let unknown = errors & !(COVER_OPEN | MEDIA_OUT | MEDIA_JAM | COOLING) != 0;
+        if (code == event::ERROR && !status.has_error()) || unknown {
             status.reasons.insert(Reason {
                 kind: ReasonKind::Other,
                 severity: Severity::Error,
@@ -498,6 +500,11 @@ impl ToyEncoder {
                     put(out, &mut len, b'R', &row);
                     self.line += 1;
                     if self.line >= spec.height {
+                        // A source with rows left over is not the page that
+                        // was accepted: printing it would cut it short.
+                        if !matches!(source.next_row(&mut row), Ok(false)) {
+                            return Err(EncodeError::SpecChanged);
+                        }
                         self.stage = Stage::End;
                     }
                 }
@@ -660,8 +667,15 @@ impl JobValidator for ToyValidator {
         if let Some(e) = self.failed {
             return Err(e);
         }
-        if self.state != Expect::Nothing || !self.held.is_empty() {
-            let e = self.error("TOY-TRUNCATED");
+        let rule = if self.state != Expect::Nothing || !self.held.is_empty() {
+            Some("TOY-TRUNCATED")
+        } else if self.expect.raster_lines.is_some_and(|n| n != self.lines) {
+            Some("TOY-LINES")
+        } else {
+            None
+        };
+        if let Some(rule) = rule {
+            let e = self.error(rule);
             self.failed = Some(e);
             return Err(e);
         }
