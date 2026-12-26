@@ -1624,7 +1624,7 @@ fn end_to_end_twig_3_plus_4_emits_ge225_arithmetic_bin_via_lang_aot() {
     );
 }
 
-/// Brainfuck is a documented GE-225 gap: even the empty program lowers
+/// Brainfuck is a documented GE-225 gap: a program that touches a cell lowers
 /// through `alloc_bytes` (the tape), which ge225-backend does not support.
 /// This used to be hidden by an early-return "skip"; it is now an explicit
 /// expectation, so closing the gap makes this test fail until updated.
@@ -1633,7 +1633,7 @@ fn end_to_end_brainfuck_ge225_is_an_expected_unsupported_alloc_bytes_gap() {
     let dir = tempfile::tempdir().expect("tempdir");
     let src = dir.path().join("smoke.bf");
     let bin = dir.path().join("smoke.bin");
-    std::fs::write(&src, b"").unwrap();
+    std::fs::write(&src, b"+").unwrap();
 
     let err = lang_aot::compile_file_to_ge225_bin(&src, &bin, lang_aot::Language::Brainfuck)
         .expect_err("Brainfuck -> GE-225 is an expected gap (alloc_bytes); gap closed? update this test");
