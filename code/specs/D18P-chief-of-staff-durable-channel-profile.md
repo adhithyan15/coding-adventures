@@ -438,7 +438,10 @@ It reads the message key of the sequence it reserved, then:
   settlement failure, with the reserved sequence. Its portable failure code is
   the completion failure's.
 - Recovery from `reservation not released`, after the storage fault has passed,
-  is explicit abandonment. It consumes the sequence and removes nothing: a
+  is explicit abandonment of the reported sequence. Use the sequence-scoped
+  form (`abandon_pending_at(sequence)`, in each port's naming), never the
+  unconditional one, which can consume another writer's newer reservation.
+  It consumes the sequence and removes nothing: a
   message already stored at that sequence stays readable. A caller that may
   publish again should first read that sequence.
 
