@@ -10,3 +10,6 @@
 - `decode_css_escapes` for identifier escapes.
 - A hostile corpus and seeded "never panics" property tests.
 
+- Input that is plain ASCII with no backslash is lexed without the escape and
+  non-ASCII branches, so it costs what it did before them.
+

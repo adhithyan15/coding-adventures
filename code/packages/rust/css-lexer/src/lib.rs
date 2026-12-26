@@ -18,6 +18,7 @@
 
 use std::borrow::Cow;
 
+use grammar_tools::token_grammar::TokenGrammar;
 use lexer::grammar_lexer::GrammarLexer;
 use lexer::token::{LexerError, Token};
 
@@ -34,8 +35,36 @@ const BYTE_ORDER_MARK: char = '\u{feff}';
 /// ordinary non-ASCII code point.
 pub fn create_css_lexer(source: &str) -> GrammarLexer<'_> {
     let source = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
-    let grammar = _grammar::token_grammar();
-    GrammarLexer::new(source, &grammar)
+    GrammarLexer::new(source, &grammar_for(source))
+}
+
+/// The two alternatives in `css.tokens` that widen identifiers: one only ever
+/// matches a non-ASCII code point, the other only a backslash.
+const NON_ASCII_BRANCH: &str = r"|[^\x00-\x7F]";
+const ESCAPE_BRANCH: &str = r"|\\(?:[0-9a-fA-F]{1,6}(?:\r\n|[ \t\r\n\f])?|[^0-9a-fA-F\n\r\f])";
+
+/// The token grammar, without the branches that cannot match `source`.
+///
+/// Those branches are expensive to compile (each needs a Unicode automaton, in
+/// six patterns), and every lexer compiles its patterns anew. A `style`
+/// attribute is lexed once per styled element, and almost all of them are plain
+/// ASCII with no backslash, where removing the branches cannot change a single
+/// token.
+fn grammar_for(source: &str) -> TokenGrammar {
+    let mut grammar = _grammar::token_grammar();
+    if source.is_ascii() && !source.contains('\\') {
+        narrow_to_ascii(&mut grammar);
+    }
+    grammar
+}
+
+fn narrow_to_ascii(grammar: &mut TokenGrammar) {
+    for definition in &mut grammar.definitions {
+        definition.pattern = definition
+            .pattern
+            .replace(NON_ASCII_BRANCH, "")
+            .replace(ESCAPE_BRANCH, "");
+    }
 }
 
 /// Tokenize `source`, ending with an EOF token.
@@ -115,6 +144,51 @@ mod tests {
     /// Tokenize input that the test knows is valid.
     fn tokenize_css(source: &str) -> Vec<Token> {
         try_tokenize_css(source).expect("valid CSS tokenizes")
+    }
+
+    /// Guards the text the narrowing removes: if `css.tokens` rewords a branch,
+    /// this fails instead of the narrowing silently doing nothing.
+    #[test]
+    fn narrowing_removes_every_wide_branch() {
+        let full = _grammar::token_grammar();
+        let mut narrow = _grammar::token_grammar();
+        narrow_to_ascii(&mut narrow);
+        let changed = full
+            .definitions
+            .iter()
+            .zip(&narrow.definitions)
+            .filter(|(a, b)| a.pattern != b.pattern)
+            .count();
+        assert_eq!(changed, 6);
+        for definition in &narrow.definitions {
+            assert!(!definition.pattern.contains(r"\x7F"), "{}", definition.name);
+            assert!(!definition.pattern.contains(r"(?:\r\n"), "{}", definition.name);
+        }
+    }
+
+    /// For ASCII input without a backslash, both grammars give the same tokens
+    /// and the same errors.
+    #[test]
+    fn property_narrowed_grammar_is_equivalent_on_plain_ascii() {
+        const PIECES: &[&str] = &[
+            "a", "Z", "e", "0", "9", "-", "--", "_", ".", "#", "@", "(", ")", "{", "}", ":", ";",
+            " ", "\x0c", "\n", "\"", "'", "%", "+", "U+", "url(", "/*", "*/", "<!--", "-->", "$",
+            "!", "1e3", "px",
+        ];
+        let full = _grammar::token_grammar();
+        let mut state = 23_118u64;
+        let mut below = |bound: usize| {
+            state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            ((state >> 33) as usize) % bound
+        };
+        for _ in 0..300 {
+            let source: String = (0..below(10)).map(|_| PIECES[below(PIECES.len())]).collect();
+            assert_eq!(
+                try_tokenize_css(&source),
+                GrammarLexer::new(&source, &full).tokenize(),
+                "{source:?}"
+            );
+        }
     }
 
     // -----------------------------------------------------------------------
