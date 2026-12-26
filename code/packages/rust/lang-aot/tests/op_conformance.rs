@@ -24,7 +24,7 @@
 //! | `pr7f_dynamic_values_run_on_the_tagged_word_backends` | LANG83 PR7f: the dynamic-value primitives are lowered exactly on the three tagged-word backends (native x86-64 and AArch64, LLVM) and refused, before any pass runs, everywhere else; the PR7f case runs on LLVM and native x86-64 whenever they are present |
 //! | `float_digits_table_matches_host_python3` | the PR7b expected digits are host `python3`'s `repr` split at the digits, whenever it is installed |
 //! | `pr5a_string_failures_are_registered_traps_on_every_column` | LANG83 PR5a: an out-of-range `str_index` / `str_slice` is `Trap.Bounds` and a `str_concat` past the module's string ceiling is `Trap.Overflow`, with the exact bytes written before the trap, in a foldable (literal) and an opaque (parameter) form, on every executable column; the 64-bit edges (2³², 2³² + 1, `i64::MIN`/`MAX`) included |
-//! | `the_core_io_prelude_runs_the_same_on_every_column_with_host_ops` | LANG83 A3: the rich I/O forms, lowered by `lower_core_io` onto the shipped prelude IIR, give the same bytes and traps on every column but the JIT (which still refuses the host byte ops) |
+//! | `the_core_io_prelude_runs_the_same_on_every_column_with_host_ops` | LANG83 A3: the rich I/O forms, lowered by `lower_core_io` onto the shipped prelude IIR, give the same bytes and traps on every column with host ops; on the JIT, every case without strings, with its call-free prelude functions compiled |
 //! | `flush_before_trap_is_proven_on_every_executable_column` | a program that writes (unflushed) output and then traps keeps that output, and the trap kind is observed, on every column that can run it |
 //!
 //! # The case corpus is IIR, not source
@@ -2510,6 +2510,8 @@ fn run_jit(module: IIRModule, case: &Case) -> RunResult {
     let sink: Sink = Arc::default();
     let mut vm = vm_core::VMCore::new();
     register_vm_output(&mut vm, &sink);
+    vm.set_byte_input(SliceInput(case.stdin().iter().copied().collect()));
+    vm.set_byte_output(SinkOutput(Arc::clone(&sink)));
     let backend = GenericCirJit::new();
     let s = Arc::clone(&sink);
     backend.register_builtin("print_i64", move |args: &[Value]| {
@@ -3138,7 +3140,12 @@ fn a_write_of_unproven_type_traps_or_is_refused_on_every_column() {
             }
         }
         assert_outcome("Vm", &case, run_vm(case.module()));
-        assert!(!case.lowered_on(Backend::Jit), "the JIT refuses the host ops");
+        // The JIT column: a `half` returning `any` cannot be compiled (a
+        // register would drop the kind), so only the call-free cases are
+        // held to compiled code.
+        if case.module().functions.len() == 1 {
+            assert_outcome("Jit", &case, run_jit(case.module(), &case));
+        }
         // BEAM tests the tag at run time. It may still refuse a module for a
         // reason of its own (it narrows an `any` constant to `i64` and then
         // rejects the float); refusing is safe, writing raw bits is not.
@@ -4156,17 +4163,20 @@ fn prelude_cases() -> Vec<Case> {
 }
 
 /// Every column that lowers the host byte ops runs the shipped prelude IIR
-/// and gets the same bytes and the same traps. The JIT refuses the host ops
-/// today, so `lowered_on` leaves it out; no builtin can be deleted until it
-/// stops refusing.
+/// and gets the same bytes and the same traps. The JIT takes every case
+/// without strings: [`run_jit`] asserts that each call-free prelude function
+/// (`putchar`, `write_i64`, `next_byte`, `input_more`) is really compiled.
+/// The functions that `call` them run on the interpreter tier, and the string
+/// forms (`print_str`, `input_str`) need ops the JIT refuses.
 #[test]
 fn the_core_io_prelude_runs_the_same_on_every_column_with_host_ops() {
     let clr_tools = tool_ok("dotnet", "--version").then(clr_support::find_ilasm).flatten();
     let erl = tool_ok("erl", "-version");
     for case in &prelude_cases() {
-        assert!(!case.lowered_on(Backend::Jit), "{}: run it on the JIT too", case.name);
         let ran = execute_everywhere(case);
         assert!(ran.contains(&"Vm") && ran.contains(&"Wasm"), "{}: {ran:?}", case.name);
+        let uses_strings = case.name.contains("print_str") || case.name.contains("input_str");
+        assert_eq!(ran.contains(&"Jit"), !uses_strings, "{}: {ran:?}", case.name);
         if let Some(ilasm) = &clr_tools {
             assert_outcome("Clr", case, run_clr(case, ilasm));
         }
