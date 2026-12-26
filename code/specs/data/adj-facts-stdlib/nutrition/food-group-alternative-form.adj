@@ -41,11 +41,11 @@
 %       % fruits
 %
 % Provenance: reproduces, byte-for-byte, the SAME USDA MyPlate per-group
-% spans already quoted inside `food-groups.adj`'s own header — no new
-% WebFetch, only a different schema decoding the alternative-form half of
-% those already-verified quotes. `trust authoritative` — the same tier
-% `food-groups.adj` already carries (USDA MyPlate, a primary U.S.
-% government source).
+% spans already quoted inside `food-groups.adj`'s own header — copied and not
+% re-checked against the page at authoring; only the schema differs, decoding
+% the alternative-form half of those already-verified quotes. `trust
+% authoritative` — the same tier `food-groups.adj` already carries (USDA
+% MyPlate, a primary U.S. government source).
 % (See ../README.md; feedback_nothing_human_authored,
 % feedback_adj_only_shipped_artifacts.)
 % ============================================================================

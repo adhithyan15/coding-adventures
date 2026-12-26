@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from coding_adventures_test_bootstrap import Suite, register_namespace, run_main
+
 from tree_set_native import TreeSet
 
 
@@ -37,3 +39,14 @@ def test_set_algebra() -> None:
     assert left.is_superset(left.intersection(right))
     assert left.is_disjoint(TreeSet([8, 9]))
     assert left.equals(TreeSet([1, 2, 3, 5]))
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every test in this module into ``suite``."""
+    register_namespace(suite, "tree-set-native", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

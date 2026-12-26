@@ -1,0 +1,74 @@
+-- host-text-read (VER38): reading the text of a set of files fixed in advance.
+--
+-- The composer binds a TextReader to exact files, each under a KEY.  The only argument of
+-- `read` is a key.  A key is looked up in a table; it is never joined to a directory, resolved
+-- or normalised.  So there is no path traversal: "../../etc/passwd" is just a key that is not
+-- in the table, and the answer is NOT_GRANTED.
+--
+-- HOW TO READ THIS FILE.  The `--|` lines are the interface, in PROPOSED SYNTAX THAT NO
+-- WARRANT CHECKER READS YET (VER38 section 3).  The rest is checked today.
+--
+--| host port TextReader
+--|   grant files: exact_files
+--|   op read(name: Key<files>) -> Result<Text, TextReadError> async
+--|     needs fs.read(files)
+--|     errors NOT_GRANTED, NOT_FOUND, NOT_REGULAR_FILE, TOO_LARGE, NOT_UTF8, READ_FAILED
+--|   op names() -> List<Key<files>>
+--|     needs none
+--|     promise order: ordered_by byte_order
+--|   op narrow(wanted: List<Key<files>>) -> Result<TextReader, TextReadError>
+--|     attenuates files
+--|     errors NOT_GRANTED
+--
+-- ERRORS.  None carries a key, a path, a size or any content (CWE-209).
+--     HTXT-001  NOT_GRANTED        the key is not in this reader's table
+--     HTXT-002  NOT_FOUND          the granted file does not exist
+--     HTXT-003  NOT_REGULAR_FILE   the file, or a directory on the way to it, is a symlink, or
+--                                  the file is not a regular file (CWE-59)
+--     HTXT-004  TOO_LARGE          the file, or the total read so far, is over its limit
+--     HTXT-005  NOT_UTF8           the bytes are not strict UTF-8; nothing is returned
+--     HTXT-006  READ_FAILED        any other failure
+--
+-- LIMITS, bound by the composer and never raised by a consumer: 4 MiB per file and 64 MiB in
+-- total for one reader and every reader narrowed from it (CWE-400, CWE-770).  The size is
+-- enforced while reading, not from an earlier stat.
+warrant host_text_read v1
+  error TextReadError = NOT_GRANTED | NOT_FOUND | NOT_REGULAR_FILE | TOO_LARGE | NOT_UTF8 | READ_FAILED
+
+  model max_key_bytes() -> Nat = 255
+  model max_file_bytes() -> Nat = 4194304
+  model max_total_bytes() -> Nat = 67108864
+
+  -- Keys are names, not paths, but they are kept to a small alphabet so that a key can be
+  -- printed and compared without surprises.
+  model is_key_byte(b: U8) -> Bool = (b >= 65u8 and b <= 90u8) or (b >= 97u8 and b <= 122u8) or (b >= 48u8 and b <= 57u8) or b == 46u8 or b == 95u8 or b == 47u8 or b == 45u8
+
+  example slash_may_appear_in_a_key:
+    is_key_byte(47u8)
+  example nul_may_not:
+    not is_key_byte(0u8)
+  example backslash_may_not:
+    not is_key_byte(92u8)
+  claim no_control_byte_is_a_key_byte:
+    forall b: U8. if b < 32u8 then not is_key_byte(b) else true
+
+  -- Stand-ins: `Bytes` for Text and Key, `Bool` (always true) for a narrowed TextReader.
+  op read(name: Bytes) -> Result<Bytes, TextReadError>
+  op names() -> List<Bytes>
+  op narrow(wanted: List<Bytes>) -> Result<Bool, TextReadError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+  labels read:
+    name public
+  labels narrow:
+    wanted public
+  input read.name:
+    hostile
+    rejects len(name) > 255 with TextReadError.NOT_GRANTED
+    ensures no_panic, terminates
+  input narrow.wanted:
+    hostile
+    ensures no_panic, terminates

@@ -368,10 +368,7 @@ func TestOrdinaryFindingOrderEndToEnd(t *testing.T) {
 	}
 
 	// Exercise the actual public CLI binary in three independent processes.
-	binaryName := "ca-capability-analyzer"
-	if runtime.GOOS == "windows" {
-		binaryName += ".exe"
-	}
+	binaryName := hostExecutableName("ca-capability-analyzer")
 	binary := filepath.Join(privateTestDir(t), binaryName)
 	packageDir := filepath.Dir(mustSourceFilename(t))
 	buildContext, cancel := context.WithTimeout(context.Background(), 2*time.Minute)

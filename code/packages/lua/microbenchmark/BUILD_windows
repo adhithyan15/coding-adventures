@@ -1,1 +1,5 @@
-cmd /d /c tools\build.cmd
+# tools\private-tree.cmd runs tools\build.cmd with CA_LUAROCKS_TREE set to a
+# new, randomly named tree that only this run uses, and removes it after.
+# So this build never writes the shared per-user LuaRocks tree that other
+# Lua BUILDs lock (issue #22497).
+cmd /d /c tools\private-tree.cmd tools\build.cmd

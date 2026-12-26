@@ -247,6 +247,34 @@ source in `tests/support/safex_scalar_model.rs` is pinned by SHA-256
 model digest must be computed from the checked-in trusted model bytes, never
 accepted as authority from receipt fields.
 
+### Current reviewed diagnostic source frame
+
+The preceding table and receipts remain historical for their reviewed source
+snapshot. For the current source frame at reviewed head
+`23ecef021182a660578629bf6e1ab561338ad772`, supersede only the historical
+`ast.rs` and `checked.rs` digest values with this complete eight-file table:
+
+| Frame path (relative to `src/`) | Current SHA-256 |
+| --- | --- |
+| `ast.rs` | `a1002d82fe3f8471aa5113dcb8672ece12fe0aef906bc6588e4fb7cf96bc823e` |
+| `casefold.rs` | `cea5cea92cf3ec66cd5ee4241bc6f97099d273dcdb4258e7fc66612f590f7f7e` |
+| `checked.rs` | `d98131e1d1eea70cf8570c71c161413cf845171cca5ba7c90b411201ac693a67` |
+| `checked/runtime.rs` | `6d9ab1379c9659a1ae5213e51d7c376991ac8be156c9a63626c66074334b746c` |
+| `lib.rs` | `87d8dd1fb10547de6a9e207a21b74140eb82d32674859c03964a37bc0e523aea` |
+| `program.rs` | `8bc681f7b80bc4025e9f36c268fb94650ae289580304facfb9e10966ad4b4de0` |
+| `scalar.rs` | `63a55c18738cd526119740be97b104b4f9d71c1c3560988855be8c66d01ebf23` |
+| `unicode_tables.rs` | `446973f7f740038a9c4be4e3460eaade43b85cd926865e9087ed078d2d91a69c` |
+
+The current Git blob identities are pinned alongside these values in SAFEX16.
+Exactly two source files differ from the previous reviewed frame: `ast.rs`
+implements the SAFEX13 `\\k<` diagnostic boundary, and `checked.rs` changes
+only the test's expected byte-span end from 8 to 3. The six other file bytes,
+the selected helper, module declaration, caller and source selectors are
+unchanged. These new values are trusted constants; the test must not learn
+them from a candidate frame. Existing receipts remain bound to their original
+frame bytes. Any receipt reconstructed over this current eight-file frame has
+a new frame digest and receipt identity.
+
 ## 5. Minimal SafeX adopter candidate and dependency
 
 The smallest plausible production helper is a scalar range classifier:

@@ -1,0 +1,6 @@
+-- expect: W0301
+-- row: VER04y 3.5 set<3> on a 2-tuple
+-- phase: check
+-- message: NoSuchField("component 3 of a 2-tuple")
+warrant t v1 profile hardware
+  model f(t: (Bits<4>, Bool), a: Bits<4>) -> (Bits<4>, Bool) = set<3>(t, a)

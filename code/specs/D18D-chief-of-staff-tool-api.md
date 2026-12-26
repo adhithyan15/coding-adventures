@@ -275,6 +275,10 @@ This is a runtime hint for serialized tools.
 Optional default timeout for the handler. Callers may request a shorter timeout but not a
 longer one unless policy explicitly allows it.
 
+The runtime does not stop a handler that overruns: it is synchronous. A host
+that must bound the wait enforces the timeout around the runtime, as the Chief
+daemon does (D18S P2.6d-4, "Tool deadlines").
+
 #### `stability`
 
 ```text

@@ -18,6 +18,55 @@ npx tsx src/pwd.ts -P       # physical path (resolve symlinks)
 npx tsx src/pwd.ts --help   # show usage
 ```
 
+### tar
+
+Create, list and extract tar archives.
+
+```bash
+npx tsx src/tar.ts -cf archive.tar docs        # create
+npx tsx src/tar.ts -tf archive.tar             # list
+npx tsx src/tar.ts -xf archive.tar -C outdir   # extract
+```
+
+`-c` stores a symbolic link as a link (GNU tar's default) and never follows
+it. The result is a valid tar archive, but `unix-tools` will not extract one
+that contains links; GNU or BSD tar will (see #23044). `-c` also fails, rather
+than truncate or alter anything, on a name or link target that is longer than
+100 bytes or is not ASCII. Long names and UTF-8 are tracked in #23044.
+
+These options are accepted by the parser but not implemented, and are refused
+with exit status 2: `-r`, `-u`, `-z`, `-j`, `-J`, `-h`/`--dereference`,
+`--exclude`, `--wildcards`. Use `--help`, not `-h`, for help.
+
+New files get the archive's `0777` permission bits, less your umask.
+
+An archive is untrusted input, so `-x` checks it before writing anything, and
+rejects the whole archive (exit status 2, nothing written) if:
+
+- any entry is not a regular file or a directory: hard and symbolic links (even
+  ones pointing inside the output directory), devices, FIFOs, GNU long-name
+  and sparse headers, PAX headers (`git archive` writes one) and unknown types;
+- an entry to be extracted is absolute, or has a `..` segment, a backslash, a
+  drive letter or a NUL byte;
+- an entry would be written through, or onto, a symbolic link already on disk.
+
+An existing file is replaced by a new one, not overwritten in place, so other
+hard links to it keep their contents. With `-p`, only the `0777` permission
+bits are applied, and the output directory's own mode is never changed.
+
+Only those safety refusals are all-or-nothing. An ordinary filesystem conflict
+stops the run part way: for the entries `first`, `a` and `a/b`, `first` and `a`
+are written, then `a/b` fails with `EEXIST` because `a` is a file. What was
+written stays, inside the output directory.
+
+This is stricter than GNU tar, which strips a leading `/` and carries on. The
+output directory given to `-C` may itself be a link. The checks do not defend
+against another process changing the output directory *during* extraction.
+
+The rules live in `src/tar-safety.ts`; `tar.ts` supplies the one filesystem
+question they ask through a small `PathInspector` interface (a hand-written
+bridge, to be generated from capability contracts).
+
 ## How It Fits in the Stack
 
 ```

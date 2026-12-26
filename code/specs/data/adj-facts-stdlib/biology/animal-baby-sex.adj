@@ -30,9 +30,10 @@
 %
 % Provenance: reproduces, byte-for-byte, the SAME span already quoted inside
 % `animal-babies.adj`'s own `source` field, from the SAME Wikipedia "List of
-% animal names" page that table already cites — no new WebFetch, only a
-% different schema decoding a part of the same already-verified quote.
-% `trust consensus` — the same tier `animal-babies.adj` already carries
+% animal names" page that table already cites — copied and not re-checked
+% against the page at authoring; only the schema differs, decoding a part of
+% the same already-verified quote. `trust consensus` — the same tier
+% `animal-babies.adj` already carries
 % (Wikipedia is a secondary encyclopedic reference). (See ../README.md;
 % feedback_nothing_human_authored, feedback_adj_only_shipped_artifacts.)
 % ============================================================================

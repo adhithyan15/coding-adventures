@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "entries": [
+    {
+      "crate": "code/packages/dart/activation-functions-native",
+      "reason": "tools/run-tests.sh builds the Rust library and runs the Dart tests, but never runs the crate's own #[test]s.",
+      "reference": "#22330"
+    },
+    {
+      "crate": "code/packages/dart/caesar-cipher-native",
+      "reason": "tools/run-tests.sh builds the Rust library and runs the Dart tests, but never runs the crate's own #[test]s.",
+      "reference": "#22330"
+    },
+    {
+      "crate": "code/packages/dart/heap-native",
+      "reason": "tools/run-tests.sh builds the Rust library and runs the Dart tests, but never runs the crate's own #[test]s.",
+      "reference": "#22330"
+    },
+    {
+      "crate": "code/packages/dart/md5-native",
+      "reason": "tools/run-tests.sh builds the Rust library and runs the Dart tests, but never runs the crate's own #[test]s.",
+      "reference": "#22330"
+    },
+    {
+      "crate": "code/packages/dart/sha1-native",
+      "reason": "tools/run-tests.sh builds the Rust library and runs the Dart tests, but never runs the crate's own #[test]s.",
+      "reference": "#22330"
+    },
+    {
+      "crate": "code/packages/dart/sha256-native",
+      "reason": "tools/run-tests.sh builds the Rust library and runs the Dart tests, but never runs the crate's own #[test]s.",
+      "reference": "#22330"
+    },
+    {
+      "crate": "code/packages/rust/gc-core-capi",
+      "reason": "BUILD runs only `cargo check --locked`; the #[test]s in src/precise_walk.rs never run.",
+      "reference": "#22330"
+    },
+    {
+      "crate": "code/packages/wasm/mini-sqlite",
+      "reason": "BUILD runs only `cargo build --locked`: the tests need a wasm host (wasm-pack test --headless), which no BUILD provides.",
+      "reference": "#22330"
+    }
+  ]
+}

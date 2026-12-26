@@ -96,7 +96,6 @@ class BoundedJsonWindowsCITests(unittest.TestCase):
         out = self.plan(
             plan,
             PR_SHARDED="true",
-            RUN_MACOS_OS_SUITES="true",
             RUN_WINDOWS_OS_SUITES="true",
         )
         entries = json.loads(out["build_matrix"])
@@ -105,9 +104,10 @@ class BoundedJsonWindowsCITests(unittest.TestCase):
         self.assertTrue(all(entry["sharded"] is False for entry in linux))
         self.assertEqual(out["pr_sharded"], "true")
         self.assertEqual(out["shard_count"], "0")
-        self.assertIn("macos-latest", [entry["os"] for entry in entries if not entry["pr_shard"]])
+        # macOS never joins a pull-request matrix; it runs in the daily build.
+        self.assertNotIn("macos-latest", [entry["os"] for entry in entries])
         self.assertIn("windows-2025", [entry["os"] for entry in entries if not entry["pr_shard"]])
-        self.assertEqual(len(entries), 4)
+        self.assertEqual(len(entries), 3)
         self.assertEqual(
             set().union(*(set(shard["package_names"]) for shard in plan["pr_shards"])),
             set(affected),
@@ -121,42 +121,28 @@ class BoundedJsonWindowsCITests(unittest.TestCase):
             set(affected),
         )
 
-    def test_go_capability_analyzer_selects_macos_but_other_go_does_not(self):
-        analyzer = "go/ca-capability-analyzer"
-        plan = {
-            "affected_packages": [analyzer],
-            "packages": [{"name": analyzer, "language": "go"}],
-            "platform_overrides": {
-                "linux": {"affected_packages": [analyzer]},
-                "darwin": {"affected_packages": [analyzer]},
-                "windows": {"affected_packages": [analyzer]},
-            },
-        }
-        out = self.plan(plan, RUN_MACOS_OS_SUITES="true")
-        entries = json.loads(out["build_matrix"])
-        self.assertIn("macos-latest", [entry["os"] for entry in entries])
-        self.assertIn(
-            "RUN_MACOS_OS_SUITES: ${{ steps.detect.outputs.run_build_macos_os_suites }}",
-            CI,
-        )
-
-        unrelated = "go/neural-framework"
-        out = self.plan(
-            {
-                "affected_packages": [unrelated],
-                "packages": [{"name": unrelated, "language": "go"}],
+    def test_no_pull_request_change_selects_a_macos_row(self):
+        # The capability analyzer used to summon a macOS leg through the
+        # build-macos-os-suites gate. That gate is gone: macOS runs only in the
+        # daily cross-OS build, so neither the analyzer nor any other Go
+        # package (nor a stale RUN_MACOS_OS_SUITES flag) may add the row.
+        self.assertNotIn("RUN_MACOS_OS_SUITES", CI)
+        self.assertNotIn("run_build_macos_os_suites", CI)
+        for name in ("go/ca-capability-analyzer", "go/neural-framework"):
+            plan = {
+                "affected_packages": [name],
+                "packages": [{"name": name, "language": "go"}],
                 "platform_overrides": {
-                    "linux": {"affected_packages": [unrelated]},
-                    "darwin": {"affected_packages": [unrelated]},
-                    "windows": {"affected_packages": [unrelated]},
+                    "linux": {"affected_packages": [name]},
+                    "darwin": {"affected_packages": [name]},
+                    "windows": {"affected_packages": [name]},
                 },
-            },
-            RUN_MACOS_OS_SUITES="false",
-        )
-        unrelated_entries = json.loads(out["build_matrix"])
-        self.assertNotIn(
-            "macos-latest", [entry["os"] for entry in unrelated_entries]
-        )
+            }
+            for flag in ("true", "false"):
+                with self.subTest(package=name, stale_flag=flag):
+                    out = self.plan(plan, RUN_MACOS_OS_SUITES=flag)
+                    entries = json.loads(out["build_matrix"])
+                    self.assertNotIn("macos-latest", [entry["os"] for entry in entries])
 
     def test_adaptive_pr_matrix_rejects_missing_or_partial_partition(self):
         selected = {
