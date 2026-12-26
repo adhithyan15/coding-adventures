@@ -6,7 +6,7 @@ SafeX before this is relied on by that adapter.
 **Parents:** `BR11` §4A (not yet merged; on branch
 `claude/venture-br11-perf-parity`, which says "the kernel design follows in its
 own specification"); `BR10` §3.5 and §3.9
-(not yet merged; branch `claude/venture-br10-standard`); `SAFEX21` "The scan
+(not yet merged; PR #23615); `SAFEX21` "The scan
 behind the skip" (not yet merged; branch `feat/safex-v1`); `HFI00` §13.1; B06; VER07; `CLAUDE.md` rules 16–20.
 **Consumers:** Venture packages; SafeX through its own adapter crate.
 
