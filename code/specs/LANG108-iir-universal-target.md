@@ -1309,10 +1309,24 @@ It is an owner decision, so the LANG107 §9 pause does not block it (§11.5).
 | DE01 | An engine or back end consumes **core ops** and **host calls**, and calls between the module's own functions. Nothing else, except a `legacy` row until it is retired (§17.5). |
 | DE02 | A core op is a registry row of tier `core` (LANG83 A3). Each has one bit-exact meaning, including its traps. The control-flow, call, memory and record ops are core. The named exceptions are `f64_sin`, `f64_cos`, `f64_ln`, `f64_exp`, `f64_atan`, `f64_tan` and `f64_pow`: they stay `core` but are **not bit-exact** across host math libraries. No other op may join the list without an amendment. Until they move to the prelude, the swap drill leaves a program that holds one out of its bit comparison and reports it as `inexact`, never as passing; and no pass constant-folds them. |
 | DE03 | The host calls are a closed, minimal set of rows of tier `host`: `host_read_byte` (`0..=255`; at end of input `-1`, or the value its operand gives, LANG83 A3), `host_write_byte`, and the A2 port ops. A host MUST open its byte streams in binary mode. Clock and file calls come later, each by amendment and behind a capability (Spec 13; CLAUDE.md rules 16 to 19). |
-| DE04 | An engine MUST NOT give a builtin, an opcode or a function name a meaning of its own: no registration by name, no override of a core op, no behaviour chosen by language. The two exceptions are a proven intrinsic, matched by name **and** digest (IN07), and a `legacy` row until it is retired. An embedder MUST NOT register a builtin or opcode under a registry name of any tier, an op mnemonic or a `__prelude_` name: `register_builtin` and `register_opcode` refuse it with a typed error. |
+| DE04 | An engine MUST NOT give a builtin, an opcode or a function name a meaning of its own: no registration by name, no override of a core op, no behaviour chosen by language. The two exceptions are a proven intrinsic, matched by name **and** digest (IN07), and a `legacy` row until it is retired. What an **embedder** may register is DE14. |
 | DE05 | An engine MUST implement each core op and host call exactly, or refuse with a typed error before the first effect (§4.3). |
 | DE06 | Language runtimes (GC, dynamic dispatch, closures) live in shared runtime crates behind narrow interfaces. They are never inside one engine, and no engine holds code specific to a language. An engine reaches them through core ops. |
 | DE07 | IIR MAY grow richer forms, at the front-end-facing level only. A rich form is a registry row of tier `rich`, and it lands together with its lowering to the core. So the engine contract stays small. No new row is ever `legacy`. |
+
+**What an embedder may register.** Today many `legacy` names are not engine code. `getchar`,
+`input_more`, `input_i64` and `input_str` exist only as embedder registrations, and `print_i64` or
+`putchar` are registered over an engine's default (`vm.builtins_mut().register`,
+`backend.register_builtin`: `lang-aot/tests/lang_matrix.rs`, `tests/op_conformance.rs`,
+`brainfuck-iir-compiler/src/vm.rs`). `lang-aot/src/jit_lisp.rs` registers the `core` `dyn_*` rows,
+and `brainfuck-iir-compiler` overrides `load_mem`, `store_mem` and `label`. Refusing every registry
+name at once would be a flag day, so the refusal arrives name by name.
+
+| ID | Rule |
+|---|---|
+| DE14 | An embedder MAY register a `legacy` name until that row is retired, and a `core` `dyn_*` row until engines take the shared dynamic runtime through one typed interface (DE06; a recorded gap, since the registry cannot tell whose code it is). It MUST NOT register any other `core`, `host` or `rich` row, a retired name (the registry keeps the list, so a deleted row stays refused), an op mnemonic or a `__prelude_` name. A refused name is not installed. The new signatures (DE15) return a typed `RegisterError`; the old ones keep their return type, and the next run returns the same error before its first effect. The name refusal starts at DS-2. The `register_opcode` refusal starts with the change that removes the three Brainfuck overrides (#22864), no later than DS-3. |
+| DE15 | **A legacy callback gets the injected streams.** `vm-core` and `jit-core` add `register_with_host` and `register_builtin_with_host`, whose callback also receives `&mut HostStreams<'_>`: the engine's own view of the `ByteInput`, `ByteOutput` and `Ports` of this run (LANG107 §3.2). Reads and writes through it obey DE12 and DE13 with no work by the callback; a failure is kept there and ends the run as a `HostError`, so a JIT callback that returns only a `Value` cannot lose it. `register` and `register_builtin` stay, deprecated. |
+| DE16 | **What an old-signature callback is outside.** The engine cannot see its I/O. For a `legacy` row with a capability, served that way, the engine's DE12 `None` check and the DE13 flush and failure rules do not apply, and no grant confines the callback. The driver's manifest check still applies, since it reads the module. This is a recorded gap, closed for each name when its registrations move to DE15 or the row is retired. So that output keeps one order, an engine MUST refuse, before the first effect, a module that holds both a host call and a `legacy` row with a capability served by an old signature. MG05 counts such registrations, shrink-only. |
 
 Two things do not change. A column MAY lower core IIR into its own column IIR, with calls into its
 private runtime (§2.2); that stays invisible outside the column. A column MAY also refuse core ops
@@ -1324,10 +1338,12 @@ traits are in LANG107 §3.2.
 | ID | Rule |
 |---|---|
 | DE11 | Input, output and ports are separate narrow interfaces: `ByteInput`, `ByteOutput` (write and `flush`; `stdout` and `stderr` are two injections of it) and `Ports`. No single `Host` object carries them (LANG107 PI05). An engine constructs none of them and has no default. `None` means not granted. |
-| DE12 | The verifier derives a **capability manifest** from the `Core` module: the union, over every instruction of every function, of the capability each host op or `legacy` row declares (read input, write stdout, write stderr, port read, port write). The driver checks it against its grants and refuses a missing or denied capability **before the first effect** (DE05). The engine checks it too: a needed interface that is `None` ends the run with `EngineError::Host` (`Denied`) before the first instruction. A runtime `Denied` from an interface, such as a port outside its scope, stays as defence in depth. |
-| DE13 | **Flush.** The engine calls `flush` before any read that follows an unflushed write, since it cannot know that the read will not block; and before `run` returns any ending: returned, trapped, out of fuel, call depth or heap limit exceeded, or a run-time refusal. A failed flush there turns the ending into `EngineError::Host` (`WriteFailed`). On a read or port `HostError` the engine flushes, then reports that first error even if the flush fails too. After a `WriteFailed` it makes no further write or flush call. A compiled artifact obeys the same rules. |
+| DE12 | The verifier derives a **capability manifest** from the `Core` module: the union, over every instruction of every function, of the capability **set** each host op or `legacy` row declares (read input, write stdout, write stderr, port read, port write). A row's set may hold more than one, for example a `legacy` row that prompts and then reads. The driver checks the manifest against its grants and refuses a missing or denied capability **before the first effect** (DE05). The engine checks it too: a needed interface that is `None` ends the run with `EngineError::Host` (`Denied`) before the first instruction (DE16 names the exception). A runtime `Denied` from an interface, such as a port outside its scope, stays as defence in depth. |
+| DE13 | **Flush.** A **read** is a call of `ByteInput` or `Ports::io_in`. Before a read, the engine calls `flush` on every output stream, `stdout` **and** `stderr`, that holds an unflushed write, since it cannot know that the read will not block. It does the same before `run` returns any ending: returned, trapped, out of fuel, call depth or heap limit exceeded, or a run-time refusal. A failed flush there turns the ending into `EngineError::Host` (`WriteFailed`). On a read or port `HostError` the engine flushes, then reports that first error even if the flush fails too. After a `WriteFailed` it makes no further write or flush call. A compiled artifact obeys the same rules. |
 
-`ByteInput` and `ByteOutput` are Spec 13's `stdin:read:*` and `stdout:write:*`. Spec 13 has no pair
+Reading input is Spec 13's `stdin:read:*`. Writing `stdout` **or** `stderr` is `stdout:write:*`:
+Spec 13's `stdout` category covers both streams. The manifest and the two injections still keep them
+apart, which is finer than a `required_capabilities.json` can say. Spec 13 has no pair
 for ports; that is a recorded gap, and a spec amendment there closes it before a port capability can
 appear in a `required_capabilities.json`.
 
@@ -1359,8 +1375,19 @@ flowchart TB
 **The `__prelude_` namespace is reserved for functions and globals.** At `Portable`, a module that
 defines, imports, exports, calls, loads or stores a `__prelude_` name is rejected, so user code
 cannot read or `global_store` prelude state. The lowering layer is what adds those names. Its output
-is checked so that no function other than a `__prelude_` one touches a `__prelude_` global; only a
-core pass that inlines prelude code may move such an access into a user function.
+is checked so that no function other than a `__prelude_` one touches a `__prelude_` global
+(`verify_core`). Only a core pass that inlines prelude code may move such an access into a user
+function.
+
+**Inlined access versus forged access.** User code cannot forge one: it is rejected at `Portable`,
+and `verify_core` rejects it on the lowering layer's output. The one other way to a `Core` module is
+`verify_core_pass(input, output)`, and it judges `output` against its verified `input`, so it needs
+no tag in the IIR that a module could claim for itself. A non-`__prelude_` function `f` of `output`
+may hold a `global_load` or `global_store` of prelude global `g` only if `f` is in `input` and that
+same access, load or store, of `g` is in `f` or in a function `f` reaches through direct `call`s in
+`input`. So a function that never reached the prelude gains no access, and a pass cannot add one in
+a new function. An extra access inside a function that already reaches `g` is a miscompile, which
+translation validation (OP09) is there to catch.
 
 ### 17.3 The shared lowering layer
 
@@ -1399,7 +1426,7 @@ prelude function; an intrinsic is the one exception, for the core prelude only, 
 | IN02 | The IIR definition is the meaning. Where the two differ, the intrinsic is wrong. |
 | IN03 | An intrinsic MUST be equivalent to the definition over every **sequence** of calls, not only single calls: the same observable output, the same ending (§8.2; trap kind and code, or host error code) and the same returned values, and after every call that returns the same **post-state**: the input position (the bytes the program has taken under the definition, and the prelude's peek global), every other global, and the heap reachable from globals, arguments and results, up to object identity. An engine's read-ahead from the underlying stream is unspecified and is not the input position. So an intrinsic reads through the same injected `ByteInput` and buffer as the IIR, and keeps prelude state in the same globals, so a following IIR call sees exactly what it would have. |
 | IN04 | It is proven by **differential tests** against the IIR definition: an equivalence corpus of boundary cases (for numbers: `0`, `-1`, `MIN`, `MAX`; for input: end of input, a line with no newline, an overlong line, all 256 byte values; for hosts: injected read and write faults) plus fuzzed **call sequences**, with `input_more` interleaved among the other input forms and the intrinsic switched on for some calls and off for others within one run. Output, ending and post-state are compared. Both sides run on the same engine, and both against the oracle. |
-| IN05 | An **unproven intrinsic is refused**. Each one is declared with the digest of what it was proven against: the canonical form of the function, of the **transitive closure of the prelude functions it calls** and of the prelude globals they use, together with `REGISTRY_VERSION` (LANG83 A3). The committed proof artifact embeds that digest. A test fails a declaration with no passing proof, and any change in the closure makes the digest stale, so the back end runs the IIR until the intrinsic is proven again. |
+| IN05 | An **unproven intrinsic is refused**. Each one is declared with the digest of what it was proven against: the canonical form of the function, of the **transitive closure of the prelude functions it calls** and of the prelude globals they use, together with `REGISTRY_VERSION` (LANG83 A3). The committed proof artifact embeds that digest. A test fails a declaration with no passing proof, and any change in the closure makes the digest stale, so the back end runs the IIR until the intrinsic is proven again. Because `REGISTRY_VERSION` is in the digest, **any** registry bump invalidates **every** proof, on purpose: the digest covers the prelude's IIR, not what its ops mean, the registry is where that meaning lives, and tracking which op changes touch which function would be one more thing to get wrong. The change that bumps the version re-runs the proofs or removes the declarations, which costs speed only. |
 | IN06 | Every engine can run with all intrinsics off. On and off are a perturbation dimension (§8.3), and the swap drill (§8.4) covers both. |
 | IN07 | A back end matches a prelude function by name **and** digest, never by the shape of user code (PE20). |
 | IN08 | Negative controls: a planted intrinsic that is wrong on one boundary case, and one that returns the right value but consumes one byte too many, MUST each turn the proof red. |
@@ -1425,8 +1452,10 @@ name off the allow-list for every engine at once. It happens only when all of th
 | MG02 | Differential tests have run the replacement against **every** engine's old implementation, and each difference is recorded. The prelude is the meaning; a difference is a finding, not a variant. |
 | MG03 | **Every** engine and column implements the core and host rows the replacement uses, or refuses them with a typed error. |
 | MG04 | The old builtin code is **deleted** from every back end, harness host and runtime, in the same change. It may return only as a proven intrinsic. |
-| MG05 | A shrink-only ratchet with a committed baseline, like FI18, holds the set of `legacy` names and counts the builtin names each engine crate still knows. The registry's `legacy` rows equal that set (a test of the registry's own package). No name is added and no count may rise; a retirement lowers both in the same change. It adds no new repository-wide PR check. |
+| MG05 | A shrink-only ratchet with a committed baseline, like FI18. The baseline is one file in the registry's package, `interpreter-ir`. It holds one row for each pair of builtin name and server, where a server is an engine, a column, a harness host or an in-repository embedder that registers the name. Its set of names is the **union** over all servers, and the sets differ today: `getchar` and `input_*` are served only by embedder registrations, and `equal?` is a `vm-core` default that the JIT gets only from a harness registration. The registry's `legacy` rows equal that union (a test of the registry's own package), so it includes the names a language crate registers for its own modules. No row is added; a retirement removes rows in the same change. It also counts the old-signature registrations of DE16. It adds no new repository-wide PR check. |
 | MG06 | Rows that share state retire together. `getchar`, `input_more`, `input_i64` and `input_str` share one input position, so they retire in one change. |
+| MG07 | **Shrink-only is checked against history**, not against the file beside it, which one change could edit together with the registry. The `BUILD` (and `BUILD_windows`) of `interpreter-ir`, which the diff-based build tool runs when that package changes, reads the baseline at the merge base (`git show "$(git merge-base origin/main HEAD)":<path>`) and fails if the current file has a row the old one lacks, or a higher count. The one allowed absence is the introducing change: the path has no history at the merge base. If history cannot be read (no git, no `origin/main`, a shallow clone, a failed command), it **fails closed** with `legacy-baseline: history-unavailable` and the command to fetch it; it never skips. The CI build job checks out one commit today, so DS-2 also makes that job fetch history when it builds this package: a setup step, not a check. The main-only reconciliation job (LANG107 G02; CK03) re-checks as defence in depth, by walking every first-parent version of the file since it was introduced, since on `main` a merge base is `HEAD` itself. A change that edits the check itself is for review to catch. An engine crate that adds a name alone gains nothing: a module cannot call it without a registry row (DE08), and the row is what fails this test. |
+| MG08 | **Oracle gaps are counted.** The oracle answers `Unsupported` for a `legacy` row, so a corpus program that uses one is an `oracle-gap`, and it **counts** against the LANG107 §9 pause lift: there is no `legacy` exception. The ledger records the number of such programs and the `legacy` names behind them. The set of names only shrinks, no program that was not a gap may become one, and both MUST be empty before the lift. |
 
 A replacement may land and be tested while its row is still `legacy`: the lowering leaves `legacy`
 rows alone, and MG02's tests ask for the rewrite through a test-only parameter of the lowering,
@@ -1435,8 +1464,8 @@ never a global.
 | Step | Scope | Retires | Waits for |
 |---|---|---|---|
 | DS-1 | register `host_read_byte`, `host_write_byte`; the `ByteInput`, `ByteOutput` and `Ports` interfaces and the capability manifest; lower the host calls on every engine and column; `HostError` | nothing | registry `tier` (slice 3) |
-| DS-2 | the `Core` stage, the lowering scaffold, the `legacy` rows, the ratchet | nothing | #22812, #22813 |
-| **DS-3, first slice** | **Brainfuck byte input and output**: the front end emits `host_write_byte` and `host_read_byte 0`, and `putchar` goes to the prelude (#23327, #23329) | `putchar` | DS-1, DS-2 |
+| DS-2 | the `Core` stage, the lowering scaffold, the `legacy` rows, the ratchet and its history check (MG07), the name refusal (DE14), the callback signatures (DE15) | nothing | #22812, #22813 |
+| **DS-3, first slice** | **Brainfuck byte input and output**: the front end emits `host_write_byte` and `host_read_byte 0`, and `putchar` goes to the prelude (#23327, #23329); the three opcode overrides go and their refusal starts (DE14, #22864); harnesses move to DE15 signatures | `putchar` | DS-1, DS-2 |
 | **DS-4, first slice** | **the input builtins**: `getchar`, `input_more`, `input_i64`, `input_str`, with `str_from_bytes` (#23334) | the four, and their pushback code | DS-3 |
 | DS-5 | `write_i64`, `print_i64`, `print_str`, `i64_to_str` | the four | DS-3 |
 | DS-6 | every other `legacy` name, language by language (`py_*` and the like), into language preludes | those rows | DS-2; slice 5 |
@@ -1452,12 +1481,12 @@ Brainfuck keeps its own rule that end of input stores `0`. Its front end says so
 Some columns will be slower after DS-5: a byte per host call is expensive on BEAM and on a managed
 host. A host runtime MAY buffer, within DE13, and DS-7 restores the fast paths.
 
-### 17.6 Decisions, owner to confirm
+### 17.6 Decisions
 
-Each was an open question with a recommended default. On 2026-12-26 each default is recorded as
-**decided, owner to confirm**.
+Each was an open question with a recommended default. **The owner approved all six defaults on
+2026-12-26.**
 
-| # | Question | Decision (2026-12-26, owner to confirm) |
+| # | Question | Decision (approved by the owner, 2026-12-26) |
 |---|---|---|
 | 1 | `input_i64` on a bad line or at end of input | `Trap.ConvRange` (LANG83 A3). Today every engine gives `0` or a prefix. This conflates end of input with a malformed line, so a program guards with `input_more`; a language that needs more reads a string and parses it. MG02 records it as a behaviour change. |
 | 2 | CR in an input line | CR is data in `input_str`, and `input_i64` accepts one trailing CR. Some hosts strip it today. Hosts open stdin in binary mode (DE03), so the program sees the bytes as sent. |

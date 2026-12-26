@@ -161,7 +161,7 @@ does not gate it).
 | Globals | `global_load` `global_store` | Op | Unregistered | Module-wide slots named by a literal. |
 | Byte buffers | `alloc_bytes` `load_byte` `store_byte` | Op | Unregistered | Distinct, bounds-checked buffers. |
 | Flat memory | `load_mem` `store_mem` | Op | Unregistered | 65,536 bytes per run. Deprecated in favour of byte buffers (A2). |
-| Ports | `io_in` `io_out` | Op | Unregistered | `Host` port traffic; observable. Not a print. |
+| Ports | `io_in` `io_out` | Op | Unregistered | Port traffic through the injected `Ports` interface (LANG108 DE11); observable. Not a print. |
 | Conversion and guard | `cast` `type_assert` | Op | Unregistered | Truncating conversion; kind and range guard that traps `Trap.Type`. |
 | Lowered-only | `box` `unbox` `load_reg` `store_reg` | Op | Unregistered | No portable meaning (LANG108 §6.5). |
 | Dynamic / closures | `dyn_*`, LANG34 closures | — | Unregistered | Each new tagged-value, hash or list op enters the registry before any frontend uses it. |
@@ -665,12 +665,12 @@ address that is inside 65,536 but beyond its published memory limit (LANG108 §4
 
 | Op | `srcs` | `dest` | Meaning |
 | --- | --- | --- | --- |
-| `io_in` | `port` | an integer | Calls `Host::io_in(port)`. |
-| `io_out` | `port, v` | none | Calls `Host::io_out(port, v)` with integer `v`. |
+| `io_in` | `port` | an integer | Calls `Ports::io_in(port)` on the injected `Ports` (LANG108 DE11). |
+| `io_out` | `port, v` | none | Calls `Ports::io_out(port, v)` with integer `v`. |
 
 `port` is any `i64`; the host decides which ports exist. A host failure is an
 `EngineError`, not a trap. A non-integer port or value traps `Trap.Type`. A
-non-integer result from `Host::io_in` is a host fault: `EngineError::Host`.
+non-integer result from `Ports::io_in` is a host fault: `EngineError::Host`.
 `io_in` is subject to the narrow-range rule, so an integer outside a narrow hint
 traps `Trap.Overflow`. Ports are not memory: `io_out` cannot be read back by `io_in` or
 `load_mem` unless the host chooses to.
@@ -825,7 +825,7 @@ Rows 1 to 25 are where `vm-core` differs from the above. Lines are in
 | 17 | `:1171-1205` | `load_byte`/`store_byte` check no bounds, null or kind | trap | none yet |
 | 18 | `:873`, `:885`, `:1174-1175`, `:1193-1195`, `:2106`, `:2118` | a non-integer address, index, value or port becomes `0` | `Trap.Type` | none yet |
 | 19 | `:875`, `:1205`, `:2108`, `:2128` | flat memory, byte buffers and ports share one map | three separate spaces | none yet |
-| 20 | `:2103-2130` | `io_in`/`io_out` read and write that map; no host | `Host::io_in`/`io_out` | none yet |
+| 20 | `:2103-2130` | `io_in`/`io_out` read and write that map; no host | `Ports::io_in`/`io_out` | none yet |
 | 21 | `:2139` | `cast`/`type_assert` read the type name with `as_var()`, so a `Str` name is ignored | `Operand::Str` | none yet |
 | 22 | `:2145-2151` | `cast`: `u4 i8 i16 i32` and unknown targets are identity; non-integers become `0`; `str` formats the value | table above; `Trap.Type` | none yet |
 | 23 | `:2169`; `value.rs:253-267` | `type_assert` compares a name chosen by magnitude, so `i64` never matches | kind and range test | none yet |
@@ -927,8 +927,9 @@ behaviour is unchanged: it is code that language's compiler or prelude writes.
 
 ### Three classes of registry row
 
-`OpSpec` gains `tier`, and `capability` (the host capability a row needs, if any: read input, write
-stdout, write stderr, port read or port write; LANG108 DE12).
+`OpSpec` gains `tier`, and `capabilities`: the **set** of host capabilities a row needs, empty for
+most (read input, write stdout, write stderr, port read, port write; LANG108 DE12). It is a set
+because a `legacy` row may both read and write.
 
 | Tier | Meaning | May reach a back end | Lowered by |
 | --- | --- | --- | --- |
@@ -946,9 +947,10 @@ stdout, write stderr, port read or port write; LANG108 DE12).
 
 **`legacy` is an allow-list, not a class for new work.** It is what keeps a program that prints or
 reads running once engines take `Core` modules (LANG108 §17.5). Each row records its arity, operand
-kinds and capability from the code that serves it today. The set equals the MG05 ratchet baseline
-and only shrinks. A row leaves it for every engine at once. A `legacy` row is outside HL16 and the
-oracle lockstep: an engine may refuse it with a typed error, and the oracle answers `Unsupported`.
+kinds and capability set from the code that serves it today. The names equal the union in the MG05
+ratchet baseline, over engines and in-repository embedders, and only shrink (LANG108 MG07). A row leaves it for every engine at once. A `legacy` row is outside HL16 and the
+oracle lockstep: an engine may refuse it with a typed error, and the oracle answers `Unsupported`. Those gaps are counted
+against the LANG107 §9 pause lift (LANG108 MG08).
 
 Lowered-only `core` rows (LANG108 §6.5) keep that restriction. The `dyn_*` rows
 stay `core` although they are spelled as builtins: they are neutral value and
@@ -999,8 +1001,9 @@ adds them.
   of input, even if a terminal could supply more.
 - The call blocks until a byte or end of input is known. It never yields
   "nothing yet".
-- Output the program wrote before the call MUST reach the host's sink before the
-  call can block (LANG108 DE13).
+- Output the program wrote before the call, to stdout or stderr, MUST reach the
+  host's sink before the call can block (LANG108 DE13). `io_in` is a read in the
+  same sense.
 - How far the engine reads ahead from the underlying stream is unspecified.
 
 **`host_write_byte v`.** Appends one byte to the program's output stream, the
@@ -1032,7 +1035,7 @@ failed flush, or die silently on `SIGPIPE`. There is no stderr byte call yet; on
 is added by amendment when a front end needs it.
 
 **Capabilities.** Reading input and writing output are separate capabilities
-(Spec 13 `stdin:read:*` and `stdout:write:*`; CLAUDE.md rules 16 to 19). A host
+(Spec 13 `stdin:read:*` and `stdout:write:*`, which covers stderr too; CLAUDE.md rules 16 to 19). A host
 passes each as its own narrow interface, `ByteInput`, `ByteOutput` or `Ports`
 (LANG107 §3.2), never as one bundle. The verifier derives a module's capability
 manifest from the host ops and `legacy` rows it holds, and the driver refuses a
@@ -1054,15 +1057,21 @@ because they share one input position (LANG108 MG06).
 
 | Rich form | Core prelude function | Meaning |
 | --- | --- | --- |
-| `putchar v` | `__prelude_putchar` | `host_write_byte (v and 255)` |
-| `write_i64 v` | `__prelude_write_i64` | the decimal text of `v`: `-` for a negative value, no leading zeros, `MIN` exact; no newline |
-| `print_i64 v` | `__prelude_print_i64` | `write_i64 v`, then byte 10 |
-| `print_str s` | `__prelude_print_str` | each byte of `s` in order; no newline |
-| `dest <- getchar` | `__prelude_next_byte` | the next unconsumed byte, or `-1`; the hint is as for `host_read_byte` with no operand |
-| `dest <- input_more` | `__prelude_input_more` | `1` if an unconsumed byte exists, else `0`; consumes nothing |
-| `dest <- input_i64` | `__prelude_input_i64` | one line parsed as an `i64` (below) |
-| `dest <- input_str` | `__prelude_input_str` | one line as a `str` (below) |
-| `dest <- i64_to_str v` | `__prelude_i64_to_str` | the same text as `write_i64 v`, as a `str` |
+| `putchar v` | `__prelude_putchar(v: i64) -> void` | `b = and v, 255` with hint `u8`, then `host_write_byte b` |
+| `write_i64 v` | `__prelude_write_i64(v: i64) -> void` | the decimal text of `v`: `-` for a negative value, no leading zeros, `MIN` exact; no newline |
+| `print_i64 v` | `__prelude_print_i64(v: i64) -> void` | `write_i64 v`, then byte 10 |
+| `print_str s` | `__prelude_print_str(s: str) -> void` | each byte of `s` in order; no newline |
+| `dest <- getchar` | `__prelude_next_byte() -> i64` | the next unconsumed byte, or `-1`; the `dest` hint is as for `host_read_byte` with no operand |
+| `dest <- input_more` | `__prelude_input_more() -> i64` | `1` if an unconsumed byte exists, else `0`; consumes nothing |
+| `dest <- input_i64` | `__prelude_input_i64() -> i64` | one line parsed as an `i64` (below) |
+| `dest <- input_str` | `__prelude_input_str() -> str` | one line as a `str` (below) |
+| `dest <- i64_to_str v` | `__prelude_i64_to_str(v: i64) -> str` | the same text as `write_i64 v`, as a `str` |
+
+A parameter or result typed `i64` or `str` follows the checked rule of "Narrow ranges": a narrower
+integer operand is accepted unchanged, an operand of another kind traps `Trap.Type`, and a narrow
+`dest` hint on the rich form applies to the call's `dest`, so a value outside it traps
+`Trap.Overflow`. `__prelude_putchar` therefore truncates any `i64` and never traps in
+`host_write_byte`.
 
 **One input position.** `input_more` needs a byte of lookahead, so the prelude
 keeps at most one peeked byte in a global, and every input form, including a
@@ -1143,7 +1152,8 @@ pub const INTRINSICS: &[Intrinsic];
 
 `Digest` covers the canonical form of the function, of the transitive closure of
 the prelude functions it calls and of the prelude globals they use, plus
-`REGISTRY_VERSION`. The proof test writes the record and fails if the committed
+`REGISTRY_VERSION`. A registry bump therefore invalidates every proof, on
+purpose (LANG108 IN05). The proof test writes the record and fails if the committed
 one differs. A registry test MUST reject an entry that names no core prelude
 function, or whose `definition` or `proof.definition` is not the shipped digest.
 A rich row never appears in `OP_SUPPORT`, and `check_op_support_table` ranges over
@@ -1154,7 +1164,7 @@ sequences and post-state, is LANG108 §17 (IN rules).
 
 | Document | Change |
 | --- | --- |
-| LANG83 | `tier` and `capability` on `OpSpec`; rows for `host_read_byte`, `host_write_byte`, `str_from_bytes`, `getchar`, `input_more`, `input_i64`, `input_str` and the other `legacy` names; conformance cases for every row |
+| LANG83 | `tier` and `capabilities` on `OpSpec`; rows for `host_read_byte`, `host_write_byte`, `str_from_bytes`, `getchar`, `input_more`, `input_i64`, `input_str` and the other `legacy` names; conformance cases for every row |
 | LANG83 trap table | 'Raised by' gains: `Trap.Bounds`, `str_from_bytes` with `n` outside `0..=len`; `Trap.Null`, `str_from_bytes` of a null buffer; `Trap.ConvRange`, `input_i64`; `Trap.Overflow`, `host_write_byte` outside `0..=255`, `input_i64` outside `i64`, and `input_str` and `str_from_bytes` past the string ceiling; `Trap.Type`, `host_write_byte` of a non-integer and `str_from_bytes` given an operand of the wrong kind |
 | LANG107 | §2.11: a `Core` stage; §3.2: `Host` is replaced by `ByteInput`, `ByteOutput` and `Ports`, `read_input` by `read_byte() -> Result<Option<u8>, HostError>`, and `IirEngine::run` takes `&VerifiedModule<Core>`; `HostError` codes above |
 | LANG108 | §17 |

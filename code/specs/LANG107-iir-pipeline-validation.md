@@ -195,7 +195,7 @@ Each `OpSpec` (`op_registry.rs:258`) gains:
 | `lowered_only` | `true` if a `Portable` module MUST NOT hold the op (LANG108 §6.5) |
 | `can_trap`, `has_effect` | read by optimizer passes (LANG108 §7.4, §11.3) |
 | `tier` | `core`, `host`, `rich` or the transitional `legacy` (LANG83 A3) |
-| `capability` | the host capability a `host` or `legacy` row needs, if any (LANG108 §17 DE12) |
+| `capabilities` | the set of host capabilities a `host` or `legacy` row needs, empty for most (LANG108 §17 DE12) |
 
 The registry gains `REGISTRY_VERSION`.
 
@@ -506,7 +506,9 @@ pub fn verify_portable(module: IIRModule)
 /// touches a `__prelude_` global.
 pub fn verify_core(module: IIRModule)
     -> Result<VerifiedModule<Core>, VerifyError>;
-/// For a core pass, which may have inlined prelude code into its callers.
+/// For a core pass, which may have inlined prelude code into its callers: a
+/// user function may access a `__prelude_` global only if `input` shows it
+/// reaching that access through direct calls (LANG108 §17.2).
 pub fn verify_core_pass(input: &VerifiedModule<Core>, output: IIRModule)
     -> Result<VerifiedModule<Core>, VerifyError>;
 pub fn lower_verify(…, column: ColumnId)         // …: the column-lowered module and its options
@@ -681,6 +683,10 @@ pub trait Ports {
     fn io_out(&mut self, port: i64, value: &Value) -> Result<(), HostError>;
 }
 pub enum HostError { ReadFailed, WriteFailed, Denied }   // LANG83 A3
+
+/// The engine's view of this run's streams, lent to a `legacy` callback
+/// (LANG108 DE15). It applies the flush and failure rules itself.
+pub struct HostStreams<'run> { /* private: input, stdout, stderr, ports */ }
 ```
 
 `ByteInput`, `ByteOutput` and `Ports` are the narrow interfaces for input, output and ports. There is
@@ -1310,7 +1316,8 @@ features. A new op, type or trap kind is a new feature.
 4. Every P1 is fixed, or has a recorded owner decision.
 5. The oracle covers closures and cells (§3.1).
 6. LANG83 A2 (#22861) has merged, and no corpus program has `expect.ending` `oracle-gap`, except
-   programs that use `experimental` ops.
+   programs that use `experimental` ops. A `legacy` row is not an exception: the gaps it causes are
+   counted, only shrink by name, and reach zero before the lift (LANG108 §17 MG08).
 
 Reserved (`experimental`) ops and their ledger cells are outside this count.
 
