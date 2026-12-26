@@ -96,7 +96,13 @@ fn module_name_overrides_must_follow_the_name_grammar() {
             other => panic!("{bad:?}: {other:?}"),
         }
     }
-    for good in ["tt_um_ingot4", "a.b$c", "_", "wire", &"m".repeat(256)] {
+    for good in [
+        "tt_um_adhithyan15_ingot4",
+        "a.b$c",
+        "_",
+        "wire",
+        &"m".repeat(256),
+    ] {
         let mut o = opts();
         o.module_name = Some(good.to_string());
         let text = write_verilog_with(&net, &o).unwrap();

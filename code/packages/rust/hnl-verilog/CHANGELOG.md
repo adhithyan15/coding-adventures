@@ -5,6 +5,11 @@ All notable changes to the `hnl-verilog` package will be documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] - Ingot-4 top module rename
+
+### Changed
+- The README example and the module-name test in `tests/hostile.rs` use `tt_um_adhithyan15_ingot4`, the new name of the Ingot-4 Tiny Tapeout top. No library change.
+
 ## [Unreleased] - review fixes
 
 ### Added
