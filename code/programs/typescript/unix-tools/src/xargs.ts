@@ -78,7 +78,7 @@ import { execFileSync } from "node:child_process";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser, flagValues, operands } from "./unix-parser.js";
+import { Parser, flagValues, givenFlags, operands } from "./unix-parser.js";
 
 // ---------------------------------------------------------------------------
 // Locate the JSON spec file.
@@ -117,6 +117,14 @@ export interface XargsOptions {
   verbose: boolean;
   /** Don't run the command if input is empty (-r). */
   noRunIfEmpty: boolean;
+  /**
+   * Let each command write straight to this process's standard output and
+   * error, so there is no limit on how much it writes. The command line does
+   * this. Left off, output is captured and returned, up to 1 MiB a command.
+   */
+  inheritOutput?: boolean;
+  /** Where diagnostics go; standard error unless a caller says otherwise. */
+  warn?: (message: string) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -139,6 +147,10 @@ export interface XargsOptions {
  *
  *     "hello\0world\0"
  *     => ["hello", "world"]
+ *
+ * **Replacement mode** (-I): an item is a whole line, so `my file` stays one
+ * name. Blanks at the start of a line are dropped; quotes and backslashes
+ * work as above.
  *
  * **Custom delimiter** (-d):
  *
@@ -182,6 +194,8 @@ export function parseItems(input: string, opts: XargsOptions): string[] {
   let inDoubleQuote = false;
   let escaped = false;
 
+  const byLine = opts.replaceStr !== null;
+
   for (let i = 0; i < input.length; i++) {
     const ch = input[i];
 
@@ -206,7 +220,12 @@ export function parseItems(input: string, opts: XargsOptions): string[] {
       continue;
     }
 
-    if (!inSingleQuote && !inDoubleQuote && /\s/.test(ch)) {
+    const unquoted = !inSingleQuote && !inDoubleQuote;
+    if (byLine && unquoted && current === "" && (ch === " " || ch === "\t")) {
+      continue;
+    }
+
+    if (unquoted && (byLine ? ch === "\n" : /\s/.test(ch))) {
       if (current.length > 0) {
         items.push(current);
         current = "";
@@ -313,23 +332,32 @@ export function buildCommands(
  * between. Items come from standard input, often as file names somebody else
  * chose; a shell would run whatever `$(...)` or `;` they contained.
  *
+ * The command reads nothing from standard input: xargs has used it up.
+ *
  * @param command   The program's name followed by its arguments.
- * @param verbose   Whether to print the command to stderr.
- * @returns         An object with stdout and exit code.
+ * @param opts      Whether to announce the command, and where output goes.
+ * @returns         Captured stdout (empty when inherited) and the exit code.
  */
 export function executeCommand(
   command: readonly string[],
-  verbose: boolean
+  opts: Pick<XargsOptions, "verbose" | "inheritOutput" | "warn">
 ): { stdout: string; exitCode: number } {
-  if (verbose) {
-    process.stderr.write(command.join(" ") + "\n");
+  const warn = opts.warn ?? ((message: string) => process.stderr.write(message));
+  if (opts.verbose) {
+    warn(command.join(" ") + "\n");
   }
 
   const [program, ...args] = command;
 
   try {
-    const output = execFileSync(program, args, { encoding: "utf-8", stdio: ["pipe", "pipe", "pipe"] });
-    return { stdout: output, exitCode: 0 };
+    const output = execFileSync(program, args, {
+      encoding: "utf-8",
+      stdio: opts.inheritOutput
+        ? ["ignore", "inherit", "inherit"]
+        : ["ignore", "pipe", "pipe"],
+    });
+    // Inherited output was never ours, and execFileSync returns null for it.
+    return { stdout: output ?? "", exitCode: 0 };
   } catch (err: unknown) {
     const { code, status, stdout } = err as {
       code?: string;
@@ -342,11 +370,23 @@ export function executeCommand(
       if (program === "echo") {
         return { stdout: args.join(" ") + "\n", exitCode: 0 };
       }
-      process.stderr.write(`xargs: ${program}: No such file or directory\n`);
+      warn(`xargs: ${program}: No such file or directory\n`);
       return { stdout: "", exitCode: 127 };
     }
-    // A status means the command ran; otherwise it could not be started.
-    return { stdout: stdout || "", exitCode: typeof status === "number" ? status || 1 : 126 };
+    if (code === "E2BIG" || code === "ENAMETOOLONG") {
+      warn(`xargs: ${program}: argument list too long; use -n to pass fewer items\n`);
+      return { stdout: "", exitCode: 126 };
+    }
+    if (code === "ENOBUFS") {
+      warn(`xargs: ${program}: too much output to capture\n`);
+      return { stdout: "", exitCode: 126 };
+    }
+    // A status means the command ran and failed, and has said why itself.
+    if (typeof status === "number") {
+      return { stdout: stdout || "", exitCode: status || 1 };
+    }
+    warn(`xargs: ${program}: ${code ?? "could not be run"}\n`);
+    return { stdout: stdout || "", exitCode: 126 };
   }
 }
 
@@ -401,7 +441,7 @@ export function runXargs(
     let exitCode = 0;
 
     for (const cmd of commands) {
-      const result = executeCommand(cmd, opts.verbose);
+      const result = executeCommand(cmd, opts);
       output += result.stdout;
       if (result.exitCode !== 0) exitCode = result.exitCode;
     }
@@ -415,7 +455,7 @@ export function runXargs(
 
   if (batches.length === 0) {
     // No items, but we should still run the command once.
-    const result = executeCommand(baseCommand, opts.verbose);
+    const result = executeCommand(baseCommand, opts);
     return { output: result.stdout, exitCode: result.exitCode };
   }
 
@@ -425,7 +465,7 @@ export function runXargs(
   for (const batch of batches) {
     const commands = buildCommands(baseCommand, batch, null);
     for (const cmd of commands) {
-      const result = executeCommand(cmd, opts.verbose);
+      const result = executeCommand(cmd, opts);
       output += result.stdout;
       if (result.exitCode !== 0) exitCode = result.exitCode;
     }
@@ -465,6 +505,23 @@ function main(): void {
     process.exit(0);
   }
 
+  // These are in the spec but not implemented. Running without them would do
+  // something other than what was asked: -p, for one, is a request to be
+  // asked before anything happens.
+  const given = givenFlags(result);
+  for (const [id, name] of [
+    ["interactive", "-p (--interactive)"],
+    ["eof", "-E (--eof)"],
+    ["max_lines", "-L (--max-lines)"],
+    ["max_procs", "-P (--max-procs)"],
+  ]) {
+    if (given.has(id)) {
+      process.stderr.write(`xargs: ${name} is not supported\n`);
+      process.exitCode = 2;
+      return;
+    }
+  }
+
   const flags = flagValues(result);
   // With no command named the list is empty, and xargs runs `echo`.
   const command = operands(result).command as string[];
@@ -477,6 +534,7 @@ function main(): void {
     replaceStr: (flags.replace as string) || null,
     verbose: flags.verbose || false,
     noRunIfEmpty: flags.no_run_if_empty || false,
+    inheritOutput: true,
   };
 
   // Read from stdin or arg-file.
@@ -491,7 +549,8 @@ function main(): void {
   if (output) {
     process.stdout.write(output);
   }
-  process.exit(exitCode);
+  // Not process.exit(), which can drop output still on its way down a pipe.
+  process.exitCode = exitCode;
 }
 
 // ---------------------------------------------------------------------------

@@ -16,6 +16,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { runXargs } from "../src/xargs.js";
 
 /** tsx's loader as a URL, so a child process finds it from any directory. */
 const TSX = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
@@ -226,6 +227,111 @@ describe("tools that are not yet safe refuse to run (#23066)", { timeout: 60_000
       expect(version.out).toMatch(/\d+\.\d+/);
     });
   }
+});
+
+describe("xargs -I takes whole lines", { timeout: 60_000 }, () => {
+  it("removes `my file` and leaves `my` alone", () => {
+    file("my file", "");
+    file("my", "");
+    file("file", "");
+    file("items", "my file\n");
+    file("rm.cjs", "require('node:fs').rmSync(process.argv[2]);");
+
+    const result = run("xargs", [
+      "-a", "items", "-I", "{}", process.execPath, "rm.cjs", "{}",
+    ]);
+
+    expect(result.code).toBe(0);
+    expect(exists("my file")).toBe(false);
+    expect(exists("my")).toBe(true);
+    expect(exists("file")).toBe(true);
+  });
+
+  it("drops leading blanks and empty lines, and keeps inner ones", () => {
+    file("items", "  a  b\n\n\tc d\n");
+
+    const result = run("xargs", ["-a", "items", "-I", "{}", "echo", "<{}>"]);
+
+    expect(result.code).toBe(0);
+    expect(result.out).toBe("<a  b>\n<c d>\n");
+  });
+});
+
+describe("xargs refuses what it does not do", { timeout: 60_000 }, () => {
+  for (const [option, name] of [
+    [["-p"], "-p (--interactive)"],
+    [["-E", "END"], "-E (--eof)"],
+    [["-L", "1"], "-L (--max-lines)"],
+    [["-P", "4"], "-P (--max-procs)"],
+    [["--max-procs=1"], "-P (--max-procs)"],
+  ] as Array<[string[], string]>) {
+    it(`${option.join(" ")} runs nothing`, () => {
+      file("items", "a\n");
+      file("mark.cjs", "require('node:fs').writeFileSync('RAN', '');");
+
+      const result = run("xargs", [
+        "-a", "items", ...option, process.execPath, "mark.cjs",
+      ]);
+
+      expect(result.code).toBe(2);
+      expect(result.err).toBe(`xargs: ${name} is not supported\n`);
+      expect(exists("RAN")).toBe(false);
+    });
+  }
+});
+
+describe("xargs does not lose output", { timeout: 60_000 }, () => {
+  const SIZE = 2 * 1024 * 1024;
+
+  it("passes 2 MiB from the command through a pipe", () => {
+    file("big.cjs", `process.stdout.write("x".repeat(${SIZE}));`);
+    file("items", "a\n");
+
+    const result = run("xargs", ["-a", "items", process.execPath, "big.cjs"]);
+
+    expect(result.code).toBe(0);
+    expect(result.out.length).toBe(SIZE);
+  });
+
+  it("keeps the command's standard error", () => {
+    file("warn.cjs", "process.stderr.write('careful'); process.exitCode = 3;");
+    file("items", "a\n");
+
+    const result = run("xargs", ["-a", "items", process.execPath, "warn.cjs"]);
+
+    expect(result.code).toBe(3);
+    expect(result.err).toBe("careful");
+  });
+
+  it("says when the system will not take the argument list", () => {
+    // Longer than any system accepts in one argument.
+    file("items", "x".repeat(SIZE));
+
+    const result = run("xargs", ["-a", "items", process.execPath, "-v"]);
+
+    expect(result.code).toBe(126);
+    expect(result.err).toContain("argument list too long");
+  });
+
+  it("says when captured output passes the library's limit", () => {
+    // runXargs, unlike the command line, returns the output as a string.
+    const script = path.join(tmp, "big.cjs");
+    file("big.cjs", `process.stdout.write("x".repeat(${SIZE}));`);
+
+    const written: string[] = [];
+    const result = runXargs("", [process.execPath, script], {
+      nullDelimiter: false,
+      delimiter: null,
+      maxArgs: 0,
+      replaceStr: null,
+      verbose: false,
+      noRunIfEmpty: false,
+      warn: (message) => written.push(message),
+    });
+
+    expect(result.exitCode).toBe(126);
+    expect(written.join("")).toContain("too much output to capture");
+  });
 });
 
 describe("xargs passes input to the command, never to a shell", { timeout: 60_000 }, () => {
