@@ -187,8 +187,16 @@ fn a_vectors_class_follows_from_its_steps_then_its_fixture() {
         class
     };
     let app = |steps: &str| replace("\"steps\":[]", &format!("\"steps\":[{steps}]"));
+    // A UI vector the agent runs needs an `act` step or a snapshot.
+    let looking = |text: String| {
+        text.replacen(
+            "\"portCalls\":[],",
+            "\"portCalls\":[],\"snapshot\":[{\"role\":\"group\"}],",
+            1,
+        )
+    };
     let component = |steps: &str| {
-        app(steps).replace(
+        looking(app(steps)).replace(
             "\"app\":\"a/b\",\"state\":{}",
             "\"component\":\"C\",\"props\":{}",
         )
@@ -202,7 +210,7 @@ fn a_vectors_class_follows_from_its_steps_then_its_fixture() {
     }
     assert_eq!(class(&app(event)), Class::Core);
     assert_eq!(class(&app(act)), Class::Ui);
-    assert_eq!(class(&app(r#"{"back":{}}"#)), Class::Ui);
+    assert_eq!(class(&looking(app(r#"{"back":{}}"#))), Class::Ui);
     assert_eq!(class(&component(act)), Class::Ui);
     assert!(parse(replace("\"both\"", "\"core\"").as_bytes()).is_err());
     for drive in [Drive::Input, Drive::Agent, Drive::Both] {
@@ -244,7 +252,11 @@ fn each_budget_holds_at_its_boundary() {
     // Steps.
     let steps = |n: usize| {
         let list = vec![r#"{"back":{}}"#; n].join(",");
-        replace("\"steps\":[]", &format!("\"steps\":[{list}]"))
+        replace("\"steps\":[]", &format!("\"steps\":[{list}]")).replacen(
+            "\"portCalls\":[],",
+            "\"portCalls\":[],\"snapshot\":[{\"role\":\"group\"}],",
+            1,
+        )
     };
     assert!(parse(steps(MAX_STEPS).as_bytes()).is_ok());
     refused(&steps(MAX_STEPS + 1), ErrorKind::TooMany, "$.steps");
@@ -732,7 +744,7 @@ fn component_expecting(expect: &str) -> String {
     format!(
         r#"{{"schema":1,"vector":"t","profiles":["all"],
         "fixture":{{"component":"C","props":{{}}}},"steps":[],
-        "expect":{expect},"realizable":true,"origin":"profile"}}"#
+        "expect":{expect},"realizable":true,"drive":"input","origin":"profile"}}"#
     )
 }
 
@@ -827,5 +839,37 @@ fn a_transcript_line_has_its_own_cap() {
         ),
     ] {
         refused(&component_expecting(&expect), ErrorKind::StringTooLong, "$");
+    }
+}
+
+/// Re-review INFO-5: a UI vector the agent runs must have the agent do or see
+/// something, or its pass would be read as evidence about the agent surface.
+#[test]
+fn an_agent_run_that_neither_acts_nor_looks_is_refused() {
+    let idle = |drive: &str, snapshot: &str, steps: &str| {
+        format!(
+            r#"{{"schema":1,"vector":"v","profiles":["all"],
+"fixture":{{"component":"HostButton","props":{{"label":"Save","onClick":"onSave"}}}},
+"steps":[{steps}],
+"expect":{{"dispatched":[],"portCalls":[],{snapshot}
+"tree":[{{"present":{{"role":"button","name":"Save"}}}}]}},
+"realizable":true,"drive":"{drive}","origin":"profile"}}"#
+        )
+    };
+    for drive in ["agent", "both"] {
+        refused(
+            &idle(drive, "", ""),
+            ErrorKind::AgentUnobserved,
+            "$.expect.snapshot",
+        );
+    }
+    let act = r#"{"act":{"role":"button","name":"Save","action":"invoke"}}"#;
+    let looks = r#""snapshot":[{"role":"group"}],"#;
+    for text in [
+        idle("input", "", ""),
+        idle("both", looks, ""),
+        idle("agent", "", act),
+    ] {
+        assert!(parse(text.as_bytes()).is_ok(), "{text}");
     }
 }

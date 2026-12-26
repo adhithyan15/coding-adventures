@@ -111,6 +111,11 @@ pub struct Dispatch {
 }
 
 /// Everything a driver saw.
+///
+/// All of it is **supplied by the driver**. Blinded steps stop a driver that
+/// lazily echoes what a vector expects; they do not stop a hostile one, which
+/// can report anything. A conformance harness accepts that: its drivers are
+/// reviewed code. A pass is not evidence about an untrusted driver.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Observation {
     /// Events dispatched, in order.

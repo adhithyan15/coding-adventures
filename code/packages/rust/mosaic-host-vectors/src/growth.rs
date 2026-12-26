@@ -285,6 +285,7 @@
 //!         ErrorKind::OutOfRange => {}
 //!         ErrorKind::Contradiction => {}
 //!         ErrorKind::MixedClasses => {}
+//!         ErrorKind::AgentUnobserved => {}
 //!         ErrorKind::UnknownVersion => {}
 //!     }
 //! }
@@ -310,6 +311,7 @@
 //!         ErrorKind::OutOfRange => {}
 //!         ErrorKind::Contradiction => {}
 //!         ErrorKind::MixedClasses => {}
+//!         ErrorKind::AgentUnobserved => {}
 //!         ErrorKind::UnknownVersion => {}
 //!         _ => {}
 //!     }

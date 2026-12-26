@@ -55,7 +55,7 @@ JSON, read by the repository's own bounded parser.
 | `expect.dispatched`, `expect.portCalls` | required, exact and in order |
 | `expect.props` | optional, the whole object |
 | `expect.transcript` | optional: the reader transcript (UI96 section 5.7), exact and in order; each line passes the name rule's characters, with its own cap (1024 bytes of name and 92 of role and states) |
-| `expect`, as a whole | needs something positive: `props`, a `present` node, a transcript line, or a dispatched event or port call. `absent` alone is refused, and so is a UI vector whose only positive one is a transcript (`TranscriptOnly`): a line does not prove a role |
+| `expect`, as a whole | needs something positive: `props`, a `present` node, a transcript line, or a dispatched event or port call. `absent` alone is refused, and so is a UI vector whose only positive one is a transcript (`TranscriptOnly`): a line does not prove a role. A UI vector the agent runs also needs an `act` step or `expect.snapshot` (`AgentUnobserved`) |
 | `expect.tree` | optional: `{present: {role, name?, value?, states?}}` (an exact node; an omitted field means the node has none) or `{absent: {role, name?}}` |
 | `expect.snapshot` | optional: what the agent's snapshot holds, exact and in order: {role, name? or withheld: true, states?}. Compared in the agent mode only, so it does not count as something positive |
 | `grant` | optional, the authority the agent asks under: {text?: ["user", "remote"], actions?, maxRisk?, acts?}. Absent means authored text, `invoke` and `focus`, `safe`, 64 acts. Refused (as is `expect.snapshot`) unless the vector asks for an agent |
@@ -207,3 +207,13 @@ this and also refuses stale rows and vector files that are not embedded.
 ```bash
 cargo test -p mosaic-host-vectors
 ```
+
+## What an observation is worth
+
+An `Observation` is **supplied by the driver**. Blinding the expected outcomes
+stops a lazy driver that echoes what it was told; it does not stop a hostile
+one, which can compute or hard-code any answer, including what the audit sink is
+said to have recorded. That is acceptable for a conformance harness, whose
+drivers are reviewed code in this repository. A pass is not a proof about an
+untrusted driver.
+
