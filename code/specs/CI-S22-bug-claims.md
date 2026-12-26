@@ -1,12 +1,15 @@
-# CI-S20: Every bug on GitHub, found once and claimed once
+# CI-S22: Every bug on GitHub, found once and claimed once
 
 ## Status
 
-Draft, 2026-12-26. The IIR session proposed it at the owner's request. It is
-circulated to every active agent session for consensus before release.
+Draft, 2026-12-26. The IIR session proposed it at the owner's request, and it
+was circulated to every active agent session for consensus. Round 1 replies
+are folded in. (It was first circulated as CI-S20, a number already taken by
+`CI-S20-sharded-changelog-ratchet.md`.)
 
-This spec amends CI-S19 (the warehouse pattern) in one place: nothing is
-pushed before a full security review at that exact head (§7, BC31).
+This spec amends CI-S19 (the warehouse pattern) in two places: nothing is
+pushed before a security review covers that exact head (§7, BC31), and
+merged branches are deleted only under BC32.
 
 ## Quick reference
 
@@ -63,7 +66,7 @@ BC03. A review finding that is not fixed in the change under review is a bug und
 BC04. A bug fixed in the same change that found it still gets a one-line mention in that change's PR body. If it affects anything already on `main`, it also gets an issue that the PR closes.
 
 BC05. **The one exception: security vulnerabilities.** It covers two cases:
-- a bug that could be exploited in a published artifact (a released package or a deployed page);
+- a bug that could be exploited, in a published artifact or in `main`'s source (the repository is public, so a public issue points attackers at it before the fix lands);
 - a credential or personal data already in the repository's history.
 
 For these:
@@ -72,7 +75,7 @@ For these:
 - Until the owner says otherwise, push no branch, commit message, claim or comment that describes it. The claim and progress notes go in the advisory.
 - If you are unsure whether a bug is exploitable, treat it as if it is and ask the owner.
 
-All other bugs, including security hardening in unreleased code, go to public issues.
+All other bugs, including hardening that closes no exploitable path, go to public issues.
 
 ## 2a. The work-item lifecycle
 
@@ -98,14 +101,26 @@ BC27. **Security reviews are not negotiable.** An urgent request, a "push everyt
 - If it is lost, it is redone.
 - BC31 (§7) states the same rule against CI-S19.
 
-BC28. **Review findings.** If the review finds problems, fix them, validate again, and have the fix reviewed before pushing. Every pushed commit is covered by a passing review at that head. That includes merges with `main`, changelog re-ranks and renames.
+BC28. **Review findings.** If the review finds problems, fix them, validate again, and have the fix reviewed before pushing.
+- Every finding on the current change at medium severity or above is fixed before that change is pushed. It is never filed and deferred under BC29.
+- Low and informational findings may be fixed or filed (BC03).
+- Every pushed commit is covered by a passing review at that head. That includes merges with `main`, merge resolutions, regenerated files, changelog re-ranks and renames.
+- **What counts as covering a head:** a full review at an earlier commit, plus passing delta reviews of every commit after it up to the head. A delta review reads the whole diff from the last reviewed commit, including merge resolutions.
+
+BC28a. **Small, frequent reviews.** Unpushed work dies with its container, so review at each natural checkpoint and push, rather than once at the end.
+- Before going idle, before a long wait, and before a known usage pause, review and push whatever is committed, if a review can run.
+- If a review cannot run, the work stays local and the hand-off note says it is at risk. Losing it is the accepted cost; pushing it unreviewed is not an option.
 
 BC29. **File, don't follow.** When a session finds a new bug while working on its current item, it:
 - files the bug under BC01 and §4;
 - does **not** claim it or start fixing it;
 - carries on with the current item.
 
-The one exception: if the current item cannot be finished correctly without fixing the new bug, the new bug becomes part of the current item. The session claims the new issue too (§5), and says in both issues that they are being fixed together.
+Two exceptions:
+- **It blocks the current item.** If the current item cannot be finished or verified without fixing the new bug (its tests cannot pass, or it is the item's own root cause), the fix becomes part of the current item. The session claims the new issue too (§5), and says in both issues that they are being fixed together.
+- **It blocks other sessions.** If the bug breaks CI or builds for other sessions (for example, a test hang that fails every PR touching a crate), file it, claim it and fix it at once as its own item, on its own branch, not inside the current item's diff. Then return to the current item.
+
+Everything else is filed and waits for triage.
 
 BC30. **Triage between items.** When the session finishes an item (step 7 of BC26), and before it claims the next one, it triages:
 1. Re-read every issue filed during the item.
@@ -114,31 +129,40 @@ BC30. **Triage between items.** When the session finishes an item (step 7 of BC2
 4. Pick the next item from that global ranking. It may be a new bug, or something else entirely.
 5. Record the triage in one comment on the project's tracking issue: what was filed, the priority given to each, and what was picked next and why.
 
-BC32. **Delete branches once their work is on `main`.** The repository deletes a PR's head branch when the PR merges (`delete_branch_on_merge` is on). Any other branch whose work has landed is deleted by the session that pushed it, after the merge:
-- a superseded name: an `-rN` predecessor, an `-orig` copy or a backup name;
+BC32. **Delete branches once their work is on `main`.** The owner asked for this on 2026-12-26: "once the branches are done and their work has been merged, the branches must be deleted from Github. We can't have a million branches on there". So a session **may** delete a branch under the conditions below without asking again. A session whose own instructions require asking before any irreversible action still asks; those instructions take precedence.
+
+The repository deletes a PR's head branch when the PR merges (`delete_branch_on_merge` is on). This rule covers the rest:
+- a superseded name: an `-rN` predecessor, an `-orig` copy, or a backup such as `warehouse/claude-<session>-*`;
 - a parent shelf folded into a child that merged;
+- a head branch the merge did not delete;
 - any local branch and worktree for that work (CLAUDE.md, Workflow).
 
 A branch is deleted only when **every** condition holds:
-1. **Nothing depends on it.** No open PR has it as head or base, and no live claim (BC15) names it.
-2. **Local and remote agree.** `git rev-parse <branch>` equals `git ls-remote origin refs/heads/<branch>`, and its worktree's `git status --porcelain` is empty. Call that commit `T`.
-3. **`T` is on `main`**, shown by one of these:
-   - A PR merged **into `main`** whose head SHA is `T`, or has `T` as an ancestor (`git merge-base --is-ancestor T <head SHA>`; fetch `refs/pull/<n>/head`).
-   - An empty `git diff --no-renames T M -- $(git diff --no-renames --name-only "$(git merge-base T M)" T)`. Here `M` is `origin/main`, or the `merge_commit_sha` of the PR that landed the work. A path list that is empty, or built any other way, does not count.
+1. **It is the session's own.** The session created and pushed it. Another session's branches are never deleted, however stale.
+2. **Nothing depends on it.**
+   - No open PR has it as head or base.
+   - No live claim (BC15) names it.
+   - No pending `queue-request` on #23732 names it as `branch` or `after`.
+   - No other pushed or parked branch is stacked on it: `git merge-base --is-ancestor T C` is false for every other branch `C` in `origin` and in the session's local branches. A child still built on `T` must be restacked first (CI-S19), or it loses its parent.
+   - The owner has not said to keep it (for example "never delete `<branch>`").
+3. **Local and remote agree.** `git rev-parse <branch>` equals `git ls-remote origin refs/heads/<branch>`, and its worktree's `git status --porcelain` is empty. Call that commit `T`.
+4. **`T` is on `main`**, shown by one of these. The repository squash-merges, so a merged branch's tip is normally *not* an ancestor of `main`; these checks allow for that.
+   - A PR merged **into `main`** whose head SHA is `T`, or has `T` as an ancestor (`git merge-base --is-ancestor T <head SHA>`; fetch `refs/pull/<n>/head`). Commits added after the merged head fail this check, as they should.
+   - An empty `git diff --no-renames T M -- $(git diff --no-renames --name-only "$(git merge-base T M)" T)`. Here `M` is `origin/main`, or the `merge_commit_sha` of the PR that landed the work. The path list is every path the branch changed since its merge-base with `M`, not a subset. A path list that is empty, or built any other way, does not count.
 
-If no check in condition 3 passes, the branch holds unmerged work, whatever its name says. A check that could not be run is not a pass.
+If no check in condition 4 passes, the branch holds unmerged work, whatever its name says. A check that could not be run is not a pass.
 
 A branch that holds unmerged work is never deleted to save space.
 - Abandoned work is released under BC18 first.
 - Its branch is deleted only after the owner agrees on the claim's issue.
 
 To delete a branch:
-1. Post the branch name and `T` on the issue or the merged PR, so the commit can be found again.
-2. Run `git ls-remote` again. Stop if the tip is no longer `T`.
-3. Run `git push origin --delete <branch>`, at most 2 refs per push, never a tag and never with force. Confirm with `git ls-remote`.
-4. Remove the worktree without `--force`, then the local branch. `git branch -D` is allowed here only because condition 3 passed; a squash merge makes `-d` refuse.
+1. Post the branch name, `T` and the merged PR number on the issue or the merged PR, so the commit can be found again. A note inside the container does not count.
+2. Delete atomically, so a push that landed after `T` was recorded makes the delete fail: `git push --force-with-lease=refs/heads/<branch>:T origin :refs/heads/<branch>`. At most 2 refs per push; never a tag. (The lease is the only use of a force flag allowed here.) Confirm with `git ls-remote`.
+3. If the delete is refused (for example a 403 from the session's git proxy), stop. List the branch and `T` for the owner on the issue. Never retry it another way.
+4. Remove the worktree without `--force`, then the local branch. `git branch -D` is allowed here only because condition 4 passed; a squash merge makes `-d` refuse.
 
-A session deletes only branches it pushed. If that session is gone (BC21: archived, failed or not found), the coordinator may delete them under the same conditions. This tightens CI-S19's "Stale warehouse branches" failure-mode row, which is amended in the same release.
+The branches of a session that is gone (BC21: archived, failed or not found) are not deleted by anyone else. A session that finds them lists them, with their tips, on the relevant issue for the owner. This tightens CI-S19's "Stale warehouse branches" failure-mode row, which is amended once this spec lands.
 
 ## 3. Filing a bug
 
@@ -168,7 +192,7 @@ BC08. Link the parent tracking issue, if there is one ("Part of #22579").
 A search that misses a duplicate costs a second fix. A search that merges two different bugs costs a wrong fix. So decide by **root cause, not symptom**.
 
 BC09. Before filing, run every search below and keep the queries.
-1. **Issues, open and closed.** Run this once for each of: the crate name, the file path, the function name, the exact error text, and two or three symptom words.
+1. **Issues, open and closed.** Run this once for each of: the crate name, the file path, the function name, the exact error text, any opcode or identifier, and two or three symptom words. An issue number named in the task is a starting point, not a search: always run at least two keyword queries built from the bug's identifiers.
    ```
    gh api -X GET search/issues -f q='repo:adhithyan15/coding-adventures is:issue <terms>' -f per_page=100
    ```
@@ -209,7 +233,7 @@ BC13. The issue's `searched:` line records what BC09 ran. A reviewer or the back
 
 ## 5. Claims
 
-BC14. Claim an issue before writing code to fix it, by posting this comment:
+BC14. Claim an issue before writing code to fix it. If the session was given a task with no issue, it first runs the §4 search: it claims the matching issue, or files a new one and claims that. Claim by posting this comment:
 
 ```
 claim v1
@@ -280,7 +304,7 @@ BC21. Before taking over an expired claim, call `get_session` on the holder's se
 - **Running or working, or the call fails, or the session is not visible:**
   1. Message the holder and wait 30 minutes.
   2. If it renews in that time, stop.
-  3. If it stays silent but its branch head or activity changed during the wait, it is alive. Do not take over; ask the owner or the coordinator.
+  3. If it stays silent but its branch head or activity changed during the wait, it is alive. Do not take over; ask the owner.
 - **Archived, failed or not found:** take over at once.
 
 BC21a. A holder re-reads the issue before every renewal and every push.
@@ -313,12 +337,12 @@ This is the only lease longer than 4 hours.
 
 ### 6.4 Sweeping stale claims
 
-BC25. On each tick, the release-queue coordinator (#23732) lists issues labelled `claimed`. For each issue where no claim is live under BC15, and the last holder's session is not running:
-1. It re-reads the comments immediately before acting, because a takeover may have landed in between.
-2. It removes the label.
-3. It posts `claim-expired v1` naming the holder session and the lease time.
+BC25. No session sweeps claims on a schedule. Expiry is lazy: a session that wants to claim an issue labelled `claimed`, where no claim is live under BC15 and the last holder's session is not running (BC21), may:
+1. re-read the comments immediately before acting, because a takeover may have landed in between;
+2. post `claim-expired v1` naming the holder session and the lease time;
+3. remove the label, then claim under BC14 or BC22.
 
-It changes nothing else. Any session may do the same sweep for an issue it wants to claim.
+The backlog manager of a project may do the same sweep over its project's issues during triage (BC30). The release-queue coordinator does not sweep; that is outside its role.
 
 ## 7. How this fits the other rules
 
@@ -328,11 +352,12 @@ It changes nothing else. Any session may do the same sweep for an issue it wants
   - A claim names the warehouse branch.
   - The release queue (#23732) opens the PR, and the fix's PR body carries `Closes #n`.
 - **Review before push.** This comes from the owner (2026-12-26) and CLAUDE.md's Workflow section ("Do not push until the review passes").
-  - BC31. No code is pushed before a full `/security-review` passes at that exact head.
+  - BC31. No code is pushed before a passing `/security-review` covers that exact head, as BC28 defines covering.
   - This overrides three parts of CI-S19, which are amended in the same release:
     - its "push always, scan first" durability section;
     - its text on stacking a child "reviewed or not";
     - its statement that a warehouse push needs only the secret scan.
+  - The CI-S19 head `91eb1acd207` already makes these three changes.
   - Branches pushed before that amendment may be unreviewed (BC23).
   - CI-S19's secret scan still runs before every push. The review is in addition to it, not a replacement.
 
@@ -351,11 +376,11 @@ It changes nothing else. Any session may do the same sweep for an issue it wants
 | A bug is never filed | BC01–BC04. A review that finds an unfiled bug reports that as a finding. |
 | A repro leaks a secret or path | BC06: the secret check applies before posting. |
 | An exploitable bug leaks through its fix | BC05: it is handled in an advisory, and nothing is pushed until the owner says so. |
-| A merged branch is left behind, or an unmerged one is deleted | BC32: three conditions, and the tip is recorded before deletion. |
+| A merged branch is left behind, or an unmerged one is deleted | BC32: four conditions, own branches only, the tip recorded on GitHub, and an atomic lease-checked delete. |
 | Unreviewed code is pushed | BC27, BC28, BC31. Any reviewer that notices reports it as a finding. |
 
 ## 9. Verification
 
 - **Reviews check the process.** Every unfixed finding must be an issue (BC03), a fix PR must name its issue, and every pushed head must be covered by a review (BC28).
-- **The coordinator's sweep (BC25)** catches crashed holders.
+- **Lazy expiry (BC25)** frees the claims of crashed holders when another session needs the issue, and backlog managers sweep their projects at triage.
 - **Tooling gap, not yet built:** a script that checks the claim and lease grammar, the BC15 validity walk, and the `searched:` line. Until it exists, reviewers check these rules. That makes them reviewable evidence, not a gate.
