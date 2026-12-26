@@ -527,7 +527,7 @@ version; until then the canned fixtures are hand-written.
 directory is the one current at its `<unfinished ...>` line. An unfinished
 call may end at the process's exit line only if it carries no path
 (`wait4`, `exit_group`); an unfinished path call that never resumes is
-`unresumed-call`, with two exceptions (the phantom `execve`, D33, and a task
+`unresumed-call`, with two exceptions (the phantom `execve`, D33 and D33a, and a task
 that died inside a call because its thread group was exiting, D35, both below). Another shape is accepted: a thread killed at syscall
 entry. When a fatal signal is already pending (a sibling's `exit_group`, a
 SIGKILL, an exec by another thread), strace cannot name the call and prints
@@ -600,6 +600,107 @@ recorded. That binary never runs (the sibling was torn down before its image
 changed), and the owner's open of the path is recorded. We judge this
 acceptable: it needs a deliberate race inside one step, and the reviewers
 judged it theoretical.
+
+**A resumed phantom `execve` (D33a).** strace has a second spelling of the
+same event. When strace handles T's `PTRACE_EVENT_EXIT` stop while its record
+still shows T inside a call, it closes the call there (`print_event_exit` in
+strace 6.8's `src/strace.c`): `<... execve resumed>`, `)`, padding to the
+result column, and `= ?`. The `execve` decoder prints everything at entry
+(`RVAL_DECODED`), so no inner `<unfinished ...>` marker appears, unlike D35's
+shape 2. This was captured on kernel 6.18 with strace 6.8 (the arguments of
+`StraceArgs`), about once in 9,900 runs of `kiln sandbox-exec --config cfg --
+true` with 4 CPUs busy. 5188 is the init leader; 5204 and 5205 are its Go
+runtime threads:
+
+```
+5188  execve("/usr/bin/true", ["true"], 0x1aead0b76700 /* 6 vars */ <unfinished ...>
+5205  execve("/usr/bin/true", ["true"], 0x1aead0b76700 /* 6 vars */ <unfinished ...>
+5204  execve("/usr/bin/true", ["true"], 0x1aead0b76700 /* 6 vars */ <unfinished ...>
+5205  <... execve resumed>)             = ?
+5209  +++ exited with 0 +++
+5208  +++ exited with 0 +++
+5207  +++ exited with 0 +++
+5205  +++ exited with 0 +++
+5204  +++ exited with 0 +++
+5188  <... execve resumed>)             = 0
+```
+
+5204 is an ordinary D33 phantom. 5205 is the same event, with its exit stop
+printed. When strace prints nothing between T's phantom entry and its exit stop,
+it does not reopen the call (`print_syscall_resume` adds `<... execve
+resumed>` only when another line came in between), so the two halves are one
+line. This is the same relationship as the S2 and S3 spellings of `???`. That
+whole-line spelling was captured once in 40,464 runs of the same loop on this
+repository's kernel 6.18 / strace 6.8 container:
+
+```
+31218  execve("/usr/bin/true", ["true"], 0x5d72da0f5c0 /* 6 vars */ <unfinished ...>
+31227  execve("/usr/bin/true", ["true"], 0x5d72da0f5c0 /* 6 vars */) = ?
+31227  +++ exited with 0 +++
+31218  <... execve resumed>)             = 0
+```
+ Which spelling a thread gets depends on timing: whether strace handles
+that thread's exit stop while it still counts the thread as inside the call.
+This spec does not claim which kernel path decides that. Before D33a the trace
+was refused `result` at 5205's resume, because the model cannot judge an
+`execve` that returned `= ?`.
+
+The resume is accepted, and the ghost is dropped as a D33 phantom, only when
+ALL of the following hold. Otherwise the refusal is the old one: `result` at
+the resume line, with `execve` as the census's call name.
+
+1. T's pending call is `execve`. T's NEXT line after its unfinished `execve` is
+   the resume, and the resume is exactly `<... execve resumed>)`, at least one
+   space, then `= ?`, with nothing after it. That excludes `<unavailable>`, an
+   errno such as `ERESTARTNOINTR`, an inner `<unfinished ...>` and any trailing
+   text. No signal line from T may come between the `execve` and the resume.
+   In the whole-line spelling, the line is a complete `execve(` call from a pid
+   with nothing pending, and its text after the last `)` is exactly at least
+   one space and `= ?`. The text before that `)` is the ghost's text, compared
+   byte for byte with the owner's text before `<unfinished ...>`, and the line
+   is both the ghost's line and its resume line in what follows.
+2. At the resume line, the D33 owner already exists: D33 rules 2 and 3 hold, so
+   another pid has an EARLIER pending `execve` with byte-identical text and the
+   path is absolute. If either rule fails, the resume takes the ordinary path:
+   the call completes with `= ?` and the model refuses `result` there, as
+   before. A pending call that has taken a D33a resume is never an owner itself.
+3. T's NEXT line after the resume is exactly `+++ exited with 0 +++`, with
+   nothing between them. The following are all the old refusal, `result` at
+   the resume line: a signal line, a new call, a `???` line, a kill, a
+   non-zero code, or the end of the trace. A second resume is
+   `unmatched-resume` at its own line, as it was.
+4. At that exit, D33 rules 2 to 5 are checked again, by the same owner search
+   that D33 uses. The owner must still be pending, must later resume `= 0`, and
+   must be in T's thread group in pass 2. A miss of rule 4 or 5 is `result` at
+   the ghost's resume line, where D33 refuses `unresumed-call` at the ghost's
+   `execve` line. If the owner fails and it also has a plain D33 ghost, the D33
+   refusal is reported (`firstMiss`), because without the rules that refusal
+   came first: pass 1 raised it, and the model raised `result` only in pass 2.
+   Among D33a ghosts alone, the earliest resume is reported.
+
+A trace with one of these faults is refused exactly as before D33a. A trace
+with several faults is still refused, but the reason named can be a different
+one of its faults. For example, a call by T between its resume and its exit is
+now refused at the resume, before the call is judged.
+
+Soundness: the resume line adds nothing to what D33 already knows. strace
+printed `= ?` at T's exit stop because it never saw T return from the call; the
+bare D33 shape says the same thing by having T's exit follow the unfinished
+line. If the line was a phantom, T ran nothing. If it was T's own real
+`execve` of the same absolute path, T never returned from it. The exec that
+succeeded was L's: it resumed `= 0` under L's pid. T ended with its own
+`+++ exited with 0 +++`, and a thread whose exec succeeds never prints that,
+because strace moves it to the leader's pid and prints `superseded` there. So
+L's `de_thread` tore T down before T's image changed. T's only possible effect
+is reading the path that L's recorded exec reads, and it writes nothing.
+D33's argument and its known residual therefore apply unchanged. Removing the
+resume line from an accepted trace gives a trace that D33 accepts with the same
+events and exits, so D33a accepts nothing that D33 would refuse. A plain `= ?`
+after the resume is what `print_event_exit` prints. An `execve` syscall-exit
+stop prints a value, an errno or `= ? <unavailable>`, and all three stay
+refused here. Both readers share the helpers (`phantomResume`, `phantomWhole`,
+`phantomResumeBusy`, `exitInsideCall`, `firstMiss`), so they cannot drift. The
+init hook's cross-check panics on any disagreement between them.
 
 **A task that dies inside a call (D35).** When a thread group exits (Go's
 `exit_group`, a fatal signal), the kernel kills the group's other threads
@@ -750,8 +851,37 @@ first successful exec of a non-Kiln path is the step.**
   non-thread spawn, the init child; a second is `helper-spawn`. Before it,
   its calls are setup and are discarded, and it may clone into new
   namespaces. After it, only ignored-class calls (`wait4`, `waitid`,
-  `kill`, `exit*`) are allowed; anything else is `helper-activity`. A root
-  that never spawns is `helper-no-init`.
+  `kill`, `exit*`) and a thread creation (D51, below) are allowed; anything
+  else is `helper-activity`. A root that never spawns is `helper-no-init`.
+- **A runtime thread after the spawn (D51, #22697).** The helper is a Go
+  program, and the Go runtime starts an OS thread whenever its scheduler finds
+  none idle. It offers no way to forbid that, so a loaded machine can produce a
+  thread creation after the spawn however many threads were warmed. It did:
+  the root's `clone` of a thread right after the spawn refused `record step`
+  and the structure probes at random. So after the spawn a root-group `clone`
+  is accepted when it **succeeded** and its flags are exactly the kind the Go
+  runtime uses to make a thread on linux/amd64 (`clone3` is refused: the
+  runtime makes its threads with `clone` only):
+  - all of `CLONE_VM`, `CLONE_SIGHAND` and `CLONE_THREAD` are present; and
+  - every flag is one of `CLONE_VM`, `CLONE_FS`, `CLONE_FILES`,
+    `CLONE_SIGHAND`, `CLONE_SYSVSEM`, `CLONE_THREAD`, `CLONE_SETTLS`.
+
+  The set is `cloneFlags` in the runtime's `os_linux.go` (the first six, the
+  only flags `newosproc` passes) plus `CLONE_SETTLS`, which the runtime's
+  `clone` in `sys_linux_amd64.s` adds for a thread that has an `m`; checked at
+  Go 1.26.0 and seen on every thread of the captured traces. Anything else is
+  refused, `CLONE_UNTRACED`, `CLONE_NEW*`, `CLONE_PTRACE`, `CLONE_PARENT`,
+  `CLONE_VFORK`, `CLONE_PIDFD`, `CLONE_INTO_CGROUP`, the tid-pointer flags,
+  an exit signal and an unnamed token included: the root group is our own Go
+  helper, so a flag its runtime does not use has no reason to be there. The
+  helper does not link `runtime/cgo`; if it ever did, its threads would come
+  from `pthread_create` (`clone3`, with more flags) and be refused (fail
+  closed) until this rule is revisited. Nothing is lost by the exception: it starts no process,
+  touches no file and runs no program; `strace -f` follows the new thread
+  (which is why `CLONE_UNTRACED` must stay refused); and the thread joins the root
+  group, so any other call it makes is judged by this same rule, and the
+  trace still needs its exit line. A second process, a `fork` or `vfork` and a
+  failed clone are still refused.
 - **The init child's window.** It lasts until the init child's first
   successful exec of a path other than `HelperExe`. Inside it, events are
   discarded and calls the table would refuse or not know (`unshare`,
@@ -777,9 +907,10 @@ first successful exec of a non-Kiln path is the step.**
   - do its setup `chdir`s before any thread starts, or after
     `unshare(CLONE_FS)`: threads that share a cwd make a `chdir` that
     overlaps one of their cwd-dependent calls a `cwd-race` (D46);
-  - make **no traced call in the root group after the spawn**. Go runtime
-    thread creation is a `clone`, so the helper starts all the threads it
-    will need before it spawns the init child;
+  - make **no traced call in the root group after the spawn** other than the
+    Go runtime's own thread creation (D51). The helper still starts the
+    threads it expects to need before it spawns the init child, which keeps
+    the trace short, but the model no longer depends on that succeeding;
   - live at a `HelperExe` path **outside the repository tree**. The parser
     only compares paths; the caller verifies this.
 - **PID namespaces.** The init and everything under it run in a PID namespace
@@ -3086,8 +3217,10 @@ version of this section led to these. Each is a decision, not a sketch.
 - **`--pidns-translation` is required.** The recorder and the real-strace test
   run strace with it, and the parser refuses an untranslated spawn inside the
   namespace (§4.5), so a missing flag fails closed. `TestSandboxStraceTraceSetNamesAreValid` checks the runner's strace accepts it.
-- **`clone3` in the helper's groups.** The Go runtime makes its threads with
-  `clone3`, which strace 6.8 prints as a struct with an output annotation:
+- **`clone3` in the helper's groups.** The Go runtime makes its own threads with
+  `clone` (D51), but a `clone3` can still reach the helper's groups from other
+  code, such as Go's `forkExec` when it asks for a pidfd or a cgroup, or a C
+  library's `pthread_create` or `posix_spawn`. strace 6.8 prints one as a struct with an output annotation:
   `clone3({flags=A|B, child_tid=0x.., ..., tls=0x..} => {parent_tid=[N]}, 88) = N`
   (inline, or split into `<unfinished ...>` and `<... clone3 resumed> => {...},
   88) = N`). The parser decodes the struct's leading `flags=` field and records
@@ -3095,18 +3228,21 @@ version of this section led to these. Each is a decision, not a sketch.
   group is a root-group thread and a thread of the init window shares its cwd.
   A struct it cannot decode exactly (not a struct, no leading `flags=`, a
   truncated one with `...`, numeric flags, a missing size argument, trailing
-  text) is `clone-flags`. The policy is unchanged: in the root group and the
-  init window a `clone3` is tolerated (threads only; a second process in the
-  init window is `helper-spawn`, and `CLONE_NEW*` or `CLONE_UNTRACED` is
-  `clone-flags`); anywhere else, the step's own included, it is
+  text) is `clone-flags`. The policy is unchanged: in the root group before
+  the spawn and in the init window a `clone3` is tolerated (threads only; a
+  second process in the init window is `helper-spawn`, and `CLONE_NEW*` or
+  `CLONE_UNTRACED` is `clone-flags`); in the root group after the spawn a
+  successful `clone3` is `helper-activity` (D51); anywhere else, the step's own included, it is
   `refused:clone3`, because the sandbox filter answers `ENOSYS` and a `clone3`
   that did not fail with `ENOSYS` means the filter failed. A `clone3 = -1
   ENOSYS` (what glibc's `pthread_create` and `posix_spawn` try first before
   falling back to `clone`) is the filter working: it is tolerated everywhere,
   its struct is not decoded, and it spawns nothing. `RecorderVersion` is 4 since
   this rule.
-- **No late runtime threads.** Both helpers call `debug.SetGCPercent(-1)`, so
-  no garbage-collector worker thread starts after the spawn.
+- **Late runtime threads.** Both helpers call `debug.SetGCPercent(-1)`, so no
+  garbage-collector worker thread starts after the spawn. The scheduler can
+  still start a thread there under load, which the parser accepts (D51, §4.5).
+  `RecorderVersion` is 23 since D51: the accept set grows.
 - **CI.** `ci.yml` has a required `kiln-sandbox` job (linux/amd64,
   a matrix over `ubuntu-24.04` and `ubuntu-26.04` (D27), in `ci-gate`) that lifts the AppArmor restriction on
   unprivileged user namespaces unconditionally, installs `strace` through
@@ -3218,6 +3354,7 @@ byte as an `ERR_*` token), so it can never panic on hostile input.
 | an exit line holding a non-ASCII Unicode space (`exited with 0` followed by U+00A0) | accepted (`strings.TrimSpace` removes it) | refused, `unparsable-line` | the exit token is ASCII only | `TestPR5Divergences` |
 | a `<... NAME resumed>` line that is itself malformed AND has no matching pending call | refused, `unmatched-resume` | refused, `unparsable-line` (or `ambiguous-path`) | the grammar path reads a line before it looks at the pending call | `TestPR5Divergences` |
 | an unfinished `execve(` from a pid that then exits with code 0 right after it, while an earlier pid's byte-identical `execve` is pending and later resumes `= 0` in the same thread group (D33) | accepted, no event for the ghost line | accepted, no event for the ghost line | none: both readers call the same helper, `exitInsideCall`; every other shape stays `unresumed-call` | `TestPhantomExecAccepted`, `TestPhantomExecRefused` |
+| the same ghost, but with the line `<... execve resumed>)` + spaces + `= ?` (nothing after it) between its unfinished `execve(` and its exit with code 0, or its whole-line spelling `execve(...)` + spaces + `= ?` (D33a) | accepted, no event for the ghost's lines | accepted, no event for the ghost's lines | none: both readers call the same helpers, `phantomResume`, `phantomWhole`, `phantomResumeBusy` and `exitInsideCall`; every miss stays `result` at the resume line (a second resume stays `unmatched-resume`) | `TestPhantomResumeAccepted`, `TestPhantomResumeRefused`, `TestPhantomWholeAccepted`, `TestPhantomWholeRefused` |
 | a line whose syntax is bad AND whose effect the old scanner refused first: `interleaved-call` (a call while another is pending), or the `unresumed-call` an exit line raises | refused, `interleaved-call` / `unresumed-call` | refused, `unparsable-line` or `ambiguous-path` (same line) | the old scanner checks a line's syntax before it looks at the pending calls, so these reasons mean it accepted the syntax; the grammar path refuses the syntax first | `TestSeqDiffSeeded` (reason-only; the old scanner always refused too) |
 | a call with more top-level items than its arity cap AND a later syntax defect (for a split call, the cap is applied to the glued text; a same-pid signal line `--- SIG ... ---` between the halves does not break the glue, an exit line does) | refused, `arity` (stopped while scanning) | refused, `unparsable-line` or `ambiguous-path` | the grammar parses the whole line before counting | `TestLineDiffSeeded` (row "too many arguments and a later error"), `TestSignalBetweenSplitCallHalves` |
 | a line with a structural error AND a later bad annotation | refused, `unparsable-line` (first problem wins) | refused, `ambiguous-path` | the parser reports a failure position only as the start of the failing rule, so a syntax error cannot be ordered against a later bad token; the bad token is reported | `TestBadTokenWinsOverEarlierSyntaxError` |
@@ -3297,6 +3434,29 @@ multithreaded program execing has the race. It needs a matching pending
 code 0, an absolute path, the owner resuming `= 0`, and (pass 2) the same thread
 group; every miss is the old `unresumed-call`. The captured trace is a test,
 and both fuzzers seed it.
+
+**The resumed phantom exec (D33a, `kiln:recorder` 23 to 24).** While #22697 was
+being fixed, `strace` around `kiln sandbox-exec -- true` with 4 CPUs busy was
+refused `result` (call `execve`) about once in 9,900 runs on kernel 6.18. A
+second Go runtime thread of the init printed the D33 phantom, and then
+`<... execve resumed>) = ?` before its exit (section 4.5, "A resumed phantom
+`execve`"). A 40,464-run loop of the same command, run here while the
+change was being checked, never showed that shape. It did show its whole-line
+spelling once (`execve(...) = ?`), so D33a covers both spellings. That loop's
+other 11 refusals were already-known shapes: `helper-activity` (#22697, D51 in
+#22742) and a `tgkill` with an unnamed errno (D35 deliberately leaves that
+refused). Decision: accept it with D33's strictness and nothing more. The
+resume must come directly after the ghost and must be exactly `) = ?`. The exit
+with code 0 must come directly after the resume. D33's owner rules are checked
+at the resume and again at the exit. Every miss is the old `result` at the
+resume line. The accept set grows, so `RecorderVersion` goes from 23 (D51,
+#22742) to 24. The
+shape is a fixture (`testdata/phantom-resume.strace`, the captured exec block
+verbatim inside the minimal helper prologue), and so is the whole-line spelling
+(`testdata/phantom-whole.strace`). Both readers parse it through
+the cross-check, and it seeds the fuzzers. The tests
+(`phantom_resume_test.go`) need no load. They cover each rule with negative
+controls, and mutants of each guard were checked to be killed.
 
 **Injected switches (#22392).** `internal/trace` reads no environment variable
 and writes to no standard stream; a guard test (`go/parser`) fails on any

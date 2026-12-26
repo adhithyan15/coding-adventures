@@ -279,7 +279,7 @@ export class ChannelStore {
    *
    * "Both failures" is `ReservationNotReleasedError`, which is also thrown when
    * the abandon or the clear itself fails. The settlement is attempted once;
-   * `abandonPending()` recovers later.
+   * `abandonPendingAt(error.sequence)` recovers later.
    *
    * Think of a numbered ticket at a counter that serves one ticket at a time.
    * If our turn goes wrong we hand the ticket back, unless our parcel is
@@ -309,6 +309,27 @@ export class ChannelStore {
 
   async abandonPending(): Promise<MessageHeader | undefined> {
     return this.#abandonPendingIf(() => true);
+  }
+
+  /**
+   * Abandon the pending reservation only if it is at `sequence` (D18P,
+   * "One-call append" recovery). Returns whether a reservation was abandoned.
+   *
+   * This is the form to use for recovery. By the time a caller gets here,
+   * another writer may have dealt with the failed reservation and taken one of
+   * its own. `abandonPending()` would consume that newer one and make the other
+   * writer's commit fail; naming the sequence leaves it alone. In the ticket
+   * analogy: tear up ticket 7, not "whichever ticket is at the counter".
+   *
+   * | pending reservation | result  | state           |
+   * |---------------------|---------|-----------------|
+   * | at `sequence`       | `true`  | pending cleared |
+   * | at another sequence | `false` | unchanged       |
+   * | none                | `false` | unchanged       |
+   */
+  async abandonPendingAt(sequence: bigint): Promise<boolean> {
+    const abandoned = await this.#abandonPendingIf((pending) => pending.sequence === sequence);
+    return abandoned !== undefined;
   }
 
   /**
