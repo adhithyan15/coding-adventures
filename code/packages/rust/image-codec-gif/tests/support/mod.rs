@@ -1,4 +1,6 @@
 //! Helpers that build GIF files by hand, without the crate under test.
+// Each test binary uses its own subset.
+#![allow(dead_code)]
 
 /// Seeded xorshift generator, so "random" tests are the same on every run.
 pub struct Rng(u32);

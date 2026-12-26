@@ -7,3 +7,9 @@ description = "GIF image codec for paint-instructions: PixelContainer ↔ GIF87a
 [dependencies]
 pixel-container = { path = "../pixel-container" }
 paint-instructions = { path = "../paint-instructions" }
+
+# Test-only: the SAT proofs in tests/proofs.rs and their certificate checker.
+[dev-dependencies]
+bit-blaster = { path = "../bit-blaster" }
+cdcl-sat = { path = "../cdcl-sat" }
+drat-check = { path = "../drat-check" }

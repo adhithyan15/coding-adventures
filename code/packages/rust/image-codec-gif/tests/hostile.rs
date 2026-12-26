@@ -10,7 +10,7 @@ use support::{gif, image, pack, screen, sub_blocks, Rng};
 fn error(file: &[u8]) -> String {
     match decode_gif(file) {
         Ok(_) => panic!("accepted {file:02X?}"),
-        Err(e) => e,
+        Err(e) => e.to_string(),
     }
 }
 
@@ -40,6 +40,7 @@ fn malformed_lzw_is_rejected() {
         (codes(&[4, 1, 7]), "invalid code"),
         (codes(&[4, 1, 4, 6]), "invalid first code"),
         (codes(&[4, 1, 4, 5]), "decoded 1 indices"),
+        (gif(2, 1, 2, &[0x0C]), "decoded 1 indices"),
         // Four 3-bit and five 4-bit codes end exactly on a byte boundary.
         (wide(&[4, 1, 1, 1, 1, 1, 1, 1, 4]), "indices"),
         (wide(&[4, 1, 1, 1, 1, 1, 1, 1, 1]), "indices"),
@@ -94,8 +95,6 @@ fn oversized_output_and_dimensions_are_rejected() {
     ] {
         assert!(error(&codes(list)).contains("exceeds declared image size"));
     }
-    let empty = gif(0, 0, 2, &pack(&[(4, 3), (1, 3), (5, 3)]));
-    assert!(error(&empty).contains("exceeds declared image size"));
     assert!(error(&gif(65535, 65535, 2, &[0])).contains("safety limit"));
 }
 
@@ -108,7 +107,7 @@ fn truncated_and_overlong_blocks_are_rejected() {
 
     let mut no_data = screen(1, 1, 0);
     no_data.extend([0x2C, 0, 0, 0, 0, 1, 0, 1, 0, 0]);
-    assert!(error(&no_data).contains("truncated image data"));
+    assert!(error(&no_data).contains("unexpected end of data"));
 
     // Every proper prefix of a file using most block types.
     let file = featureful();
@@ -118,15 +117,14 @@ fn truncated_and_overlong_blocks_are_rejected() {
     assert!(decode_gif(&file).is_ok());
 }
 
-/// A file with extensions, an over-long GCE, a local color table and
-/// interlacing.
+/// A file with extensions, a local color table and interlacing.
 fn featureful() -> Vec<u8> {
     let mut file = screen(2, 2, 1);
     file.extend([0x21, 0xFE]);
     file.extend(sub_blocks(b"comment"));
-    // GCE with a 5-byte block and a second sub-block: both are skipped.
-    file.extend([0x21, 0xF9, 5, 1, 0, 0, 0, 9, 1, 9, 0]);
-    let lzw = pack(&[(4, 3), (0, 3), (1, 3), (2, 3), (3, 4), (5, 4)]);
+    // GCE: index 0 is transparent.
+    file.extend([0x21, 0xF9, 4, 1, 0, 0, 0, 0]);
+    let lzw = pack(&[(4, 3), (0, 3), (1, 3), (1, 3), (0, 4), (5, 4)]);
     let mut frame = image(2, 2, 0xC0, 2, &lzw); // local table of 2, interlaced
     frame.splice(10..10, [10, 10, 10, 20, 20, 20]);
     file.extend(frame);
@@ -135,12 +133,14 @@ fn featureful() -> Vec<u8> {
 }
 
 #[test]
-fn local_table_interlace_and_out_of_range_indices() {
+fn local_table_and_interlace() {
     let decoded = decode_gif(&featureful()).unwrap();
-    // Index 0 is transparent; 1 is in the local table; 2 and 3 are not.
+    // Index 0 is transparent; 1 is in the local table. Interlaced rows 0, 1
+    // of a 2-row image arrive in passes 1 and 4.
     assert_eq!(decoded.pixel_at(0, 0), (10, 10, 10, 0));
     assert_eq!(decoded.pixel_at(1, 0), (20, 20, 20, 255));
-    assert_eq!(decoded.pixel_at(0, 1), (0, 0, 0, 255));
+    assert_eq!(decoded.pixel_at(0, 1), (20, 20, 20, 255));
+    assert_eq!(decoded.pixel_at(1, 1), (10, 10, 10, 0));
 }
 
 /// CWE-20: structural errors.
@@ -153,7 +153,7 @@ fn structural_errors_are_reported() {
     };
     assert!(with(&[0x99]).contains("unknown block introducer"));
     assert!(with(&[0x3B]).contains("no image"));
-    assert!(with(&[0x21, 0xF9, 3]).contains("block size < 4"));
+    assert!(with(&[0x21, 0xF9, 3]).contains("unexpected end of data"));
 
     let one = image(2, 1, 0, 2, &pack(&[(4, 3), (1, 3), (1, 3), (5, 3)]));
     assert!(with(&[&one[..], &one[..], &[0x3B]].concat()).contains("animated"));
@@ -176,7 +176,7 @@ fn random_and_mutated_inputs_never_panic() {
             source.set_pixel(x, y, v, v, v, 255);
         }
     }
-    let seeds = [encode_gif(&source), featureful(), codes(&[4, 1, 6, 5])];
+    let seeds = [encode_gif(&source).unwrap(), featureful(), codes(&[4, 1, 6, 5])];
     for seed in &seeds {
         for _ in 0..1500 {
             let mut file = seed.clone();
@@ -219,7 +219,7 @@ fn many_colors_are_quantized() {
                 source.set_pixel(x, y, r, g, b, a);
             }
         }
-        let decoded = decode_gif(&encode_gif(&source)).unwrap();
+        let decoded = decode_gif(&encode_gif(&source).unwrap()).unwrap();
         assert_eq!(decoded.pixel_at(0, 0).3, alpha);
         assert_eq!(decoded.pixel_at(1, 0).3, 255);
     }
@@ -234,6 +234,6 @@ fn many_colors_are_quantized() {
                 source.set_pixel(x, y, c[0], c[1], c[2], 255);
             }
         }
-        assert!(decode_gif(&encode_gif(&source)).is_ok());
+        assert!(decode_gif(&encode_gif(&source).unwrap()).is_ok());
     }
 }

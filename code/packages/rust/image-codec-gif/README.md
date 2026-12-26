@@ -31,6 +31,27 @@ static-image subset of the format.
 | Animated GIF decode | ✗ (error on second frame) |
 | Animated GIF encode | ✗ |
 
+The formal contract is
+[`code/specs/image-codec-gif.warrant`](../../../specs/image-codec-gif.warrant).
+
+## Limits and refusals
+
+`encode_gif` returns `Result<Vec<u8>, GifEncodeError>` and `decode_gif`
+returns `Result<PixelContainer, GifDecodeError>`.
+
+| Limit | Value |
+|-------|-------|
+| `MAX_PIXELS` (frame and canvas, both directions) | 4096 x 4096 |
+| `MAX_DIMENSION` (encoder) | 65535 |
+
+Also refused: images with no pixels, a buffer whose length does not match its
+dimensions, color indices past the table (unless transparent), codes cut off
+mid-way and malformed Graphic Control Extensions. A frame smaller than the
+logical screen is placed on a transparent canvas. See IC07 §11.
+
+`ImageCodec::encode` has no error channel: a refused image becomes an empty
+`Vec`.
+
 ---
 
 ## Quick start
@@ -42,7 +63,7 @@ use pixel_container::PixelContainer;
 // Encode a 2×2 red image.
 let mut px = PixelContainer::new(2, 2);
 px.fill(255, 0, 0, 255);
-let bytes = encode_gif(&px);
+let bytes = encode_gif(&px).unwrap();
 assert!(bytes.starts_with(b"GIF"));
 
 // Decode it back.
@@ -123,13 +144,17 @@ to the nearest bucket centroid using squared Euclidean distance.
 image-codec-gif/
   src/
     lib.rs      — Public API, GifCodec struct, integration tests
+    error.rs    — typed rejections
     encoder.rs  — GIF87a/89a encoder; palette building; median-cut
     decoder.rs  — GIF87a/89a parser; de-interlacing
     lzw.rs      — GIF-variant LZW encoder + decoder; BitWriter/BitReader
   tests/
     interop.rs  — fixtures from, and verified by, independent codecs
     property.rs — every stream that follows the width rule decodes
-    hostile.rs  — malformed and mutated inputs
+    hostile.rs  — malformed and mutated inputs, seeded decoder fuzz
+    validation.rs — every error variant and limit
+    properties.rs — round trips, prefixes, seeded encoder fuzz
+    proofs.rs   — SAT proofs of the width rule and size arithmetic
     fixtures/   — see fixtures/README.md for provenance
 ```
 

@@ -220,7 +220,7 @@ fn decodes_streams_from_independent_encoders() {
 #[test]
 fn encoder_output_is_what_independent_decoders_verified() {
     for f in fixtures() {
-        let got = encode_gif(&gray_image(f.width, f.height, f.gray));
+        let got = encode_gif(&gray_image(f.width, f.height, f.gray)).unwrap();
         assert!(got == f.encoded, "{}: encoder output changed", f.name);
     }
 }

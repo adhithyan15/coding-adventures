@@ -8694,6 +8694,9 @@ dependencies = [
 name = "image-codec-gif"
 version = "0.1.0"
 dependencies = [
+ "bit-blaster",
+ "cdcl-sat",
+ "drat-check",
  "paint-instructions",
  "pixel-container",
 ]

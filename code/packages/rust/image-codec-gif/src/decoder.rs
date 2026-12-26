@@ -16,26 +16,27 @@
 
 use pixel_container::PixelContainer;
 
-use crate::lzw;
+use crate::error::GifDecodeError as Error;
+use crate::{lzw, MAX_PIXELS};
 
 // ─── Public entry point ────────────────────────────────────────────────────────
 
 /// Decode a GIF byte stream into an RGBA8 `PixelContainer`.
 ///
-/// Returns the first (only, for static GIFs) frame.
+/// Returns the first (only, for static GIFs) frame, placed on the logical
+/// screen (canvas). The canvas grows if the frame reaches past it, as
+/// browsers and Pillow do; canvas pixels the frame does not cover are
+/// transparent.
 /// Transparent pixels (via Graphic Control Extension) have alpha = 0;
-/// all other pixels have alpha = 255.
+/// all other frame pixels have alpha = 255.
 ///
 /// # Errors
 ///
-/// Returns `Err(String)` for:
-/// - Non-GIF data
-/// - Animated GIFs (multiple images)
-/// - Malformed or truncated data
-/// - Invalid LZW streams
-pub fn decode_gif(bytes: &[u8]) -> Result<PixelContainer, String> {
-    let mut p = Parser::new(bytes);
-    p.parse()
+/// Returns [`GifDecodeError`](crate::GifDecodeError) for data that is not a
+/// GIF, animated GIFs, images with no pixels or more than [`MAX_PIXELS`], and
+/// malformed or truncated data.
+pub fn decode_gif(bytes: &[u8]) -> Result<PixelContainer, Error> {
+    Parser::new(bytes).parse()
 }
 
 // ─── Internal parser ──────────────────────────────────────────────────────────
@@ -53,272 +54,212 @@ impl<'a> Parser<'a> {
     // ── Byte-level helpers ────────────────────────────────────────────────────
 
     fn remaining(&self) -> usize {
-        self.data.len().saturating_sub(self.pos)
+        self.data.len() - self.pos
     }
 
-    fn read_byte(&mut self) -> Result<u8, String> {
-        if self.pos >= self.data.len() {
-            return Err("GIF: unexpected end of data".into());
-        }
-        let b = self.data[self.pos];
-        self.pos += 1;
-        Ok(b)
+    fn read_byte(&mut self) -> Result<u8, Error> {
+        Ok(self.read_bytes(1)?[0])
     }
 
-    fn read_u16_le(&mut self) -> Result<u16, String> {
-        let lo = self.read_byte()? as u16;
-        let hi = self.read_byte()? as u16;
-        Ok(lo | (hi << 8))
+    fn read_u16_le(&mut self) -> Result<u16, Error> {
+        let bytes = self.read_bytes(2)?;
+        Ok(u16::from_le_bytes([bytes[0], bytes[1]]))
     }
 
-    fn read_bytes(&mut self, n: usize) -> Result<&'a [u8], String> {
-        if self.pos + n > self.data.len() {
-            return Err("GIF: unexpected end of data".into());
+    fn read_bytes(&mut self, n: usize) -> Result<&'a [u8], Error> {
+        if n > self.remaining() {
+            return Err(Error::UnexpectedEnd);
         }
         let slice = &self.data[self.pos..self.pos + n];
         self.pos += n;
         Ok(slice)
     }
 
-    /// Skip all sub-blocks at the current position (used to discard extensions).
-    fn skip_sub_blocks(&mut self) -> Result<(), String> {
+    /// Hand every sub-block at the current position to `each`, stopping after
+    /// the zero-length terminator.
+    fn sub_blocks(&mut self, mut each: impl FnMut(&[u8])) -> Result<(), Error> {
         loop {
             let len = self.read_byte()? as usize;
             if len == 0 {
-                break;
+                return Ok(());
             }
-            if self.pos + len > self.data.len() {
-                return Err("GIF: sub-block extends past end of data".into());
-            }
-            self.pos += len;
+            each(self.read_bytes(len)?);
         }
-        Ok(())
     }
 
     /// Read `3 * count` bytes as an RGB palette.
     /// Returns a Vec of (R, G, B) triples.
-    fn read_color_table(&mut self, count: usize) -> Result<Vec<(u8, u8, u8)>, String> {
+    fn read_color_table(&mut self, count: usize) -> Result<Vec<(u8, u8, u8)>, Error> {
         let bytes = self.read_bytes(3 * count)?;
-        Ok(bytes
-            .chunks(3)
-            .map(|c| (c[0], c[1], c[2]))
-            .collect())
+        Ok(bytes.chunks(3).map(|c| (c[0], c[1], c[2])).collect())
     }
 
     // ── Main parse loop ───────────────────────────────────────────────────────
 
-    fn parse(&mut self) -> Result<PixelContainer, String> {
+    fn parse(&mut self) -> Result<PixelContainer, Error> {
         // ── Header ──
         if self.remaining() < 6 {
-            return Err("GIF: file too short to be a GIF".into());
+            return Err(Error::TooShort);
         }
-        let sig = self.read_bytes(3)?;
-        if sig != b"GIF" {
-            return Err("GIF: not a GIF file".into());
+        if self.read_bytes(3)? != b"GIF" {
+            return Err(Error::NotGif);
         }
         let ver = self.read_bytes(3)?;
         if ver != b"87a" && ver != b"89a" {
-            return Err(format!(
-                "GIF: unknown version '{}' (expected 87a or 89a)",
-                String::from_utf8_lossy(ver)
-            ));
+            return Err(Error::UnknownVersion([ver[0], ver[1], ver[2]]));
         }
 
         // ── Logical Screen Descriptor ──
         if self.remaining() < 7 {
-            return Err("GIF: truncated header (LSD missing)".into());
+            return Err(Error::TruncatedHeader);
         }
-        let _canvas_w = self.read_u16_le()?;
-        let _canvas_h = self.read_u16_le()?;
+        let screen_w = u32::from(self.read_u16_le()?);
+        let screen_h = u32::from(self.read_u16_le()?);
         let packed = self.read_byte()?;
         let _bg_color_index = self.read_byte()?;
         let _pixel_aspect = self.read_byte()?;
 
-        let global_ct_flag = (packed >> 7) & 1;
-        let gct_size_field = (packed & 0x07) as u32;
-        let gct_count = 1usize << (gct_size_field + 1);
-
         // ── Global Color Table ──
-        let global_ct: Vec<(u8, u8, u8)> = if global_ct_flag == 1 {
-            self.read_color_table(gct_count)?
+        let global_ct = if packed & 0x80 != 0 {
+            self.read_color_table(2 << (packed & 0x07))?
         } else {
             Vec::new()
         };
 
-        // ── State for pending Graphic Control Extension ──
-        let mut transparent_color_flag = false;
-        let mut transparent_color_index: u8 = 0;
+        // ── Pending Graphic Control Extension ──
+        let mut transparent: Option<u8> = None;
 
         // ── Block scanning loop ──
-        let mut frame_count = 0u32;
         let mut result: Option<PixelContainer> = None;
 
         loop {
             let introducer = self.read_byte()?;
             match introducer {
-                0x3B => {
-                    // Trailer — end of file.
-                    break;
-                }
+                // Trailer — end of file.
+                0x3B => break,
                 0x21 => {
-                    // Extension block.
-                    let label = self.read_byte()?;
-                    match label {
-                        0xF9 => {
-                            // Graphic Control Extension — transparency / animation.
-                            let block_size = self.read_byte()?;
-                            if block_size < 4 {
-                                return Err(
-                                    "GIF: Graphic Control Extension block size < 4".into()
-                                );
-                            }
-                            let gce_packed = self.read_byte()?;
-                            let _delay = self.read_u16_le()?;
-                            let tci = self.read_byte()?;
-                            // Skip any extra bytes in this sub-block.
-                            for _ in 4..block_size {
-                                self.read_byte()?;
-                            }
-                            // Read the terminator (sub-block length = 0).
-                            let term = self.read_byte()?;
-                            if term != 0 {
-                                // Extra sub-blocks in GCE — skip them.
-                                self.pos -= 1;
-                                self.skip_sub_blocks()?;
-                            }
-                            transparent_color_flag = (gce_packed & 0x01) != 0;
-                            transparent_color_index = tci;
+                    // Extension block: a label, then sub-blocks.
+                    if self.read_byte()? == 0xF9 {
+                        // Graphic Control Extension: GIF89a fixes its shape.
+                        let block = self.read_bytes(6)?;
+                        if block[0] != 4 || block[5] != 0 {
+                            return Err(Error::GraphicControl);
                         }
-                        _ => {
-                            // All other extensions (Application, Comment, Plain Text,
-                            // and any future extensions): skip all sub-blocks.
-                            self.skip_sub_blocks()?;
-                        }
+                        transparent = (block[1] & 0x01 != 0).then_some(block[4]);
+                    } else {
+                        // Application, Comment, Plain Text and unknown
+                        // extensions: skip.
+                        self.sub_blocks(|_| ())?;
                     }
                 }
                 0x2C => {
-                    // Image Descriptor.
-                    frame_count += 1;
-                    if frame_count > 1 {
-                        return Err("GIF: animated GIF not supported (multiple frames detected)".into());
+                    if result.is_some() {
+                        return Err(Error::Animated);
                     }
-
-                    let _left = self.read_u16_le()? as usize;
-                    let _top = self.read_u16_le()? as usize;
-                    let width = self.read_u16_le()? as usize;
-                    let height = self.read_u16_le()? as usize;
-
-                    // Sanity-check declared dimensions before any allocation.
-                    // 16 MP (4096×4096) is far above any realistic static GIF
-                    // and still allows comfortable headroom for the GIF maximum
-                    // of 65535×65535 to be rejected early.
-                    const MAX_PIXELS: usize = 4096 * 4096;
-                    let pixel_count = width.saturating_mul(height);
-                    if pixel_count > MAX_PIXELS {
-                        return Err(format!(
-                            "GIF: image dimensions {}×{} = {} pixels exceed \
-                             the {} pixel safety limit",
-                            width, height, pixel_count, MAX_PIXELS
-                        ));
-                    }
-
-                    let img_packed = self.read_byte()?;
-
-                    let local_ct_flag = (img_packed >> 7) & 1;
-                    let interlace_flag = (img_packed >> 6) & 1;
-                    let lct_size_field = (img_packed & 0x07) as u32;
-                    let lct_count = 1usize << (lct_size_field + 1);
-
-                    // Choose color table (LCT overrides GCT).
-                    let lct: Vec<(u8, u8, u8)> = if local_ct_flag == 1 {
-                        self.read_color_table(lct_count)?
-                    } else {
-                        Vec::new()
-                    };
-                    let color_table: &Vec<(u8, u8, u8)> = if local_ct_flag == 1 {
-                        &lct
-                    } else {
-                        &global_ct
-                    };
-
-                    if color_table.is_empty() {
-                        return Err("GIF: no color table available for image".into());
-                    }
-
-                    // Read image data (starts with lzw_minimum_code_size byte,
-                    // followed by sub-blocks).
-                    let img_data_start = self.pos;
-
-                    // Find the end of sub-blocks to collect image data.
-                    // We collect a contiguous slice including the min_code_size byte.
-                    // Skip min_code_size byte to find sub-blocks.
-                    if self.pos >= self.data.len() {
-                        return Err("GIF: truncated image data".into());
-                    }
-                    let _min_code_size_byte = self.data[self.pos];
-                    self.pos += 1;
-                    // Skip sub-blocks.
-                    self.skip_sub_blocks()?;
-                    let img_data = &self.data[img_data_start..self.pos];
-
-                    // Decode LZW, capping output at pixel_count to prevent
-                    // decompression-bomb attacks from crafted LZW streams.
-                    let indices = lzw::decode(img_data, pixel_count)
-                        .map_err(|e| format!("GIF: LZW error: {}", e))?;
-                    if indices.len() < pixel_count {
-                        return Err(format!(
-                            "GIF: decoded {} indices but image needs {} ({}×{})",
-                            indices.len(),
-                            pixel_count,
-                            width,
-                            height
-                        ));
-                    }
-
-                    // De-interlace if needed.
-                    let ordered_indices: Vec<u8> = if interlace_flag == 1 {
-                        de_interlace(&indices, width, height)
-                    } else {
-                        indices[..pixel_count].to_vec()
-                    };
-
-                    // Convert palette indices to RGBA.
-                    let mut pixel_data = PixelContainer::new(width as u32, height as u32);
-
-                    for (i, &idx) in ordered_indices[..pixel_count].iter().enumerate() {
-                        let alpha = if transparent_color_flag && idx == transparent_color_index {
-                            0u8
-                        } else {
-                            255u8
-                        };
-                        let (r, g, b) = if (idx as usize) < color_table.len() {
-                            color_table[idx as usize]
-                        } else {
-                            (0, 0, 0)
-                        };
-                        let px = (i % width) as u32;
-                        let py = (i / width) as u32;
-                        pixel_data.set_pixel(px, py, r, g, b, alpha);
-                    }
-
-                    result = Some(pixel_data);
-
-                    // Reset GCE state after consuming it.
-                    transparent_color_flag = false;
-                    transparent_color_index = 0;
+                    let screen = (screen_w, screen_h);
+                    result = Some(self.parse_image(screen, &global_ct, transparent)?);
+                    transparent = None;
                 }
                 other => {
-                    return Err(format!(
-                        "GIF: unknown block introducer 0x{:02X} at offset {}",
-                        other,
-                        self.pos - 1
-                    ));
+                    return Err(Error::UnknownBlock {
+                        introducer: other,
+                        offset: self.pos - 1,
+                    });
                 }
             }
         }
 
-        result.ok_or_else(|| "GIF: no image found".into())
+        result.ok_or(Error::NoImage)
     }
+
+    /// Everything after an Image Separator: descriptor, table and pixels.
+    fn parse_image(
+        &mut self,
+        (screen_w, screen_h): (u32, u32),
+        global_ct: &[(u8, u8, u8)],
+        transparent: Option<u8>,
+    ) -> Result<PixelContainer, Error> {
+        let left = u32::from(self.read_u16_le()?);
+        let top = u32::from(self.read_u16_le()?);
+        let width = u32::from(self.read_u16_le()?);
+        let height = u32::from(self.read_u16_le()?);
+
+        // Both sizes are checked before anything is allocated. Pillow and
+        // giflib refuse an image with no pixels; so do we.
+        if width == 0 || height == 0 {
+            return Err(Error::ZeroDimension { width, height });
+        }
+        check_pixels(width, height)?;
+        // At most 2 * 65535 per side, so the sums cannot overflow.
+        let canvas_w = screen_w.max(left + width);
+        let canvas_h = screen_h.max(top + height);
+        check_pixels(canvas_w, canvas_h)?;
+        let pixel_count = width as usize * height as usize;
+
+        let img_packed = self.read_byte()?;
+        let local_ct = if img_packed & 0x80 != 0 {
+            self.read_color_table(2 << (img_packed & 0x07))?
+        } else {
+            Vec::new()
+        };
+        // A local table overrides the global one.
+        let color_table = if local_ct.is_empty() {
+            global_ct
+        } else {
+            &local_ct
+        };
+        if color_table.is_empty() {
+            return Err(Error::NoColorTable);
+        }
+
+        // Image data: lzw_minimum_code_size, then sub-blocks.
+        let min_code_size = self.read_byte()?;
+        let mut compressed = Vec::new();
+        self.sub_blocks(|block| compressed.extend_from_slice(block))?;
+
+        // Output is capped at pixel_count (decompression bombs, CWE-409).
+        let mut indices =
+            lzw::decode(min_code_size, &compressed, pixel_count).map_err(Error::Lzw)?;
+        if indices.len() < pixel_count {
+            return Err(Error::ShortImage {
+                decoded: indices.len(),
+                expected: pixel_count,
+            });
+        }
+        if img_packed & 0x40 != 0 {
+            indices = de_interlace(&indices, width as usize, height as usize);
+        }
+
+        // Convert palette indices to RGBA on a transparent canvas.
+        let mut canvas = PixelContainer::new(canvas_w, canvas_h);
+        for (i, &index) in indices.iter().enumerate() {
+            let is_transparent = transparent == Some(index);
+            let (r, g, b) = match color_table.get(usize::from(index)) {
+                Some(&color) => color,
+                // Real files mark transparency with an index past the table;
+                // its color is never seen.
+                None if is_transparent => (0, 0, 0),
+                None => {
+                    return Err(Error::ColorIndex {
+                        index,
+                        entries: color_table.len(),
+                    })
+                }
+            };
+            let x = left + (i % width as usize) as u32;
+            let y = top + (i / width as usize) as u32;
+            canvas.set_pixel(x, y, r, g, b, if is_transparent { 0 } else { 255 });
+        }
+        Ok(canvas)
+    }
+}
+
+/// Refuse more than [`MAX_PIXELS`].
+fn check_pixels(width: u32, height: u32) -> Result<(), Error> {
+    if u64::from(width) * u64::from(height) > MAX_PIXELS as u64 {
+        return Err(Error::TooManyPixels { width, height });
+    }
+    Ok(())
 }
 
 // ─── De-interlacing ───────────────────────────────────────────────────────────
@@ -332,7 +273,7 @@ impl<'a> Parser<'a> {
 ///   Pass 4: rows 1, 3, 5, 7, …
 ///
 /// The LZW-decoded data streams rows in pass order; we rearrange to
-/// top-to-bottom order.
+/// top-to-bottom order. `data` holds exactly `width * height` indices.
 fn de_interlace(data: &[u8], width: usize, height: usize) -> Vec<u8> {
     // Each pass: (starting_row, row_step)
     let passes: [(usize, usize); 4] = [(0, 8), (4, 8), (2, 4), (1, 2)];
@@ -343,11 +284,8 @@ fn de_interlace(data: &[u8], width: usize, height: usize) -> Vec<u8> {
     for (start, step) in &passes {
         let mut row = *start;
         while row < height {
-            let src_end = (src + width).min(data.len());
-            let count = src_end - src;
             let dst_start = row * width;
-            result[dst_start..dst_start + count]
-                .copy_from_slice(&data[src..src + count]);
+            result[dst_start..dst_start + width].copy_from_slice(&data[src..src + width]);
             src += width;
             row += step;
         }
@@ -362,7 +300,7 @@ mod tests {
 
     #[test]
     fn decode_bad_magic() {
-        let err = decode_gif(b"PNG\x89\x0D\x0A").unwrap_err();
+        let err = decode_gif(b"PNG\x89\x0D\x0A").unwrap_err().to_string();
         assert!(err.contains("not a GIF"), "got: {}", err);
     }
 
@@ -370,13 +308,13 @@ mod tests {
     fn decode_bad_version() {
         let mut data = b"GIF99a".to_vec();
         data.extend_from_slice(&[0; 100]); // pad
-        let err = decode_gif(&data).unwrap_err();
+        let err = decode_gif(&data).unwrap_err().to_string();
         assert!(err.contains("unknown version"), "got: {}", err);
     }
 
     #[test]
     fn decode_too_short() {
-        let err = decode_gif(b"GIF").unwrap_err();
+        let err = decode_gif(b"GIF").unwrap_err().to_string();
         assert!(err.contains("too short") || err.contains("truncated") || err.contains("end of data"), "got: {}", err);
     }
 

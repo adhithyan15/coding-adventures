@@ -42,6 +42,8 @@
 //! width in bits        3   3   3   4   4  ...   4   5
 //! ```
 
+use crate::error::LzwError;
+
 // ── Constants ─────────────────────────────────────────────────────────────────
 
 /// Maximum number of entries in the GIF LZW code table.
@@ -147,21 +149,15 @@ impl<'a> BitReader<'a> {
         }
     }
 
-    /// Read the next `width` bits as a u16. Returns None if the stream ends.
+    /// Read the next `width` bits as a u16.
+    ///
+    /// `None` once fewer than `width` bits remain: a code cut in half is not
+    /// a code, and padding it with zeros would invent pixels (CWE-20).
     pub fn read(&mut self, width: u8) -> Option<u16> {
         // Refill accumulator until we have enough bits.
         while self.bits < width {
-            if self.pos >= self.data.len() {
-                // Allow reading from a partially empty stream (padding zeros).
-                if self.bits == 0 {
-                    return None;
-                }
-                // Pad with zeros.
-                self.acc |= 0u32 << self.bits;
-                self.bits = width; // pretend we have enough
-                break;
-            }
-            self.acc |= (self.data[self.pos] as u32) << self.bits;
+            let byte = *self.data.get(self.pos)?;
+            self.acc |= u32::from(byte) << self.bits;
             self.bits += 8;
             self.pos += 1;
         }
@@ -278,28 +274,16 @@ fn encode_codes(pixels: &[u8], min_code_size: u8, sink: &mut dyn CodeSink) {
 
 /// Decode GIF image data into a flat vector of palette indices.
 ///
-/// `data` should be the raw image-data section starting with the
-/// `lzw_minimum_code_size` byte, followed by sub-blocks.
+/// `raw` is the image's sub-block data with the framing removed, and
+/// `min_code_size` the byte that preceded it.
 ///
 /// `max_output` caps the number of decoded bytes to prevent decompression-bomb
 /// attacks.  Pass `width * height` (the declared pixel count) from the caller;
 /// any stream that expands beyond this returns `Err`.
-///
-/// Returns `Err` on invalid input.
-pub fn decode(data: &[u8], max_output: usize) -> Result<Vec<u8>, String> {
-    if data.is_empty() {
-        return Err("GIF LZW: empty data".into());
-    }
-    let min_code_size = data[0];
+pub fn decode(min_code_size: u8, raw: &[u8], max_output: usize) -> Result<Vec<u8>, LzwError> {
     if !(2..=8).contains(&min_code_size) {
-        return Err(format!(
-            "GIF LZW: invalid lzw_minimum_code_size {} (expected 2-8)",
-            min_code_size
-        ));
+        return Err(LzwError::MinimumCodeSize(min_code_size));
     }
-
-    // Read sub-blocks into a flat byte buffer.
-    let raw = read_sub_blocks(&data[1..])?;
 
     let clear_code = 1u16 << min_code_size;
     let eoi_code = clear_code + 1;
@@ -325,7 +309,7 @@ pub fn decode(data: &[u8], max_output: usize) -> Result<Vec<u8>, String> {
     let mut next_code = first_dynamic;
     let mut code_size = min_code_size + 1;
 
-    let mut br = BitReader::new(&raw);
+    let mut br = BitReader::new(raw);
     let mut output: Vec<u8> = Vec::new();
 
     // Helper: reconstruct the byte string for a code (appended in reverse).
@@ -350,14 +334,12 @@ pub fn decode(data: &[u8], max_output: usize) -> Result<Vec<u8>, String> {
     };
 
     // Read and discard the first CLEAR code (required by GIF spec).
-    let first = br
-        .read(code_size)
-        .ok_or("GIF LZW: truncated before first code")?;
+    let first = br.read(code_size).ok_or(LzwError::Truncated)?;
     if first != clear_code {
-        return Err(format!(
-            "GIF LZW: expected CLEAR_CODE ({}) as first code, got {}",
-            clear_code, first
-        ));
+        return Err(LzwError::FirstNotClear {
+            clear: clear_code,
+            got: first,
+        });
     }
 
     // The last data code since CLEAR, or `None` right after a CLEAR, when
@@ -384,14 +366,14 @@ pub fn decode(data: &[u8], max_output: usize) -> Result<Vec<u8>, String> {
             // First code of a run: the table holds only literals, and there is
             // no previous string to extend, so nothing is added.
             if code >= clear_code {
-                return Err(format!(
-                    "GIF LZW: invalid first code {} (expected literal 0..{})",
-                    code, clear_code
-                ));
+                return Err(LzwError::NotLiteral {
+                    code,
+                    clear: clear_code,
+                });
             }
             output.push(code as u8);
             if output.len() > max_output {
-                return Err("GIF LZW: decompressed output exceeds declared image size".into());
+                return Err(LzwError::OutputTooLarge);
             }
             previous = Some(code);
             continue;
@@ -415,15 +397,12 @@ pub fn decode(data: &[u8], max_output: usize) -> Result<Vec<u8>, String> {
             s2.push(fb);
             entry = s2;
         } else {
-            return Err(format!(
-                "GIF LZW: invalid code {} (next_code = {})",
-                code, next_code
-            ));
+            return Err(LzwError::InvalidCode { code, next_code });
         }
 
         output.extend_from_slice(&entry);
         if output.len() > max_output {
-            return Err("GIF LZW: decompressed output exceeds declared image size".into());
+            return Err(LzwError::OutputTooLarge);
         }
 
         // Add new entry to the table: string(prev_code) + first_byte(entry).
@@ -443,46 +422,29 @@ pub fn decode(data: &[u8], max_output: usize) -> Result<Vec<u8>, String> {
     Ok(output)
 }
 
-/// Read GIF sub-blocks into a flat byte vector.
-///
-/// A sub-block starts with a length byte (0–255). A length of 0 is the
-/// terminator. Returns an error if data ends prematurely.
-pub fn read_sub_blocks(data: &[u8]) -> Result<Vec<u8>, String> {
-    let mut out = Vec::new();
-    let mut pos = 0;
-    loop {
-        if pos >= data.len() {
-            // Tolerate missing terminator at end of file.
-            break;
-        }
-        let len = data[pos] as usize;
-        pos += 1;
-        if len == 0 {
-            break; // terminator
-        }
-        if pos + len > data.len() {
-            return Err(format!(
-                "GIF LZW: sub-block length {} extends past end of data at offset {}",
-                len,
-                pos - 1
-            ));
-        }
-        out.extend_from_slice(&data[pos..pos + len]);
-        pos += len;
-    }
-    Ok(out)
-}
-
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// Strip the framing [`encode`] adds and decode what is left.
+    fn decode_section(section: &[u8], max_output: usize) -> Result<Vec<u8>, LzwError> {
+        let mut raw = Vec::new();
+        let mut pos = 1;
+        while section[pos] != 0 {
+            let len = usize::from(section[pos]);
+            raw.extend_from_slice(&section[pos + 1..pos + 1 + len]);
+            pos += 1 + len;
+        }
+        assert_eq!(pos + 1, section.len(), "bytes after the terminator");
+        decode(section[0], &raw, max_output)
+    }
+
     fn round_trip(pixels: &[u8], min_code_size: u8) {
         let encoded = encode(pixels, min_code_size);
         // usize::MAX used in tests — test data is not adversarial.
-        let decoded = decode(&encoded, usize::MAX).expect("decode failed");
+        let decoded = decode_section(&encoded, usize::MAX).expect("decode failed");
         assert_eq!(
             decoded, pixels,
             "round-trip failed for min_code_size={}",
@@ -566,15 +528,24 @@ mod tests {
 
     #[test]
     fn decode_bad_min_code_size() {
-        // min_code_size = 0 is invalid.
-        assert!(decode(&[0], usize::MAX).is_err());
-        assert!(decode(&[1], usize::MAX).is_err());
-        assert!(decode(&[9], usize::MAX).is_err());
+        for bad in [0, 1, 9, 255] {
+            let got = decode(bad, &[0], usize::MAX);
+            assert_eq!(got, Err(LzwError::MinimumCodeSize(bad)));
+        }
     }
 
     #[test]
     fn decode_empty_data() {
-        assert!(decode(&[], usize::MAX).is_err());
+        assert_eq!(decode(2, &[], usize::MAX), Err(LzwError::Truncated));
+    }
+
+    #[test]
+    fn a_partial_final_code_is_not_read() {
+        // CLEAR (4) and literal 1, then two bits of a third code.
+        assert_eq!(decode(2, &[0x0C], usize::MAX), Ok(vec![1]));
+        let mut reader = BitReader::new(&[0xFF]);
+        assert_eq!(reader.read(5), Some(31));
+        assert_eq!(reader.read(5), None);
     }
 
     #[test]
@@ -583,17 +554,20 @@ mod tests {
         let pixels = vec![0u8; 512];
         let encoded = encode(&pixels, 8);
         // Limit of 10 is well below 512 — must fail.
-        assert!(decode(&encoded, 10).is_err());
+        assert!(decode_section(&encoded, 10).is_err());
         // Limit of 512 must succeed.
-        assert!(decode(&encoded, 512).is_ok());
+        assert!(decode_section(&encoded, 512).is_ok());
     }
 
     #[test]
-    fn sub_blocks_read_write_roundtrip() {
-        let data: Vec<u8> = (0u8..200).collect();
+    fn sub_blocks_are_length_prefixed_and_terminated() {
+        let data: Vec<u8> = (0..300u32).map(|i| i as u8).collect();
         let blocks = to_sub_blocks(&data);
-        let recovered = read_sub_blocks(&blocks).unwrap();
-        assert_eq!(recovered, data);
+        assert_eq!(blocks[0], 255);
+        assert_eq!(&blocks[1..256], &data[..255]);
+        assert_eq!(blocks[256], 45);
+        assert_eq!(&blocks[257..302], &data[255..]);
+        assert_eq!(blocks[302..], [0]);
     }
 
     #[test]
