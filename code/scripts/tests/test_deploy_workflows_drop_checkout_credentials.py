@@ -42,6 +42,15 @@ appear, and reports everything else, so a new way of skipping the check or of
 widening what gets published does not need its own rule first. A workflow that
 needs something new changes this file in the same review.
 
+The bytes must be printable ASCII and ``\n``, no mapping key may repeat,
+``keep_files: true`` is written literally, and no ``uses:`` is a local path.
+
+Any job besides ``build``, ``publish`` and ``refuse-rerun`` must be in
+``build``'s ``needs``; run on ``ubuntu-latest``; declare ``contents: read`` or
+``{}``; set ``timeout-minutes: 10``; keep ``${{`` out of every ``run:``; refer
+to no ``secrets.``; use only the actions in ``OTHER_JOB_ACTIONS``; and set only
+the keys in ``JOB_KEYS`` and, on its steps, ``OTHER_STEP_KEYS``.
+
 The split rules read a real YAML parse (PyYAML, which the runner's system
 ``python3`` ships), so quoting and layout cannot change their meaning.
 """
@@ -88,6 +97,21 @@ PUBLISH_ACTIONS = (
     "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
     "peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453",
 )
+# What a job besides `build`, `publish` and `refuse-rerun` may use: the pinned
+# checkout and Node setup, and the toolchains ml-learning's validation installs.
+OTHER_JOB_ACTIONS = (
+    CHECKOUT_ACTION,
+    SETUP_NODE_ACTION,
+    "actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e",
+    "ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973",
+    "dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c",
+)
+OTHER_STEP_KEYS = {"name", "uses", "with", "run"}
+# Printable ASCII and `\n`. Parsers disagree about `\r`, U+0085, U+2028 and
+# U+2029 as line breaks, so what this test reads could differ from what runs.
+NOT_PLAIN = re.compile(r"[^\x20-\x7e\n]")
+# The publish action gets the YAML literal `true`, not another spelling of it.
+KEEP_FILES_LINE = re.compile(r" +keep_files: true")
 # The only keys allowed, level by level. What is missing matters: `env`,
 # `defaults`, `shell`, `if`, `continue-on-error`, `container` and
 # `working-directory` can each change what a command does or whether it runs.
@@ -361,11 +385,69 @@ def publish_problems(publish: dict) -> list[str]:
     return problems
 
 
+class UniqueKeyLoader(yaml.SafeLoader):
+    """``SafeLoader``, except that a repeated mapping key is an error.
+
+    PyYAML keeps the last of two equal keys in silence, and reads ``yes:`` and
+    ``on:`` as the same key, so a second block could stand in for the triggers
+    that GitHub reads.
+    """
+
+    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict:
+        seen = set()
+        for key_node, _ in node.value:
+            key = self.construct_object(key_node, deep=True)
+            if key in seen:
+                raise yaml.constructor.ConstructorError(
+                    None, None, f"duplicate key {key!r}", key_node.start_mark
+                )
+            seen.add(key)
+        return super().construct_mapping(node, deep)
+
+
+def other_job_problems(name: str, job: dict) -> list[str]:
+    """Why a job besides the three is not a small, read-only one."""
+    problems = key_problems(f"`{name}`", job, JOB_KEYS)
+    if job.get("runs-on") != "ubuntu-latest":
+        problems.append(f"`{name}` must run on `ubuntu-latest`")
+    if job.get("permissions") not in ({"contents": "read"}, {}):
+        problems.append(f"`{name}` must declare `contents: read` or no permissions")
+    for step in job.get("steps") or []:
+        problems += key_problems(f"a `{name}` step", step, OTHER_STEP_KEYS)
+        if "${{" in str(step.get("run", "")):
+            problems.append(f"`{name}` may not interpolate into `run:`")
+        if "uses" in step and step["uses"] not in OTHER_JOB_ACTIONS:
+            problems.append(f"`{name}` may not use `{step['uses']}`")
+    if any("secrets." in text.lower() for _, text in strings(job)):
+        problems.append(f"`{name}` may not refer to `secrets.`")
+    return problems
+
+
 def split_problems(text: str) -> list[str]:
     """Why ``text`` does not keep the write token away from the build."""
-    document = yaml.safe_load(text)
+    odd = NOT_PLAIN.search(text)
+    if odd:
+        line = text.count("\n", 0, odd.start()) + 1
+        return [f"line {line} is not plain ASCII: {odd[0]!r}"]
+    try:
+        document = yaml.load(text, Loader=UniqueKeyLoader)
+    except yaml.YAMLError as error:
+        return [f"does not load: {error}"]
     jobs = document.get("jobs") or {}
     problems = secret_problems(document)
+    for path, value in strings(document):
+        if path[-1:] == ("uses",) and value.startswith("."):
+            problems.append(f"a local action or workflow may not be used: {value}")
+    kept = [
+        line
+        for line in text.split("\n")
+        if "keep_files" in line and not line.lstrip().startswith("#")
+    ]
+    if len(kept) != 1 or not KEEP_FILES_LINE.fullmatch(kept[0]):
+        problems.append("`keep_files: true` must be written literally, once")
+    for name, job in jobs.items():
+        if name not in TIMEOUTS:
+            problems += other_job_problems(name, job)
     problems += key_problems("the workflow", document, WORKFLOW_KEYS)
     problems += trigger_problems(document.get(True))
     if document.get("concurrency") != CONCURRENCY:
@@ -417,7 +499,8 @@ def publishing_workflows() -> dict[str, str]:
     """Every workflow that publishes to Pages: repository path -> text."""
     found = {}
     for path in workflow_files():
-        text = path.read_text(encoding="utf-8")
+        # Bytes, so that `\r` reaches the ASCII check untranslated.
+        text = path.read_bytes().decode("utf-8")
         if publishes_to_pages(text):
             found[path.relative_to(ROOT).as_posix()] = text
     return found
@@ -615,7 +698,14 @@ class DeployWorkflowsDropCheckoutCredentialsTests(unittest.TestCase):
             f" {{uses: '{PUBLISH_ACTIONS[1]}', with: {{github_token: '{TOKEN}',"
             " publish_dir: site, destination_dir: code39, keep_files: true}}]\n"
         )
-        self.assertEqual(split_problems(flow), ["`publish` must be written in block style"])
+        self.assertEqual(
+            split_problems(flow),
+            [
+                # Flow style has no line that reads `keep_files: true`.
+                "`keep_files: true` must be written literally, once",
+                "`publish` must be written in block style",
+            ],
+        )
 
     def test_reports_npm_install_and_its_aliases(self) -> None:
         for command in ("npm i", "npm install", "npm --prefix x install", "npm add", "npm it"):
@@ -762,6 +852,65 @@ class DeployWorkflowsDropCheckoutCredentialsTests(unittest.TestCase):
                     reason, "      - run: |\n          if [", 
                     f"      - {extra}\n        run: |\n          if [",
                 )
+
+    def test_reports_bytes_that_are_not_plain_ascii(self) -> None:
+        anchor = "permissions:\n  contents: read\n"
+        for character in ("\r", "\x85", "\u2028", "\u2029", "\t", "\u2014"):
+            with self.subTest(character=repr(character)):
+                self.assert_reported(
+                    "not plain ASCII", anchor, f"# a{character}comment\n{anchor}"
+                )
+
+    def test_reports_a_repeated_key(self) -> None:
+        # `yes` and `on` are one key to PyYAML: the second would replace the
+        # triggers GitHub actually reads with ones that pass.
+        self.assert_reported(
+            "duplicate key",
+            "\npermissions:\n",
+            "\nyes:\n  workflow_dispatch:\n\npermissions:\n",
+        )
+        self.assert_reported(
+            "duplicate key",
+            "    needs: build\n",
+            "    needs: build\n    needs: build\n",
+        )
+
+    def test_reports_an_extra_job_that_is_not_small_and_read_only(self) -> None:
+        good = publishing_workflows()[".github/workflows/deploy-ml-learning.yml"]
+        head, _, tail = good.partition("\n  validate-language-consumers:\n")
+        job, _, rest = tail.partition("\n  build:\n")
+        step = "        run: python3 code/scripts/validate_reference_fixture_catalog.py\n"
+        go = "actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e"
+        for reason, old, new in (
+            ("must run on", "runs-on: ubuntu-latest", "runs-on: self-hosted"),
+            ("or no permissions", "contents: read", "issues: read"),
+            ("timeout-minutes: 10", "timeout-minutes: 10", "timeout-minutes: 60"),
+            ("may not interpolate", step, step.replace("\n", " ${{ github.ref }}\n")),
+            ("refer to `secrets.`", "go-version: \"1.23.12\"", "go-version: secrets.X"),
+            ("may not use `actions/setup-go@v7`", go, "actions/setup-go@v7"),
+            ("may not set `env`", "    steps:\n", "    env: {A: b}\n    steps:\n"),
+            ("may not set `shell`", step, step + "        shell: bash {0}\n"),
+            ("local action", go, "./.github/actions/x"),
+        ):
+            with self.subTest(reason=reason):
+                self.assertIn(old, job)
+                problems = split_problems(
+                    f"{head}\n  validate-language-consumers:\n"
+                    f"{job.replace(old, new, 1)}\n  build:\n{rest}"
+                )
+                self.assertTrue(any(reason in p for p in problems), problems)
+
+    def test_reports_keep_files_not_written_literally(self) -> None:
+        line = "keep_files: true\n"
+        for new in ("keep_files: True\n", "keep_files: yes\n", "keep_files: false\n",
+                    '"keep_files": true\n', 'keep_files: !!bool "true"\n'):
+            with self.subTest(new=new):
+                self.assert_reported("written literally", line, new)
+
+    def test_reports_a_local_action(self) -> None:
+        for local in ("./.github/actions/build", "../elsewhere"):
+            with self.subTest(uses=local):
+                self.assert_reported("local action", PUBLISH_ACTIONS[0], local)
 
     def test_reports_any_other_install_flag(self) -> None:
         for command in ("npm ci --omit=optional --ignore-scripts", "npm ci"):
