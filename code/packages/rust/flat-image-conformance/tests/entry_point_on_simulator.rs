@@ -284,8 +284,17 @@ fn rv32i_starts_in_main() {
     let main_alone = image("42", compile_file_to_riscv32_bin);
     let bytes = image(TWO_FUNCTIONS, compile_file_to_riscv32_bin);
     assert!(bytes.len() > main_alone.len(), "the helper is still emitted");
-    assert_eq!(&bytes[..main_alone.len()], &main_alone[..], "stub, then main");
     assert!(main_alone.len() > stub);
+    // `main`'s prologue is `addi sp` and then a `lui`/`addi` pair holding the
+    // address where the image ends, for its stack guard (#23340).  The pair
+    // differs with the image's length; every other word must not.
+    let guard_constant = stub + 4..stub + 12;
+    assert_eq!(&bytes[..guard_constant.start], &main_alone[..guard_constant.start], "stub, then main");
+    assert_eq!(
+        &bytes[guard_constant.end..main_alone.len()],
+        &main_alone[guard_constant.end..],
+        "main's body"
+    );
 
     let mut sim = load_rv32i(&bytes);
     assert!(sim.run_loaded_with_limit(64).halted);
