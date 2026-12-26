@@ -105,6 +105,32 @@ describe("latticePlugin with injected services", () => {
     expectCallOrder(create, server.ssrLoadModule);
   });
 
+  it("starts only one server for stylesheets transformed together", async () => {
+    const create = fn(async () => fakeServer(() => "a{}"));
+    const plugin = latticePlugin({ createServer: create });
+    const transform = plugin.transform as TransformFn;
+    await Promise.all([
+      transform.call({ error: fn() }, "1", "a.lattice"),
+      transform.call({ error: fn() }, "2", "b.lattice"),
+    ]);
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it("tries again after the transpiler failed to load", async () => {
+    let attempts = 0;
+    const create = async () => {
+      if (attempts++ === 0) throw new Error("no server");
+      return fakeServer(() => "a{}");
+    };
+    const plugin = latticePlugin({ createServer: create });
+    const transform = plugin.transform as TransformFn;
+    const ctx = { error: fn() };
+    await transform.call(ctx, "1", "a.lattice");
+    await transform.call(ctx, "2", "a.lattice");
+    expect(ctx.error).toHaveBeenCalledTimes(1);
+    expect(attempts).toBe(2);
+  });
+
   it("passes minified and indent options to the transpiler", async () => {
     const seen: Array<{ minified?: boolean; indent?: string } | undefined> = [];
     const server = fakeServer((_src, opts) => {

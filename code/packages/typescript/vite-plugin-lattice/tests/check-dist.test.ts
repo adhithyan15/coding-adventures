@@ -72,6 +72,28 @@ describe("checkDist", () => {
     expect(COMPILER_SYMBOLS.filter((symbol: string) => !sources.includes(symbol))).toEqual([]);
   });
 
+  it("fails a page with an inline <style>", () => {
+    for (const tag of ["<style>a{}</style>", '<STYLE type="text/css">', "<style/>"]) {
+      const result = run([
+        { name: "a.js", text: "1" },
+        { name: "index.html", text: `<head>${tag}</head>` },
+      ]);
+      expect(result.clean).toBe(false);
+      expect(result.problems[0]).toContain("index.html");
+    }
+  });
+
+  it("passes a page that links its stylesheet", () => {
+    const html = '<head><link rel="stylesheet" data-lattice href="./a.css"></head>';
+    expect(run([{ name: "a.js", text: "1" }, { name: "index.html", text: html }]).clean).toBe(true);
+  });
+
+  it("fails a script that still carries the style injector", () => {
+    const result = run([{ name: "a.js", text: 'style.setAttribute("data-lattice","")' }]);
+    expect(result.clean).toBe(false);
+    expect(result.problems[0]).toContain("injected from JavaScript");
+  });
+
   it("fails when there is no script to check", () => {
     expect(run([]).clean).toBe(false);
     expect(run([{ name: "index.html", text: "<p></p>" }]).clean).toBe(false);

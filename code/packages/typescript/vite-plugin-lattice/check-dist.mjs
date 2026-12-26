@@ -1,5 +1,5 @@
 /**
- * check-dist.mjs — did the Lattice compiler end up in a built app?
+ * check-dist.mjs — is a built app free of the compiler and of injected styles?
  *
  * Reading source cannot prove that a bundle is free of the compiler: an alias,
  * a re-export or a computed module name gets round any such scan.  The built
@@ -17,6 +17,10 @@
  *
  * A test fails if the compiler's sources stop containing one of them.
  *
+ * It also holds the two things a strict Content-Security-Policy would refuse:
+ * an inline <style> element in a built page, and the plugin's dev-mode script
+ * that creates one (recognised by its "data-lattice" attribute).
+ *
  * This module is the only place the list lives.  It is plain JavaScript so that
  * every Node the repository uses can run it without a build step.  It does no
  * I/O: the files and the reporter are handed in (see check-dist-cli.mjs).
@@ -28,6 +32,9 @@ export const COMPILER_SYMBOLS = Object.freeze([
   "Undefined mixin '",
   "List index must be 1 or greater",
 ]);
+
+/** The attribute the dev-mode injector sets on the <style> it creates. */
+const INJECTOR_MARK = "data-lattice";
 
 const USAGE = "usage: check-dist-cli.mjs <dist directory>";
 
@@ -75,6 +82,14 @@ export function checkDist(files, reporter) {
   }
   let clean = true;
   for (const { name, text } of files) {
+    if (/\.html?$/i.test(name) && /<style[\s/>]/i.test(text)) {
+      reporter.problem(`check-dist: ${name} has an inline <style>: a strict CSP refuses it`);
+      clean = false;
+    }
+    if (/\.[cm]?js$/.test(name) && text.includes(INJECTOR_MARK)) {
+      reporter.problem(`check-dist: ${name} contains ${INJECTOR_MARK}: CSS is being injected from JavaScript`);
+      clean = false;
+    }
     for (const symbol of COMPILER_SYMBOLS) {
       if (text.includes(symbol)) {
         reporter.problem(`check-dist: ${name} contains ${symbol}: the Lattice compiler is being shipped`);
@@ -82,6 +97,6 @@ export function checkDist(files, reporter) {
       }
     }
   }
-  if (clean) reporter.info(`check-dist: ok (${files.length} files, no Lattice compiler)`);
+  if (clean) reporter.info(`check-dist: ok (${files.length} files, no Lattice compiler, no inline or injected style)`);
   return clean;
 }

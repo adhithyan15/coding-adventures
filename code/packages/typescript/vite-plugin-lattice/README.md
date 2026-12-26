@@ -6,8 +6,8 @@ Vite plugin that transpiles [Lattice](../../specs/17-lattice-transpiler.md) CSS 
 
 - **Transform**: `.lattice` → CSS via the Lattice transpiler
 - **HMR**: Instant style updates during development
-- **Style injection**: in dev and in production, the compiled CSS lives in a
-  JavaScript module that appends a `<style>` element; no `.css` file is emitted
+- **Real stylesheets**: `vite build` writes `.css` files and links them from
+  `index.html`, so a strict Content-Security-Policy accepts the page
 
 ## Usage
 
@@ -26,6 +26,27 @@ Then import `.lattice` files in your source:
 import "./styles/app.lattice";
 ```
 
+## How the CSS reaches the page
+
+| Command | What a `.lattice` import becomes |
+| --- | --- |
+| `vite build` | an empty module, plus `dist/assets/<name>-<hash>.css` linked from `index.html` |
+| `vite` (dev), vitest | a module that appends a `<style>` element, so edits swap in without a reload; its default export is the CSS |
+
+In a build:
+
+- The file holds the compiler's output exactly. It is not passed through Vite's
+  CSS pipeline, so it is not minified there (use `minified: true`), and relative
+  `url()` and `@import` targets are not rewritten. They resolve against the
+  asset directory; the plugin warns about them. Use absolute or `data:` URLs.
+- The links go at the end of `<head>`, after Vite's own stylesheets, one per
+  `.lattice` file in import order. A stylesheet imported only by a lazily loaded
+  chunk is linked up front too.
+- There is no default export, so `import css from "./a.lattice"` fails the build.
+  Declare the module as `declare module "*.lattice" {}`.
+- Without an HTML entry (library or SSR builds) the files are emitted but
+  nothing links them.
+
 ## Options
 
 ```typescript
@@ -37,14 +58,16 @@ latticePlugin({
 
 ## Checking a built app
 
-`check-dist-cli.mjs` fails if the Lattice compiler reached an app's bundle. Run
-it from the app directory after `vite build`; the app `BUILD` files do:
+`check-dist-cli.mjs` fails if the Lattice compiler reached an app's bundle, if
+a built page has an inline `<style>`, or if the dev-mode style injector was
+shipped. Run it from the app directory after `vite build`; the app `BUILD` files
+do:
 
 ```bash
 node ../../../packages/typescript/vite-plugin-lattice/check-dist-cli.mjs dist
 ```
 
-The list of Lattice-only markers it looks for is in `check-dist.mjs`. The
+The list of markers it looks for is in `check-dist.mjs`. The
 directory argument is required and must be below the working directory, with no
 `..` or symlink. The CLI is a
 hand-written filesystem bridge, to be generated from capability contracts.
