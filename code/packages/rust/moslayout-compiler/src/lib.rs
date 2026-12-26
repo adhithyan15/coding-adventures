@@ -247,6 +247,89 @@ pub struct CompileOutput {
 }
 
 // ===========================================================================
+// Echoing a component name in a diagnostic
+// ===========================================================================
+
+/// How many characters of a component name a diagnostic repeats.
+pub const ECHOED_NAME_CHARS: usize = 80;
+
+/// A component name made safe to put in an error message.
+///
+/// A name is author-controlled text. The grammar keeps it to ASCII letters and
+/// digits, but it has no length limit, and a [`LayoutDef`] built by hand can
+/// hold anything. Echoed as is, it could flood a log or, with a newline or a
+/// terminal escape in it, forge lines that look like the compiler's own
+/// (CWE-117). So:
+///
+/// | name              | echoed as                    |
+/// |-------------------|------------------------------|
+/// | `Card`            | `Card`                       |
+/// | `Ca` newline `rd` | `Ca\\nrd`                     |
+/// | 100,000 `A`s      | 80 `A`s, then `…`            |
+///
+/// Every character is passed through [`char::escape_debug`], and only the first
+/// [`ECHOED_NAME_CHARS`] are read, so the result is bounded however long the
+/// name is (at most ten bytes per character read).
+///
+/// The backend emitters use this for their `ComponentNameMismatch` errors
+/// (UI23 §6 rule L2). They already depend on this crate for [`LayoutDef`].
+pub fn echo_component_name(name: &str) -> String {
+    let mut characters = name.chars();
+    let mut echoed: String = characters
+        .by_ref()
+        .take(ECHOED_NAME_CHARS)
+        .flat_map(char::escape_debug)
+        .collect();
+    if characters.next().is_some() {
+        echoed.push('…');
+    }
+    echoed
+}
+
+#[cfg(test)]
+mod echo_component_name_tests {
+    use super::{echo_component_name, ECHOED_NAME_CHARS};
+
+    #[test]
+    fn an_ordinary_name_is_unchanged() {
+        assert_eq!(echo_component_name("Card2"), "Card2");
+        assert_eq!(echo_component_name(""), "");
+    }
+
+    #[test]
+    fn a_long_name_is_cut_and_says_so() {
+        let exact = "A".repeat(ECHOED_NAME_CHARS);
+        assert_eq!(echo_component_name(&exact), exact);
+        assert_eq!(
+            echo_component_name(&format!("{exact}B")),
+            format!("{exact}…")
+        );
+        assert_eq!(
+            echo_component_name(&"A".repeat(100_000)),
+            format!("{exact}…")
+        );
+    }
+
+    /// Exhaustive over every Unicode scalar value: none of them comes out as a
+    /// control character, a line or paragraph separator, or a bidi override,
+    /// and none grows past ten bytes.
+    #[test]
+    fn no_character_is_echoed_raw_if_it_could_forge_output() {
+        let forges = |c: char| {
+            c.is_control()
+                || matches!(c, '\u{2028}' | '\u{2029}' | '\u{200e}' | '\u{200f}')
+                || ('\u{202a}'..='\u{202e}').contains(&c)
+                || ('\u{2066}'..='\u{2069}').contains(&c)
+        };
+        for c in '\0'..=char::MAX {
+            let echoed = echo_component_name(c.encode_utf8(&mut [0; 4]));
+            assert!(echoed.len() <= 10, "U+{:04X}: {}", c as u32, echoed.len());
+            assert!(!echoed.chars().any(forges), "U+{:04X}", c as u32);
+        }
+    }
+}
+
+// ===========================================================================
 // Layout IR types
 // ===========================================================================
 
