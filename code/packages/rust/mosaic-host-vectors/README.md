@@ -174,6 +174,12 @@ the kit (UI96 brick 7) and agent for the agent surface (brick 8).
   `Kit`, semantic tree or agent surface yet.
 - Line coverage is not measured or gated.
 
+## Committed vectors
+
+A committed vector with `drive` other than `both` needs a row, with a reason,
+in `corpus::DRIVE_EXCEPTIONS`. The table is empty. `tests/corpus.rs` enforces
+this and also refuses stale rows and vector files that are not embedded.
+
 ## Tests
 
 ```bash

@@ -1306,6 +1306,9 @@ above leaves open, made narrowly:
 - A required mode that did not run makes the whole vector `not-live`. Every
   dispatched event must carry the actor of the mode that drove it.
 
+**Narrowing `drive`.** A committed vector with `drive` other than `both` needs
+a written reason in the crate's exception table, checked by the crate's tests.
+
 **Names.** A target's or node's name has no control, format or bidirectional
 character and at least one visible one. The semantic tree (brick 6) has its
 own rule; the two must converge, and until then this one is the stricter (it

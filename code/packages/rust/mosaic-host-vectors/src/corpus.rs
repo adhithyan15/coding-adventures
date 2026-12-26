@@ -20,3 +20,13 @@ pub const COUNTER: [(&str, &str); 3] = [
         include_str!("../vectors/counter_requests_two_effects.json"),
     ),
 ];
+
+/// Committed vectors allowed a `drive` other than `both`, each with why.
+///
+/// Every UI vector is meant to be driven by input **and** by an agent, from
+/// the beginning (UI96 rules F15 and F16). Narrowing that is an exception, and
+/// an exception is written down here, as `(vector name, reason)`, where a
+/// reviewer sees it. `tests/corpus.rs` refuses any other, and any stale row.
+///
+/// The table is empty: there is no exception.
+pub const DRIVE_EXCEPTIONS: &[(&str, &str)] = &[];
