@@ -46,6 +46,10 @@ assert_eq!(ready.first(WallSecs(50), &Filter::ALL), Pick::Item(ItemId(2)));
 
 A budget in `Filter` gives a greedy fill, which is not an optimal packing.
 
+Stacked `Escalate` wrappers add their chains: all layers and the inner policy
+must change at most 16 times per item (`MAX_TRANSITIONS`), or the index stops
+re-ranking it. `check_laws` reports such a stack.
+
 ## Cost
 
 `insert`, `update`, `remove` are `O(log n)`; `first` is `O(B log n)` without a
@@ -78,6 +82,8 @@ There is no medium; the faults are time faults.
 | clock stuck at zero | no escalation unless a deadline is within a lead of zero | `tests/hostile.rs` |
 | policy changes for ever | re-armed at most 16 times per item | `a_law_breaking_policy_costs_bounded_work` |
 | policy promises a change in the past | not armed | same |
+| policy panics in `insert`, `update` or a re-ranking | the caller gets the panic; nothing is added or lost, and the re-ranking stays due | `tests/fault_matrix.rs` |
+| `accept` filter panics | the caller gets the panic; nothing changes | same |
 
 ## Evidence
 

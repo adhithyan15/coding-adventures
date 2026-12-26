@@ -121,6 +121,14 @@ Applications may implement `OrderingPolicy` themselves. A custom policy that
 breaks law 2 or 3 gets a wrong order, never a panic or unbounded work: after
 `MAX_TRANSITIONS` re-arms for one item the index stops re-arming it.
 
+A policy or filter that **panics** is not caught: the panic reaches the caller.
+The index stays usable. A failed `insert` adds nothing, a failed `update`
+leaves the item where it was, and a re-ranking that failed is still due.
+
+Stacked `Escalate` wrappers add their chains: the stages of every layer and the
+inner policy's changes must total at most `MAX_TRANSITIONS`. `check_laws`
+reports `TooManyChanges` for a stack that does not.
+
 ## Cost and a limited budget
 
 "Spend a limited amount of time on the most valuable work" is two things:

@@ -126,7 +126,31 @@ struct Held {
 
 type Set = BTreeSet<(Rank, u64, ItemId)>;
 
+/// Asks the policy where `item` stands. This is the only call into injected
+/// code that the index makes while changing itself, and every caller makes it
+/// **before** touching any of its sets: a policy that panics then leaves the
+/// index exactly as it was.
+fn rank_of(
+    policy: &dyn OrderingPolicy,
+    switches: Switches,
+    item: &ItemOrder,
+    now: WallSecs,
+    arrival: u64,
+) -> (Rank, Option<WallSecs>) {
+    let mut seen = *item;
+    if !switches.rank_by_id {
+        seen.id = ItemId(arrival);
+    }
+    let ranked = policy.rank(&seen, now);
+    // A policy that promises a change in the past is not believed.
+    (ranked.rank, ranked.changes_at.filter(|&c| c > now))
+}
+
 /// The waiting items, ordered. See the module documentation.
+///
+/// If the policy or a filter panics, the panic reaches the caller and the
+/// index can be used again: no item is lost and no due re-ranking is
+/// forgotten.
 pub struct ReadyIndex {
     policy: Box<dyn OrderingPolicy>,
     config: IndexConfig,
@@ -188,7 +212,8 @@ impl ReadyIndex {
         }
         let now = self.observe(now);
         self.arrivals += 1;
-        self.place(item, now, self.arrivals);
+        let ranked = rank_of(&*self.policy, self.switches, &item, now, self.arrivals);
+        self.place(item, ranked, self.arrivals);
         Ok(())
     }
 
@@ -200,10 +225,12 @@ impl ReadyIndex {
         let now = self.observe(now);
         self.arrivals += 1;
         let arrival = self.arrivals;
+        // Ask first, take out second: see `rank_of`.
+        let ranked = rank_of(&*self.policy, self.switches, &item, now, arrival);
         if self.switches.drop_old_place {
             self.take(item.id);
         }
-        self.place(item, now, arrival);
+        self.place(item, ranked, arrival);
         Ok(())
     }
 
@@ -234,18 +261,8 @@ impl ReadyIndex {
         self.high_water
     }
 
-    fn rank_of(&self, item: &ItemOrder, now: WallSecs, arrival: u64) -> (Rank, Option<WallSecs>) {
-        let mut seen = *item;
-        if !self.switches.rank_by_id {
-            seen.id = ItemId(arrival);
-        }
-        let ranked = self.policy.rank(&seen, now);
-        // A policy that promises a change in the past is not believed.
-        (ranked.rank, ranked.changes_at.filter(|&c| c > now))
-    }
-
-    fn place(&mut self, item: ItemOrder, now: WallSecs, arrival: u64) {
-        let (rank, wake) = self.rank_of(&item, now, arrival);
+    fn place(&mut self, item: ItemOrder, ranked: (Rank, Option<WallSecs>), arrival: u64) {
+        let (rank, wake) = ranked;
         let bucket = self.config.cost_bounds.partition_point(|&b| b < item.cost);
         let tie = match self.switches.tie_by_id {
             true => item.id.0,
@@ -282,22 +299,23 @@ impl ReadyIndex {
             }
             done += 1;
             self.work += 1;
+            // Every wake entry has its item; `and_modify` states that without
+            // a branch that could never be taken.
+            self.entries.entry(id).and_modify(|held| {
+                let (rank, wake) =
+                    rank_of(&*self.policy, self.switches, &held.item, now, held.arrival);
+                self.buckets[held.bucket].remove(&(held.rank, held.tie, id));
+                self.buckets[held.bucket].insert((rank, held.tie, id));
+                held.rank = rank;
+                held.rearms = held.rearms.saturating_add(1);
+                held.wake = wake.filter(|_| held.rearms < MAX_TRANSITIONS);
+                if let Some(next) = held.wake {
+                    self.wake.insert((next, id));
+                }
+            });
+            // Only now is this transition done. `next > now >= at`, so this
+            // cannot remove the entry just armed.
             self.wake.remove(&(at, id));
-            let Some(held) = self.entries.get(&id) else {
-                continue;
-            };
-            let (rank, wake) = self.rank_of(&held.item, now, held.arrival);
-            let Some(held) = self.entries.get_mut(&id) else {
-                continue;
-            };
-            self.buckets[held.bucket].remove(&(held.rank, held.tie, id));
-            self.buckets[held.bucket].insert((rank, held.tie, id));
-            held.rank = rank;
-            held.rearms = held.rearms.saturating_add(1);
-            held.wake = wake.filter(|_| held.rearms < MAX_TRANSITIONS);
-            if let Some(at) = held.wake {
-                self.wake.insert((at, id));
-            }
         }
         true
     }

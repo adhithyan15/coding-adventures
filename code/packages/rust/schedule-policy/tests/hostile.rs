@@ -2,8 +2,8 @@
 
 use schedule_policy::{
     check_laws, Aging, Cost, DueWindow, EarliestDeadline, Escalate, Fifo, Filter, IndexConfig,
-    IndexError, ItemId, ItemOrder, OrderingPolicy, Pick, Priority, Rank, ReadyIndex, Stage,
-    StrictPriority, ValueDensity, WallSecs, MAX_STAGES,
+    IndexError, ItemId, ItemOrder, LawViolation, OrderingPolicy, Pick, Priority, Rank, ReadyIndex,
+    Stage, StrictPriority, ValueDensity, WallSecs, MAX_STAGES,
 };
 
 fn item(id: u64, priority: u16, deadline: Option<u64>, cost: u32) -> ItemOrder {
@@ -170,7 +170,7 @@ fn budgets_at_bucket_edges() {
 /// The conformance function names each broken law.
 #[test]
 fn check_laws_names_what_is_broken() {
-    use schedule_policy::{LawViolation, Ranked};
+    use schedule_policy::Ranked;
     use std::cell::Cell;
 
     struct Counting(Cell<i64>);
@@ -230,4 +230,35 @@ fn due_window_orders_urgent_items_first() {
     assert!(last.rank < important.rank);
     let zero = farthest.rank(&item(8, u16::MAX, Some(0), 0), WallSecs(0));
     assert!(zero.rank < last.rank);
+}
+
+/// Each layer is lawful; three of them stacked change more often than the
+/// index will follow, and the conformance function says so.
+#[test]
+fn a_stack_of_escalations_past_the_limit_is_reported() {
+    let layer: Vec<Stage> = (0..MAX_STAGES as u64)
+        .rev()
+        .map(|i| Stage {
+            lead_secs: i * 10,
+            boost: 0,
+        })
+        .collect();
+    let shifted = |by: u64| -> Vec<Stage> {
+        layer
+            .iter()
+            .map(|s| Stage {
+                lead_secs: s.lead_secs + by,
+                boost: 0,
+            })
+            .collect()
+    };
+    let two = Escalate::new(&layer, Escalate::new(&shifted(1), StrictPriority).unwrap()).unwrap();
+    let items = [item(1, 0, Some(1_000), 0)];
+    let times = [WallSecs(0)];
+    assert_eq!(check_laws(&two, &items, &times), Ok(()));
+    let three = Escalate::new(&shifted(2), two).unwrap();
+    assert_eq!(
+        check_laws(&three, &items, &times),
+        Err(LawViolation::TooManyChanges)
+    );
 }
