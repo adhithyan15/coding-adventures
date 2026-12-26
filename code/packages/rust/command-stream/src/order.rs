@@ -98,16 +98,18 @@ impl Machine {
             .iter()
             .find(|t| t.from == self.state && t.id == id)
             .ok_or(ErrorKind::WrongOrder { id })?;
+        // Each action sees what the ones before it wrote. The copy is committed
+        // only if all of them succeed.
         let mut regs = self.regs;
         for action in t.actions {
+            let get = |r: u8| regs.get(usize::from(r)).copied().unwrap_or(0);
             let (target, value) = match *action {
                 Action::Load { reg, field } => {
                     (reg, uint_at(values, field).ok_or(ErrorKind::BadSchema)?)
                 }
-                Action::Count(reg) => (reg, self.register(reg).saturating_add(1)),
+                Action::Count(reg) => (reg, get(reg).saturating_add(1)),
                 Action::Clear(reg) => (reg, 0),
                 Action::Require(a, b) => {
-                    let get = |r: u8| regs.get(usize::from(r)).copied().unwrap_or(0);
                     let (expected, got) = (get(a), get(b));
                     if expected != got {
                         return Err(ErrorKind::CountMismatch { expected, got });

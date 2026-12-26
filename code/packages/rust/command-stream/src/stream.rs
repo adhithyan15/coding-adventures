@@ -29,6 +29,8 @@ pub enum Payload {
     /// The product of two integer fields (width times height).
     Product(u8, u8),
     /// Up to and including a terminator byte, at most `max` bytes before it.
+    /// Those bytes also count against `Limits::max_payload_bytes`, and with
+    /// the terminator against `Limits::max_command_bytes`.
     Until {
         terminator: u8,
         max: u32,
@@ -77,9 +79,18 @@ impl Limits {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Mode {
-    /// Any problem is an error.
+    /// Any problem of **syntax or field values** is an error. That is all the
+    /// parser judges: it knows nothing of which command may follow which. A
+    /// decoder that must accept or refuse a whole job also has to run
+    /// [`Machine::step`](crate::order::Machine::step) on every command, require
+    /// [`is_complete`](crate::order::Machine::is_complete) at the end, enforce
+    /// whatever preamble the format demands, and act on nothing before
+    /// [`StreamParser::finish`] has succeeded. Events arrive before the rest
+    /// of the input has been judged.
     Strict,
-    /// Report what can be read; see the module spec for resynchronisation.
+    /// Report what can be read, for listings and capture analysis; see the
+    /// module spec for resynchronisation. **Its output must never authorise
+    /// sending or acting on a job**: it skips what it cannot read.
     Lenient,
 }
 
@@ -187,7 +198,8 @@ impl Table {
             Payload::FromField(f) => uint_at(values, f) == Some(widen(payload.len())),
             Payload::Product(a, b) => product(a, b) == Some(widen(payload.len())),
             Payload::Until { terminator, max } => {
-                widen(payload.len()) <= u64::from(max) && !payload.contains(&terminator)
+                until_bound(max, limits, bytes.len()).is_some_and(|most| payload.len() <= most)
+                    && !payload.contains(&terminator)
             }
         };
         if !agrees {
@@ -234,6 +246,23 @@ impl Table {
             }
         }
     }
+}
+
+/// The most payload a [`Payload::Until`] command may carry: within its own
+/// `max` and the payload limit, and leaving room for the header and the
+/// terminator inside the command limit. `None` if not even an empty one fits.
+/// The parser and the encoder both use this, so they agree at the edge.
+fn until_bound(max: u32, limits: &Limits, header: usize) -> Option<usize> {
+    let after_header = limits
+        .max_command_bytes
+        .checked_sub(header)?
+        .checked_sub(1)?;
+    Some(
+        usize::try_from(max)
+            .unwrap_or(usize::MAX)
+            .min(limits.max_payload_bytes)
+            .min(after_header),
+    )
 }
 
 /// What the front of a buffer holds.
@@ -347,10 +376,9 @@ fn front<'a>(
             (n, header.checked_add(n).ok_or(bad_schema)?)
         }
         Payload::Until { terminator, max } => {
-            // The terminator itself also has to fit in the command.
-            let most = usize::try_from(max)
-                .unwrap_or(usize::MAX)
-                .min(room.saturating_sub(1));
+            let Some(most) = until_bound(max, limits, header) else {
+                return Err(too_large(0));
+            };
             let rest = buf.get(header..).ok_or(bad_schema)?;
             match rest
                 .iter()
@@ -360,7 +388,15 @@ fn front<'a>(
                 Some(n) => (n, header.saturating_add(n).saturating_add(1)),
                 // The figure reported must not depend on how much happens to
                 // have arrived.
-                None if rest.len() > most => return Err(too_large(widen(most.saturating_add(1)))),
+                None if rest.len() > most => {
+                    return Err(Error::new(
+                        fields_at,
+                        ErrorKind::LengthTooLarge {
+                            declared: widen(most.saturating_add(1)),
+                            max: widen(most),
+                        },
+                    ))
+                }
                 None if end => return Err(truncated),
                 None => {
                     let limit = header.saturating_add(most).saturating_add(1);

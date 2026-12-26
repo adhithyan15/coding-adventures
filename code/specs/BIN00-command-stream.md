@@ -55,6 +55,16 @@ After an opaque run the next three commands are marked `low_confidence`. Both
 modes are one code path, so input that strict mode accepts gives the same nodes
 in lenient mode. Order rules are applied by the caller, not by the parser.
 
+Strict mode therefore covers syntax and field values only. A decoder must run
+`Machine::step` on every command and require `is_complete`, enforce the
+format's preamble, and act on nothing before `finish` succeeds. Lenient output
+must never authorise sending.
+
+A terminated payload is at most the least of its own `max`,
+`max_payload_bytes`, and what `max_command_bytes` leaves after the header and
+the terminator; the encoder applies the same bound. An array item's `Rule`s are
+checked for every item and reported at the array's field.
+
 ## Faulting validator (feature `testing`)
 
 `testing::FaultingValidator<V, F>` wraps a `JobValidator` with a fault source

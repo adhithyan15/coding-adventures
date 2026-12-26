@@ -42,6 +42,15 @@ parser.parse_all::<command_stream::Error>(b"L\x02hi", &mut |event| {
 A table should be checked by a test (`Table::check`, `Record::check`,
 `Order::check`, `TlvSchema::check`).
 
+## What a decoder still has to do
+
+`Mode::Strict` judges syntax and field values only. A decoder that accepts or
+refuses a job must also run `order::Machine::step` on every command, require
+`is_complete` at the end, enforce the format's preamble, and act on nothing
+until `StreamParser::finish` has succeeded: events arrive before the rest of
+the input has been judged. `Mode::Lenient` is for listings and capture
+analysis; its output must never authorise sending.
+
 ## Testing a consumer of a validator
 
 With the `testing` feature, `testing::FaultingValidator` wraps any
@@ -55,8 +64,9 @@ in as a closure.
 `tests/engine.rs`, `properties.rs` (PRN26 CS-P1 to CS-P5, with mutants that
 must fail), `validator_faults.rs` (inject, handle, recover), `hostile.rs`,
 `fault_matrix.rs` (inject, typed error, reset, clean input succeeds),
-`fuzz_targets.rs` (stream, record, tree; heap budget; release runs ten times
-the debug count). `shapes.rs` reaches the schema features the toy language
+`fuzz_targets.rs` (stream, record, tree, and a stream target with inputs up to
+64 KiB; heap budget; release runs ten times the debug count), `regressions.rs`
+(faults found in review). `shapes.rs` reaches the schema features the toy language
 does not. Line coverage is 98% (`cargo llvm-cov`, measured by hand; the BUILD
 does not gate it).
 

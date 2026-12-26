@@ -443,23 +443,33 @@ impl Record {
                                 f.check.test(*v, index).map_err(|k| fail(index, k))?;
                             }
                         }
+                        if item.broken_rule(one).is_some() {
+                            // As above: the array's index, not the item's.
+                            return Err(fail(index, ErrorKind::Mismatch { field: index }));
+                        }
                     }
                 }
                 _ => {}
             }
         }
-        for rule in self.rules {
+        if let Some(b) = self.broken_rule(values) {
+            return Err(fail(b, ErrorKind::Mismatch { field: b }));
+        }
+        Ok(())
+    }
+
+    /// The second field of the first rule that `values` breaks. Used for a
+    /// record and for each item of an array.
+    fn broken_rule(&self, values: &[Value<'_>]) -> Option<u8> {
+        self.rules.iter().find_map(|rule| {
             let (a, b, ok): (u8, u8, fn(u64, u64) -> bool) = match *rule {
                 Rule::Equal(a, b) => (a, b, |x, y| x == y),
                 Rule::AtMost(a, b) => (a, b, |x, y| x <= y),
             };
             let holds =
                 matches!((uint_at(values, a), uint_at(values, b)), (Some(x), Some(y)) if ok(x, y));
-            if !holds {
-                return Err(fail(b, ErrorKind::Mismatch { field: b }));
-            }
-        }
-        Ok(())
+            (!holds).then_some(b)
+        })
     }
 
     /// Splits and checks a record that must use the whole of `input`.
@@ -473,8 +483,18 @@ impl Record {
     }
 
     /// Writes `values` in this layout. Refuses anything the parser would
-    /// refuse, so encode followed by parse gives the same values back.
+    /// refuse, so encode followed by parse gives the same values back. On
+    /// error `out` is left as it was.
     pub fn encode_into(&self, values: &[Value<'_>], out: &mut Vec<u8>) -> Result<(), Error> {
+        let start = out.len();
+        let result = self.write(values, out);
+        if result.is_err() {
+            out.truncate(start);
+        }
+        result
+    }
+
+    fn write(&self, values: &[Value<'_>], out: &mut Vec<u8>) -> Result<(), Error> {
         let bad = Error::new(widen(out.len()), ErrorKind::BadInput);
         if values.len() != self.fields.len() {
             return Err(bad);
