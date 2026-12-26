@@ -430,3 +430,57 @@ fn x_a_layout_reading_a_member_that_does_not_exist() {
         );
     }
 }
+
+/// The kernel's `mosaic.role` line is skipped only inside the prelude.
+#[test]
+fn x_a_role_roster_outside_the_prelude() {
+    let mut files = common::button();
+    let text = common::contract_text(&files);
+    let line = text
+        .lines()
+        .find(|l| l.contains("of mosaic.role"))
+        .expect("the kernel's line");
+    files.contract = format!("{text}\n{line}\n").into_bytes();
+    let found = mosaic_warrant_gate::check_component(&files);
+    assert!(
+        found
+            .iter()
+            .any(|d| d.message.contains("belongs to the kernel prelude")),
+        "{}",
+        common::report(&found)
+    );
+}
+
+#[test]
+fn x_a_proposed_line_after_code() {
+    let mut files = common::button();
+    let text = common::contract_text(&files);
+    let changed = text.replacen(
+        "model m_count(s: Slots) -> Int = 1",
+        "model m_count(s: Slots) -> Int = 1  --| [VER04aa] variant Part of mosaic.part = n\"#x\"",
+        1,
+    );
+    assert_ne!(changed, text);
+    files.contract = changed.into_bytes();
+    let found = mosaic_warrant_gate::check_component(&files);
+    assert!(
+        found.iter().any(|d| d.message.contains("after code")),
+        "{}",
+        common::report(&found)
+    );
+}
+
+#[test]
+fn x_a_hostile_file_name_cannot_forge_a_line() {
+    let d = mosaic_warrant_gate::Diagnostic::file(
+        mosaic_warrant_gate::Code::C101,
+        "a\n::error::x\u{202e}\u{2028}\u{200b}.msl",
+        "b\u{202e}",
+    );
+    let line = d.to_string();
+    assert!(line.bytes().all(|b| (0x20..0x7f).contains(&b)), "{line:?}");
+    assert!(
+        line.starts_with("a\\n::error::x\\u{202e}\\u{2028}\\u{200b}.msl:"),
+        "{line}"
+    );
+}

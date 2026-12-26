@@ -6,6 +6,7 @@
 //!   contract but the component does not declare it; did you mean `#button`?
 //! ```
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 /// The UI95 section 4.4 codes. `C100` is this tool's addition for an input it
@@ -87,32 +88,38 @@ pub struct Diagnostic {
     pub message: String,
 }
 
-/// Longest message kept, in bytes: diagnostics quote what an author wrote, and
-/// that can be any size.
+/// Longest message or path kept, in bytes: diagnostics quote what an author
+/// wrote, and that can be any size.
 const MAX_MESSAGE_BYTES: usize = 600;
+
+/// Only printable ASCII is passed through. Everything else is escaped, so that
+/// hostile text (a newline, an escape sequence, a right-to-left override, a
+/// line separator, a zero-width space) can neither drive a terminal nor forge
+/// a line of output such as a CI workflow command.
+fn printable(raw: &str) -> String {
+    let mut text = String::new();
+    for c in raw.chars() {
+        if (' '..='~').contains(&c) {
+            text.push(c);
+        } else {
+            text.extend(c.escape_default());
+        }
+        if text.len() > MAX_MESSAGE_BYTES {
+            text.push_str("...");
+            break;
+        }
+    }
+    text
+}
 
 impl Diagnostic {
     pub fn new(code: Code, file: &str, line: usize, column: usize, message: &str) -> Self {
-        // Control characters are escaped so hostile text cannot drive the
-        // terminal or forge a line of output.
-        let mut text = String::new();
-        for c in message.chars() {
-            if c.is_control() {
-                text.extend(c.escape_default());
-            } else {
-                text.push(c);
-            }
-            if text.len() > MAX_MESSAGE_BYTES {
-                text.push_str("...");
-                break;
-            }
-        }
         Self {
             code,
-            file: file.to_string(),
+            file: printable(file),
             line,
             column,
-            message: text,
+            message: printable(message),
         }
     }
 
@@ -120,6 +127,37 @@ impl Diagnostic {
     pub fn file(code: Code, file: &str, message: &str) -> Self {
         Self::new(code, file, 0, 0, message)
     }
+}
+
+/// Most findings reported for one file.
+pub const MAX_PER_FILE: usize = 50;
+
+/// Keep the first [`MAX_PER_FILE`] findings of each file, then one line saying
+/// how many more there were. Applied once, where a result leaves the library.
+pub fn cap(diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {
+    let mut seen: BTreeMap<String, usize> = BTreeMap::new();
+    let mut kept = Vec::new();
+    let mut dropped: Vec<(String, Code)> = Vec::new();
+    for d in diagnostics {
+        let count = seen.entry(d.file.clone()).or_default();
+        *count += 1;
+        if *count <= MAX_PER_FILE {
+            kept.push(d);
+        } else if *count == MAX_PER_FILE + 1 {
+            dropped.push((d.file, d.code));
+        }
+    }
+    for (file, code) in dropped {
+        let more = seen[&file] - MAX_PER_FILE;
+        kept.push(Diagnostic {
+            code,
+            message: format!("and {more} more findings in this file"),
+            file,
+            line: 0,
+            column: 0,
+        });
+    }
+    kept
 }
 
 impl fmt::Display for Diagnostic {
@@ -140,11 +178,15 @@ impl fmt::Display for Diagnostic {
 /// table small however long the hostile input is.
 const MAX_SUGGESTED_FROM: usize = 64;
 
+/// Most candidates a suggestion is sought among. Beyond this the work is
+/// quadratic in what an author wrote, so no suggestion is made.
+const MAX_CANDIDATES: usize = 200;
+
 /// "; did you mean `x`?" for the candidate within `max(1, len / 3)` edits of
 /// `word`, or nothing. A swap of two neighbours counts as one edit.
 pub fn suggest<S: AsRef<str>>(word: &str, candidates: &[S]) -> String {
     let written: Vec<char> = word.chars().take(MAX_SUGGESTED_FROM + 1).collect();
-    if written.len() > MAX_SUGGESTED_FROM {
+    if written.len() > MAX_SUGGESTED_FROM || candidates.len() > MAX_CANDIDATES {
         return String::new();
     }
     let allowed = (written.len() / 3).max(1);

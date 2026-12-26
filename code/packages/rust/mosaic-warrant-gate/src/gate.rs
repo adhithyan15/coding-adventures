@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use mosaic_package_manifest::MosaicPackage;
 
 use crate::contract::{with_contract, MAX_CONTRACT_BYTES};
-use crate::diag::{suggest, Code, Diagnostic};
+use crate::diag::{cap, suggest, Code, Diagnostic};
 use crate::files::{join, read_text, BaseRevision, Entry, ReadError, SourceTree};
 use crate::sources::{self, Sources, MAX_SOURCE_BYTES};
 use crate::{checklist, names};
@@ -58,6 +58,8 @@ pub struct Report {
     pub not_run: Vec<String>,
     /// Contracts that were checked, as `package/Export`.
     pub checked: Vec<String>,
+    /// Whether a package checked here has a `[contracts]` section.
+    pub adopted: bool,
 }
 
 impl Report {
@@ -65,10 +67,17 @@ impl Report {
         self.diagnostics.is_empty()
     }
 
+    /// The report as it leaves the library: findings capped per file.
+    fn capped(mut self) -> Report {
+        self.diagnostics = cap(self.diagnostics);
+        self
+    }
+
     fn absorb(&mut self, other: Report) {
         self.diagnostics.extend(other.diagnostics);
         self.not_run.extend(other.not_run);
         self.checked.extend(other.checked);
+        self.adopted |= other.adopted;
     }
 }
 
@@ -80,6 +89,10 @@ const PARSE_STACK_BYTES: usize = 8 * 1024 * 1024;
 
 /// Check one component's contract against its sources.
 pub fn check_component(files: &ComponentFiles) -> Vec<Diagnostic> {
+    cap(all_findings(files))
+}
+
+fn all_findings(files: &ComponentFiles) -> Vec<Diagnostic> {
     let not_run = || {
         vec![unreadable(
             &files.contract_path,
@@ -227,7 +240,7 @@ fn check_one(
 ) {
     match load_component(tree, package_dir, package, export, contract_path) {
         Ok(files) => {
-            report.diagnostics.extend(check_component(&files));
+            report.diagnostics.extend(all_findings(&files));
             report.checked.push(format!("{package}/{export}"));
         }
         Err(problems) => report.diagnostics.extend(problems),
@@ -307,6 +320,14 @@ pub fn check_package(
     package_dir: &str,
     base: Option<&dyn BaseRevision>,
 ) -> Report {
+    package_report(tree, package_dir, base).capped()
+}
+
+fn package_report(
+    tree: &dyn SourceTree,
+    package_dir: &str,
+    base: Option<&dyn BaseRevision>,
+) -> Report {
     let mut report = Report::default();
     let manifest_path = join(package_dir, MANIFEST);
     let package = match manifest(tree, &manifest_path) {
@@ -352,34 +373,37 @@ pub fn check_package(
         return report;
     };
 
-    let exports: Vec<&str> = package
+    report.adopted = true;
+
+    let listed: Vec<&str> = package
         .components
         .exports
         .iter()
         .map(String::as_str)
         .collect();
+    let exports: BTreeSet<&str> = listed.iter().copied().collect();
     let missing: BTreeSet<&str> = contracts.missing.iter().map(String::as_str).collect();
-    for stray in warrants.iter().filter(|w| !exports.contains(w)) {
+    for stray in warrants.iter().filter(|w| !exports.contains(*w)) {
         report.diagnostics.push(Diagnostic::file(
             Code::C101,
             &join(&src, &format!("{stray}.warrant")),
             &format!(
                 "orphan contract: the package exports no `{stray}`{}",
-                suggest(stray, &exports)
+                suggest(stray, &listed)
             ),
         ));
     }
-    for entry in missing.iter().filter(|m| !exports.contains(m)) {
+    for entry in missing.iter().filter(|m| !exports.contains(*m)) {
         report.diagnostics.push(Diagnostic::file(
             Code::C101,
             &manifest_path,
             &format!(
                 "`missing` lists `{entry}`, which is not an export{}",
-                suggest(entry, &exports)
+                suggest(entry, &listed)
             ),
         ));
     }
-    for export in &exports {
+    for export in &listed {
         match (warrants.contains(export), missing.contains(export)) {
             (true, true) => report.diagnostics.push(Diagnostic::file(
                 Code::C111,
@@ -405,6 +429,10 @@ pub fn check_package(
 
 /// The pilot contracts, where they are today.
 pub fn check_pilots(tree: &dyn SourceTree) -> Report {
+    pilot_report(tree).capped()
+}
+
+fn pilot_report(tree: &dyn SourceTree) -> Report {
     let mut report = Report::default();
     for (package_dir, export, contract) in PILOTS {
         let manifest_path = join(package_dir, MANIFEST);
@@ -454,7 +482,7 @@ pub fn reconcile(tree: &dyn SourceTree) -> Report {
                 Err(ReadError::NotFound) => {}
                 _ => {
                     packages += 1;
-                    report.absorb(check_package(tree, &dir, None));
+                    report.absorb(package_report(tree, &dir, None));
                 }
             }
         }
@@ -485,6 +513,6 @@ pub fn reconcile(tree: &dyn SourceTree) -> Report {
             .diagnostics
             .push(unreadable(CONTRACTS_ROOT, e.describe())),
     }
-    report.absorb(check_pilots(tree));
-    report
+    report.absorb(pilot_report(tree));
+    report.capped()
 }

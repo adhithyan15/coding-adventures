@@ -45,6 +45,23 @@ const SECTIONS: [&str; 9] = [
     "9. FINDINGS",
 ];
 
+/// The 1-based lines from the first prelude opening mark to the next closing
+/// one, or nothing.
+pub(crate) fn prelude_lines(text: &str) -> std::ops::Range<usize> {
+    let find = |mark: &str, from: usize| {
+        text.split('\n')
+            .enumerate()
+            .skip(from)
+            .find(|(_, l)| l.trim_start().starts_with(mark))
+            .map(|(i, _)| i)
+    };
+    let open = find(PRELUDE_OPEN, 0);
+    match open.and_then(|a| find(PRELUDE_CLOSE, a).map(|b| (a, b))) {
+        Some((a, b)) => a + 1..b + 2,
+        None => 0..0,
+    }
+}
+
 /// UI95 section 3.5 limits, as the prelude states them.
 const MAX_TEXT_BYTES: usize = 16384;
 const MAX_LIST_ITEMS: usize = 1024;

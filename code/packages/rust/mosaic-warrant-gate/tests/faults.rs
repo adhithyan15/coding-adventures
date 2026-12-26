@@ -358,3 +358,28 @@ fn a_style_file_that_names_no_theme_is_refused() {
     let r = check_package(&tree, PKG, None);
     assert_eq!(codes(&r), [Code::C101], "{:?}", r.diagnostics);
 }
+
+/// 15,000 exports with no contract: findings are capped, and no suggestion is
+/// sought among that many, so this is not quadratic.
+#[test]
+fn a_very_long_export_list_stays_fast_and_capped() {
+    let names = |prefix: &str| {
+        (0..15_000)
+            .map(|i| format!("\"{prefix}{i}\""))
+            .collect::<Vec<_>>()
+            .join(",")
+    };
+    let mut tree = MemTree::default();
+    tree.files.insert(
+        format!("{PKG}/mosaic-package.toml"),
+        manifest(&names("C"), &contracts(&names("D"))).into_bytes(),
+    );
+    let started = std::time::Instant::now();
+    let r = check_package(&tree, PKG, None);
+    assert!(started.elapsed().as_secs() < 30, "{:?}", started.elapsed());
+    assert_eq!(r.diagnostics.len(), 51);
+    assert_eq!(
+        r.diagnostics[50].message,
+        "and 29950 more findings in this file"
+    );
+}

@@ -169,3 +169,70 @@ fn links_out_of_the_package_are_not_followed() {
     assert_eq!(status, 1, "{text}");
     assert!(text.contains("MOS-C100"), "{text}");
 }
+
+#[test]
+fn require_base_turns_not_run_into_a_failure_once_adopted() {
+    let s = Scratch::new("require");
+    s.write("adopted/mosaic-package.toml", &manifest(ADOPTED));
+    s.write("plain/mosaic-package.toml", &manifest(""));
+    let dir = |name: &str| s.0.join(name).to_str().expect("utf-8").to_string();
+    let (status, text) = gate(&["--package", &dir("adopted"), "--require-base"]);
+    assert_eq!(status, 1, "{text}");
+    assert!(text.contains("not run"), "{text}");
+    assert_eq!(gate(&["--package", &dir("adopted")]).0, 0);
+    assert_eq!(gate(&["--package", &dir("plain"), "--require-base"]).0, 0);
+    assert_eq!(gate(&["--pilots", &dir("plain"), "--require-base"]).0, 2);
+}
+
+/// What `git` is run with: nothing in the environment redirects it, object
+/// replacement is off, and the reference cannot be taken as an option.
+#[test]
+fn git_is_run_without_the_callers_redirections() {
+    let s = Scratch::new("env");
+    s.write("mosaic-package.toml", &manifest(ADOPTED));
+    let log = s.0.join("log");
+    let bin = fake_git(
+        &s,
+        &format!(
+            "/usr/bin/env > '{0}'\necho \"ARGS $*\" >> '{0}'\nexit 3",
+            log.display()
+        ),
+    );
+    let removed = [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_NAMESPACE",
+        "GIT_CEILING_DIRECTORIES",
+        "GIT_CONFIG",
+        "GIT_CONFIG_COUNT",
+        "GIT_CONFIG_KEY_0",
+        "GIT_CONFIG_VALUE_0",
+        "GIT_CONFIG_PARAMETERS",
+        "GIT_CONFIG_GLOBAL",
+    ];
+    let mut command = Command::new(env!("CARGO_BIN_EXE_mosaic-warrant-gate"));
+    command
+        .env("PATH", bin)
+        .env("GIT_AUTHOR_NAME", "kept")
+        .args(["--package"])
+        .arg(&s.0)
+        .args(["--base", "main"]);
+    for name in removed {
+        command.env(name, "x");
+    }
+    assert_eq!(command.output().expect("run").status.code(), Some(1));
+    let seen = fs::read_to_string(&log).expect("the fake git ran");
+    for name in removed {
+        assert!(
+            !seen.lines().any(|l| l.starts_with(&format!("{name}="))),
+            "{name}"
+        );
+    }
+    assert!(seen.contains("GIT_AUTHOR_NAME=kept"));
+    assert!(seen.contains("ARGS --no-replace-objects -C "), "{seen}");
+    assert!(
+        seen.contains("merge-base --end-of-options main HEAD"),
+        "{seen}"
+    );
+}
