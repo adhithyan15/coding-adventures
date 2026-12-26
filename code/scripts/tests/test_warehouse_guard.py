@@ -336,6 +336,28 @@ class WhatAPushPublishes(unittest.TestCase):
         self.repo.git("merge", "-q", "--no-edit", "side")
         self.assertTrue(any("GitHub token" in problem for problem in self.repo.check()))
 
+    def test_a_grafts_file_is_refused(self) -> None:
+        self.repo.write("a.md", "x\n")
+        self.repo.commit("work")
+        Path(self.repo.path, ".git", "info").mkdir(parents=True, exist_ok=True)
+        Path(self.repo.path, ".git", "info", "grafts").write_text("", encoding="utf-8")
+        self.assertTrue(any("grafted history" in problem for problem in self.repo.check()))
+
+    def test_user_diff_configuration_cannot_blank_the_scan(self) -> None:
+        # Forced colour puts escape codes before every patch line, and
+        # diff.relative hides changes outside the current directory. Both
+        # silently emptied the scan when the guard used porcelain `git diff`.
+        self.repo.git("config", "color.ui", "always")
+        self.repo.git("config", "color.diff", "always")
+        self.repo.git("config", "diff.relative", "true")
+        self.repo.write("top.txt", f"{TOKEN}\n")
+        self.repo.write("keys.p12", "x\n")
+        self.repo.write("sub/plain.md", "x\n")
+        self.repo.commit("secrets at the top")
+        found = " ".join(guard.check(self.repo.git("rev-parse", "HEAD").strip(), BRANCH, [], cwd=str(Path(self.repo.path, "sub"))))
+        self.assertIn("GitHub token", found)
+        self.assertIn("keys.p12", found)
+
     def test_a_secret_named_file_added_by_a_merge_is_refused(self) -> None:
         self.repo.write("mine.md", "my work\n")
         self.repo.commit("work")

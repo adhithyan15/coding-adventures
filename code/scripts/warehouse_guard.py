@@ -48,6 +48,7 @@ import subprocess
 import sys
 from collections import Counter
 from collections.abc import Iterable, Mapping
+from pathlib import Path
 
 import yaml
 
@@ -426,17 +427,27 @@ def _commits_to_publish(commit: str, cwd: str | None = None) -> list[str]:
     return [line for line in _git("rev-list", commit, "--not", "--remotes=origin", cwd=cwd).split("\n") if line]
 
 
-_PATCH = ("--text", "--no-renames", "--no-ext-diff", "--no-textconv")
+#: Plumbing only. Porcelain ``git diff`` reads user configuration: with
+#: ``color.ui=always`` every patch line starts with an escape code, so no hunk
+#: is recognised and nothing is scanned; ``diff.relative=true`` run from a
+#: subdirectory drops every change outside it. ``diff-tree`` ignores both.
+#: ``-r`` lists files, not just their top-level directories.
+_PATCH = ("-r", "--no-commit-id", "--text", "--no-renames", "--no-ext-diff", "--no-textconv")
 
-#: The empty tree, which a root commit is diffed against.
-_EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
+def _against(parent: str | None, commit: str, cwd: str | None) -> tuple[Counter[str], Counter[str]]:
+    """The lines ``commit`` adds and the paths it changes, relative to ``parent``.
 
-def _against(parent: str, commit: str, cwd: str | None) -> tuple[Counter[str], Counter[str]]:
-    """The lines ``commit`` adds and the paths it changes, relative to ``parent``."""
-    patch = _git("diff", "-p", *_PATCH, parent, commit, "--", cwd=cwd)
-    names = _git("diff", "--name-only", "-z", *_PATCH, parent, commit, "--", cwd=cwd).split("\0")
-    return Counter(added_lines_from_patch(patch)), Counter(name for name in names if name)
+    ``parent`` None means a root commit, diffed against nothing (``--root``).
+    """
+    revisions = ["--root", commit] if parent is None else [parent, commit]
+    patch = _git("diff-tree", "-p", *_PATCH, *revisions, "--", cwd=cwd)
+    names = [name for name in _git("diff-tree", "--name-only", "-z", *_PATCH, *revisions, "--", cwd=cwd).split("\0") if name]
+    # Fail closed: a change git names but whose patch we could not read (a
+    # file header missing) must not count as "adds nothing".
+    if names and not any(line.startswith("diff --git ") for line in patch.split("\n")):
+        raise RuntimeError(f"warehouse_guard: could not read the patch of {commit[:10]}; refusing")
+    return Counter(added_lines_from_patch(patch)), Counter(names)
 
 
 def _commit_content(commit: str, cwd: str | None = None) -> tuple[list[str], list[str], str]:
@@ -457,7 +468,7 @@ def _commit_content(commit: str, cwd: str | None = None) -> tuple[list[str], lis
     ignore ``--first-parent`` there and diff against every parent separately,
     which is the over-refusal described above.
     """
-    parents = _git("rev-list", "--parents", "-n", "1", commit, cwd=cwd).split()[1:] or [_EMPTY_TREE]
+    parents: list[str | None] = list(_git("rev-list", "--parents", "-n", "1", commit, cwd=cwd).split()[1:]) or [None]
     lines, names = _against(parents[0], commit, cwd)
     for parent in parents[1:]:
         other_lines, other_names = _against(parent, commit, cwd)
@@ -479,6 +490,12 @@ _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 def check(commit: str, branch: str, private_strings: Iterable[str] = (), cwd: str | None = None) -> list[str]:
     """Every reason a push of ``commit`` to ``branch`` must not happen."""
     problems = branch_problems(branch)
+    # A grafts file rewrites ancestry for every reading command, so a commit
+    # grafted onto origin/main would look already published. Refuse rather
+    # than reason about it (`--no-replace-objects` does not cover grafts).
+    grafts = _git("rev-parse", "--git-path", "info/grafts", cwd=cwd).strip()
+    if Path(cwd or ".", grafts).exists():
+        problems.append(f"{grafts} exists: grafted history cannot be checked")
     workflows, listing_problems = _workflows_at(commit, cwd)
     problems += listing_problems + workflow_problems(workflows, branch)
     try:
