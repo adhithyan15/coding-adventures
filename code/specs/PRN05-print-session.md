@@ -8,7 +8,7 @@
 | Status | Build, wave F (milestone 1) |
 | `no_std` | `no_std + alloc`, `#![forbid(unsafe_code)]` |
 
-## As built (2026-12-23)
+## As built (2026-12-26)
 
 Where this differs from the text below, the build does this. Every difference
 claims less or sends less, never more.
@@ -18,13 +18,48 @@ claims less or sends less, never more.
 | `Session::new(dialect, link, identity, clock, pacer, config)` | also takes a `ValidatorFactory` (PRN26); `new` is otherwise the same |
 | preflight | ends with a **dry run**: the whole job is encoded into a validator and nothing is written; then a second encoder and a fresh validator gate every chunk before it is written |
 | `Failed` kinds | adds `JobSource`: the job's page source failed before the first byte |
-| `Hold` waits for the operator, `hold` timeout, PS-P9 | **not built**: `Hold` is `InDoubt(HeldByDevice)` at once |
-| `InferredFromIdle`, `poll_idle` monitoring, `poll_busy` queries, `idle_interval`, `idle_confirmations` | **not built**: without reported completion the outcome is at best `Sent` |
-| `PageFlow::Stream` | treated as `AwaitEachPage` when completion is reported |
-| `Ok(0)` pause "if allowed by Wait" | a waiting step always pauses `poll_pause`, so that the poll bound measures time; `Wait` in `step` and `status` is not otherwise used |
 | test device: `usb-printer-class` over `usb-host-fake` | does not exist yet: the fakes are a scripted QL over `MemoryLink` that reads bytes with `brother-ql-lang` (`tests/common.rs`) and a toy printer (`tests/toy_printer/`, PRN03) |
 | preflight step 4, model | built: a reply saying `ModelMatch::Other` is `WrongModel`, latched for the session; during a job it is `WrongModel` before the first byte and `InDoubt(BadStatus)` after. A write-only link cannot be checked |
 | `JobDone` completes the job | counted as one `PageDone`: a job of several pages whose printer reports only `JobDone` ends `InDoubt`, never `Printed` |
+
+### Divergence: four features are not built, and fail closed
+
+| Specified below | Built instead | Why it is safe | Property |
+|---|---|---|---|
+| `Hold` keeps the job and waits up to `hold`; recovery signals `Resumed` (old PS-P9) | `Hold` ends the job `InDoubt(HeldByDevice)` at once, latched; nothing more is written; no `Held`/`Resumed` signal and no `hold` setting | a held job is never resumed or resent by software; a person looks | PS-P9 |
+| `InferredFromIdle`: `idle_confirmations` idle replies give `Sent`; `poll_idle` monitoring every `idle_interval` | no monitor, no `idle_interval` or `idle_confirmations`: after the last byte, one look for an error, then `Sent` | the outcome is the same word, claimed on no more evidence; fewer writes | PS-P13 |
+| `poll_busy`: a query at a command boundary while printing | no query is ever written while a job runs | a printer is never disturbed | PS-P7 |
+| `PageFlow::Stream`: the next page before this one is reported | each page is awaited when completion is reported | less is in flight when something goes wrong | PS-P14 |
+
+A dialect whose printer sends `Hold` for a condition that clears by itself, or
+needs a query to make progress, cannot be served until these are built: its
+jobs end `InDoubt`.
+
+### Lapsed effects (effect-machine, PRN32 section 6)
+
+A lapsed effect is never asked for again.
+
+| What lapsed | While a job runs | Otherwise |
+|---|---|---|
+| a write or read never performed, or performed with no result in time | `InDoubt`, latched (also before the first byte) | the command fails |
+| a step abandoned or cancelled, or a command lost | `InDoubt`, latched | latched |
+| a read that came back at its deadline empty or with `Timeout` | not a lapse of anything: "nothing yet" (DIO00) | the same |
+| a write that came back late **failed** | taken at its word: one look, then `InDoubt(Write)` | the command fails |
+| a write that came back late **successful**, or a read with late bytes | not believed: `InDoubt`, latched | the command fails |
+
+A read is given at least 10 ms, however small `poll_pause` is.
+
+A host should give a link less time than the effect's deadline, or a reply
+that arrives at the last moment costs a person's look. A driver that gives up
+(its own bound ran out) also ends the job `InDoubt`, latched.
+
+### Loaded media
+
+The request chooses a medium, and the loaded one must be that very piece:
+width, supply form, cut length and outline (PS-P16). So a request for a roll is
+refused when a die-cut label of the same width is loaded. The gate can only
+compare a roll's width, so `loaded_width_mm` is set for a continuous medium
+only and it claims no media check otherwise (PS-P17).
 
 ### Known coupling to one printer family
 
@@ -34,7 +69,7 @@ dialect. Both only make the engine send less and claim less:
 - **The busy latch.** A printer heard printing and not heard to stop is not
   written to, not even a status query.
 - **`Hold` is terminal.** The QL never sends `Hold` (its errors are `Error`),
-  but the engine does not yet wait for one to clear (PS-P9 above).
+  and the engine does not wait for one to clear (the divergence above).
 
 A dialect that needs real-time queries while printing, or resumption after a
 hold, needs that work first.
@@ -194,22 +229,35 @@ write, disconnect at any byte, short and empty reads, slowness.
 
 ## Properties
 
-PS-P1..P6 are the phase-0 PR-P1..P6 restated for the generic engine.
+PS-P1..P8 restate the phase-0 PR-P1..P6 for the generic engine. Each has one
+`cfg(test)` defect in `src/flaws.rs` that falsifies it
+(`src/property_tests.rs`); no feature or dependent build can switch one on
+(`tests/no_test_hooks.rs`).
 
-| ID | Property | Mutant it kills |
+| ID | Property | Defect it rejects |
 |---|---|---|
-| PS-P1 | each job byte appears on the wire at most once per job | retries the write after `Timeout` |
-| PS-P2 | a fault before the first job write sends no job byte and returns `StartError` | sends before checking media |
-| PS-P3 | `Printed` only if a completion frame was read for every page and copy | treats a successful write as printed |
-| PS-P4 | without a device error report, a link failure after the first write is `InDoubt` | maps write timeout to `Failed` |
-| PS-P5 | after `InDoubt`, `start` performs no I/O until acknowledged | latch cleared by the next call |
-| PS-P6 | every job ends within a bounded number of `step`s with a frozen clock | loop bounded by deadline only |
-| PS-P7 | queries are written only at boundaries and phases the `StatusModel` allows | polls a QL while printing |
-| PS-P8 | a write-only link never yields `Printed` | ignores link direction |
-| PS-P9 | a `Hold` followed by recovery writes the remaining bytes once and completes | restarts the job after `Hold` |
-
-E3 uses generated scripts, random rasters, every `StatusModel` combination and a
-reference model. Mutants are alternative loop functions in the test.
+| PS-P1 | nothing is written after a failed write, so no job byte goes twice | carries on after a failed write |
+| PS-P2 | a refused start sends no job byte | readiness not checked |
+| PS-P3 | accepted bytes alone give `Sent`, never `Printed` | accepted bytes count as printed |
+| PS-P4 | a link failure after the first write is `InDoubt` | maps it to a clean failure |
+| PS-P5 | after `InDoubt`, nothing is written until a person answers | latch ignored |
+| PS-P6 | every job ends with a stopped clock | polls not counted |
+| PS-P7 | no query is written while a job runs, whatever `poll_busy` says | queries between chunks |
+| PS-P8 | a write-only link never yields `Printed` | link direction ignored |
+| PS-P9 | a `Hold` is `InDoubt` at once and nothing more is written | `Hold` ignored |
+| PS-P10 | a lapsed job effect is `InDoubt`, latched, and nothing more is asked | lapses ignored; late write or reply believed |
+| PS-P11 | a torn or cancelled step latches even with no job; a stale lapse does nothing | torn step forgotten |
+| PS-P12 | after an unwound call, the next call reports the job's end | end overwritten by "idle" |
+| PS-P13 | `InferredFromIdle` gives at best `Sent` | taken as a report |
+| PS-P14 | a streaming model is still awaited page by page | pages not awaited |
+| PS-P15 | a result with another effect's id is ignored | any result accepted |
+| PS-P16 | the loaded piece must be the one chosen | width alone compared |
+| PS-P17 | a cut piece is not shown to the gate as a roll | die-cut told as a roll |
+| PS-P18 | a job the gate would refuse sends no byte | no dry run |
+| PS-P19 | another model's reply is refused | model not checked |
+| PS-P20 | "completed" without "printing" confirms nothing | stale completion counted |
+| PS-P21 | a printer heard printing is only listened to | busy latch ignored |
+| PS-P22 | a driver that gives up leaves the job `InDoubt`, latched, sent or not | an unsent job given up is called clean |
 
 ### Differential model
 
@@ -222,12 +270,21 @@ that a new link prints. Negative controls: models that believe accepted bytes
 are proof, that a held job failed, or that a lost completion is success, must
 disagree.
 
+### Second implementation
+
+`tests/differential.rs` runs a plain blocking loop (ask, check, write each page,
+wait for its reports), sharing only the encoder and reply parser, beside the
+session on the same scripted QL and the same printer and link faults. Outcomes
+are compared as printed, refused or in doubt. The session may only differ by
+being more careful, in a difference the test names. A reference that believed
+otherwise must be noticed.
+
 ### Device-stack simulation
 
-`tests/stack_sim.rs` (no text crates): `Session<Ql800, ..>` over
-`usb-printer-class` over `usb-host-fake`'s simulated printer, at least 2,000
-seeded cases with random rasters, 1..=3 copies, 1..=3 pages, a fault plan and
-one or two jobs.
+Not built as specified (no `usb-printer-class` over `usb-host-fake` yet).
+`tests/sim.rs` runs `Session<Ql800, ..>` over the scripted QL for 2,000 seeded
+cases with random rasters, 1..=3 copies, 1..=3 pages, link and printer faults
+and one or two jobs.
 
 | ID | Invariant |
 |---|---|
@@ -243,8 +300,9 @@ Mutant check: a loop that retries after a lost completion must violate SIM-3.
 
 ## Fuzz, hostile, proofs, coverage
 
-- E4: arbitrary incoming bytes plus fault plans, for each `StatusModel`; 10,000
-  iterations, 4 KiB, 1 MiB heap, 1,000,000 steps.
+- E4: arbitrary incoming bytes, 10,000 iterations for the QL (with link
+  faults) and for each status model (reported, inferred, none, streaming with
+  `poll_busy`, no idle query); inputs of 400 bytes, 16 MiB allocated per case.
 - Hostile: every error bit during preflight, sending and awaiting; status split
   into 1-byte reads; endless empty reads; garbage before a reply; a link that
   accepts and never answers; `chunk_bytes` below `MIN_CHUNK`.
