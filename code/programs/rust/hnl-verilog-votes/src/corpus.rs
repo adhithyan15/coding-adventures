@@ -14,13 +14,18 @@
 //! | `glitch` | the hazard example of spec section 2.2 |
 //! | `tz_*` | time zero (spec section 2.3): tied pins, no poke |
 //! | `reset_sync_s3` | the registered `reset-sync` brick (ING05 B9): `rst_in` pulses with no clock edge, releases between edges and a reset during a release |
+//! | `timer_w8_p4_c1_r1` | the registered `timer` brick (ING05 B6): reload mode, a match, a counter write, a wrap, a flag clear and a reset between edges |
+//! | `clock_enable_div_w16` | the registered `clock-enable-div` brick (ING05 B6): a held divisor, a divisor lowered below the count, `div = 0` and a reset between edges |
 //! | `rom_image_a8_d8_async_*` | the registered `rom-image` brick (ING05 B2): its **gold model is a Verilog `case` table written from the image**, not from the netlist, so the equivalence vote compares the gates with the image |
 //!
 //! Every entry's module name equals its entry name, so the file is
 //! `<name>.v` and Verilator's `DECLFILENAME` style check is satisfied
 //! without a waiver.
 
-use hnl_bricks_io::{reset_sync_module, ResetSyncCfg};
+use hnl_bricks_io::{
+    clock_enable_div_module, reset_sync_module, timer_module, ClockEnableDivCfg, ResetSyncCfg,
+    TimerCfg,
+};
 use hnl_bricks_mem::{rom_image_module, RomImageCfg, RomRead};
 use hnl_builder::NetlistBuilder;
 use hnl_flat::{read, CellKind, FlatNetlist, FlopKind, Limits};
@@ -96,6 +101,8 @@ pub fn corpus() -> Result<Vec<Entry>, String> {
     }
     v.push(rom_image()?);
     v.push(reset_sync()?);
+    v.push(timer()?);
+    v.push(clock_enable_div()?);
     Ok(v)
 }
 
@@ -184,6 +191,86 @@ fn reset_sync() -> Result<Entry, String> {
     Ok(entry(
         &name,
         "the registered reset-sync brick; assert between edges, release on edges",
+        net,
+        events,
+    ))
+}
+
+// ----------------------------------------------------- timer and divider ---
+
+/// The events that put `value` on the `width`-bit input port `port`, one bit at a time.
+fn word(port: usize, width: u32, value: u64) -> impl Iterator<Item = Event> {
+    (0..width).map(move |bit| set(port, bit, (value >> bit) & 1 == 1))
+}
+
+/// A brick's module-as-top, from the builder's module function.
+fn brick_top(build: impl FnOnce(&mut NetlistBuilder) -> String) -> Result<FlatNetlist, String> {
+    let mut b = NetlistBuilder::new("brick_unused_root");
+    let name = build(&mut b);
+    let mut nl = b.finish().map_err(|e| format!("{name}: {e:?}"))?;
+    nl.top = name;
+    hnl_flat::from_netlist(&nl).map_err(|e| format!("from_netlist: {e}"))
+}
+
+/// The real registered `timer` set.  Ports, in order: `clk` 0, `rst` 1, `en` 2, `wr_ctl` 3,
+/// `ctl_d` 4, `wr_cnt` 5, `wdata` 6, `cmp` 7, `clear_flag` 8.
+fn timer() -> Result<Entry, String> {
+    let cfg = TimerCfg {
+        cnt_w: 8,
+        pre_w: 4,
+        compare: true,
+        reload: true,
+    };
+    let net = brick_top(|b| timer_module(b, &cfg))?;
+    let clocks = |n| std::iter::repeat_with(|| Event::Clock).take(n);
+    let mut events = vec![set(1, 0, true), set(1, 0, false)];
+    // enable, reload mode, compare at 2
+    events.extend(word(4, 2, 3));
+    events.extend([set(3, 0, true), Event::Clock, set(3, 0, false)]);
+    events.extend(word(7, 8, 2));
+    events.push(set(2, 0, true));
+    // counts 0, 1, 2, then back to 0 with the flag up (16 clocks a count)
+    events.extend(clocks(52));
+    events.extend([set(8, 0, true), Event::Clock, set(8, 0, false)]);
+    // write near the top, with no compare in the way, and let it wrap
+    events.extend(word(7, 8, 200));
+    events.extend(word(6, 8, 254));
+    events.extend([set(5, 0, true), Event::Clock, set(5, 0, false)]);
+    events.extend(clocks(34));
+    // paused, then a reset with no clock edge
+    events.push(set(2, 0, false));
+    events.extend(clocks(3));
+    events.extend([set(1, 0, true), set(1, 0, false)]);
+    events.extend(clocks(2));
+    Ok(entry(
+        &net.top.clone(),
+        "the registered timer brick; reload, match, write, wrap, clear and reset",
+        net,
+        events,
+    ))
+}
+
+/// The real registered `clock-enable-div` set.  Ports: `clk` 0, `rst` 1, `div` 2.
+fn clock_enable_div() -> Result<Entry, String> {
+    let cfg = ClockEnableDivCfg { div_w: 16 };
+    let net = brick_top(|b| clock_enable_div_module(b, &cfg))?;
+    let clocks = |n| std::iter::repeat_with(|| Event::Clock).take(n);
+    let mut events = vec![set(1, 0, true), set(1, 0, false)];
+    events.extend(clocks(2));
+    events.extend(word(2, 16, 5));
+    events.extend(clocks(13));
+    // lowered below the running count: a pulse at once
+    events.extend(word(2, 16, 2));
+    events.extend(clocks(5));
+    events.extend(word(2, 16, 0));
+    events.extend(clocks(3));
+    events.extend(word(2, 16, 9));
+    events.extend(clocks(4));
+    events.extend([set(1, 0, true), set(1, 0, false)]);
+    events.extend(clocks(10));
+    Ok(entry(
+        &net.top.clone(),
+        "the registered clock-enable-div brick; held, lowered and zero divisors, reset",
         net,
         events,
     ))

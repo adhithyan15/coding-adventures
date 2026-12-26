@@ -1,0 +1,26 @@
+{
+  "schema": "hnl-verilog-votes 1",
+  "name": "clock_enable_div_w16",
+  "role": "the registered clock-enable-div brick; held, lowered and zero divisors, reset",
+  "hnlf_sha256": "7e7bf83a40c3aa032f64d5cbf47bfea3dbd7202275c1f9b4f18af17210c1ce9a",
+  "verilog_header_hnlf_sha256": "7e7bf83a40c3aa032f64d5cbf47bfea3dbd7202275c1f9b4f18af17210c1ce9a",
+  "verilog_sha256": "be0201a30e0621c9a0c3306705e5996a87273b5af208d5477a283758acb62558",
+  "gold_sha256": "acc7c31ecb9b252bbadd1710512e3b40ac0316454b2024a8b792c0bb4d81eeb1",
+  "testbench_sha256": "c06a3e1dacb9b06b9689f96614c388c61173809cfb56b2c55fbeba59c4b4cfac",
+  "xedge_testbench_sha256": "none",
+  "strict_async": "accepted",
+  "tools": {
+    "yosys": "Yosys 0.33 (git sha1 2584903a060)",
+    "iverilog": "Icarus Verilog version 12.0 (stable) ()",
+    "verilator": "Verilator 5.020 2024-01-01 rev (Debian 5.020-1)",
+    "sky130_liberty_sha256": "ec0e1067a35c8bf20b11e58d1e8ac53326067e4dac84a125cc1b917a3518d0d9"
+  },
+  "votes": {
+    "yosys_equiv": {"outcome": "pass", "detail": "all 17 matched pairs (ports and flop q_eff) proven by induction from a free initial state"},
+    "yosys_structure": {"outcome": "pass", "detail": "16 flops (0 dff, 16 adff, 0 dffsr), no dlatch/aldff/sr, 0 Complex async reset warnings, check -assert clean"},
+    "yosys_mutants": {"outcome": "pass", "detail": "4 of 4 mutants rejected by the equivalence: mux_swap and_to_or d_inverted reset_value"},
+    "icarus_sim": {"outcome": "pass", "detail": "103 event-by-event comparisons with hnl_flat::Machine, 0 mismatches"},
+    "verilator_lint": {"outcome": "pass", "detail": "--lint-only -Wall: no warnings(only the documented UNUSEDSIGNAL and SYNCASYNCNET are allowed)"},
+    "sky130_postmap": {"outcome": "pass", "detail": "mapped netlist equivalent to the gold model; flops: dfrtp_1 x16 ; escaped-name wires kept by write_verilog: 51"}
+  }
+}
