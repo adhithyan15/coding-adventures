@@ -9,8 +9,9 @@ mod support;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
-use http1_client::HttpClient;
+use http1_client::{HttpClient, HttpClientError, DEFAULT_MAX_BODY_BYTES};
 use support::Fake;
+use tcp_client::TcpError;
 
 struct Counting;
 
@@ -35,14 +36,57 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
 
-#[test]
-fn cwe_789_a_declared_length_allocates_nothing() {
-    let fake = Fake::serving(&[b"HTTP/1.0 200 OK\r\nContent-Length: 60000000\r\n\r\nabc"]);
-    let client = HttpClient::new();
+/// What one `get` allocates at its peak, and what it returns.
+fn measured(client: &HttpClient, response: &[u8]) -> (usize, Result<Vec<u8>, HttpClientError>) {
+    let fake = Fake::serving(&[response]);
     let before = LIVE.load(SeqCst);
     PEAK.store(before, SeqCst);
-    let got = fake.get(&client);
-    let peak = PEAK.load(SeqCst) - before;
-    assert!(got.is_err());
-    assert!(peak < 64 * 1024, "{peak}");
+    let got = fake.get(client).map(|response| response.body);
+    (PEAK.load(SeqCst) - before, got)
+}
+
+#[test]
+fn cwe_789_a_declared_length_allocates_nothing() {
+    let small = 64 * 1024;
+    // Over the default body limit: refused on the declaration alone.
+    let huge = b"HTTP/1.0 200 OK\r\nContent-Length: 100000000\r\n\r\nabc";
+    let (peak, got) = measured(&HttpClient::new(), huge);
+    assert!(matches!(
+        got,
+        Err(HttpClientError::ResponseBodyTooLarge {
+            limit: DEFAULT_MAX_BODY_BYTES
+        })
+    ));
+    assert!(peak < small, "{peak}");
+    // With the limit raised past it, it is read, and still buys no memory.
+    let roomy = HttpClient {
+        max_body_bytes: 200_000_000,
+        ..HttpClient::new()
+    };
+    let (peak, got) = measured(&roomy, huge);
+    assert!(matches!(
+        got,
+        Err(HttpClientError::Tcp(TcpError::UnexpectedEof {
+            expected: 100_000_000,
+            received: 3
+        }))
+    ));
+    assert!(peak < small, "{peak}");
+
+    // Control: one input, refused under a limit and accepted over it.
+    let mut body = b"HTTP/1.0 200 OK\r\nContent-Length: 200000\r\n\r\n".to_vec();
+    body.resize(body.len() + 200_000, b'a');
+    let tight = HttpClient {
+        max_body_bytes: 199_999,
+        ..HttpClient::new()
+    };
+    let (peak, got) = measured(&tight, &body);
+    assert!(matches!(
+        got,
+        Err(HttpClientError::ResponseBodyTooLarge { limit: 199_999 })
+    ));
+    assert!(peak < small, "{peak}");
+    let (peak, got) = measured(&HttpClient::new(), &body);
+    assert_eq!(got.unwrap().len(), 200_000);
+    assert!(peak >= 200_000, "the counter sees a body: {peak}");
 }
