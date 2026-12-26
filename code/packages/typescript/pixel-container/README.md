@@ -43,10 +43,18 @@ const [r, g, b, a] = pixelAt(c, 1, 1); // [255, 0, 0, 255]
 |--------|-------------|
 | `PixelContainer` | Interface: `{ width, height, data: Uint8Array }` |
 | `ImageCodec` | Interface: `{ mimeType, encode, decode }` |
-| `createPixelContainer(w, h)` | Factory — zeroed RGBA8 buffer |
-| `pixelAt(c, x, y)` | Read pixel → `[r, g, b, a]`; `[0,0,0,0]` if OOB |
-| `setPixel(c, x, y, r, g, b, a)` | Write pixel; no-op if OOB |
+| `createPixelContainer(w, h)` | Factory — zeroed RGBA8 buffer; `RangeError` unless both are non-negative integers and `w * h <= MAX_PIXELS` |
+| `MAX_PIXELS` | 2^26 (8192 x 8192, 256 MiB of RGBA8), the largest image the factory allocates |
+| `pixelAt(c, x, y)` | Read pixel → `[r, g, b, a]`; `[0,0,0,0]` if (x, y) names no pixel |
+| `setPixel(c, x, y, r, g, b, a)` | Write pixel; no-op if (x, y) names no pixel |
 | `fillPixels(c, r, g, b, a)` | Flood fill entire buffer |
+
+"Names a pixel" means both coordinates are whole numbers inside the image,
+and the pixel's four bytes are inside the buffer. A fractional coordinate
+reads as transparent black, like one past the edge, rather than reading half
+of one pixel and half of the next; `NaN` and the infinities do the same.
+Channel values are stored the way `Uint8Array` stores any number: truncated,
+then wrapped modulo 256 (so 256 is stored as 0, -1 as 255).
 
 ## Relationship to paint-instructions
 

@@ -66,6 +66,15 @@ PixelContainer ──▶ ImageCodec.encode() ──▶ .png / .webp / .jpg bytes
 PixelContainer ──▶ PaintImage.src ──▶ embedded in another scene
 ```
 
+## Options never override a builder's own fields
+
+Each builder takes its essential fields positionally and the rest as an
+`options` object. The option types exclude `kind` and the positional fields,
+but types vanish at runtime, so the builders also enforce it: an options
+object (parsed from JSON, say) carrying `kind: "text"` or its own `x` cannot
+change what `paintRect(1, 2, 3, 4, options)` builds. Key order is unchanged,
+so a scene serializes to exactly the same JSON as before.
+
 ## PaintLayer vs PaintGroup
 
 | | PaintGroup | PaintLayer |

@@ -679,6 +679,29 @@ export interface PaintScene {
 }
 
 // ============================================================================
+// Options never override a builder's own fields
+// ============================================================================
+
+/**
+ * Merge a builder's own fields with its options, so the own fields win.
+ *
+ * The option types already exclude `kind` and the positional fields
+ * (`Omit<PaintRect, "kind" | "x" | ...>`), but types vanish at runtime: an
+ * options object parsed from JSON, or built with a cast, could carry
+ * `kind: "text"` and turn a rectangle into something else, or carry an `x`
+ * that silently replaces the one passed positionally. Spreading the own
+ * fields last makes that impossible. Spreading them FIRST as well keeps the
+ * key order exactly what it always was, so a scene serialized before and
+ * after this change is byte-for-byte the same JSON.
+ *
+ *   withOptions({ kind: "rect", x: 1 }, { x: 99, fill: "red" })
+ *     → { kind: "rect", x: 1, fill: "red" }   (x from the call, not options)
+ */
+function withOptions<const Own extends object, Options extends object>(own: Own, options: Options | undefined): Own & Options {
+  return { ...own, ...options, ...own } as Own & Options;
+}
+
+// ============================================================================
 // Builder helpers — ergonomic construction of PaintInstruction objects
 // ============================================================================
 
@@ -697,7 +720,7 @@ export function paintScene(
   instructions: PaintInstruction[],
   options?: { id?: string; metadata?: Record<string, string | number | boolean> },
 ): PaintScene {
-  return { width, height, background, instructions, ...options };
+  return withOptions({ width, height, background, instructions }, options);
 }
 
 /**
@@ -713,7 +736,7 @@ export function paintRect(
   height: number,
   options?: Omit<PaintRect, "kind" | "x" | "y" | "width" | "height">,
 ): PaintRect {
-  return { kind: "rect", x, y, width, height, ...options };
+  return withOptions({ kind: "rect", x, y, width, height }, options);
 }
 
 /**
@@ -729,7 +752,7 @@ export function paintEllipse(
   ry: number,
   options?: Omit<PaintEllipse, "kind" | "cx" | "cy" | "rx" | "ry">,
 ): PaintEllipse {
-  return { kind: "ellipse", cx, cy, rx, ry, ...options };
+  return withOptions({ kind: "ellipse", cx, cy, rx, ry }, options);
 }
 
 /**
@@ -747,7 +770,7 @@ export function paintPath(
   commands: PathCommand[],
   options?: Omit<PaintPath, "kind" | "commands">,
 ): PaintPath {
-  return { kind: "path", commands, ...options };
+  return withOptions({ kind: "path", commands }, options);
 }
 
 /**
@@ -764,7 +787,7 @@ export function paintLine(
   stroke: string,
   options?: Omit<PaintLine, "kind" | "x1" | "y1" | "x2" | "y2" | "stroke">,
 ): PaintLine {
-  return { kind: "line", x1, y1, x2, y2, stroke, ...options };
+  return withOptions({ kind: "line", x1, y1, x2, y2, stroke }, options);
 }
 
 /**
@@ -777,7 +800,7 @@ export function paintGroup(
   children: PaintInstruction[],
   options?: Omit<PaintGroup, "kind" | "children">,
 ): PaintGroup {
-  return { kind: "group", children, ...options };
+  return withOptions({ kind: "group", children }, options);
 }
 
 /**
@@ -796,7 +819,7 @@ export function paintLayer(
   children: PaintInstruction[],
   options?: Omit<PaintLayer, "kind" | "children">,
 ): PaintLayer {
-  return { kind: "layer", children, ...options };
+  return withOptions({ kind: "layer", children }, options);
 }
 
 /**
@@ -815,7 +838,7 @@ export function paintClip(
   children: PaintInstruction[],
   options?: Omit<PaintClip, "kind" | "x" | "y" | "width" | "height" | "children">,
 ): PaintClip {
-  return { kind: "clip", x, y, width, height, children, ...options };
+  return withOptions({ kind: "clip", x, y, width, height, children }, options);
 }
 
 /**
@@ -838,7 +861,7 @@ export function paintGradient(
   stops: Array<{ offset: number; color: string }>,
   options?: Omit<PaintGradient, "kind" | "gradient_kind" | "stops">,
 ): PaintGradient {
-  return { kind: "gradient", gradient_kind, stops, ...options };
+  return withOptions({ kind: "gradient", gradient_kind, stops }, options);
 }
 
 /**
@@ -861,7 +884,7 @@ export function paintImage(
   src: string | PixelContainer,
   options?: Omit<PaintImage, "kind" | "x" | "y" | "width" | "height" | "src">,
 ): PaintImage {
-  return { kind: "image", x, y, width, height, src, ...options };
+  return withOptions({ kind: "image", x, y, width, height, src }, options);
 }
 
 /**
@@ -889,5 +912,5 @@ export function paintText(
   fill: string,
   options?: Omit<PaintText, "kind" | "x" | "y" | "text" | "font_ref" | "font_size" | "fill">,
 ): PaintText {
-  return { kind: "text", x, y, text, font_ref, font_size, fill, ...options };
+  return withOptions({ kind: "text", x, y, text, font_ref, font_size, fill }, options);
 }

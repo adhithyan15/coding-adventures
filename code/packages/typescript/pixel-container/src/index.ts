@@ -96,6 +96,22 @@ export interface ImageCodec {
  *   console.log(c.data.length); // 307200 (320 * 240 * 4)
  */
 export function createPixelContainer(width: number, height: number): PixelContainer {
+  // A container's dimensions are used to index its buffer, so they must be
+  // what an index is: a non-negative whole number. 1.5 would make `width`
+  // disagree with the buffer; NaN would make a zero-length buffer that claims
+  // a width. And the product is capped, because the buffer is allocated
+  // here, at once: a caller asking for 100,000 x 100,000 pixels should get a
+  // RangeError, not a 40 GB allocation attempt.
+  for (const [name, value] of [["width", width], ["height", height]] as const) {
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw new RangeError(`pixel-container: ${name} must be a non-negative integer, got ${value}`);
+    }
+  }
+  if (width * height > MAX_PIXELS) {
+    throw new RangeError(
+      `pixel-container: ${width} x ${height} is more than MAX_PIXELS (${MAX_PIXELS}) pixels`,
+    );
+  }
   return {
     width,
     height,
@@ -119,16 +135,40 @@ export function createPixelContainer(width: number, height: number): PixelContai
  *   pixelAt(c, 1, 2);  // → [200, 100, 50, 255]
  *   pixelAt(c, 99, 0); // → [0, 0, 0, 0]  (out of bounds)
  */
+/**
+ * The largest image, in pixels, `createPixelContainer` will allocate:
+ * 2^26, which is 8192 x 8192, or 256 MiB of RGBA8. Big enough for any figure
+ * or page this repository renders, small enough that one bad request cannot
+ * take a process's memory with it.
+ */
+export const MAX_PIXELS = 1 << 26;
+
+/**
+ * The byte offset of pixel (x, y), or -1 if (x, y) names no pixel.
+ *
+ * "Names a pixel" means both coordinates are whole numbers inside the image
+ * AND the pixel's four bytes are inside the buffer. The integer check
+ * matters: with x = 0.5 the offset would be 2, and the "pixel" read would be
+ * the blue and alpha of one pixel followed by the red and green of the next.
+ * NaN fails every comparison, so without it NaN passed the bounds check too.
+ * The buffer check matters because PixelContainer is an interface, and a
+ * hand-built one can claim more pixels than its buffer holds.
+ */
+function offsetOf(c: PixelContainer, x: number, y: number): number {
+  if (!Number.isInteger(x) || !Number.isInteger(y)) return -1;
+  if (x < 0 || x >= c.width || y < 0 || y >= c.height) return -1;
+  const i = (y * c.width + x) * 4;
+  return i + 4 <= c.data.length ? i : -1;
+}
+
 export function pixelAt(
   c: PixelContainer,
   x: number,
   y: number,
 ): [number, number, number, number] {
-  if (x < 0 || x >= c.width || y < 0 || y >= c.height) {
-    return [0, 0, 0, 0];
-  }
-  const i = (y * c.width + x) * 4;
-  return [c.data[i], c.data[i + 1], c.data[i + 2], c.data[i + 3]];
+  const i = offsetOf(c, x, y);
+  if (i < 0) return [0, 0, 0, 0];
+  return [c.data[i]!, c.data[i + 1]!, c.data[i + 2]!, c.data[i + 3]!];
 }
 
 // ============================================================================
@@ -155,8 +195,8 @@ export function setPixel(
   b: number,
   a: number,
 ): void {
-  if (x < 0 || x >= c.width || y < 0 || y >= c.height) return;
-  const i = (y * c.width + x) * 4;
+  const i = offsetOf(c, x, y);
+  if (i < 0) return;
   c.data[i]     = r;
   c.data[i + 1] = g;
   c.data[i + 2] = b;
