@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/aes-ccm",
-  "source_digest": "2221d3987902c49c09f4541cfc0c1ca55e2a1649e7a205547eead21baeab0560",
+  "source_digest": "5af743582eb3b69a85141ddfdf5f639795dce8088f567a54fe2d64316304fa4e",
   "manifest_digest": "22be89354b72e238be507405aff748b187a6bf8ecf217e5f65c186e7e5bd0f95",
   "declared_effects": [],
   "entry_points": [
@@ -47,7 +47,7 @@
     },
     {
       "name": "decrypt_unauthenticated",
-      "signature": "pub fn decrypt_unauthenticated( &self, nonce: &[u8; CCM_STAR_NONCE_LEN], payload: &mut [u8], ) -> Result<(), CcmError>",
+      "signature": "pub fn decrypt_unauthenticated( &self, level: SecurityLevel, nonce: &[u8; CCM_STAR_NONCE_LEN], payload: &mut [u8], ) -> Result<(), CcmError>",
       "effects": []
     }
   ],

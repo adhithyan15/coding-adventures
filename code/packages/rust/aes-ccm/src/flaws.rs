@@ -28,6 +28,9 @@ pub(crate) struct Flaws {
     pub(crate) open_accepts_no_mic: bool,
     /// CCM-P10.
     pub(crate) debug_shows_the_key: bool,
+    /// CCM-P11.
+    #[cfg(feature = "unauthenticated-decrypt")]
+    pub(crate) unauthenticated_takes_any_level: bool,
 }
 
 std::thread_local! {

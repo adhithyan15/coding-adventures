@@ -304,9 +304,19 @@ that say which bytes are only authenticated and which are also encrypted.
 |---|---|---|
 | `seal::<M>` / `open::<M>` (CCM) | nonce of 7 to 13 bytes, associated data, payload in place, tag of `M` bytes | `M` is 4, 6, 8, 10, 12, 14 or 16 and is fixed by the type, never by received data |
 | `seal_level` / `open_level` (CCM\*) | level 1 to 7, 13-byte nonce, header, payload in place, MIC buffer | levels 1 to 3 (MIC only) authenticate header then payload and leave both clear; levels 5 to 7 authenticate the header, and encrypt and authenticate the payload; level 4 encrypts only |
-| `decrypt_unauthenticated` (level 4) | 13-byte nonce, payload in place | the only way to decrypt without a tag; `open_level` refuses level 4 |
+| `decrypt_unauthenticated` (level 4), behind the non-default cargo feature `unauthenticated-decrypt` | level, 13-byte nonce, payload in place | the only operation named for decrypting without a tag; any level but 4 is a typed error and writes nothing; `open_level` refuses level 4 |
 
 - Level 0 (no security) is not an operation of the crate.
+- The feature is a guard against accidental use, not a barrier: counter mode is
+  its own inverse, so `seal_level` at level 4 applied to a ciphertext also
+  yields the plaintext.
+- **A caller that uses one key at more than one level puts the level in the
+  nonce**, as the IEEE 802.15.4 nonce does (source address, frame counter,
+  security level). CCM\* itself does not bind the level: with one nonce, a
+  level 2 frame with header `H` and payload `P` also opens at level 6 with
+  header `H||P` and an empty payload, because `B0`, the associated data and
+  `S0` are the same bytes (likewise 1 with 5, and 3 with 7). Nothing is forged,
+  but the meaning of the bytes changes.
 - With a nonce of `n` bytes the payload is at most `2^(8(15-n)) - 1` bytes. A
   wrong nonce length, a longer payload or a wrong MIC length is a typed error,
   checked before anything is written.

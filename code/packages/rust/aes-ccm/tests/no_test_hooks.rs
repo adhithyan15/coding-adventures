@@ -8,10 +8,11 @@
 //! Two layers. A text allow-list over the sources with comments removed (by a
 //! reader that knows strings from comments): every line that mentions `cfg`
 //! with the line it guards, the whole body of `flawed!`, no other macro and no
-//! other way to bring code in, and a manifest with no feature and only the
-//! listed dependencies. And what the compiler reads: the library is built and
-//! its dependency file must name exactly the listed sources and no environment
-//! variable.
+//! other way to bring code in, and a manifest with the one listed feature (which
+//! is off by default and only adds `decrypt_unauthenticated`) and only the
+//! listed dependencies. And what the compiler reads: the library is built, with
+//! and without that feature, and its dependency file must name exactly the
+//! listed sources and no environment variable.
 //!
 //! Neither sees a defect held in an ordinary field and tested with an ordinary
 //! `if`; review and the properties stand against that.
@@ -35,6 +36,10 @@ const SOURCES: [(&str, Allowed); 2] = [
             ("#[cfg(not(test))]", "let on = false;"),
             ("#[cfg(test)]", "mod flaws;"),
             ("#[cfg(test)]", "mod property_tests;"),
+            (
+                "#[cfg(feature = \"unauthenticated-decrypt\")]",
+                "pub fn decrypt_unauthenticated(",
+            ),
         ],
     ),
 ];
@@ -170,17 +175,28 @@ const DEPENDENCIES: [(&str, &str); 3] = [
     ("coding_adventures_zeroize", "{ path = \"../zeroize\" }"),
 ];
 
-/// The manifest offers no feature and no way to point the build elsewhere.
+/// The only feature, which enables nothing else and is not a default.
+const FEATURES: [(&str, &str); 1] = [("unauthenticated-decrypt", "[]")];
+
+/// The manifest offers only the listed feature and no way to point the build
+/// elsewhere.
 fn check_manifest(text: &str) -> Result<(), String> {
     let mut table = "";
     let mut dependencies = Vec::new();
+    let mut features = Vec::new();
     for line in text.lines().map(str::trim) {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
         if line.starts_with('[') {
             table = line;
-            if !["[package]", "[dependencies]", "[dev-dependencies]"].contains(&table) {
+            let known = [
+                "[package]",
+                "[features]",
+                "[dependencies]",
+                "[dev-dependencies]",
+            ];
+            if !known.contains(&table) {
                 return Err(format!("unexpected table {table}"));
             }
             continue;
@@ -195,9 +211,13 @@ fn check_manifest(text: &str) -> Result<(), String> {
             "[dependencies]" => {
                 dependencies.push((key, value));
             }
+            "[features]" => features.push((key, value)),
             "[dev-dependencies]" => {}
             _ => return Err(format!("unexpected entry in {table:?}: {line}")),
         }
+    }
+    if features != FEATURES {
+        return Err(format!("features differ: {features:?}"));
     }
     match dependencies == DEPENDENCIES {
         true => Ok(()),
@@ -233,7 +253,7 @@ fn the_sources_hold_only_the_listed_conditions() {
 }
 
 #[test]
-fn the_manifest_offers_no_feature() {
+fn the_manifest_offers_only_the_listed_feature() {
     assert_eq!(check_manifest(&read("Cargo.toml")), Ok(()));
     assert!(!root().join("build.rs").exists(), "no build script");
 }
@@ -269,7 +289,16 @@ fn the_gate_rejects_what_it_is_there_to_reject() {
 
     let manifest = read("Cargo.toml");
     for (from, to) in [
-        ("[dependencies]", "[features]\nmutants = []\n[dependencies]"),
+        ("[features]", "[features]\nmutants = []"),
+        (
+            "[features]",
+            "[features]\ndefault = [\"unauthenticated-decrypt\"]",
+        ),
+        (
+            "unauthenticated-decrypt = []",
+            "unauthenticated-decrypt = [\"coding_adventures_zeroize/testing\"]",
+        ),
+        ("unauthenticated-decrypt = []", ""),
         (
             "[dependencies]",
             "[lib]\npath = \"other.rs\"\n[dependencies]",
@@ -345,8 +374,13 @@ fn the_library_is_built_from_its_listed_sources_only() {
     let workspace = root().parent().expect("the workspace");
     let names = SOURCES.map(|(name, _)| name);
     let scratch = Path::new(env!("CARGO_TARGET_TMPDIR")).join("dep-info");
-    let verdict = check_dep_info(root(), workspace, &scratch, &names, &["--locked"]);
-    assert_eq!(verdict, Ok(()));
+    for options in [
+        &["--locked"][..],
+        &["--locked", "--features", "unauthenticated-decrypt"],
+    ] {
+        let verdict = check_dep_info(root(), workspace, &scratch, &names, options);
+        assert_eq!(verdict, Ok(()), "{options:?}");
+    }
 }
 
 /// Negative control for the dependency file: spellings the text scan is not

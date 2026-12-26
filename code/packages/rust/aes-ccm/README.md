@@ -37,7 +37,7 @@ assert_eq!(&payload, b"hello"); // MIC only: still clear
 | `AesCcm::new` | holds the key; wiped on drop |
 | `seal::<M>`, `open::<M>` | CCM; nonce 7 to 13 bytes; `M` even, 4 to 16, else no compile |
 | `seal_level`, `open_level` | CCM\* levels 1 to 7 with a 13-byte nonce |
-| `decrypt_unauthenticated` | level 4; verifies nothing |
+| `decrypt_unauthenticated` | level 4 only; verifies nothing; needs the `unauthenticated-decrypt` feature |
 | `SecurityLevel::from_bits` | level from the air; check it against local policy |
 
 Nonce construction, counters, replay protection and key selection belong to the
@@ -47,8 +47,31 @@ lengths before it starts.
 ## Rules the caller keeps
 
 - Never use a nonce twice under one key.
+- **If one key is used at more than one security level, encode the level in the
+  nonce**, as the IEEE 802.15.4 nonce does (source address, frame counter,
+  security level). CCM\* does not bind the level: with one nonce, a level 2
+  frame with header `H` and payload `P` also opens at level 6 with header
+  `H||P` and an empty payload (likewise 1 with 5, and 3 with 7), because `B0`,
+  the associated data and `S0` are the same. The content cannot be forged, but
+  what was a payload is read as a header.
 - At most 2^61 block cipher calls per key (SP 800-38C appendix B).
 - A MIC shorter than 8 bytes is weak; limit failed attempts (appendix B).
+
+## The `unauthenticated-decrypt` feature
+
+Off by default. It adds `decrypt_unauthenticated(level, nonce, payload)` for
+level 4 frames, whose content anyone can change unnoticed. A level with a MIC is
+refused with `CcmError::LevelHasMic`. Gating it means a build that reads
+unauthenticated data says so in its manifest:
+
+```toml
+coding_adventures_aes_ccm = { path = "../aes-ccm", features = ["unauthenticated-decrypt"] }
+```
+
+It guards against accidental use and is not a barrier: counter mode is its own
+inverse, so `seal_level` at level 4 also turns a ciphertext back into the
+plaintext. Cargo also unifies features, so one dependent turning it on turns it
+on for the others in the same build.
 
 ## Constant-time statement
 
@@ -91,6 +114,7 @@ must catch (`src/property_tests.rs`).
 | CCM-P8 | a MIC-only level leaves the payload clear and covers every bit | payload left out of the MIC |
 | CCM-P9 | level 4 is never "opened" | `open_level` accepts no MIC |
 | CCM-P10 | `Debug` shows nothing secret | prints the key |
+| CCM-P11 | unauthenticated decryption takes level 4 only (feature) | any level accepted |
 
 ## Evidence
 
@@ -98,7 +122,8 @@ Published vectors (`tests/vectors.rs`): all 24 of RFC 3610, all 4 of SP 800-38C
 appendix C, and the three IEEE 802.15.4 annex C.2 frames, the last **second
 hand** (copied from another project's tests, not from the standard; see the
 file). Seeded black-box fuzzing (`tests/fuzz_targets.rs`, 10,000 cases per
-target) against a plain CCM\* on the table-based block of `aes`, a
+target; a further 4 with associated data around 0xff00, where the length
+prefix grows) against a plain CCM\* on the table-based block of `aes`, a
 development-only dependency. A gate that the defects cannot reach a real build
 (`tests/no_test_hooks.rs`). Tests do not show the absence of timing leaks, and
 nothing here is a proof.

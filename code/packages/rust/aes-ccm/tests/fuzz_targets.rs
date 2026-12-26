@@ -153,7 +153,18 @@ fn every_level_agrees_with_the_reference_and_refuses_a_flipped_bit() {
         assert_eq!((&payload, &mic), (&cipher, &tag), "case {case}");
 
         if level == SecurityLevel::Enc {
-            assert_eq!(ccm.decrypt_unauthenticated(&nonce, &mut payload), Ok(()));
+            #[cfg(feature = "unauthenticated-decrypt")]
+            {
+                let mut again = payload.clone();
+                assert_eq!(
+                    ccm.decrypt_unauthenticated(level, &nonce, &mut again),
+                    Ok(())
+                );
+                assert_eq!(again, plain);
+            }
+            // Counter mode is its own inverse.
+            ccm.seal_level(level, &nonce, &header, &mut payload, &mut [])
+                .expect("within limits");
             assert_eq!(payload, plain);
             continue;
         }
@@ -182,5 +193,40 @@ fn every_level_agrees_with_the_reference_and_refuses_a_flipped_bit() {
             Ok(())
         );
         assert_eq!(payload, plain);
+    }
+}
+
+/// Associated data around 0xfeff/0xff00, where its length prefix changes from
+/// two bytes to `ff fe` and four. Each case is some 4,000 blocks and slow in a
+/// debug build, so there are only four: the last short-form length, the first
+/// long one, and one sampled within 64 bytes on each side. The other targets
+/// stop at 5,000 bytes.
+#[test]
+fn associated_data_around_the_long_length_form_agrees_with_the_reference() {
+    let mut r = SplitMix64::new(0xff00);
+    let below = 0xfeff - 1 - r.next_u64() % 64;
+    let above = 0xff00 + 1 + r.next_u64() % 64;
+    let lengths = [0xfeff, 0xff00, below, above];
+    for a in lengths {
+        let key: [u8; 16] = bytes(&mut r, 16).try_into().unwrap();
+        let nonce: [u8; 13] = bytes(&mut r, 13).try_into().unwrap();
+        let aad = bytes(&mut r, a);
+        let p = r.next_u64() % 40;
+        let plain = bytes(&mut r, p);
+        ccm_case::<8>(&key, &nonce, &aad, &plain, &mut r);
+
+        // A MIC-only level: header and payload together make up the length.
+        let (header, payload) = aad.split_at(aad.len() - 100);
+        let (_, tag) = reference(&key, &nonce, &aad, &[], 8);
+        let ccm = AesCcm::new(&key);
+        let mut clear = payload.to_vec();
+        let mut mic = [0; 8];
+        ccm.seal_level(SecurityLevel::Mic64, &nonce, header, &mut clear, &mut mic)
+            .expect("within limits");
+        assert_eq!(&mic[..], &tag[..], "length {a}");
+        assert_eq!(
+            ccm.open_level(SecurityLevel::Mic64, &nonce, header, &mut clear, &mic),
+            Ok(())
+        );
     }
 }
