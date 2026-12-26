@@ -41,6 +41,7 @@ use http1::{parse_response_head, Http1ParseError};
 use http_core::{BodyKind, ResponseHead};
 use std::cell::Cell;
 use std::fmt;
+use std::net::Ipv6Addr;
 use std::time::{Duration, Instant};
 use tcp_client::{connect, ConnectOptions, TcpConnection, TcpError};
 use url_parser::{Url, UrlError};
@@ -104,10 +105,39 @@ pub trait Connector {
 
 /// A monotonic clock, for the overall deadline.
 pub trait Clock {
-    /// Time since any fixed origin. It should not go backwards; if it does,
-    /// a backward step costs nothing; every forward step counts, including one
-    /// that recovers from a backward step.
+    /// Time since any fixed origin. It should not go backwards. If it does,
+    /// the backward step costs nothing, and every forward step still counts,
+    /// one that only wins back the lost time included.
     fn now(&self) -> Duration;
+}
+
+/// Counts the work of reading response heads, so that a test can hold it
+/// linear in what arrived (CWE-407). A wall clock is too noisy for that, and
+/// counting allocations misses a loop that allocates nothing.
+///
+/// Every pass the head reader makes over buffered bytes reports their number:
+/// the search for the next line end, and the look at each finished line. The
+/// later, single passes (the NUL check, the rewrite of the head and the shared
+/// parser) are not counted. Nothing is read back, so a meter cannot change
+/// what the client does.
+pub trait WorkMeter {
+    /// `bytes` of a head have just been looked at.
+    fn scanned(&self, bytes: usize);
+}
+
+/// The meter of every call that is not being measured: it does nothing.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoMeter;
+
+impl WorkMeter for NoMeter {
+    fn scanned(&self, _bytes: usize) {}
+}
+
+/// What a call borrows from its caller.
+struct Io<'a> {
+    connector: &'a dyn Connector,
+    clock: &'a dyn Clock,
+    meter: &'a dyn WorkMeter,
 }
 
 /// The operating system's monotonic clock, used by [`HttpClient::get`] and
@@ -228,7 +258,24 @@ impl HttpClient {
         clock: &dyn Clock,
         url: &str,
     ) -> Result<HttpResponse, HttpClientError> {
-        self.request(connector, clock, url, "GET", None, &[])
+        self.get_metered_with(connector, clock, &NoMeter, url)
+    }
+
+    /// As [`get_with`](Self::get_with), reporting the head reader's work to
+    /// `meter`.
+    pub fn get_metered_with(
+        &self,
+        connector: &dyn Connector,
+        clock: &dyn Clock,
+        meter: &dyn WorkMeter,
+        url: &str,
+    ) -> Result<HttpResponse, HttpClientError> {
+        let io = Io {
+            connector,
+            clock,
+            meter,
+        };
+        self.request(&io, url, "GET", None, &[])
     }
 
     pub fn post_form(&self, url: &str, body: &[u8]) -> Result<HttpResponse, HttpClientError> {
@@ -244,9 +291,13 @@ impl HttpClient {
         url: &str,
         body: &[u8],
     ) -> Result<HttpResponse, HttpClientError> {
-        self.request(
+        let io = Io {
             connector,
             clock,
+            meter: &NoMeter,
+        };
+        self.request(
+            &io,
             url,
             "POST",
             Some("application/x-www-form-urlencoded"),
@@ -288,17 +339,16 @@ impl HttpClient {
 
     fn request(
         &self,
-        connector: &dyn Connector,
-        clock: &dyn Clock,
+        io: &Io<'_>,
         url: &str,
         method: &str,
         content_type: Option<&str>,
         body: &[u8],
     ) -> Result<HttpResponse, HttpClientError> {
         self.validate()?;
-        let start = clock.now();
+        let start = io.clock.now();
         let deadline = Deadline {
-            clock,
+            clock: io.clock,
             limit: self.total_timeout,
             spent: Cell::new(Duration::ZERO),
             last: Cell::new(start),
@@ -312,7 +362,7 @@ impl HttpClient {
 
         loop {
             let response = self.request_once(
-                connector,
+                io,
                 &deadline,
                 &current,
                 method,
@@ -350,7 +400,7 @@ impl HttpClient {
 
     fn request_once(
         &self,
-        connector: &dyn Connector,
+        io: &Io<'_>,
         deadline: &Deadline<'_>,
         url: &Url,
         method: &str,
@@ -368,7 +418,7 @@ impl HttpClient {
         let target = request_target(url);
         validate_request_target(&target)?;
         let host_header = host_header(url, host, port);
-        validate_authority(host, &host_header)?;
+        validate_host(host)?;
         let payload_headers = content_type.map_or_else(String::new, |content_type| {
             format!(
                 "Content-Type: {content_type}\r\nContent-Length: {}\r\n",
@@ -393,7 +443,8 @@ impl HttpClient {
         options.read_timeout = options.read_timeout.map(|limit| limit.min(remaining));
         options.write_timeout = options.write_timeout.map(|limit| limit.min(remaining));
 
-        let mut connection = connector
+        let mut connection = io
+            .connector
             .connect(host, port, &options)
             .map_err(HttpClientError::Tcp)?;
         deadline.remaining()?;
@@ -412,6 +463,7 @@ impl HttpClient {
         let mut incoming = Incoming {
             connection: connection.as_mut(),
             deadline,
+            meter: io.meter,
             buffered: Vec::new(),
         };
         let parsed = self.read_final_head(&mut incoming)?;
@@ -630,22 +682,31 @@ fn validate_header_value(name: &'static str, value: &str) -> Result<(), HttpClie
     Ok(())
 }
 
-/// The host, and port if written, as they go to the connector and into
-/// `Host`. Visible ASCII only: a space would name one thing to the resolver
-/// and another to the server. `%` is refused too, because this client does not
-/// decode a percent-encoded host. A colon belongs only inside an IPv6
-/// literal's brackets: `url-parser` leaves a port that is not all digits
-/// (`a.test:0x50`) in the host.
-fn validate_authority(host: &str, authority: &str) -> Result<(), HttpClientError> {
-    let graphic = authority
-        .bytes()
-        .all(|byte| byte.is_ascii_graphic() && byte != b'%');
-    let colons = if host.starts_with('[') {
-        host.ends_with(']')
-    } else {
-        !host.contains(':')
+/// The host as it goes to the connector and into `Host`: an allow-list.
+///
+/// | host | rule |
+/// |------|------|
+/// | a name or an IPv4 address | only `A-Z a-z 0-9 . - _` |
+/// | `[...]` | the inside is an IPv6 address |
+///
+/// `_` is not a hostname character, but real names carry it and Chromium takes
+/// it. Refusing only what looks dangerous is not enough, because resolvers
+/// read more than hostnames: glibc honours DNS presentation escapes, so
+/// `git\hub.com` and `git\104ub.com` both resolve as `github.com`, and a
+/// connector that blocks a destination by name would not recognise it.
+///
+/// The port is a number by the time it is added, so checking the host covers
+/// the whole `Host` value.
+fn validate_host(host: &str) -> Result<(), HttpClientError> {
+    let allowed = match host.strip_prefix('[') {
+        Some(rest) => rest
+            .strip_suffix(']')
+            .is_some_and(|inside| inside.parse::<Ipv6Addr>().is_ok()),
+        None => host
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_')),
     };
-    if !(graphic && colons) {
+    if !allowed {
         return Err(HttpClientError::InvalidHeaderValue { name: "Host" });
     }
     Ok(())
@@ -725,6 +786,7 @@ impl Deadline<'_> {
 struct Incoming<'a> {
     connection: &'a mut dyn Connection,
     deadline: &'a Deadline<'a>,
+    meter: &'a dyn WorkMeter,
     buffered: Vec<u8>,
 }
 
@@ -756,16 +818,21 @@ impl Incoming<'_> {
         // `STATUS_SLOP` bytes, do not end the head.
         let mut started = false;
         loop {
-            while let Some(found) = self
-                .buffered
-                .get(scanned..)
-                .and_then(|rest| rest.iter().position(|&b| b == b'\n'))
-            {
+            loop {
+                let rest = self.buffered.get(scanned..).unwrap_or_default();
+                let found = rest.iter().position(|&b| b == b'\n');
+                // The search stops at the LF it finds, or takes all of `rest`.
+                self.meter
+                    .scanned(found.map_or(rest.len(), |at| at.saturating_add(1)));
+                let Some(found) = found else {
+                    break;
+                };
                 let end = scanned.saturating_add(found).saturating_add(1);
                 if end > limit {
                     return Err(too_large);
                 }
                 let line = self.buffered.get(line_start..end).unwrap_or_default();
+                self.meter.scanned(line.len());
                 if line == b"\n" || line == b"\r\n" {
                     if started || end > STATUS_SLOP {
                         return Ok(self.buffered.drain(..end).collect());
@@ -1010,6 +1077,12 @@ fn parse_head(bytes: &[u8]) -> Result<http1::ParsedResponseHead, HttpClientError
             return Err(HttpClientError::MultipleLocation);
         }
     }
+    // `205 Reset Content` has no body, whatever it declares, as in Chromium's
+    // `HttpStreamParser::CalculateResponseBodySize`. Set before the coding is
+    // looked at, so that a 205 is treated as a 204 is.
+    if parsed.head.status == 205 {
+        parsed.body_kind = BodyKind::None;
+    }
     // Two framings at once is how responses are smuggled (RFC 9112 §6.3).
     if parsed.head.header("Transfer-Encoding").is_some() {
         if parsed.head.header("Content-Length").is_some() {
@@ -1018,11 +1091,6 @@ fn parse_head(bytes: &[u8]) -> Result<http1::ParsedResponseHead, HttpClientError
         if parsed.body_kind == BodyKind::UntilEof {
             return Err(HttpClientError::UnsupportedTransferCoding);
         }
-    }
-    // `205 Reset Content` has no body, whatever it declares, as in Chromium's
-    // `HttpStreamParser::CalculateResponseBodySize`.
-    if parsed.head.status == 205 {
-        parsed.body_kind = BodyKind::None;
     }
     Ok(parsed)
 }
