@@ -234,3 +234,42 @@ fn cwe_200_budget_exhaustion_does_not_reveal_history() {
     }
 }
 
+
+/// The real match may cost no more than the metered one, which stops at the
+/// nearest link. HTML cannot nest links, but a hand-built tree can: with only
+/// the outer one visited the search would have to go on, so it stops and the
+/// text stays unvisited.
+#[test]
+fn cwe_200_the_private_match_cannot_outspend_the_metered_one() {
+    let mut tree = parse_browser_render_tree(
+        "<a href=https://e.test/outer><span>Target</span></a>",
+    )
+    .unwrap();
+    let mut outer = tree.children.remove(0);
+    let mut inner = outer.clone();
+    inner.href = Some("https://e.test/inner".into());
+    inner.resolved_href = None;
+    outer.children = vec![inner];
+    let tree = BrowserRenderTree {
+        children: vec![outer],
+    };
+    let context = context("a:visited span{color:red}");
+    let colour = |visited: &str| {
+        let (layout, _) = convert_tree(
+            &tree,
+            &context,
+            &|url: &str| url.ends_with(visited),
+            u64::MAX,
+        );
+        fn find(node: &LayoutNode) -> Option<Color> {
+            match &node.content {
+                Some(Content::Text(text)) if text.value == "Target" => Some(text.color),
+                _ => node.children.iter().find_map(find),
+            }
+        }
+        find(&layout).unwrap()
+    };
+    // Control: when the nearest link answers yes, the rule paints.
+    assert_eq!(colour("/inner"), rgb(255, 0, 0));
+    assert_ne!(colour("/outer"), rgb(255, 0, 0));
+}
