@@ -95,8 +95,8 @@ describe("generateVisualizationApp", () => {
     expect(workflow).toContain('destination_dir: code39');
     expect(workflow).toContain('code/programs/typescript/code39-visualizer/**');
     expect(workflow).toContain('code/packages/typescript/lattice-transpiler/**');
-    expect(workflow).toContain('uses: actions/checkout@v7');
-    expect(workflow).toContain('uses: actions/setup-node@v7');
+    expect(workflow).toContain('uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1');
+    expect(workflow).toContain('uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1');
   });
 
   it("emits the node:test + test-bootstrap layout and no Vitest/Jest", async () => {
@@ -252,6 +252,8 @@ describe("generated app styles", () => {
     expect(build).not.toContain("contents: write");
     expect(build).toContain("persist-credentials: false");
     expect(publish).toContain("    needs: build\n");
+    // Actions in the building job are pinned to commits.
+    expect([...build.matchAll(/uses: (\S+)/g)].every((match) => /@[0-9a-f]{40}$/.test(match[1]!))).toBe(true);
     expect(publish).toContain("    permissions:\n      contents: write\n");
     expect(workflow.split("contents: write").length).toBe(2);
   });
@@ -309,7 +311,7 @@ describe("generated app styles", () => {
     await generateVisualizationApp({ repoRoot, name: "a", description: "x", packageDeps: ["code39"] });
     const workflow = fs.readFileSync(path.join(repoRoot, ".github", "workflows", "deploy-a.yml"), "utf8");
 
-    expect(workflow).toContain("uses: actions/checkout@v7\n        with:\n          persist-credentials: false\n");
+    expect(workflow).toContain("uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n");
     const installs = workflow.split("\n").filter((line) => /npm (install|ci)\b/.test(line));
     expect(installs.length).toBe(12);
     expect(installs.filter((line) => !line.includes("--ignore-scripts"))).toEqual([]);
