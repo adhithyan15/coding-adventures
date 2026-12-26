@@ -526,6 +526,12 @@ impl Backend for GenericCirJit {
         compile_to_bytecode(ir, &snapshot, self.tape_size > 0, &[]).ok()
     }
 
+    /// `compile_to_bytecode` opens a compiled function with one `PARAM_*`
+    /// instruction per declared parameter, and `run` fills each from `args`.
+    fn binds_params(&self) -> bool {
+        true
+    }
+
     fn compile_function(&self, ctx: &FunctionContext<'_>, ir: &[CIRInstr]) -> Option<Vec<u8>> {
         self.try_compile_function(ctx, ir).ok()
     }

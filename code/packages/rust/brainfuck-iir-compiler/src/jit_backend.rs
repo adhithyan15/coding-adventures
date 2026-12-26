@@ -918,4 +918,130 @@ mod tests {
         let out = out_a.lock().unwrap().clone();
         assert_eq!(out, vec![3u8], "expected output [3] from three increments");
     }
+
+    // -- parameters (#22950) ----------------------------------------------
+    //
+    // `run` ignores its `args`, so compiled code would read a parameter as 0.
+    // The backend leaves `binds_params` at `false`, and `JITCore` keeps any
+    // function with parameters on the interpreter.
+    //
+    // This backend has no `i64` arithmetic, so the value it would get wrong
+    // shows up in output: `f(x) { putchar(x) }`, called as `f(2)`, prints
+    // byte 2 interpreted and byte 0 compiled.
+
+    use interpreter_ir::function::{FunctionTypeStatus, IIRFunction};
+    use interpreter_ir::instr::{IIRInstr, Operand};
+    use interpreter_ir::module::IIRModule;
+    use jit_core::core::JITCore;
+    use jit_core::RefusalReason;
+    use vm_core::core::VMCore;
+
+    /// The negative control: the real backend with the one false claim added.
+    struct ClaimsToBindParams(BrainfuckCirJit);
+
+    impl Backend for ClaimsToBindParams {
+        fn name(&self) -> &str {
+            self.0.name()
+        }
+
+        fn compile(&self, ir: &[CIRInstr]) -> Option<Vec<u8>> {
+            self.0.compile(ir)
+        }
+
+        fn run(&self, binary: &[u8], args: &[Value]) -> Value {
+            self.0.run(binary, args)
+        }
+
+        fn binds_params(&self) -> bool {
+            true
+        }
+    }
+
+    fn ins(op: &str, dest: Option<&str>, srcs: Vec<Operand>, ty: &str) -> IIRInstr {
+        IIRInstr::new(op, dest.map(str::to_string), srcs, ty)
+    }
+
+    fn var(name: &str) -> Operand {
+        Operand::Var(name.into())
+    }
+
+    /// One fully typed function `f(x: ty) -> ret`.
+    fn f_of_x(ty: &str, ret: &str, body: Vec<IIRInstr>) -> IIRModule {
+        let mut f = IIRFunction::new("f", vec![("x".into(), ty.into())], ret, body);
+        f.type_status = FunctionTypeStatus::FullyTyped;
+        let mut module = IIRModule::new("params", "brainfuck");
+        module.add_or_replace(f);
+        module
+    }
+
+    /// Run `f(2)` as the entry on a VM whose `putchar` writes to `out`:
+    /// the result, whether `f` was compiled, and why not.
+    fn run_f(
+        module: &IIRModule,
+        backend: Box<dyn Backend>,
+        out: &Arc<Mutex<Vec<u8>>>,
+    ) -> (Option<Value>, bool, Option<RefusalReason>) {
+        let mut module = module.clone();
+        let mut vm = VMCore::new();
+        let sink = Arc::clone(out);
+        vm.builtins_mut().register("putchar", move |args: &[Value]| {
+            let byte = args.first().and_then(Value::as_i64).unwrap_or(0);
+            sink.lock().unwrap().push(byte as u8);
+            Ok(Value::Null)
+        });
+        let mut jit = JITCore::new(&mut vm, backend);
+        let result = jit
+            .execute_with_jit(&mut vm, &mut module, "f", &[Value::Int(2)])
+            .expect("f(2) runs");
+        let report = jit.report();
+        let f = report.function("f").expect("in the report");
+        (result, f.compiled, f.refusal.clone())
+    }
+
+    /// A backend whose `PUTCHAR` writes to `out`.
+    fn jit_writing_to(out: &Arc<Mutex<Vec<u8>>>) -> BrainfuckCirJit {
+        let (_, i, s, e) = arcs();
+        BrainfuckCirJit::new(Arc::clone(out), i, s, e, 30_000, None, 1024)
+    }
+
+    fn print_x() -> IIRModule {
+        f_of_x("u8", "void", vec![
+            ins("call_builtin", None, vec![var("putchar"), var("x")], "void"),
+            ins("ret_void", None, vec![], "void"),
+        ])
+    }
+
+    #[test]
+    fn a_function_with_a_parameter_is_refused_and_prints_its_argument() {
+        let out = Arc::new(Mutex::new(Vec::new()));
+        let got = run_f(&print_x(), Box::new(jit_writing_to(&out)), &out);
+        assert!(!got.1, "not compiled");
+        assert_eq!(got.2, Some(RefusalReason::ParamsNotBoundByTier));
+        assert_eq!(*out.lock().unwrap(), vec![2]);
+    }
+
+    #[test]
+    fn without_the_refusal_the_parameter_reads_zero() {
+        let out = Arc::new(Mutex::new(Vec::new()));
+        let backend = ClaimsToBindParams(jit_writing_to(&out));
+        let got = run_f(&print_x(), Box::new(backend), &out);
+        assert_eq!((got.1, got.2), (true, None));
+        assert_eq!(*out.lock().unwrap(), vec![0]);
+    }
+
+    /// `f(x) = x + 1` in `i64`. The backend has no `i64` lowering, so it
+    /// declines the function itself; the answer is the interpreter's.
+    #[test]
+    fn i64_add_one_is_refused_and_returns_three() {
+        let module = f_of_x("i64", "i64", vec![
+            ins("const", Some("one"), vec![Operand::Int(1)], "i64"),
+            ins("add", Some("y"), vec![var("x"), var("one")], "i64"),
+            ins("ret", None, vec![var("y")], "i64"),
+        ]);
+        let out = Arc::new(Mutex::new(Vec::new()));
+        assert_eq!(
+            run_f(&module, Box::new(jit_writing_to(&out)), &out),
+            (Some(Value::Int(3)), false, Some(RefusalReason::BackendDeclined))
+        );
+    }
 }

@@ -130,6 +130,25 @@ pub trait Backend: Send + Sync {
         false
     }
 
+    /// Does [`Self::run`] give a compiled function's parameters the values
+    /// in `args`?
+    ///
+    /// `false` by default: `JITCore` then compiles no function that has
+    /// parameters. `JITCore` counts a parameter as defined from the start, so
+    /// code that ignores `args` reads an unwritten register instead:
+    ///
+    /// ```text
+    /// f(x: i64) = x + 1     f(2)
+    ///   interpreter            3
+    ///   `args` ignored         1     (x read as 0)
+    /// ```
+    ///
+    /// Only answer `true` if [`Self::compile_function`] maps every declared
+    /// parameter to where [`Self::run`] puts the matching argument.
+    fn binds_params(&self) -> bool {
+        false
+    }
+
     /// A new program run is starting: reset whatever is budgeted per run.
     fn begin_run(&self) {}
 

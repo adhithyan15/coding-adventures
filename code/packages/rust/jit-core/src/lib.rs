@@ -39,9 +39,13 @@
 //!
 //! let fn_ = IIRFunction::new(
 //!     "add",
-//!     vec![("a".into(), "u8".into()), ("b".into(), "u8".into())],
+//!     // No parameters: `NullBackend` does not bind them
+//!     // (`Backend::binds_params`), so it would not compile a function with any.
+//!     vec![],
 //!     "u8",
 //!     vec![
+//!         IIRInstr::new("const", Some("a".into()), vec![Operand::Int(40)], "u8"),
+//!         IIRInstr::new("const", Some("b".into()), vec![Operand::Int(2)], "u8"),
 //!         IIRInstr::new("add", Some("v0".into()), vec![
 //!             Operand::Var("a".into()), Operand::Var("b".into()),
 //!         ], "u8"),
