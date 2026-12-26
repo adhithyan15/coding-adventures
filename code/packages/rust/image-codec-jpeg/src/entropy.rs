@@ -1261,6 +1261,25 @@ mod tests {
         assert_eq!(decode_dc(&mut reader, &HuffmanTable::new(&[0; 16], &[])), 0);
         assert!(reader.corrupt && !reader.truncated);
     }
+    /// A run of `FF` fill bytes inside the scan is a search too, and is
+    /// reported. Of `FF FF FF FF 00` the first `FF` is the byte being read,
+    /// the next three are fill, and `00` says the byte was a data `FF`: the
+    /// meter hears of exactly the three.
+    #[test]
+    fn a_fill_run_in_the_scan_is_reported_to_the_meter() {
+        struct Reports(std::cell::RefCell<Vec<usize>>);
+        impl WorkMeter for Reports {
+            fn scanned(&self, bytes: usize) {
+                self.0.borrow_mut().push(bytes);
+            }
+        }
+        let meter = Reports(std::cell::RefCell::default());
+        let data = [0xFF, 0xFF, 0xFF, 0xFF, 0x00];
+        let mut reader = BitReader::new(&data).with_meter(&meter);
+        assert_eq!(reader.read_bits(8), 0xFF);
+        assert_eq!(*meter.0.borrow(), [3]);
+        assert_eq!(reader.position(), data.len());
+    }
     /// Restart resync is the one place the decoder searches forward
     /// for something a hostile file can withhold. It never goes back, so all
     /// the searching of a scan together reads each byte once.

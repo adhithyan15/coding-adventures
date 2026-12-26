@@ -196,6 +196,12 @@ fn cwe_436_damaged_files_decode_as_the_reference_does() {
         ("rst_ahead", BOTH),
         ("rst_behind", BOTH),
         ("rst_far", CORRUPT),
+        // The fourth marker two or three ahead or behind: with the four
+        // above, both sides of every threshold of the restart resync.
+        ("rst_ahead_two", BOTH),
+        ("rst_ahead_three", CORRUPT),
+        ("rst_behind_two", BOTH),
+        ("rst_behind_three", CORRUPT),
         ("rst_missing", BOTH),
         ("rst_doubled", BOTH),
         ("rst_without_dri", BOTH),

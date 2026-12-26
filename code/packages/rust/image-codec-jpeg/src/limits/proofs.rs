@@ -228,10 +228,15 @@ fn cwe_131_every_block_lies_inside_its_plane() {
                 sampling,
                 stride,
             );
-            assert_eq!(
-                origin + 7 * stride + 8,
-                wide * sampling.h * tall * sampling.v * 64
-            );
+            let side = |mcus: usize, factor: usize| u16::try_from(mcus * factor * 8).unwrap();
+            let layout = FrameLayout::plan(
+                side(wide, sampling.h),
+                side(tall, sampling.v),
+                sampling,
+                &DecodeLimits::default(),
+            )
+            .unwrap();
+            assert_eq!(origin + 7 * stride + 8, layout.plane_len(sampling));
         }
     }
 }

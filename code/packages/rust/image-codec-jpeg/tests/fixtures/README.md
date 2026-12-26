@@ -47,7 +47,7 @@ Of the first set, the files without a `.ppm` are progressive and arithmetic
 
 ## Other layouts, and damaged files
 
-Each of these has a `.ppm` from `djpeg -rgb` (libjpeg-turbo 2.1.5), identical
+Each of these, unless the table says otherwise, has a `.ppm` from `djpeg -rgb` (libjpeg-turbo 2.1.5), identical
 with `JSIMD_FORCENONE=1` and to Pillow 13.0.0 with `LOAD_TRUNCATED_IMAGES`.
 
 ```sh
@@ -72,6 +72,7 @@ Damaged files are byte edits of `mix_420.jpg` (`cut_*`, `early_eoi`,
 | bad_huffman | `FF 00` three times in the middle of the scan |
 | odd_sos_parameters | `Ss` set to 1 |
 | rst_ahead, rst_behind, rst_far | the fourth restart marker renumbered +1, -1, +4 |
+| rst_ahead_two, rst_ahead_three, rst_behind_two, rst_behind_three | the fourth restart marker renumbered +2, +3, -2, -3; `.ppm` from Pillow 13.0.0 (`LOAD_TRUNCATED_IMAGES`), which reproduces the other `rst_*.ppm` byte for byte |
 | rst_missing, rst_doubled | the sixth marker removed, or repeated |
 | rst_cut | cut inside a marker |
 | rst_without_dri | the DRI segment removed |
