@@ -234,7 +234,7 @@ class CargoTestOnlyExceptionTests(unittest.TestCase):
                 )
                 self.assert_fails(
                     "library/Cargo.toml: takes test-only crate oracle",
-                    "which is publishable",
+                    "which ships",
                 )
 
     def test_publish_must_be_literally_false(self) -> None:
@@ -243,7 +243,7 @@ class CargoTestOnlyExceptionTests(unittest.TestCase):
                         "publish.workspace = true\n"):
             with self.subTest(publish=publish):
                 self.write("library/Cargo.toml", self.LIBRARY + publish + self.USES)
-                self.assert_fails("which is publishable")
+                self.assert_fails("which ships")
 
     def test_publishable_crate_reaching_through_path_dependencies_fails(self) -> None:
         self.approve()
@@ -263,7 +263,7 @@ class CargoTestOnlyExceptionTests(unittest.TestCase):
                 )
                 self.assert_fails(
                     "harness/Cargo.toml: takes test-only crate oracle",
-                    "publishable crate library/Cargo.toml depends on",
+                    "shipping crate library/Cargo.toml depends on",
                 )
 
     def test_a_dev_dependency_edge_does_not_reach_a_crate(self) -> None:
@@ -286,7 +286,7 @@ class CargoTestOnlyExceptionTests(unittest.TestCase):
             "library/Cargo.toml",
             self.LIBRARY + "[dependencies]\nharness = { workspace = true }\n",
         )
-        self.assert_fails("publishable crate library/Cargo.toml depends on")
+        self.assert_fails("shipping crate library/Cargo.toml depends on")
 
     def test_blinding_constructs_fail(self) -> None:
         self.approve()
@@ -307,6 +307,59 @@ class CargoTestOnlyExceptionTests(unittest.TestCase):
                 self.write(relative, text)
                 self.assert_fails(message)
                 (self.root / relative).unlink()
+
+    def test_unpublished_native_libraries_ship(self) -> None:
+        self.approve()
+        for kind in ("cdylib", "staticlib"):
+            with self.subTest(kind=kind):
+                self.write(
+                    "harness/Cargo.toml",
+                    f'{self.HARNESS}[lib]\ncrate-type = ["{kind}"]\n{self.USES}',
+                )
+                self.assert_fails("which ships")
+
+    def test_an_excepted_name_must_come_from_the_registry(self) -> None:
+        self.approve()
+        self.write("shim/Cargo.toml", '[package]\nname = "oracle"\npublish = false\n')
+        for source in (
+            'path = "../shim", version = "1"',
+            'git = "https://example.invalid/oracle"',
+            'version = "1", registry = "other"',
+        ):
+            for table in ("dependencies", "dev-dependencies"):
+                with self.subTest(source=source, table=table):
+                    self.write(
+                        "harness/Cargo.toml",
+                        f'{self.HARNESS}[{table}]\noracle = {{ {source} }}\n',
+                    )
+                    self.assert_fails("must come from the registry")
+
+    def test_symlinks_cannot_hide_a_path_edge_or_a_config(self) -> None:
+        self.approve()
+        self.write("harness/Cargo.toml", self.HARNESS + self.USES)
+        self.write("x/harness/Cargo.toml", self.HARNESS)
+        self.write("x/y/z/keep", "")
+        self.write("meta/library.toml", self.LIBRARY)
+        (self.root / "library").mkdir()
+
+        link = self.root / "library" / "link"
+        link.symlink_to("../x/y/z", target_is_directory=True)
+        manifest = "library/Cargo.toml"
+        self.write(
+            manifest,
+            self.LIBRARY + '[dependencies]\nh = { path = "link/../../harness" }\n',
+        )
+        self.assert_fails("crosses a symlink")
+        link.unlink()
+
+        (self.root / manifest).unlink()
+        (self.root / manifest).symlink_to("../meta/library.toml")
+        self.assert_fails("manifest is reached through a symlink")
+        (self.root / manifest).unlink()
+
+        self.write("cfg/config.toml", "")
+        (self.root / ".cargo").symlink_to("cfg", target_is_directory=True)
+        self.assert_fails("symlinked .cargo configuration")
 
     def test_unapproved_growth_still_fails(self) -> None:
         self.write("library/Cargo.toml",

@@ -626,12 +626,18 @@ true.
 - An entry may be removed only together with its name. Otherwise a test-only
   crate would quietly become an ordinary approved one.
 - On every run, a declaration of an excepted name must be in
-  `dev-dependencies`, or in a crate with a literal `publish = false` that no
-  publishable crate reaches through normal or build path dependencies.
+  `dev-dependencies`, or in a crate that does not ship and that no shipping
+  crate reaches through normal or build path dependencies. A crate ships unless
+  it has a literal `publish = false` and builds no `cdylib` or `staticlib`
+  (our language bindings are unpublished, and very much shipped).
   Build-dependencies of such an unpublished crate count as allowed, like its
   normal dependencies. Dev-dependency edges do not count as reaching a crate,
   because they are not part of what a dependent ships.
-- What would blind that check also fails: an excepted name in
+- An excepted name must be a plain registry dependency, in every table. With
+  `path`, `git` or `registry` it could be any code under an approved name.
+- What would blind that check also fails: a symlinked manifest, `.cargo`
+  directory or dependency path (Cargo and the checker would disagree about
+  where it leads), an excepted name in
   `[workspace.dependencies]`, `[patch]` or `[replace]`, a tracked
   `.cargo/config` that redirects sources, and the legacy `dev_dependencies` /
   `build_dependencies` spellings.
