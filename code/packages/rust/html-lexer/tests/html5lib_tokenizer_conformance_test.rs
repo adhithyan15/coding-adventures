@@ -18,13 +18,23 @@
 //!
 //! So the list can only shrink without a reviewed edit that visibly grows it.
 //!
+//! Each line also records *how* the run fails:
+//!
+//! | kind     | meaning                                                      |
+//! |----------|--------------------------------------------------------------|
+//! | `tokens` | the tokens are wrong (error codes are then not compared)     |
+//! | `errors` | only the error codes are wrong; the tokens must stay exact   |
+//!
+//! Without the kind, a listed error-code gap would hide a later token bug in
+//! the same run. The list's length is also capped, and repeats are refused.
+//!
 //! # What cannot be represented
 //!
 //! Some cases feed the tokenizer a lone UTF-16 surrogate. The public API takes
 //! `&str`, which cannot hold one, so those runs have nothing to run; they are
 //! counted and asserted rather than silently dropped.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use coding_adventures_html_lexer::{
     apply_html_lex_context, create_html_lexer, HtmlLexContext, HtmlLexer, HtmlTokenizerState, Token,
@@ -75,6 +85,55 @@ const FILES: [(&str, &str); 13] = [
 ];
 
 const EXPECTED_FAILURES: &str = include_str!("fixtures/html5lib-tests/expected-failures.txt");
+
+/// The most runs that may be listed. **Lower this with every fix**; never
+/// raise it to make a new failure pass.
+const MAX_EXPECTED_FAILURES: usize = 269;
+
+/// Parse the list into `run id -> kind`, refusing repeats, unknown kinds and a
+/// list longer than the cap.
+fn parse_expected(text: &str, cap: usize) -> Result<BTreeMap<&str, &str>, String> {
+    let mut expected = BTreeMap::new();
+    for line in text.lines() {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let (kind, id) = line
+            .split_once(' ')
+            .filter(|(kind, _)| matches!(*kind, "tokens" | "errors"))
+            .ok_or_else(|| format!("bad line: {line}"))?;
+        if expected.insert(id, kind).is_some() {
+            return Err(format!("duplicate line: {id}"));
+        }
+    }
+    if expected.len() > cap {
+        return Err(format!("{} listed, cap is {cap}", expected.len()));
+    }
+    Ok(expected)
+}
+
+/// Every way the observed failures (`id -> description`, which starts with the
+/// kind) disagree with the list. Empty means the ratchet holds.
+fn ratchet_violations(
+    expected: &BTreeMap<&str, &str>,
+    actual: &BTreeMap<String, String>,
+) -> Vec<String> {
+    let mut violations = Vec::new();
+    for (id, why) in actual {
+        let kind = why.split([' ', ':']).next().unwrap_or_default();
+        match expected.get(id.as_str()) {
+            None => violations.push(format!("NEW failure: {id}\t{why}")),
+            Some(listed) if *listed != kind => violations.push(format!(
+                "CHANGED kind: {id} is listed as {listed}, now fails as {kind}\t{why}"
+            )),
+            Some(_) => {}
+        }
+    }
+    for id in expected.keys().filter(|id| !actual.contains_key(**id)) {
+        violations.push(format!("NOW PASSING, remove from the list: {id}"));
+    }
+    violations
+}
 
 /// One (case, initial state) pair.
 struct Run {
@@ -249,36 +308,44 @@ fn html5lib_tokenizer_suite_matches_the_expected_failure_list() {
     assert!(runs.len() > 6_900, "only {} runs loaded", runs.len());
     assert_eq!(unrepresentable, 4, "lone-surrogate runs");
 
-    let expected: BTreeSet<&str> = EXPECTED_FAILURES
-        .lines()
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .collect();
+    let expected = parse_expected(EXPECTED_FAILURES, MAX_EXPECTED_FAILURES)
+        .unwrap_or_else(|why| panic!("expected-failures.txt: {why}"));
     // Building the machine dominates the cost, so one lexer is reset and reused.
     let mut lexer = create_html_lexer().expect("lexer builds");
     let mut actual = BTreeMap::new();
     for run in &runs {
         if let Err(why) = execute(&mut lexer, run) {
-            actual.insert(run.id.clone(), (why, run.input.clone()));
+            actual.insert(run.id.clone(), format!("{why}\tinput {:?}", run.input));
         }
     }
-    let new: Vec<String> = actual
-        .iter()
-        .filter(|(id, _)| !expected.contains(id.as_str()))
-        .map(|(id, (why, input))| format!("{id}\t{input:?}\t{why}"))
-        .collect();
-    let fixed: Vec<&&str> = expected
-        .iter()
-        .filter(|id| !actual.contains_key(**id))
-        .collect();
+    let violations = ratchet_violations(&expected, &actual);
     assert!(
-        new.is_empty() && fixed.is_empty(),
-        "{} runs, {} failing.\nNEW failures ({}):\n{}\nNOW PASSING, remove from the list ({}): {fixed:#?}",
+        violations.is_empty(),
+        "{} runs, {} failing.\n{}",
         runs.len(),
         actual.len(),
-        new.len(),
-        new.join("\n"),
-        fixed.len(),
+        violations.join("\n")
     );
+}
+
+/// Negative controls for the ratchet itself, on a made-up list.
+#[test]
+fn the_ratchet_rejects_changed_kinds_growth_and_repeats() {
+    let expected = parse_expected("# c\nerrors a [Data state]\n", 1).unwrap();
+    let failing = |why: &str| BTreeMap::from([("a [Data state]".to_string(), why.to_string())]);
+    assert!(ratchet_violations(&expected, &failing("errors [] != [x]")).is_empty());
+    // An error-only run whose tokens break is caught.
+    let changed = ratchet_violations(&expected, &failing("tokens [] != [x]"));
+    assert!(changed[0].starts_with("CHANGED kind"), "{changed:?}");
+    // So is one that stops running at all.
+    assert_eq!(
+        ratchet_violations(&expected, &failing("push: boom")).len(),
+        1
+    );
+    assert!(ratchet_violations(&expected, &BTreeMap::new())[0].starts_with("NOW PASSING"));
+    assert!(parse_expected("errors a\nerrors b\n", 1).is_err(), "cap");
+    assert!(parse_expected("errors a\ntokens a\n", 9).is_err(), "repeat");
+    assert!(parse_expected("a\n", 9).is_err(), "no kind");
 }
 
 /// Negative control: the comparison must reject a wrong expectation, both in

@@ -4,7 +4,8 @@
 //! those bytes are:
 //!
 //! - it returns; it never panics, recurses or loops;
-//! - its cost grows with the input, not with the square of it;
+//! - its cost grows with the input, not with the square of it (measured in
+//!   `complexity_cwe_test.rs`);
 //! - text that the specification keeps inert never becomes a tag;
 //! - the same input gives the same output however it is split into chunks.
 //!
@@ -225,7 +226,8 @@ fn cwe_190_numeric_references_do_not_wrap() {
 }
 
 #[test]
-fn cwe_400_many_small_tokens_and_errors_cost_linear_work() {
+fn cwe_400_many_small_tokens_and_errors_are_all_delivered() {
+    // Growth with size is measured in `complexity_cwe_test.rs`.
     let source = "<a></a>\0&".repeat(10_000);
     let tokens = timed(&source);
     assert_eq!(tokens.len(), 30_001);
@@ -364,14 +366,6 @@ fn cwe_835_the_step_limit_turns_a_loop_into_an_error() {
         lexer.push("& "),
         Err(TokenizerError::StepLimitExceeded { limit: 1, .. })
     ));
-}
-
-#[test]
-fn cwe_1050_repeated_openers_cost_linear_time() {
-    for unit in ["&", "<", "</", "<!", "<!--", "&#", "&amp", "--!", "]]"] {
-        let source = unit.repeat(10_000);
-        timed(&source);
-    }
 }
 
 #[test]

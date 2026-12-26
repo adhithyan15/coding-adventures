@@ -457,7 +457,8 @@ tokenizer suite (vendored in
 [`tests/fixtures/html5lib-tests`](tests/fixtures/html5lib-tests)): 7,042 runs,
 of which 269 do not pass yet. They are listed, grouped by cause, in
 [`expected-failures.txt`](tests/fixtures/html5lib-tests/expected-failures.txt).
-The list can only shrink. The main gaps are:
+The list can only shrink: each line records whether tokens or only error codes
+are wrong, and the length is capped. The main gaps are:
 
 - input-stream errors for control characters and noncharacters are not
   reported;
