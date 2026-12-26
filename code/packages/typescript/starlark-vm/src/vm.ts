@@ -244,7 +244,7 @@ export function createStarlarkVM(
   // that by writing to vm.output directly, matching the PRINT opcode's
   // behavior for calls made via ``print("hello")``.
   vm.registerBuiltin("print", (...args: VMValue[]): VMValue => {
-    const outputStr = joinText(args, " ", (arg) => toText(arg));
+    const outputStr = joinText(args, " ", toText);
     vm.output.push(outputStr);
     return null;
   });

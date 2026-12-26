@@ -83,7 +83,17 @@ import {
   toKey,
   toText,
 } from "./isolation.js";
-import { TextBudget, checkDepth, joinText } from "./limits.js";
+import {
+  CompareBudget,
+  MAX_LIST_LENGTH,
+  TextBudget,
+  Walk,
+  checkDepth,
+  checkGrown,
+  checkListLength,
+  checkTextLength,
+  joinText,
+} from "./limits.js";
 import {
   checkMethodArity,
   requireInt,
@@ -284,6 +294,8 @@ export function handleStoreLocal(
   _code: CodeObject,
 ): string | null {
   const index = instr.operand as number;
+  // An operand is not trusted: a huge slot number must not allocate the slots.
+  checkListLength(index + 1);
   while (vm.locals.length <= index) {
     vm.locals.push(null);
   }
@@ -357,8 +369,10 @@ export function handleAdd(
   const a = vm.pop();
 
   if (typeof a === "string" && typeof b === "string") {
+    checkTextLength(a.length + b.length);
     vm.push(a + b);
   } else if (Array.isArray(a) && Array.isArray(b)) {
+    checkListLength(a.length + b.length);
     vm.push([...a, ...b]);
   } else if (isNumeric(a) && isNumeric(b)) {
     vm.push(a + b);
@@ -409,17 +423,13 @@ export function handleMul(
   const a = vm.pop();
 
   if (typeof a === "string" && typeof b === "number") {
-    vm.push(a.repeat(Math.max(0, b)));
+    vm.push(repeatText(a, b));
   } else if (typeof a === "number" && typeof b === "string") {
-    vm.push(b.repeat(Math.max(0, a)));
+    vm.push(repeatText(b, a));
   } else if (Array.isArray(a) && typeof b === "number") {
-    const result: VMValue[] = [];
-    for (let i = 0; i < b; i++) result.push(...a);
-    vm.push(result);
+    vm.push(repeatList(a, b));
   } else if (typeof a === "number" && Array.isArray(b)) {
-    const result: VMValue[] = [];
-    for (let i = 0; i < a; i++) result.push(...b);
-    vm.push(result);
+    vm.push(repeatList(b, a));
   } else if (isNumeric(a) && isNumeric(b)) {
     vm.push(a * b);
   } else {
@@ -429,6 +439,31 @@ export function handleMul(
   }
   vm.advancePc();
   return null;
+}
+
+/** ``text * times``, sized before it is built (CWE-770). */
+function repeatText(text: string, times: number): string {
+  if (text.length === 0 || !(times > 0)) return "";
+  const count = Math.floor(times);
+  checkTextLength(text.length * count);
+  return text.repeat(count);
+}
+
+/**
+ * ``list * times``, sized before it is built. An empty list returns at once:
+ * ``[] * 10**12`` is empty, but looping that many times would not end.
+ * Items are pushed one at a time, because spreading a long list into one call
+ * overflows the host stack.
+ */
+function repeatList(list: VMValue[], times: number): VMValue[] {
+  const result: VMValue[] = [];
+  if (list.length === 0 || !(times > 0)) return result;
+  const count = Math.ceil(times);
+  checkListLength(list.length * count);
+  for (let i = 0; i < count; i++) {
+    for (const item of list) result.push(item);
+  }
+  return result;
 }
 
 /**
@@ -501,10 +536,14 @@ export function handleMod(
     const args = Array.isArray(b) ? b : [b];
     let result = a;
     let idx = 0;
+    // The budget ends at the length of the result: the template, plus each
+    // value, less the "%s" it replaces.
     const budget = new TextBudget();
+    const walk = new Walk();
+    if (/%[sd]/.test(a)) budget.charge(a.length);
     result = result.replace(/%[sd]/g, () => {
-      const text = idx < args.length ? toText(args[idx++]) : "";
-      budget.charge(text.length);
+      const text = idx < args.length ? toText(args[idx++], walk) : "";
+      budget.charge(text.length - 2);
       return text;
     });
     vm.push(result);
@@ -1290,8 +1329,9 @@ export function handleBuildDict(
     pairs.unshift([key as string, value]);
   }
   const dict: Record<string, VMValue> = {};
+  const walk = new Walk();
   for (const [k, v] of pairs) {
-    setOwn(dict, toKey(k), v);
+    setOwn(dict, toKey(k, walk), v);
   }
   vm.push(dict as unknown as VMValue);
   vm.advancePc();
@@ -1336,6 +1376,7 @@ export function handleListAppend(
   if (!Array.isArray(list)) {
     throw new VMTypeError(`LIST_APPEND requires a list, got ${starlarkTypeName(list)}`);
   }
+  checkListLength(list.length + 1);
   list.push(value);
   vm.advancePc();
   return null;
@@ -1727,12 +1768,15 @@ function toSliceBound(value: VMValue): number | undefined {
 function deepEqual(
   a: VMValue,
   b: VMValue,
+  budget: CompareBudget = new CompareBudget(),
   // Pairs already being compared. Meeting one again means we have gone round a
   // cycle without finding a difference. A difference anywhere makes the whole
   // comparison false at once, so the entries never need removing.
   assumed: Map<VMValue, Set<VMValue>> = new Map(),
   depth: number = 0,
 ): boolean {
+  // Counted before ``===``, which reads two equal strings to the end.
+  budget.step(a, b);
   if (a === b) return true;
   if (a === null || b === null) return a === b;
   if (typeof a !== typeof b) return false;
@@ -1747,7 +1791,7 @@ function deepEqual(
   if (Array.isArray(a) && Array.isArray(b)) {
     if (a.length !== b.length) return false;
     for (let i = 0; i < a.length; i++) {
-      if (!deepEqual(a[i], b[i], assumed, depth + 1)) return false;
+      if (!deepEqual(a[i], b[i], budget, assumed, depth + 1)) return false;
     }
     return true;
   }
@@ -1762,9 +1806,10 @@ function deepEqual(
     const bObj = b as Record<string, VMValue>;
     const aKeys = Object.keys(aObj);
     const bKeys = Object.keys(bObj);
+    budget.spend(aKeys.length + bKeys.length);
     if (aKeys.length !== bKeys.length) return false;
     for (const key of aKeys) {
-      if (!hasOwn(bObj, key) || !deepEqual(aObj[key], bObj[key], assumed, depth + 1)) return false;
+      if (!hasOwn(bObj, key) || !deepEqual(aObj[key], bObj[key], budget, assumed, depth + 1)) return false;
     }
     return true;
   }
@@ -1777,7 +1822,9 @@ function deepEqual(
  */
 function containsValue(container: VMValue, element: VMValue): boolean {
   if (Array.isArray(container)) {
-    return container.some((item) => deepEqual(item, element));
+    // One budget for the whole scan, not one per item (CWE-407).
+    const budget = new CompareBudget();
+    return container.some((item) => deepEqual(item, element, budget));
   }
   if (typeof container === "string" && typeof element === "string") {
     return container.includes(element);
@@ -1885,11 +1932,11 @@ function getStringAttr(s: string, name: string): VMValue | undefined {
   const methods: Record<string, VMValue> = {
     upper: {
       name: "upper",
-      implementation: () => s.toUpperCase(),
+      implementation: () => checkGrown(s.toUpperCase(), s),
     } as unknown as VMValue,
     lower: {
       name: "lower",
-      implementation: () => s.toLowerCase(),
+      implementation: () => checkGrown(s.toLowerCase(), s),
     } as unknown as VMValue,
     strip: {
       name: "strip",
@@ -1914,23 +1961,28 @@ function getStringAttr(s: string, name: string): VMValue | undefined {
     split: {
       name: "split",
       implementation: (...args: VMValue[]) => {
-        if (args.length === 0 || args[0] === null || args[0] === undefined) {
-          return s.split(/\s+/).filter((x) => x.length > 0);
-        }
-        return s.split(toText(args[0]));
+        // Ask for one part more than a list may hold: enough to know that
+        // there are too many without building them all.
+        const limit = MAX_LIST_LENGTH + 1;
+        const parts =
+          args.length === 0 || args[0] === null || args[0] === undefined
+            ? s.split(/\s+/, limit).filter((x) => x.length > 0)
+            : s.split(toText(args[0]), limit);
+        checkListLength(parts.length);
+        return parts;
       },
     } as unknown as VMValue,
     join: {
       name: "join",
       implementation: (...args: VMValue[]) => {
         const items = requireList("join", args[0]);
-        return joinText(items, s, (item) => toText(item));
+        return joinText(items, s, toText);
       },
     } as unknown as VMValue,
     replace: {
       name: "replace",
       implementation: (...args: VMValue[]) =>
-        s.split(toText(args[0])).join(toText(args[1])),
+        replaceAll(s, toText(args[0]), toText(args[1])),
     } as unknown as VMValue,
     find: {
       name: "find",
@@ -1955,13 +2007,16 @@ function getStringAttr(s: string, name: string): VMValue | undefined {
       implementation: (...args: VMValue[]) => {
         let result = s;
         let idx = 0;
+        // As for %: the budget ends at the length of the result.
         const budget = new TextBudget();
+        const walk = new Walk();
+        if (s.includes("{}")) budget.charge(s.length);
         result = result.replace(/\{\}/g, () => {
           if (idx >= args.length) {
             throw new VMTypeError("format() needs a value for every {}");
           }
-          const text = toText(args[idx++]);
-          budget.charge(text.length);
+          const text = toText(args[idx++], walk);
+          budget.charge(text.length - 2);
           return text;
         });
         return result;
@@ -1970,14 +2025,17 @@ function getStringAttr(s: string, name: string): VMValue | undefined {
     title: {
       name: "title",
       implementation: () =>
-        s.replace(/\w\S*/g, (txt) =>
-          txt.charAt(0).toUpperCase() + txt.substring(1).toLowerCase(),
+        checkGrown(
+          s.replace(/\w\S*/g, (txt) =>
+            txt.charAt(0).toUpperCase() + txt.substring(1).toLowerCase(),
+          ),
+          s,
         ),
     } as unknown as VMValue,
     capitalize: {
       name: "capitalize",
       implementation: () =>
-        s.charAt(0).toUpperCase() + s.slice(1).toLowerCase(),
+        checkGrown(s.charAt(0).toUpperCase() + s.slice(1).toLowerCase(), s),
     } as unknown as VMValue,
     isdigit: {
       name: "isdigit",
@@ -1992,6 +2050,36 @@ function getStringAttr(s: string, name: string): VMValue | undefined {
 }
 
 /**
+ * ``s.replace(from, to)``. The length of the result is
+ * ``s + occurrences * (to - from)``, and is checked before anything is built
+ * (CWE-770). An empty ``from`` puts ``to`` between code units.
+ */
+function replaceAll(s: string, from: string, to: string): string {
+  let occurrences = 0;
+  if (from.length === 0) {
+    occurrences = Math.max(0, s.length - 1);
+  } else {
+    for (let at = s.indexOf(from); at !== -1; at = s.indexOf(from, at + from.length)) {
+      occurrences++;
+    }
+  }
+  checkTextLength(s.length + occurrences * (to.length - from.length));
+  return s.split(from).join(to);
+}
+
+/**
+ * ``list.indexOf(value)``, with the comparisons counted: equal strings are
+ * found by reading them, so a long list of long strings is costly.
+ */
+function indexOfValue(list: VMValue[], value: VMValue): number {
+  const budget = new CompareBudget();
+  return list.findIndex((item) => {
+    budget.step(item, value);
+    return item === value;
+  });
+}
+
+/**
  * List methods for Starlark.
  */
 function getListAttr(list: VMValue[], name: string): VMValue | undefined {
@@ -1999,6 +2087,7 @@ function getListAttr(list: VMValue[], name: string): VMValue | undefined {
     append: {
       name: "append",
       implementation: (...args: VMValue[]) => {
+        checkListLength(list.length + 1);
         list.push(args[0]);
         return null;
       },
@@ -2008,14 +2097,18 @@ function getListAttr(list: VMValue[], name: string): VMValue | undefined {
       implementation: (...args: VMValue[]) => {
         // Copied first, so ``l.extend(l)`` ends. One push per item: spreading
         // a long list into a call overflows the host stack.
-        for (const item of [...requireSequence("extend", args[0])]) list.push(item);
+        const more = requireSequence("extend", args[0]);
+        checkListLength(list.length + more.length);
+        for (const item of [...more]) list.push(item);
         return null;
       },
     } as unknown as VMValue,
     insert: {
       name: "insert",
       implementation: (...args: VMValue[]) => {
-        list.splice(requireInt("insert", args[0]), 0, args[1]);
+        const at = requireInt("insert", args[0]);
+        checkListLength(list.length + 1);
+        list.splice(at, 0, args[1]);
         return null;
       },
     } as unknown as VMValue,
@@ -2031,7 +2124,7 @@ function getListAttr(list: VMValue[], name: string): VMValue | undefined {
     remove: {
       name: "remove",
       implementation: (...args: VMValue[]) => {
-        const idx = list.indexOf(args[0]);
+        const idx = indexOfValue(list, args[0]);
         if (idx === -1) throw new VMError(`${starlarkValueRepr(args[0])} not in list`);
         list.splice(idx, 1);
         return null;
@@ -2040,7 +2133,7 @@ function getListAttr(list: VMValue[], name: string): VMValue | undefined {
     index: {
       name: "index",
       implementation: (...args: VMValue[]) => {
-        const idx = list.indexOf(args[0]);
+        const idx = indexOfValue(list, args[0]);
         if (idx === -1) throw new VMError(`${starlarkValueRepr(args[0])} not in list`);
         return idx;
       },

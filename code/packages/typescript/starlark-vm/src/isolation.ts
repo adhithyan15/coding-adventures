@@ -101,15 +101,16 @@ export function isDict(value: unknown): value is Record<string, VMValue> {
  * The property name under which a dict stores ``key``.
  *
  * Dicts, functions and other objects are unhashable, as in the Starlark spec.
+ * An operation that makes many keys passes one ``walk`` to all of them.
  */
-export function toKey(key: unknown): string {
+export function toKey(key: unknown, walk?: Walk): string {
   if (typeof key === "object" && key !== null && !Array.isArray(key)) {
     throw new VMTypeError("unhashable type used as a dict key");
   }
   if (typeof key === "function") {
     throw new VMTypeError("unhashable type used as a dict key");
   }
-  return toText(key);
+  return toText(key, walk);
 }
 
 /** A list or string index. Property names and fractions are refused. */
@@ -140,7 +141,9 @@ export function toText(value: unknown, walk: Walk = new Walk()): string {
   if (Array.isArray(value)) {
     if (walk.isOpen(value)) return walk.leaf("[...]");
     return walk.inside(value, () => {
-      walk.charge(Math.max(0, value.length - 1));
+      // The commas, and never less than one: a list of one item (or none)
+      // prints no comma but still costs a visit (CWE-407).
+      walk.charge(Math.max(1, value.length - 1));
       return value
         .map((item) =>
           item === null || item === undefined ? "" : toText(item, walk),

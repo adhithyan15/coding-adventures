@@ -16,6 +16,7 @@ import type { VMValue } from "@coding-adventures/virtual-machine";
 import { VMTypeError } from "@coding-adventures/virtual-machine";
 
 import { toText } from "./isolation.js";
+import type { Walk } from "./limits.js";
 import { starlarkTypeName } from "./types.js";
 
 /** The error for an argument of the wrong type. */
@@ -121,9 +122,13 @@ export function requireString(fn: string, value: unknown): string {
  * What ``min`` and ``max`` compare for a value. Lists become text first, so
  * that JavaScript never converts their elements itself.
  */
-export function orderKey(fn: string, value: unknown): number | string {
+export function orderKey(
+  fn: string,
+  value: unknown,
+  walk?: Walk,
+): number | string {
   if (typeof value === "number" || typeof value === "string") return value;
   if (typeof value === "boolean") return Number(value);
-  if (Array.isArray(value)) return toText(value);
+  if (Array.isArray(value)) return toText(value, walk);
   throw wrongType(fn, "comparable values", value);
 }

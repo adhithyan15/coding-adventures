@@ -171,8 +171,15 @@ is being fixed separately.
   cannot subscript them, iterate them, or read their internals.
 - List, tuple and string indexes and slice bounds are integers (or `None` for
   an omitted slice bound). Any other value is a type error.
-- Walking a value is bounded: nesting depth and the length of text built from
-  it have limits, and passing one is an evaluation error.
+- Walking a value is bounded: nesting depth, the length of text built from it
+  and the steps spent comparing it have limits, and passing one is an
+  evaluation error. A walk is charged for every container it visits, not only
+  for the text it produces, and one operation over many values has one
+  allowance.
+- A string or list that one instruction builds or grows has a maximum length,
+  checked before it is allocated.
+- These limits are per value and per operation; they are not a memory or time
+  budget for a whole program.
 - Bytecode operands are not trusted. A jump target is the index of an
   instruction or the end of the code, and a function body is compiled code from the running code's
   constant pool.

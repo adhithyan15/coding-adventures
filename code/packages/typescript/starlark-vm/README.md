@@ -87,10 +87,10 @@ Starlark programs are treated as untrusted input. The rules are in
 
 What this does **not** cover:
 
-- It is not a resource sandbox. A program can still use unbounded time and
-  memory (large `range()`, string repetition, loops). Only walking a value is
-  bounded: nesting over `MAX_VALUE_DEPTH` (1,000) and built text over
-  `MAX_TEXT_LENGTH` (1,000,000 characters) raise a `VMError`.
+- It is not a resource sandbox. The limits below are per value and per
+  operation. There is no budget for a program as a whole: it can still loop
+  for ever, keep many large values alive at once, `print` any number of times,
+  or grow a dict one entry per loop iteration.
 - A plain object injected by the embedder is a dict to the program: all its own
   entries are visible, and getters on it run. Inject data only.
 - Result dicts can have own keys named `__proto__`. Copy them with spread or
@@ -100,6 +100,24 @@ What this does **not** cover:
   call that entry and throw. Use `starlarkRepr()`.
 - `@coding-adventures/starlark-interpreter` builds its own VM by default, which
   does not use these handlers and does not have these guarantees.
+
+## Limits
+
+Each raises a `VMError`, never a host `RangeError` (`src/limits.ts`). Sizes are
+checked before the result is allocated.
+
+| Constant | Value | Bounds |
+|---|---|---|
+| `MAX_VALUE_DEPTH` | 1,000 | lists and dicts nested in one another |
+| `MAX_TEXT_LENGTH` | 1,000,000 | UTF-16 code units in a string built by `+`, `*`, `replace`, `join`, `format`, `%` or a case change, and text made from a list or dict (`str`, `repr`, `print`) |
+| `MAX_LIST_LENGTH` | 1,000,000 | items in a list made or grown by `+`, `*`, `range`, `split`, `append`, `insert`, `extend` or a comprehension; also the highest local slot |
+| `MAX_COMPARE_STEPS` | 10,000,000 | work in one `==`, `!=`, `in`, `index`, `remove`, `sorted`, `min` or `max` (a step is one pair of values, or 100 characters) |
+
+A walk that turns a value into text also costs at least one unit of
+`MAX_TEXT_LENGTH` for each list it visits, even one that prints nothing, and
+one operation over many values (`join`, `print`, `min`, `dict`) shares one
+allowance. A string the program already holds (a constant, or one the embedder
+injected) is passed through whatever its length.
 
 ## Known limitation
 

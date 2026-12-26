@@ -35,6 +35,7 @@ import { VMTypeError } from "@coding-adventures/virtual-machine";
 
 import { starlarkTypeName, isTruthy, starlarkValueRepr } from "./types.js";
 import { hasOwn, isDict, setOwn, toKey } from "./isolation.js";
+import { CompareBudget, Walk, checkListLength } from "./limits.js";
 import {
   orderKey,
   requireInt,
@@ -186,12 +187,13 @@ export function builtinDict(...args: VMValue[]): VMValue {
     const value = args[0];
     if (Array.isArray(value)) {
       const dict: Record<string, VMValue> = {};
+      const walk = new Walk();
       for (const pair of value) {
         if (!Array.isArray(pair) || pair.length !== 2) {
           throw new VMTypeError("dict() entries must be [key, value] pairs");
         }
         const [k, v] = pair as VMValue[];
-        setOwn(dict, toKey(k), v);
+        setOwn(dict, toKey(k, walk), v);
       }
       return dict as unknown as VMValue;
     }
@@ -249,13 +251,12 @@ export function builtinRange(...args: VMValue[]): VMValue {
     throw new VMTypeError("range() arg 3 must not be zero");
   }
 
-  const result: number[] = [];
-  if (step > 0) {
-    for (let i = start; i < stop; i += step) result.push(i);
-  } else {
-    for (let i = start; i > stop; i += step) result.push(i);
-  }
-  return result;
+  // Count first, so that a huge range is refused before it is built. Items
+  // come from the index: adding ``step`` to a number past 2^53 may not change
+  // it, and a loop that did so would never end.
+  const count = Math.max(0, Math.ceil((stop - start) / step));
+  checkListLength(count);
+  return Array.from({ length: count }, (_, i) => start + i * step);
 }
 
 /**
@@ -268,7 +269,9 @@ export function builtinSorted(...args: VMValue[]): VMValue {
   const iterable = requireSequence("sorted", args[0]);
   const reverse = args.length > 1 ? isTruthy(args[1]) : false;
 
+  const budget = new CompareBudget();
   const result = [...iterable].sort((a, b) => {
+    budget.step(a, b);
     if (typeof a === "number" && typeof b === "number") return a - b;
     if (typeof a === "string" && typeof b === "string") return a.localeCompare(b);
     return 0;
@@ -351,9 +354,13 @@ function extreme(
     throw new VMTypeError(`${fn}() arg is an empty sequence`);
   }
   let best = values[0];
-  let bestKey = orderKey(fn, best);
+  // One walk and one budget for the whole call (CWE-407).
+  const walk = new Walk();
+  const budget = new CompareBudget();
+  let bestKey = orderKey(fn, best, walk);
   for (const value of values.slice(1)) {
-    const key = orderKey(fn, value);
+    const key = orderKey(fn, value, walk);
+    budget.step(bestKey, key);
     if (!wins(bestKey, key)) {
       best = value;
       bestKey = key;
