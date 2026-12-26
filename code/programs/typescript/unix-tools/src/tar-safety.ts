@@ -33,12 +33,19 @@
  *     C:\x, C:x                          refuse    drive letter
  *     a<NUL>b                            refuse    NUL ends a C string early
  *     hard link or symbolic link entry   refuse    see below
+ *     device, FIFO, GNU L/K/S, PAX x/g,  refuse    only files and directories
+ *       any other type                              are understood
  *     path crosses an existing symlink   refuse    would be followed
  *
  * Link entries are refused outright, even ones whose target looks harmless.
  * Judging a link target safely means reasoning about chains of links and about
  * entries that have not been extracted yet; refusing is small and certain, and
  * this tool never creates links itself.
+ *
+ * The type check is an allow list: "0" (or NUL) and "7" are files, "5" is a
+ * directory, and everything else is refused. That includes the GNU and PAX
+ * headers that rename or re-describe the *next* entry: reading them as files
+ * would extract something other than what the archive says.
  *
  * Nothing here touches the disk. The one question that needs the disk -- "is
  * this path a symbolic link?" -- arrives through the {@link PathInspector}
@@ -52,6 +59,9 @@ export interface PathInspector {
   /** What is at this path, *without* following a final symbolic link. */
   kindOf(filePath: string): "symlink" | "other" | "missing";
 }
+
+/** Regular file (two spellings), directory, and contiguous file. */
+const ALLOWED_TYPES = new Set(["0", "\0", "5", "7"]);
 
 /** Tar type flags for hard links and symbolic links. */
 const LINK_TYPES = new Set(["1", "2"]);
@@ -80,10 +90,13 @@ export function assertSafeName(name: string): void {
   }
 }
 
-/** Refuse hard link and symbolic link entries. */
-export function assertNotLink(typeflag: string, name: string): void {
+/** Refuse everything that is not a regular file or a directory. */
+export function assertAllowedType(typeflag: string, name: string): void {
   if (LINK_TYPES.has(typeflag)) {
     throw refuse("a link entry (hard and symbolic links are not extracted)", name);
+  }
+  if (!ALLOWED_TYPES.has(typeflag)) {
+    throw refuse(`an entry of unsupported type ${JSON.stringify(typeflag)}`, name);
   }
 }
 

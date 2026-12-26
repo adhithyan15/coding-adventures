@@ -28,14 +28,24 @@ npx tsx src/tar.ts -tf archive.tar             # list
 npx tsx src/tar.ts -xf archive.tar -C outdir   # extract
 ```
 
-An archive is untrusted input, so `-x` checks every entry it is about to
-extract before writing anything, and rejects the whole archive (exit status 2,
-nothing written) if any of them:
+An archive is untrusted input, so `-x` checks it before writing anything, and
+rejects the whole archive (exit status 2, nothing written) if:
 
-- is absolute, has a `..` segment, a backslash, a drive letter or a NUL byte;
-- is a hard link or symbolic link entry (links are never extracted, even ones
-  that point inside the output directory);
-- would be written through, or onto, a symbolic link already on disk.
+- any entry is not a regular file or a directory: hard and symbolic links (even
+  ones pointing inside the output directory), devices, FIFOs, GNU long-name
+  and sparse headers, PAX headers (`git archive` writes one) and unknown types;
+- an entry to be extracted is absolute, or has a `..` segment, a backslash, a
+  drive letter or a NUL byte;
+- an entry would be written through, or onto, a symbolic link already on disk.
+
+An existing file is replaced by a new one, not overwritten in place, so other
+hard links to it keep their contents. With `-p`, only the `0777` permission
+bits are applied, and the output directory's own mode is never changed.
+
+Only those safety refusals are all-or-nothing. An ordinary filesystem conflict
+stops the run part way: for the entries `first`, `a` and `a/b`, `first` and `a`
+are written, then `a/b` fails with `EEXIST` because `a` is a file. What was
+written stays, inside the output directory.
 
 This is stricter than GNU tar, which strips a leading `/` and carries on. The
 output directory given to `-C` may itself be a link. The checks do not defend

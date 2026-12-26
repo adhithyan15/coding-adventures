@@ -72,7 +72,7 @@ import { fileURLToPath } from "node:url";
 import { Parser } from "./unix-parser.js";
 import {
   assertNoSymlink,
-  assertNotLink,
+  assertAllowedType,
   assertSafeName,
   resolveInside,
   type PathInspector,
@@ -520,16 +520,36 @@ const nodeInspector: PathInspector = {
 };
 
 /**
- * Write a file, refusing to open it if it is a symbolic link.
- *
- * Pass 1 has already checked this; `O_NOFOLLOW` makes the operating system
- * check again at the moment of opening. (Windows has no such flag, hence the
- * `?? 0`.) Permissions are set through the open descriptor for the same
- * reason: `chmod` on a path would follow a link.
+ * The permission bits an archive may set: read, write, execute. The setuid,
+ * setgid and sticky bits (07000) are dropped, because an archive must not be
+ * able to plant a program that runs as whoever extracted it (CWE-732).
  */
-function writeWithoutFollowing(filePath: string, data: Buffer, mode: number | null): void {
-  const { O_WRONLY, O_CREAT, O_TRUNC, O_NOFOLLOW } = fs.constants;
-  const fd = fs.openSync(filePath, O_WRONLY | O_CREAT | O_TRUNC | (O_NOFOLLOW ?? 0));
+const PERMISSION_MASK = 0o777;
+
+/** Remove whatever non-directory is at this path. */
+function removeExisting(filePath: string): void {
+  try {
+    if (!fs.lstatSync(filePath).isDirectory()) fs.unlinkSync(filePath);
+  } catch (err: unknown) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+  }
+}
+
+/**
+ * Create a file afresh; never write into something that is already there.
+ *
+ * Opening an existing path for writing reaches whatever it names. A hard link
+ * shares its contents with a file elsewhere, so truncating it damages that
+ * file; a FIFO makes `open` wait for a reader. So the old name is removed
+ * first, and `O_EXCL` insists that this call creates the new file.
+ * `O_NOFOLLOW` additionally refuses a symbolic link (Windows has no such
+ * flag, hence the `?? 0`). Permissions are set through the open descriptor,
+ * because `chmod` on a path would follow a link.
+ */
+function writeNewFile(filePath: string, data: Buffer, mode: number | null): void {
+  removeExisting(filePath);
+  const { O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW } = fs.constants;
+  const fd = fs.openSync(filePath, O_WRONLY | O_CREAT | O_EXCL | (O_NOFOLLOW ?? 0));
   try {
     fs.writeFileSync(fd, data);
     if (mode !== null) {
@@ -555,15 +575,18 @@ function writeWithoutFollowing(filePath: string, data: Buffer, mode: number | nu
  *     pass 1  read every header, check every selected entry   (no writes)
  *     pass 2  create directories and write files
  *
- * One bad entry therefore rejects the whole archive, leaving the output
- * directory untouched. The rules are in `tar-safety.ts`.
+ * One unsafe entry therefore rejects the whole archive, leaving the output
+ * directory untouched. The rules are in `tar-safety.ts`. Ordinary filesystem
+ * errors in pass 2 (a file where a directory is needed, a full disk) stop the
+ * run part way: what was already written stays.
  *
  * @param archiveData   The raw archive buffer.
  * @param outputDir     Directory to extract files into.
  * @param opts          Extraction options.
  * @returns             Array of extracted file names.
- * @throws              If any selected entry has an unsafe name, is a link,
- *                      or would be written through a symbolic link.
+ * @throws              If any entry is not a regular file or directory, or a
+ *                      selected entry has an unsafe name or would be written
+ *                      through a symbolic link.
  *
  * @example
  * ```ts
@@ -617,6 +640,10 @@ export function extractArchive(
       offset += dataBlocks * BLOCK_SIZE;
     }
 
+    // Checked before stripping and filtering, so that no entry of another
+    // type is silently skipped.
+    assertAllowedType(header.typeflag, header.name);
+
     // Apply strip-components.
     let name = header.name;
     if (opts.stripComponents > 0) {
@@ -636,7 +663,6 @@ export function extractArchive(
     // ("/abs" -> "abs") nor create one ("a/C:x" -> "C:x").
     assertSafeName(header.name);
     assertSafeName(name);
-    assertNotLink(header.typeflag, name);
 
     const isDirectory = header.typeflag === TYPE_DIRECTORY || name.endsWith("/");
     const fullPath = resolveInside(root, name, isDirectory);
@@ -650,9 +676,11 @@ export function extractArchive(
     // Create the file or directory.
     if (isDirectory) {
       fs.mkdirSync(fullPath, { recursive: true });
-      if (opts.preservePermissions) {
+      // A "./" entry names the output directory, whose mode is the user's
+      // business, not the archive's.
+      if (opts.preservePermissions && fullPath !== root) {
         try {
-          fs.chmodSync(fullPath, mode);
+          fs.chmodSync(fullPath, mode & PERMISSION_MASK);
         } catch {
           // Ignore permission errors.
         }
@@ -669,10 +697,10 @@ export function extractArchive(
       const parentDir = path.dirname(fullPath);
       fs.mkdirSync(parentDir, { recursive: true });
 
-      writeWithoutFollowing(
+      writeNewFile(
         fullPath,
         data || Buffer.alloc(0),
-        opts.preservePermissions ? mode : null
+        opts.preservePermissions ? mode & PERMISSION_MASK : null
       );
     }
 
@@ -714,7 +742,7 @@ function main(): void {
   }
 
   const flags = result.flags || {};
-  const args = result.args || {};
+  const args = result.arguments || {};
 
   // Determine operation.
   let operation: "create" | "extract" | "list";

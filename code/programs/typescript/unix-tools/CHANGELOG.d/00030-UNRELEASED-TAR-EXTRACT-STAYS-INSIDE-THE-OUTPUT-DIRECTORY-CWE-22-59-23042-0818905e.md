@@ -6,7 +6,14 @@
 - Every selected entry is now checked before anything is written. Absolute
   names, `..` segments, backslashes, drive letters and NUL bytes are refused,
   as is writing through an existing symbolic link.
-- Behaviour change: hard link and symbolic link entries are refused. They used
-  to be written as empty regular files.
+- Behaviour change: only regular files and directories are extracted. Links,
+  devices, FIFOs, GNU long-name and sparse headers, PAX headers and unknown
+  types reject the archive; they used to be written as regular files.
+- Existing files are unlinked and created afresh, so a planted hard link or
+  FIFO is never opened.
+- With `-p`, setuid, setgid and sticky bits are no longer applied, and the
+  output directory's mode is never changed (CWE-732).
+- Fixed: the command ignored its file operands, so `-c` wrote an empty archive
+  and `-x` ignored filters. The same fault in other tools is #23043.
 - The rules are in `src/tar-safety.ts`. `BUILD` now runs the tar tests.
 

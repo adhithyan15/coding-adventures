@@ -21,8 +21,10 @@
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as fs from "node:fs";
+import { execFileSync } from "node:child_process";
 import * as os from "node:os";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import { createHeaderBlock, extractArchive } from "../src/tar.js";
 import { assertNoSymlink, resolveInside, type PathInspector } from "../src/tar-safety.js";
 
@@ -31,6 +33,7 @@ interface Entry {
   body?: string;
   typeflag?: string;
   linkname?: string;
+  mode?: number;
 }
 
 /** Build an archive with arbitrary (including hostile) headers. */
@@ -40,7 +43,7 @@ function archive(...entries: Entry[]): Buffer {
     const body = Buffer.from(e.body ?? "");
     blocks.push(createHeaderBlock({
       name: e.name,
-      mode: 0o644,
+      mode: e.mode ?? 0o644,
       uid: 0,
       gid: 0,
       size: body.length,
@@ -76,7 +79,12 @@ afterEach(() => {
 
 function extract(
   data: Buffer,
-  extra: { stripComponents?: number; keepOldFiles?: boolean; filterFiles?: string[] } = {},
+  extra: {
+    preservePermissions?: boolean;
+    stripComponents?: number;
+    keepOldFiles?: boolean;
+    filterFiles?: string[];
+  } = {},
 ): string[] {
   return extractArchive(data, out, {
     preservePermissions: false,
@@ -253,4 +261,125 @@ describe("tar-safety: the second layer of checks, with a fake filesystem", () =>
     }, "a/b");
     expect(seen).toEqual([path.join(root, "a")]);
   });
+});
+
+// Hard links, FIFOs and permission bits are POSIX notions.
+const posix = process.platform !== "win32";
+
+describe.skipIf(!posix)("CWE-59: what is already on disk is replaced, not written into", () => {
+  it("leaves the other name of a planted hard link unchanged", () => {
+    const victim = path.join(outside, "victim");
+    fs.writeFileSync(victim, "original");
+    fs.linkSync(victim, path.join(out, "f"));
+    extract(archive({ name: "f", body: "new" }));
+    expect(fs.readFileSync(victim, "utf-8")).toBe("original");
+    expect(fs.readFileSync(path.join(out, "f"), "utf-8")).toBe("new");
+  });
+
+  it("replaces a planted FIFO instead of blocking on it", () => {
+    execFileSync("mkfifo", [path.join(out, "f")]);
+    extract(archive({ name: "f", body: "new" }));
+    expect(fs.lstatSync(path.join(out, "f")).isFile()).toBe(true);
+  });
+
+  it("still keeps an existing file with keep-old-files", () => {
+    fs.writeFileSync(path.join(out, "f"), "old");
+    extract(archive({ name: "f", body: "new" }), { keepOldFiles: true });
+    expect(fs.readFileSync(path.join(out, "f"), "utf-8")).toBe("old");
+  });
+});
+
+describe.skipIf(!posix)("CWE-732: preserved permissions are limited", () => {
+  const bits = (p: string) => fs.statSync(p).mode & 0o7777;
+
+  it("applies no setuid, setgid or sticky bit", () => {
+    extract(
+      archive(
+        { name: "d/", typeflag: "5", mode: 0o7755 },
+        { name: "f", body: "x", mode: 0o6755 },
+      ),
+      { preservePermissions: true },
+    );
+    expect(bits(path.join(out, "d"))).toBe(0o755);
+    expect(bits(path.join(out, "f"))).toBe(0o755);
+  });
+
+  it("never changes the mode of the output directory itself", () => {
+    fs.chmodSync(out, 0o700);
+    extract(archive({ name: "./", typeflag: "5", mode: 0o777 }), { preservePermissions: true });
+    expect(bits(out)).toBe(0o700);
+  });
+});
+
+describe("only regular files and directories are extracted", () => {
+  const refused: Array<[string, string]> = [
+    ["a character device", "3"],
+    ["a block device", "4"],
+    ["a FIFO", "6"],
+    ["a GNU long name", "L"],
+    ["a GNU long link name", "K"],
+    ["a PAX header", "x"],
+    ["a PAX global header", "g"],
+    ["a GNU sparse file", "S"],
+    ["an unknown type", "Z"],
+  ];
+
+  for (const [label, typeflag] of refused) {
+    it(`refuses ${label}`, () => {
+      const data = archive({ name: "ok.txt", body: "ok" }, { name: "n", typeflag });
+      expect(() => extract(data)).toThrow(/refusing .*unsupported type/);
+      expect(fs.readdirSync(out)).toEqual([]);
+    });
+  }
+
+  it("refuses one even when the file filter or strip-components would skip it", () => {
+    // Such a header changes what a *later* entry means, so skipping it would
+    // extract something other than what the archive describes.
+    const data = archive({ name: "meta", typeflag: "x" }, { name: "d/ok", body: "ok" });
+    expect(() => extract(data, { filterFiles: ["d/ok"] })).toThrow(/unsupported type/);
+    expect(() => extract(data, { stripComponents: 1 })).toThrow(/unsupported type/);
+    expect(fs.readdirSync(out)).toEqual([]);
+  });
+
+  it("accepts contiguous files (type 7)", () => {
+    extract(archive({ name: "c", body: "c", typeflag: "7" }));
+    expect(fs.readFileSync(path.join(out, "c"), "utf-8")).toBe("c");
+  });
+});
+
+describe("a filesystem conflict is not all-or-nothing", () => {
+  it("keeps the entries written before the one that fails", () => {
+    const data = archive(
+      { name: "first", body: "1" },
+      { name: "a", body: "2" },
+      { name: "a/b", body: "3" },
+    );
+    expect(() => extract(data)).toThrow(/EEXIST/);
+    expect(fs.readdirSync(out).sort()).toEqual(["a", "first"]);
+  });
+});
+
+describe("the tar command passes its file operands on", () => {
+  const packageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+  /** Run the real program. VITEST is blanked so that its `main()` runs. */
+  function tar(...args: string[]): string {
+    return execFileSync(
+      process.execPath,
+      [path.join(packageDir, "node_modules/tsx/dist/cli.mjs"), path.join(packageDir, "src/tar.ts"), ...args],
+      { env: { ...process.env, VITEST: "" }, encoding: "utf-8" },
+    );
+  }
+
+  it("archives the operand, and extracts only what the filter names", () => {
+    fs.writeFileSync(path.join(outside, "ok"), "ok");
+    fs.writeFileSync(path.join(outside, "other"), "other");
+    const file = path.join(sandbox, "a.tar");
+
+    tar("-cf", file, "-C", outside, "ok", "other");
+    expect(tar("-tf", file).trim().split("\n")).toEqual(["ok", "other"]);
+
+    tar("-xf", file, "-C", out, "ok");
+    expect(fs.readdirSync(out)).toEqual(["ok"]);
+  }, 30_000);
 });
