@@ -88,6 +88,28 @@ try {
 }
 ```
 
+### Hostile input
+
+Types vanish at run time, so every input is handled as if it might be
+hostile (`src/input.ts`):
+
+- **Read once.** Options, limits, property bags and pairs, and DOT attributes
+  are copied once into the package's own objects; checks run on the copy and
+  the copy is what is stored or written. A getter that answers differently the
+  second time cannot slip a value past a check (CWE-367).
+- **Bounded first.** A property list longer than `maxProperties` is refused on
+  its length before any entry is read; `affectedNodes` reads one name at a time
+  and stops one past `maxNodes`, so an endless iterable is refused (CWE-400,
+  CWE-835).
+- **Closed errors.** A getter, Proxy trap or iterator that throws becomes the
+  contract error for that input (`InvalidPropertyError`, `InvalidLimitError`,
+  `InvalidOptionError`, `InvalidNameError`); the caller's own exception is not
+  passed on. A step `meter` that throws is ignored. Renderers refuse an object
+  that `new Graph` / `new LabeledDirectedGraph` did not build.
+
+`tests/fault-injection.test.ts` in the test program plants each of these
+faults at every entry point.
+
 ## API Reference
 
 ### Graph

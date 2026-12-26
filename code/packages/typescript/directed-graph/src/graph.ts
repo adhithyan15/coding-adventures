@@ -64,6 +64,7 @@ import {
   PropertyLimitExceededError,
   SelfLoopError,
 } from "./errors.js";
+import { readBounded, readFields, readPropertyInput, safeMeter } from "./input.js";
 import { compareText, isValidName, isWellFormed, sortedText, utf8Length } from "./text.js";
 
 export {
@@ -125,10 +126,14 @@ export const HARD_LIMITS: GraphLimits = Object.freeze({
  * name or label limit is `InvalidLimitError`. */
 export function resolveLimits(given: Partial<GraphLimits> | undefined): GraphLimits {
   const out: Record<string, number> = { ...DEFAULT_LIMITS };
-  for (const key of Object.keys(DEFAULT_LIMITS) as (keyof GraphLimits)[]) {
-    const value = given?.[key];
+  const keys = Object.keys(DEFAULT_LIMITS) as (keyof GraphLimits)[];
+  // Each field is read once (input.ts); a getter that throws, a Proxy, or a
+  // limits value that is not an object is InvalidLimitError.
+  const fields = readFields(given, keys, () => new InvalidLimitError());
+  for (const key of keys) {
+    const value = fields?.[key];
     if (value === undefined) continue;
-    if (!Number.isSafeInteger(value) || value < 0 || value > HARD_LIMITS[key]) {
+    if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0 || value > HARD_LIMITS[key]) {
       throw new InvalidLimitError();
     }
     out[key] = value;
@@ -166,9 +171,6 @@ function valueBytes(value: GraphPropertyValue): number {
 }
 
 /** The pairs of `input`, in the order given. */
-function entriesOf(input: GraphPropertyInput): (readonly [string, GraphPropertyValue])[] {
-  return Array.isArray(input) ? [...input] : Object.entries(input as GraphPropertyBag);
-}
 
 /** The sorted pairs of a stored property list. */
 function sortedEntries(map: PropertyMap): [string, GraphPropertyValue][] {
@@ -250,8 +252,6 @@ class MinHeap {
  */
 export type StepMeter = (units: number) => void;
 
-const NO_METER: StepMeter = () => {};
-
 /** Options for `new Graph(..)`. */
 export interface GraphOptions {
   /** Allow an edge from a node to itself. Default false. */
@@ -275,6 +275,13 @@ export interface GraphOptions {
  *     g.addEdge("link", "package");
  *     g.topologicalSort();   // ["compile", "link", "package"]
  */
+/**
+ * Every graph this module built. `Object.create(Graph.prototype)` passes
+ * `instanceof Graph` but has none of a graph's state; the renderers ask
+ * `isGraph` instead, so such an object is refused, not half-rendered.
+ */
+const GRAPHS = new WeakSet<object>();
+
 export class Graph {
   private readonly _forward: Map<string, Map<string, number>> = new Map();
   private readonly _reverse: Map<string, Map<string, number>> = new Map();
@@ -294,10 +301,14 @@ export class Graph {
   private readonly _meter: StepMeter;
 
   constructor(options?: GraphOptions) {
-    this._limits = resolveLimits(options?.limits);
-    this._allowSelfLoops = options?.allowSelfLoops === true;
-    const meter = options?.meter;
-    this._meter = typeof meter === "function" ? meter : NO_METER;
+    // Options are read once each; options that cannot be read (a Proxy, a
+    // getter that throws, a number) are InvalidLimitError, because the
+    // limits are what they configure.
+    const fields = readFields(options, ["allowSelfLoops", "limits", "meter"], () => new InvalidLimitError());
+    this._limits = resolveLimits(fields?.limits as Partial<GraphLimits> | undefined);
+    this._allowSelfLoops = fields?.allowSelfLoops === true;
+    this._meter = safeMeter(fields?.meter);
+    GRAPHS.add(this);
   }
 
   /** Whether `addEdge(a, a)` is allowed. */
@@ -329,18 +340,19 @@ export class Graph {
     input: GraphPropertyInput,
     forEdge: boolean,
   ): (readonly [string, GraphPropertyValue])[] {
-    if (input === null || typeof input !== "object") throw new InvalidPropertyError();
-    const entries = entriesOf(input);
+    // A fresh copy, read once (input.ts): what is checked below is exactly
+    // what is stored, however the caller's object behaves.
+    const entries = readPropertyInput(input, this._limits.maxProperties);
     const seen = new Set<string>();
-    for (const entry of entries) {
-      if (!Array.isArray(entry) || entry.length !== 2) throw new InvalidPropertyError();
-      const [key, value] = entry;
-      if (!isValidName(key, this._limits.maxNameBytes) || seen.has(key)) throw new InvalidPropertyError();
+    for (const [key, value] of entries) {
+      if (typeof key !== "string" || !isValidName(key, this._limits.maxNameBytes) || seen.has(key)) {
+        throw new InvalidPropertyError();
+      }
       if (forEdge && key === "weight") throw new InvalidPropertyError();
       this.checkValue(value);
       seen.add(key);
     }
-    return entries;
+    return entries as [string, GraphPropertyValue][];
   }
 
   private checkValue(value: unknown): asserts value is GraphPropertyValue {
@@ -863,12 +875,25 @@ export class Graph {
    * node. More names than `maxNodes` is `NodeLimitExceededError`.
    */
   affectedNodes(changed: Iterable<string>): Set<string> {
-    const names = Array.from(changed);
-    if (names.length > this._limits.maxNodes) throw new NodeLimitExceededError();
-    const present = names.filter((node) => this._forward.has(node));
+    // Read one name at a time, and stop at one past the limit: an endless
+    // iterable is refused, not followed (CWE-835). An iterable that throws,
+    // or is not iterable, is InvalidNameError. A member that is not a string
+    // names no node, so it matches nothing.
+    const names = readBounded(
+      changed,
+      this._limits.maxNodes,
+      () => new NodeLimitExceededError(),
+      () => new InvalidNameError(),
+    );
+    const present = names.filter((node): node is string => typeof node === "string" && this._forward.has(node));
     return new Set(sortedText(this.reach(present, this._reverse)));
   }
 }
 
 Object.freeze(Graph.prototype);
 Object.freeze(Graph);
+
+/** Whether `value` was built by `new Graph(..)`. */
+export function isGraph(value: unknown): value is Graph {
+  return typeof value === "object" && value !== null && GRAPHS.has(value);
+}

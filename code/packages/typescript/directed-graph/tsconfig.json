@@ -8,6 +8,7 @@
     "src/index.ts",
     "src/errors.ts",
     "src/graph.ts",
+    "src/input.ts",
     "src/labeled-graph.ts",
     "src/text.ts",
     "src/visualization.ts"

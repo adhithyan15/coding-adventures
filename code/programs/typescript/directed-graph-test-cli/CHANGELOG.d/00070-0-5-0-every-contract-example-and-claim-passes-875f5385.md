@@ -29,3 +29,11 @@
   a negative control showing the counter catches quadratic work.
 - The coverage guard measures `errors.ts` and `text.ts` too; every source
   file is at 95% lines and branches or more.
+- `tests/fault-injection.test.ts` plants faults in every input of every entry
+  point -- wrong types, getters that throw, values that flip after the first
+  read, Proxies whose traps throw, endless and throwing iterables, a sparse
+  array of length 2^32 - 1, a Map subclass that lies, a fake graph -- and
+  checks that each call returns or throws a contract error, leaves the graph
+  unchanged when it throws, and reads each value once. Against the package
+  before the fix, 13 of its 21 checks failed and the sparse array crashed the
+  process; all pass now.

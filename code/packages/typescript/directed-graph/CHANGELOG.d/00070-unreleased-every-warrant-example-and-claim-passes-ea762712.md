@@ -54,6 +54,22 @@ are closed.
 - `Graph` and `LabeledDirectedGraph` classes and prototypes are frozen, as
   are the error classes (CI-S16).
 
+### Security
+
+- Caller input is read once and bounded before it is walked
+  (`src/input.ts`). Found by planting faults: a sparse array of length
+  2^32 - 1 passed as properties crashed the whole process with a fatal
+  out-of-memory error (it was spread into a new array); a getter that
+  returned a valid value when checked and an object when stored got the
+  object into the graph (CWE-367), and likewise for a DOT attribute value;
+  `affectedNodes` read an endless iterable forever (CWE-835); and a getter,
+  Proxy trap or iterator that threw escaped as a non-contract error. Each now
+  becomes the contract error for that input, and the graph is unchanged.
+- Renderers refuse an object that no graph constructor built (for example
+  `Object.create(Graph.prototype)`), and read `nodeAttrs` through
+  `Map.prototype.entries`, so a Map subclass cannot answer differently.
+- A step `meter` that throws is ignored.
+
 ### Migration
 
 Callers whose names can hold anything (state-machine, cli-builder) now give

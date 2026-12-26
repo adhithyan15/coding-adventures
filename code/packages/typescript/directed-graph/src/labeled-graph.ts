@@ -68,9 +68,11 @@
 import {
   EdgeLimitExceededError,
   InvalidLabelError,
+  InvalidLimitError,
   InvalidNameError,
   NodeLimitExceededError,
 } from "./errors.js";
+import { readFields } from "./input.js";
 import {
   Graph,
   CycleError,
@@ -110,6 +112,14 @@ export interface LabeledGraphOptions {
  *     fsm.successors("locked", "coin");  // ["unlocked"]
  *     fsm.labels("locked", "unlocked");  // Set { "coin" }
  */
+/** Every labeled graph this module built (see `isGraph` in graph.ts). */
+const LABELED_GRAPHS = new WeakSet<object>();
+
+/** Whether `value` was built by `new LabeledDirectedGraph(..)`. */
+export function isLabeledGraph(value: unknown): value is LabeledDirectedGraph {
+  return typeof value === "object" && value !== null && LABELED_GRAPHS.has(value);
+}
+
 export class LabeledDirectedGraph {
   /** The underlying graph that stores structural edges and nodes. Its edge
    * limit is the same number: there are never more pairs than triples. */
@@ -121,8 +131,11 @@ export class LabeledDirectedGraph {
   private _tripleCount = 0;
 
   constructor(options?: LabeledGraphOptions) {
-    this._limits = resolveLimits(options?.limits);
-    this._graph = new Graph({ allowSelfLoops: true, limits: this._limits, meter: options?.meter });
+    // Read once each (input.ts); unreadable options are InvalidLimitError.
+    const fields = readFields(options, ["limits", "meter"], () => new InvalidLimitError());
+    this._limits = resolveLimits(fields?.limits as Partial<GraphLimits> | undefined);
+    this._graph = new Graph({ allowSelfLoops: true, limits: this._limits, meter: fields?.meter as StepMeter | undefined });
+    LABELED_GRAPHS.add(this);
   }
 
   /** The limits this graph was built with. */

@@ -61,16 +61,17 @@
  * run with `securityLevel: "strict"`.
  */
 
-import { Graph } from "./graph.js";
+import { Graph, isGraph } from "./graph.js";
 import {
   InvalidOptionError,
   NodeNotFoundError,
   OutputLimitExceededError,
 } from "./errors.js";
+import { guarded, readFields, safeMeter } from "./input.js";
 import { sortedText, utf8Length } from "./text.js";
 
 export { InvalidOptionError, OutputLimitExceededError } from "./errors.js";
-import { LabeledDirectedGraph } from "./labeled-graph.js";
+import { isLabeledGraph, LabeledDirectedGraph } from "./labeled-graph.js";
 
 // ---------------------------------------------------------------------------
 // DOT format options
@@ -207,7 +208,7 @@ type Arrow = readonly [from: string, to: string, label: string | undefined];
  * depend on the order in which edges were added.
  */
 function arrows(graph: Graph | LabeledDirectedGraph): Arrow[] {
-  if (!(graph instanceof LabeledDirectedGraph)) {
+  if (!isLabeledGraph(graph)) {
     // `edges()` is already in canonical order of (from, to).
     return graph.edges().map(([from, to]) => [from, to, undefined]);
   }
@@ -291,21 +292,52 @@ const DOT_ATTRIBUTES: ReadonlySet<string> = new Set([
  *
  * Attribute names must be in `DOT_ATTRIBUTES`; values are always quoted.
  */
-function formatDotAttrs(attrs: Record<string, string>): string {
-  const parts = sortedText(Object.keys(attrs)).map((key) => `${key}=${dotQuote(attrs[key])}`);
-  return `[${parts.join(", ")}]`;
+/** One node's attributes, copied and checked: sorted [key, value] pairs. */
+type DotAttrs = readonly (readonly [string, string])[];
+
+function formatDotAttrs(attrs: DotAttrs): string {
+  return `[${attrs.map(([key, value]) => `${key}=${dotQuote(value)}`).join(", ")}]`;
 }
 
-/** Checks every attribute key and value before anything else is looked at:
- * options are refused before nodes are (section 5). */
-function checkDotAttrs(nodeAttrs: Map<string, Record<string, string>>): void {
-  if (!(nodeAttrs instanceof Map)) throw new InvalidOptionError();
-  for (const attrs of nodeAttrs.values()) {
-    if (attrs === null || typeof attrs !== "object") throw new InvalidOptionError();
-    for (const key of Object.keys(attrs)) {
-      if (!DOT_ATTRIBUTES.has(key) || typeof attrs[key] !== "string") throw new InvalidOptionError();
+/** `Map.prototype.entries`, taken once: it reads a Map's own entries even
+ * when a subclass overrides `entries`, `values` or `get`. */
+const mapEntries = Map.prototype.entries;
+
+/**
+ * Copies `nodeAttrs` into a Map the renderer owns, checking every key and
+ * value as it goes: options are refused before nodes are (section 5). Each
+ * value is read once and the copy is what gets written, so an attribute
+ * cannot pass the check and then change (CWE-367). Anything unreadable is
+ * InvalidOptionError.
+ */
+function copyDotAttrs(nodeAttrs: unknown): Map<unknown, DotAttrs> {
+  const refuse = (): InvalidOptionError => new InvalidOptionError();
+  return guarded(() => {
+    if (!(nodeAttrs instanceof Map)) throw refuse();
+    const copy = new Map<unknown, DotAttrs>();
+    for (const [node, attrs] of mapEntries.call(nodeAttrs) as IterableIterator<[unknown, unknown]>) {
+      if (attrs === null || typeof attrs !== "object") throw refuse();
+      const keys = Object.keys(attrs);
+      // At most one of each allowed key; more cannot all be allowed.
+      if (keys.length > DOT_ATTRIBUTES.size) throw refuse();
+      const pairs: [string, string][] = [];
+      for (const key of keys) {
+        const value: unknown = (attrs as Record<string, unknown>)[key];
+        if (!DOT_ATTRIBUTES.has(key) || typeof value !== "string") throw refuse();
+        pairs.push([key, value]);
+      }
+      const order = sortedText(pairs.map(([key]) => key));
+      copy.set(node, order.map((key) => pairs.find(([k]) => k === key) as [string, string]));
     }
-  }
+    return copy;
+  }, refuse);
+}
+
+/** Refuses anything that `new Graph` or `new LabeledDirectedGraph` did not
+ * build -- including `Object.create(Graph.prototype)`, which passes
+ * `instanceof` but has no graph inside. */
+function checkGraph(graph: unknown): void {
+  if (!isGraph(graph) && !isLabeledGraph(graph)) throw new InvalidOptionError();
 }
 
 // ===========================================================================
@@ -362,23 +394,26 @@ export function toDot(
   graph: Graph | LabeledDirectedGraph,
   options?: DotOptions
 ): string {
-  // Apply defaults.
-  const name = options?.name ?? "G";
-  const rankdir = options?.rankdir ?? "LR";
-  const nodeAttrs = options?.nodeAttrs ?? new Map();
-  const initial = options?.initial;
+  checkGraph(graph);
+  // Each option is read once (input.ts), then defaults apply.
+  const o = readFields(options, ["name", "rankdir", "nodeAttrs", "initial", "maxOutputBytes"], () => new InvalidOptionError());
+  const name = o?.name ?? "G";
+  const rankdir = o?.rankdir ?? "LR";
+  const initial = o?.initial;
 
   // Section 5: options first, then unknown nodes, then the budget.
   // `rankdir` is written bare, so an untyped caller must not choose its text.
   if (rankdir !== "LR" && rankdir !== "TB") throw new InvalidOptionError();
   if (typeof name !== "string") throw new InvalidOptionError();
-  checkDotAttrs(nodeAttrs);
-  const max = budgetOf(options?.maxOutputBytes);
+  const nodeAttrs = copyDotAttrs(o?.nodeAttrs ?? new Map());
+  const max = budgetOf(o?.maxOutputBytes as number | undefined);
   // `initial` must name a node, or the arrow would silently create one; and
   // attributes for a node that is not there are a caller's mistake.
-  if (initial !== undefined && !graph.hasNode(initial)) throw new NodeNotFoundError();
+  if (initial !== undefined && (typeof initial !== "string" || !graph.hasNode(initial))) {
+    throw new NodeNotFoundError();
+  }
   for (const node of nodeAttrs.keys()) {
-    if (!graph.hasNode(node)) throw new NodeNotFoundError();
+    if (typeof node !== "string" || !graph.hasNode(node)) throw new NodeNotFoundError();
   }
 
   // Build the DOT output line by line. The start marker is the node "",
@@ -391,7 +426,7 @@ export function toDot(
   // The empty string "" is a common DOT convention for invisible nodes.
   if (initial !== undefined) {
     lines.push(`    "" [shape="none"];`);
-    lines.push(`    "" -> ${dotQuote(initial)};`);
+    lines.push(`    "" -> ${dotQuote(initial as string)};`);
   }
 
   // Emit node declarations (sorted for deterministic output).
@@ -475,15 +510,17 @@ export function toMermaid(
   graph: Graph | LabeledDirectedGraph,
   options?: MermaidOptions
 ): string {
-  const direction = options?.direction ?? "LR";
-  const initial = options?.initial;
+  checkGraph(graph);
+  const o = readFields(options, ["direction", "initial", "maxOutputBytes"], () => new InvalidOptionError());
+  const direction = o?.direction ?? "LR";
+  const initial = o?.initial;
 
   if (direction !== "LR" && direction !== "TD") throw new InvalidOptionError();
-  const max = budgetOf(options?.maxOutputBytes);
+  const max = budgetOf(o?.maxOutputBytes as number | undefined);
 
   const nodes = graph.nodes(); // canonical order
   const ids = new Map(nodes.map((node, index) => [node, `n${index}`]));
-  const start = initial === undefined ? undefined : ids.get(initial);
+  const start = initial === undefined ? undefined : ids.get(initial as string);
   if (initial !== undefined && start === undefined) throw new NodeNotFoundError();
 
   const lines = new Lines(max);
@@ -704,7 +741,9 @@ export function toAsciiTable(
   graph: Graph | LabeledDirectedGraph,
   options?: AsciiTableOptions
 ): string {
-  const maxBytes = budgetOf(options?.maxOutputBytes);
+  checkGraph(graph);
+  const o = readFields(options, ["maxOutputBytes", "meter"], () => new InvalidOptionError());
+  const maxBytes = budgetOf(o?.maxOutputBytes as number | undefined);
 
   // One row per node, in sorted order. Each name is escaped once and the same
   // string is then shared by every cell that mentions it.
@@ -723,7 +762,7 @@ export function toAsciiTable(
   };
 
   let headers: string[];
-  if (graph instanceof LabeledDirectedGraph) {
+  if (isLabeledGraph(graph)) {
     // A transition table: one column per distinct label.
     const edges = graph.edges(); // sorted, so each cell fills in order
     const labels = sortedText(new Set(edges.map(([, , label]) => label)));
@@ -740,6 +779,6 @@ export function toAsciiTable(
     headers = ["Node", "Successors"];
   }
 
-  const meter = typeof options?.meter === "function" ? options.meter : () => {};
+  const meter = safeMeter(o?.meter);
   return layOutTable(headers, [...rows.values()], maxBytes, meter);
 }
