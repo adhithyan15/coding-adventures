@@ -30,7 +30,9 @@
 //! The model works in whole clocks.  "Assert at once" means: in the very clock `rst_in` is high,
 //! `rst_out` is high.  A pulse between two edges, and what a real flop does when the release
 //! arrives next to an edge (**metastability**), are not in it.  The latter is assumed away by
-//! `gate.sequential.ideal-dff` and `gate.cdc.async-input-synchronised`, never claimed.
+//! `gate.sequential.ideal-dff` and `gate.cdc.async-input-synchronised` (proposed), never claimed.
+//! The model has no notion of **recovery and removal times** either:
+//! `gate.reset.recovery-removal-met` (proposed).
 
 use hw_proof::{BvDomain, NativeIo, NativeOut, Pred, Spec, SpecIo, SpecOut};
 

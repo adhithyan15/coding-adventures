@@ -11,9 +11,10 @@
 //!   `rst_in` is high and for `stages` clocks after it, from every state;
 //! * the **structural lint** (`check_reset_synchroniser`), run inside `prove`, so `gen`, `check`
 //!   and `conform` all fail if the assert misses a flop or the release is not only registered;
-//! * the assumption ids `gate.sequential.ideal-dff`, `gate.cdc.async-input-synchronised`,
-//!   `gate.reset.async-controls-state-independent` and `gate.reset.single-clock`, stated in the
-//!   contract.
+//! * the assumption ids `gate.sequential.ideal-dff`, `gate.cdc.async-input-synchronised`
+//!   (proposed), `gate.reset.async-controls-state-independent` (proposed),
+//!   `gate.reset.single-clock` (proposed) and `gate.reset.recovery-removal-met` (proposed), stated
+//!   in the contract.
 
 use crate::kit::{
     check_reset_synchroniser, claim_id, limits, refusal, tag, BrickProof, Engine, Role, SetInfo,

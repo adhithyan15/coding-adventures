@@ -4,6 +4,8 @@
 
 - `reset_sync` (`ResetModel`, five wrong variants, `ResetRst`, `native`, and the closed form
   `released` as third oracle).  Stages 2 to 8; anything else is refused with release-mode asserts.
+- `reset_sync` doc comment: the proposed id `gate.reset.recovery-removal-met` is cited and the
+  proposed ids are marked as such.  No behaviour change; the model-file digest changes.
 
 ## Unreleased (B2 and B4 security review)
 

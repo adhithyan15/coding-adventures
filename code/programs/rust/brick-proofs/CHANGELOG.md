@@ -1,5 +1,13 @@
 # Changelog: `brick-proofs`
 
+## Unreleased (B9, #21584)
+
+- Brick `reset-sync` (real `stages=3`, twin `stages=2`) with its contract, receipt, lock rows and
+  the structural lint `check_reset_synchroniser`.
+- Security review: the contract names `gate.reset.recovery-removal-met` (proposed) and marks every
+  proposed id; `receipts/reset-sync.txt` regenerated (the `spec` digest and `claim-sha` move with
+  the model file's doc comment; the module digests do not).
+
 ## Unreleased (B2, #21578)
 
 - Bricks `rom-image` (real `addr_w=8;data_w=8`, checked on every address; twin `3x4`) and
