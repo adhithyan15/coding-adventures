@@ -7,7 +7,7 @@ edge cases, and error conditions.
 
 from __future__ import annotations
 
-from _harness import MonkeyPatch, parametrize, raises
+from _harness import parametrize, raises
 from logic_gates.combinational import (
     decoder,
     demux,
@@ -409,19 +409,12 @@ class TestBounds:
         assert len(out) == 1 << 16
         assert out[0] == 1
 
-    def test_decoder_17_rejected_before_allocation(
-        self, monkeypatch: MonkeyPatch
-    ) -> None:
-        # If the cap were checked after allocation, validation of elements
-        # (or the AND loop) would run; make any gate call fail loudly.
-        def boom(*_a: object) -> int:
-            raise AssertionError("gate evaluated before cap check")
-
-        monkeypatch.setattr(_comb, "NOT", boom)
-        monkeypatch.setattr(_comb, "AND", boom)
-        monkeypatch.setattr(_comb, "_validate_bit", boom)
+    def test_decoder_17_rejected_before_allocation(self) -> None:
+        # Seventeen elements that are not bits.  Had decoder() looked at any
+        # element (to validate it or to feed a gate) before checking the
+        # length, it would complain about the element instead of the cap.
         with raises(ValueError, match="at most 16"):
-            _comb.decoder([0] * 17)
+            _comb.decoder([None] * 17)  # type: ignore[list-item]
 
     def test_decoder_huge_rejected_fast(self) -> None:
         with raises(ValueError):
