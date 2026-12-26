@@ -339,6 +339,10 @@ impl StreamDialect for Ql800 {
             Notification::CoolingFinished => self.cooling = false,
             _ => {}
         }
+        // A printer turned off is no longer cooling when it comes back.
+        if frame.kind == StatusKind::TurnedOff {
+            self.cooling = false;
+        }
         let mut status = to_printer_status(frame, &self.model);
         if self.cooling {
             status.reasons.insert(Reason {
@@ -377,6 +381,9 @@ impl StreamDialect for Ql800 {
         media: &ResolvedMedia,
         ticket: &JobTicket,
     ) -> Result<QlEncoder, DialectError> {
+        // A new job starts without an old notice; a printer still cooling
+        // says so again.
+        self.cooling = false;
         self.check_ticket(ticket)?;
         let layout = self.layout(media, ticket)?;
         if header.page_count == 0 {

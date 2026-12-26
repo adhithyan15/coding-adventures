@@ -450,3 +450,29 @@ fn a_cut_reply_never_swallows_the_next() {
         }
     }
 }
+
+/// A cooling notice does not outlive the printer being turned off, or the job.
+#[test]
+fn the_cooling_warning_is_cleared() {
+    let mut hot = idle_status(62);
+    hot.kind = StatusKind::Notification;
+    hot.notification = Notification::CoolingStarted;
+    let mut off = idle_status(62);
+    off.kind = StatusKind::TurnedOff;
+    let reasons = |d: &mut Ql800, s: &QlStatus| {
+        let report = d.interpret(s, JobPhase::Preflight);
+        report.status.reasons.as_slice().len()
+    };
+    let mut d = Ql800::new(ModelLimits::QL_800);
+    assert_eq!(reasons(&mut d, &hot), 1);
+    assert_eq!(reasons(&mut d, &off), 0);
+    assert_eq!(reasons(&mut d, &idle_status(62)), 0);
+    assert_eq!(reasons(&mut d, &hot), 1);
+    begin(
+        &[RasterSpec::mono(8, 8, 300)],
+        &JobTicket::default(),
+        &mut d,
+    )
+    .unwrap();
+    assert_eq!(reasons(&mut d, &idle_status(62)), 0);
+}
