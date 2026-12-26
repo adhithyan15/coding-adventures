@@ -150,7 +150,7 @@ const MAX_SUGGESTED_FROM: usize = 64;
 
 /// The candidate nearest to `word`, if it is within `max(1, len / 3)` edits.
 /// On a tie, the earlier candidate (schema order) wins.
-fn closest<'a>(word: &str, candidates: &[&'a str]) -> Option<&'a str> {
+pub(crate) fn closest<'a>(word: &str, candidates: &[&'a str]) -> Option<&'a str> {
     let written: Vec<char> = word.chars().take(MAX_SUGGESTED_FROM + 1).collect();
     if written.len() > MAX_SUGGESTED_FROM {
         return None;
