@@ -195,7 +195,14 @@ const TracedSemantics uint64 = 2
 // like the bare D33 phantom (KILN04 D33a).  The sandbox init's Go runtime
 // threads print it under load, and the trace was refused as result.  The
 // accept set grows, so every weak key changes.
-const RecorderVersion = 24
+//
+// Version 25: an exec the kernel restarted (KILN04 D52).  An execve or
+// execveat that ended `= ? ERESTARTSYS` (a signal, such as the Go runtime's
+// preemption SIGURG, interrupted its wait for the exec listener) makes no
+// event when the pid's next call is its byte-identical restart; the restart is
+// judged with its interval widened to the first attempt.  The accept set grows,
+// so every weak key changes.
+const RecorderVersion = 25
 
 // Names of the weak key's Kiln-owned env entries.  A ':' makes a name reserved
 // for Kiln (env.json may not list one), so none can collide with a real

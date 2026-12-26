@@ -2,7 +2,7 @@
 name = "ingotg1-netlist"
 version = "0.1.0"
 edition = "2021"
-description = "Ingot-G1 netlist blocks (GPU00 slices G1-02, G1-04 and G1-05): the chip-local mask unit ig1_mask, the lane datapath ig1_lane with its ALU ig1_lane_alu, and the ISA-table-generated shader decoder ig1_decoder with its ir and done flops, built on hnl-builder."
+description = "Ingot-G1 netlist blocks (GPU00 slices G1-02, G1-04, G1-05 and G1-06): the chip-local mask unit ig1_mask, the lane datapath ig1_lane with its ALU ig1_lane_alu, and the ISA-table-generated shader decoder ig1_decoder with its ir and done flops, the ig1_lead glue and build_top/TopGpu (the whole chip), built on hnl-builder."
 license = "MIT"
 readme = "README.md"
 
@@ -15,11 +15,13 @@ readme = "README.md"
 hnl-builder = { path = "../hnl-builder" }
 hnl-bricks-comb = { path = "../hnl-bricks-comb" }
 hnl-bricks-mem = { path = "../hnl-bricks-mem" }
+hnl-bricks-io = { path = "../hnl-bricks-io" }
+gate-netlist-format = { path = "../gate-netlist-format" }
+# TopGpu (the simulation harness of src/top.rs) drives the HNL simulator.
+hardware-vm = { path = "../hardware-vm" }
 ingotg1-isa = { path = "../ingotg1-isa" }
 
 [dev-dependencies]
-gate-netlist-format = { path = "../gate-netlist-format" }
-hardware-vm = { path = "../hardware-vm" }
 # Only for `hw_proof::Concrete`, the domain `ingotg1_isa::lane_step` is run on as the oracle of
 # tests/test_lane.rs (ingotg1-isa already depends on it; nothing third-party is added).
 hw-proof = { path = "../hw-proof" }
