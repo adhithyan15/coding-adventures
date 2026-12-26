@@ -129,10 +129,11 @@ pub struct PrinterCapabilities {
 
 ```rust
 impl PrinterCapabilities { pub fn can_print_media(&self, media: &Media) -> bool; }
+pub enum Loaded { Nothing, Medium(Media) }
 pub struct CapabilityReport {            // None: the source says nothing
     pub inputs: Option<Vec<InputForm>>,
     pub supported: Option<Vec<Media>>,
-    pub loaded: Option<Media>,
+    pub loaded: Option<Loaded>,          // Nothing is a statement, None is silence
     pub features: Option<FeatureSet>,
 }
 pub fn merge(fixed: &PrinterCapabilities, discovered: Option<&CapabilityReport>,
@@ -142,10 +143,11 @@ pub fn merge(fixed: &PrinterCapabilities, discovered: Option<&CapabilityReport>,
 Both are pure. **As built (diverges from the first draft, which said later
 sources "narrow or fill in"):** inputs, media and features are only narrowed,
 so a wrong report can refuse a job and never send what the model cannot take;
-only `loaded` is filled in, and follows the latest source that says anything
-(a medium that breaks a rule reads as unknown). A driver whose table knows
+only `loaded` is filled in, and follows the latest source that says anything,
+"nothing loaded" included (a medium that breaks a rule reads as unknown). A driver whose table knows
 nothing puts what it discovered into `fixed`. `custom` and `status_model` are
-the fixed table's. `can_print_media` takes a valid medium that is supported
+the fixed table's, except that a report listing its
+supported media also drops the custom range. `can_print_media` takes a valid medium that is supported
 (margins and name aside) or a rectangle inside the custom range, black or in a
 supported colorant.
 

@@ -14,7 +14,7 @@
 //! | input forms | narrowed; a report never adds one |
 //! | supported media, resolved media | narrowed; a report never adds one |
 //! | features | narrowed (the weaker of the two) |
-//! | loaded medium | the latest source that says anything wins |
+//! | loaded medium | the latest source that says anything, "nothing" included, wins |
 //! | custom range | dropped by a report that lists its supported media |
 //! | status model | the fixed table's |
 //!
@@ -28,6 +28,15 @@ use print_media::{Colorants, Media, MediaLength, MediaShape};
 
 use crate::{CutSupport, FeatureSet, InputForm, PrinterCapabilities, RasterAccept};
 
+/// What a source says is loaded.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Loaded {
+    /// The device says it is empty.
+    Nothing,
+    /// This medium. One that breaks a media rule reads as "unknown".
+    Medium(Media),
+}
+
 /// What one later source says. `None` means it says nothing about that.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CapabilityReport {
@@ -35,8 +44,9 @@ pub struct CapabilityReport {
     pub inputs: Option<Vec<InputForm>>,
     /// The only media it takes.
     pub supported: Option<Vec<Media>>,
-    /// The medium in it. One that breaks a media rule reads as "unknown".
-    pub loaded: Option<Media>,
+    /// What is in it. `Some(Loaded::Nothing)` is a statement; `None` is
+    /// silence.
+    pub loaded: Option<Loaded>,
     /// The most it can do.
     pub features: Option<FeatureSet>,
 }
@@ -78,7 +88,10 @@ fn apply(out: &mut PrinterCapabilities, report: &CapabilityReport) {
         // The latest word wins, even when it is unusable: keeping an older,
         // well-formed medium would print on a guess.
         if !(flawed!(fixed_loaded_wins) && out.media.loaded.is_some()) {
-            out.media.loaded = loaded.validate().is_ok().then(|| loaded.clone());
+            out.media.loaded = match loaded {
+                Loaded::Medium(m) if m.validate().is_ok() => Some(m.clone()),
+                _ => None,
+            };
         }
     }
     if let Some(features) = &report.features {

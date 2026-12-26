@@ -90,7 +90,7 @@ pub use events::{
     ConfirmSource, DeviceKey, DeviceKeyError, JobKey, JobKind, PrintEvent, MAX_DEVICE_KEY,
 };
 pub use job::{ByteSource, DeviceJob, JobSourceError, PageData};
-pub use merge::{merge, CapabilityReport};
+pub use merge::{merge, CapabilityReport, Loaded};
 
 pub use label::{JobTag, JobTagError, LabelId, LabelIdError, LabelText};
 pub use print_media as media;

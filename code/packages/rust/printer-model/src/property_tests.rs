@@ -582,7 +582,10 @@ fn report(rng: &mut SplitMix64) -> Option<CapabilityReport> {
         inputs: (rng.bounded(2) == 0)
             .then(|| (0..rng.bounded(4)).map(|_| input_form(rng)).collect()),
         supported: (rng.bounded(2) == 0).then(|| medias(rng)),
-        loaded: (rng.bounded(2) == 0).then(|| any_media(rng)),
+        loaded: (rng.bounded(2) == 0).then(|| match rng.bounded(4) {
+            0 => Loaded::Nothing,
+            _ => Loaded::Medium(any_media(rng)),
+        }),
         features: (rng.bounded(2) == 0).then(|| features(rng)),
     })
 }
@@ -663,7 +666,8 @@ fn latest_loaded_wins((fixed, discovered, live): &Layers) -> bool {
         .filter_map(|r| r.loaded.as_ref())
         .next_back();
     let want = match said {
-        Some(m) => m.validate().is_ok().then(|| m.clone()),
+        Some(Loaded::Medium(m)) => m.validate().is_ok().then(|| m.clone()),
+        Some(Loaded::Nothing) => None,
         None => fixed.media.loaded.clone(),
     };
     merge(fixed, discovered.as_ref(), live.as_ref())

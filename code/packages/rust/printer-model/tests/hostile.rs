@@ -8,9 +8,9 @@ use printer_model::media::{standard, Colorants, Hmm, MediaError, MediaRequest};
 use printer_model::{
     diff_status, merge, CapabilityReport, Completion, CustomRange, CutSupport, DeviceKey,
     DeviceKeyError, DeviceState, DocumentFormat, FeatureSet, InputForm, JobTag, JobTagError,
-    JobTicket, LabelId, LabelIdError, MediaSupport, PageFlow, PrinterCapabilities, PrinterStatus,
-    RasterAccept, Reason, ReasonKind, ReasonList, Severity, StatusModel, TicketError,
-    VendorOptions, VendorStatus, MAX_DEVICE_KEY,
+    JobTicket, LabelId, LabelIdError, Loaded, MediaSupport, PageFlow, PrinterCapabilities,
+    PrinterStatus, RasterAccept, Reason, ReasonKind, ReasonList, Severity, StatusModel,
+    TicketError, VendorOptions, VendorStatus, MAX_DEVICE_KEY,
 };
 
 fn entry(slot: u8) -> Entry {
@@ -364,7 +364,7 @@ fn a_hostile_capability_report_only_narrows() {
             InputForm::Document(DocumentFormat::Pdf),
         ]),
         supported: Some(vec![standard::na_letter(), broken.clone()]),
-        loaded: Some(broken.clone()),
+        loaded: Some(Loaded::Medium(broken.clone())),
         features: Some(features(CutSupport::Both, u16::MAX)),
     };
     let out = merge(&fixed, None, Some(&greedy));
@@ -377,7 +377,7 @@ fn a_hostile_capability_report_only_narrows() {
     assert!(!out.can_print_media(&standard::iso_a4()));
     // Recovery: the next report is read against the fixed table again.
     let honest = CapabilityReport {
-        loaded: Some(standard::iso_a4()),
+        loaded: Some(Loaded::Medium(standard::iso_a4())),
         ..CapabilityReport::default()
     };
     let out = merge(&fixed, None, Some(&honest));
@@ -585,4 +585,38 @@ fn stopped_without_a_reason_is_a_fault() {
         ..Observed::default()
     });
     assert_eq!(word & printer::FAULTS, printer::FEED_ERROR);
+}
+
+/// Saying "nothing is loaded" is not the same as saying nothing.
+#[test]
+fn a_report_can_say_nothing_is_loaded() {
+    let a4 = standard::iso_a4();
+    let fixed = PrinterCapabilities {
+        inputs: vec![],
+        media: MediaSupport {
+            loaded: Some(a4.clone()),
+            ..MediaSupport::default()
+        },
+        features: features(CutSupport::None, 1),
+        status_model: StatusModel {
+            unsolicited: false,
+            poll_idle: false,
+            poll_busy: false,
+            completion: Completion::None,
+            page_flow: PageFlow::Stream,
+        },
+    };
+    let says = |loaded| CapabilityReport {
+        loaded,
+        ..CapabilityReport::default()
+    };
+    let out = merge(&fixed, None, Some(&says(Some(Loaded::Nothing))));
+    assert_eq!(out.media.loaded, None);
+    let out = merge(&fixed, None, Some(&says(None)));
+    assert_eq!(out.media.loaded, Some(a4.clone()));
+    // Recovery: the next report names the roll again.
+    let found = says(Some(Loaded::Nothing));
+    let live = says(Some(Loaded::Medium(a4.clone())));
+    let out = merge(&fixed, Some(&found), Some(&live));
+    assert_eq!(out.media.loaded, Some(a4));
 }
