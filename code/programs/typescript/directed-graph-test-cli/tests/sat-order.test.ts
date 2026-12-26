@@ -60,8 +60,9 @@ interface OrderFormula {
   before: (a: string, b: string) => Lit;
 }
 
-/** Builds the order formula of `g`, optionally pinned to a given order. */
-function orderFormula(g: Graph, pinned?: readonly string[]): OrderFormula {
+/** Builds the order formula of `g`, optionally pinned to a given order.
+ * `omitTransitivity` exists only for the negative control below. */
+function orderFormula(g: Graph, pinned?: readonly string[], omitTransitivity = false): OrderFormula {
   const builder = new CnfBuilder();
   const nodes = [...g.nodes()];
   const index = new Map(nodes.map((n, i) => [n, i] as const));
@@ -78,7 +79,7 @@ function orderFormula(g: Graph, pinned?: readonly string[]): OrderFormula {
       builder.addClause([lit(i, j, false), lit(j, i, false)]); // antisymmetry
     }
   }
-  for (let i = 0; i < nodes.length; i++) {
+  for (let i = 0; i < nodes.length && !omitTransitivity; i++) {
     for (let j = 0; j < nodes.length; j++) {
       for (let k = 0; k < nodes.length; k++) {
         if (i === j || j === k || i === k) continue;
@@ -89,6 +90,11 @@ function orderFormula(g: Graph, pinned?: readonly string[]): OrderFormula {
   for (const [a, b] of g.edges()) builder.addClause([before(a, b)]); // every edge forward
 
   if (pinned !== undefined) {
+    // A pinned order must be a permutation of the nodes; anything else is a
+    // failure of the package, reported plainly instead of as a bad literal.
+    if (pinned.length !== nodes.length || new Set(pinned).size !== nodes.length || !pinned.every((n) => index.has(n))) {
+      throw new Error("the order is not a permutation of the graph's nodes");
+    }
     for (let p = 0; p + 1 < pinned.length; p++) builder.addClause([before(pinned[p], pinned[p + 1])]);
   }
   return { builder, before };
@@ -150,11 +156,17 @@ describe("the encoding is not vacuous", () => {
       { kind: "edge", a: "c", b: "a", w: 1 },
     ]);
     expect(satisfiable(orderFormula(g))).toBe(false);
-    const loose = new CnfBuilder();
-    const ab = loose.newVar();
-    const bc = loose.newVar();
-    const ca = loose.newVar();
-    for (const v of [ab, bc, ca]) loose.addClause([makeLit(v, false)]);
-    expect(loose.getSolver().solve()).toBe("sat");
+    expect(satisfiable(orderFormula(g, undefined, true))).toBe(true);
+  });
+
+  it("refuses a pinned order that is not a permutation", () => {
+    const g = build([{ kind: "edge", a: "a", b: "b", w: 1 }]);
+    let caught: unknown;
+    try {
+      orderFormula(g, ["a", "a"]);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught instanceof Error).toBe(true);
   });
 });
