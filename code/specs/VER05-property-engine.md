@@ -187,9 +187,11 @@ Extending the TF01 failure schema (§6), property testing registers four closed 
 
 ### 5.3 Budgets (`max_retries`, `max_shrink_steps`, timeouts)
 
-In the Rust lane these hold for `check_property_with`. `check_property` keeps
-its earlier behaviour (no redraw, shrinker not bounded by the engine) because
-existing suites set these fields to values they were never held to.
+In the Rust lane both entry points honour `max_retries` and
+`max_shrink_steps`: `check_property` is `check_property_with` with no step or
+time limit. (It used to ignore both fields. Honouring them, rather than
+refusing them, leaves no setting that is silently ignored and needs no change
+from a caller. A run that passed before draws the same cases and still passes.)
 
 - **`max_retries`.** When a generator returns `property-exhausted` for a case,
   the engine draws again up to `max_retries` more times before failing with

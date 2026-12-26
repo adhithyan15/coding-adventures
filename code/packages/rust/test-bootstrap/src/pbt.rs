@@ -540,9 +540,10 @@ impl Default for PbtOptions {
 
 /// Execute a property test over `options.num_tests` random evaluations.
 ///
-/// `options.max_retries` and `options.max_shrink_steps` are **not** read here:
-/// the budgets of this entry point live in the caller's filters and shrinker,
-/// as they always have. [`check_property_with`] honours them.
+/// Every field of `options` is honoured: this is [`check_property_with`] with
+/// no step or time limit, for a property that needs no [`ExecBudget`]. There
+/// is deliberately no entry point that reads only some of the options, because
+/// a setting that is silently ignored looks exactly like one that is enforced.
 pub fn check_property<T, G, P, S>(
     seed: u64,
     options: &PbtOptions,
@@ -556,15 +557,17 @@ where
     P: Fn(&T) -> bool + std::panic::RefUnwindSafe,
     S: Fn(T, &dyn Fn(&T) -> bool) -> (T, usize),
 {
-    let bounds = Bounds {
-        max_retries: 0,
-        max_shrink_steps: usize::MAX,
-        limits: Limits::default(),
-    };
-    run_property(seed, options, bounds, gen, |value, _| prop(value), shrink)
+    check_property_with(
+        seed,
+        options,
+        Limits::default(),
+        gen,
+        |value, _| prop(value),
+        shrink,
+    )
 }
 
-/// [`check_property`] with every budget enforced (VER05 §5.3).
+/// [`check_property`] with per-evaluation limits as well (VER05 §5.3).
 ///
 /// - A case whose generator reports `property-exhausted` is redrawn up to
 ///   `options.max_retries` times.
@@ -606,35 +609,6 @@ where
     P: Fn(&T, &ExecBudget<'_>) -> bool,
     S: Fn(T, &dyn Fn(&T) -> bool) -> (T, usize),
 {
-    let bounds = Bounds {
-        max_retries: options.max_retries,
-        max_shrink_steps: options.max_shrink_steps,
-        limits,
-    };
-    run_property(seed, options, bounds, gen, prop, shrink)
-}
-
-/// The budgets one run enforces; all that the two entry points differ in.
-struct Bounds<'a> {
-    max_retries: usize,
-    max_shrink_steps: usize,
-    limits: Limits<'a>,
-}
-
-fn run_property<T, G, P, S>(
-    seed: u64,
-    options: &PbtOptions,
-    bounds: Bounds<'_>,
-    gen: G,
-    prop: P,
-    shrink: S,
-) -> Verdict
-where
-    T: std::fmt::Debug + Clone + 'static,
-    G: Fn(&mut SplitMix64) -> Result<T, String>,
-    P: Fn(&T, &ExecBudget<'_>) -> bool,
-    S: Fn(T, &dyn Fn(&T) -> bool) -> (T, usize),
-{
     // A property that was never evaluated has proved nothing: reporting
     // Pass for `num_tests == 0` would be a vacuous pass.
     if options.num_tests == 0 {
@@ -644,7 +618,7 @@ where
         );
     }
     let evaluate = |value: &T| {
-        let guarded = run_guarded(bounds.limits, None, |budget| prop(value, budget));
+        let guarded = run_guarded(limits, None, |budget| prop(value, budget));
         match guarded {
             Guarded::Completed(true) => Evaluation::Holds,
             Guarded::Completed(false) => Evaluation::Falsified,
@@ -659,7 +633,7 @@ where
             match gen(&mut rng) {
                 Ok(c) => break c,
                 Err(err) if err == FID_EXHAUSTED => {
-                    if retries == bounds.max_retries {
+                    if retries == options.max_retries {
                         return Verdict::fail(
                             FID_EXHAUSTED,
                             format!(
@@ -694,7 +668,7 @@ where
         // timeout or the reverse.
         let (shrunk, steps) = shrink_bounded(
             &candidate,
-            bounds.max_shrink_steps,
+            options.max_shrink_steps,
             &|value| evaluate(value),
             failure,
             &shrink,

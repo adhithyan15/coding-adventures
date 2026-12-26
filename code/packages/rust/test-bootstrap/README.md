@@ -204,7 +204,8 @@ let verdict = check_property_with(
 );
 ```
 
-`check_property` behaves as before and reads neither option.
+`check_property` honours the same two options; it only lacks the step and time
+limits.
 
 ## Sabotage mode
 

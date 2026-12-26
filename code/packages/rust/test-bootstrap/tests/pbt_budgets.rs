@@ -1,7 +1,8 @@
 //! # Property budgets (VER05 §5.3, #22650 §6)
 //!
-//! `check_property_with` honours `max_retries` and `max_shrink_steps` and
-//! produces `property-timeout`; `check_property` behaves as it did.
+//! Both entry points honour `max_retries` and `max_shrink_steps`, so no
+//! caller's setting is silently ignored. Only `check_property_with` can
+//! produce `property-timeout`, because only its property receives a budget.
 
 use std::cell::Cell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -160,8 +161,10 @@ fn max_retries_is_honoured_exactly() {
     assert_eq!(attempts_needed(3, 3, false), Verdict::Pass);
     assert_eq!(failure(attempts_needed(3, 4, false)).0, FID_EXHAUSTED);
     assert_eq!(failure(attempts_needed(0, 1, false)).0, FID_EXHAUSTED);
-    // The original entry point still fails on the first rejection.
-    assert_eq!(failure(attempts_needed(100, 1, true)).0, FID_EXHAUSTED);
+    // `check_property` redraws exactly as often as it is told to.
+    assert_eq!(attempts_needed(3, 3, true), Verdict::Pass);
+    assert_eq!(failure(attempts_needed(3, 4, true)).0, FID_EXHAUSTED);
+    assert_eq!(failure(attempts_needed(0, 1, true)).0, FID_EXHAUSTED);
 }
 
 fn falsified_with(max_shrink_steps: usize) -> String {
@@ -181,18 +184,26 @@ fn max_shrink_steps_is_honoured() {
     assert!(falsified_with(0).contains("initial=55, minimal=55 after 0 shrink steps"));
     assert!(falsified_with(1).contains("minimal=54 after 1 shrink steps"));
     assert!(falsified_with(1000).contains("minimal=51 after 4 shrink steps"));
-    // The original entry point ignores the option, as before.
-    let (_, message) = failure(check_property(
-        42,
-        &options(0, 0),
-        |rng| Ok(gen_bounded_int(rng, 0, 200)),
-        |&v| v <= 50,
-        shrink,
-    ));
-    assert!(
-        message.contains("minimal=51 after 4 shrink steps"),
-        "{message}"
-    );
+}
+
+/// `check_property` is bounded by the same option: the generous shrinker asks
+/// for four steps and is given only as many as the caller allowed.
+#[test]
+fn check_property_honours_max_shrink_steps() {
+    for (budget, expected) in [
+        (0, "initial=55, minimal=55 after 0 shrink steps"),
+        (1, "minimal=54 after 1 shrink steps"),
+        (1000, "minimal=51 after 4 shrink steps"),
+    ] {
+        let (_, message) = failure(check_property(
+            42,
+            &options(0, budget),
+            |rng| Ok(gen_bounded_int(rng, 0, 200)),
+            |&v| v <= 50,
+            shrink,
+        ));
+        assert!(message.contains(expected), "{budget}: {message}");
+    }
 }
 
 /// Fault: candidates time out while a counterexample is being shrunk. A
