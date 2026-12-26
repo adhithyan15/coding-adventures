@@ -9,8 +9,8 @@
 //!
 //! | Source | Rows | Pinned by |
 //! |--------|------|-----------|
-//! | `twig-aot/runtime/twig_runtime.c` | `__twig_input_*`, `__twig_str_*`, `__twig_alloc_*` | `tests/shim_digest.rs` |
-//! | `twig-aot/runtime/dynval_runtime.c` | `__dyn_*` | `tests/shim_digest.rs` |
+//! | `twig-aot/runtime/twig_runtime.c` | `__twig_input_*`, `__twig_str_*`, `__twig_alloc_*` | `lang-aot`'s `tests/llvm_ir_machine_shim_pins.rs` |
+//! | `twig-aot/runtime/dynval_runtime.c` | `__dyn_*` | the same file |
 //! | `gc-core-capi` | `__twig_gc_*` | behaviour only: allocation never collects here (SM30) |
 //! | the harness print runtime | `__print_i64` (`"%lld\n"`), `__print_str` (`fwrite`) | `lang-aot`'s `PRINT_RUNTIME_C` |
 //! | the C library | `printf` (only `"%lld"`), `fflush(NULL)`, `write(2, …)`, `abort`, `putchar`, `getchar` | C17 |

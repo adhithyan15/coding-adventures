@@ -16,17 +16,11 @@ fn names<'a>(manifest: &'a str, wanted: &str) -> Vec<&'a str> {
 }
 
 /// The committed allowlist (SM20): what only the tests link, with everything
-/// those crates depend on in turn.
+/// that crate depends on in turn.
 #[test]
 fn the_test_only_dependencies_are_the_listed_ones() {
-    assert_eq!(
-        names(include_str!("../Cargo.toml"), "[dev-dependencies]"),
-        ["coding_adventures_sha256", "coding_adventures_test_bootstrap"]
-    );
-    assert_eq!(names(include_str!("../../sha256/Cargo.toml"), "[dependencies]"), ["coding_adventures_zeroize"]);
-    for leaf in [include_str!("../../zeroize/Cargo.toml"), include_str!("../../test-bootstrap/Cargo.toml")] {
-        assert_eq!(names(leaf, "[dependencies]"), [""; 0]);
-    }
+    assert_eq!(names(include_str!("../Cargo.toml"), "[dev-dependencies]"), ["coding_adventures_test_bootstrap"]);
+    assert_eq!(names(include_str!("../../test-bootstrap/Cargo.toml"), "[dependencies]"), [""; 0]);
 }
 
 #[test]
