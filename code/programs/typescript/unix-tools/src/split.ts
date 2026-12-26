@@ -54,7 +54,6 @@
  * @module split
  */
 
-import { readFileSync, fstatSync } from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -62,8 +61,9 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser, flagValues, operands } from "./unix-parser.js";
-import { createNodeFs } from "./node-safe-fs.js";
+import { flagValues, operands } from "./unix-parser.js";
+import { runAsProgram } from "./node-io.js";
+import { type Exit, type OpenFs, type ToolIo, openOrRefuse, parseCommandLine } from "./tool-io.js";
 import { type File, type Info, type SafeFs, sameFile, splitOperand, using } from "./safe-fs.js";
 
 // ---------------------------------------------------------------------------
@@ -375,6 +375,11 @@ export interface SplitInput {
   readonly content: Buffer;
 }
 
+/** Split also reads standard input. */
+export interface SplitIo extends ToolIo {
+  stdin(): SplitInput;
+}
+
 /** Read a named input through the capability. */
 export function readInput(fs: SafeFs, filePath: string): SplitInput {
   const { parent, name } = splitOperand(filePath);
@@ -487,35 +492,13 @@ export function planChunks(
 }
 
 // ---------------------------------------------------------------------------
-// Main: parse args via CLI Builder, then split the file.
+// The command line: parse, refuse what must be refused, then act.
 // ---------------------------------------------------------------------------
 
-function main(): void {
-  let result;
-
-  try {
-    const parser = new Parser(SPEC_FILE, process.argv);
-    result = parser.parse();
-  } catch (err: unknown) {
-    if (err && typeof err === "object" && "errors" in err) {
-      const errors = (err as { errors: Array<{ message: string }> }).errors;
-      for (const error of errors) {
-        process.stderr.write(`split: ${error.message}\n`);
-      }
-      process.exit(1);
-    }
-    throw err;
-  }
-
-  if ("text" in result) {
-    process.stdout.write(result.text + "\n");
-    process.exit(0);
-  }
-
-  if ("version" in result && !("flags" in result)) {
-    process.stdout.write(result.version + "\n");
-    process.exit(0);
-  }
+/** The whole program, given everything it may touch (see `tool-io.ts`). */
+export function run(argv: string[], io: SplitIo, openFs: OpenFs, exit: Exit): void {
+  const result = parseCommandLine("split", SPEC_FILE, argv, io, exit);
+  if (result === null) return;
 
   const flags = flagValues(result);
   // The spec supplies both defaults, "-" and "x".
@@ -530,30 +513,26 @@ function main(): void {
     additionalSuffix: flags.additional_suffix || "",
   };
 
+  const fs = openOrRefuse("split", openFs, io, exit);
+  if (fs === null) return;
+
   try {
-    const fs = createNodeFs(process.platform);
-    // Standard input is described by its descriptor, so that
-    // `split < xaa` still knows that xaa is its input.
-    const input: SplitInput =
-      filePath === "-"
-        ? { info: fstatSync(0, { bigint: true }), content: readFileSync(0) }
-        : readInput(fs, filePath);
+    const input: SplitInput = filePath === "-" ? io.stdin() : readInput(fs, filePath);
     const chunks = planChunks(input.content, flags, prefix, suffixOpts);
-    writeChunks(fs, input, chunks, process.umask(), (filename) => {
-      if (flags.verbose) process.stderr.write(`creating file '${filename}'\n`);
+    writeChunks(fs, input, chunks, io.umask(), (filename) => {
+      if (flags.verbose) io.stderr(`creating file '${filename}'\n`);
     });
   } catch (err: unknown) {
     if (err instanceof Error) {
-      process.stderr.write(`split: ${err.message.replace(/^split: /, "")}\n`);
+      io.stderr(`split: ${err.message.replace(/^split: /, "")}\n`);
     }
-    process.exit(1);
+    return exit(1);
   }
+  exit(0);
 }
 
 // ---------------------------------------------------------------------------
 // Run the program.
 // ---------------------------------------------------------------------------
 
-if (!process.env.VITEST) {
-  main();
-}
+runAsProgram(run);

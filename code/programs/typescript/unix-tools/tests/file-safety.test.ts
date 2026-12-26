@@ -23,22 +23,23 @@ import { unsupportedOption } from "../src/unix-parser.js";
 
 const linux = process.platform === "linux";
 const real = linux ? createNodeFs("linux") : (undefined as never);
-const root = linux && process.getuid!() === 0;
 
 type Hook = (method: keyof Dir, args: unknown[]) => void;
 
 /** A fault-injecting `SafeFs`: `hook` runs before every `Dir` call. */
-function faulty(hook: Hook): SafeFs {
+function faulty(hook: Hook, chownError?: () => Error): SafeFs {
   const inner = new WeakMap<Dir, Dir>();
   const wrap = (dir: Dir): Dir => {
     const out = {} as Record<string, unknown>;
     for (const [key, method] of Object.entries(dir) as Array<[keyof Dir, Function]>) {
       out[key] = (...args: unknown[]) => {
         hook(key, args);
+        if (chownError && key === "chownLink") throw chownError();
         const result = method(...args.map((a) => inner.get(a as Dir) ?? a));
         if (key === "openDir" || key === "parent") return wrap(result);
         if (key !== "pin") return result;
-        return { ...result, openDir: () => wrap(result.openDir()) };
+        const chown = chownError ? () => { throw chownError(); } : result.chown;
+        return { ...result, chown, openDir: () => wrap(result.openDir()) };
       };
     }
     inner.set(out as unknown as Dir, dir);
@@ -338,6 +339,58 @@ describe.runIf(linux)("cp -f and special files", () => {
   });
 });
 
+describe.runIf(linux)("copying over what is already there", () => {
+  const recursive = cp({ recursive: true });
+
+  it("replaces a file or link with a link, never a directory", () => {
+    mkdir("src");
+    link("elsewhere", "src/l");
+    for (const [dest, setup] of [
+      ["over-file", () => write("over-file/l", "x")],
+      ["over-link", () => link("old", "over-link/l")],
+    ] as const) {
+      mkdir(dest);
+      setup();
+      copyFile(real, at("src/."), at(dest), recursive);
+      expect(fs.readlinkSync(at(`${dest}/l`))).toBe("elsewhere");
+    }
+    mkdir("over-dir/l");
+    expect(() => copyFile(real, at("src/."), at("over-dir"), recursive)).toThrow(/with non-directory/);
+    write("over-file2", "keep");
+    mkdir("keep");
+    write("keep/l", "keep");
+    copyFile(real, at("src/."), at("keep"), cp({ recursive: true, noClobber: true }));
+    expect(read("keep/l")).toBe("keep");
+  });
+
+  it("will not put a directory over a file, nor copy a socket-like entry", () => {
+    mkdir("src/d");
+    mkdir("dest");
+    write("dest/d", "file");
+    expect(() => copyFile(real, at("src/."), at("dest"), recursive)).toThrow(/non-directory/);
+    expect(read("dest/d")).toBe("file");
+    expect(() => copyFile(real, "/dev/null", at("n"), recursive)).toThrow(/not a regular file/);
+  });
+
+  it("will not overwrite a directory with a file", () => {
+    write("f", "f");
+    mkdir("dest/f");
+    expect(() => copyFile(real, at("f"), at("dest"), cp())).toThrow(/not a regular file/);
+  });
+
+  it("keeps going without the owner, but drops set-id bits", () => {
+    write("moved", "x");
+    fs.chmodSync(at("moved"), 0o4755);
+    // As an unprivileged user moving another's file: chown is not permitted.
+    const denied = () => Object.assign(new Error("not permitted"), { code: "EPERM" });
+    moveFile(faulty(crossDevice(), denied), at("moved"), at("dest"), mv());
+    expect(mode("dest")).toBe(0o755);
+    link("target", "l");
+    moveFile(faulty(crossDevice(), denied), at("l"), at("l2"), mv());
+    expect(fs.readlinkSync(at("l2"))).toBe("target");
+  });
+});
+
 describe.runIf(linux)("mv", () => {
   it("CWE-73: refuses the same file, and a directory into itself", () => {
     write("a", "a");
@@ -510,25 +563,71 @@ describe.runIf(linux)("chmod and chown", () => {
     expect(results).toHaveLength(4);
   });
 
-  // Only root may give files away, so only root can show where they would go.
-  it.runIf(root)("CWE-59: chown -R changes links themselves, never their targets", () => {
-    chownRecursive(real, at("tree"), { uid: 4321, gid: 4321 }, own);
-    expect(fs.lstatSync(at("tree/file-link")).uid).toBe(4321);
-    expect(fs.lstatSync(at("tree/dir-link")).uid).toBe(4321);
-    expect(fs.statSync(at("tree/sub/f")).uid).toBe(4321);
-    link("tree", "top");
-    chownRecursive(real, at("top"), { uid: 4322, gid: null }, own);
-    expect([fs.lstatSync(at("top")).uid, fs.statSync(at("tree")).uid]).toEqual([4322, 4321]);
-    untouched();
+  /**
+   * The real filesystem, except that `chown` is recorded and not performed:
+   * giving a file away needs root, but *which* file would be given away does
+   * not depend on who is asking.
+   */
+  const recording = (): { safeFs: SafeFs; chowned: bigint[] } => {
+    const chowned: bigint[] = [];
+    const record = (dir: Dir): Dir => ({
+      ...dir,
+      list: () => dir.list(),
+      pin: (name, follow) => {
+        const pinned = dir.pin(name, follow);
+        return {
+          ...pinned,
+          chown: () => void chowned.push(pinned.info().ino),
+          openDir: () => record(pinned.openDir()),
+        };
+      },
+    });
+    return { safeFs: { openDir: (p) => record(real.openDir(p)) }, chowned };
+  };
+  const ino = (name: string) => fs.lstatSync(at(name), { bigint: true }).ino;
+  const someone = { uid: 4321, gid: null };
+
+  it("CWE-59: chown -R changes links themselves, never their targets", () => {
+    const { safeFs, chowned } = recording();
+    chownRecursive(safeFs, at("tree"), someone, own);
+    expect(chowned.sort()).toEqual(
+      ["tree", "tree/sub", "tree/sub/f", "tree/dir-link", "tree/file-link"].map(ino).sort(),
+    );
+    expect(chowned).not.toContain(ino("outside/secret"));
   });
 
-  it.runIf(root)("chown follows a link operand unless -h", () => {
+  it("CWE-59: chown -R does not follow a link named on the command line", () => {
+    link("tree", "top");
+    const { safeFs, chowned } = recording();
+    chownRecursive(safeFs, at("top"), someone, own);
+    expect(chowned).toEqual([ino("top")]);
+  });
+
+  it("chown follows a link operand unless -h", () => {
     write("t", "t");
     link("t", "l");
-    chownFile(real, at("l"), { uid: 4321, gid: null }, { ...own, noDereference: true });
-    expect([fs.lstatSync(at("l")).uid, fs.statSync(at("t")).uid]).toEqual([4321, 0]);
-    chownFile(real, at("l"), { uid: 4322, gid: null }, own);
-    expect(fs.statSync(at("t")).uid).toBe(4322);
+    const { safeFs, chowned } = recording();
+    chownFile(safeFs, at("l"), someone, { ...own, noDereference: true });
+    chownFile(safeFs, at("l"), someone, own);
+    expect(chowned).toEqual([ino("l"), ino("t")]);
+  });
+
+  it("the adapter's chown of a held link stops at the link", () => {
+    write("t", "t");
+    link("t", "l");
+    const times = () => [fs.lstatSync(at("l"), { bigint: true }).ctimeNs, fs.statSync(at("t"), { bigint: true }).ctimeNs];
+    const [linkBefore, targetBefore] = times();
+    // Longer than the kernel's coarse timestamp step, so a change shows.
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    const dir = real.openDir(tmp);
+    const pinned = dir.pin("l", false);
+    // To our own ids: allowed for anyone, and still moves the change time.
+    pinned.chown(process.getuid!(), process.getgid!());
+    pinned.close();
+    dir.close();
+    const [linkAfter, targetAfter] = times();
+    expect(linkAfter).toBeGreaterThan(linkBefore);
+    expect(targetAfter).toBe(targetBefore);
   });
 });
 

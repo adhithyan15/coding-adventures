@@ -4622,7 +4622,10 @@ It applies to the TypeScript package first; the other languages do not claim it.
 | Unsupported platform | The handle-relative operations need Linux (`/proc/self/fd`). Elsewhere the five tools refuse (exit 2) after answering `--help` and `--version`. |
 
 The filesystem is an injected capability. The cores receive a small
-`SafeFs`/`Dir` contract; only one adapter module imports the host's `fs`.
+`SafeFs`/`Dir` contract; only one adapter module implements it with the
+host's `fs`. Each tool is a `run(argv, io, openFs, exit)`, so its streams,
+umask, filesystem and exit status are injected too; one boundary module
+supplies the real ones.
 
 ### Per tool
 
@@ -4657,7 +4660,22 @@ same for a link operand. Refused: `--reference`, `-R --dereference`,
 standard input redirected from it) is an error, found before anything is
 written. An output that is a symbolic link or not a regular file is refused.
 Counts and the suffix length are positive integers. `--additional-suffix`
-contains no `/`.
+contains no `/`. A named input must be a regular file: named FIFOs and devices
+are refused (standard input, `-`, may be a pipe).
+
+### Refused, in one place
+
+Each exits 2 before anything is touched, except the refused kinds of file,
+which fail that operand with status 1.
+
+| Tool | Refused |
+|---|---|
+| all five | any platform without Linux `/proc/self/fd` (macOS, Windows), after `--help`/`--version` |
+| `cp` | `-a`, `-i`, `-l`, `-s`, `--preserve`, `--no-preserve`, `-R` with `-L`; devices, FIFOs, sockets |
+| `mv` | `-i`; devices, FIFOs, sockets when moving across devices |
+| `chmod` | `--reference` |
+| `chown` | `--reference`, `-R --dereference`, `OWNER:` |
+| `split` | a named FIFO or device as input; a link or non-regular file as output |
 
 ### Out of scope
 

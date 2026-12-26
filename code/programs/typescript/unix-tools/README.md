@@ -100,16 +100,19 @@ npx tsx src/chown.ts -R 1000:1000 docs # numeric IDs only
 npx tsx src/split.ts -l 100 log part-  # never overwrites "log"
 ```
 
-They need Linux (`/proc/self/fd`); elsewhere they refuse with exit status 2
-after answering `--help` and `--version`. Options they do not implement are
+They need Linux (`/proc/self/fd`); on macOS and Windows they refuse with exit
+status 2 after answering `--help` and `--version`. Options they do not implement are
 refused too: `cp -a -i -l -s --preserve --no-preserve` and `-R -L`, `mv -i`,
 `chmod --reference`, `chown --reference`, `-R --dereference` and `OWNER:`.
-`split` reads regular files and standard input, not named FIFOs or devices.
+`split` reads regular files and standard input, not named FIFOs or devices,
+and writes through no link. `cp`, and `mv` across devices, refuse devices,
+FIFOs and sockets.
 Very deep trees can run out of file descriptors, which stops the run safely.
 
-The cores take a `SafeFs` (`src/safe-fs.ts`); `src/node-safe-fs.ts` is its one
-host implementation (a hand-written bridge, to be generated from capability
-contracts).
+Each tool exports `run(argv, io, openFs, exit)` (`src/tool-io.ts`) and touches
+only what it is given. `src/node-io.ts` plugs in the real process, and
+`src/node-safe-fs.ts` is the host implementation of `SafeFs` (`src/safe-fs.ts`).
+These are hand-written bridges, to be generated from capability contracts.
 
 `xargs` refuses `-p`, `-E`, `-L`, `-P`, `-s` and `-x`, and `grep` refuses `-e`
 and `-f`, rather than ignore them.

@@ -64,9 +64,10 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser, flagValues, givenFlags, operands, unsupportedOption } from "./unix-parser.js";
+import { flagValues, givenFlags, operands, unsupportedOption } from "./unix-parser.js";
 import { type CopyRun, copyEntry, newRun } from "./copy-tree.js";
-import { createNodeFs } from "./node-safe-fs.js";
+import { runAsProgram } from "./node-io.js";
+import { type Exit, type OpenFs, type ToolIo, openOrRefuse, parseCommandLine } from "./tool-io.js";
 import { type Dir, type SafeFs, isWithin, splitOperand, using } from "./safe-fs.js";
 
 // ---------------------------------------------------------------------------
@@ -237,39 +238,13 @@ const UNSUPPORTED = {
 };
 
 // ---------------------------------------------------------------------------
-// Main: parse args via CLI Builder, then copy files.
+// The command line: parse, refuse what must be refused, then act.
 // ---------------------------------------------------------------------------
 
-function main(): void {
-  // --- Step 1: Parse arguments -------------------------------------------
-
-  let result;
-
-  try {
-    const parser = new Parser(SPEC_FILE, process.argv);
-    result = parser.parse();
-  } catch (err: unknown) {
-    if (err && typeof err === "object" && "errors" in err) {
-      const errors = (err as { errors: Array<{ message: string }> }).errors;
-      for (const error of errors) {
-        process.stderr.write(`cp: ${error.message}\n`);
-      }
-      process.exit(1);
-    }
-    throw err;
-  }
-
-  // --- Step 2: Dispatch on result type -----------------------------------
-
-  if ("text" in result) {
-    process.stdout.write(result.text + "\n");
-    process.exit(0);
-  }
-
-  if ("version" in result && !("flags" in result)) {
-    process.stdout.write(result.version + "\n");
-    process.exit(0);
-  }
+/** The whole program, given everything it may touch (see `tool-io.ts`). */
+export function run(argv: string[], io: ToolIo, openFs: OpenFs, exit: Exit): void {
+  const result = parseCommandLine("cp", SPEC_FILE, argv, io, exit);
+  if (result === null) return;
 
   // --- Step 3: Refuse what we do not do, before touching anything ---------
 
@@ -280,8 +255,8 @@ function main(): void {
     unsupportedOption(given, UNSUPPORTED) ??
     (flags.recursive && flags.dereference ? "-L with -R is not supported (see #23066)" : null);
   if (refused !== null) {
-    process.stderr.write(`cp: ${refused}\n`);
-    process.exit(2);
+    io.stderr(`cp: ${refused}\n`);
+    return exit(2);
   }
 
   const opts: CopyOptions = {
@@ -292,7 +267,7 @@ function main(): void {
     update: flags.update || false,
     noDereference: flags.no_dereference || false,
     noTargetDirectory: flags.no_target_directory || false,
-    umask: process.umask(),
+    umask: io.umask(),
   };
 
   // --- Step 4: Copy files ------------------------------------------------
@@ -301,38 +276,38 @@ function main(): void {
   const directory: string | undefined = flags.target_directory || undefined;
   const destination = directory ?? args.pop()!;
   if (args.length === 0) {
-    process.stderr.write("cp: missing destination file operand\n");
-    process.exit(1);
+    io.stderr("cp: missing destination file operand\n");
+    return exit(1);
   }
 
-  let fs: SafeFs;
+  const fs = openOrRefuse("cp", openFs, io, exit);
+  if (fs === null) return;
   try {
-    fs = createNodeFs(process.platform);
     if (directory !== undefined || args.length > 1) requireDirectory(fs, destination);
     if (opts.noTargetDirectory && args.length > 1) throw new Error(`extra operand '${args[1]}'`);
   } catch (err: unknown) {
-    process.stderr.write(`cp: ${(err as Error).message}\n`);
-    process.exit(1);
+    io.stderr(`cp: ${(err as Error).message}\n`);
+    return exit(1);
   }
 
   // One failing source does not stop the others, as with GNU cp.
   const run = startCopy(opts);
+  let status = 0;
   for (const src of args) {
     try {
       for (const msg of copyFile(fs, src, destination, opts, run)) {
-        process.stdout.write(msg + "\n");
+        io.stdout(msg + "\n");
       }
     } catch (err: unknown) {
-      process.stderr.write(`cp: ${(err as Error).message}\n`);
-      process.exitCode = 1;
+      io.stderr(`cp: ${(err as Error).message}\n`);
+      status = 1;
     }
   }
+  exit(status);
 }
 
 // ---------------------------------------------------------------------------
 // Run the program.
 // ---------------------------------------------------------------------------
 
-if (!process.env.VITEST) {
-  main();
-}
+runAsProgram(run);

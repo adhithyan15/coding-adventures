@@ -21,6 +21,7 @@ import {
   OwnerSpec,
 } from "../src/chown.js";
 import { createNodeFs } from "../src/node-safe-fs.js";
+import type { Dir, Pinned, SafeFs } from "../src/safe-fs.js";
 
 // ---------------------------------------------------------------------------
 // Helpers: temp directory management and default options.
@@ -164,20 +165,6 @@ describe.runIf(process.platform === "linux")("chownFile", () => {
     expect(result.changed).toBe(false);
   });
 
-  it("should report error when changing to different owner (no root)", () => {
-    const filePath = path.join(tmpDir, "test.txt");
-    fs.writeFileSync(filePath, "hello");
-
-    // Try to change to a different UID -- should fail without root.
-    const spec: OwnerSpec = { uid: 9999, gid: null };
-
-    const result = chownFile(safeFs, filePath, spec, defaultOpts());
-
-    // On non-root systems, this will fail with EPERM.
-    expect(result.error).toBe(true);
-    expect(result.message).toContain("changing ownership");
-  });
-
   it("should handle noDereference option for regular files", () => {
     const filePath = path.join(tmpDir, "test.txt");
     fs.writeFileSync(filePath, "hello");
@@ -213,24 +200,61 @@ describe.runIf(process.platform === "linux")("chownRecursive", () => {
     expect(results.length).toBeGreaterThanOrEqual(3);
   });
 
-  it("should return results even if some files fail", () => {
-    const filePath = path.join(tmpDir, "test.txt");
-    fs.writeFileSync(filePath, "hello");
-
-    // Try to change to a different owner recursively.
-    const spec: OwnerSpec = { uid: 9999, gid: null };
-
-    const results = chownRecursive(safeFs, tmpDir, spec, defaultOpts());
-
-    // Should have at least one result.
-    expect(results.length).toBeGreaterThanOrEqual(1);
-  });
-
   it("should handle empty directories", () => {
     const spec: OwnerSpec = { uid: null, gid: null };
     const results = chownRecursive(safeFs, tmpDir, spec, defaultOpts());
 
     // Should have result for the directory itself.
     expect(results.length).toBe(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Privilege: who may give a file away.
+//
+// Asking the real filesystem would give a different answer under root, so the
+// kernel's rule is played by a fake SafeFs: one directory holding one file,
+// owned by 1000:1000, where only uid 0 may change the owner.
+// ---------------------------------------------------------------------------
+
+function ownedBy1000(processUid: number): SafeFs {
+  const pinned = (kind: "file" | "dir"): Pinned => ({
+    info: () => ({ kind, dev: 1n, ino: kind === "dir" ? 1n : 2n, mode: 0o755, uid: 1000, gid: 1000, mtimeNs: 0n, atimeNs: 0n }),
+    chown: () => {
+      if (processUid !== 0) throw new Error("operation not permitted");
+    },
+    chmod: () => {},
+    setTimes: () => {},
+    openDir: () => dir,
+    close: () => {},
+  });
+  const dir = {
+    list: () => ["f"],
+    pin: (name: string) => pinned(name === "d" ? "dir" : "file"),
+    close: () => {},
+  } as unknown as Dir;
+  return { openDir: () => dir };
+}
+
+describe("chown privilege", () => {
+  const spec: OwnerSpec = { uid: 9999, gid: null };
+
+  it("reports an error when an unprivileged user gives a file away", () => {
+    const result = chownFile(ownedBy1000(1000), "f", spec, defaultOpts());
+
+    expect(result).toMatchObject({ error: true, changed: false });
+    expect(result.message).toContain("changing ownership");
+  });
+
+  it("lets root give a file away", () => {
+    const result = chownFile(ownedBy1000(0), "f", spec, defaultOpts());
+
+    expect(result).toMatchObject({ error: false, changed: true, newUid: 9999, newGid: 1000 });
+  });
+
+  it("returns a result for every entry even when each one fails", () => {
+    const results = chownRecursive(ownedBy1000(1000), "d", spec, defaultOpts());
+
+    expect(results.map((r) => r.error)).toEqual([true, true]);
   });
 });

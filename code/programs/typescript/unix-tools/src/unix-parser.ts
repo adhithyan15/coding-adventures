@@ -29,6 +29,8 @@ import {
   type VersionResult,
 } from "@coding-adventures/cli-builder";
 
+export type { ParseResult };
+
 /** What a Unix tool accepts on its command line. */
 export const UNIX_ARGV_LIMITS = Object.freeze({
   /** 128 Ki arguments after the program name. */

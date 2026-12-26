@@ -5,7 +5,7 @@ npm ci --silent
 # Positional operands must reach the tool: each one is run as a program.
 npx vitest run tests/operands.test.ts
 # cp, mv, chmod, chown and split: the safety contract (#23066).
-npx vitest run tests/file-safety.test.ts tests/cp.test.ts tests/mv.test.ts tests/chmod.test.ts tests/split.test.ts
+npx vitest run tests/file-safety.test.ts tests/run.test.ts tests/cp.test.ts tests/mv.test.ts tests/chmod.test.ts tests/chown.test.ts tests/split.test.ts
 # A shell glob over many files must keep parsing (src/unix-parser.ts).
 npx vitest run tests/unix-parser.test.ts
 # Archives are untrusted input: extraction must stay in its output directory.

@@ -58,8 +58,9 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser, flagValues, givenFlags, operands, unsupportedOption } from "./unix-parser.js";
-import { createNodeFs } from "./node-safe-fs.js";
+import { flagValues, givenFlags, operands, unsupportedOption } from "./unix-parser.js";
+import { runAsProgram } from "./node-io.js";
+import { type Exit, type OpenFs, type ToolIo, openOrRefuse, parseCommandLine } from "./tool-io.js";
 import { type Pinned, type SafeFs, splitOperand, using } from "./safe-fs.js";
 
 // ---------------------------------------------------------------------------
@@ -334,36 +335,13 @@ export function chownRecursive(
 }
 
 // ---------------------------------------------------------------------------
-// Main: parse args via CLI Builder, then change ownership.
+// The command line: parse, refuse what must be refused, then act.
 // ---------------------------------------------------------------------------
 
-function main(): void {
-  let result;
-
-  try {
-    const parser = new Parser(SPEC_FILE, process.argv);
-    result = parser.parse();
-  } catch (err: unknown) {
-    if (err && typeof err === "object" && "errors" in err) {
-      const errors = (err as { errors: Array<{ message: string }> }).errors;
-      for (const error of errors) {
-        process.stderr.write(`chown: ${error.message}\n`);
-      }
-      process.exit(1);
-    }
-    throw err;
-  }
-
-  if ("text" in result) {
-    process.stdout.write(result.text + "\n");
-    process.exit(0);
-  }
-
-  if ("version" in result && !("flags" in result)) {
-    process.stdout.write(result.version + "\n");
-    process.exit(0);
-  }
-
+/** The whole program, given everything it may touch (see `tool-io.ts`). */
+export function run(argv: string[], io: ToolIo, openFs: OpenFs, exit: Exit): void {
+  const result = parseCommandLine("chown", SPEC_FILE, argv, io, exit);
+  if (result === null) return;
 
   const flags = flagValues(result);
   const given = givenFlags(result);
@@ -376,8 +354,8 @@ function main(): void {
       ? "'OWNER:' (the login group) is not supported (see #23066)"
       : null);
   if (refused !== null) {
-    process.stderr.write(`chown: ${refused}\n`);
-    process.exit(2);
+    io.stderr(`chown: ${refused}\n`);
+    return exit(2);
   }
   const args = operands(result);
 
@@ -397,20 +375,14 @@ function main(): void {
     spec = parseOwnerSpec(ownerGroupStr);
   } catch (err: unknown) {
     if (err instanceof Error) {
-      process.stderr.write(err.message + "\n");
+      io.stderr(err.message + "\n");
     }
-    process.exit(1);
-    return;
+    return exit(1);
   }
 
   let exitCode = 0;
-  let fs: SafeFs;
-  try {
-    fs = createNodeFs(process.platform);
-  } catch (err: unknown) {
-    process.stderr.write(`chown: ${(err as Error).message}\n`);
-    process.exit(1);
-  }
+  const fs = openOrRefuse("chown", openFs, io, exit);
+  if (fs === null) return;
 
   for (const filePath of files) {
     try {
@@ -425,32 +397,30 @@ function main(): void {
       for (const r of results) {
         if (r.error) {
           if (!opts.silent) {
-            process.stderr.write(r.message + "\n");
+            io.stderr(r.message + "\n");
           }
           exitCode = 1;
         } else if (opts.verbose) {
-          process.stdout.write(r.message + "\n");
+          io.stdout(r.message + "\n");
         } else if (opts.changes && r.changed) {
-          process.stdout.write(r.message + "\n");
+          io.stdout(r.message + "\n");
         }
       }
     } catch (err: unknown) {
       if (!opts.silent) {
         if (err instanceof Error) {
-          process.stderr.write(`chown: ${err.message}\n`);
+          io.stderr(`chown: ${err.message}\n`);
         }
       }
       exitCode = 1;
     }
   }
 
-  process.exit(exitCode);
+  exit(exitCode);
 }
 
 // ---------------------------------------------------------------------------
 // Run the program.
 // ---------------------------------------------------------------------------
 
-if (!process.env.VITEST) {
-  main();
-}
+runAsProgram(run);

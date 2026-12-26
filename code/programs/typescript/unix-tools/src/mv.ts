@@ -47,9 +47,10 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser, flagValues, givenFlags, operands, unsupportedOption } from "./unix-parser.js";
+import { flagValues, givenFlags, operands, unsupportedOption } from "./unix-parser.js";
 import { copyEntry, newRun } from "./copy-tree.js";
-import { createNodeFs } from "./node-safe-fs.js";
+import { runAsProgram } from "./node-io.js";
+import { type Exit, type OpenFs, type ToolIo, openOrRefuse, parseCommandLine } from "./tool-io.js";
 import { type Dir, type Info, type SafeFs, hasCode, identity, isWithin, referent, sameFile, splitOperand, using } from "./safe-fs.js";
 
 // ---------------------------------------------------------------------------
@@ -278,42 +279,20 @@ function requireDirectory(fs: SafeFs, dir: string): void {
 }
 
 // ---------------------------------------------------------------------------
-// Main: parse args via CLI Builder, then move files.
+// The command line: parse, refuse what must be refused, then act.
 // ---------------------------------------------------------------------------
 
-function main(): void {
-  let result;
-
-  try {
-    const parser = new Parser(SPEC_FILE, process.argv);
-    result = parser.parse();
-  } catch (err: unknown) {
-    if (err && typeof err === "object" && "errors" in err) {
-      const errors = (err as { errors: Array<{ message: string }> }).errors;
-      for (const error of errors) {
-        process.stderr.write(`mv: ${error.message}\n`);
-      }
-      process.exit(1);
-    }
-    throw err;
-  }
-
-  if ("text" in result) {
-    process.stdout.write(result.text + "\n");
-    process.exit(0);
-  }
-
-  if ("version" in result && !("flags" in result)) {
-    process.stdout.write(result.version + "\n");
-    process.exit(0);
-  }
+/** The whole program, given everything it may touch (see `tool-io.ts`). */
+export function run(argv: string[], io: ToolIo, openFs: OpenFs, exit: Exit): void {
+  const result = parseCommandLine("mv", SPEC_FILE, argv, io, exit);
+  if (result === null) return;
 
   const flags = flagValues(result);
   const args = [...(operands(result).sources as string[])];
   const refused = unsupportedOption(givenFlags(result), { interactive: "-i" });
   if (refused !== null) {
-    process.stderr.write(`mv: ${refused}\n`);
-    process.exit(2);
+    io.stderr(`mv: ${refused}\n`);
+    return exit(2);
   }
 
   const opts: MoveOptions = {
@@ -327,37 +306,37 @@ function main(): void {
   const directory: string | undefined = flags.target_directory || undefined;
   const destination = directory ?? args.pop()!;
   if (args.length === 0) {
-    process.stderr.write("mv: missing destination file operand\n");
-    process.exit(1);
+    io.stderr("mv: missing destination file operand\n");
+    return exit(1);
   }
 
-  let fs: SafeFs;
+  const fs = openOrRefuse("mv", openFs, io, exit);
+  if (fs === null) return;
   try {
-    fs = createNodeFs(process.platform);
     if (directory !== undefined || args.length > 1) requireDirectory(fs, destination);
     if (opts.noTargetDirectory && args.length > 1) throw new Error(`extra operand '${args[1]}'`);
   } catch (err: unknown) {
-    process.stderr.write(`mv: ${(err as Error).message}\n`);
-    process.exit(1);
+    io.stderr(`mv: ${(err as Error).message}\n`);
+    return exit(1);
   }
 
   const written = new Set<string>();
+  let status = 0;
   for (const src of args) {
     try {
       for (const msg of moveFile(fs, src, destination, opts, written)) {
-        process.stdout.write(msg + "\n");
+        io.stdout(msg + "\n");
       }
     } catch (err: unknown) {
-      process.stderr.write(`mv: ${(err as Error).message}\n`);
-      process.exitCode = 1;
+      io.stderr(`mv: ${(err as Error).message}\n`);
+      status = 1;
     }
   }
+  exit(status);
 }
 
 // ---------------------------------------------------------------------------
 // Run the program.
 // ---------------------------------------------------------------------------
 
-if (!process.env.VITEST) {
-  main();
-}
+runAsProgram(run);

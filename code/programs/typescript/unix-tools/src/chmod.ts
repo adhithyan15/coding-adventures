@@ -62,8 +62,9 @@ import { fileURLToPath } from "node:url";
 // Import CLI Builder.
 // ---------------------------------------------------------------------------
 
-import { Parser, flagValues, givenFlags, operands, unsupportedOption } from "./unix-parser.js";
-import { createNodeFs } from "./node-safe-fs.js";
+import { flagValues, givenFlags, operands, unsupportedOption } from "./unix-parser.js";
+import { runAsProgram } from "./node-io.js";
+import { type Exit, type OpenFs, type ToolIo, openOrRefuse, parseCommandLine } from "./tool-io.js";
 import { type Pinned, type SafeFs, splitOperand, using } from "./safe-fs.js";
 
 // ---------------------------------------------------------------------------
@@ -509,41 +510,18 @@ export function chmodRecursive(
 }
 
 // ---------------------------------------------------------------------------
-// Main: parse args via CLI Builder, then change modes.
+// The command line: parse, refuse what must be refused, then act.
 // ---------------------------------------------------------------------------
 
-function main(): void {
-  let result;
-
-  try {
-    const parser = new Parser(SPEC_FILE, process.argv);
-    result = parser.parse();
-  } catch (err: unknown) {
-    if (err && typeof err === "object" && "errors" in err) {
-      const errors = (err as { errors: Array<{ message: string }> }).errors;
-      for (const error of errors) {
-        process.stderr.write(`chmod: ${error.message}\n`);
-      }
-      process.exit(1);
-    }
-    throw err;
-  }
-
-  if ("text" in result) {
-    process.stdout.write(result.text + "\n");
-    process.exit(0);
-  }
-
-  if ("version" in result && !("flags" in result)) {
-    process.stdout.write(result.version + "\n");
-    process.exit(0);
-  }
-
+/** The whole program, given everything it may touch (see `tool-io.ts`). */
+export function run(argv: string[], io: ToolIo, openFs: OpenFs, exit: Exit): void {
+  const result = parseCommandLine("chmod", SPEC_FILE, argv, io, exit);
+  if (result === null) return;
 
   const refused = unsupportedOption(givenFlags(result), { reference: "--reference" });
   if (refused !== null) {
-    process.stderr.write(`chmod: ${refused}\n`);
-    process.exit(2);
+    io.stderr(`chmod: ${refused}\n`);
+    return exit(2);
   }
 
   const flags = flagValues(result);
@@ -557,23 +535,24 @@ function main(): void {
     verbose: flags.verbose || false,
     changes: flags.changes || false,
     silent: flags.silent || false,
-    umask: process.umask(),
+    umask: io.umask(),
   };
 
   let exitCode = 0;
   const report = (err: unknown): void => {
-    if (!opts.silent) process.stderr.write(`chmod: ${(err as Error).message}\n`);
+    if (!opts.silent) io.stderr(`chmod: ${(err as Error).message}\n`);
     exitCode = 1;
   };
-  let fs: SafeFs;
   try {
     // A bad mode is reported once, before anything is changed.
     calculateMode(modeStr, 0, false);
-    fs = createNodeFs(process.platform);
   } catch (err: unknown) {
-    process.stderr.write(`chmod: ${(err as Error).message.replace(/^chmod: /, "")}\n`);
-    process.exit(1);
+    io.stderr(`chmod: ${(err as Error).message.replace(/^chmod: /, "")}\n`);
+    return exit(1);
   }
+
+  const fs = openOrRefuse("chmod", openFs, io, exit);
+  if (fs === null) return;
 
   for (const filePath of files) {
     try {
@@ -587,9 +566,9 @@ function main(): void {
 
       for (const r of results) {
         if (opts.verbose) {
-          process.stdout.write(r.message + "\n");
+          io.stdout(r.message + "\n");
         } else if (opts.changes && r.changed) {
-          process.stdout.write(r.message + "\n");
+          io.stdout(r.message + "\n");
         }
       }
     } catch (err: unknown) {
@@ -597,13 +576,11 @@ function main(): void {
     }
   }
 
-  process.exit(exitCode);
+  exit(exitCode);
 }
 
 // ---------------------------------------------------------------------------
 // Run the program.
 // ---------------------------------------------------------------------------
 
-if (!process.env.VITEST) {
-  main();
-}
+runAsProgram(run);

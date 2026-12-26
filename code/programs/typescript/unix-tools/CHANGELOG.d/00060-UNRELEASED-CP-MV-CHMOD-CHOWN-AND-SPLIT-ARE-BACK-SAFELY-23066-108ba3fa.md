@@ -8,6 +8,9 @@
   `chmodFile`, `chownFile` and their recursive and multiple forms now take that
   capability as their first argument.
 
+- Each of the five exports `run(argv, io, openFs, exit)` and is tested
+  in-process. An unsupported platform now exits 2, as documented.
+
 #### Security
 
 - CWE-73: `cp` and `mv` refuse same-file and into-itself operands, `cp -Rf` no
