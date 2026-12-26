@@ -528,20 +528,208 @@ fn cwe770_at_most_three_param_changes_are_made() {
 #[test]
 fn cwe20_mode_params_are_read_in_order_and_only_changes_are_announced() {
     let mut s = two_in_a_channel();
-    let out = say(&mut s, 1, "MODE", &["#c", "+kl-l+o", "sesame", "10", "bob"]);
+    let out = say(&mut s, 1, "MODE", &["#c", "+kl-l+o", "sesame", "0010", "bob"]);
     assert!(out[0].1.ends_with(" MODE #c +kl-l+o sesame 10 bob\r\n"), "{out:?}");
     assert_eq!(modes(&mut s), "+k");
     assert!(listed(&mut s, "@bob"));
-    // Missing or unusable params, unsigned letters and stray characters.
-    for params in [vec!["#c", "+o"], vec!["#c", "+k", "two words"], vec!["#c", "t"],
-                   vec!["#c", "+1?"], vec!["#c", ""]] {
+    // Letters before any sign are `+`; only the last word on a flag counts.
+    let out = say(&mut s, 1, "MODE", &["#c", "t+i-i+i"]);
+    assert!(out[0].1.ends_with(" MODE #c +ti\r\n"), "{out:?}");
+    assert_eq!(modes(&mut s), "+ikt");
+    // Nothing to change: nothing said.
+    for params in [vec!["#c", "+"], vec!["#c", "-b", "never"]] {
         assert!(say(&mut s, 1, "MODE", &params).is_empty(), "{params:?}");
     }
-    assert_eq!(modes(&mut s), "+k");
     // Too long to announce: nothing changes.
-    let key = "k".repeat(480);
-    only_to(&mut s, 1, "MODE", &["#c", "+tk", &key], " 417 ");
-    assert_eq!(modes(&mut s), "+k");
+    let request = "-".to_string() + &"t".repeat(490);
+    only_to(&mut s, 1, "MODE", &["#c", &request], " 417 ");
+    assert_eq!(modes(&mut s), "+ikt");
+}
+
+/// A short request can still make a line that does not fit, once our prefix is
+/// on it and its masks are completed.
+#[test]
+fn cwe400_a_mode_change_too_long_to_announce_changes_nothing() {
+    let mut s = server();
+    s.on_connect(ConnId(1), &"h".repeat(MAX_HOST_BYTES));
+    say(&mut s, 1, "NICK", &["alice"]);
+    say(&mut s, 1, "USER", &[&"u".repeat(MAX_USERNAME_BYTES), "0", "*", "r"]);
+    say(&mut s, 1, "JOIN", &["#c"]);
+    let masks: Vec<String> = (0..3).map(|i| i.to_string().repeat(120)).collect();
+    let params = ["#c", "+tbbb", &masks[0], &masks[1], &masks[2]];
+    only_to(&mut s, 1, "MODE", &params, " 417 ");
+    assert_eq!(modes(&mut s), "+");
+    // Neither mask was stored: removing one announces nothing.
+    assert!(say(&mut s, 1, "MODE", &["#c", "-b", &masks[0]]).is_empty());
+}
+
+#[test]
+fn cwe20_an_unknown_mode_letter_is_472_and_changes_nothing() {
+    let mut s = two_in_a_channel();
+    for (request, letter) in [("+tx", "x"), ("+t1", "1"), ("x", "x"), ("+t x", "*"), ("-:", "*"),
+                              ("+t\u{e9}", "\u{e9}")] {
+        let needle = format!(" 472 alice {letter} :is unknown mode char to me for #c");
+        only_to(&mut s, 1, "MODE", &["#c", request], &needle);
+    }
+    assert_eq!(modes(&mut s), "+");
+}
+
+#[test]
+fn cwe20_a_missing_mode_param_is_461_and_changes_nothing() {
+    let mut s = two_in_a_channel();
+    for params in [vec!["#c", ""], vec!["#c", "+to"], vec!["#c", "+tv"], vec!["#c", "+tk"],
+                   vec!["#c", "-k"], vec!["#c", "+tl"], vec!["#c", "+tb"], vec!["#c", "b"],
+                   vec!["#c", "+ob", "bob"]] {
+        only_to(&mut s, 1, "MODE", &params, " 461 alice MODE ");
+    }
+    assert_eq!(modes(&mut s), "+");
+}
+
+#[test]
+fn cwe20_bad_keys_limits_and_masks_are_696_and_change_nothing() {
+    let mut s = two_in_a_channel();
+    let long_key = "k".repeat(MAX_CHANNEL_KEY_BYTES + 1);
+    let over = (MAX_CHANNEL_LIMIT + 1).to_string();
+    let long_mask = "m".repeat(MAX_BAN_MASK_BYTES);
+    for (letter, arg) in [
+        ("k", "two words"), ("k", "a,b"), ("k", ":x"), ("k", ""), ("k", "\u{e9}"), ("k", "a\tb"),
+        ("k", long_key.as_str()), ("l", "0"), ("l", "-1"), ("l", "+5"), ("l", "ten"), ("l", ""),
+        ("l", "99999999999999999999999"), ("l", over.as_str()), ("b", "two words"),
+        ("b", long_mask.as_str()),
+    ] {
+        let request = format!("+t{letter}");
+        only_to(&mut s, 1, "MODE", &["#c", &request, arg], &format!(" 696 alice #c {letter} "));
+    }
+    assert_eq!(modes(&mut s), "+");
+    // At each bound it is accepted.
+    let key = "k".repeat(MAX_CHANNEL_KEY_BYTES);
+    let max = MAX_CHANNEL_LIMIT.to_string();
+    let mask = "m".repeat(MAX_BAN_MASK_BYTES - "!*@*".len());
+    assert_eq!(say(&mut s, 1, "MODE", &["#c", "+klb", &key, &max, &mask]).len(), 2);
+}
+
+#[test]
+fn cwe770_the_ban_list_is_bounded_and_evicts_nothing() {
+    let mut s = two_in_a_channel();
+    join(&mut s, 3, "carol");
+    for i in 0..MAX_CHANNEL_BANS {
+        assert_eq!(say(&mut s, 1, "MODE", &["#c", "+b", &format!("u{i}")]).len(), 2);
+    }
+    only_to(&mut s, 1, "MODE", &["#c", "+tb", "carol"], " 478 alice #c b ");
+    assert_eq!(modes(&mut s), "+", "the whole command is refused");
+    assert!(joins(&mut s, 3, "#c"));
+    // A mask already there is no new entry; removing one makes room.
+    assert!(say(&mut s, 1, "MODE", &["#c", "+b", "U0!*@*"]).is_empty());
+    let out = say(&mut s, 1, "MODE", &["#c", "-b+b", "u0", "dave"]);
+    assert!(out[0].1.ends_with(" MODE #c -b+b u0!*@* dave!*@*\r\n"), "{out:?}");
+}
+
+#[test]
+fn cwe863_a_banned_client_cannot_join() {
+    let mut s = two_in_a_channel();
+    join(&mut s, 3, "carol");
+    // Matched ignoring case, against `nick!user@host`.
+    let out = say(&mut s, 1, "MODE", &["#c", "+b", "*!CAR?L@10.0.*"]);
+    assert!(out[0].1.ends_with(" MODE #c +b *!car?l@10.0.*\r\n"), "{out:?}");
+    only_to(&mut s, 3, "JOIN", &["#C"], " 474 carol #c ");
+    assert_eq!(modes(&mut s), "+", "`b` is not a channel flag");
+    // An invitation does not lift a ban.
+    say(&mut s, 1, "INVITE", &["carol", "#c"]);
+    only_to(&mut s, 3, "JOIN", &["#c"], " 474 ");
+    say(&mut s, 1, "MODE", &["#c", "-b", "*!car?l@10.0.*"]);
+    assert!(joins(&mut s, 3, "#c"));
+}
+
+#[test]
+fn cwe863_a_keyed_channel_needs_the_key() {
+    let mut s = two_in_a_channel();
+    join(&mut s, 3, "carol");
+    say(&mut s, 1, "MODE", &["#c", "+k", "Sesame"]);
+    let query = say(&mut s, 3, "MODE", &["#c"]);
+    assert!(query[0].1.ends_with(" 324 carol #c +k\r\n"), "the key is not shown");
+    for params in [vec!["#c"], vec!["#c", "sesame"], vec!["#c", ""]] {
+        only_to(&mut s, 3, "JOIN", &params, " 475 carol #c ");
+    }
+    say(&mut s, 1, "INVITE", &["carol", "#c"]);
+    only_to(&mut s, 3, "JOIN", &["#c"], " 475 ");
+    let out = say(&mut s, 3, "JOIN", &["#c", "Sesame"]);
+    assert!(has(&out, 3, " 366 "), "{out:?}");
+    // `-k` hides the word that was typed.
+    let out = say(&mut s, 1, "MODE", &["#c", "-k", "Sesame"]);
+    assert!(out[0].1.ends_with(" MODE #c -k *\r\n"), "{out:?}");
+    join(&mut s, 4, "dave");
+    assert!(joins(&mut s, 4, "#c"));
+}
+
+#[test]
+fn cwe20_join_keys_pair_with_channels_by_position() {
+    let mut s = two_in_a_channel();
+    say(&mut s, 1, "MODE", &["#c", "+k", "one"]);
+    say(&mut s, 1, "JOIN", &["#d"]);
+    say(&mut s, 1, "MODE", &["#d", "+k", "two"]);
+    join(&mut s, 3, "carol");
+    let out = say(&mut s, 3, "JOIN", &["#d,,#c", "two,junk,one"]);
+    assert_eq!(out.iter().filter(|(_, l)| l.contains(" 366 ")).count(), 2, "{out:?}");
+}
+
+#[test]
+fn cwe863_a_full_channel_refuses_join() {
+    let mut s = two_in_a_channel();
+    join(&mut s, 3, "carol");
+    say(&mut s, 1, "MODE", &["#c", "+l", "2"]);
+    only_to(&mut s, 3, "JOIN", &["#c"], " 471 carol #c ");
+    say(&mut s, 1, "INVITE", &["carol", "#c"]);
+    only_to(&mut s, 3, "JOIN", &["#c"], " 471 ");
+    say(&mut s, 1, "MODE", &["#c", "+l", "3"]);
+    assert!(joins(&mut s, 3, "#c"));
+    say(&mut s, 1, "MODE", &["#c", "-l"]);
+    join(&mut s, 4, "dave");
+    assert!(joins(&mut s, 4, "#c"));
+}
+
+/// `PRIVMSG` gets `404` and `NOTICE` nothing; neither reaches the channel.
+fn cannot_send(s: &mut IRCServer, id: u64, channel: &str) {
+    only_to(s, id, "PRIVMSG", &[channel, "hi"], " 404 ");
+    assert!(say(s, id, "NOTICE", &[channel, "hi"]).is_empty());
+}
+
+#[test]
+fn cwe863_no_external_messages_blocks_non_members() {
+    let mut s = two_in_a_channel();
+    join(&mut s, 3, "carol");
+    assert_eq!(say(&mut s, 3, "PRIVMSG", &["#c", "hi"]).len(), 2);
+    say(&mut s, 1, "MODE", &["#c", "+n"]);
+    cannot_send(&mut s, 3, "#C");
+    assert_eq!(say(&mut s, 2, "PRIVMSG", &["#c", "hi"]).len(), 1);
+    assert_eq!(say(&mut s, 2, "NOTICE", &["#c", "hi"]).len(), 1);
+}
+
+#[test]
+fn cwe863_a_moderated_channel_needs_voice_or_operator() {
+    let mut s = two_in_a_channel();
+    join(&mut s, 3, "carol");
+    say(&mut s, 1, "MODE", &["#c", "+m"]);
+    cannot_send(&mut s, 2, "#c");
+    cannot_send(&mut s, 3, "#c");
+    assert_eq!(say(&mut s, 1, "PRIVMSG", &["#c", "hi"]).len(), 1);
+    say(&mut s, 1, "MODE", &["#c", "+v", "bob"]);
+    assert_eq!(say(&mut s, 2, "PRIVMSG", &["#c", "hi"]).len(), 1);
+}
+
+#[test]
+fn cwe20_channel_names_need_a_prefix_and_both_prefixes_are_channels() {
+    let mut s = two_in_a_channel();
+    for name in ["c", "0", "+c", "!c"] {
+        only_to(&mut s, 1, "JOIN", &[name], " 403 ");
+        only_to(&mut s, 1, "INVITE", &["bob", name], " 403 ");
+    }
+    say(&mut s, 1, "JOIN", &["&loc"]);
+    only_to(&mut s, 2, "MODE", &["&loc", "+i"], " 442 bob &loc ");
+    say(&mut s, 1, "MODE", &["&LOC", "+int"]);
+    only_to(&mut s, 2, "JOIN", &["&loc"], " 473 bob &loc ");
+    cannot_send(&mut s, 2, "&loc");
+    let who = say(&mut s, 1, "WHO", &["&loc"]);
+    assert!(has(&who, 1, " 352 alice &loc "), "{who:?}");
 }
 
 #[test]
@@ -666,8 +854,11 @@ fn cwe400_long_member_and_channel_lists_are_split_not_dropped() {
 #[test]
 fn cwe400_mode_letters_stay_bounded() {
     let mut s = two_in_a_channel();
-    say(&mut s, 1, "MODE", &["#c", "+nt \u{e9}1!"]);
-    assert!(has(&say(&mut s, 1, "MODE", &["#c"]), 1, "+nt\r\n"));
+    // Every letter there is, over and over: the reply holds only the flags.
+    for _ in 0..3 {
+        say(&mut s, 1, "MODE", &["#c", &"+nmti".repeat(90)]);
+    }
+    assert!(has(&say(&mut s, 1, "MODE", &["#c"]), 1, "+imnt\r\n"));
 }
 
 // ── Fuzz-style property ──────────────────────────────────────────────────────
@@ -678,7 +869,8 @@ fn cwe93_property_every_response_to_random_input_is_writable() {
     let long = "L".repeat(480);
     let atoms = [
         "alice", "bob", "#c", "#d,#e", "a b", ":x", "", "a\rb", "x\0", "+nt", "-n", "\u{2028}",
-        long.as_str(), "secret", "+i", "+o", "-o+v", "+oookl",
+        long.as_str(), "secret", "+i", "+o", "-o+v", "+oookl", "+k", "+b", "-b", "+l", "2", "&d",
+        "+mn", "*!*@*",
     ];
     let commands = [
         "NICK", "USER", "CAP", "PASS", "JOIN", "PART", "PRIVMSG", "NOTICE", "NAMES", "LIST",

@@ -55,6 +55,10 @@
 //! assert!(!responses.is_empty()); // 001 Welcome etc.
 //! ```
 
+mod mask;
+
+pub use mask::{complete_mask, mask_matches, MAX_BAN_MASK_BYTES};
+
 use std::collections::{HashMap, HashSet};
 use irc_proto::Message;
 
@@ -116,6 +120,12 @@ pub const MAX_TEXT_BYTES: usize = 300;
 pub const MAX_CHANNEL_INVITES: usize = 50;
 /// Most mode changes that take a param made by one `MODE` (RFC 2812 §3.2.3).
 pub const MAX_MODE_PARAM_CHANGES: usize = 3;
+/// Most ban masks one channel holds (CWE-770).
+pub const MAX_CHANNEL_BANS: usize = 50;
+/// Longest channel key (RFC 2812 §2.3.1).
+pub const MAX_CHANNEL_KEY_BYTES: usize = 23;
+/// Highest member limit `+l` accepts.
+pub const MAX_CHANNEL_LIMIT: usize = 10_000;
 
 /// Why a server configuration was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -172,6 +182,32 @@ fn echo(text: &str) -> &str {
     } else {
         "*"
     }
+}
+
+/// Is this target a channel (`#` or `&`) rather than a nick?
+fn is_channel_target(target: &str) -> bool {
+    target.starts_with(['#', '&'])
+}
+
+/// A name a channel may have.  It is a middle param of 353, 332 and friends.
+fn valid_channel_name(name: &str) -> bool {
+    is_channel_target(name) && is_middle(name) && name.len() <= MAX_CHANNEL_NAME_BYTES
+}
+
+/// 1 to 23 printable ASCII characters that can sit in a comma-separated list
+/// and in the middle of a line.
+fn valid_channel_key(key: &str) -> bool {
+    is_middle(key)
+        && key.len() <= MAX_CHANNEL_KEY_BYTES
+        && key.bytes().all(|b| b.is_ascii_graphic() && b != b',')
+}
+
+/// A `+l` value: decimal digits only (`parse` alone would take `+5`).
+fn parse_channel_limit(text: &str) -> Option<usize> {
+    if !text.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    text.parse().ok().filter(|n| (1..=MAX_CHANNEL_LIMIT).contains(n))
 }
 
 /// Would this message survive `serialize`?
@@ -402,7 +438,7 @@ pub struct ChannelMember {
 /// `modes`     — the set of single-character channel mode letters currently
 ///               active (e.g. `{'n', 't'}`).
 /// `ban_list`  — list of nick/host mask patterns that are banned.
-///               Stored but not enforced in this v1 scope.
+///               Checked on `JOIN`.
 #[derive(Debug, Clone)]
 pub struct Channel {
     /// Lowercase channel name including the '#' sigil.
@@ -417,8 +453,15 @@ pub struct Channel {
     /// Active channel mode flags (single characters).
     pub modes: HashSet<char>,
 
-    /// Ban mask list (stored but not enforced in v1).
+    /// Lowercase `nick!user@host` masks that may not `JOIN`.  Holds at most
+    /// [`MAX_CHANNEL_BANS`].
     pub ban_list: Vec<String>,
+
+    /// The `+k` key a `JOIN` must give.
+    pub key: Option<String>,
+
+    /// The `+l` most members.
+    pub limit: Option<usize>,
 
     /// Lowercase nicks an operator has invited and who have not joined yet.
     /// They may `JOIN` while the channel is `+i`.  Holds at most
@@ -434,7 +477,40 @@ impl Channel {
             members: HashMap::new(),
             modes: HashSet::new(),
             ban_list: Vec::new(),
+            key: None,
+            limit: None,
             invite_list: HashSet::new(),
+        }
+    }
+
+    /// Why this client may not `JOIN`, if it may not (`irc-server.md`, "JOIN
+    /// and sending (detail)").  An invitation lifts `+i` and nothing else.
+    fn join_refusal(
+        &self,
+        mask: &str,
+        nick_key: &str,
+        key: Option<&str>,
+    ) -> Option<(&'static str, &'static str)> {
+        if self.ban_list.iter().any(|ban| mask_matches(ban, mask)) {
+            Some((ERR_BANNEDFROMCHAN, "Cannot join channel (+b)"))
+        } else if self.modes.contains(&'i') && !self.invite_list.contains(nick_key) {
+            Some((ERR_INVITEONLYCHAN, "Cannot join channel (+i)"))
+        } else if self.key.is_some() && self.key.as_deref() != key {
+            Some((ERR_BADCHANNELKEY, "Cannot join channel (+k)"))
+        } else if self.limit.is_some_and(|limit| self.members.len() >= limit) {
+            Some((ERR_CHANNELISFULL, "Cannot join channel (+l)"))
+        } else {
+            None
+        }
+    }
+
+    /// May `conn_id` send to the channel, given `+n` and `+m`?
+    fn may_send(&self, conn_id: ConnId) -> bool {
+        match self.members.get(&conn_id) {
+            None => !self.modes.contains(&'n') && !self.modes.contains(&'m'),
+            Some(member) => {
+                !self.modes.contains(&'m') || member.is_operator || member.has_voice
+            }
         }
     }
 }
@@ -494,6 +570,12 @@ const ERR_ERRONEUSNICKNAME: &str = "432";   // <nick> :Erroneous nickname
 const ERR_NICKNAMEINUSE: &str = "433";      // <nick> :Nickname is already in use
 const ERR_USERNOTINCHANNEL: &str = "441";   // <nick> <channel> :They aren't on that channel
 const ERR_NOTONCHANNEL: &str = "442";       // <channel> :You're not on that channel
+const ERR_CANNOTSENDTOCHAN: &str = "404";   // <channel> :Cannot send to channel
+const ERR_CHANNELISFULL: &str = "471";      // <channel> :Cannot join channel (+l)
+const ERR_UNKNOWNMODE: &str = "472";        // <char> :is unknown mode char to me
+const ERR_BANNEDFROMCHAN: &str = "474";     // <channel> :Cannot join channel (+b)
+const ERR_BADCHANNELKEY: &str = "475";      // <channel> :Cannot join channel (+k)
+const ERR_INVALIDMODEPARAM: &str = "696";   // <channel> <mode> <param> :<why>
 const ERR_USERONCHANNEL: &str = "443";      // <user> <channel> :is already on channel
 const ERR_INVITEONLYCHAN: &str = "473";     // <channel> :Cannot join channel (+i)
 const ERR_BANLISTFULL: &str = "478";        // <channel> :Channel list is full
@@ -1215,7 +1297,7 @@ impl IRCServer {
     fn handle_join(&mut self, conn_id: ConnId, msg: &Message) -> Vec<Response> {
         // Handle the JOIN command — add a client to a channel.
         //
-        // Syntax: `JOIN <#channel>[,<#channel2>...]`
+        // Syntax: `JOIN <#channel>[,<#channel2>...] [<key>[,<key2>...]]`
         //
         // When joining a channel:
         // - If the channel does not exist, create it.  The first member becomes
@@ -1235,7 +1317,13 @@ impl IRCServer {
         // Every name can cost several replies, so one short line must not be
         // able to carry hundreds of them (CWE-400): empty names are skipped and
         // only the first `MAX_JOIN_TARGETS` are acted on.
-        let mut names = msg.params[0].split(',').filter(|name| !name.is_empty()).peekable();
+        // Keys pair with names by position, so pair them before skipping.
+        let mut keys = msg.params.get(1).into_iter().flat_map(|list| list.split(','));
+        let mut names = msg.params[0]
+            .split(',')
+            .map(move |name| (name, keys.next()))
+            .filter(|(name, _)| !name.is_empty())
+            .peekable();
         if names.peek().is_none() {
             return vec![Response {
                 conn_id,
@@ -1244,11 +1332,10 @@ impl IRCServer {
         }
         let mut responses = vec![];
 
-        for chan_name_raw in names.by_ref().take(MAX_JOIN_TARGETS) {
+        for (chan_name_raw, key) in names.by_ref().take(MAX_JOIN_TARGETS) {
             let chan_name = chan_name_raw.to_lowercase();
 
-            // The name is a middle param of 353, 332 and friends.
-            if !is_middle(&chan_name) || chan_name.len() > MAX_CHANNEL_NAME_BYTES {
+            if !valid_channel_name(&chan_name) {
                 responses.push(Response {
                     conn_id,
                     msg: self.client_msg(conn_id, ERR_NOSUCHCHANNEL,
@@ -1262,14 +1349,14 @@ impl IRCServer {
                 continue;
             }
 
-            // An invite-only channel admits only nicks on its invite list.
+            // Bans, invitations, key and limit (CWE-863).
             let nick_key = self.clients[&conn_id].nick.clone().unwrap_or_default().to_lowercase();
             if let Some(channel) = self.channels.get(&chan_name) {
-                if channel.modes.contains(&'i') && !channel.invite_list.contains(&nick_key) {
+                let mask = self.clients[&conn_id].mask();
+                if let Some((numeric, reason)) = channel.join_refusal(&mask, &nick_key, key) {
                     responses.push(Response {
                         conn_id,
-                        msg: self.client_msg(conn_id, ERR_INVITEONLYCHAN,
-                            &[&chan_name, "Cannot join channel (+i)"]),
+                        msg: self.client_msg(conn_id, numeric, &[&chan_name, reason]),
                     });
                     continue;
                 }
@@ -1444,7 +1531,7 @@ impl IRCServer {
 
         let mut responses = vec![];
 
-        if target.starts_with('#') {
+        if is_channel_target(&target) {
             // ── Channel message ───────────────────────────────────────────────
             let chan_name = target.to_lowercase();
             if !self.channels.contains_key(&chan_name) {
@@ -1452,6 +1539,18 @@ impl IRCServer {
                     conn_id,
                     msg: self.client_msg(conn_id, ERR_NOSUCHCHANNEL,
                         &[echo(&target), "No such channel"]),
+                }];
+            }
+            // `+n` and `+m` (CWE-863).  A refused `NOTICE` gets no reply at
+            // all: a `NOTICE` must never cause an automatic one.
+            if !self.channels[&chan_name].may_send(conn_id) {
+                if command == "NOTICE" {
+                    return vec![];
+                }
+                return vec![Response {
+                    conn_id,
+                    msg: self.client_msg(conn_id, ERR_CANNOTSENDTOCHAN,
+                        &[&chan_name, "Cannot send to channel"]),
                 }];
             }
             // Our prefix makes the relayed line longer than the one received.
@@ -1788,7 +1887,7 @@ impl IRCServer {
         let typed_nick = &msg.params[0];
         let chan_name = msg.params[1].to_lowercase();
 
-        if !is_middle(&chan_name) || chan_name.len() > MAX_CHANNEL_NAME_BYTES {
+        if !valid_channel_name(&chan_name) {
             return vec![Response {
                 conn_id,
                 msg: self.client_msg(conn_id, ERR_NOSUCHCHANNEL,
@@ -1928,53 +2027,109 @@ impl IRCServer {
         }
 
         // ── Pass 1: read the request ─────────────────────────────────────
+        // Any bad part of it refuses the whole command, so nothing is changed
+        // until all of it has been read.
+        let refuse = |numeric: &str, params: &[&str]| {
+            vec![Response { conn_id, msg: self.client_msg(conn_id, numeric, params) }]
+        };
+        let missing = || refuse(ERR_NEEDMOREPARAMS, &["MODE", "Not enough parameters"]);
+        if mode_str.is_empty() {
+            return missing();
+        }
+        let channel = &self.channels[chan_name];
+        let mut bans = channel.ban_list.clone();
         let mut changes: Vec<ModeChange> = Vec::new();
         let mut args = request[1..].iter();
-        let mut adding = None;
+        let mut adding = true;
         let mut with_param = 0;
         for letter in mode_str.chars() {
-            if letter == '+' || letter == '-' {
-                adding = Some(letter == '+');
-                continue;
-            }
-            let Some(adding) = adding else { continue };
-            if !letter.is_ascii_alphabetic() {
-                continue;
-            }
-            let takes_param = matches!(letter, 'o' | 'v' | 'k' | 'b') || (letter == 'l' && adding);
-            if !takes_param {
-                let change = ModeChange { adding, letter, param: None, member: None };
-                // `+tttt` is one change, and one letter in the announcement.
-                if !changes.contains(&change) {
-                    changes.push(change);
+            let takes_param = match letter {
+                '+' | '-' => {
+                    adding = letter == '+';
+                    continue;
                 }
+                'n' | 'm' | 't' | 'i' => false,
+                'l' => adding,
+                'o' | 'v' | 'k' | 'b' => true,
+                _ => {
+                    let letter = letter.to_string();
+                    let why = format!("is unknown mode char to me for {chan_name}");
+                    return refuse(ERR_UNKNOWNMODE, &[echo(&letter), &why]);
+                }
+            };
+            if !takes_param {
+                // Only the last word on a flag counts (`+i-i+i` is `+i`).
+                changes.retain(|c| c.letter != letter || c.param.is_some());
+                changes.push(ModeChange { adding, letter, param: None, member: None });
                 continue;
             }
-            let Some(arg) = args.next() else { continue };
-            // Bounded however long the mode string is (CWE-770).
-            if with_param == MAX_MODE_PARAM_CHANGES || !is_middle(arg) {
+            let arg = args.next();
+            // Bounded however long the mode string is (CWE-770).  Changes past
+            // the limit are ignored, and their params not checked.
+            if with_param == MAX_MODE_PARAM_CHANGES {
                 continue;
             }
             with_param += 1;
-            let mut change =
-                ModeChange { adding, letter, param: Some(arg.clone()), member: None };
-            if letter == 'o' || letter == 'v' {
-                let members = &self.channels[chan_name].members;
-                let target = self
-                    .nicks
-                    .get(&arg.to_lowercase())
-                    .copied()
-                    .filter(|id| members.contains_key(id));
-                let Some(target) = target else {
-                    return vec![Response {
-                        conn_id,
-                        msg: self.client_msg(conn_id, ERR_USERNOTINCHANNEL,
-                            &[echo(arg), chan_name, "They aren't on that channel"]),
-                    }];
-                };
-                // Name the member as registered, not as typed.
-                change.param = self.clients.get(&target).and_then(|c| c.nick.clone());
-                change.member = Some(target);
+            let Some(arg) = arg else { return missing() };
+            let invalid = || {
+                let letter = letter.to_string();
+                refuse(
+                    ERR_INVALIDMODEPARAM,
+                    &[chan_name, &letter, echo(arg), "Invalid mode parameter"],
+                )
+            };
+            let mut change = ModeChange { adding, letter, param: None, member: None };
+            match letter {
+                'o' | 'v' => {
+                    let target = self
+                        .nicks
+                        .get(&arg.to_lowercase())
+                        .copied()
+                        .filter(|id| channel.members.contains_key(id));
+                    let Some(target) = target else {
+                        return refuse(
+                            ERR_USERNOTINCHANNEL,
+                            &[echo(arg), chan_name, "They aren't on that channel"],
+                        );
+                    };
+                    // Name the member as registered, not as typed.
+                    change.param = self.clients.get(&target).and_then(|c| c.nick.clone());
+                    change.member = Some(target);
+                }
+                'k' if adding => {
+                    if !valid_channel_key(arg) {
+                        return invalid();
+                    }
+                    change.param = Some(arg.clone());
+                }
+                // Removing the key needs a word, but not the right one, and
+                // whatever was typed is not repeated to the channel.
+                'k' => change.param = Some("*".to_string()),
+                'l' => {
+                    let Some(limit) = parse_channel_limit(arg) else { return invalid() };
+                    change.param = Some(limit.to_string());
+                }
+                _ => {
+                    let mask = complete_mask(arg);
+                    if !is_middle(&mask) || mask.len() > MAX_BAN_MASK_BYTES {
+                        return invalid();
+                    }
+                    if bans.contains(&mask) == adding {
+                        continue; // already there, or nothing to remove
+                    }
+                    if adding && bans.len() >= MAX_CHANNEL_BANS {
+                        return refuse(
+                            ERR_BANLISTFULL,
+                            &[chan_name, "b", "Channel list is full"],
+                        );
+                    }
+                    if adding {
+                        bans.push(mask.clone());
+                    } else {
+                        bans.retain(|ban| *ban != mask);
+                    }
+                    change.param = Some(mask);
+                }
             }
             changes.push(change);
         }
@@ -2003,17 +2158,37 @@ impl IRCServer {
         let Some(channel) = self.channels.get_mut(chan_name) else {
             return vec![];
         };
+        channel.ban_list = bans;
         for change in changes {
-            if let Some(member) = change.member.and_then(|id| channel.members.get_mut(&id)) {
-                if change.letter == 'o' {
-                    member.is_operator = change.adding;
-                } else {
-                    member.has_voice = change.adding;
+            match change.letter {
+                'o' | 'v' => {
+                    if let Some(member) =
+                        change.member.and_then(|id| channel.members.get_mut(&id))
+                    {
+                        if change.letter == 'o' {
+                            member.is_operator = change.adding;
+                        } else {
+                            member.has_voice = change.adding;
+                        }
+                    }
                 }
-            } else if change.adding {
-                channel.modes.insert(change.letter);
-            } else {
-                channel.modes.remove(&change.letter);
+                // The ban list was replaced above; `b` is not a channel flag.
+                'b' => {}
+                letter => {
+                    if letter == 'k' {
+                        channel.key = change.param.filter(|_| change.adding);
+                    } else if letter == 'l' {
+                        channel.limit = change
+                            .param
+                            .and_then(|text| parse_channel_limit(&text))
+                            .filter(|_| change.adding);
+                    }
+                    if change.adding {
+                        channel.modes.insert(letter);
+                    } else {
+                        channel.modes.remove(&letter);
+                    }
+                }
             }
         }
         channel
@@ -2043,7 +2218,7 @@ impl IRCServer {
         let target = msg.params[0].clone();
         let nick = self.clients[&conn_id].nick.clone().unwrap_or_else(|| "*".to_string());
 
-        if target.starts_with('#') {
+        if is_channel_target(&target) {
             // ── Channel MODE ──────────────────────────────────────────────────
             let chan_name = target.to_lowercase();
             if !self.channels.contains_key(&chan_name) {
@@ -2271,7 +2446,7 @@ impl IRCServer {
         let mut responses = vec![];
         let server_name = self.server_name.clone();
 
-        if mask.starts_with('#') {
+        if is_channel_target(&mask) {
             // List members of the given channel.
             let chan_name = mask.to_lowercase();
             if let Some(channel) = self.channels.get(&chan_name) {

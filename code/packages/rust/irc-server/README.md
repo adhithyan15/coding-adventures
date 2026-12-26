@@ -70,6 +70,9 @@ Hostile or over-long input is refused before it changes state, and
 `validate_settings` checks a configuration before serving it. The limits are
 listed in [irc-server.md](../../../specs/irc-server.md).
 
+Channel modes are enforced: `+i`, `+k`, `+l` and `+b` on `JOIN`, `+n` and `+m`
+on channel messages, `+t` on `TOPIC`. Only a channel operator can change them.
+
 ## Running tests
 
 ```bash
