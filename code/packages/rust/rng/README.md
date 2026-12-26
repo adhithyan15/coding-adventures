@@ -3,6 +3,9 @@
 Pseudorandom number generator library implementing LCG, Xorshift64, and PCG32.
 Output values are identical to the Go reference implementation for the same seed.
 
+**Not cryptographically secure:** state is recoverable from output. Never use for
+keys, tokens, nonces, IDs or anything an attacker must not predict.
+
 ## Algorithms
 
 ### LCG — Linear Congruential Generator (Knuth 1948)

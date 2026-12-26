@@ -1,5 +1,7 @@
 //! # rng
 //!
+//! # Not cryptographically secure: state is recoverable from output. Never use for keys, tokens, nonces, IDs or anything an attacker must not predict.
+//!
 //! Three classic pseudorandom number generators — LCG, Xorshift64, and PCG32.
 //!
 //! All three generators expose the same interface:

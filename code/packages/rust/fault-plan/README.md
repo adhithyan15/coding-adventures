@@ -62,6 +62,9 @@ was lost" against a fake store (`tests/fault_matrix.rs`).
 
 ## Weakness matrix
 
+The effect certificate covers this crate's own code only, not `rng` or the
+callers' `Op` and `Effect` trait implementations.
+
 One row per class of `weakness-registry-v2.json` (VER15, VER15a), Rust.
 
 * **excluded**: cannot happen by construction, for this crate's own code. The
