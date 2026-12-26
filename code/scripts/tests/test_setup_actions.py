@@ -9,6 +9,8 @@ is executed with stand-in programs that only record how they were called, and
 from __future__ import annotations
 
 import hashlib
+import importlib.machinery
+import importlib.util
 import io
 import json
 import os
@@ -16,7 +18,6 @@ import shutil
 import stat
 import subprocess
 import tempfile
-import types
 import unittest
 import zipfile
 from pathlib import Path
@@ -29,12 +30,20 @@ CHROME = ROOT / ".github/actions/setup-chrome"
 UV_USE = "./.github/actions/setup-uv"
 CHROME_USE = "./.github/actions/setup-chrome"
 
-# Compiled from source rather than imported, so no __pycache__ appears inside
-# the action's directory.
-chrome = types.ModuleType("setup_chrome_install")
-chrome.__file__ = str(CHROME / "install.py")
-exec(compile((CHROME / "install.py").read_text(encoding="utf-8"), chrome.__file__, "exec"),
-     chrome.__dict__)
+
+
+class _NoBytecodeLoader(importlib.machinery.SourceFileLoader):
+    """Load a source file without leaving __pycache__ in the action's directory."""
+
+    def set_data(self, *args: object, **kwargs: object) -> None:
+        return None
+
+
+loader = _NoBytecodeLoader("setup_chrome_install", str(CHROME / "install.py"))
+spec = importlib.util.spec_from_file_location(loader.name, loader.path, loader=loader)
+assert spec is not None
+chrome = importlib.util.module_from_spec(spec)
+loader.exec_module(chrome)
 
 
 def steps_using(use: str):
