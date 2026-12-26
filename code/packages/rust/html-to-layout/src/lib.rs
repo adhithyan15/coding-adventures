@@ -21,7 +21,7 @@ use std::collections::HashMap;
 
 use browser_form_controls::{control_key, project_control};
 use coding_adventures_css_lexer::decode_css_escapes;
-use coding_adventures_css_parser::{describe_parse_error, try_create_css_parser};
+use coding_adventures_css_parser::parse_css_recovering;
 use coding_adventures_html_parser::{BrowserRenderNode, BrowserRenderTree};
 use layout_backgrounds::{
     BackgroundBox, BackgroundColor, BackgroundLayer, BackgroundRepeat, BackgroundSize,
@@ -76,6 +76,8 @@ pub const VERSION: &str = "0.7.0";
 pub struct HtmlAuthorStylesheet {
     rules: Vec<StyleRule>,
     imports: Vec<HtmlStylesheetImport>,
+    /// Constructs error recovery left out.
+    dropped: usize,
 }
 
 /// One grammar-validated `@import`, still independent from fetch policy.
@@ -99,25 +101,22 @@ impl std::fmt::Display for HtmlStyleError {
 impl std::error::Error for HtmlStyleError {}
 
 impl HtmlAuthorStylesheet {
-    /// Parse one stylesheet. `source` is untrusted: text that this crate does
-    /// not understand as CSS is an `Err`, never a panic, and the caller drops
-    /// the sheet.
+    /// Parse one stylesheet. `source` is untrusted. As CSS requires, a
+    /// declaration, rule or at-rule that is not understood is dropped alone and
+    /// the rest of the sheet applies; [`dropped`](Self::dropped) counts them.
     ///
-    /// A sheet longer than [`limits::MAX_STYLESHEET_BYTES`] or holding more
-    /// than [`limits::MAX_STYLE_RULES`] rules is refused.
+    /// The whole sheet is an `Err` only when it is over a size limit: longer
+    /// than [`limits::MAX_STYLESHEET_BYTES`], more tokens than the parser
+    /// accepts, or more than [`limits::MAX_STYLE_RULES`] rules.
     pub fn parse(source: &str) -> Result<Self, HtmlStyleError> {
         if source.len() > MAX_STYLESHEET_BYTES {
             return Err(limit_error("stylesheet bytes", MAX_STYLESHEET_BYTES));
         }
-        let ast = try_create_css_parser(source)
-            .map_err(|error| HtmlStyleError {
-                message: error.to_string(),
-            })?
-            .parse()
-            // Not the parser's own text, which quotes the sheet (CWE-209).
-            .map_err(|error| HtmlStyleError {
-                message: describe_parse_error(&error),
-            })?;
+        // The error is a limit, and never quotes the sheet (CWE-209).
+        let recovered = parse_css_recovering(source).map_err(|error| HtmlStyleError {
+            message: error.to_string(),
+        })?;
+        let ast = recovered.stylesheet;
         let mut rules = Vec::new();
         collect_style_rules(&ast, &[], &mut rules);
         if rules.len() > MAX_STYLE_RULES {
@@ -125,11 +124,21 @@ impl HtmlAuthorStylesheet {
         }
         let mut imports = Vec::new();
         collect_stylesheet_imports(&ast, &mut imports);
-        Ok(Self { rules, imports })
+        let dropped = recovered.dropped.len();
+        Ok(Self {
+            rules,
+            imports,
+            dropped,
+        })
     }
 
     pub fn imports(&self) -> &[HtmlStylesheetImport] {
         &self.imports
+    }
+
+    /// How many declarations, rules and at-rules the parser did not accept.
+    pub fn dropped(&self) -> usize {
+        self.dropped
     }
 }
 
@@ -4944,7 +4953,9 @@ mod tests {
         let layout =
             html_render_tree_to_layout_with_style_context(&render, &context, &never_visited);
         assert_eq!(first_text(&layout).unwrap().color, rgb(0, 128, 0));
-        assert!(HtmlAuthorStylesheet::parse("p { color: ; }").is_err());
+        // An empty value costs that declaration, not the sheet.
+        let empty = HtmlAuthorStylesheet::parse("p { color: ; }").expect("recovered");
+        assert_eq!(empty.dropped(), 1);
     }
 
     #[test]

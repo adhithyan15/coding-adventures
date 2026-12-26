@@ -83,9 +83,13 @@ The rule follows CSS: an out-of-range number is clamped, a selector or value
 that is too complex is invalid (it matches or applies nothing), and a
 stylesheet or `style` attribute that is too big is refused.
 
+A stylesheet is otherwise never refused. It is read with CSS error recovery:
+a declaration, rule or at-rule the parser does not accept is dropped alone,
+`HtmlAuthorStylesheet::dropped` counts them, and the rest of the sheet applies.
+
 | What | Limit | Beyond it |
 |---|---|---|
-| Stylesheet | 1 MiB, 16384 rules | `parse` returns an error |
+| Stylesheet | 1 MiB, 262144 tokens, 16384 rules | `parse` returns an error |
 | Author stylesheets | 256 | the builder errors; extra ones are ignored |
 | `style` attribute | 64 KiB | ignored |
 | Selector | 128 compounds, 1024 parts | never matches |

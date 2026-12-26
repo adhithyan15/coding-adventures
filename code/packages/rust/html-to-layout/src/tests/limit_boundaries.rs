@@ -61,7 +61,11 @@ fn author_stylesheets_are_refused_by_the_builder_and_ignored_by_the_cascade() {
         };
         assert_eq!(root_computed_style(&context).color, expected, "{count}");
     }
-    let bad = HtmlStyleContext::with_author_stylesheets(mosaic_html_theme(), ["p{color:red;}", "$"]);
+    let too_long = " ".repeat(limits::MAX_STYLESHEET_BYTES + 1);
+    let bad = HtmlStyleContext::with_author_stylesheets(
+        mosaic_html_theme(),
+        ["p{color:red;}", too_long.as_str()],
+    );
     assert!(bad.is_err());
 }
 

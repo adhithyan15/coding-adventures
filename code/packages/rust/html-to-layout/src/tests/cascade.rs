@@ -1197,7 +1197,8 @@ fn imports_are_reported_with_their_media() {
 
 #[test]
 fn errors_display_their_message() {
-    let error = HtmlAuthorStylesheet::parse("$").unwrap_err();
+    // Only a size limit refuses a whole sheet.
+    let error = HtmlAuthorStylesheet::parse(&" ".repeat((1 << 20) + 1)).unwrap_err();
     assert_eq!(error.to_string(), error.message);
     assert!(!error.message.is_empty());
     let dynamic: &dyn std::error::Error = &error;
