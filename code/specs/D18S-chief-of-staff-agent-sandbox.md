@@ -164,9 +164,11 @@ Which Chief of Staff crates run the Rust analyzer in their build (#22142):
 `chief-of-staff-agent-manifest`, `-broker-callbacks`, `-broker-protocol`,
 `-channel-epoch-activation`, `-cli-core`, `-daemon-authority-provisioning`,
 `-daemon-config`, `-daemon-service-files`, `-host-control-protocol`,
-`-secure-host-channel`, `-service-reconciler` and `-skill-parser`. The other
-Chief of Staff crates do not run it yet, so nothing checks their manifests
-against their source. This build-time check is not the sign-time gate.
+`-secure-host-channel`, `-service-reconciler`, `-skill-parser`,
+`-agent-stdio-protocol`, `-host-data-plane`, `-tool-api`, `-trust-checker` and
+`-vault-dispatch`. The other Chief of Staff
+crates do not run it yet, so nothing checks their manifests against their
+source. This build-time check is not the sign-time gate.
 
 That build step has two blind spots. The analyzer skips the crate's root
 `tests/`, `benches/` and `examples/` folders. And a PASS does not cover
