@@ -172,3 +172,17 @@ fn backend_trait_compile_matches_free_function() {
     let via_free_fn = compile(&ctx("fortytwo", &[], "i64"), &cir).expect("free-fn compile");
     assert_eq!(via_trait, via_free_fn);
 }
+
+/// Guard for `ret` (#23041).  Every `ret` here is the halt `SYSCALL`, which is right only
+/// while nothing can call a function.  A module with a `call` must therefore be
+/// refused.  If this test fails because calls are now lowered, do not just
+/// delete it: first make a non-entry function's `ret` `JR $ra`.
+#[test]
+fn a_call_is_refused_until_ret_is_revisited() {
+    let cir = vec![
+        ci("call", Some("v"), vec![CIROperand::Var("callee".into())], "i64"),
+        ci("ret_i64", None, vec![CIROperand::Var("v".into())], "i64"),
+    ];
+    let result = compile(&ctx("caller", &[], "i64"), &cir);
+    assert!(matches!(result, Err(BackendError::UnsupportedOp(op)) if op == "call"));
+}

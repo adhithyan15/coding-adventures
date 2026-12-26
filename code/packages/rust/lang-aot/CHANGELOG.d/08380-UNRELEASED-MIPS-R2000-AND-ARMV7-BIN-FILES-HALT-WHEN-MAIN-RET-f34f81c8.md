@@ -1,4 +1,4 @@
-### Fixed — MIPS R2000 and ARMv7 `.bin` files halt when `main` returns
+## Unreleased — MIPS R2000 and ARMv7 `.bin` files halt when `main` returns
 
 Both returned through a link register that is 0 at reset, which restarted
 `main`. They now end with the simulator's halt (`SYSCALL`, `SWI 0`) (#23041).
