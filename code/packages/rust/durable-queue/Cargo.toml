@@ -1,0 +1,21 @@
+[package]
+name = "durable-queue"
+version = "0.1.0"
+edition = "2021"
+description = "Durable publish/subscribe with fenced leases: at-least-once delivery, so a message can arrive twice"
+license = "MIT"
+
+[features]
+default = []
+
+[dependencies]
+record-log = { path = "../record-log" }
+idempotency-store = { path = "../idempotency-store" }
+schedule-policy = { path = "../schedule-policy" }
+mono-clock = { path = "../mono-clock" }
+
+[dev-dependencies]
+record-log = { path = "../record-log", features = ["fake"] }
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+fault-plan = { path = "../fault-plan" }
+mono-clock = { path = "../mono-clock", features = ["sim"] }

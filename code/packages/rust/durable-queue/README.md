@@ -1,0 +1,69 @@
+# durable-queue
+
+Durable publish/subscribe, and nothing else. Spec:
+[`DQ02-durable-queue.md`](../../../specs/DQ02-durable-queue.md) (revision 2).
+
+Publishers put opaque payloads on opaque topics. Every subscription of a topic
+is offered each message under a lease until it is acknowledged, dead-lettered
+or withdrawn. **At least once**: a message can be delivered, and acted on, more than once.
+The queue never knows whether the work happened. For work that cannot be undone,
+guard it with [`effect-ledger`](../effect-ledger): it gives **at most once with
+confirmation**, or says the outcome is **in doubt** and waits for a decision.
+
+## What it gives
+
+- `publish` once per key and fingerprint; priority then publish order, or any
+  `schedule-policy` order (`DueWindow` for deadlines).
+- `subscribe`, `claim_next`, `renew`, `ack`, `release`, `unhold`, `complete`.
+- A fence on every lease that only rises; a late `ack` is `StaleClaim`.
+- Latest wins by compact key, and one message per key out at a time.
+- Expiry, maximum attempts with backoff, dead letters with `replay` and
+  `discard`. Nothing is dropped silently.
+- `cancel`, `reprioritize`, `transfer` for undelivered messages.
+- Compaction, and an owner tag.
+
+The crate documentation in `src/lib.rs` has a runnable example.
+
+## Using it correctly
+
+- Handle redelivery: the same message can arrive twice.
+- A log error means **unknown**: drop the queue, reopen and read what is true.
+- A lease is over at its deadline, on the monotonic clock: `ack` then is
+  `StaleClaim` and the message will come again.
+- One writer per medium.
+
+## Weaknesses
+
+| Area | Holds | Does not |
+|---|---|---|
+| memory | `forbid(unsafe_code)`, strict decoder, fuzzed | |
+| authority | no capabilities; medium and clocks injected | |
+| integrity | every record checksummed | records are not authenticated |
+| delivery | at least once, fenced | never "exactly once"; see `effect-ledger` |
+| ownership | the owner tag stops a wrong program | it is not authentication |
+| concurrency | | one writer per medium is assumed |
+
+## Fault matrix
+
+| Fault | Answer | After reopen | Test |
+|---|---|---|---|
+| power cut before or after any call, unsynced tail lost | log error, poisoned | state before or after the call | `tests/fault_matrix.rs` |
+| torn append, sync error, medium full | log error, poisoned | the same | `tests/fault_matrix.rs` |
+| second power cut during recovery | open fails | the same | `tests/fault_matrix.rs` |
+| flipped bit, running or at rest | typed damage error, or only the very last record lost | a state it had, or refusal | `tests/fault_matrix.rs` |
+| failed `payload` read | error, not poisoned | unchanged | `tests/store_faults.rs` |
+| store refuses, loses a reply, fails to compact | error, poisoned | before or after | `tests/store_faults.rs` |
+| fault while claiming the owner tag | error | tag wholly there or not | `tests/owner.rs` |
+| consumer sleeps past its lease, `maintain` run or not | `StaleClaim`; the next claim redelivers | redelivered | `src/lease_tests.rs` |
+| fault while `claim_next` records a lapse | log error, poisoned | before or after; nothing lost | `src/lease_tests.rs` |
+| two workers, leases lapsing, reopens | never two owners | nothing lost | `src/lease_tests.rs` |
+| `max_attempts = 0` or an index too small | `BadConfig` | unchanged, nothing written | `src/lease_tests.rs` |
+
+## Properties
+
+DQ-Q1, Q2, Q3, Q5 to Q10 and Q13 to Q16, each with a mutant that must fail, in
+`src/property_tests.rs` (the table is in the spec). A seeded reference model,
+crash lives (`tests/model.rs`), fuzzing of the decoder, of media and of
+operation scripts, the state and operation table (`tests/exhaustive.rs`) and
+limits (`tests/hostile.rs`). `tests/arch.rs` checks that the queue names no
+effect, backend or domain. Sampled, not a formal proof.

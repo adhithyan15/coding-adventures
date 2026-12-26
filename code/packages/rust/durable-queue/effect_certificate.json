@@ -1,0 +1,11 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/durable-queue",
+  "source_digest": "b0e4c54f9e545fe146bd5a9600442547bae6fd935085ede7d2807c2a944ca58c",
+  "manifest_digest": "70a3ab161c5ca9e1125640a3ce198fd877964866de7265490fbef9a23392f092",
+  "declared_effects": [],
+  "entry_points": [],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}
