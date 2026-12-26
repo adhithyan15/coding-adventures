@@ -2,6 +2,7 @@
 
 mod common;
 
+use brother_ql_lang::Tape;
 use brother_ql_raster::*;
 use common::*;
 use print_raster::RasterSpec;
@@ -131,6 +132,23 @@ fn an_odd_model_is_refused_and_the_page_cap_holds() {
             tapes: &[],
             ..sound
         },
+        // Pins that are not where this encoder puts them.
+        ModelLimits {
+            tapes: &[Tape {
+                width_mm: 62,
+                right_pins: 13,
+                print_pins: 696,
+            }],
+            ..sound
+        },
+        ModelLimits {
+            tapes: &[Tape {
+                width_mm: 62,
+                right_pins: 12,
+                print_pins: 695,
+            }],
+            ..sound
+        },
     ] {
         let mut d = Ql800::new(model);
         assert!(d.capabilities(&identity()).media.resolved.is_empty());
@@ -166,9 +184,13 @@ fn the_gate_refuses_a_miscounted_job() {
     for (lines, ok) in [(Some(150), true), (None, true), (Some(151), false)] {
         let mut v = gate.for_job(&expect(lines)).unwrap();
         v.push(&bytes).unwrap();
-        assert_eq!(v.finish().is_ok(), ok, "{lines:?}");
-        if !ok {
-            assert!(v.finish().is_err() && v.push(&bytes).is_err());
+        let first = v.finish();
+        assert_eq!(first.is_ok(), ok, "{lines:?}");
+        if let Err(e) = first {
+            // The same refusal from then on, not the inner validator's own.
+            assert_eq!(v.finish(), Err(e));
+            assert_eq!(v.push(&[]), Err(e));
+            assert_eq!(v.push(&bytes), Err(e));
             v.reset();
             assert!(v.push(&bytes).is_ok());
         }

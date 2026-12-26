@@ -16,7 +16,7 @@ use printer_dialect::testing::frame_all;
 use printer_dialect::{
     Emit, Expectations, JobEncoder, JobHeader, JobPhase, StreamDialect, ValidatorFactory,
 };
-use printer_model::{DeviceJob, JobTicket};
+use printer_model::{CutChoice, DeviceJob, JobTicket, Quality};
 
 coding_adventures_test_bootstrap::install_counting_allocator!();
 
@@ -47,7 +47,9 @@ fn run(
                 kind: "panic".into(),
                 frames: vec!["ql".into()],
             },
-            Ok(()) if stats.is_none_or(|s| s.bytes_allocated > 4 << 20) => FuzzOutcome::Oom,
+            Ok(()) if stats.is_none_or(|s| s.bytes_allocated > HEAP_BUDGET as _) => {
+                FuzzOutcome::Oom
+            }
             Ok(()) => FuzzOutcome::Pass,
         }
     });
@@ -76,26 +78,46 @@ fn arbitrary_reply_bytes() {
     });
 }
 
+/// The full count runs in release (the BUILD runs both): debug reads every
+/// dot back and takes minutes.
+const ENCODER_CASES: usize = if cfg!(debug_assertions) {
+    1_000
+} else {
+    10_000
+};
+
+/// PRN04's heap budget for one case.
+const HEAP_BUDGET: usize = 2 << 20;
+
 /// The most encoder calls any case below may need: a step budget, so that an
 /// encoder that stops making progress is a failure and not a hang.
 const MAX_CALLS: usize = 256;
 
-/// E4 for the encoder: 10,000 byte-decoded pages, tickets and buffer sizes.
+/// E4 for the encoder: byte-decoded tapes, pages, tickets, margins and buffer
+/// sizes.
 /// Every accepted job passes the independent validator; heap and step budgets
 /// hold.
 #[test]
 fn arbitrary_pages_and_tickets_encode_to_valid_jobs() {
     run(
-        10_000,
+        ENCODER_CASES,
         64,
         &[vec![100, 0, 200, 1, 0, 1, 2, 3], vec![184, 2, 0, 2, 9, 1]],
         |input, edges| {
             let byte = |i: usize| input.get(i).copied().unwrap_or(0);
-            let width = 1 + u32::from(u16::from_le_bytes([byte(0), byte(1)])) % 696;
+            let (width_mm, pins) = [
+                (12, 106),
+                (29, 306),
+                (38, 413),
+                (50, 554),
+                (54, 590),
+                (62, 696),
+            ][usize::from(byte(6)) % 6];
+            let width = 1 + u32::from(u16::from_le_bytes([byte(0), byte(1)])) % pins;
             // Mostly short pages; some past the 150-line minimum.
             let height = 1 + u32::from(byte(2)) % if byte(5) % 8 == 0 { 256 } else { 16 };
             let mut p = page(width, height);
-            for dot in input.get(6..).unwrap_or(&[]).chunks(2) {
+            for dot in input.get(10..).unwrap_or(&[]).chunks(2) {
                 p.set(
                     i64::from(dot[0]) * 3,
                     i64::from(dot.get(1).copied().unwrap_or(0)),
@@ -103,10 +125,19 @@ fn arbitrary_pages_and_tickets_encode_to_valid_jobs() {
                 )
                 .unwrap();
             }
-            let ticket = JobTicket {
+            let mut ticket = JobTicket {
                 copies: 1 + u16::from(byte(3) % 3),
+                quality: match byte(7) % 2 {
+                    0 => Quality::High,
+                    _ => Quality::Standard,
+                },
                 ..JobTicket::default()
             };
+            if byte(7) & 2 != 0 {
+                ticket.finishing.cut = CutChoice::None;
+            }
+            let mut medium = media(width_mm);
+            medium.offset_y_px = 35 + u32::from(u16::from_le_bytes([byte(8), byte(9)])) % 1466;
             let chunk = 512 + usize::from(byte(4)) * 64;
             let specs = [p.spec()];
             let mut j = job(vec![p.clone()]);
@@ -117,13 +148,13 @@ fn arbitrary_pages_and_tickets_encode_to_valid_jobs() {
                 page_specs: &specs,
             };
             let mut encoder = Ql800::new(ModelLimits::QL_800)
-                .begin_job(&header, &media(62), &ticket)
+                .begin_job(&header, &medium, &ticket)
                 .unwrap();
             let mut v = GATE
                 .for_job(&Expectations {
                     pages: u32::from(ticket.copies),
                     raster_lines: None,
-                    loaded_width_mm: Some(62),
+                    loaded_width_mm: Some(width_mm),
                 })
                 .unwrap();
             let mut out = vec![0; chunk];
@@ -151,7 +182,7 @@ fn arbitrary_pages_and_tickets_encode_to_valid_jobs() {
                 printed += 1;
                 assert_eq!(got.height(), height.max(150) as usize);
                 for y in 0..got.height() {
-                    for x in 0..696 {
+                    for x in 0..pins as usize {
                         let want = p.get(x as u32, y as u32) == Some(Pixel::Mono(true));
                         assert_eq!(got.dot(x, y), want, "{x},{y}");
                     }

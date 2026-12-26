@@ -34,6 +34,8 @@ pub(crate) struct Flaws {
     pub(crate) gate_ignores_lines: bool,
     /// QL-P13.
     pub(crate) width_claimed: bool,
+    /// QL-P14.
+    pub(crate) quality_unflagged: bool,
     /// DI-P2.
     pub(crate) whole_frame_per_read: bool,
     /// DI-P5.

@@ -29,6 +29,16 @@ use crate::{
 
 const MODEL: ModelLimits = ModelLimits::QL_800;
 
+/// PRN04's table, written out again: width mm, right pins, print pins.
+const TAPES: [(u8, u32, u32); 6] = [
+    (12, 29, 106),
+    (29, 6, 306),
+    (38, 12, 413),
+    (50, 12, 554),
+    (54, 0, 590),
+    (62, 12, 696),
+];
+
 fn check<T>(cases: usize, gen: fn(&mut SplitMix64) -> T, prop: fn(&T) -> bool) -> Verdict
 where
     T: std::fmt::Debug + Clone + 'static + std::panic::RefUnwindSafe,
@@ -71,6 +81,8 @@ fn on(set: fn(&mut Flaws)) -> Flaws {
 #[derive(Clone, Debug)]
 struct Case {
     seed: u64,
+    /// Index into [`TAPES`].
+    tape: usize,
     sizes: Vec<(u32, u32)>,
     copies: u16,
     cut: bool,
@@ -80,15 +92,27 @@ struct Case {
 }
 
 fn case(rng: &mut SplitMix64) -> Case {
+    let tape = rng.bounded(6) as usize;
+    let pins = TAPES[tape].2;
+    // Often the full width: it reaches the last pin.
+    let width = |rng: &mut SplitMix64| match rng.bounded(3) {
+        0 => pins,
+        _ => 1 + rng.bounded(u64::from(pins)) as u32,
+    };
     Case {
         seed: rng.next_u64(),
+        tape,
         sizes: (0..1 + rng.bounded(3))
-            .map(|_| (1 + rng.bounded(696) as u32, 1 + rng.bounded(200) as u32))
+            .map(|_| (width(rng), 1 + rng.bounded(200) as u32))
             .collect(),
         copies: 1 + rng.bounded(3) as u16,
         cut: rng.bounded(2) == 0,
         high: rng.bounded(2) == 0,
-        margin: 36 + rng.bounded(1000) as u16,
+        margin: match rng.bounded(4) {
+            0 => 35,
+            1 => 1500,
+            _ => 36 + rng.bounded(1464) as u16,
+        },
         buffers: (0..1 + rng.bounded(4))
             .map(|_| MIN_CHUNK + rng.bounded(3000) as usize)
             .collect(),
@@ -105,13 +129,13 @@ fn identity() -> DeviceIdentity {
     })
 }
 
-/// The 62 mm medium with this feed margin, as the dialect publishes it.
-fn media(margin: u16) -> ResolvedMedia {
+/// The medium of this print width and feed margin, as the dialect publishes it.
+fn media(pins: u32, margin: u16) -> ResolvedMedia {
     let mut dialect = Ql800::new(MODEL);
     dialect.feed_margin_dots = margin;
     let all = dialect.capabilities(&identity()).media.resolved;
     all.into_iter()
-        .find(|m| m.printable_width_px == 696)
+        .find(|m| m.printable_width_px == pins)
         .unwrap()
 }
 
@@ -120,6 +144,50 @@ fn job(pages: Vec<Raster>) -> ScriptedJob {
 }
 
 impl Case {
+    /// Width mm, right pins, print pins of this job's tape.
+    fn tape(&self) -> (u8, u32, u32) {
+        TAPES[self.tape]
+    }
+
+    /// The job as PRN04 spells it, byte by byte, sharing nothing with the
+    /// encoder.
+    fn expected(&self) -> Vec<u8> {
+        let (width_mm, right, pins) = self.tape();
+        let pages = self.pages();
+        let total = pages.len() * usize::from(self.copies);
+        let mut want = vec![0u8; 400];
+        want.extend([0x1B, 0x40]);
+        for (i, page) in pages.iter().cycle().take(total).enumerate() {
+            let s = page.spec();
+            let lines = s.height.max(150);
+            let n1 = if self.high { 0xC6 } else { 0x86 };
+            want.extend([0x1B, 0x69, 0x61, 0x01]);
+            want.extend([0x1B, 0x69, 0x7A, n1, 0x0A, width_mm, 0x00]);
+            want.extend(lines.to_le_bytes());
+            want.extend([u8::from(i > 0), 0x00]);
+            want.extend([0x1B, 0x69, 0x4D, if self.cut { 0x40 } else { 0x00 }]);
+            if self.cut {
+                want.extend([0x1B, 0x69, 0x41, 0x01]);
+            }
+            want.extend([0x1B, 0x69, 0x4B, if self.cut { 0x08 } else { 0x00 }]);
+            want.extend([0x1B, 0x69, 0x64]);
+            want.extend(self.margin.to_le_bytes());
+            for y in 0..lines {
+                let mut line = [0u8; 90];
+                for x in 0..s.width {
+                    if page.get(x, y) == Some(Pixel::Mono(true)) {
+                        let bit = right + pins - 1 - x;
+                        line[(bit / 8) as usize] |= 0x80 >> (bit % 8);
+                    }
+                }
+                want.extend([0x67, 0x00, 0x5A]);
+                want.extend(line);
+            }
+            want.push(if i + 1 == total { 0x1A } else { 0x0C });
+        }
+        want
+    }
+
     /// Scattered dots, and one in the top left corner of every page.
     fn pages(&self) -> Vec<Raster> {
         let mut rng = SplitMix64::new(self.seed);
@@ -165,7 +233,7 @@ impl Case {
             page_specs: &specs,
         };
         let mut dialect = Ql800::new(MODEL);
-        let (media, ticket) = (media(self.margin), self.ticket());
+        let (media, ticket) = (media(self.tape().2, self.margin), self.ticket());
         let encoder = dialect.begin_job(&header, &media, &ticket).unwrap();
         (encoder, dialect.expectations(&header, &media, &ticket))
     }
@@ -210,6 +278,7 @@ impl Case {
 fn ql_p1_the_decoded_job_is_the_intended_image() {
     fn prop(c: &Case) -> bool {
         let pages = c.pages();
+        let pins = c.tape().2;
         let Some(printed) = c.printed() else {
             return false;
         };
@@ -217,9 +286,9 @@ fn ql_p1_the_decoded_job_is_the_intended_image() {
             && printed.iter().zip(pages.iter().cycle()).all(|(got, page)| {
                 let s = page.spec();
                 got.height() == s.height.max(150) as usize
-                    && got.width() == 696
+                    && got.width() == pins as usize
                     && (0..got.height() as u32).all(|y| {
-                        (0..696u32).all(|x| {
+                        (0..pins).all(|x| {
                             got.dot(x as usize, y as usize)
                                 == (page.get(x, y) == Some(Pixel::Mono(true)))
                         })
@@ -247,18 +316,41 @@ fn lines(c: &Case) -> Option<Vec<[u8; 90]>> {
     all.map(|line| <[u8; 90]>::try_from(line).ok()).collect()
 }
 
-/// QL-P3: every line is 90 bytes with the twelve pins off each side of 62 mm
-/// tape white. The defect inks one.
+/// QL-P3: every line is 90 bytes with the pins off each side of the tape
+/// white. The defect inks one.
 #[test]
 fn ql_p3_margin_pins_stay_white() {
     fn prop(c: &Case) -> bool {
+        let (_, right, pins) = c.tape();
         lines(c).is_some_and(|lines| {
-            lines
-                .iter()
-                .all(|l| l[0] == 0 && l[1] & 0xF0 == 0 && l[88] & 0x0F == 0 && l[89] == 0)
+            lines.iter().all(|line| {
+                (0..720u32).all(|pin| {
+                    let inked = line[(pin / 8) as usize] & (0x80 >> (pin % 8)) != 0;
+                    !inked || (right..right + pins).contains(&pin)
+                })
+            })
         })
     }
-    holds_and_kills(case, prop, on(|f| f.margin_pin_inked = true));
+    // The defect inks pin 0, which only the 54 mm tape's 0 right pins and no
+    // other leave outside the print area.
+    fn inset(rng: &mut SplitMix64) -> Case {
+        let mut c = case(rng);
+        if TAPES[c.tape].1 == 0 {
+            c.tape = 5;
+        }
+        c
+    }
+    holds_and_kills(inset, prop, on(|f| f.margin_pin_inked = true));
+}
+
+/// QL-P14: on every tape, quality, cut choice and margin the job is exactly the
+/// bytes of PRN04. The defect never flags high quality.
+#[test]
+fn ql_p14_the_job_is_byte_for_byte_the_specified_one() {
+    fn prop(c: &Case) -> bool {
+        c.bytes(&c.buffers) == Some(c.expected())
+    }
+    holds_and_kills(case, prop, on(|f| f.quality_unflagged = true));
 }
 
 /// QL-P4: the declared line count is the lines sent (a printer refuses any
@@ -321,7 +413,8 @@ fn lg_p3_every_job_passes_strict_validation() {
     // Short pages, so that every job is padded.
     fn short(rng: &mut SplitMix64) -> Case {
         let mut c = case(rng);
-        c.sizes = vec![(1 + rng.bounded(696) as u32, 1 + rng.bounded(149) as u32)];
+        let width = 1 + rng.bounded(u64::from(c.tape().2)) as u32;
+        c.sizes = vec![(width, 1 + rng.bounded(149) as u32)];
         c
     }
     holds_and_kills(short, prop, on(|f| f.pads_one_short = true));
@@ -531,7 +624,7 @@ fn ql_p11_the_page_cap_is_checked_up_front() {
             copies,
             ..JobTicket::default()
         };
-        let got = Ql800::new(MODEL).begin_job(&header, &media(35), &ticket);
+        let got = Ql800::new(MODEL).begin_job(&header, &media(696, 35), &ticket);
         got.is_ok() == (pages * u32::from(copies) <= MODEL.max_pages)
     }
     fn some(rng: &mut SplitMix64) -> (u32, u16) {

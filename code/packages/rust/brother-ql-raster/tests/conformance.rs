@@ -119,3 +119,25 @@ fn the_resolved_media_say_the_configured_margin() {
     let media = d.capabilities(&identity()).media.resolved;
     assert!(!media.is_empty() && media.iter().all(|m| m.offset_y_px == 100));
 }
+
+/// All six tapes of PRN04 are published, each with its print width.
+#[test]
+fn all_six_media_are_published() {
+    let resolved = Ql800::new(ModelLimits::QL_800)
+        .capabilities(&identity())
+        .media
+        .resolved;
+    let got: Vec<(u32, u32)> = resolved
+        .iter()
+        .map(|m| (m.media.width.0 / 100, m.printable_width_px))
+        .collect();
+    let want = [
+        (12, 106),
+        (29, 306),
+        (38, 413),
+        (50, 554),
+        (54, 590),
+        (62, 696),
+    ];
+    assert_eq!(got, want);
+}

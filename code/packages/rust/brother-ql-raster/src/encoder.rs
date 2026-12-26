@@ -122,7 +122,12 @@ impl QlEncoder {
         let l = self.layout;
         let first = self.page == 0 && self.copy == 0;
         let mut h = vec![0x1B, 0x69, 0x61, 0x01];
-        let valid = 0x86 | if l.high_quality { 0x40 } else { 0 };
+        let valid = 0x86
+            | if l.high_quality && !flawed!(quality_unflagged) {
+                0x40
+            } else {
+                0
+            };
         h.extend_from_slice(&[0x1B, 0x69, 0x7A, valid, 0x0A, l.width_mm, 0x00]);
         let declared = match flawed!(declared_unpadded) {
             true => spec.height,
