@@ -52,7 +52,8 @@ pub struct Redacted(/* BoundedText */);
 pub struct DeviceIdentity {
     pub address: DeviceAddress,
     pub make: Option<BoundedText>,
-    pub model: Option<BoundedText>,
+    pub model: Option<BoundedText>,       // for showing only
+    pub model_key: Option<ModelKey>,      // for matching only
     pub command_sets: Vec<BoundedText>,   // at most 32: 1284 CMD:, IPP formats, DNS-SD pdl
     pub usb: Option<UsbIds>,
     pub serial: Option<Redacted>,
@@ -60,7 +61,11 @@ pub struct DeviceIdentity {
     pub mode: DeviceMode,
 }
 
+/// Compare-only: `matches(candidate) -> bool`; no accessor, `Debug` redacted.
+pub struct ModelKey(/* BoundedText */);
+
 pub struct DeviceId1284 { pub manufacturer: Option<String>, pub model: Option<String>,
+    pub model_key: Option<ModelKey>,
     pub command_sets: Vec<String>, pub fields: Vec<(String, String)>,
     pub serial: Option<Redacted>,
     pub truncated: bool,                // the text was cut, or a limit dropped part
@@ -76,6 +81,8 @@ pub enum IdError { TooLong, Malformed }
 pub trait KeyedHash { fn keyed_hash(&self, message: &[u8]) -> Option<[u8; 32]>; }
 pub struct DeviceFingerprint(/* [u8; 32] */);   // bytes(); Debug writes "<redacted>"
 impl DeviceIdentity {
+    pub fn model_matches(&self, candidate: &str) -> bool;
+    pub fn shown_model(&self) -> Option<&str>;
     pub fn fingerprint(&self, key: &dyn KeyedHash) -> Option<DeviceFingerprint>;
 }
 ```
@@ -116,8 +123,9 @@ its product name, so redaction must not rely on the key.
 only counts, presence, USB vendor and product numbers, the port and the mode.
 
 **Canonical form** is letters and digits only, upper case, with full-width,
-mathematical letters and digits, and superscript, subscript and circled
-digits made plain first. Punctuation is never made plain: pairs are separated
+mathematical, superscript, subscript, segmented and enclosed (circled,
+parenthesized, squared, dingbat) letters and digits made plain first (an
+enclosed two-digit number stays one numeric character). Punctuation is never made plain: pairs are separated
 only by the ASCII `:` and `;` of the text as sent. A serial key is one
 whose canonical form contains `SERIAL` or is `SN`, `SER`, `SERN`, `SERNUM`,
 `SERNO`, `CSN` or `USN`. The first non-empty value under one goes into `serial`
@@ -147,8 +155,16 @@ new text, against the identity's serial and everything the parsed ID showed
 (rules 1 to 3, every serial key and unknown value, not only the first serial).
 Unknown values are not remembered between one ID and the next.
 
-This is deliberately eager: a product name shaped like a serial is lost, and a
-driver then matches on USB numbers. **What remains:** a serial under no serial
+This is deliberately eager: a product name shaped like a serial is not shown.
+Real examples: `ZD420-203dpi`, `MF743Cdw II 2.0`, `LaserJet M404-M405`.
+
+**Matching is not showing.** A driver is chosen with `model_matches(candidate)`,
+which compares (ignoring ASCII case and outer spaces) with the `ModelKey` made
+from the ID's model pair, shown or not; a cut pair makes none. A `ModelKey` has
+no accessor and prints `<redacted>`. `model` / `shown_model()` is for a person.
+
+**What remains** (without an ID this includes serials in other numerals, such
+as CJK, and all-letter serials): a serial under no serial
 or unknown key and not shaped as in rule 3 (short, mostly letters, or split by
 the commas of a command list), a copy from the middle of a serial, and a copy in
 lookalike characters that are not made plain (other scripts' letters or digits,

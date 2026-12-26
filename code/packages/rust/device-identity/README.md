@@ -26,6 +26,20 @@ harmless pieces. Command sets are judged one command at a time. A length header
 is recognised whatever its bytes: unless the answer starts with a key we know,
 a first byte of 0x20 or more is read both as text and as a header.
 
+## Matching a model, and showing it
+
+The shape rule is eager, and drivers are chosen by model, so the two are kept
+apart. `model_matches(candidate)` compares with the model the device ID named,
+shown or not (`ModelKey`: no text comes out, `Debug` is redacted).
+`shown_model()` is for a person and is absent when the name may identify the
+unit. Real names it withholds:
+
+| model | letters and digits | why |
+|---|---|---|
+| `ZD420-203dpi` | `ZD420203dpi` | 6 digits in a row |
+| `MF743Cdw II 2.0` | `MF743CdwII20` | 5 digits |
+| `LaserJet M404-M405` | `LaserJetM404M405` | 6 digits |
+
 ## Usage
 
 ```rust
@@ -65,7 +79,8 @@ Typed text (never formatted output) can still hold a serial number that is
 under no serial or unknown key and is short or mostly letters, or (in a command
 list) split by commas; a copy from the middle of a serial; or a copy in
 lookalike characters other than full-width, mathematical, superscript,
-subscript and circled forms. Treat typed text as private.
+subscript, segmented and enclosed forms. Without an ID, a serial written in
+other numerals (CJK `四八二`, for one) or all letters is not recognised. Treat typed text as private.
 
 An identity is a **claim** by the device. Do not authorize anything by it.
 
@@ -153,6 +168,6 @@ CWE-191 and 1284 are covered by rows 190 and 20, CWE-770 by row 400.
 ## Tests
 
 `tests/properties.rs`, `review.rs`, `fail_closed.rs`, `fingerprint.rs`, `budget.rs`,
-`serial.rs`, `hostile.rs` and `fuzz_targets.rs` (100,000 cases). Measured
+`serial.rs`, `hostile.rs`, `broken_up.rs`, `model.rs` and `fuzz_targets.rs` (100,000 cases). Measured
 2026-12-26 with `cargo llvm-cov --branch`: lines of `src/lib.rs` 100%, branches
-99% (117 of 118). No gate enforces it.
+98% (118 of 120). No gate enforces it.

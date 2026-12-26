@@ -151,3 +151,62 @@ fn a_damaged_answer_behind_an_exact_length_still_hides_its_last_value() {
     let id = framed(2 + text.len() as u16, text);
     assert_eq!(shown(&id, "Box ZQ"), None);
 }
+
+/// A command list is checked for what the ID gave away, as a whole.
+#[test]
+fn a_known_serial_in_a_command_list_is_not_kept() {
+    let id = parse_device_id(b"SN:ZQXJKWVM;CMD:PCL,ZQXJKWVM;").unwrap();
+    assert!(id.command_sets.iter().all(|c| c != "ZQXJKWVM"));
+    assert!(id.fields.iter().all(|(_, value)| !value.contains("ZQXJ")));
+}
+
+/// `text` with each digit and capital letter as its enclosed form.
+fn enclosed(text: &str, digits: [u32; 10], capitals: u32) -> String {
+    text.chars()
+        .map(|c| match c.to_digit(10) {
+            Some(d) => char::from_u32(digits[d as usize]).unwrap(),
+            None => char::from_u32(capitals + u32::from(c) - u32::from('A')).unwrap(),
+        })
+        .collect()
+}
+
+/// Zero and then one to nine, the first of which stands apart.
+fn run(zero: u32, one: u32) -> [u32; 10] {
+    std::array::from_fn(|i| if i == 0 { zero } else { one + i as u32 - 1 })
+}
+
+#[test]
+fn enclosed_letters_and_digits_are_read_as_plain() {
+    let digit_styles = [
+        run(0x24ea, 0x2460),   // circled
+        run(0x24ff, 0x2474),   // parenthesized
+        run(0x1f100, 0x2488),  // with a full stop
+        run(0x24ea, 0x24f5),   // double circled
+        run(0x1f10b, 0x2776),  // dingbat negative
+        run(0x1f10b, 0x2780),  // dingbat sans-serif
+        run(0x1f10c, 0x278a),  // dingbat negative sans-serif
+        run(0x1f101, 0x1f102), // with a comma
+        run(0x1fbf0, 0x1fbf1), // segmented
+    ];
+    let capital_styles = [
+        0x249c, 0x24b6, 0x24d0, 0x1f110, 0x1f130, 0x1f150, 0x1f170, 0x1f1e6,
+    ];
+    let id = b"SN:ZQXJKWVM;";
+    for capitals in capital_styles {
+        let copy = enclosed("ZQXJKWVM", run(0, 0), capitals);
+        assert_eq!(shown(id, &copy), None, "{capitals:#x} {copy}");
+        // And the other way round: the ID enclosed, the name plain.
+        let id = format!("SN:{copy};");
+        assert_eq!(shown(id.as_bytes(), "Box ZQXJKWVM"), None, "{copy}");
+    }
+    for digits in digit_styles {
+        let copy = enclosed("48203977", digits, 0x24b6);
+        assert_eq!(shown(b"", &copy), None, "{copy}");
+        assert_eq!(shown(b"SN:48203977;", &copy), None, "{copy}");
+        let id = format!("SN:{copy};");
+        assert_eq!(shown(id.as_bytes(), "Box 48203977"), None, "{copy}");
+        // Each digit is its own, not merely some digit.
+        let id = format!("SN:ZQ{};", enclosed("0123456789", digits, 0x24b6));
+        assert_eq!(shown(id.as_bytes(), "Box 6789"), None, "{copy}");
+    }
+}
