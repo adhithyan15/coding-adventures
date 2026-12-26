@@ -5,6 +5,7 @@
 
 use crate::kit::BrickProof;
 
+pub mod cbus4;
 pub mod clock_enable_div;
 pub mod gpio;
 pub mod input_sync;
@@ -20,6 +21,7 @@ pub mod vga_timing;
 #[rustfmt::skip]
 pub fn all() -> Vec<Box<dyn BrickProof>> {
     vec![
+        Box::new(cbus4::Brick),
         Box::new(clock_enable_div::Brick),
         Box::new(gpio::Brick),
         Box::new(input_sync::Brick),

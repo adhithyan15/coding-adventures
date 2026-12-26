@@ -1,5 +1,10 @@
 # Changelog: `brick-proofs`
 
+## Unreleased (B-cbus, #23301)
+
+- Brick `cbus4` (the `cbus4` protocol monitor: real `banks=4;data_w=4`, twin `banks=2;data_w=1`)
+  with contract, receipt and lock rows.  Depends on the new crate `hnl-bricks-bus`.
+
 ## Unreleased (B6 security review)
 
 - `timer` refuses widths above 10 (hostile parameters updated); `clock-enable-div` wording:

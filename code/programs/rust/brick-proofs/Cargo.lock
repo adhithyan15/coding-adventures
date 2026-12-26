@@ -32,6 +32,7 @@ dependencies = [
  "brick-models",
  "coding_adventures_sha256",
  "gate-netlist-format",
+ "hnl-bricks-bus",
  "hnl-bricks-comb",
  "hnl-bricks-io",
  "hnl-bricks-mem",
@@ -73,6 +74,14 @@ name = "hnl-aig"
 version = "0.1.0"
 dependencies = [
  "bit-blaster",
+ "hnl-flat",
+]
+
+[[package]]
+name = "hnl-bricks-bus"
+version = "0.1.0"
+dependencies = [
+ "hnl-builder",
  "hnl-flat",
 ]
 

@@ -162,6 +162,7 @@ fn the_real_indexes_are_current() {
         render(
             Kind::Bricks,
             &set(&[
+                "cbus4",
                 "clock_enable_div",
                 "gpio",
                 "input_sync",
@@ -182,6 +183,7 @@ fn the_real_indexes_are_current() {
         render(
             Kind::Models,
             &set(&[
+                "cbus4",
                 "clock_enable_div",
                 "gpio",
                 "input_sync",

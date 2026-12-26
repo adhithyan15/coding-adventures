@@ -3,14 +3,15 @@
 
 mod common;
 use brick_models::models::{
-    clock_enable_div, gpio, input_sync, port_latch, read_reg, reset_sync, ripple_adder, rom_image,
-    timer, vga_timing,
+    cbus4, clock_enable_div, gpio, input_sync, port_latch, read_reg, reset_sync, ripple_adder,
+    rom_image, timer, vga_timing,
 };
 
 /// Every model file of every registered brick.
 fn model_files() -> Vec<(&'static str, &'static str)> {
     gpio::FILES
         .iter()
+        .chain(cbus4::FILES.iter())
         .chain(input_sync::FILES.iter())
         .chain(port_latch::FILES.iter())
         .chain(read_reg::FILES.iter())

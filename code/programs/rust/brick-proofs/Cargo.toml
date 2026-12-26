@@ -26,6 +26,7 @@ brick-kit = { path = "../../../packages/rust/brick-kit" }
 brick-models = { path = "../../../packages/rust/brick-models" }
 hnl-flat = { path = "../../../packages/rust/hnl-flat", features = ["hnl"] }
 hnl-builder = { path = "../../../packages/rust/hnl-builder" }
+hnl-bricks-bus = { path = "../../../packages/rust/hnl-bricks-bus" }
 hnl-bricks-comb = { path = "../../../packages/rust/hnl-bricks-comb" }
 hnl-bricks-io = { path = "../../../packages/rust/hnl-bricks-io" }
 hnl-bricks-mem = { path = "../../../packages/rust/hnl-bricks-mem" }

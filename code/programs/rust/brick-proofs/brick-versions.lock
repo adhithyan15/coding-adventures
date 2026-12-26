@@ -1,4 +1,6 @@
 brick-versions 1
+brick-version cbus4 v1 params banks=2;data_w=1 module-sha hnlf-sha256:7e709b50a1d5aea8b8dddbc4fcf36070803c95ff7e9d0303c64b3d06fda08311
+brick-version cbus4 v1 params banks=4;data_w=4 module-sha hnlf-sha256:0a0a6bde611d0fa226f919e6a2a7fe178f90d6e7ac87c828cf7dce958f732f61
 brick-version clock-enable-div v1 params div_w=16 module-sha hnlf-sha256:7e7bf83a40c3aa032f64d5cbf47bfea3dbd7202275c1f9b4f18af17210c1ce9a
 brick-version clock-enable-div v1 params div_w=4 module-sha hnlf-sha256:d96328d014841984d26723c91a85a63f57840c4fe0f38b8a7368d9bdb0f41484
 brick-version gpio v1 params dir=1;width=3 module-sha hnlf-sha256:37e3c65b2360709f440e28e97eec78adc5606330dfecd7fd405ffc61172d719b

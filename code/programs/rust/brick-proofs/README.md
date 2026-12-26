@@ -30,6 +30,16 @@ The structural lint `check_reset_synchroniser` runs inside `prove`.  An assert t
 flop is equal to the right netlist in whole clocks, so only the lint rejects it.  Nothing here is a
 statement about metastability.
 
+## The bus monitor (B-cbus)
+
+| brick | real | twin | rows | model sabotage |
+|---|---|---|---|---|
+| `cbus4` | `banks=4;data_w=4` (the bus of ING04 5.2) | `banks=2;data_w=1` | `reset`, `miter`; twin `exhaustive` | `opa` decoded during `SRC`, `exec` ignored, `RDR` not a read, `cm_rom` allowed during `SRC`, reset missing, not sticky |
+
+The claim is about the monitor netlist.  The replay of the 4004 simulator's bus traffic and the
+planted slaves that it rejects are tests of `hnl-bricks-bus` (`tested`).  Netlist sabotage is in
+`tests/test_cbus4.rs`; the real instance has an external vote (`../hnl-verilog-votes`).
+
 ## The timing bricks (B6)
 
 | brick | real | twin | rows | model sabotage |
