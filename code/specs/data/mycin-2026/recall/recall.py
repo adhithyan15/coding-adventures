@@ -64,7 +64,11 @@ VAR_RE = re.compile(r"^\$[A-Za-z_][A-Za-z0-9_]*$")
 # reads the SAME surface the REL-2 grammar will lower, so the prototype and the
 # native engine never diverge on what an edge looks like.
 RELATE_RE = re.compile(r"^\s*relate\s+([a-z_][a-z0-9_]*)\s*\(([^)]*)\)\s*$")
-ANNOT_RE = re.compile(r'^\s*(source|locator)\s+(.*)$')
+# `source "..."` or `locator "..."`, alone on its line. Anything after the string
+# could be another statement, whose label this edge would then borrow.
+ANNOT_RE = re.compile(r'^\s*(source|locator)\s+"((?:[^"\\]|\\.)*)"\s*$')
+# A comment, with strings stepped over so a `%` inside one is kept.
+COMMENT_RE = re.compile(r'("(?:[^"\\]|\\.)*")|%.*')
 # The author's `@trust(x)` annotation on its own line, optionally with a comment.
 TRUST_RE = re.compile(r'^\s*@trust\(\s*([a-z_][a-z0-9_]*)\s*\)\s*(?:%.*)?$')
 # `@multi_society` is its own annotation: several independent authorities agree.
@@ -180,15 +184,19 @@ def parse_edges(path: Path) -> RelationStore:
             )
         pending, src, trust, multi = None, None, None, False
 
-    for raw in path.read_text().splitlines():
-        line = raw.rstrip()
-        if not line.strip() or line.lstrip().startswith("%"):
+    # Split on "\n" only, which is where an ADJ comment ends: `splitlines` also
+    # breaks at form feeds and the like, and would turn comment text into code.
+    for raw in path.read_bytes().decode("utf-8").split("\n"):
+        line = COMMENT_RE.sub(lambda m: m.group(1) or "", raw).rstrip()
+        if not line.strip():
             continue
         # This reader works a line at a time, so a string that runs on to the
         # next line would have its text read as clauses and labels.
         if '"' in NOT_CODE_RE.sub(" ", line):
             raise ValueError(f"{path.name}: string not closed on its line: {line.strip()!r}")
         m = RELATE_RE.match(line)
+        if not m and re.search(r"(?<![\w$@:])relate(?!\w)", NOT_CODE_RE.sub(" ", line)):
+            raise ValueError(f"{path.name}: unreadable relate clause: {line.strip()!r}")
         if m:
             flush()  # commit the previous edge before starting a new one
             rel = m.group(1)
@@ -210,10 +218,11 @@ def parse_edges(path: Path) -> RelationStore:
         if "@" in code and (pending is not None or "multi_society" in code):
             raise ValueError(f"{path.name}: unreadable annotation: {line.strip()!r}")
         a = ANNOT_RE.match(line)
-        if a and pending is not None:
-            kind, rest = a.group(1), a.group(2).strip()
-            if kind == "source":
-                src = rest.strip().strip('"')
+        if pending is not None and re.match(r"\s*(?:source|locator)\b", line):
+            if not a:
+                raise ValueError(f"{path.name}: unreadable annotation: {line.strip()!r}")
+            if a.group(1) == "source":
+                src = a.group(2)
             continue
         # Any other line (dictionary/rulebook/use/braces) ends the current edge block.
         flush()

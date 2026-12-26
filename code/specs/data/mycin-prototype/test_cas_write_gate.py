@@ -66,6 +66,23 @@ for body in ("@multi_society(f(x))", "@multi_society(",
         continue
     raise AssertionError(body)
 
+# strings are not clauses, nested terms read, and every clause is found
+assert gate.tiers_in('prior 0.1 for x\n  source "on the\n  prior odds" @trust(inferred)\n') == {
+    "x::prior": "inferred"}
+assert gate.tiers_in('rulebook m { prior 0.1 for x(f(g(h))) @trust(inferred) '
+                     'contributes 2 from age >= 50 to x @trust(empirical) }') == {
+    "x(f(g(h)))::prior": "inferred", "x::age>=50": "empirical"}
+# a key comes from the head, never from a citation
+assert gate.tiers_in('contributes 2 from csf(high) to x\n @trust(inferred)\n'
+                     'prior 0.1 for x\n source "from csf(high) for y"\n @trust(authoritative)\n') == {
+    "x::csf(high)": "inferred", "x::prior": "authoritative"}
+for twice in (CLAUSE + CLAUSE, 'prior 0.1 for x\n source "unterminated\n'):
+    try:
+        gate.tiers_in(twice)
+    except ValueError:
+        continue
+    raise AssertionError(twice)
+
 # every clause of the shipped rulebook has a label
 tiers = gate.parse_declared_tiers()
 assert "unattributed" not in tiers.values(), tiers

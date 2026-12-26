@@ -31,6 +31,9 @@ import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+import adj_clause_reader  # noqa: E402  (shared with cas_build.py)
+
 RB = os.path.join(HERE, "rulebook", "meningitis.adj")
 PROV = os.path.join(HERE, "rulebook", "provenance.json")
 GATE = os.path.join(HERE, "gate")
@@ -44,59 +47,6 @@ _TIER_RE = re.compile(r"(?:@\s*trust\s*\(\s*([a-z_]\w*)\s*\)|(?<![@\w$])trust\s+
 # "Several independent authorities agree" is its own annotation, not a trust value.
 # Bare `@multi_society` means "true"; any other value is not this label.
 _MULTI_SOCIETY_RE = re.compile(r"@\s*multi_society(?![\w:])(\s*\([^()]*\)|\s*\()?")
-
-
-# A clause owns the annotations written right after its head, and nothing more:
-# the next statement's labels are not its own. These follow `annotation` and
-# `statement` in code/grammars/adj_lang/adj_lang.grammar.
-_STR = r'"(?:[^"\\]|\\.)*"'
-_WORD = r"[a-z_][a-z0-9_]*"
-_NUM = r"-?[0-9.]+(?:[eE][+-]?[0-9]+)?"
-_HEAD_RE = re.compile(
-    r"\s*(?:prior|contributes)\b[^@\"{}]*?\b(?:for|to)\b\s*" + _WORD
-    + r"(?:\s*\((?:[^()\"]|\([^()\"]*\))*\))?"
-)
-_ANNOTATION_RE = re.compile(
-    rf"\s*(?:(?:source|locator)\b\s*{_STR}"
-    rf"|cites\b\s*{_STR}\s*locator\b\s*{_STR}"
-    rf"|quote\b\s*{_STR}\s*at\b\s*{_NUM}\s*snapshot\b\s*{_STR}"
-    rf"|trust\b\s*{_WORD}"
-    rf"|@\s*{_WORD}(?:\s*::\s*{_WORD})?(?:\s*\(\s*(?:{_STR}|{_NUM}|{_WORD})\s*\))?)"
-)
-_NEXT_STATEMENT_RE = re.compile(
-    r"\s*(?:\Z|\}|\?|(?:prior|contributes|interacts|uncertain|observe|relate|rule"
-    r"|functional|context_order|let|symbol|constrain|solve|check|minimize|maximize"
-    r"|dictionary|define|rulebook|formulabook|table|statemachine|argument|use"
-    r"|import)\b)"
-)
-
-
-def _uncommented(src: str) -> str:
-    """``src`` with comments blanked (strings are stepped over), same length."""
-    return re.sub(
-        rf"({_STR})|%[^\n]*",
-        lambda m: m.group(1) or " " * len(m.group()),
-        src,
-    )
-
-
-def _clause_end(code: str, start: int) -> int:
-    """Where the clause starting at ``start`` of uncommented ``code`` ends.
-
-    Raises if the head cannot be read, or if what follows its annotations is
-    not another statement: a label there would otherwise be lost silently.
-    """
-    head = _HEAD_RE.match(code, start)
-    if not head:
-        raise ValueError(f"unreadable clause head: {code[start:start + 60].strip()!r}")
-    end = head.end()
-    while found := _ANNOTATION_RE.match(code, end):
-        end = found.end()
-    if not _NEXT_STATEMENT_RE.match(code, end):
-        raise ValueError(
-            f"unreadable annotation on a clause: {code[end:end + 60].strip()!r}"
-        )
-    return end
 
 
 def declared_tier(body):
@@ -131,19 +81,17 @@ def parse_declared_tiers():
 
 
 def tiers_in(text):
-    """`parse_declared_tiers` over rulebook text."""
-    code = _uncommented(text)
+    """`parse_declared_tiers` over rulebook text.
+
+    `adj_clause_reader` finds the clauses, keys each from its head alone (never
+    from words inside a citation) and ends it after its own annotations.
+    """
     tiers = {}
-    for m in re.finditer(r"(?m)^[ \t]*(?:prior|contributes)\b", code):
-        body = code[m.start():_clause_end(code, m.start())]
-        tier = declared_tier(body)
-        hyp_m = re.search(r"\b(?:for|to)\s+([a-z_]+)\b", body)
-        ev_m = re.search(r"from\s+([a-z_]+\([a-z_]+\))", body)
-        if not hyp_m:
-            continue
-        hyp = hyp_m.group(1)
-        ev = ev_m.group(1) if ev_m else "prior"
-        tiers[f"{hyp}::{ev}"] = tier
+    for c in adj_clause_reader.clauses(text):
+        # One entry per key: a second clause would overwrite the first's tier.
+        if c.key in tiers:
+            raise ValueError(f"two clauses are keyed {c.key}")
+        tiers[c.key] = declared_tier(text[c.start:c.end])
     return tiers
 
 

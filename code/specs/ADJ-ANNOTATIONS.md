@@ -388,8 +388,8 @@ reversing the substitution reproduces the old text.) Old and new SHA-256 digests
 of the rewritten or re-pinned data files (not code or added prose, except where a
 content manifest lists the file) under `medical-shorthand/`, `adj48/` to `adj51/`,
 ADJ105 and `mycin-prototype/` are in `data/adj-trust-resyntax-2026-12-25.tsv`.
-The standard-library and MYCIN-2026 rewrites and their regenerated build outputs
-are not listed there.
+Rewrites elsewhere (for example the standard library, MYCIN-2026, `adj52/` and
+`adj103/` onward) and regenerated build outputs are not listed there.
 
 What was re-pinned, and what was not:
 

@@ -69,13 +69,25 @@ def check_trust_is_never_lost() -> None:
         ("@multi_society_note(x)", "unattributed"),
         ('source "s"\n% more\ninteracts 2 when a(b) and d(e) for x\n  @multi_society',
          "unattributed"),
-        ("contributes 2 from score >= 5 to x\n  @multi_society", "unattributed"),
+        ("contributes 2 from score >= 5 to y(f(g(h)))\n  @multi_society", None),
+        ('source "on the\n  prior probability" @trust(inferred)', "inferred"),
         ("@trust(inferred)\nrelate r(a, b)\n  @trust(authoritative)", "inferred"),
         ('cites "a" locator "b" quote "c" at 0 snapshot "d" @trust(empirical)',
          "empirical"),
     ):
+        if tier is None:  # an evidence form the manifest cannot name is refused
+            try:
+                cas_build.parse_clauses(head + text + "\n")
+            except ValueError:
+                continue
+            raise AssertionError(f"{text!r} was left out silently")
         found = cas_build.parse_clauses(head + text + "\n")[0]["declared_trust"]
         assert found == tier, (text, found)
+    both = cas_build.parse_clauses(
+        "rulebook m { prior 0.1 for covid19 @trust(inferred) "
+        "contributes 2 from a2(b) to covid19 }\n")
+    assert [(c["key"], c["declared_trust"]) for c in both] == [
+        ("covid19::prior", "inferred"), ("covid19::a2(b)", "unattributed")], both
     for text in (
         "trust inferred",
         "trust\n  inferred",

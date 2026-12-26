@@ -40,6 +40,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT.parent))
+import adj_clause_reader  # noqa: E402  (shared with cas_write_gate.py)
+
 LIB = ROOT / "lib"
 GROUNDING = ROOT / "grounding" / "grounding-results.json"
 GATE_VOTES = ROOT / "gate" / "votes.json"  # optional independent N-reader vote
@@ -47,12 +50,6 @@ CAS = ROOT / "cas"
 OBJECTS = CAS / "objects"
 
 IMPORT_RE = re.compile(r'^\s*import\s+"([^"]+)"\s*$', re.MULTILINE)
-# A clause line: `prior <p> for <hyp>` or `contributes <lr> from <finding>(<val>) to <hyp>`
-PRIOR_RE = re.compile(r"^\s*prior\s+([0-9.]+)\s+for\s+([a-z_]+)", re.MULTILINE)
-CONTRIB_RE = re.compile(
-    r"^\s*contributes\s+([0-9.]+)\s+from\s+([a-z_]+)\(([a-z_]+)\)\s+to\s+([a-z_]+)",
-    re.MULTILINE,
-)
 # A string or a comment. Trust is never read from either: `source "see
 # @trust(secondary)"` is a citation, not a label.
 _NOT_CODE_RE = re.compile(r'"(?:[^"\\]|\\.)*"|%[^\n]*')
@@ -80,59 +77,8 @@ def trust_text(src: str) -> str:
     return code
 
 
-# A clause owns the annotations written right after its head, and nothing more:
-# the next statement's labels are not its own. These follow `annotation` and
-# `statement` in code/grammars/adj_lang/adj_lang.grammar.
-_STR = r'"(?:[^"\\]|\\.)*"'
-_WORD = r"[a-z_][a-z0-9_]*"
-_NUM = r"-?[0-9.]+(?:[eE][+-]?[0-9]+)?"
-_HEAD_RE = re.compile(
-    r"\s*(?:prior|contributes)\b[^@\"{}]*?\b(?:for|to)\b\s*" + _WORD
-    + r"(?:\s*\((?:[^()\"]|\([^()\"]*\))*\))?"
-)
-_ANNOTATION_RE = re.compile(
-    rf"\s*(?:(?:source|locator)\b\s*{_STR}"
-    rf"|cites\b\s*{_STR}\s*locator\b\s*{_STR}"
-    rf"|quote\b\s*{_STR}\s*at\b\s*{_NUM}\s*snapshot\b\s*{_STR}"
-    rf"|trust\b\s*{_WORD}"
-    rf"|@\s*{_WORD}(?:\s*::\s*{_WORD})?(?:\s*\(\s*(?:{_STR}|{_NUM}|{_WORD})\s*\))?)"
-)
-_NEXT_STATEMENT_RE = re.compile(
-    r"\s*(?:\Z|\}|\?|(?:prior|contributes|interacts|uncertain|observe|relate|rule"
-    r"|functional|context_order|let|symbol|constrain|solve|check|minimize|maximize"
-    r"|dictionary|define|rulebook|formulabook|table|statemachine|argument|use"
-    r"|import)\b)"
-)
-
-
-def _uncommented(src: str) -> str:
-    """``src`` with comments blanked (strings are stepped over), same length."""
-    return re.sub(
-        rf"({_STR})|%[^\n]*",
-        lambda m: m.group(1) or " " * len(m.group()),
-        src,
-    )
-
-
-def _clause_end(code: str, start: int) -> int:
-    """Where the clause starting at ``start`` of uncommented ``code`` ends.
-
-    Raises if the head cannot be read, or if what follows its annotations is
-    not another statement: a label there would otherwise be lost silently.
-    """
-    head = _HEAD_RE.match(code, start)
-    if not head:
-        raise ValueError(f"unreadable clause head: {code[start:start + 60].strip()!r}")
-    end = head.end()
-    while found := _ANNOTATION_RE.match(code, end):
-        end = found.end()
-    if not _NEXT_STATEMENT_RE.match(code, end):
-        raise ValueError(
-            f"unreadable annotation on a clause: {code[end:end + 60].strip()!r}"
-        )
-    return end
-
-
+# The one evidence form the CAS manifests can name.
+EVIDENCE_RE = re.compile(r"([a-z_][a-z0-9_]*)\(([a-z_][a-z0-9_]*)\)")
 TRUST_ORDER = ["unattributed", "inferred", "empirical", "authoritative", "secondary"]
 
 
@@ -238,32 +184,35 @@ def gate_clause(declared_trust: str, rulebook_lr: float, rec: dict | None,
 
 def parse_clauses(src: str) -> list[dict]:
     """Extract the gated clauses of a library (priors + contributions) with their
-    declared trust tiers. Trust is read from the block following each clause head
-    (the `@trust(<tier>)` among the annotations right after its head).
+    declared trust tiers. `adj_clause_reader` says where each clause's own
+    annotations end; only those are read.
 
     A clause with no trust value but `@multi_society` is recorded as
     "multi_society", as the write gate records it. Two trust annotations on one
-    clause raise: picking either would be a guess."""
+    clause raise, and so does a contribution whose evidence is not
+    `finding(value)`: it has no grounding id, and leaving it out of the manifest
+    would leave it ungated."""
+    # Read the structure first: it refuses an unterminated string, on which the
+    # pattern in `trust_text` would take quadratic time.
+    found = adj_clause_reader.clauses(src)
     code = trust_text(src)
-    statements = _uncommented(src)
     clauses: list[dict] = []
-    # Walk line ranges between clause heads so each clause picks up its own trust.
-    heads: list[tuple[int, dict]] = []
-    for m in PRIOR_RE.finditer(src):
-        heads.append((m.start(), {"kind": "prior", "p": float(m.group(1)), "hyp": m.group(2),
-                                  "finding": None, "value": None}))
-    for m in CONTRIB_RE.finditer(src):
-        heads.append((m.start(), {"kind": "contributes", "lr": float(m.group(1)),
-                                  "finding": m.group(2), "value": m.group(3), "hyp": m.group(4)}))
-    heads.sort(key=lambda h: h[0])
-    for pos, c in heads:
-        end = _clause_end(statements, pos)
-        tiers = TRUST_RE.findall(code, pos, end)
+    for clause in found:
+        c = {"kind": clause.kind, "hyp": clause.term, "finding": None, "value": None}
+        if clause.kind == "prior":
+            c["p"] = clause.number
+        else:
+            evidence = EVIDENCE_RE.fullmatch(clause.evidence or "")
+            if not evidence:
+                raise ValueError(f"unsupported evidence: {clause.evidence!r}")
+            c["lr"] = clause.number
+            c["finding"], c["value"] = evidence.groups()
+        tiers = TRUST_RE.findall(code, clause.start, clause.end)
         if len(tiers) > 1:
             raise ValueError(f"several trust annotations on one clause: {tiers}")
         if tiers and tiers[0] not in TRUST_ORDER:
             raise ValueError(f"unknown trust value: {tiers[0]!r}")
-        marks = list(_MULTI_SOCIETY_RE.finditer(code, pos, end))
+        marks = list(_MULTI_SOCIETY_RE.finditer(code, clause.start, clause.end))
         for mark in marks:
             value = (mark.group(1) or "(true)").strip()[1:-1].strip()
             if value not in ("true", '"true"'):
@@ -272,10 +221,7 @@ def parse_clauses(src: str) -> list[dict]:
             c["declared_trust"] = tiers[0]
         else:
             c["declared_trust"] = "multi_society" if marks else "unattributed"
-        if c["kind"] == "prior":
-            c["key"] = f"{c['hyp']}::prior"
-        else:
-            c["key"] = f"{c['hyp']}::{c['finding']}({c['value']})"
+        c["key"] = clause.key
         clauses.append(c)
     return clauses
 

@@ -122,6 +122,12 @@ def test_multi_society_is_the_label_and_is_never_dropped() -> None:
             path.write_text(relate + "    " + block)
             edge = recall.parse_edges(path).edges[0]
             assert (edge.source, edge.trust) == ("s", label), (block, edge)
+        # comment text is never a label, whatever line-like characters it holds
+        for comment in ("% note\x0c@trust(authoritative)", "% x\u2028@multi_society"):
+            path.write_bytes(f"{relate}  {comment}\n".encode())
+            assert recall.parse_edges(path).edges[0].trust is None, comment
+        path.write_text("relate r(a, b)  % why\n")
+        assert len(recall.parse_edges(path).edges) == 1
         for bad in (
             relate + '    @multi_society("false")\n',
             relate + '    source "s" @multi_society\n',
@@ -132,6 +138,9 @@ def test_multi_society_is_the_label_and_is_never_dropped() -> None:
             relate + "}\n@multi_society\n",
             relate + '    source "x\n@multi_society\n"\n',
             relate + '    source "50% x\n@trust(authoritative)\n"\n',
+            relate + '    source "s" relate r(c, d)\n    @trust(authoritative)\n',
+            relate + '    source "s" rule\n    @multi_society\n',
+            "rulebook m { relate r(a, b)\n",
         ):
             path.write_text(bad)
             try:
