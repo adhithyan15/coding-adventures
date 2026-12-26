@@ -2,9 +2,9 @@
 
 A stored evidence set keeps its **complete captured runtime** in
 `runtime-snapshot.zip`, indexed by `RUNTIME_STORAGE.json`. The tool supports four
-sets: `source-million-v1`, which this change stores, and
-`full-million-curriculum-v1`, `layout-repair-v2` and `showcase-v2`, which arrive
-in follow-up changes. All original file bytes, logical paths and original
+sets: `source-million-v1` and `full-million-curriculum-v1`, which are stored
+here, and `layout-repair-v2` and `showcase-v2`, which arrive in follow-up
+changes. All original file bytes, logical paths and original
 inventories are unchanged. The original standalone training, replay and showcase download ZIPs are also unchanged. Current active
 capability package labels were corrected separately; the archived old labels
 remain historical invalid metadata, not retroactively schema-valid applications.

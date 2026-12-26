@@ -7,8 +7,9 @@ historical evidence, not validated active packages.
 
 Preserve the complete runtime trees from source-million-v1,
 full-million-curriculum-v1, layout-repair-v2 and showcase-v2 as deterministic ZIP
-assets. The initial change stores source-million-v1 only; the other three sets
-arrive in follow-up changes. Preserve every original member's bytes and logical
+assets. The initial change stored source-million-v1 only; the full-corpus change
+adds full-million-curriculum-v1, and the other two sets arrive in follow-up
+changes. Preserve every original member's bytes and logical
 path, all existing
 inventories, weights, native binaries and standalone download archives. A new
 storage index binds archive digests, member digests/lengths and original inventory
