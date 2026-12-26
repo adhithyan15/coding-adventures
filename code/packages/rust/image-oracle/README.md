@@ -10,6 +10,10 @@ Compares a codec under test with a reference, and with itself:
 | pixels | do the pixels match the reference within tolerance? |
 | repeat | does decoding twice give the same answer? |
 | prefix | is every truncated file refused or flagged? |
+
+A supported case whose reference says "damaged" is `inconclusive`, never a
+pass. Known-list rows pin a detail (numbers are ceilings), so a worse failure
+behind a known one is reported.
 | restart | does a restart-marker twin decode to the same picture? |
 
 Both the codec (`CodecUnderTest`) and the reference (`ReferenceDecoder`) are

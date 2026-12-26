@@ -40,9 +40,27 @@ struct Seen {
 
 type Script = Box<dyn Fn(usize) -> Result<ProcessOutput, RunError>>;
 
+type Control = Box<dyn Fn(Tool) -> Result<ProcessOutput, RunError>>;
+
+/// A runner that follows `script` for the file under test and `control` for
+/// the known-good file the oracle tries before believing "damaged".
 struct Fake {
     seen: RefCell<Vec<Seen>>,
     script: Script,
+    control: Control,
+}
+
+/// What a working tool says about the control file.
+fn healthy(tool: Tool) -> Result<ProcessOutput, RunError> {
+    match tool {
+        Tool::Djpeg | Tool::GifImage => exit(0, b"P5 1 1 255 \x80"),
+        Tool::GifText => exit(0, &text((1, 1), (0, 0))),
+        Tool::GifAlpha => exit(0, OPAQUE),
+    }
+}
+
+fn is_control(input: &[u8]) -> bool {
+    input.starts_with(b"\xff\xd8") || input.starts_with(b"GIF89a")
 }
 
 impl Fake {
@@ -50,13 +68,19 @@ impl Fake {
         Self {
             seen: RefCell::new(Vec::new()),
             script: Box::new(script),
+            control: Box::new(healthy),
         }
     }
 }
 
 impl ProcessRunner for Fake {
     fn run(&self, r: &ProcessRequest<'_>) -> Result<ProcessOutput, RunError> {
-        let call = self.seen.borrow().len();
+        let call = self
+            .seen
+            .borrow()
+            .iter()
+            .filter(|s| !is_control(&s.stdin))
+            .count();
         self.seen.borrow_mut().push(Seen {
             tool: r.tool,
             args: r.args.iter().map(ToString::to_string).collect(),
@@ -64,6 +88,9 @@ impl ProcessRunner for Fake {
             max_stdout: r.max_stdout,
             deadline_ms: r.deadline_ms,
         });
+        if is_control(r.stdin) {
+            return (self.control)(r.tool);
+        }
         (self.script)(call)
     }
 }
@@ -245,9 +272,10 @@ fn statuses_mean_what_the_table_says() {
     assert_eq!(gif(exit(1, b"")), Ok(Reference::Damaged));
     let damaged = || exit(1, b"");
     let (result, seen) = gif_of((1, 1), whole(), damaged(), exit(0, OPAQUE));
-    assert_eq!((result, seen.len()), (Ok(Reference::Damaged), 2));
-    let (result, seen) = gif_of((1, 1), whole(), exit(0, PPM), damaged());
+    // The control run is the extra call.
     assert_eq!((result, seen.len()), (Ok(Reference::Damaged), 3));
+    let (result, seen) = gif_of((1, 1), whole(), exit(0, PPM), damaged());
+    assert_eq!((result, seen.len()), (Ok(Reference::Damaged), 4));
     assert_eq!(gif(exit(2, b"")), Err(ReferenceError::Unavailable));
     assert_eq!(jpeg(exit(127, b"")), Err(ReferenceError::Unavailable));
     let signal = Ok(ProcessOutput {
@@ -328,6 +356,14 @@ fn cwe_78_a_hostile_case_name_never_becomes_a_command() {
 
 #[test]
 fn cwe_88_the_argument_list_is_a_constant_of_the_tool() {
+    // The case is named like an option and its input like a command. What
+    // each program is given is still exactly the tool's own list.
+    let (_, seen) = gif_of((1, 1), whole(), exit(0, PPM), exit(0, OPAQUE));
+    let (_, jpeg) = ask(Format::Jpeg, 1, 1, ToolLimits::default(), exit(0, PPM));
+    assert_eq!(seen.len() + jpeg.len(), 4);
+    for call in seen.iter().chain(&jpeg) {
+        assert_eq!(call.args, call.tool.args(), "{:?}", call.tool);
+    }
     for tool in [Tool::Djpeg, Tool::GifText, Tool::GifImage, Tool::GifAlpha] {
         assert!(tool
             .args()
@@ -349,6 +385,11 @@ fn cwe_190_the_largest_case_does_not_overflow_the_cap() {
         max_pixels: u64::MAX,
         ..ToolLimits::default()
     };
+    // The twin: the output cap computed with wrapping arithmetic is smaller
+    // than the number of pixels it is meant to hold.
+    let pixels = u64::from(u32::MAX) * u64::from(u32::MAX);
+    let twin = pixels.wrapping_mul(3).wrapping_add(64);
+    assert!(twin < pixels);
     let (result, seen) = ask(Format::Jpeg, u32::MAX, u32::MAX, limits, exit(0, PPM));
     assert_eq!(seen[0].max_stdout, usize::MAX);
     assert_eq!(result, Err(ReferenceError::Size));
@@ -360,12 +401,27 @@ fn cwe_197_a_size_over_u32_in_the_output_is_not_truncated() {
         jpeg(exit(0, b"P6 4294967297 1 255\n\x01\x02\x03")),
         Err(ReferenceError::Pnm(PnmError::Header))
     );
+    assert_eq!(jpeg(exit(0, PPM)), pixel());
 }
 
 #[test]
-fn cwe_1335_extreme_sizes_reach_no_shift_out_of_range() {
-    let (result, _) = ask(Format::Gif, u32::MAX, 1, ToolLimits::default(), whole());
-    assert_eq!(result, Err(ReferenceError::Size));
+fn cwe_1335_a_bitmap_mask_is_read_bit_by_bit_across_bytes() {
+    // The alpha mask is one bit a pixel, so reading it shifts within each
+    // byte. Nine pixels cross into a second byte; the first and last are
+    // clear.
+    let ppm = [b"P6 9 1 255\n".as_slice(), &[1; 27]].concat();
+    let mask = b"P4\n9 1\n\x80\x80";
+    let (result, _) = gif_of(
+        (9, 1),
+        exit(0, &text((9, 1), (0, 0))),
+        exit(0, &ppm),
+        exit(0, mask),
+    );
+    let Ok(Reference::Image(image)) = result else {
+        panic!("{result:?}");
+    };
+    let alpha: Vec<u8> = image.data.as_chunks::<4>().0.iter().map(|p| p[3]).collect();
+    assert_eq!(alpha, [0, 255, 255, 255, 255, 255, 255, 255, 0]);
 }
 
 #[test]
@@ -388,18 +444,29 @@ fn cwe_129_a_position_far_outside_the_screen_indexes_nothing() {
     let far = exit(0, &text((1, 1), (u32::MAX, u32::MAX)));
     let (result, _) = gif_of((1, 1), far, exit(0, PPM), exit(0, OPAQUE));
     assert_eq!(result, Err(ReferenceError::Size));
+    // One past the right edge still lands inside the buffer, in the next row.
+    // It is refused rather than drawn there.
+    let beside = exit(0, &text((2, 2), (2, 0)));
+    let (result, _) = gif_of((2, 2), beside, exit(0, PPM), exit(0, OPAQUE));
+    assert_eq!(result, Err(ReferenceError::Size));
+    let inside = exit(0, &text((2, 2), (1, 0)));
+    let (result, _) = gif_of((2, 2), inside, exit(0, PPM), exit(0, OPAQUE));
+    assert!(result.is_ok(), "{result:?}");
 }
 
 #[test]
 fn cwe_20_zero_limits_refuse_everything_before_running() {
-    let limits = ToolLimits {
-        max_input_bytes: 0,
-        max_pixels: 0,
+    let none = |max_input_bytes, max_pixels| ToolLimits {
+        max_input_bytes,
+        max_pixels,
         deadline_ms: 0,
     };
-    let (result, seen) = ask(Format::Jpeg, 1, 1, limits, exit(0, PPM));
-    assert_eq!(result, Err(ReferenceError::Size));
-    assert!(seen.is_empty());
+    // Each zero limit on its own is enough.
+    for limits in [none(0, 1), none(usize::MAX, 0)] {
+        let (result, seen) = ask(Format::Jpeg, 1, 1, limits, exit(0, PPM));
+        assert_eq!(result, Err(ReferenceError::Size));
+        assert!(seen.is_empty());
+    }
 }
 
 #[test]
@@ -412,6 +479,9 @@ fn cwe_400_input_and_output_are_bounded() {
     assert!(ask(Format::Jpeg, 1, 1, at(4), exit(0, PPM)).1.is_empty());
     assert_eq!(ask(Format::Jpeg, 1, 1, at(5), exit(0, PPM)).0, pixel());
     assert_eq!(ask(Format::Jpeg, 1, 1, at(6), exit(0, PPM)).0, pixel());
+    // A runner that hands back more than it was allowed is not believed. The
+    // cap for one pixel is 67 bytes.
+    assert_eq!(jpeg(exit(0, &[b'x'; 68])), Err(ReferenceError::Unavailable));
 }
 
 #[test]
@@ -420,7 +490,7 @@ fn cwe_789_a_case_over_the_pixel_limit_never_starts_a_program() {
         max_pixels: 4,
         ..ToolLimits::default()
     };
-    assert_eq!(ask(Format::Jpeg, 2, 2, limits, exit(1, b"")).1.len(), 1);
+    assert_eq!(ask(Format::Jpeg, 2, 2, limits, exit(1, b"")).1.len(), 2);
     assert!(ask(Format::Jpeg, 5, 1, limits, exit(1, b"")).1.is_empty());
 }
 
@@ -438,19 +508,35 @@ fn cwe_834_one_call_per_case_whatever_fails() {
 
 #[test]
 fn cwe_674_nothing_recurses_over_a_long_header() {
-    let long = [b"P6".as_slice(), &b" #\n".repeat(100_000)].concat();
+    // A large case, so the output cap lets the whole header reach the parser.
+    let long = [
+        b"P6".as_slice(),
+        &b" #\n".repeat(100_000),
+        b"1 1 255\n\x01\x02\x03",
+    ]
+    .concat();
     let worker = std::thread::Builder::new()
         .stack_size(64 * 1024)
-        .spawn(move || jpeg(exit(0, &long)))
+        .spawn(move || {
+            ask(
+                Format::Jpeg,
+                1000,
+                1000,
+                ToolLimits::default(),
+                exit(0, &long),
+            )
+            .0
+        })
         .unwrap();
-    // Over the output cap, so it is refused before parsing.
-    assert_eq!(worker.join().unwrap(), Err(ReferenceError::Unavailable));
+    // Parsed to the end: what is left to object to is the picture's size.
+    assert_eq!(worker.join().unwrap(), Err(ReferenceError::Size));
 }
 
 #[test]
 fn cwe_252_a_failed_program_is_never_agreement() {
     assert!(jpeg(Err(RunError::Io)).is_err());
     assert!(jpeg(exit(3, PPM)).is_err());
+    assert_eq!(jpeg(exit(0, PPM)), pixel());
 }
 
 #[test]
@@ -460,10 +546,51 @@ fn cwe_130_output_longer_or_shorter_than_its_header_is_refused() {
         jpeg(exit(0, &long)),
         Err(ReferenceError::Pnm(PnmError::Length))
     );
+    assert_eq!(jpeg(exit(0, PPM)), pixel());
 }
 
 #[test]
 fn cwe_209_errors_do_not_carry_tool_output() {
     let error = jpeg(exit(0, b"SECRET")).unwrap_err();
     assert!(!format!("{error} {error:?}").contains("SECRET"));
+}
+
+#[test]
+fn a_tool_that_always_fails_is_unavailable_not_a_verdict() {
+    // /bin/false, or djpeg given a flag it does not know: every file is
+    // "damaged", the known-good one too.
+    for (format, status) in [(Format::Jpeg, 1), (Format::Jpeg, 2), (Format::Gif, 1)] {
+        let mut runner = Fake::new(move |_| exit(status, b""));
+        runner.control = Box::new(move |_| exit(status, b""));
+        let oracle = OracleReference::new(runner, ToolLimits::default());
+        assert_eq!(
+            oracle.reference(&case(format, 1, 1), b"INPUT"),
+            Err(ReferenceError::Unavailable),
+            "{format:?} {status}"
+        );
+        let seen = oracle.runner().seen.borrow();
+        assert_eq!(seen.len(), 2, "the file, then the control");
+        assert_eq!(seen[0].args, seen[1].args);
+    }
+}
+
+#[test]
+fn every_way_a_control_run_can_fail_is_unavailable() {
+    let answers: [fn(Tool) -> Answer; 4] = [
+        |_| Err(RunError::Timeout),
+        |_| exit(0, b""),
+        |_| exit(1, b"P5 1 1 255 \x80"),
+        |_| exit(0, &[b' '; 5000]),
+    ];
+    for answer in answers {
+        for format in [Format::Jpeg, Format::Gif] {
+            let mut runner = Fake::new(|_| exit(1, b""));
+            runner.control = Box::new(answer);
+            let oracle = OracleReference::new(runner, ToolLimits::default());
+            assert_eq!(
+                oracle.reference(&case(format, 1, 1), b"INPUT"),
+                Err(ReferenceError::Unavailable)
+            );
+        }
+    }
 }

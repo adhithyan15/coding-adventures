@@ -87,6 +87,10 @@ pub fn judge(
         return Verdict::Inconclusive;
     };
     match (attempt, reference) {
+        // A supported case is a valid file, known to be. A reference that
+        // calls it damaged is broken or is judging something else, and must
+        // never turn our refusal (or our own damage flag) into a pass.
+        (_, Reference::Damaged) if supported => Verdict::Inconclusive,
         (Attempt::Ok(decoded), reference) => {
             let pixels =
                 u64::from(decoded.image.width).saturating_mul(u64::from(decoded.image.height));

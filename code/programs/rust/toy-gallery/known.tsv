@@ -1,150 +1,152 @@
 # Mismatches of the decoders as they are on main (IC19 section 7).
 #
-# case <TAB> check <TAB> verdict <TAB> fixing pull request
+# case <TAB> check <TAB> verdict <TAB> detail <TAB> fixing pull request
+#
+# `detail` is a ceiling: a row stops matching if the failure gets worse.
 #
 # THIS LIST MUST ONLY SHRINK. A row that no longer reproduces fails the run, so
 # the pull request that fixes a decoder deletes its rows in the same change.
 # For pull request 23315 that change also has to make src/codecs.rs call
 # decode_jpeg_detailed, or the `prefix` rows keep reproducing.
-jpeg-444-r0-1x1	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-444-r0-9x7	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-444-r0-17x16	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-444-r0-33x29	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-444-rmcu-1x1	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-444-rmcu-9x7	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-444-rmcu-9x7	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-444-rmcu-9x7	restart	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-444-rmcu-17x16	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-444-rmcu-17x16	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-444-rmcu-17x16	restart	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-444-rmcu-33x29	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-444-rmcu-33x29	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-444-rmcu-33x29	restart	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-444-rrow-1x1	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-444-rrow-9x7	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-444-rrow-17x16	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-444-rrow-17x16	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-444-rrow-17x16	restart	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-444-rrow-33x29	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-444-rrow-33x29	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-444-rrow-33x29	restart	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-422-r0-1x1	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-422-r0-9x7	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-422-r0-9x7	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-422-r0-17x16	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-422-r0-17x16	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-422-r0-33x29	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-422-r0-33x29	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-422-rmcu-1x1	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-422-rmcu-9x7	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-422-rmcu-9x7	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-422-rmcu-17x16	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-422-rmcu-17x16	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-422-rmcu-17x16	restart	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-422-rmcu-33x29	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-422-rmcu-33x29	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-422-rmcu-33x29	restart	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-422-rrow-1x1	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-422-rrow-9x7	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-422-rrow-9x7	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-422-rrow-17x16	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-422-rrow-17x16	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-422-rrow-17x16	restart	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-422-rrow-33x29	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-422-rrow-33x29	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-422-rrow-33x29	restart	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-440-r0-1x1	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-440-r0-9x7	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-440-r0-9x7	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-440-r0-17x16	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-440-r0-17x16	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-440-r0-33x29	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-440-r0-33x29	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-440-rmcu-1x1	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-440-rmcu-9x7	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-440-rmcu-9x7	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-440-rmcu-17x16	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-440-rmcu-17x16	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-440-rmcu-17x16	restart	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-440-rmcu-33x29	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-440-rmcu-33x29	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-440-rmcu-33x29	restart	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-440-rrow-1x1	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-440-rrow-9x7	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-440-rrow-9x7	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-440-rrow-17x16	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-440-rrow-17x16	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-440-rrow-33x29	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-440-rrow-33x29	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-440-rrow-33x29	restart	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-420-r0-1x1	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-420-r0-9x7	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-420-r0-9x7	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-420-r0-17x16	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-420-r0-17x16	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-420-r0-33x29	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-420-r0-33x29	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-420-rmcu-1x1	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-420-rmcu-9x7	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-420-rmcu-9x7	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-420-rmcu-17x16	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-420-rmcu-17x16	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-420-rmcu-17x16	restart	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-420-rmcu-33x29	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-420-rmcu-33x29	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-420-rmcu-33x29	restart	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-420-rrow-1x1	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-420-rrow-9x7	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-420-rrow-9x7	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-420-rrow-17x16	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-420-rrow-17x16	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-420-rrow-33x29	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-420-rrow-33x29	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-420-rrow-33x29	restart	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-411-r0-1x1	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-411-r0-9x7	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-411-r0-9x7	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-411-r0-17x16	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-411-r0-17x16	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-411-r0-33x29	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-411-r0-33x29	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-411-rmcu-1x1	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-411-rmcu-9x7	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-411-rmcu-9x7	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-411-rmcu-17x16	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-411-rmcu-17x16	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-411-rmcu-17x16	restart	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-411-rmcu-33x29	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-411-rmcu-33x29	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-411-rmcu-33x29	restart	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-411-rrow-1x1	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-411-rrow-9x7	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-411-rrow-9x7	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-411-rrow-17x16	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-411-rrow-17x16	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-411-rrow-17x16	restart	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-411-rrow-33x29	pixels	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-411-rrow-33x29	prefix	false-accept	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-411-rrow-33x29	restart	mismatch	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-grey-r0-1x1	pixels	false-refusal	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-grey-r0-9x7	pixels	false-refusal	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-grey-r0-17x16	pixels	false-refusal	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-grey-r0-33x29	pixels	false-refusal	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-grey-rmcu-1x1	pixels	false-refusal	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-grey-rmcu-9x7	pixels	false-refusal	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-grey-rmcu-17x16	pixels	false-refusal	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-grey-rmcu-33x29	pixels	false-refusal	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-grey-rrow-1x1	pixels	false-refusal	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-grey-rrow-9x7	pixels	false-refusal	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-grey-rrow-17x16	pixels	false-refusal	https://github.com/adhithyan15/coding-adventures/pull/23315
-jpeg-grey-rrow-33x29	pixels	false-refusal	https://github.com/adhithyan15/coding-adventures/pull/23315
-gif-noise-2c-9x7	pixels	false-refusal	https://github.com/adhithyan15/coding-adventures/pull/23304
-gif-noise-4c-4x16	pixels	false-refusal	https://github.com/adhithyan15/coding-adventures/pull/23304
-gif-noise-4c-4x100	pixels	false-refusal	https://github.com/adhithyan15/coding-adventures/pull/23304
-gif-noise-4c-4x200	pixels	false-refusal	https://github.com/adhithyan15/coding-adventures/pull/23304
-gif-noise-4c-64x100	pixels	false-refusal	https://github.com/adhithyan15/coding-adventures/pull/23304
-gif-ramp-16c-16x16	pixels	false-refusal	https://github.com/adhithyan15/coding-adventures/pull/23304
-gif-noise-256c-32x32	pixels	false-refusal	https://github.com/adhithyan15/coding-adventures/pull/23304
-gif-noise-256c-48x48	pixels	false-refusal	https://github.com/adhithyan15/coding-adventures/pull/23304
-gif-noise-256c-100x100	pixels	false-refusal	https://github.com/adhithyan15/coding-adventures/pull/23304
-gif-solid-4c-64x64	pixels	false-refusal	https://github.com/adhithyan15/coding-adventures/pull/23304
+jpeg-444-r0-1x1	prefix	false-accept	bad=4 max=135 sum=496	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-444-r0-9x7	prefix	false-accept	bad=64 max=255 sum=572014	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-444-r0-17x16	prefix	false-accept	bad=267 max=255 sum=11227842	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-444-r0-33x29	prefix	false-accept	bad=1206 max=255 sum=174143434	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-444-rmcu-1x1	prefix	false-accept	bad=4 max=135 sum=496	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-444-rmcu-9x7	pixels	mismatch	max=120 sum=1136 samples=252	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-444-rmcu-9x7	prefix	false-accept	bad=65 max=255 sum=608230	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-444-rmcu-9x7	restart	mismatch	max=120 sum=1124 samples=252	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-444-rmcu-17x16	pixels	mismatch	max=253 sum=54846 samples=1088	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-444-rmcu-17x16	prefix	false-accept	bad=125 max=255 sum=1981257	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-444-rmcu-17x16	restart	mismatch	max=253 sum=54827 samples=1088	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-444-rmcu-33x29	pixels	mismatch	max=255 sum=290495 samples=3828	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-444-rmcu-33x29	prefix	false-accept	bad=194 max=255 sum=4297608	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-444-rmcu-33x29	restart	mismatch	max=255 sum=290461 samples=3828	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-444-rrow-1x1	prefix	false-accept	bad=4 max=135 sum=496	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-444-rrow-9x7	prefix	false-accept	bad=64 max=255 sum=572014	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-444-rrow-17x16	pixels	mismatch	max=253 sum=28913 samples=1088	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-444-rrow-17x16	prefix	false-accept	bad=255 max=255 sum=8390142	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-444-rrow-17x16	restart	mismatch	max=253 sum=28896 samples=1088	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-444-rrow-33x29	pixels	mismatch	max=255 sum=232859 samples=3828	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-444-rrow-33x29	prefix	false-accept	bad=271 max=255 sum=13177335	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-444-rrow-33x29	restart	mismatch	max=255 sum=232793 samples=3828	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-422-r0-1x1	prefix	false-accept	bad=5 max=134 sum=589	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-422-r0-9x7	pixels	mismatch	max=153 sum=7907 samples=252	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-422-r0-9x7	prefix	false-accept	bad=47 max=196 sum=313988	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-422-r0-17x16	pixels	mismatch	max=220 sum=51900 samples=1088	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-422-r0-17x16	prefix	false-accept	bad=172 max=225 sum=8170901	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-422-r0-33x29	pixels	mismatch	max=255 sum=253193 samples=3828	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-422-r0-33x29	prefix	false-accept	bad=493 max=255 sum=62308879	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-422-rmcu-1x1	prefix	false-accept	bad=5 max=134 sum=589	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-422-rmcu-9x7	pixels	mismatch	max=153 sum=7907 samples=252	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-422-rmcu-9x7	prefix	false-accept	bad=47 max=196 sum=313988	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-422-rmcu-17x16	pixels	mismatch	max=217 sum=64401 samples=1088	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-422-rmcu-17x16	prefix	false-accept	bad=164 max=255 sum=8946146	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-422-rmcu-17x16	restart	mismatch	max=255 sum=50429 samples=1088	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-422-rmcu-33x29	pixels	mismatch	max=255 sum=282093 samples=3828	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-422-rmcu-33x29	prefix	false-accept	bad=163 max=255 sum=7042453	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-422-rmcu-33x29	restart	mismatch	max=255 sum=167050 samples=3828	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-422-rrow-1x1	prefix	false-accept	bad=5 max=134 sum=589	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-422-rrow-9x7	pixels	mismatch	max=153 sum=7907 samples=252	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-422-rrow-9x7	prefix	false-accept	bad=47 max=196 sum=313988	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-422-rrow-17x16	pixels	mismatch	max=204 sum=62265 samples=1088	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-422-rrow-17x16	prefix	false-accept	bad=91 max=198 sum=1874396	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-422-rrow-17x16	restart	mismatch	max=225 sum=48343 samples=1088	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-422-rrow-33x29	pixels	mismatch	max=255 sum=280366 samples=3828	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-422-rrow-33x29	prefix	false-accept	bad=178 max=255 sum=7464139	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-422-rrow-33x29	restart	mismatch	max=255 sum=161367 samples=3828	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-440-r0-1x1	prefix	false-accept	bad=5 max=134 sum=589	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-440-r0-9x7	pixels	mismatch	max=194 sum=5668 samples=252	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-440-r0-9x7	prefix	false-accept	bad=52 max=179 sum=315789	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-440-r0-17x16	pixels	mismatch	max=242 sum=59259 samples=1088	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-440-r0-17x16	prefix	false-accept	bad=183 max=248 sum=3894514	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-440-r0-33x29	pixels	mismatch	max=255 sum=244049 samples=3828	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-440-r0-33x29	prefix	false-accept	bad=739 max=252 sum=49595565	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-440-rmcu-1x1	prefix	false-accept	bad=5 max=134 sum=589	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-440-rmcu-9x7	pixels	mismatch	max=194 sum=5668 samples=252	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-440-rmcu-9x7	prefix	false-accept	bad=52 max=179 sum=315789	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-440-rmcu-17x16	pixels	mismatch	max=253 sum=82399 samples=1088	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-440-rmcu-17x16	prefix	false-accept	bad=187 max=255 sum=7244321	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-440-rmcu-17x16	restart	mismatch	max=238 sum=43836 samples=1088	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-440-rmcu-33x29	pixels	mismatch	max=255 sum=308033 samples=3828	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-440-rmcu-33x29	prefix	false-accept	bad=360 max=255 sum=51678827	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-440-rmcu-33x29	restart	mismatch	max=255 sum=215000 samples=3828	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-440-rrow-1x1	prefix	false-accept	bad=5 max=134 sum=589	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-440-rrow-9x7	pixels	mismatch	max=194 sum=5668 samples=252	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-440-rrow-9x7	prefix	false-accept	bad=52 max=179 sum=315789	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-440-rrow-17x16	pixels	mismatch	max=242 sum=59259 samples=1088	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-440-rrow-17x16	prefix	false-accept	bad=183 max=248 sum=3894514	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-440-rrow-33x29	pixels	mismatch	max=251 sum=232800 samples=3828	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-440-rrow-33x29	prefix	false-accept	bad=828 max=255 sum=72648371	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-440-rrow-33x29	restart	mismatch	max=255 sum=70867 samples=3828	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-420-r0-1x1	prefix	false-accept	bad=5 max=134 sum=589	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-420-r0-9x7	pixels	mismatch	max=137 sum=4867 samples=252	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-420-r0-9x7	prefix	false-accept	bad=47 max=196 sum=317272	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-420-r0-17x16	pixels	mismatch	max=226 sum=56417 samples=1088	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-420-r0-17x16	prefix	false-accept	bad=135 max=225 sum=4960989	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-420-r0-33x29	pixels	mismatch	max=255 sum=265072 samples=3828	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-420-r0-33x29	prefix	false-accept	bad=449 max=252 sum=38529669	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-420-rmcu-1x1	prefix	false-accept	bad=5 max=134 sum=589	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-420-rmcu-9x7	pixels	mismatch	max=137 sum=4867 samples=252	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-420-rmcu-9x7	prefix	false-accept	bad=47 max=196 sum=317272	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-420-rmcu-17x16	pixels	mismatch	max=209 sum=51192 samples=1088	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-420-rmcu-17x16	prefix	false-accept	bad=113 max=209 sum=2704260	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-420-rmcu-17x16	restart	mismatch	max=225 sum=17833 samples=1088	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-420-rmcu-33x29	pixels	mismatch	max=255 sum=293933 samples=3828	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-420-rmcu-33x29	prefix	false-accept	bad=113 max=209 sum=3515646	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-420-rmcu-33x29	restart	mismatch	max=252 sum=129919 samples=3828	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-420-rrow-1x1	prefix	false-accept	bad=5 max=134 sum=589	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-420-rrow-9x7	pixels	mismatch	max=137 sum=4867 samples=252	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-420-rrow-9x7	prefix	false-accept	bad=47 max=196 sum=317272	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-420-rrow-17x16	pixels	mismatch	max=226 sum=56417 samples=1088	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-420-rrow-17x16	prefix	false-accept	bad=135 max=225 sum=4960989	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-420-rrow-33x29	pixels	mismatch	max=255 sum=263348 samples=3828	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-420-rrow-33x29	prefix	false-accept	bad=452 max=252 sum=42577171	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-420-rrow-33x29	restart	mismatch	max=220 sum=43476 samples=3828	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-411-r0-1x1	prefix	false-accept	bad=5 max=134 sum=589	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-411-r0-9x7	pixels	mismatch	max=149 sum=4695 samples=252	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-411-r0-9x7	prefix	false-accept	bad=36 max=196 sum=313471	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-411-r0-17x16	pixels	mismatch	max=220 sum=45732 samples=1088	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-411-r0-17x16	prefix	false-accept	bad=138 max=255 sum=6805911	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-411-r0-33x29	pixels	mismatch	max=255 sum=241319 samples=3828	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-411-r0-33x29	prefix	false-accept	bad=375 max=255 sum=39147084	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-411-rmcu-1x1	prefix	false-accept	bad=5 max=134 sum=589	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-411-rmcu-9x7	pixels	mismatch	max=149 sum=4695 samples=252	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-411-rmcu-9x7	prefix	false-accept	bad=36 max=196 sum=313471	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-411-rmcu-17x16	pixels	mismatch	max=220 sum=45760 samples=1088	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-411-rmcu-17x16	prefix	false-accept	bad=140 max=255 sum=6938339	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-411-rmcu-17x16	restart	mismatch	max=35 sum=1108 samples=1088	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-411-rmcu-33x29	pixels	mismatch	max=255 sum=235230 samples=3828	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-411-rmcu-33x29	prefix	false-accept	bad=301 max=255 sum=34012510	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-411-rmcu-33x29	restart	mismatch	max=255 sum=98953 samples=3828	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-411-rrow-1x1	prefix	false-accept	bad=5 max=134 sum=589	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-411-rrow-9x7	pixels	mismatch	max=149 sum=4695 samples=252	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-411-rrow-9x7	prefix	false-accept	bad=36 max=196 sum=313471	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-411-rrow-17x16	pixels	mismatch	max=220 sum=45760 samples=1088	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-411-rrow-17x16	prefix	false-accept	bad=140 max=255 sum=6938339	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-411-rrow-17x16	restart	mismatch	max=35 sum=1108 samples=1088	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-411-rrow-33x29	pixels	mismatch	max=255 sum=244514 samples=3828	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-411-rrow-33x29	prefix	false-accept	bad=376 max=255 sum=40597616	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-411-rrow-33x29	restart	mismatch	max=255 sum=59257 samples=3828	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-grey-r0-1x1	pixels	false-refusal	JPEG: expected 3 components, got 1	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-grey-r0-9x7	pixels	false-refusal	JPEG: expected 3 components, got 1	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-grey-r0-17x16	pixels	false-refusal	JPEG: expected 3 components, got 1	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-grey-r0-33x29	pixels	false-refusal	JPEG: expected 3 components, got 1	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-grey-rmcu-1x1	pixels	false-refusal	JPEG: expected 3 components, got 1	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-grey-rmcu-9x7	pixels	false-refusal	JPEG: expected 3 components, got 1	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-grey-rmcu-17x16	pixels	false-refusal	JPEG: expected 3 components, got 1	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-grey-rmcu-33x29	pixels	false-refusal	JPEG: expected 3 components, got 1	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-grey-rrow-1x1	pixels	false-refusal	JPEG: expected 3 components, got 1	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-grey-rrow-9x7	pixels	false-refusal	JPEG: expected 3 components, got 1	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-grey-rrow-17x16	pixels	false-refusal	JPEG: expected 3 components, got 1	https://github.com/adhithyan15/coding-adventures/pull/23315
+jpeg-grey-rrow-33x29	pixels	false-refusal	JPEG: expected 3 components, got 1	https://github.com/adhithyan15/coding-adventures/pull/23315
+gif-noise-2c-9x7	pixels	false-refusal	GIF: LZW error: GIF LZW: invalid code 9 (next_code = 7)	https://github.com/adhithyan15/coding-adventures/pull/23304
+gif-noise-4c-4x16	pixels	false-refusal	GIF: LZW error: GIF LZW: invalid code 9 (next_code = 8)	https://github.com/adhithyan15/coding-adventures/pull/23304
+gif-noise-4c-4x100	pixels	false-refusal	GIF: LZW error: GIF LZW: invalid code 9 (next_code = 8)	https://github.com/adhithyan15/coding-adventures/pull/23304
+gif-noise-4c-4x200	pixels	false-refusal	GIF: LZW error: GIF LZW: invalid code 9 (next_code = 8)	https://github.com/adhithyan15/coding-adventures/pull/23304
+gif-noise-4c-64x100	pixels	false-refusal	GIF: LZW error: GIF LZW: invalid code 9 (next_code = 8)	https://github.com/adhithyan15/coding-adventures/pull/23304
+gif-ramp-16c-16x16	pixels	false-refusal	GIF: LZW error: GIF LZW: invalid code 46 (next_code = 31)	https://github.com/adhithyan15/coding-adventures/pull/23304
+gif-noise-256c-32x32	pixels	false-refusal	GIF: LZW error: GIF LZW: invalid code 544 (next_code = 512)	https://github.com/adhithyan15/coding-adventures/pull/23304
+gif-noise-256c-48x48	pixels	false-refusal	GIF: LZW error: GIF LZW: invalid code 596 (next_code = 511)	https://github.com/adhithyan15/coding-adventures/pull/23304
+gif-noise-256c-100x100	pixels	false-refusal	GIF: LZW error: GIF LZW: invalid code 544 (next_code = 515)	https://github.com/adhithyan15/coding-adventures/pull/23304
+gif-solid-4c-64x64	pixels	false-refusal	GIF: LZW error: GIF LZW: invalid code 12 (next_code = 8)	https://github.com/adhithyan15/coding-adventures/pull/23304

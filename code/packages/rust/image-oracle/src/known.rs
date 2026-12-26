@@ -1,8 +1,13 @@
 //! Mismatches that are already being fixed (IC19 section 7, "must only shrink").
 //!
 //! ```text
-//! case-id <TAB> check <TAB> verdict <TAB> https://... (the fixing pull request or issue)
+//! case-id <TAB> check <TAB> verdict <TAB> detail <TAB> https://... (the fixing pull request or issue)
 //! ```
+//!
+//! `detail` pins **how badly** the case fails, so that a worse failure does not
+//! hide behind a known one. A detail made of `name=number` words is a ceiling
+//! (the same names, no number larger); any other text must be equal; `-`
+//! means the check reports no detail.
 //!
 //! A row does not skip anything: the case still runs. It only says which
 //! failure is expected. A row that no longer happens is **stale** and fails the
@@ -46,10 +51,51 @@ impl std::fmt::Display for KnownError {
 
 impl std::error::Error for KnownError {}
 
+/// One expected failure.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KnownRow {
+    /// The verdict expected.
+    pub verdict: Verdict,
+    /// The pinned detail, empty when there is none.
+    pub detail: String,
+    /// The fixing pull request or issue.
+    pub link: String,
+}
+
+impl KnownRow {
+    /// Whether an observed failure is this one, and no worse.
+    pub fn covers(&self, verdict: Verdict, detail: &str) -> bool {
+        self.verdict == verdict && within(&self.detail, detail)
+    }
+}
+
+/// `name=number` words, or `None` if the text is anything else.
+fn numbers(text: &str) -> Option<Vec<(&str, u64)>> {
+    text.split(' ')
+        .map(|word| {
+            let (name, number) = word.split_once('=')?;
+            Some((name, number.parse().ok()?))
+        })
+        .collect()
+}
+
+fn within(pinned: &str, observed: &str) -> bool {
+    match (numbers(pinned), numbers(observed)) {
+        (Some(limit), Some(found)) => {
+            limit.len() == found.len()
+                && limit
+                    .iter()
+                    .zip(&found)
+                    .all(|((a, max), (b, value))| a == b && value <= max)
+        }
+        _ => pinned == observed,
+    }
+}
+
 /// Expected failures, keyed by case and check.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct KnownList {
-    rows: BTreeMap<(String, CheckKind), (Verdict, String)>,
+    rows: BTreeMap<(String, CheckKind), KnownRow>,
 }
 
 impl KnownList {
@@ -65,7 +111,7 @@ impl KnownList {
                 continue;
             }
             let columns: Vec<&str> = content.split('\t').collect();
-            let &[case, check, verdict, link] = columns.as_slice() else {
+            let &[case, check, verdict, detail, link] = columns.as_slice() else {
                 return Err(KnownError::Row { line });
             };
             let parsed = CheckKind::parse(check).zip(Verdict::parse(verdict));
@@ -81,18 +127,21 @@ impl KnownList {
                 return Err(KnownError::TooLarge);
             }
             let key = (case.to_string(), check);
-            if rows.insert(key, (verdict, link.to_string())).is_some() {
+            let row = KnownRow {
+                verdict,
+                detail: if detail == "-" { "" } else { detail }.to_string(),
+                link: link.to_string(),
+            };
+            if rows.insert(key, row).is_some() {
                 return Err(KnownError::Duplicate { line });
             }
         }
         Ok(Self { rows })
     }
 
-    /// The expected verdict and link for this case and check.
-    pub fn expected(&self, case: &str, check: CheckKind) -> Option<(Verdict, &str)> {
-        self.rows
-            .get(&(case.to_string(), check))
-            .map(|(verdict, link)| (*verdict, link.as_str()))
+    /// The expected failure for this case and check.
+    pub fn expected(&self, case: &str, check: CheckKind) -> Option<&KnownRow> {
+        self.rows.get(&(case.to_string(), check))
     }
 
     /// Every row's key.

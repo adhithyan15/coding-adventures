@@ -64,7 +64,7 @@ fn check_reports_pass_and_failure() {
     assert_eq!(status, EXIT_OK, "{out}");
     assert_eq!(out, "checks=3 unexpected=0 known=0 stale=0 result=pass\n");
 
-    let row = "gif-solid-2c-1x1\tpixels\tmismatch\thttps://x\n";
+    let row = "gif-solid-2c-1x1\tpixels\tmismatch\t-\thttps://x\n";
     host.files.insert("known".into(), row.into());
     let (status, out) = call(&host, &["check", "--corpus", "c", "--known", "known"]);
     assert_eq!(status, EXIT_FAILED);

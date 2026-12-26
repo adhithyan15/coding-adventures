@@ -107,8 +107,8 @@ fn fault_codecundertest_every_call_site() {
     let clean_codec = Scripted::new(|_, b| good(b));
     assert!(run(&clean_codec, &truth()).passed());
     let calls = clean_codec.calls.get();
-    // pixels 1, determinism 2, prefixes: the full file and lengths 0, 1, 1.
-    assert_eq!(calls, 1 + 2 + 4);
+    // pixels 1, determinism 2, prefixes: the full file and lengths 0 and 1.
+    assert_eq!(calls, 1 + 2 + 3);
     for at in 0..calls {
         for fault in CODEC_FAULTS {
             let codec =
@@ -159,7 +159,7 @@ fn fault_referencedecoder_every_call_site() {
         ),
         (Err(ReferenceError::Size), Verdict::Inconclusive),
         // Lies: damage on a good file, another size, a broken buffer.
-        (Ok(Reference::Damaged), Verdict::FalseAccept),
+        (Ok(Reference::Damaged), Verdict::Inconclusive),
         (Ok(Reference::Image(grey(9, 9, 7))), Verdict::Mismatch),
         (
             Ok(Reference::Image(PixelContainer {

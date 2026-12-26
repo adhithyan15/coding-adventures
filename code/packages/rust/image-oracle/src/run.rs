@@ -210,12 +210,11 @@ impl Run<'_> {
                 String::new(),
             ),
         ];
-        let (verdict, length) = relations::prefixes(codec, &input, self.limits.prefix_step);
-        let detail = length.map_or_else(String::new, |n| format!("prefix of {n} bytes"));
-        checks.push((CheckKind::Prefix, verdict, detail));
+        let found = relations::prefixes(codec, &input, self.limits.prefix_step);
+        checks.push((CheckKind::Prefix, found.verdict, found.detail()));
         if let Some(twin) = &case.twin {
             let (verdict, detail) = match manifest.case(twin).and_then(|twin| self.input(twin)) {
-                Some(twin) => (relations::restart_twin(codec, &input, &twin), String::new()),
+                Some(twin) => relations::restart_twin(codec, &input, &twin),
                 None => (
                     Verdict::Inconclusive,
                     "twin unreadable or changed".to_string(),
@@ -248,8 +247,8 @@ pub fn check_corpus(
         for (check, verdict, detail) in run.checks(case, manifest) {
             let link = known
                 .expected(&case.id, check)
-                .filter(|(expected, _)| *expected == verdict)
-                .map(|(_, link)| link.to_string());
+                .filter(|row| row.covers(verdict, &detail))
+                .map(|row| row.link.clone());
             // A row with another verdict is not stale: the new failure is
             // reported as unexpected, which is the louder of the two.
             if verdict.is_failure() {

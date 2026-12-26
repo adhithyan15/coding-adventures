@@ -96,11 +96,15 @@ fn every_cell_of_the_verdict_table() {
         (true, ok(false), &good, Verdict::Match),
         (true, ok(true), &good, Verdict::FalseRefusal),
         (true, other.clone(), &good, Verdict::Mismatch),
-        (true, ok(true), &damaged, Verdict::Rejected),
-        (true, ok(false), &damaged, Verdict::FalseAccept),
+        (false, ok(true), &damaged, Verdict::Rejected),
+        (false, ok(false), &damaged, Verdict::FalseAccept),
+        (false, refused.clone(), &damaged, Verdict::Rejected),
+        // A supported case is a valid file: "damaged" means a bad reference.
+        (true, ok(true), &damaged, Verdict::Inconclusive),
+        (true, ok(false), &damaged, Verdict::Inconclusive),
         (true, refused.clone(), &good, Verdict::FalseRefusal),
         (false, refused.clone(), &good, Verdict::Unsupported),
-        (true, refused.clone(), &damaged, Verdict::Rejected),
+        (true, refused.clone(), &damaged, Verdict::Inconclusive),
         (true, Attempt::Panicked, &good, Verdict::Crash),
         (true, Attempt::Panicked, &none, Verdict::Crash),
         (true, ok(false), &none, Verdict::Inconclusive),
@@ -213,6 +217,28 @@ fn committed_references_are_checked_before_they_are_believed() {
     }
 }
 
+fn found(codec: &dyn image_oracle::CodecUnderTest, input: &[u8], step: usize) -> (Verdict, u64) {
+    let finding = prefixes(codec, input, step);
+    (finding.verdict, finding.bad)
+}
+
+#[test]
+fn a_wrong_prefix_outranks_an_accepted_one_and_is_measured() {
+    // Short prefixes are accepted as the whole picture with one other pixel
+    // value (false accept); the longest is flagged with the wrong size.
+    let codec = Scripted::new(|_, b| {
+        Ok(Decoded {
+            image: grey(if b.len() == 3 { 2 } else { 1 }, 1, b.len() as u8),
+            damaged: b.len() == 3,
+        })
+    });
+    let finding = prefixes(&codec, b"abcd", 1);
+    assert_eq!(finding.verdict, Verdict::Mismatch);
+    // Lengths 0 to 2 differ from the full picture by 4, 3 and 2 in three
+    // channels; length 3 has another size.
+    assert_eq!(finding.detail(), "bad=4 max=255 sum=27");
+}
+
 #[test]
 fn prefix_relation() {
     // Refuses all prefixes: fine.
@@ -223,16 +249,13 @@ fn prefix_relation() {
             Err(Refusal::new("cut"))
         }
     });
-    assert_eq!(prefixes(&strict, b"abcd", 1), (Verdict::Match, None));
+    assert_eq!(found(&strict, b"abcd", 1), (Verdict::Match, 0));
     // The same pixels from a prefix are not corruption.
     let same = Scripted::new(|_, _| clean(grey(1, 1, 0)));
-    assert_eq!(prefixes(&same, b"abcd", 2), (Verdict::Match, None));
+    assert_eq!(found(&same, b"abcd", 2), (Verdict::Match, 0));
     // Other pixels, unflagged: false accept, at the first such length.
     let silent = Scripted::new(|_, b| clean(grey(1, 1, b.len() as u8)));
-    assert_eq!(
-        prefixes(&silent, b"abcd", 1),
-        (Verdict::FalseAccept, Some(0))
-    );
+    assert_eq!(found(&silent, b"abcd", 1), (Verdict::FalseAccept, 4));
     // Flagged, same size: fine. Flagged, other size: mismatch.
     let flagged = |width: u32| {
         Scripted::new(move |_, b| {
@@ -242,11 +265,8 @@ fn prefix_relation() {
             })
         })
     };
-    assert_eq!(prefixes(&flagged(1), b"abcd", 1), (Verdict::Match, None));
-    assert_eq!(
-        prefixes(&flagged(2), b"abcd", 1),
-        (Verdict::Mismatch, Some(0))
-    );
+    assert_eq!(found(&flagged(1), b"abcd", 1), (Verdict::Match, 0));
+    assert_eq!(found(&flagged(2), b"abcd", 1), (Verdict::Mismatch, 4));
     // The whole file is refused: a clean prefix is still wrong, a flagged one not.
     let whole = |damaged| {
         Scripted::new(move |_, b| {
@@ -260,22 +280,23 @@ fn prefix_relation() {
             }
         })
     };
-    assert_eq!(
-        prefixes(&whole(false), b"abcd", 1),
-        (Verdict::FalseAccept, Some(0))
-    );
-    assert_eq!(prefixes(&whole(true), b"abcd", 1), (Verdict::Match, None));
+    assert_eq!(found(&whole(false), b"abcd", 1), (Verdict::FalseAccept, 4));
+    assert_eq!(found(&whole(true), b"abcd", 1), (Verdict::Match, 0));
     // A panic outranks an earlier failure.
     let panics = Scripted::new(|_, b| {
         assert!(b.len() != 2, "boom");
         clean(grey(1, 1, b.len() as u8))
     });
-    assert_eq!(prefixes(&panics, b"abcd", 1), (Verdict::Crash, Some(2)));
+    assert_eq!(found(&panics, b"abcd", 1), (Verdict::Crash, 4));
     // Step 0 means 1; the last prefix is always tried.
     let calls = Scripted::new(|_, _| Err(Refusal::new("")));
     prefixes(&calls, b"abcdefg", 0);
-    assert_eq!(calls.calls.get(), 1 + 7 + 1);
+    assert_eq!(calls.calls.get(), 1 + 7);
     prefixes(&calls, b"", 5);
+}
+
+fn twin(codec: &dyn image_oracle::CodecUnderTest, a: &[u8], b: &[u8]) -> Verdict {
+    restart_twin(codec, a, b).0
 }
 
 #[test]
@@ -288,15 +309,27 @@ fn restart_and_determinism_relations() {
             clean(grey(1, 1, b.len() as u8))
         }
     });
-    assert_eq!(restart_twin(&by_length, b"ab", b"cd"), Verdict::Match);
-    assert_eq!(restart_twin(&by_length, b"ab", b"c"), Verdict::Mismatch);
-    assert_eq!(restart_twin(&by_length, b"", b"c"), Verdict::Mismatch);
-    assert_eq!(restart_twin(&by_length, b"c", b""), Verdict::Mismatch);
-    assert_eq!(restart_twin(&by_length, b"", b""), Verdict::Match);
-    assert_eq!(restart_twin(&by_length, b"123456789", b""), Verdict::Crash);
-    assert_eq!(restart_twin(&by_length, b"", b"123456789"), Verdict::Crash);
+    assert_eq!(twin(&by_length, b"ab", b"cd"), Verdict::Match);
+    assert_eq!(twin(&by_length, b"ab", b"c"), Verdict::Mismatch);
+    assert_eq!(twin(&by_length, b"", b"c"), Verdict::Mismatch);
+    assert_eq!(twin(&by_length, b"c", b""), Verdict::Mismatch);
+    assert_eq!(twin(&by_length, b"", b""), Verdict::Match);
+    assert_eq!(twin(&by_length, b"123456789", b""), Verdict::Crash);
+    assert_eq!(twin(&by_length, b"", b"123456789"), Verdict::Crash);
     assert_eq!(determinism(&by_length, b"ab"), Verdict::Match);
     assert_eq!(determinism(&by_length, b"123456789"), Verdict::Crash);
+    assert_eq!(
+        restart_twin(&by_length, b"ab", b"c").1,
+        "max=1 sum=3 samples=4"
+    );
+    assert_eq!(
+        restart_twin(&by_length, b"", b"c").1,
+        "only the restart file is refused: empty"
+    );
+    assert_eq!(
+        restart_twin(&by_length, b"c", b"").1,
+        "only the twin is refused: empty"
+    );
     let drifts = Scripted::new(|call, _| clean(grey(1, 1, call as u8)));
     assert_eq!(determinism(&drifts, b""), Verdict::Mismatch);
     assert_eq!(attempt(&by_length, b"123456789"), Attempt::Panicked);
@@ -306,25 +339,26 @@ const LINK: &str = "https://example.invalid/pull/1";
 
 #[test]
 fn the_known_list_parses_and_refuses() {
-    let text = format!("# c\n\na\tpixels\tmismatch\t{LINK}\na\tprefix\tfalse-accept\t{LINK}\n");
+    let text = format!("# c\n\na\tpixels\tmismatch\t-\t{LINK}\na\tprefix\tfalse-accept\tbad=2 max=9 sum=9\t{LINK}\n");
     let list = KnownList::parse(text.as_bytes()).unwrap();
     assert_eq!(list.len(), 2);
     assert!(!list.is_empty());
     assert!(KnownList::default().is_empty());
+    let row = list.expected("a", CheckKind::Pixels).unwrap();
     assert_eq!(
-        list.expected("a", CheckKind::Pixels),
-        Some((Verdict::Mismatch, LINK))
+        (row.verdict, row.detail.as_str(), row.link.as_str()),
+        (Verdict::Mismatch, "", LINK)
     );
     assert_eq!(list.expected("a", CheckKind::Repeat), None);
     assert_eq!(list.keys().count(), 2);
     for bad in [
-        "a\tpixels\tmismatch",
-        "a\tpixel\tmismatch\thttps://x",
-        "a\tpixels\twrong\thttps://x",
-        "a\tpixels\tmatch\thttps://x",
-        "a\tpixels\tinconclusive\thttps://x",
-        "a/b\tpixels\tmismatch\thttps://x",
-        "a\tpixels\tmismatch\tsoon",
+        "a\tpixels\tmismatch\thttps://x",
+        "a\tpixel\tmismatch\t-\thttps://x",
+        "a\tpixels\twrong\t-\thttps://x",
+        "a\tpixels\tmatch\t-\thttps://x",
+        "a\tpixels\tinconclusive\t-\thttps://x",
+        "a/b\tpixels\tmismatch\t-\thttps://x",
+        "a\tpixels\tmismatch\t-\tsoon",
     ] {
         assert_eq!(
             KnownList::parse(bad.as_bytes()),
@@ -332,7 +366,7 @@ fn the_known_list_parses_and_refuses() {
             "{bad}"
         );
     }
-    let twice = format!("a\tpixels\tmismatch\t{LINK}\na\tpixels\tcrash\t{LINK}\n");
+    let twice = format!("a\tpixels\tmismatch\t-\t{LINK}\na\tpixels\tcrash\t-\t{LINK}\n");
     assert_eq!(
         KnownList::parse(twice.as_bytes()),
         Err(KnownError::Duplicate { line: 2 })
@@ -343,7 +377,7 @@ fn the_known_list_parses_and_refuses() {
         Err(KnownError::TooLarge)
     );
     let many: String = (0..=MAX_KNOWN_ROWS)
-        .map(|i| format!("c{i}\tpixels\tmismatch\thttps://x\n"))
+        .map(|i| format!("c{i}\tpixels\tmismatch\t-\thttps://x\n"))
         .collect();
     assert_eq!(KnownList::parse(many.as_bytes()), Err(KnownError::TooLarge));
     for error in [
@@ -386,7 +420,7 @@ fn known_rows_expect_failures_and_go_stale() {
             Err(Refusal::new("cut"))
         }
     });
-    let row = format!("one\tpixels\tmismatch\t{LINK}\n");
+    let row = format!("one\tpixels\tmismatch\tmax=2 sum=12 samples=8\t{LINK}\n");
     let report = run(&wrong, &row);
     assert!(report.passed(), "{}", report.render());
     assert!(report
@@ -399,9 +433,38 @@ fn known_rows_expect_failures_and_go_stale() {
     assert!(report
         .render()
         .contains("one\tpixels\tmismatch\tmax=2 sum=12 samples=8\tFAIL\n"));
-    let report = run(&wrong, &format!("one\tpixels\tcrash\t{LINK}\n"));
+    let report = run(&wrong, &format!("one\tpixels\tcrash\t-\t{LINK}\n"));
     assert!(!report.passed());
     assert!(report.stale.is_empty());
+
+    // A worse failure behind the row is reported: each number is a ceiling.
+    for (ceiling, covered) in [
+        ("max=3 sum=13 samples=8", true),
+        ("max=1 sum=12 samples=8", false),
+        ("max=2 sum=11 samples=8", false),
+        ("max=2 sum=12", false),
+        ("-", false),
+    ] {
+        let report = run(
+            &wrong,
+            &format!("one\tpixels\tmismatch\t{ceiling}\t{LINK}\n"),
+        );
+        assert_eq!(report.passed(), covered, "{ceiling}");
+        assert!(report.stale.is_empty());
+    }
+    // A refusal is pinned by its message.
+    let refuses =
+        Scripted::new(|_, b| Err(Refusal::new(if b == b"IN" { "new bug" } else { "cut" })));
+    for (message, covered) in [("new bug", true), ("old bug", false)] {
+        let row = format!("one\tpixels\tfalse-refusal\t{message}\t{LINK}\n");
+        assert_eq!(run(&refuses, &row).passed(), covered, "{message}");
+    }
+    // A known accepted prefix does not excuse more of them.
+    let accepts = Scripted::new(|_, b| clean(grey(2, 1, if b == b"IN" { 7 } else { 8 })));
+    for (bad, covered) in [(2, true), (1, false)] {
+        let row = format!("one\tprefix\tfalse-accept\tbad={bad} max=1 sum=12\t{LINK}\n");
+        assert_eq!(run(&accepts, &row).passed(), covered, "{bad}");
+    }
 
     // A fixed decoder makes the row stale; so does a row for no case.
     let right = Scripted::new(|_, b| {
@@ -411,7 +474,7 @@ fn known_rows_expect_failures_and_go_stale() {
             Err(Refusal::new("cut"))
         }
     });
-    let report = run(&right, &format!("{row}gone\tpixels\tmismatch\t{LINK}\n"));
+    let report = run(&right, &format!("{row}gone\tpixels\tmismatch\t-\t{LINK}\n"));
     assert!(!report.passed());
     assert_eq!(report.stale.len(), 2);
     assert!(report.render().contains("stale known row"));
@@ -434,6 +497,7 @@ fn a_run_that_cannot_check_is_not_a_pass() {
     let ok = Scripted::new(|_, _| clean(grey(2, 1, 7)));
     let report = check_corpus(&manifest, &store, &[&ok], &reference, &none, limits);
     assert_eq!(report.outcomes[0].detail, "reference reports damage");
+    assert_eq!(report.outcomes[0].verdict, Verdict::Inconclusive);
     let panics = Scripted::new(|_, _| panic!("boom"));
     let report = check_corpus(&manifest, &store, &[&panics], &reference, &none, limits);
     assert_eq!(report.outcomes[0].detail, "panic");
@@ -457,5 +521,25 @@ fn a_run_that_cannot_check_is_not_a_pass() {
     assert_eq!(
         report.outcomes.last().unwrap().detail,
         "twin unreadable or changed"
+    );
+}
+
+#[test]
+fn the_reader_refuses_a_bitmap_over_the_limit_and_a_header_that_runs_on() {
+    assert_eq!(pnm::parse(b"P4 8 2\n\0\0", 15), Err(PnmError::Size));
+    let header = b"P7\nWIDTH 1\nHEIGHT 1\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR";
+    for tail in [&b""[..], b" \0\0\0\0"] {
+        let file = [&header[..], tail].concat();
+        assert_eq!(pnm::parse(&file, 1), Err(PnmError::Header));
+    }
+}
+
+#[test]
+fn an_accepted_prefix_of_another_size_counts_as_the_largest_difference() {
+    let codec = Scripted::new(|_, b| clean(grey(if b.len() == 2 { 1 } else { 2 }, 1, 0)));
+    let finding = prefixes(&codec, b"ab", 1);
+    assert_eq!(
+        (finding.verdict, finding.detail()),
+        (Verdict::FalseAccept, "bad=2 max=255 sum=0".to_string())
     );
 }

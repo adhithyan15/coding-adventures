@@ -11,6 +11,10 @@ constants; the image goes in on standard input.
 `gif2rgb` is deliberately not used. It composites every frame, ignores
 transparency and applies the last colour table to the whole screen.
 
+A damaged-looking exit status is believed only if the same program, with the
+same arguments, still reads a known-good file; otherwise the reference is
+unavailable.
+
 ## Usage
 
 ```rust,ignore
