@@ -83,18 +83,19 @@ pub struct FlatImage {
 
 /// The module's functions, entry first, the rest in declaration order.
 ///
-/// The entry is `module.entry_point`, or `main` when unset.  A module with
-/// several functions and no such function is refused: any order would start
+/// The entry is `module.entry_point`, or `main` when unset.  An `entry_point`
+/// that names no function is refused (LANG107 V02).  With it unset, a module
+/// with several functions and no `main` is refused too: any order would start
 /// execution in an arbitrary one.
-fn entry_first(module: &IIRModule) -> Result<Vec<&IIRFunction>, String> {
+fn entry_first(module: &IIRModule) -> Result<Vec<&IIRFunction>, LangAotError> {
     let entry = module.entry_point.as_deref().unwrap_or("main");
     let mut ordered: Vec<&IIRFunction> = module.functions.iter().collect();
     match ordered.iter().position(|f| f.name == entry) {
         Some(index) => ordered[..=index].rotate_right(1),
-        None if ordered.len() > 1 => {
-            return Err(format!(
-                "entry point {entry:?} is not a function of the module"
-            ));
+        None if module.entry_point.is_some() || ordered.len() > 1 => {
+            return Err(LangAotError::MissingEntryPoint {
+                name: entry.to_string(),
+            });
         }
         None => {}
     }
@@ -209,13 +210,14 @@ impl FlatTarget {
 ///
 /// # Errors
 ///
-/// The target's `LangAotError::*BackendError`, when the back end refuses a
-/// function or the module has several functions and no entry function.
+/// [`LangAotError::MissingEntryPoint`] when the entry function is missing, and
+/// the target's `LangAotError::*BackendError` when the back end refuses a
+/// function.
 pub fn lower_iir_to_flat_image(
     module: &IIRModule,
     target: FlatTarget,
 ) -> Result<FlatImage, LangAotError> {
-    let ordered = entry_first(module).map_err(|m| target.error(m))?;
+    let ordered = entry_first(module)?;
     let global_slots = if target == FlatTarget::Intel4004 {
         intel4004_global_slots(module)
     } else {
