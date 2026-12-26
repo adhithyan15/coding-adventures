@@ -1,0 +1,353 @@
+3833  execve("/tmp/TestSandboxExecNotifyRealStrace485959998/002/kiln", ["/tmp/TestSandboxExecNotifyRealStrace485959998/002/kiln", "sandbox-exec", "--config", "/tmp/TestSandboxExecNotifyRealStrace485959998/001/cfg.json", "--stdout-fd", "3", "--stderr-fd", "4", "--exec-notify-fd", "5", "--", "sh", "-c", "cat /tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg/data.txt"], 0x7fffcc3e9ac8 /* 4 vars */) = 0
+3833  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/sys/kernel/mm/transparent_hugepage/hpage_pmd_size", O_RDONLY) = 6</sys/kernel/mm/transparent_hugepage/hpage_pmd_size>
+3833  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/proc/self/cgroup", O_RDONLY|O_CLOEXEC) = 6</proc/3833/cgroup>
+3833  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/proc/self/mountinfo", O_RDONLY|O_CLOEXEC) = 6</proc/3833/mountinfo>
+3833  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/sys/fs/cgroup/cpu/cpu.cfs_quota_us", O_RDONLY|O_CLOEXEC) = 6</sys/fs/cgroup/cpu/cpu.cfs_quota_us>
+3833  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/sys/fs/cgroup/cpu/cpu.cfs_period_us", O_RDONLY|O_CLOEXEC) = 7</sys/fs/cgroup/cpu/cpu.cfs_period_us>
+3833  clone(child_stack=0x88a26240000, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS, tls=0x88a2625e090) = 3834
+3833  clone(child_stack=0x88a2627a000, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS, tls=0x88a2625e890) = 3835
+3833  clone(child_stack=0x88a26276000, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS, tls=0x88a2625f090) = 3836
+3833  clone(child_stack=0x88a262a0000, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS, tls=0x88a2625f890) = 3837
+3833  clone(child_stack=0x88a2629c000, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS, tls=0x88a2634b090) = 3838
+3833  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/cfg.json", O_RDONLY|O_CLOEXEC) = 8</tmp/TestSandboxExecNotifyRealStrace485959998/001/cfg.json>
+3833  getsockopt(5<socket:[85795]>, SOL_SOCKET, SO_DOMAIN, [1], [4]) = 0
+3833  getsockopt(5<socket:[85795]>, SOL_SOCKET, SO_TYPE, [1], [4]) = 0
+3833  getpeername(5<socket:[85795]>, {sa_family=AF_UNIX}, [112 => 2]) = 0
+3833  readlinkat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/proc/self/exe", "/tmp/TestSandboxExecNotifyRealStrace485959998/002/kiln", 128) = 54
+3833  getcwd("/tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg", 4096) = 59
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/repo", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp", {st_mode=S_IFDIR|S_ISVTX|0777, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998", {st_mode=S_IFDIR|0700, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/repo", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/home", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp", {st_mode=S_IFDIR|S_ISVTX|0777, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998", {st_mode=S_IFDIR|0700, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/home", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp", {st_mode=S_IFDIR|S_ISVTX|0777, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998", {st_mode=S_IFDIR|0700, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp", {st_mode=S_IFDIR|S_ISVTX|0777, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998", {st_mode=S_IFDIR|0700, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/repo", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/usr", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/usr", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/bin", {st_mode=S_IFLNK|0777, st_size=7, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/sbin", {st_mode=S_IFLNK|0777, st_size=8, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/lib", {st_mode=S_IFLNK|0777, st_size=7, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/lib64", {st_mode=S_IFLNK|0777, st_size=9, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/etc", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/etc", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/state", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/state", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp", {st_mode=S_IFDIR|S_ISVTX|0777, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998", {st_mode=S_IFDIR|0700, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/state", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/.git", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp", {st_mode=S_IFDIR|S_ISVTX|0777, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998", {st_mode=S_IFDIR|0700, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/repo", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/.git", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp", {st_mode=S_IFDIR|S_ISVTX|0777, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998", {st_mode=S_IFDIR|0700, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/002", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/002/kiln", {st_mode=S_IFREG|0755, st_size=11424909, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp", {st_mode=S_IFDIR|S_ISVTX|0777, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998", {st_mode=S_IFDIR|0700, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/cfg.json", {st_mode=S_IFREG|0600, st_size=729, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3833  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/dev/null", O_RDONLY|O_CLOEXEC) = 8</dev/null>
+3836  clone(child_stack=0x88a26498000, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS, tls=0x88a26480090) = 3839
+3834  clone(child_stack=0x88a26494000, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS, tls=0x88a26500090) = 3840
+3839  clone(child_stack=0x88a26598000, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS <unfinished ...>
+3834  clone(child_stack=0x88a26594000, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS, tls=0x88a26500890) = 3842
+3839  <... clone resumed>, tls=0x88a26580090) = 3841
+3841  clone(child_stack=0x88a26528000, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS, tls=0x88a26501090) = 3843
+3833  clone(child_stack=NULL, flags=CLONE_NEWNS|CLONE_NEWUTS|CLONE_NEWIPC|CLONE_NEWUSER|CLONE_NEWPID|CLONE_NEWNET|SIGCHLD) = 3844
+3844  execve("/proc/self/exe", ["kiln", "sandbox-init", "--config", "/tmp/TestSandboxExecNotifyRealStrace485959998/001/cfg.json", "--sha256", "d714d82a6d8b767bc1cf17270186cb86eda91d06217eaa9b1d6692803b1963ea", "--action", "pkg", "--uid", "0", "--gid", "0", "--exec-notify-fd", "4", "--", "sh", "-c", "cat /tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg/data.txt"], 0x88a2636efa8 /* 0 vars */) = 0
+3844  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/sys/kernel/mm/transparent_hugepage/hpage_pmd_size", O_RDONLY) = 5</sys/kernel/mm/transparent_hugepage/hpage_pmd_size>
+3833  wait4(3844,  <unfinished ...>
+3844  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/proc/self/cgroup", O_RDONLY|O_CLOEXEC) = 5</proc/3844/cgroup>
+3844  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/proc/self/mountinfo", O_RDONLY|O_CLOEXEC) = 5</proc/3844/mountinfo>
+3844  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/sys/fs/cgroup/cpu/cpu.cfs_quota_us", O_RDONLY|O_CLOEXEC) = 5</sys/fs/cgroup/cpu/cpu.cfs_quota_us>
+3844  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/sys/fs/cgroup/cpu/cpu.cfs_period_us", O_RDONLY|O_CLOEXEC) = 6</sys/fs/cgroup/cpu/cpu.cfs_period_us>
+3844  clone(child_stack=0x3ac89be80000, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS, tls=0x3ac89be9e090) = 2 /* 3845 in strace's PID NS */
+3845  tgkill(1 /* 3844 in strace's PID NS */, 1 /* 3844 in strace's PID NS */, SIGURG) = 0
+3844  --- SIGURG {si_signo=SIGURG, si_code=SI_TKILL, si_pid=1 /* 3844 in strace's PID NS */, si_uid=65534} ---
+3844  clone(child_stack=0x3ac89beba000, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS, tls=0x3ac89be9e890) = 3 /* 3846 in strace's PID NS */
+3844  clone(child_stack=0x3ac89beb6000, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS <unfinished ...>
+3846  clone(child_stack=0x3ac89bf18000, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS, tls=0x3ac89bf00090) = 5 /* 3848 in strace's PID NS */
+3844  <... clone resumed>, tls=0x3ac89be9f090) = 4 /* 3847 in strace's PID NS */
+3844  clone(child_stack=0x3ac89bf14000, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS, tls=0x3ac89bf00890) = 6 /* 3849 in strace's PID NS */
+3844  clone(child_stack=0x3ac89bf9e000, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS, tls=0x3ac89bff4890) = 7 /* 3850 in strace's PID NS */
+3845  tgkill(1 /* 3844 in strace's PID NS */, 1 /* 3844 in strace's PID NS */, SIGURG) = 0
+3844  --- SIGURG {si_signo=SIGURG, si_code=SI_TKILL, si_pid=1 /* 3844 in strace's PID NS */, si_uid=65534} ---
+3844  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/proc/self/setgroups", O_WRONLY) = 7</proc/3844/setgroups>
+3844  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/proc/self/uid_map", O_WRONLY) = 7</proc/3844/uid_map>
+3844  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/proc/self/gid_map", O_WRONLY) = 7</proc/3844/gid_map>
+3844  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/cfg.json", O_RDONLY|O_CLOEXEC) = 7</tmp/TestSandboxExecNotifyRealStrace485959998/001/cfg.json>
+3844  socket(AF_INET, SOCK_DGRAM|SOCK_CLOEXEC, IPPROTO_IP) = 7<socket:[82412]>
+3844  readlinkat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/proc/self/exe", "/tmp/TestSandboxExecNotifyRealStrace485959998/002/kiln", 128) = 54
+3844  getcwd("/tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg", 4096) = 59
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/repo", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp", {st_mode=S_IFDIR|S_ISVTX|0777, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998", {st_mode=S_IFDIR|0700, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/repo", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/home", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp", {st_mode=S_IFDIR|S_ISVTX|0777, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998", {st_mode=S_IFDIR|0700, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/home", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp", {st_mode=S_IFDIR|S_ISVTX|0777, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998", {st_mode=S_IFDIR|0700, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp", {st_mode=S_IFDIR|S_ISVTX|0777, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998", {st_mode=S_IFDIR|0700, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/repo", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/usr", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/usr", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/bin", {st_mode=S_IFLNK|0777, st_size=7, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/sbin", {st_mode=S_IFLNK|0777, st_size=8, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/lib", {st_mode=S_IFLNK|0777, st_size=7, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/lib64", {st_mode=S_IFLNK|0777, st_size=9, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/etc", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/etc", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/state", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/state", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp", {st_mode=S_IFDIR|S_ISVTX|0777, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998", {st_mode=S_IFDIR|0700, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/state", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/.git", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp", {st_mode=S_IFDIR|S_ISVTX|0777, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998", {st_mode=S_IFDIR|0700, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/repo", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/.git", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp", {st_mode=S_IFDIR|S_ISVTX|0777, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998", {st_mode=S_IFDIR|0700, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/002", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/002/kiln", {st_mode=S_IFREG|0755, st_size=11424909, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp", {st_mode=S_IFDIR|S_ISVTX|0777, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998", {st_mode=S_IFDIR|0700, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/cfg.json", {st_mode=S_IFREG|0600, st_size=729, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  unshare(CLONE_FS)                 = 0
+3844  mount("", "/", 0x3ac89c1841f8, MS_REC|MS_PRIVATE, NULL) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/state", {st_mode=S_IFDIR|0755, st_size=4096, ...}, 0) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp", {st_mode=S_IFDIR|S_ISVTX|0777, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998", {st_mode=S_IFDIR|0700, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/state", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  mount("tmpfs", "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp", "tmpfs", MS_NOSUID|MS_NODEV, "mode=0755,uid=1000,gid=1000") = 0
+3844  mkdirat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot", 0755) = 0
+3844  mount("tmpfs", "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot", "tmpfs", MS_NOSUID|MS_NODEV, "mode=0755,uid=1000,gid=1000") = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/bin", {st_mode=S_IFLNK|0777, st_size=7, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot", {st_mode=S_IFDIR|0755, st_size=40, ...}, 0) = 0
+3844  readlinkat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/bin", "usr/bin", 128) = 7
+3844  symlinkat("usr/bin", AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/bin") = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/etc", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot", {st_mode=S_IFDIR|0755, st_size=60, ...}, 0) = 0
+3844  mkdirat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/etc", 0755) = 0
+3844  mount("/etc", "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/etc", 0x3ac89c18424a, MS_BIND, NULL) = 0
+3844  mount_setattr(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/etc", 0, {attr_set=MOUNT_ATTR_RDONLY, attr_clr=0, propagation=0 /* MS_??? */, userns_fd=0}, 32) = 0</dev/null>
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/lib", {st_mode=S_IFLNK|0777, st_size=7, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot", {st_mode=S_IFDIR|0755, st_size=80, ...}, 0) = 0
+3844  readlinkat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/lib", "usr/lib", 128) = 7
+3844  symlinkat("usr/lib", AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/lib") = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/lib64", {st_mode=S_IFLNK|0777, st_size=9, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot", {st_mode=S_IFDIR|0755, st_size=100, ...}, 0) = 0
+3844  readlinkat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/lib64", "usr/lib64", 128) = 9
+3844  symlinkat("usr/lib64", AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/lib64") = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/sbin", {st_mode=S_IFLNK|0777, st_size=8, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot", {st_mode=S_IFDIR|0755, st_size=120, ...}, 0) = 0
+3844  readlinkat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/sbin", "usr/sbin", 128) = 8
+3844  symlinkat("usr/sbin", AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/sbin") = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/usr", {st_mode=S_IFDIR|0755, st_size=4096, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot", {st_mode=S_IFDIR|0755, st_size=140, ...}, 0) = 0
+3844  mkdirat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/usr", 0755) = 0
+3844  mount("/usr", "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/usr", 0x3ac89c1842b5, MS_BIND, NULL) = 0
+3844  mount_setattr(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/usr", 0, {attr_set=MOUNT_ATTR_RDONLY, attr_clr=0, propagation=0 /* MS_??? */, userns_fd=0}, 32) = 0</dev/null>
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/run", 0x3ac89c1a46b8, 0) = -1 ENOENT (No such file or directory)
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot", {st_mode=S_IFDIR|0755, st_size=160, ...}, 0) = 0
+3844  mkdirat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/run", 0755) = 0
+3844  mount("tmpfs", "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/run", "tmpfs", MS_NOSUID|MS_NODEV, "mode=0755,uid=1000,gid=1000") = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/tmp", 0x3ac89c084448, 0) = -1 ENOENT (No such file or directory)
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot", {st_mode=S_IFDIR|0755, st_size=180, ...}, 0) = 0
+3844  mkdirat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/tmp", 0755) = 0
+3844  mount("tmpfs", "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/tmp", "tmpfs", MS_NOSUID|MS_NODEV, "mode=1777,uid=1000,gid=1000") = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/var/tmp", 0x3ac89c084518, 0) = -1 ENOENT (No such file or directory)
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/var", 0x3ac89c0845e8, 0) = -1 ENOENT (No such file or directory)
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot", {st_mode=S_IFDIR|0755, st_size=200, ...}, 0) = 0
+3844  mkdirat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/var", 0755) = 0
+3844  mkdirat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/var/tmp", 0755) = 0
+3844  mount("tmpfs", "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/var/tmp", "tmpfs", MS_NOSUID|MS_NODEV, "mode=1777,uid=1000,gid=1000") = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/tmp/TestSandboxExecNotifyRealStrace485959998/001/home", 0x3ac89c1a49f8, 0) = -1 ENOENT (No such file or directory)
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/tmp/TestSandboxExecNotifyRealStrace485959998/001", 0x3ac89c1a4ac8, 0) = -1 ENOENT (No such file or directory)
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/tmp/TestSandboxExecNotifyRealStrace485959998", 0x3ac89c1a4b98, 0) = -1 ENOENT (No such file or directory)
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/tmp", {st_mode=S_IFDIR|S_ISVTX|0777, st_size=40, ...}, 0) = 0
+3844  mkdirat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/tmp/TestSandboxExecNotifyRealStrace485959998", 0755) = 0
+3844  mkdirat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/tmp/TestSandboxExecNotifyRealStrace485959998/001", 0755) = 0
+3844  mkdirat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/tmp/TestSandboxExecNotifyRealStrace485959998/001/home", 0755) = 0
+3845  tgkill(1 /* 3844 in strace's PID NS */, 1 /* 3844 in strace's PID NS */, SIGURG) = 0
+3844  --- SIGURG {si_signo=SIGURG, si_code=SI_TKILL, si_pid=1 /* 3844 in strace's PID NS */, si_uid=1000} ---
+3844  mount("tmpfs", "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/tmp/TestSandboxExecNotifyRealStrace485959998/001/home", "tmpfs", MS_NOSUID|MS_NODEV, "mode=0755,uid=1000,gid=1000") = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp", 0x3ac89c1a4c68, 0) = -1 ENOENT (No such file or directory)
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/tmp/TestSandboxExecNotifyRealStrace485959998/001", {st_mode=S_IFDIR|0755, st_size=60, ...}, 0) = 0
+3844  mkdirat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp", 0755) = 0
+3844  mount("tmpfs", "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp", "tmpfs", MS_NOSUID|MS_NODEV, "mode=1777,uid=1000,gid=1000") = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/dev", 0x3ac89c1a4e08, 0) = -1 ENOENT (No such file or directory)
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot", {st_mode=S_IFDIR|0755, st_size=220, ...}, 0) = 0
+3844  mkdirat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/dev", 0755) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/dev", {st_mode=S_IFDIR|0755, st_size=40, ...}, AT_SYMLINK_NOFOLLOW) = 0
+3844  mount("tmpfs", "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/dev", "tmpfs", MS_NOSUID|MS_NOEXEC, "mode=0755,size=64k,nr_inodes=64,uid=1000,gid=1000") = 0
+3844  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/dev/null", O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC, 0666) = 7</tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/dev/null>
+3844  mount("/dev/null", "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/dev/null", 0x3ac89c1842fa, MS_BIND, NULL) = 0
+3844  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/dev/zero", O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC, 0666) = 7</tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/dev/zero>
+3844  mount("/dev/zero", "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/dev/zero", 0x3ac89c18430a, MS_BIND, NULL) = 0
+3844  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/dev/full", O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC, 0666) = 7</tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/dev/full>
+3844  mount("/dev/full", "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/dev/full", 0x3ac89c18431a, MS_BIND, NULL) = 0
+3844  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/dev/random", O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC, 0666) = 7</tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/dev/random>
+3845  tgkill(1 /* 3844 in strace's PID NS */, 1 /* 3844 in strace's PID NS */, SIGURG) = 0
+3844  --- SIGURG {si_signo=SIGURG, si_code=SI_TKILL, si_pid=1 /* 3844 in strace's PID NS */, si_uid=1000} ---
+3845  tgkill(1 /* 3844 in strace's PID NS */, 1 /* 3844 in strace's PID NS */, SIGURG) = 0
+3844  --- SIGURG {si_signo=SIGURG, si_code=SI_TKILL, si_pid=1 /* 3844 in strace's PID NS */, si_uid=1000} ---
+3845  tgkill(1 /* 3844 in strace's PID NS */, 1 /* 3844 in strace's PID NS */, SIGURG) = 0
+3844  --- SIGURG {si_signo=SIGURG, si_code=SI_TKILL, si_pid=1 /* 3844 in strace's PID NS */, si_uid=1000} ---
+3845  tgkill(1 /* 3844 in strace's PID NS */, 1 /* 3844 in strace's PID NS */, SIGURG) = 0
+3844  --- SIGURG {si_signo=SIGURG, si_code=SI_TKILL, si_pid=1 /* 3844 in strace's PID NS */, si_uid=1000} ---
+3845  tgkill(1 /* 3844 in strace's PID NS */, 1 /* 3844 in strace's PID NS */, SIGURG) = 0
+3844  --- SIGURG {si_signo=SIGURG, si_code=SI_TKILL, si_pid=1 /* 3844 in strace's PID NS */, si_uid=1000} ---
+3845  tgkill(1 /* 3844 in strace's PID NS */, 1 /* 3844 in strace's PID NS */, SIGURG) = 0
+3844  --- SIGURG {si_signo=SIGURG, si_code=SI_TKILL, si_pid=1 /* 3844 in strace's PID NS */, si_uid=1000} ---
+3844  mount("/dev/random", "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/dev/random", 0x3ac89c12c51c, MS_BIND, NULL) = 0
+3844  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/dev/urandom", O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC, 0666) = 7</tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/dev/urandom>
+3844  mount("/dev/urandom", "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/dev/urandom", 0x3ac89c12c51d, MS_BIND, NULL) = 0
+3844  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/dev/tty", O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC, 0666) = 7</tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/dev/tty>
+3844  mount("/dev/tty", "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/dev/tty", 0x3ac89c12c549, MS_BIND, NULL) = 0
+3844  symlinkat("/proc/self/fd", AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/dev/fd") = 0
+3844  symlinkat("/proc/self/fd/0", AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/dev/stdin") = 0
+3844  symlinkat("/proc/self/fd/1", AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/dev/stdout") = 0
+3844  symlinkat("/proc/self/fd/2", AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/dev/stderr") = 0
+3844  mount("", "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/dev", 0x3ac89c12c54b, MS_RDONLY|MS_NOSUID|MS_NOEXEC|MS_REMOUNT, NULL) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/tmp/TestSandboxExecNotifyRealStrace485959998/001/repo", 0x3ac89c084788, 0) = -1 ENOENT (No such file or directory)
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/tmp/TestSandboxExecNotifyRealStrace485959998/001", {st_mode=S_IFDIR|0755, st_size=80, ...}, 0) = 0
+3844  mkdirat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/tmp/TestSandboxExecNotifyRealStrace485959998/001/repo", 0755) = 0
+3844  mount("/tmp/TestSandboxExecNotifyRealStrace485959998/001/repo", "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/tmp/TestSandboxExecNotifyRealStrace485959998/001/repo", 0x3ac89c12c54c, MS_BIND, NULL) = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/tmp/TestSandboxExecNotifyRealStrace485959998/001/state", 0x3ac89c084928, 0) = -1 ENOENT (No such file or directory)
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/tmp/TestSandboxExecNotifyRealStrace485959998/001", {st_mode=S_IFDIR|0755, st_size=100, ...}, 0) = 0
+3844  mkdirat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/tmp/TestSandboxExecNotifyRealStrace485959998/001/state", 0755) = 0
+3844  mount("/tmp/TestSandboxExecNotifyRealStrace485959998/001/state", "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/tmp/TestSandboxExecNotifyRealStrace485959998/001/state", 0x3ac89c12c54d, MS_BIND, NULL) = 0
+3844  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/.git", O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_PATH) = 7</tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/.git>
+3844  mount("tmpfs", "/proc/self/fd/7", "tmpfs", MS_RDONLY|MS_NOSUID|MS_NODEV|MS_NOEXEC, "mode=0555,size=4k,nr_inodes=2") = 0
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/proc", 0x3ac89c084ac8, 0) = -1 ENOENT (No such file or directory)
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot", {st_mode=S_IFDIR|0755, st_size=240, ...}, 0) = 0
+3844  mkdirat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/proc", 0755) = 0
+3844  mount("proc", "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot/proc", "proc", MS_NOSUID|MS_NODEV|MS_NOEXEC, "hidepid=2") = 0
+3844  mount("", "/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot", 0x3ac89c12c5c6, MS_RDONLY|MS_NOSUID|MS_NODEV|MS_REMOUNT, NULL) = 0
+3844  chdir("/tmp/TestSandboxExecNotifyRealStrace485959998/001/tmp/.kiln-newroot") = 0
+3844  pivot_root(".", ".")              = 0
+3844  umount2(".", MNT_DETACH)          = 0
+3844  chdir("/")                        = 0
+3844  newfstatat(AT_FDCWD</>, "/run/docker.sock", 0x3ac89c084c68, AT_SYMLINK_NOFOLLOW) = -1 ENOENT (No such file or directory)
+3844  newfstatat(AT_FDCWD</>, "/var/run/docker.sock", 0x3ac89c084d38, AT_SYMLINK_NOFOLLOW) = -1 ENOENT (No such file or directory)
+3844  newfstatat(AT_FDCWD</>, "/run/user", 0x3ac89c084e08, AT_SYMLINK_NOFOLLOW) = -1 ENOENT (No such file or directory)
+3844  newfstatat(AT_FDCWD</>, "/run/dbus", 0x3ac89c084ed8, AT_SYMLINK_NOFOLLOW) = -1 ENOENT (No such file or directory)
+3844  newfstatat(AT_FDCWD</>, "/var/run/dbus", 0x3ac89c084fa8, AT_SYMLINK_NOFOLLOW) = -1 ENOENT (No such file or directory)
+3845  tgkill(1 /* 3844 in strace's PID NS */, 1 /* 3844 in strace's PID NS */, SIGURG) = 0
+3844  --- SIGURG {si_signo=SIGURG, si_code=SI_TKILL, si_pid=1 /* 3844 in strace's PID NS */, si_uid=1000} ---
+3844  getsockopt(4<socket:[85795]>, SOL_SOCKET, SO_DOMAIN, [1], [4]) = 0
+3844  getsockopt(4<socket:[85795]>, SOL_SOCKET, SO_TYPE, [1], [4]) = 0
+3844  getpeername(4<socket:[85795]>, {sa_family=AF_UNIX}, [112 => 2]) = 0
+3844  sendmsg(4<socket:[85795]>, {msg_name=NULL, msg_namelen=0, msg_iov=[{iov_base="K", iov_len=1}], msg_iovlen=1, msg_control=[{cmsg_len=20, cmsg_level=SOL_SOCKET, cmsg_type=SCM_RIGHTS, cmsg_data=[7<anon_inode:seccomp notify>]}], msg_controllen=24, msg_flags=0}, MSG_NOSIGNAL) = 1
+3844  openat(AT_FDCWD</>, "/dev/null", O_RDONLY|O_CLOEXEC) = 4</dev/null>
+3844  chdir("/tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg") = 0
+3844  execve("/usr/bin/sh", ["sh", "-c", "cat /tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg/data.txt"], 0x3ac89c025300 /* 6 vars */ <unfinished ...>
+3845  tgkill(1 /* 3844 in strace's PID NS */, 1 /* 3844 in strace's PID NS */, SIGURG) = 0
+3844  <... execve resumed>)             = ? ERESTARTSYS (To be restarted if SA_RESTART is set)
+3844  --- SIGURG {si_signo=SIGURG, si_code=SI_TKILL, si_pid=1 /* 3844 in strace's PID NS */, si_uid=1000} ---
+3844  execve("/usr/bin/sh", ["sh", "-c", "cat /tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg/data.txt"], 0x3ac89c025300 /* 6 vars */ <unfinished ...>
+3846  +++ exited with 0 +++
+3850  +++ exited with 0 +++
+3847  +++ exited with 0 +++
+3845  +++ exited with 0 +++
+3849  +++ exited with 0 +++
+3848  +++ exited with 0 +++
+3844  <... execve resumed>)             = 0
+3844  access("/etc/ld.so.preload", R_OK) = -1 ENOENT (No such file or directory)
+3844  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3</etc/ld.so.cache>
+3844  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/lib/x86_64-linux-gnu/libc.so.6", O_RDONLY|O_CLOEXEC) = 3</usr/lib/x86_64-linux-gnu/libc.so.6>
+3844  getcwd("/tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg", 4096) = 59
+3844  newfstatat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/usr/bin/cat", {st_mode=S_IFREG|0755, st_size=39384, ...}, 0) = 0
+3844  vfork( <unfinished ...>
+3858  execve("/usr/bin/cat", ["cat", "/tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg/data.txt"], 0x56131b3f2630 /* 7 vars */ <unfinished ...>
+3844  <... vfork resumed>)              = 8 /* 3858 in strace's PID NS */
+3858  <... execve resumed>)             = 0
+3844  wait4(-1,  <unfinished ...>
+3858  access("/etc/ld.so.preload", R_OK) = -1 ENOENT (No such file or directory)
+3858  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3</etc/ld.so.cache>
+3858  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/lib/x86_64-linux-gnu/libc.so.6", O_RDONLY|O_CLOEXEC) = 3</usr/lib/x86_64-linux-gnu/libc.so.6>
+3858  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/usr/lib/locale/locale-archive", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
+3858  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/usr/share/locale/locale.alias", O_RDONLY|O_CLOEXEC) = 3</etc/locale.alias>
+3858  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/usr/lib/locale/C.UTF-8/LC_IDENTIFICATION", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
+3858  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/usr/lib/locale/C.utf8/LC_IDENTIFICATION", O_RDONLY|O_CLOEXEC) = 3</usr/lib/locale/C.utf8/LC_IDENTIFICATION>
+3858  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/usr/lib/x86_64-linux-gnu/gconv/gconv-modules.cache", O_RDONLY|O_CLOEXEC) = 3</usr/lib/x86_64-linux-gnu/gconv/gconv-modules.cache>
+3858  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/usr/lib/locale/C.UTF-8/LC_MEASUREMENT", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
+3858  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/usr/lib/locale/C.utf8/LC_MEASUREMENT", O_RDONLY|O_CLOEXEC) = 3</usr/lib/locale/C.utf8/LC_MEASUREMENT>
+3858  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/usr/lib/locale/C.UTF-8/LC_TELEPHONE", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
+3858  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/usr/lib/locale/C.utf8/LC_TELEPHONE", O_RDONLY|O_CLOEXEC) = 3</usr/lib/locale/C.utf8/LC_TELEPHONE>
+3858  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/usr/lib/locale/C.UTF-8/LC_ADDRESS", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
+3858  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/usr/lib/locale/C.utf8/LC_ADDRESS", O_RDONLY|O_CLOEXEC) = 3</usr/lib/locale/C.utf8/LC_ADDRESS>
+3858  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/usr/lib/locale/C.UTF-8/LC_NAME", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
+3858  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/usr/lib/locale/C.utf8/LC_NAME", O_RDONLY|O_CLOEXEC) = 3</usr/lib/locale/C.utf8/LC_NAME>
+3858  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/usr/lib/locale/C.UTF-8/LC_PAPER", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
+3858  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/usr/lib/locale/C.utf8/LC_PAPER", O_RDONLY|O_CLOEXEC) = 3</usr/lib/locale/C.utf8/LC_PAPER>
+3858  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/usr/lib/locale/C.UTF-8/LC_MESSAGES", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
+3858  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/usr/lib/locale/C.utf8/LC_MESSAGES", O_RDONLY|O_CLOEXEC) = 3</usr/lib/locale/C.utf8/LC_MESSAGES>
+3858  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/usr/lib/locale/C.utf8/LC_MESSAGES/SYS_LC_MESSAGES", O_RDONLY|O_CLOEXEC) = 3</usr/lib/locale/C.utf8/LC_MESSAGES/SYS_LC_MESSAGES>
+3858  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/usr/lib/locale/C.UTF-8/LC_MONETARY", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
+3858  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/usr/lib/locale/C.utf8/LC_MONETARY", O_RDONLY|O_CLOEXEC) = 3</usr/lib/locale/C.utf8/LC_MONETARY>
+3858  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/usr/lib/locale/C.UTF-8/LC_COLLATE", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
+3858  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/usr/lib/locale/C.utf8/LC_COLLATE", O_RDONLY|O_CLOEXEC) = 3</usr/lib/locale/C.utf8/LC_COLLATE>
+3858  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/usr/lib/locale/C.UTF-8/LC_TIME", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
+3858  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/usr/lib/locale/C.utf8/LC_TIME", O_RDONLY|O_CLOEXEC) = 3</usr/lib/locale/C.utf8/LC_TIME>
+3858  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/usr/lib/locale/C.UTF-8/LC_NUMERIC", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
+3858  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/usr/lib/locale/C.utf8/LC_NUMERIC", O_RDONLY|O_CLOEXEC) = 3</usr/lib/locale/C.utf8/LC_NUMERIC>
+3858  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/usr/lib/locale/C.UTF-8/LC_CTYPE", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
+3858  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/usr/lib/locale/C.utf8/LC_CTYPE", O_RDONLY|O_CLOEXEC) = 3</usr/lib/locale/C.utf8/LC_CTYPE>
+3858  openat(AT_FDCWD</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg>, "/tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg/data.txt", O_RDONLY) = 3</tmp/TestSandboxExecNotifyRealStrace485959998/001/repo/pkg/data.txt>
+3858  exit_group(0)                     = ?
+3858  +++ exited with 0 +++
+3844  <... wait4 resumed>[{WIFEXITED(s) && WEXITSTATUS(s) == 0}], 0, NULL) = 8
+3844  --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=8, si_uid=1000, si_status=0, si_utime=0, si_stime=0} ---
+3844  wait4(-1, 0x7fffd8e8648c, WNOHANG, NULL) = -1 ECHILD (No child processes)
+3844  exit_group(0)                     = ?
+3844  +++ exited with 0 +++
+3833  <... wait4 resumed>[{WIFEXITED(s) && WEXITSTATUS(s) == 0}], 0, NULL) = 3844
+3833  --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=3844, si_uid=0, si_status=0, si_utime=0, si_stime=1 /* 0.01 s */} ---
+3833  exit_group(0)                     = ?
+3840  +++ exited with 0 +++
+3836  +++ exited with 0 +++
+3839  +++ exited with 0 +++
+3841  +++ exited with 0 +++
+3837  +++ exited with 0 +++
+3834  +++ exited with 0 +++
+3835  +++ exited with 0 +++
+3842  +++ exited with 0 +++
+3843  +++ exited with 0 +++
+3838  +++ exited with 0 +++
+3833  +++ exited with 0 +++
