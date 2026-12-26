@@ -118,10 +118,11 @@
   [CI-S19](code/specs/CI-S19-warehouse-pattern.md) instead:
   - never wait on CI;
   - commit complete, reviewed branches locally and branch on top of them to keep working;
-  - push them oldest-root-first (FIFO) when the queue drops below 50.
+  - push every branch to GitHub at any time, without a pull request (a branch push costs no CI);
+  - open their pull requests oldest-root-first (FIFO) when the queue drops below 50.
   - Disk space is the only local limit.
 - Keep the todo list updated — check off items as they're completed, add new items as they're discovered
-- **Before pushing code, always run `/security-review` to have a sub-agent perform a security code review. Do not push until the review passes.**
+- **Before pushing code, always run `/security-review` to have a sub-agent perform a security code review. Do not push until the review passes.** A [CI-S19](code/specs/CI-S19-warehouse-pattern.md) branch push with no pull request lands nothing; it needs a scan of its diff for secrets and personal data, and the full review gates opening its pull request (CI-S19 WH11, WH18).
 - **For changes that touch `twig-vm` or its deps**, also run `code/scripts/miri-twig-vm.sh` locally before pushing.  Per-PR CI runs Miri on `lang-runtime-core` + `dynval-runtime` (where the unsafe lives) as a blocking check; twig-vm Miri is informational on PRs and runs nightly, so the local script is the canonical verification.  Wallclock ~30-90 min; run in a separate terminal during code review.
 - **After creating or pushing to a PR, always run `/babysit-pr` to monitor CI status and merge conflicts until the PR is green**
 - **Clean up your worktree once its PR merges (or is closed).** A worktree plus its build output is 1-20 GB, and unreaped worktrees have repeatedly filled the disk. Removing the worktree is the last step of finishing a PR, not an optional extra:

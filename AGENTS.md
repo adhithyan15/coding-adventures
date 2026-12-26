@@ -26,7 +26,8 @@ long. When 50 or more runs are queued, follow
 [CI-S19](code/specs/CI-S19-warehouse-pattern.md):
 - never wait on CI;
 - commit complete, reviewed branches locally, and branch on top of them to keep working;
-- push them oldest-root-first when the queue drops below 50.
+- push every branch to GitHub at any time, without a pull request;
+- open their pull requests oldest-root-first when the queue drops below 50.
 
 Push each finished branch to GitHub without opening a pull request: a branch push starts
 no workflow, so it costs no CI, and it keeps the work if the container is lost (CI-S19 WH18).
