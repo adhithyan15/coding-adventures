@@ -173,4 +173,4 @@ CWE-191 and 1284 are covered by rows 190 and 20, CWE-770 by row 400.
 `tests/properties.rs`, `review.rs`, `fail_closed.rs`, `fingerprint.rs`, `budget.rs`,
 `serial.rs`, `hostile.rs`, `broken_up.rs`, `model.rs`, `model_conflict.rs` and `fuzz_targets.rs` (100,000 cases). Measured
 2026-12-26 with `cargo llvm-cov --branch`: lines of `src/lib.rs` 100%, branches
-99% (132 of 134). No gate enforces it.
+99% (136 of 138). No gate enforces it.
