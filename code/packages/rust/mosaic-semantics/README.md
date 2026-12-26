@@ -54,7 +54,8 @@ value, so no string or number read while running can be passed to them.
 
 **Names.** A name may not hold a control, a line separator, a noncharacter or
 any format character (Unicode Cf) but ZWNJ and ZWJ, and those two only with a
-visible character on each side, marks and variation selectors aside. That keeps
+visible character before them, marks and variation selectors aside (words may
+end in one). That keeps
 Persian and Indic words and emoji sequences. Some format characters are visible
 signs (Arabic number signs U+0600 to U+0605, U+06DD, U+08E2, U+0890, U+0891,
 Syriac U+070F, Kaithi U+110BD and U+110CD); they are refused with the rest, so
@@ -72,7 +73,7 @@ cell next to another character that shows nothing.
 **What a name can still carry unseen.** A name is not proof that nothing is
 hidden in it:
 
-- each place a joiner is allowed is one bit;
+- each place a joiner is allowed has three states (none, ZWJ or ZWNJ);
 - each visible character may carry one variation selector, up to eight bits,
   so a long name can still spell a long message;
 - unassigned code points, and the different widths of space, are accepted
@@ -92,7 +93,7 @@ Each negative control was run: the check was removed and the named test failed.
 
 | CWE | Where it could bite | Test | Negative control |
 |---|---|---|---|
-| 74, 117, 150, 451 injection and spoofing through names | controls and every format character (Unicode Cf) except the joiners; a joiner without a visible character on each side | `faults::hostile_names_are_refused_without_being_echoed`; `format_characters_are_refused_in_names`; `joiners_are_allowed_only_inside_a_name`; `hidden_text_cannot_ride_in_a_name` | allow controls, isolates, marks, tags or zero-width space; skip the joiner check |
+| 74, 117, 150, 451 injection and spoofing through names | controls and every format character (Unicode Cf) except the joiners; a joiner that leads, doubles or follows nothing visible | `faults::hostile_names_are_refused_without_being_echoed`; `format_characters_are_refused_in_names`; `joiners_are_allowed_only_inside_a_name`; `hidden_text_cannot_ride_in_a_name` | allow controls, isolates, marks, tags or zero-width space; skip the joiner check |
 | 451, 506 data hidden in a name | selector and private-use byte alphabets, ignorables, blank runs, mark piles | `faults::a_variation_selector_byte_alphabet_is_refused` and the four tests after it | allow a second selector, a ninth mark, a leading mark, a blank run, an ignorable or private use |
 | 451, 20 names nobody can hear | invisible, combining-only | `faults::unspeakable_names_are_refused` | count marks as visible; allow noncharacters |
 | 862, 1021 operating the nameless | containers, decorative images | no nameless `Node` value exists outside the crate (compile-fail tests); `tree::tests::a_nameless_actionable_node_is_refused`; `faults::a_nameless_element_cannot_be_given_a_value` | drop the check on insert, replace or `set_value` |
