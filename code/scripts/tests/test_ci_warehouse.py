@@ -119,6 +119,13 @@ class FakeGit:
         self.off_main: set[str] = set()  # branches not yet brought onto main
         self.on_main: set[str] = set()  # commit ids that are ancestors of main
         self.fetches = 0
+        self.remote: dict[str, str | None] = {}  # where origin differs from us
+        self.remote_asked: list[str] = []
+
+    def remote_tip(self, name):
+        self.remote_asked.append(name)
+        local = self.tips(name).get(name)
+        return self.remote.get(name, local)
 
     def fetch(self):
         self.fetches += 1
@@ -159,11 +166,9 @@ class Harness(unittest.TestCase):
         self.warehouse = cw.Warehouse(self.github, self.git)
 
     def load(self, name: str) -> cw.Branch:
-        """The one branch, as ``list --all`` sees it."""
-        (found,) = [
-            b for b in self.warehouse.listing("claude/", True) if b.name == name
-        ]
-        return found
+        """The verdict on one branch, listed or not."""
+        survey = self.warehouse._survey(self.git.tips("claude/"))
+        return self.warehouse._judge(name, self.warehouse._read(name, survey), survey)
 
     def run_cli(self, *argv: str) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
@@ -973,37 +978,6 @@ class LimitTests(Harness):
         self.assertEqual(self.github.asked.count(("pull", 5)), 1)
         self.assertEqual(self.github.asked.count(("head", "other/z")), 1)
 
-    def test_only_300_branches_are_examined_and_the_rest_are_counted(self) -> None:
-        for n in range(cw.MAX_BRANCHES + 2):
-            self.git.branches[f"claude/{n:04}"] = [
-                dataclasses.replace(titled("a", time=n), sha=f"{n:040x}")
-            ]
-        self.assertEqual(len(self.warehouse.listing("claude/")), 300)
-        self.assertEqual(len(self.github.asked), 300)
-        self.assertIn("2 more branches not examined\n", self.run_cli("list")[1])
-        self.assertIn("2 more branches not examined", self.run_cli("next")[2])
-        # The one being released is always examined.
-        code, _, err = self.run_cli("release", "claude/0301", "--dry-run")
-        self.assertEqual(code, 0, err)
-        self.assertIn("1 more branches not examined", err)
-
-    def test_an_unexamined_branch_still_blocks_what_it_shares(self) -> None:
-        shared = titled("a")
-        self.git.branches["claude/0"] = [shared, titled("b")]
-        self.git.branches["claude/1"] = [shared, titled("c")]
-        self.git.branches["claude/1-base"] = [titled("d")]
-        self.git.branches["claude/0-top"] = [titled("d"), titled("e")]
-        survey = cw._Survey(self.github, self.git, self.git.tips("claude/"))
-        survey.examined = {"claude/0", "claude/0-top"}
-        low = self.warehouse._read("claude/0", survey)
-        (blocker,) = self.warehouse._judge("claude/0", low, survey).blockers
-        self.assertIn("with claude/1, which was not examined", blocker)
-        top = self.warehouse._read("claude/0-top", survey)
-        blockers = self.warehouse._judge("claude/0-top", top, survey).blockers
-        self.assertIn("implicit base claude/1-base has not merged", blockers[0])
-        asked = {name for kind, name in self.github.asked}
-        self.assertEqual(asked, {"claude/0", "claude/0-top"})
-
 
 class UnreadableTests(Harness):
     def setUp(self) -> None:
@@ -1143,7 +1117,7 @@ class ReusedNameTests(Harness):
         self.git.branches["claude/a"] = [
             titled("a", "x", "Warehouse-After: claude/dep")
         ]
-        for at, met in (("f", False), ("c", True), ("d", True)):
+        for at, met in (("f", False), ("c", False), ("d", True)):
             self.github.pulls = {4: self.old("claude/dep", at=at)}
             self.assertEqual(self.load("claude/a").releasable, met, at)
 
@@ -1182,6 +1156,231 @@ class OutputTests(Harness):
         self.assertIn(cw.UNTRUSTED_NOTE, cw.build_parser().epilog)
 
 
+def many(count: int, prefix: str, make) -> dict[str, list[cw.Commit]]:
+    """``count`` branches, each with its own commit ids."""
+    base = sum(prefix.encode()) * 10_000
+    return {f"claude/{prefix}{n:04}": make(f"{base + n:040x}", n) for n in range(count)}
+
+
+class BudgetTests(Harness):
+    def setUp(self) -> None:
+        super().setUp()
+        self.github = Counting()
+        self.github.git = self.git
+        self.warehouse = cw.Warehouse(self.github, self.git)
+
+    def limited(self, calls: int) -> cw.Warehouse:
+        return cw.Warehouse(self.github, self.git, max_calls=calls)
+
+    @staticmethod
+    def one(make):
+        return lambda sha_, n: [dataclasses.replace(make(n), sha=sha_)]
+
+    def test_untitled_and_empty_refs_cost_nothing(self) -> None:
+        self.git.branches = {
+            **many(175, "a-junk", self.one(lambda n: commit("a", time=1))),
+            **many(175, "b-empty", lambda sha_, n: []),
+            **many(50, "z-real", self.one(lambda n: titled("b", time=100 + n))),
+        }
+        found = self.limited(50).listing("claude/")
+        self.assertEqual(len(found), 50)
+        self.assertTrue(all(b.releasable for b in found))
+        self.assertEqual(len(self.github.asked), 50)
+        self.github.asked.clear()
+        everything = self.limited(50).listing("claude/", True)
+        self.assertEqual(len(everything), 225)
+        self.assertTrue(all(b.releasable for b in everything))
+        self.assertEqual(len(self.github.asked), 50)
+
+    def test_early_named_refs_no_longer_hide_a_real_branch(self) -> None:
+        self.git.branches = {
+            **many(400, "0", self.one(lambda n: commit("a", time=1))),
+            "claude/real": [titled("b")],
+        }
+        self.assertEqual(self.run_cli("next")[1], "claude/real\n")
+        self.assertEqual(self.run_cli("release", "claude/real", "--dry-run")[0], 0)
+
+    def test_a_spent_budget_fails_closed_youngest_first(self) -> None:
+        self.git.branches = {
+            "claude/a-young": [titled("a", time=3)],
+            "claude/b-old": [titled("b", time=1)],
+            "claude/c-mid": [titled("c", time=2)],
+        }
+        found = self.limited(2).listing("claude/")
+        self.assertEqual(
+            [(b.name, b.blockers) for b in found],
+            [
+                ("claude/b-old", ()),
+                ("claude/c-mid", ()),
+                ("claude/a-young", ("not examined (GitHub call budget spent)",)),
+            ],
+        )
+        self.assertEqual(len(self.github.asked), 2)
+
+    def test_every_kind_of_call_is_counted_and_fails_closed(self) -> None:
+        self.git.branches["claude/dep"] = []
+        for trailer in (
+            "Warehouse-After: #5",
+            "Warehouse-After: claude/dep",
+            "Warehouse-Base: " + sha("9"),
+        ):
+            with self.subTest(trailer):
+                self.github.asked.clear()
+                self.git.branches["claude/a"] = [titled("a", "x", trailer)]
+                (branch,) = self.limited(1).listing("claude/")
+                self.assertEqual(branch.blockers, (cw.NOT_EXAMINED,))
+                self.assertEqual(len(self.github.asked), 1)
+
+    def test_an_unexamined_implicit_base_is_not_reported_as_unmerged(self) -> None:
+        low = titled("a")
+        self.git.branches = {"claude/low": [low], "claude/top": [low, titled("b")]}
+        warehouse = self.limited(0)
+        survey = warehouse._survey(self.git.tips("claude/"))
+        branch = warehouse._judge(
+            "claude/top", warehouse._read("claude/top", survey), survey
+        )
+        self.assertEqual(branch.blockers, (cw.NOT_EXAMINED,))
+
+    def test_release_refuses_when_the_budget_is_spent(self) -> None:
+        self.git.branches["claude/a"] = [titled("a", "x", "Warehouse-After: #5")]
+        for calls in (0, 1):
+            warehouse = self.limited(calls)
+            with self.assertRaisesRegex(cw.Refusal, "budget spent"):
+                warehouse.releasable_branch("claude/a", "claude/")
+
+    def test_a_cached_answer_costs_nothing(self) -> None:
+        for letter in "ab":
+            self.git.branches[f"claude/{letter}"] = [
+                titled(letter, "x", "Warehouse-After: #5")
+            ]
+        self.github.add(pull(5, merged=True, state="closed"))
+        found = self.limited(3).listing("claude/")
+        self.assertEqual([b.blockers for b in found], [(), ()])
+
+
+class SlowGitTests(Harness):
+    def test_a_timeout_or_start_failure_is_a_git_error(self) -> None:
+        def run(argv, stdin=None, timeout=None):
+            raise cw.CommandError("cannot run git: timed out")
+
+        git = cw.GitCli(run)
+        for call in (
+            lambda: git.commits("claude/a"),
+            lambda: git.has_commit(sha("a")),
+            lambda: git.is_valid_branch("claude/a"),
+        ):
+            with self.assertRaisesRegex(cw.GitError, "timed out"):
+                call()
+
+    def test_one_slow_log_blocks_only_that_branch(self) -> None:
+        def run(argv, stdin=None, timeout=None):
+            if "log" in argv and "refs/remotes/origin/claude/slow" in argv:
+                return cw.subprocess_runner(
+                    [sys.executable, "-c", "import time; time.sleep(30)"],
+                    timeout=0.2,
+                )
+            if "for-each-ref" in argv:
+                return ok(
+                    f"refs/remotes/origin/claude/fast {sha('a')}\n"
+                    f"refs/remotes/origin/claude/slow {sha('b')}\n"
+                )
+            if "check-ref-format" in argv:
+                return ok(argv[-1] + "\n")
+            record = f"{sha('a')}\x001\x001\x00\x00T\x00Warehouse-Title: t\x00\n"
+            return ok(record)
+
+        found = cw.Warehouse(self.github, cw.GitCli(run)).listing("claude/")
+        verdicts = {b.name: b.blockers for b in found}
+        self.assertEqual(verdicts["claude/fast"], ())
+        self.assertIn("unreadable: cannot run", verdicts["claude/slow"][0])
+
+    def test_logs_and_ls_remote_get_the_short_timeout(self) -> None:
+        script = Script(ok(""), ok(""), ok(""))
+        git = cw.GitCli(script)
+        git.commits("claude/a")
+        git.remote_tip("claude/a")
+        git.fetch()
+        self.assertEqual(script.timeouts, [60, 60, 600])
+
+    def test_a_failure_while_judging_blocks_that_branch(self) -> None:
+        class Offline(FakeGit):
+            def remote_tip(self, name):
+                raise cw.GitError("no network")
+
+        git = Offline()
+        git.branches = {
+            "claude/a": [titled("a", "x", "Warehouse-After: claude/dep")],
+        }
+        self.github.add(pull(4, "claude/dep", merged=True, state="closed"))
+        (branch,) = cw.Warehouse(self.github, git).listing("claude/")
+        self.assertEqual(branch.blockers, ("could not be checked: no network",))
+
+
+class RemoteTipTests(Harness):
+    """This clone never prunes, so only the remote knows what still exists."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.git.branches["claude/dep"] = [titled("c", time=1)]
+        self.git.branches["claude/a"] = [
+            titled("a", "x", "Warehouse-After: claude/dep", time=2)
+        ]
+        self.github.add(pull(4, "claude/dep", merged=True, state="closed", at="9"))
+
+    def test_a_stale_ref_of_a_deleted_branch_counts_as_merged(self) -> None:
+        self.git.remote["claude/dep"] = None
+        self.assertTrue(self.load("claude/a").releasable)
+        # ... and it is not itself offered for release.
+        self.assertEqual(
+            [b.name for b in self.warehouse.listing("claude/")], ["claude/a"]
+        )
+        code, _, err = self.run_cli("release", "claude/dep")
+        self.assertEqual(code, 1)
+        self.assertIn("already has a PR: #4", err)
+
+    def test_the_remote_tip_decides_for_a_branch_that_exists(self) -> None:
+        self.assertFalse(self.load("claude/a").releasable)  # head 9, tip c
+        self.git.remote["claude/dep"] = sha("9")  # our ref is merely behind
+        self.assertTrue(self.load("claude/a").releasable)
+
+    def test_the_remote_is_asked_once_per_branch(self) -> None:
+        self.git.branches["claude/b"] = list(self.git.branches["claude/a"])
+        self.warehouse.listing("claude/")
+        self.assertEqual(self.git.remote_asked.count("claude/dep"), 1)
+
+    def test_ls_remote_matches_the_exact_ref(self) -> None:
+        answer = f"{sha('1')}\trefs/heads/x/refs/heads/a\n{sha('2')}\trefs/heads/a\n"
+        script = Script(ok(answer), ok(""))
+        git = cw.GitCli(script, "/repo")
+        self.assertEqual(git.remote_tip("a"), sha("2"))
+        self.assertIsNone(git.remote_tip("a"))
+        self.assertEqual(
+            script.calls[0][0][3:], ["ls-remote", "--heads", "origin", "refs/heads/a"]
+        )
+
+
+class MalformedCreateTests(Harness):
+    def test_the_number_is_reported_and_auto_merge_stays_off(self) -> None:
+        for answer in ({"number": 8}, {"number": 8, "head": None}):
+            with self.subTest(answer):
+                script = Script(
+                    ok([]), ok({"total_count": 0, "workflow_runs": []}), ok(answer)
+                )
+                self.git.branches = {"claude/a": [titled("a")]}
+                out, err = io.StringIO(), io.StringIO()
+                code = cw.main(
+                    ["release", "claude/a"],
+                    github=cw.GhCli(script),
+                    git=self.git,
+                    clock=FakeClock(),
+                    out=out,
+                    err=err,
+                )
+                self.assertEqual((code, out.getvalue()), (2, "8\n"), err.getvalue())
+                self.assertIn("to an unknown commit; auto-merge not", err.getvalue())
+                self.assertEqual(len(script.calls), 3)  # nothing after the POST
+
+
 # ---------------------------------------------------------------------------
 # The adapters, against a scripted process runner
 # ---------------------------------------------------------------------------
@@ -1193,9 +1392,11 @@ class Script:
     def __init__(self, *answers) -> None:
         self.answers = list(answers)
         self.calls: list[tuple[list[str], str | None]] = []
+        self.timeouts: list[float | None] = []
 
-    def __call__(self, argv, stdin=None):
+    def __call__(self, argv, stdin=None, timeout=None):
         self.calls.append((list(argv), stdin))
+        self.timeouts.append(timeout)
         return self.answers.pop(0)
 
 

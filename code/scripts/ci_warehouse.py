@@ -83,9 +83,12 @@ MAX_BODY_CHARS = 65536
 #: Limits that keep one hostile branch from using up the shared rate limit or
 #: stopping the run (CI-S19 section 9).
 MAX_AFTER = 20  # distinct Warehouse-After entries per branch
-MAX_BRANCHES = 300  # branches examined per run
+MAX_GH_CALLS = 500  # GitHub requests spent judging branches, per run
 MAX_OWN_COMMITS = 2000
 MAX_ERROR_CHARS = 2000  # per printed line
+RUN_TIMEOUT_S = 600
+LOG_TIMEOUT_S = 60  # one branch's git log; a slow one costs only that branch
+NOT_EXAMINED = "not examined (GitHub call budget spent)"
 
 #: Author dates are whatever the author wrote. 2200-01-01 is the latest we
 #: will hand to ``datetime``; it also stands for "unknown", which sorts last.
@@ -112,6 +115,10 @@ class GitError(CommandError):
 
 #: What reading a single branch may raise without condemning the whole run.
 _BRANCH_ERRORS = (GitError, ValueError, OverflowError)
+
+
+class _BudgetSpent(Exception):
+    """This run may ask GitHub nothing more; what is unknown stays blocked."""
 
 
 class Refusal(Exception):
@@ -193,6 +200,9 @@ class Git(Protocol):
         parents before children; at most MAX_OWN_COMMITS + 1 of the newest."""
 
     def has_commit(self, sha: str) -> bool: ...
+
+    def remote_tip(self, name: str) -> str | None:
+        """The branch's tip on the remote now, ``None`` if it has no such one."""
 
     def is_ancestor(self, ancestor: str, descendant: str) -> bool: ...
 
@@ -457,20 +467,30 @@ class _Survey:
     """
 
     def __init__(
-        self, github: GitHubApi, git: Git, tips: dict[str, str], must: str = ""
+        self,
+        github: GitHubApi,
+        git: Git,
+        tips: dict[str, str],
+        max_calls: int = MAX_GH_CALLS,
     ) -> None:
-        # Every branch is compared (that is local and safe), but only so many
-        # are asked about on GitHub. ``must`` is the one being released.
-        self.examined = set(sorted(tips)[:MAX_BRANCHES]) | ({must} & set(tips))
-        self.unreadable: dict[str, str] = {}
-        self._numbers: dict[int, PullRequest | None] = {}
         self.github = github
         self.git = git
         self.tips = tips
+        self.calls_left = max_calls
+        self.unreadable: dict[str, str] = {}
         self.readings: dict[str, _Reading | None] = {}
         self._logs: dict[str, list[Commit]] = {}
         self._ids: dict[str, frozenset[str]] = {}
         self._pulls: dict[str, list[PullRequest]] = {}
+        self._numbers: dict[int, PullRequest | None] = {}
+        self._containing: dict[str, list[PullRequest]] = {}
+        self._remote: dict[str, str | None] = {}
+
+    def _spend(self) -> None:
+        """Every GitHub request goes through here; cached answers do not."""
+        if self.calls_left <= 0:
+            raise _BudgetSpent
+        self.calls_left -= 1
 
     def log(self, name: str) -> list[Commit]:
         """main..branch."""
@@ -489,40 +509,51 @@ class _Survey:
 
     def pulls(self, name: str) -> list[PullRequest]:
         if name not in self._pulls:
+            self._spend()
             self._pulls[name] = self.github.pulls_for_head(name)
         return self._pulls[name]
 
     def pull(self, number: int) -> PullRequest | None:
         if number not in self._numbers:
+            self._spend()
             self._numbers[number] = self.github.pull(number)
         return self._numbers[number]
 
-    def tip(self, name: str) -> str | None:
-        """The tip of any branch on origin, under the prefix or not."""
-        return self.tips.get(name) or self.git.tips(name).get(name)
+    def pulls_with_commit(self, sha: str) -> list[PullRequest]:
+        if sha not in self._containing:
+            self._spend()
+            self._containing[sha] = self.github.pulls_with_commit(sha)
+        return self._containing[sha]
+
+    def remote_tip(self, name: str) -> str | None:
+        """Asked of the remote, not the clone: refs here are never pruned."""
+        if name not in self._remote:
+            self._remote[name] = self.git.remote_tip(name)
+        return self._remote[name]
 
     def merged(self, name: str) -> list[int]:
         """PRs that took this branch's work into main.
 
         PRs are found by name, and a name can be used again, so the PR's head
-        must be the branch's tip or one of its commits. A branch that is gone
-        cannot have been reused.
+        must be the branch's current tip. A branch the remote no longer has
+        cannot have been reused, so every merged PR of its name counts.
         """
         pulls = [p for p in self.pulls(name) if p.reached_main]
-        tip = self.tip(name) if pulls else None
-        if tip is None:
-            return [p.number for p in pulls]
-        return [
-            p.number for p in pulls if p.head_sha == tip or p.head_sha in self.ids(name)
-        ]
+        tip = self.remote_tip(name) if pulls else None
+        return [p.number for p in pulls if tip is None or p.head_sha == tip]
 
     def own_pulls(self, name: str) -> list[PullRequest]:
         """The PRs that mean "this branch already has a PR"."""
-        return [
+        found = [
             p
             for p in self.pulls(name)
             if p.state == "open" or p.head_sha == self.tips[name]
         ]
+        if found:
+            return found
+        # A stale ref of a branch GitHub deleted after merging it.
+        merged = [p for p in self.pulls(name) if p.reached_main]
+        return merged if merged and self.remote_tip(name) is None else []
 
 
 class Warehouse:
@@ -537,10 +568,15 @@ class Warehouse:
         every Warehouse- line  actually read by git?
     """
 
-    def __init__(self, github: GitHubApi, git: Git) -> None:
+    def __init__(
+        self, github: GitHubApi, git: Git, max_calls: int = MAX_GH_CALLS
+    ) -> None:
         self.github = github
         self.git = git
-        self.unexamined = 0  # branches past the ceiling in the last run
+        self.max_calls = max_calls
+
+    def _survey(self, tips: dict[str, str]) -> _Survey:
+        return _Survey(self.github, self.git, tips, self.max_calls)
 
     def name_problem(self, name: str) -> str | None:
         """Refuse names that could be read as an option or are not branches."""
@@ -649,8 +685,7 @@ class Warehouse:
             shared = own & survey.ids(other)
             if not shared or self.name_problem(other):
                 continue
-            examined = other in survey.examined
-            merged = survey.merged(other) if examined else []
+            merged = survey.merged(other)
             if merged:
                 found.append(
                     f"carries {len(shared)} commits of {other}, merged as PR "
@@ -662,12 +697,6 @@ class Warehouse:
             # The newest shared commit, which is where the base would be.
             newest = [c.sha for c in reading.commits if c.sha in shared][-1]
             reason = f"shares {len(shared)} unmerged commits with {other}"
-            if not examined:
-                found.append(
-                    f"{reason}, which was not examined (over the ceiling of "
-                    f"{MAX_BRANCHES}); record Warehouse-Base: {newest}"
-                )
-                continue
             open_prs = [p.number for p in survey.pulls(other) if p.state == "open"]
             if open_prs:
                 found.append(
@@ -696,7 +725,18 @@ class Warehouse:
                 f"({len(reading.metadata.after)} > {MAX_AFTER})"
             )
         else:
-            blockers += self._blockers(name, reading, survey)
+            try:
+                blockers += self._blockers(name, reading, survey)
+            except _BudgetSpent:
+                blockers.append(NOT_EXAMINED)
+            except GitError as error:
+                blockers.append(f"could not be checked: {error}")
+        return self._branch(name, reading, survey, blockers)
+
+    @staticmethod
+    def _branch(
+        name: str, reading: _Reading, survey: _Survey, blockers: list[str]
+    ) -> Branch:
         return Branch(
             name,
             reading.commits,
@@ -715,7 +755,7 @@ class Warehouse:
         """Everything that still has to happen before this branch may go."""
         found = []
         base = reading.implicit_base
-        if base and not (base in survey.examined and survey.merged(base)):
+        if base and not survey.merged(base):
             found.append(
                 f"implicit base {base} has not merged; release it first, or "
                 "record Warehouse-Base: none if it is not the base"
@@ -730,7 +770,7 @@ class Warehouse:
                 "origin/main (CI-S19 O4)"
             )
         if reading.metadata.base is not None:
-            problem = self._base_problem(reading.metadata.base)
+            problem = self._base_problem(reading.metadata.base, survey)
             if problem:
                 found.append(problem)
         for entry in reading.metadata.after:
@@ -739,12 +779,12 @@ class Warehouse:
                 found.append(problem)
         return found + self._shared_blockers(name, reading, survey)
 
-    def _base_problem(self, base: str) -> str | None:
+    def _base_problem(self, base: str, survey: _Survey) -> str | None:
         if not _SHA.match(base):
             return f"Warehouse-Base is not a full commit id: {base!r}"
         if self.git.has_commit(base) and self.git.is_ancestor(base, MAIN_REF):
             return None
-        if any(pr.reached_main for pr in self.github.pulls_with_commit(base)):
+        if any(pr.reached_main for pr in survey.pulls_with_commit(base)):
             return None
         return (
             f"base {base[:12]} has not reached main; release it first, or replay "
@@ -767,26 +807,44 @@ class Warehouse:
     def listing(self, prefix: str, include_all: bool = False) -> list[Branch]:
         """W3: the warehoused branches under ``prefix``, oldest first.
 
-        ``include_all`` adds the branches without a title that have no PR.
+        ``include_all`` adds the branches without a title. They are shown from
+        git alone, so they cost no GitHub calls (and may have a PR).
         A branch that cannot be read is always included, as blocked.
+
+        Everything is read locally first. GitHub is then asked in FIFO order,
+        so that a spent budget leaves the youngest branches unexamined.
         """
-        survey = _Survey(self.github, self.git, self.git.tips(prefix))
-        self.unexamined = len(survey.tips) - len(survey.examined)
+        survey = self._survey(self.git.tips(prefix))
+        readings = [
+            (name, reading)
+            for name in sorted(survey.tips)
+            if not self.name_problem(name)
+            and (reading := self._read(name, survey)) is not None
+        ]
+        readings.sort(
+            key=lambda item: (self._branch(*item, survey, []).warehoused_at, item[0])
+        )
         found = []
-        for name in sorted(survey.examined):
-            if self.name_problem(name):
-                continue
-            reading = self._read(name, survey)
-            if reading is None:
-                continue
+        for name, reading in readings:
             if not reading.problem:
-                # Untitled branches are dropped before GitHub is asked about them.
-                if not (include_all or reading.metadata.title):
+                if not reading.metadata.title:
+                    if include_all:
+                        local = [
+                            f"trailer ignored by git (not in the last paragraph): {x!r}"
+                            for x in reading.metadata.misplaced
+                        ]
+                        found.append(self._branch(name, reading, survey, local))
                     continue
-                if not self._over_cap(reading) and survey.own_pulls(name):
-                    continue
+                if not self._over_cap(reading):
+                    try:
+                        if survey.own_pulls(name):
+                            continue
+                    except _BudgetSpent:
+                        blocked = [NOT_EXAMINED]
+                        found.append(self._branch(name, reading, survey, blocked))
+                        continue
             found.append(self._judge(name, reading, survey))
-        return sorted(found, key=lambda b: (b.warehoused_at, b.name))
+        return found
 
     def next_branch(self, prefix: str) -> Branch | None:
         """O1: the longest-warehoused branch among the releasable ones.
@@ -806,13 +864,15 @@ class Warehouse:
             raise Refusal(f"{name} is not on origin; push it first")
         # Our own tip must be known even if we are outside the prefix, or a
         # second name for the same commit would look like a base.
-        survey = _Survey(self.github, self.git, self.git.tips(prefix) | own_tip, name)
-        self.unexamined = len(survey.tips) - len(survey.examined)
+        survey = self._survey(self.git.tips(prefix) | own_tip)
         reading = self._read(name, survey)
         if reading is None:
             raise Refusal(f"{name} has no commits of its own")
         if not reading.problem and not self._over_cap(reading):
-            pulls = survey.own_pulls(name)
+            try:
+                pulls = survey.own_pulls(name)
+            except _BudgetSpent:
+                raise Refusal(f"{name} is not releasable: {NOT_EXAMINED}") from None
             if pulls:
                 numbers = ", ".join(f"#{pr.number}" for pr in pulls)
                 raise Refusal(f"{name} already has a PR: {numbers}")
@@ -845,11 +905,14 @@ class Completed:
     stderr: str
 
 
-#: Runs an argument list (never a shell) with optional standard input.
-Runner = Callable[[Sequence[str], str | None], Completed]
+#: Runs an argument list (never a shell) with optional standard input, and
+#: optionally a ``timeout`` in seconds.
+Runner = Callable[..., Completed]
 
 
-def subprocess_runner(argv: Sequence[str], stdin: str | None = None) -> Completed:
+def subprocess_runner(
+    argv: Sequence[str], stdin: str | None = None, timeout: float = RUN_TIMEOUT_S
+) -> Completed:
     try:
         done = subprocess.run(
             list(argv),
@@ -858,7 +921,7 @@ def subprocess_runner(argv: Sequence[str], stdin: str | None = None) -> Complete
             encoding="utf-8",
             errors="replace",
             check=False,
-            timeout=600,
+            timeout=timeout,
         )
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         raise CommandError(f"cannot run {argv[0]}: {error}") from error
@@ -893,9 +956,18 @@ class GitCli:
         self._run = run
         self._prefix = ["git", "-C", directory]
 
-    def _git(self, *args: str, ok: Sequence[int] = (0,)) -> Completed:
+    def _call(self, argv: Sequence[str], timeout: float) -> Completed:
+        try:
+            return self._run(argv, None, timeout=timeout)
+        except CommandError as error:
+            # A timeout or a failure to start is a git failure like any other.
+            raise GitError(str(error)) from error
+
+    def _git(
+        self, *args: str, ok: Sequence[int] = (0,), timeout: float = RUN_TIMEOUT_S
+    ) -> Completed:
         argv = [*self._prefix, *args]
-        done = self._run(argv, None)
+        done = self._call(argv, timeout)
         if done.returncode not in ok:
             raise _failure([argv[0], *args], done)
         return done
@@ -905,7 +977,7 @@ class GitCli:
 
     def is_valid_branch(self, name: str) -> bool:
         argv = [*self._prefix, "check-ref-format", "--branch", name]
-        done = self._run(argv, None)
+        done = self._call(argv, RUN_TIMEOUT_S)
         # --branch also expands shorthand such as @{-1}; demand an exact echo.
         return done.returncode == 0 and done.stdout.rstrip("\n") == name
 
@@ -936,6 +1008,7 @@ class GitCli:
             self.LOG_FORMAT,
             *revisions,
             "--",
+            timeout=LOG_TIMEOUT_S,
         )
         parts = done.stdout.split("\0")
         found = []
@@ -958,7 +1031,17 @@ class GitCli:
 
     def has_commit(self, sha: str) -> bool:
         argv = [*self._prefix, "cat-file", "-e", sha + "^{commit}"]
-        return self._run(argv, None).returncode == 0
+        return self._call(argv, RUN_TIMEOUT_S).returncode == 0
+
+    def remote_tip(self, name: str) -> str | None:
+        ref = f"refs/heads/{name}"
+        done = self._git("ls-remote", "--heads", "origin", ref, timeout=LOG_TIMEOUT_S)
+        # The pattern also matches longer refs ending the same way.
+        for line in done.stdout.splitlines():
+            sha, _, found = line.partition("\t")
+            if found == ref:
+                return sha
+        return None
 
     def is_ancestor(self, ancestor: str, descendant: str) -> bool:
         done = self._git("merge-base", "--is-ancestor", ancestor, descendant, ok=(0, 1))
@@ -1068,7 +1151,9 @@ class GhCli:
         data = self._api(
             "pulls", "-X", "POST", "--input", "-", stdin=json.dumps(request)
         )
-        return int(data["number"]), data["head"]["sha"]
+        # The number matters most: a PR now exists. No head means "do not merge".
+        head_sha = (data.get("head") or {}).get("sha", "")
+        return int(data["number"]), head_sha
 
     def enable_auto_merge(self, number: int) -> None:
         self._api(
@@ -1099,11 +1184,6 @@ def _report(prefix: str, message: str, err: TextIO) -> None:
     """Print a message that may quote ``git`` or ``gh``, one safe line at a time."""
     for line in message.splitlines() or [""]:
         print(f"{prefix}: {printable(line)[:MAX_ERROR_CHARS]}", file=err)
-
-
-def _note_unexamined(warehouse: Warehouse, stream: TextIO) -> None:
-    if warehouse.unexamined:
-        print(f"{warehouse.unexamined} more branches not examined", file=stream)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1220,7 +1300,8 @@ def _release(
     if head != branch.tip:
         # Someone pushed after the checks: never auto-merge unchecked content.
         raise CommandError(
-            f"PR #{number} opened but its head moved from {branch.tip} to {head}; "
+            f"PR #{number} opened but its head moved from {branch.tip} to "
+            f"{head or 'an unknown commit'}; "
             "auto-merge not enabled"
         )
     try:
@@ -1280,20 +1361,15 @@ def main(
             print(f"oldest queued: {queue.oldest_min:.0f} min", file=out)
             return 1 if problem else 0
         if args.command == "release":
-            try:
-                return _release(args, warehouse, clock, out, err)
-            finally:
-                _note_unexamined(warehouse, err)
+            return _release(args, warehouse, clock, out, err)
         if args.command == "list":
             branches = warehouse.listing(args.prefix, args.all)
             for branch in branches:
                 _describe(branch, out)
             count = sum(b.warehoused for b in branches)
             print(f"{count} warehoused branch(es)", file=out)
-            _note_unexamined(warehouse, out)
             return 0
         chosen = warehouse.next_branch(args.prefix)
-        _note_unexamined(warehouse, err)
         if chosen is None:
             print("nothing releasable", file=err)
             return 1
