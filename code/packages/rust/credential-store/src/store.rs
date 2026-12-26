@@ -610,7 +610,8 @@ impl<'a, F: FlashRegion> RotatingStore<'a, F> {
                         .fold(0u32, |set, i| set | bit(i));
                     if left & !older == 0 {
                         self.closed = !mutant!(self.mutants, NoClose);
-                        return self.answer(true, false);
+                        let sealed = mutant!(self.mutants, UnsealedOpenIsSealed);
+                        return self.answer(true, sealed);
                     }
                     self.current = None;
                     return Opened::Unknown;

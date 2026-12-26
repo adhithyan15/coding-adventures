@@ -82,4 +82,5 @@ pub(crate) enum Mutant {
     UnsealedIsFloor,
     KeepOldFallback,
     SkipWipeOnError,
+    UnsealedOpenIsSealed,
 }

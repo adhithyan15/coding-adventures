@@ -1018,6 +1018,40 @@ fn p42(m: &[Mutant]) -> Check {
 }
 property!(rs_p42_only_a_sealed_answer_sets_a_floor, p42: UnsealedIsFloor);
 
+/// RS-P42 for an open: it scrubs, cannot erase the older record, and answers
+/// `sealed: false`. That answer is no floor.
+fn p42_open(m: &[Mutant]) -> Check {
+    // [2] was written and sealed; a write of [3] was cut before its SEAL.
+    let mut rig = Rig::blank(shape(3, false, m));
+    put(&mut rig, 2, 2, &[2], Left::Set, Left::Set);
+    put(&mut rig, 0, 3, &[3], Left::Set, Left::Clear);
+    rig.flash.stuck.insert(2);
+    let floor = match rig.open() {
+        Seen::Current {
+            record,
+            sealed: true,
+            ..
+        } if record == [3] => 3,
+        Seen::Current {
+            record,
+            sealed: false,
+            ..
+        } if record == [3] => 2,
+        other => return Err(format!("{other:?}")),
+    };
+    rig.flash.stuck.clear();
+    rig.damage(rig.top_slot(), 17);
+    let after = rig.open();
+    let older = matches!(&after, Seen::Current { record, .. } if record[..] < [floor][..]);
+    ensure!(!older, "{after:?} is below the floor {floor}");
+    ensure!(
+        matches!(&after, Seen::Current { record, .. } if record[..] == [2]),
+        "the earlier record may return: {after:?}"
+    );
+    Ok(())
+}
+property!(rs_p42_an_unsealed_open_sets_no_floor, p42_open: UnsealedOpenIsSealed);
+
 // ----- record bytes on the stack --------------------------------------------
 
 /// A driver that fills reads with a marker, and on one call fills half the
